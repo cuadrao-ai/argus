@@ -119,7 +119,6 @@ def test_plan_api_adds_deletes_and_holds(manifest):
     actions = dict(plan.actions)
     assert actions["CUADRAO_FINANCIAL_ACCOUNTS_ENABLED"] == "add"
     assert plan.final["CUADRAO_FINANCIAL_ACCOUNTS_ENABLED"] == "true"
-    assert plan.final["CUADRAO_HOUSEHOLDS_ENABLED"] == "true"
     assert dict(plan.actions)["CUADRAO_INVITE_FOUNDER_USER_ID"] == "skip"
     assert len(plan.final["CUADRAO_INGESTION_SECRET_KEY"]) == 44
     assert actions["ARGUS_FINANCIAL_ACCOUNTS_ENABLED"] == "extra"
@@ -479,7 +478,7 @@ def test_cors_origin_in_manifest(manifest):
     assert entry["value"] == "https://cuadrao-web-staging.onrender.com"
 
 
-def test_households_wait_for_invite_secret(manifest):
+def test_beta_invites_wait_for_invite_secret(manifest):
     service = manifest["services"]["api"]
     for entry in service["entries"]:
         if entry["name"] == "CUADRAO_INVITE_CODE_SECRET":
@@ -487,11 +486,8 @@ def test_households_wait_for_invite_secret(manifest):
     live = live_for(manifest, "api", AUDIT_API)
     plan = se.compute_plan(service, live, {})
     actions = dict(plan.actions)
-    assert (
-        actions["CUADRAO_HOUSEHOLDS_ENABLED"] == "blocked"
-        and actions["CUADRAO_BETA_INVITES_ENABLED"] == "blocked"
-    )
-    assert "CUADRAO_HOUSEHOLDS_ENABLED" not in plan.final
+    assert actions["CUADRAO_BETA_INVITES_ENABLED"] == "blocked"
+    assert "CUADRAO_BETA_INVITES_ENABLED" not in plan.final
 
 
 def test_plan_and_dry_run_output_never_leak_values(

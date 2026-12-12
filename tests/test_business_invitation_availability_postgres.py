@@ -17,9 +17,8 @@ from fastapi.testclient import TestClient
 
 from tests import test_financial_accounts_postgres as shared
 from tests.business_cleanup import delete_spaces
-from tests.local_supabase_support import local_supabase_gateway
+from tests.local_supabase_support import ORIGIN, local_supabase_gateway
 from tests.test_business_access_invites_work_postgres import age_sends
-from tests.test_financial_accounts_api_postgres import ORIGIN
 
 pytestmark = pytest.mark.skipif(
     not (shared.DSN and os.getenv("ARGUS_LOCAL_SUPABASE_URL")),

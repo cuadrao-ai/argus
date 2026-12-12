@@ -1,4 +1,5 @@
 import { recordedReportAnswer } from "./fixtures/recorded-report-answer";
+import { createBusinessReportHttpFixture } from "./fixtures/business-report-http-fixture";
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -24,13 +25,13 @@ beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
-async function mountSortPage({ connected = true, narrow = false, mixed = false, sortable = true } = {}) {
+async function mountSortPage({ connected = true, narrow = false, mixed = false, sortable = true, items = [row("zeta", "2.00"), { ...row("alfa", "1.00"), currency: mixed ? "USD" : "DOP" }] } = {}) {
   const sent: ReportSort[] = [];
+  const opened: BusinessContextValue["panel"][] = [];
   const selected: RecordsSort[] = [];
-  const items = [row("zeta", "2.00"), { ...row("alfa", "1.00"), currency: mixed ? "USD" : "DOP" }];
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const context = { chosen: { space_id: "fixture-space", role: "owner", capabilities: ["read"] }, panel: { kind: "transactions" }, openPanel: () => undefined, records: { workspace: null } } as unknown as BusinessContextValue;
+  const context = { chosen: { space_id: "fixture-space", role: "owner", capabilities: ["read"] }, panel: { kind: "transactions" }, openPanel: (panel: BusinessContextValue["panel"]) => opened.push(panel), records: { workspace: null } } as unknown as BusinessContextValue;
   function Page() {
     const [sort, setSort] = useState(DEFAULT_RECORDS_SORT);
     const change = (next: RecordsSort) => { selected.push(next); sent.push(recordsSortToReport(next)); setSort(next); };
@@ -44,7 +45,7 @@ async function mountSortPage({ connected = true, narrow = false, mixed = false, 
     host.querySelector<HTMLElement>('[data-testid="records-page-preview"] > div')!.style.setProperty("--records-narrow", "1");
     await act(async () => window.dispatchEvent(new Event("resize")));
   }
-  return { host, sent, selected };
+  return { host, sent, selected, opened };
 }
 
 test.each([
@@ -61,6 +62,33 @@ test.each([
   assert.deepEqual(sent, [first, second]);
   assert.deepEqual(selected.map((sort) => sort.key), [column, column]);
   assert.deepEqual([...host.querySelectorAll("tbody tr")].map((tr) => tr.getAttribute("data-record-id")), ["zeta", "alfa"]);
+});
+
+test("Adjunto shows a dash for an original alone and links to supporting files when counted", async () => {
+  const fixture = createBusinessReportHttpFixture();
+  const [original, , typed] = fixture.records;
+  const appended = await fixture.request(`/business/drafts/${typed.draft_id}/supporting-files`, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain", "X-Document-Filename": "respaldo.txt", "X-Draft-Version": String(typed.revision), "Idempotency-Key": "append-support" },
+    body: new Blob(["Synthetic supporting file"], { type: "text/plain" }),
+  });
+  assert.equal(appended.status, 200);
+  const response = await fixture.request("/business/reports/query", {
+    method: "POST",
+    body: JSON.stringify({ filters: { record_families: ["purchase"], period: { kind: "all" } }, page_size: 25 }),
+  });
+  const { items } = await response.json() as ReportAnswer;
+  const selected = [original, typed].map(row => items.find(item => item.row_id === row.row_id)!);
+  const { host, opened } = await mountSortPage({ items: selected });
+  const [left, right] = [...host.querySelectorAll('tbody td[data-col="attachment"]')];
+  assert.equal(left.textContent?.trim(), "-");
+  assert.ok(left.querySelector("button") !== null, "an editable empty cell can add a file");
+  assert.ok(left.querySelector('[data-testid="record-proof"]') === null, "an original is not a supporting file");
+  const supporting = right.querySelector<HTMLButtonElement>('[data-testid="record-proof"]');
+  assert.equal(supporting?.textContent?.trim(), "1");
+  assert.ok(supporting?.querySelector("svg") != null, "a supporting file shows the existing icon");
+  await act(async () => supporting!.click());
+  assert.deepEqual(opened, [{ kind: "draft", draftId: typed.draft_id, list: "transactions", detailsCard: "support" }]);
 });
 
 test("a mixed-currency preview refuses the amount header and keeps its default sort", async () => {

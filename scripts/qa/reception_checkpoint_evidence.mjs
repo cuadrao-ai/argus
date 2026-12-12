@@ -61,7 +61,7 @@ try {
     const copy = words.business.reception_preview;
     const context = await browser.newContext({ viewport: { width, height: 1000 }, hasTouch: width < 1024, locale: language === "en" ? "en-US" : "es-DO", colorScheme: theme, reducedMotion: "reduce", serviceWorkers: "block" });
     const page = await context.newPage(), requests = [], writes = [];
-    const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: true, available: false, can_change: false, disclosure: "", disclosure_token: null } });
+    const source = createFixtureBusinessDataSource({ receiptReading: { enabled: true, available: false, can_change: false, disclosure: "", disclosure_token: null } });
     const reports = createBusinessReportHttpFixture();
     let release, sourceDenied = true, emailDenied = true, stage = "fixture setup";
     const held = new Promise(resolve => { release = resolve; });

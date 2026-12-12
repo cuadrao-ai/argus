@@ -25,15 +25,15 @@ async function openRegistros(page: Page, count: number, { hold, dossier = false,
     const original = reports.records[0].attachment_sources![0];
     reports.controls.readOnly = readOnly;
     purchases.forEach((row, index) => {
-      // Supporting files can exist without an original, and the document flag cannot supply a count.
-      row.has_document = files[index] !== 2;
+      row.has_document = true;
+      row.attachment_count = files[index];
       row.note = index === 0 ? CURRENT_NOTE : null;
-      row.attachment_sources = Array.from({ length: files[index] }, (_, file) => ({
+      row.attachment_sources = [original, ...Array.from({ length: files[index] }, (_, file) => ({
         ...original,
-        source_id: fixtureId(500 + index * 10 + file),
-        receipt_id: fixtureId(700 + index * 10 + file),
+        source_id: fixtureId(1500 + index * 10 + file),
+        receipt_id: fixtureId(1700 + index * 10 + file),
         filename: `Archivo ${file + 1}.pdf`,
-      }));
+      }))];
     });
     reports.controls.presentation = {
       ...reports.controls.presentation,

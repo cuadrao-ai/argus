@@ -295,7 +295,7 @@ def money(value: Any) -> str:
 
 def serve_api(args: argparse.Namespace) -> None:
     env = load_env_file(args.env_file)
-    for name in ("SUPABASE_URL", "DATABASE_URL", "SUPABASE_POSTGRES_SESSION_POOLER_URL"):
+    for name in ("SUPABASE_URL", "DATABASE_URL"):
         require_loopback(env[name], name)
     os.environ.update(env)
     sys.path[:0] = [str(REPO / "src"), str(REPO / "web"), str(REPO)]

@@ -2,7 +2,7 @@
 
 Each case restarts the real API on the disposable local Supabase stack, the
 way a flag change restarts a deployed service: data is written with the flags
-on, then read, unlinked or deleted with them off. Storage objects are counted
+on, then unlinked or deleted with them off. Storage objects are counted
 by name prefix; their content is never read. Needs the local Supabase proof
 variables and ``ARGUS_DISPOSABLE_DATABASE_URL``.
 """
@@ -31,10 +31,9 @@ from psycopg_pool import ConnectionPool
 from tests.document_sources_support import stored_paths
 from tests.ingestion.whatsapp_link_support import NOTICE, prepare_phone_business
 from tests.ingestion.whatsapp_support import ENV as WHATSAPP_TEST_ENV
-from tests.local_supabase_support import local_supabase_gateway
+from tests.local_supabase_support import ORIGIN, local_supabase_gateway, login_local_user
 from tests.personal_documents_support import save_personal
 from tests.test_conversation_surfaces_postgres import DSN
-from tests.test_financial_accounts_api_postgres import ORIGIN, _login
 
 pytestmark = pytest.mark.skipif(
     not (DSN and os.getenv("ARGUS_LOCAL_SUPABASE_URL")),
@@ -43,13 +42,11 @@ pytestmark = pytest.mark.skipif(
 RECEIPT = (
     Path(__file__).parent / "document_extraction_fixtures/receipt-dop.png"
 ).read_bytes()
-DOCUMENTS = "/api/v1/financial-documents"
 CONNECTIONS = "/api/v1/financial-connections"
 ON = {
     "ARGUS_FINANCIAL_ACCOUNTS_ENABLED": "true",
     "ARGUS_INGESTION_ENABLED": "true",
     "ARGUS_DOCUMENT_EXTRACTION_ENABLED": "true",
-    "ARGUS_BUSINESS_CHAT_ENABLED": "false",
     # Intake is on with the project's local test credentials; nothing is sent.
     **WHATSAPP_TEST_ENV,
     "CUADRAO_WHATSAPP_OUTBOUND_ENABLED": "false",
@@ -76,7 +73,7 @@ class Api:
         ):
             if not self.headers:
                 self.headers = {
-                    **_login(client, self.gateway, "whileoff", self.created),
+                    **login_local_user(client, self.gateway, "whileoff", self.created),
                     **ORIGIN,
                 }
             yield client
@@ -149,7 +146,7 @@ def _upload(api: Api, client: TestClient) -> str:
     ],
     ids=["extraction-off", "ingestion-off"],
 )
-def test_a_saved_document_is_read_and_deleted_with_intake_off(
+def test_a_saved_document_is_deleted_with_intake_off(
     api: Api, off: dict[str, str]
 ) -> None:
     with api.running() as client:
@@ -157,25 +154,12 @@ def test_a_saved_document_is_read_and_deleted_with_intake_off(
     assert (_objects(api.person), _extractions(api.person)) == (1, 1)
 
     with api.running(**off) as client:
-        listed = client.get(DOCUMENTS, headers=api.headers)
-        assert [item["connection_id"] for item in listed.json()["items"]] == [document]
-        source = client.get(f"{DOCUMENTS}/{document}/source", headers=api.headers)
-        assert source.status_code == 200
-        assert source.headers["content-type"] == "image/jpeg"
-        assert source.content.startswith(b"\xff\xd8") and source.content != RECEIPT
-        assert _objects(api.person) == 2
-        from argus.api.documents import documents_service
-
-        assert documents_service().store.source(user_id=api.person, connection_id=document) == RECEIPT
-        assert client.get(f"{DOCUMENTS}/{document}/source", headers=api.headers).content == source.content
-        assert _objects(api.person) == 2
         for _attempt in range(2):
             removed = client.post(
                 f"{CONNECTIONS}/{document}/disconnect", headers=api.headers
             )
             assert removed.status_code == 200, removed.text
             assert removed.json()["connection"]["status"] == "disconnected"
-        assert client.get(DOCUMENTS, headers=api.headers).json()["items"] == []
 
     assert (_objects(api.person), _extractions(api.person)) == (0, 0)
 
@@ -267,8 +251,7 @@ def test_retired_conversation_routes_preserve_saved_rows(api: Api) -> None:
         )
 
     with api.running() as client:
-        workspace = client.get("/api/v1/business/workspace", headers=api.headers)
-        assert workspace.json()["chat_available"] is False
+        assert client.get("/api/v1/business/workspace", headers=api.headers).status_code == 200
         started = client.post(
             "/api/v1/conversations", json={"surface": "business"}, headers=api.headers
         )

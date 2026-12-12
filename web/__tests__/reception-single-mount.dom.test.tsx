@@ -49,12 +49,12 @@ async function mount(paged = false) {
   const { BusinessWorkspaceProvider, useBusiness } = await import("@/components/business-app/BusinessWorkspace");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const BusinessPanel = (await import("@/components/business-app/BusinessPanel")).default;
-  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const { setChosenGrant, getChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(null);
   const i18n = (await import("i18next")).default.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } } });
-  const [workspace, overview, rows] = await Promise.all([fixture.workspace(), fixture.overview("", null), fixture.receipts("all")]);
+  const [workspace, rows] = await Promise.all([fixture.workspace(), fixture.receipts("all")]);
   const spaces: GrantedSpace[] = ["a", "b"].map(id => ({
     space_id: `business-${id}`, grant_id: `grant-${id}`, name: `Business ${id}`, role: "owner", business_role: "owner",
     permissions: ["read", "prepare", "approve"], capabilities: ["read", "prepare", "approve"], access_seen: true,
@@ -71,7 +71,6 @@ async function mount(paged = false) {
     ensureSpace: async () => ({ id: "business-a", name: "Business a" }),
     spaces: () => directory.promise,
     workspace: async () => workspace,
-    overview: async () => overview,
     receipts: read,
     captures: async () => ({ items: [] }),
     emailDeliveries: async () => [],

@@ -460,7 +460,7 @@ STACK_SOURCES = {
     "SUPABASE_PROJECT_URL": "API_URL",
     "SUPABASE_ANON_PUBLIC_KEY": "ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY": "SERVICE_ROLE_KEY",
-    "SUPABASE_POSTGRES_SESSION_POOLER_URL": "DB_URL",
+    "DATABASE_URL": "DB_URL",
 }
 
 
@@ -898,6 +898,30 @@ def write_local(root: Path, environment: LocalEnvironment, replace: bool) -> Non
                 path.unlink(missing_ok=True)
 
 
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+LOCAL_DATABASE_NAMES = {
+    "DATABASE_URL",
+    "ARGUS_WORKFLOW_DATABASE_URL",
+    "SUPABASE_POSTGRES_DIRECT_URL",
+    "SUPABASE_POSTGRES_TRANSACTION_POOLER_URL",
+}
+
+
+def _require_local_database(name: str, value: str) -> None:
+    try:
+        target = urlsplit(value)
+        if (
+            target.scheme in ("postgres", "postgresql")
+            and target.hostname in LOOPBACK_HOSTS
+            and not target.query
+            and not target.fragment
+        ):
+            return
+    except ValueError:
+        pass
+    raise ManifestError(f"{name}: local database required")
+
+
 def guard_local(root: Path, manifest: dict[str, Any]) -> None:
     production = "lgdhvepyrzbnscqssgqq"
     approved = os.environ.get("ARGUS_QA_APPROVED_SUPABASE_REF", "")
@@ -907,10 +931,6 @@ def guard_local(root: Path, manifest: dict[str, Any]) -> None:
         "SUPABASE_PROJECT_URL",
         "SUPABASE_URL",
         "NEXT_PUBLIC_SUPABASE_URL",
-        "SUPABASE_POSTGRES_SESSION_POOLER_URL",
-        "SUPABASE_POSTGRES_DIRECT_URL",
-        "SUPABASE_POSTGRES_TRANSACTION_POOLER_URL",
-        "DATABASE_URL",
         "CUADRAO_APP_ORIGIN",
         "ARGUS_APP_ORIGIN",
         "NEXT_PUBLIC_ARGUS_API_URL",
@@ -939,20 +959,19 @@ def guard_local(root: Path, manifest: dict[str, Any]) -> None:
         for name, value in effective.items():
             if production in value:
                 raise ManifestError(f"{name}: production target refused")
-            if name not in target_names or not value:
+            if not value:
                 continue
-            host = urlsplit(value).hostname
-            local = host in ("127.0.0.1", "localhost", "::1")
-            parsed = urlsplit(value)
-            hosted = approved and (
-                host in (f"{approved}.supabase.co", f"db.{approved}.supabase.co")
-                or host is not None
-                and re.fullmatch(r"[a-z0-9-]+\.pooler\.supabase\.com", host)
-                and parsed.username == f"postgres.{approved}"
-                and parsed.scheme in ("postgres", "postgresql")
-            )
-            if not local and not hosted:
-                raise ManifestError(f"{name}: unapproved target")
+            if name in LOCAL_DATABASE_NAMES:
+                _require_local_database(name, value)
+            elif name in target_names:
+                target = urlsplit(value)
+                approved_https = (
+                    approved
+                    and target.scheme == "https"
+                    and target.hostname == f"{approved}.supabase.co"
+                )
+                if target.hostname not in LOOPBACK_HOSTS and not approved_https:
+                    raise ManifestError(f"{name}: unapproved target")
         if (
             relative == "web/.env.local"
             and effective.get("NEXT_PUBLIC_MOCK_AUTH") != "false"
@@ -1227,17 +1246,13 @@ def run(
             for entry in entries_for(manifest["services"]["api"], "local"):
                 if "local_stack_value" in entry:
                     supplied.setdefault(entry["name"], entry["local_stack_value"])
-            for name in ("SUPABASE_PROJECT_URL", "SUPABASE_POSTGRES_SESSION_POOLER_URL"):
-                if urlsplit(supplied[name]).hostname not in (
-                    "localhost",
-                    "127.0.0.1",
-                    "::1",
-                ):
-                    raise ManifestError(f"{name}: local stack must use loopback")
+            if urlsplit(supplied["SUPABASE_PROJECT_URL"]).hostname not in LOOPBACK_HOSTS:
+                raise ManifestError("SUPABASE_PROJECT_URL: local stack must use loopback")
         if selected or args.stack:
             environment = resolve_local(manifest, supplied)
             if not args.stack:
                 _check_local_target(root, manifest, environment)
+            _require_local_database("DATABASE_URL", environment.api["DATABASE_URL"])
             _validate_browser_values(
                 manifest,
                 (dict(os.environ), environment.api),

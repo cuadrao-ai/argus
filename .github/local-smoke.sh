@@ -14,12 +14,11 @@ argus_load_root_env >/dev/null || [ -z "${CUADRAO_LOCAL_ENV_STORE:-}" ]
 usage() {
   cat <<'USAGE'
 Usage:
-  .github/local-smoke.sh [--expected-sha <sha>] [--workflow-mode <safe-off|proof-shadow>] [--contract-only]
+  .github/local-smoke.sh [--expected-sha <sha>] [--contract-only]
 
 Options:
   --expected-sha    Fail if the checked-out candidate SHA differs from this value.
-  --workflow-mode   Local smoke workflow mode. Defaults to proof-shadow.
-  --contract-only   Print candidate/mode/flag fingerprint without starting servers.
+  --contract-only   Print candidate/flag fingerprint without starting servers.
 USAGE
 }
 
@@ -28,7 +27,6 @@ API_PORT="${ARGUS_LOCAL_SMOKE_API_PORT:-8100}"
 WEB_PORT="${ARGUS_LOCAL_SMOKE_WEB_PORT:-3100}"
 TIMEOUT_SECONDS="${ARGUS_LOCAL_SMOKE_TIMEOUT_SECONDS:-180}"
 SLEEP_SECONDS="${ARGUS_LOCAL_SMOKE_SLEEP_SECONDS:-2}"
-WORKFLOW_MODE="${ARGUS_LOCAL_SMOKE_WORKFLOW_MODE:-proof-shadow}"
 EXPECTED_SHA="${ARGUS_LOCAL_SMOKE_EXPECTED_SHA:-}"
 CONTRACT_ONLY=false
 
@@ -38,15 +36,6 @@ while [ "$#" -gt 0 ]; do
       EXPECTED_SHA="${2:-}"
       if [ -z "$EXPECTED_SHA" ]; then
         echo "--expected-sha requires a value."
-        usage
-        exit 2
-      fi
-      shift 2
-      ;;
-    --workflow-mode)
-      WORKFLOW_MODE="${2:-}"
-      if [ -z "$WORKFLOW_MODE" ]; then
-        echo "--workflow-mode requires a value."
         usage
         exit 2
       fi
@@ -67,16 +56,6 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
-
-case "$WORKFLOW_MODE" in
-  safe-off|proof-shadow)
-    ;;
-  *)
-    echo "Unknown local smoke workflow mode: $WORKFLOW_MODE"
-    usage
-    exit 2
-    ;;
-esac
 
 API_URL="http://${API_HOST}:${API_PORT}"
 WEB_URL="http://${API_HOST}:${WEB_PORT}"
@@ -118,21 +97,6 @@ configure_local_smoke_env() {
   argus_export_dev_mode
   export ARGUS_CONTEXT_PACKETS_ENABLED=false
   export ARGUS_TITLE_AUTOGEN_ENABLED=false
-  export ARGUS_BACKTEST_WORKFLOW_TASK="$ARGUS_BACKTEST_WORKFLOW_TASK_DEFAULT"
-  export ARGUS_BACKTEST_REAL_WORKFLOW_TASK="$ARGUS_BACKTEST_REAL_WORKFLOW_TASK_DEFAULT"
-
-  case "$WORKFLOW_MODE" in
-    safe-off)
-      export ARGUS_BACKTEST_JOBS_SHADOW_ENABLED=false
-      export ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED=false
-      export ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED=false
-      ;;
-    proof-shadow)
-      export ARGUS_BACKTEST_JOBS_SHADOW_ENABLED=true
-      export ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED=false
-      export ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED=false
-      ;;
-  esac
 
   export NEXT_PUBLIC_MOCK_AUTH=true
   export NEXT_PUBLIC_CUADRAO_API_URL="${API_URL}/api/v1"
@@ -151,17 +115,11 @@ PY
 
 local_env_fingerprint() {
   {
-    printf "workflow_mode=%s\n" "$WORKFLOW_MODE"
     for key in \
       CUADRAO_PERSISTENCE_MODE \
       ARGUS_DEV_MEMORY_FALLBACK \
       ARGUS_MARKET_DATA_PROVIDER_MODE \
       CUADRAO_MOCK_AUTH \
-      ARGUS_BACKTEST_JOBS_SHADOW_ENABLED \
-      ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED \
-      ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED \
-      ARGUS_BACKTEST_WORKFLOW_TASK \
-      ARGUS_BACKTEST_REAL_WORKFLOW_TASK \
       NEXT_PUBLIC_MOCK_AUTH \
       NEXT_PUBLIC_CUADRAO_API_URL
     do
@@ -185,17 +143,11 @@ print_contract_report() {
     echo "verification_status=drift"
     return 1
   fi
-  echo "workflow_mode=$WORKFLOW_MODE"
   echo "runtime_mode=$(json_env_report \
     CUADRAO_PERSISTENCE_MODE \
     ARGUS_DEV_MEMORY_FALLBACK \
     ARGUS_MARKET_DATA_PROVIDER_MODE \
-    CUADRAO_MOCK_AUTH \
-    ARGUS_BACKTEST_JOBS_SHADOW_ENABLED \
-    ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED \
-    ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED \
-    ARGUS_BACKTEST_WORKFLOW_TASK \
-    ARGUS_BACKTEST_REAL_WORKFLOW_TASK)"
+    CUADRAO_MOCK_AUTH)"
   echo "feature_flags=$(json_env_report)"
   echo "env_fingerprint=$(local_env_fingerprint)"
 }
@@ -336,7 +288,6 @@ start_web() {
 }
 
 configure_local_smoke_env
-export ARGUS_LOCAL_SMOKE_WORKFLOW_MODE="$WORKFLOW_MODE"
 if [ "${ARGUS_LOCAL_SMOKE_SOURCE_ONLY:-false}" = "true" ]; then
   return 0 2>/dev/null || exit 0
 fi

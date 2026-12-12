@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-InviteKind = Literal["beta", "household", "group_link"]
+InviteKind = Literal["beta", "group_link"]
 InviteState = Literal["pending", "accepted", "revoked", "expired"]
 
 
@@ -83,7 +83,7 @@ class SentInvite(BaseModel):
     """One invite the caller sent. accepted_at drives the "accepted" notice."""
 
     id: str
-    kind: Literal["beta", "household"]
+    kind: Literal["beta"]
     invitation_id: str | None
     state: InviteState
     sent_at: datetime
@@ -100,7 +100,6 @@ class InvitePreview(BaseModel):
     kind: InviteKind
     available: bool
     expires_at: datetime
-    household_name: str | None = None
 
 
 class RedeemResult(BaseModel):

@@ -25,7 +25,14 @@ for (const width of [1440, 390]) test(`Notas and Adjunto open the matching dossi
 });
 
 test("a reader can open a recorded note and existing attachments without edit permissions", async () => {
-  const page = await mount({ readOnly: true, edit: (rows) => { rows[0].note = "Solo lectura"; } });
+  const page = await mount({ readOnly: true, edit: ([record]) => {
+    record.note = "Solo lectura";
+    record.attachment_count = 1;
+    record.attachment_sources = [...record.attachment_sources ?? [], {
+      source_id: fixtureId(502), receipt_id: fixtureId(702), filename: "Respaldo sintético.pdf",
+      media_type: "application/pdf", source_available: true, download_available: false,
+    }];
+  } });
   const draftId = fixtureId(1);
   const note = document.querySelector(`button[data-record-note="draft:${draftId}"]`);
   assert.equal(note?.textContent, "Solo lectura");
@@ -54,9 +61,12 @@ test("Registros still searches an accent-folded current note and the linked file
 });
 
 test("a reader sees no note or attachment action for a row without those facts", async () => {
-  const page = await mount({ readOnly: true, edit: (rows) => { rows[2].note = null; } });
-  const row = document.querySelector(`[data-record-key="draft:${fixtureId(3)}"]`);
-  assert.ok(row);
-  assert.ok(row.querySelector("[data-record-note], [data-record-attachment]") === null);
+  const page = await mount({ readOnly: true, edit: (rows) => { rows[0].note = null; rows[2].note = null; } });
+  for (const id of [1, 3]) {
+    const row = document.querySelector(`[data-record-key="draft:${fixtureId(id)}"]`);
+    assert.ok(row !== null, "the original-only and the typed record are both in Registros");
+    assert.equal(row.querySelector('[data-col="attachment"] [aria-hidden="true"]')?.textContent, "-");
+    assert.ok(row.querySelector("[data-record-note], [data-record-attachment]") === null);
+  }
   assert.equal(page.opened.length, 0);
 });

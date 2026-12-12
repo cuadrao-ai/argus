@@ -13,6 +13,7 @@ import uuid
 from datetime import timedelta
 from hashlib import sha256
 
+import httpx
 import psycopg
 import pytest
 from argus.domain.account_deletion.auth_admin import PLACEHOLDER_BAN, PLACEHOLDER_DOMAIN
@@ -22,8 +23,6 @@ from argus.domain.account_deletion.service import (
     AccountDeletionService,
     subject_hash,
 )
-from argus.domain.household.planning import SharedPlanningService
-from argus.domain.household.schemas import CreateHouseholdRequest
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.owner_scope import PERSONAL
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
@@ -34,9 +33,10 @@ from tests.account_deletion_census import sweep
 from tests.household.financial_fixtures import DSN, NOW, account, database_now, key
 from tests.household.financial_fixtures import command as household_command
 from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
+from tests.household.planning import SharedPlanningService
+from tests.household.schemas import CreateHouseholdRequest
 from tests.household.shared_cleanup import cleanup
-from tests.household.shared_plan_fixtures import money, request
-from tests.household.test_shared_planning_departure import accept, invitation, leave
+from tests.household.shared_plan_fixtures import accept, invitation, leave, money, request
 from tests.test_account_deletion_fk_census_postgres import (
     HANDOFF_BLOCKERS,
     _bill,
@@ -197,6 +197,18 @@ def _service(  # noqa: ANN201
         profile_images=profile_images,
         clock=database_now,
     )
+
+
+def access_granted(respond):  # noqa: ANN001, ANN201
+    """A provider that accepts the deletion permission check, then answers
+    every other request with ``respond``."""
+
+    def handler(request):  # noqa: ANN001, ANN202
+        if request.url.path.endswith("/preview/"):
+            return httpx.Response(200, json={"count": 0})
+        return respond(request)
+
+    return httpx.MockTransport(handler)
 
 
 def _run_id(user_id: str) -> str:
@@ -735,6 +747,67 @@ def test_the_sweep_resumes_idle_pending_runs(lane, world):  # noqa: F811
     with psycopg.connect(DSN) as conn:
         assert not conn.execute("select 1 from auth.users where id=%s", (a,)).fetchone()
     assert _run(run_id)[:2] == ("done", None)
+
+
+def test_render_deletion_plans_leave_the_pending_run_unchanged(lane, world, monkeypatch, capsys):  # noqa: F811
+    import json
+    from contextlib import nullcontext
+
+    from scripts.ops import render_operator_job as jobs
+    from tests.test_apply_approved_migrations import POOLER, REF, SHA
+
+    a = world["a"]
+    admin = SqlAuthAdmin()
+    failing = _service(lane, admin, FakeRevoker(fail={"gmail"}))
+    with pytest.raises(AccountDeletionIncomplete):
+        failing.delete_account(user_id=a)
+    world["placeholders"] += admin.created
+    _age(a, age=timedelta(days=8), step="gmail")
+
+    def saved_run():
+        with psycopg.connect(DSN) as conn:
+            return conn.execute(
+                "select user_id,status,steps,updated_at,claim_id from argus_private.account_deletion_runs where subject_hash=%s",
+                (subject_hash(a),),
+            ).fetchone()
+
+    before = saved_run()
+    assert before[1] == "data_deleted"
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("RENDER_GIT_COMMIT", SHA)
+    monkeypatch.setenv("SUPABASE_URL", f"https://{REF}.supabase.co")
+    monkeypatch.setenv("DATABASE_URL", f"postgres://postgres.{REF}:synthetic@{POOLER}:5432/postgres")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "synthetic-role-key")
+    monkeypatch.setenv("CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM", "synthetic CA")
+    monkeypatch.setattr(jobs, "_open_job_db", lambda *_: psycopg.connect(DSN, autocommit=True))
+    monkeypatch.setattr(jobs, "_deletion_service", lambda *_: pytest.fail("write service"))
+
+    run_id = _run_id(a)
+    healthy = _service(lane, SqlAuthAdmin(), FakeRevoker())
+    try:
+        head = ["--build-sha", SHA]
+        assert jobs.main([*head, "resume-account-deletions"]) == 0
+        sweep = capsys.readouterr().out
+        assert a not in sweep
+        assert json.loads(sweep.splitlines()[-1])["would_resume_accounts"] == 1
+        assert jobs.main([
+            *head, "force-account-deletion-step", "--check-only", "--user-id", a,
+            "--step", "gmail", "--reason", "synthetic provider unavailable", "--operator", "fixture",
+        ]) == 0
+        force = capsys.readouterr().out
+        assert a not in force
+        plan = json.loads(force.splitlines()[-1])
+        assert (plan["pending_days"], plan["forced"]) == (8, False)
+        assert saved_run() == before
+        assert _locked(a) == (True, True)
+        monkeypatch.setattr(jobs, "_deletion_service", lambda *_: nullcontext(healthy))
+        assert jobs.main([*head, "resume-account-deletions", "--apply"]) == 0
+        result = json.loads(capsys.readouterr().out.splitlines()[-1])
+        assert result["done"] == 1
+        assert _run(run_id)[:2] == ("done", None)
+    finally:
+        if _run(run_id)[0] != "done":
+            healthy.delete_account(user_id=a)
 
 
 def test_sender_refs_rotate_to_a_distinct_value_per_row(lane, world):  # noqa: F811

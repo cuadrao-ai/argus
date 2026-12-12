@@ -21,7 +21,6 @@ beforeAll(() => {
 });
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
-  (await import("@/lib/memory-privacy")).resetMemoryAvailabilityCache();
   document.body.innerHTML = "";
   window.happyDOM.setWindowSize({ width: 1024, height: 768 });
   globalThis.fetch = originalFetch;
@@ -69,7 +68,6 @@ test.each([1280, 390])("Cuenta stays selected when the delayed profile enables W
       return profile.promise;
     }
     if (path === "/api/v1/account/deletion") return Response.json({ allowed: true, blockers: [], notices: [] });
-    if (path === "/api/v1/memory/availability") return Response.json({ available: false });
     unexpected.push(path);
     throw new Error(`Unexpected synthetic request: ${path}`);
   }) as typeof fetch;
@@ -93,6 +91,7 @@ test.each([1280, 390])("Cuenta stays selected when the delayed profile enables W
 
     await act(async () => { answer(); });
     assert.ok(nav("whatsapp"), "the late profile adds the WhatsApp row");
+    assert.ok(document.querySelector('[data-testid="settings-nav-memory"]') === null);
     assert.ok(pane("account") === chosenPane, "the selected Cuenta pane stays mounted");
     assert.ok(!pane("appearance"));
     assert.deepEqual(unexpected, []);

@@ -116,7 +116,7 @@ def test_local_smoke_points_the_web_at_the_smoke_api() -> None:
     assert ":8000/" not in web_api_url
 
 
-def test_local_smoke_contract_reports_sha_flags_mode_and_fingerprint() -> None:
+def test_local_smoke_contract_reports_sha_flags_and_fingerprint() -> None:
     expected_sha = subprocess.check_output(
         ["git", "rev-parse", "HEAD"],
         cwd=ROOT,
@@ -127,7 +127,6 @@ def test_local_smoke_contract_reports_sha_flags_mode_and_fingerprint() -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"candidate_sha={expected_sha}" in result.stdout
-    assert "workflow_mode=proof-shadow" in result.stdout
     assert "feature_flags=" in result.stdout
     assert "feature_flags={}" in result.stdout
     assert "runtime_mode=" in result.stdout
@@ -138,17 +137,12 @@ def test_local_smoke_contract_reports_sha_flags_mode_and_fingerprint() -> None:
     assert "verification_status=ready" in result.stdout
 
 
-def test_local_smoke_contract_rejects_sha_or_real_workflow_mismatch() -> None:
+def test_local_smoke_contract_rejects_sha_mismatch() -> None:
     sha_result = _run_local_smoke_contract("--expected-sha", "deadbeef")
 
     assert sha_result.returncode == 1
     assert "expected_sha=deadbeef" in sha_result.stdout
     assert "verification_status=drift" in sha_result.stdout
-
-    mode_result = _run_local_smoke_contract("--workflow-mode", "real-workflow")
-
-    assert mode_result.returncode == 2
-    assert "Unknown local smoke workflow mode: real-workflow" in mode_result.stdout
 
 
 def test_local_smoke_allows_only_memory_supabase_readiness_degradation(

@@ -250,7 +250,7 @@ test("a saved receipt the server names no draft for never draws a saved-expense 
 
 test("the sample's first row and Papelería Central open their dossier", async () => {
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   for (const [id, name] of [["rcpt-ferreteria", "Ferretería La Esquina"], ["rcpt-papeleria", "Papelería Central"]]) {
     const receipt = await source.receipt(id);
     assert.ok(receipt.draft_id, id);

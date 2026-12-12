@@ -309,6 +309,8 @@ def test_restore_stops_at_the_retention_deadline_before_expiry_runs(actions, att
     client = deleting._client(service, owner)
     deleted = deleting._act(client, draft, "delete")
     assert deleted.status_code == 200, deleted.text
+    before = service.dossier(owner, draft)
+    assert before.review_state == "dismissed" and before.restore_available
     with Connection.connect(shared.DSN) as db:
         db.execute(
             "update public.financial_import_events"
@@ -320,10 +322,14 @@ def test_restore_stops_at_the_retention_deadline_before_expiry_runs(actions, att
     _refused(
         deleting._act(client, draft, "restore"), 422, "business_document_restore_expired"
     )
-    dossier = service.dossier(owner, draft)
-    assert dossier.review_state == "dismissed" and not dossier.restore_available
+    _refused(
+        client.get(f"/api/v1/business/drafts/{draft}/dossier"),
+        404,
+        "business_document_purged",
+    )
     if attachment:
-        shown = deleting.receipt_detail(web, web.service.receipt(web.scope, receipt))
+        with pytest.raises(ActionError) as refused:
+            deleting.receipt_detail(web, web.service.receipt(web.scope, receipt))
+        assert refused.value.code == "business_document_purged"
     else:
-        [shown] = service.captures(owner, view="eliminados")
-    assert shown["deleted"] is not None and shown["restore_available"] is False
+        assert service.captures(owner, view="eliminados") == []

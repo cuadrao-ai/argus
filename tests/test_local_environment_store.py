@@ -14,7 +14,7 @@ import scripts.ops.staging_env as se
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = """SUPABASE_PROJECT_URL SUPABASE_ANON_PUBLIC_KEY SUPABASE_SERVICE_ROLE_KEY
-SUPABASE_POSTGRES_SESSION_POOLER_URL
+DATABASE_URL
 CUADRAO_OPENROUTER_API_KEY_DEV CUADRAO_UTILITY_MODEL CUADRAO_UTILITY_FALLBACK_MODEL CUADRAO_CHAT_MODEL
 CUADRAO_CHAT_FALLBACK_MODEL CUADRAO_STRUCTURED_MODEL CUADRAO_STRUCTURED_FALLBACK_MODEL
 CUADRAO_CONTEXT_MODEL CUADRAO_CONTEXT_FALLBACK_MODEL CUADRAO_READOUT_MODEL
@@ -36,7 +36,7 @@ PUBLIC_ANON = synthetic_jwt("anon")
 def values() -> dict[str, str]:
     return dict.fromkeys(REQUIRED, "synthetic-value") | {
         "SUPABASE_PROJECT_URL": "http://127.0.0.1:54321",
-        "SUPABASE_POSTGRES_SESSION_POOLER_URL": "postgresql://test:test@localhost:54322/test",
+        "DATABASE_URL": "postgresql://test:test@localhost:54322/test",
         "SUPABASE_ANON_PUBLIC_KEY": PUBLIC_ANON,
         "SUPABASE_SERVICE_ROLE_KEY": "server-service-secret",
     }
@@ -198,7 +198,6 @@ def test_target_guard_rejects_substring_and_wrong_pooler_tenant(
     [
         "http://localhost:54321",
         "https://approved.supabase.co",
-        "postgresql://postgres.approved:key@aws-0.pooler.supabase.com:5432/postgres",
     ],
 )
 def test_target_guard_accepts_exact_local_or_approved_hosts(
@@ -212,13 +211,39 @@ def test_target_guard_accepts_exact_local_or_approved_hosts(
     se.guard_local(root, se.load_manifest())
 
 
-def test_target_guard_checks_inherited_database_target(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["DATABASE_URL", "ARGUS_WORKFLOW_DATABASE_URL"])
+@pytest.mark.parametrize("source", ["inherited", "file"])
+def test_target_guard_refuses_database_for_approved_hosted_branch(
+    tmp_path, monkeypatch, name, source
+):
     root = worker(tmp_path)
-    (root / ".env").write_text("SUPABASE_URL=http://localhost:54321\n")
+    target = "postgresql://postgres.approved:synthetic@aws-0.pooler.supabase.com:5432/postgres"
+    backend = "SUPABASE_URL=https://approved.supabase.co\n"
+    if source == "file":
+        backend += f"{name}={target}\n"
+    else:
+        monkeypatch.setenv(name, target)
+    (root / ".env").write_text(backend)
     (root / "web/.env.local").write_text("NEXT_PUBLIC_MOCK_AUTH=false\n")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@evil.test/db")
-    with pytest.raises(se.ManifestError, match="DATABASE_URL"):
+    monkeypatch.setenv("ARGUS_QA_APPROVED_SUPABASE_REF", "approved")
+    monkeypatch.delenv("NEXT_PUBLIC_MOCK_AUTH", raising=False)
+    with pytest.raises(se.ManifestError, match=f"{name}: local database required"):
         se.guard_local(root, se.load_manifest())
+
+
+def test_selected_store_refuses_hosted_database_before_writing(tmp_path, store):
+    root = worker(tmp_path)
+    store.write_text(
+        store.read_text().replace(
+            "postgresql://test:test@localhost:54322/test",
+            "postgresql://postgres.approved:synthetic@aws-0.pooler.supabase.com:5432/postgres",
+        )
+    )
+    result = setup(root, store)
+    assert result.returncode != 0
+    assert "DATABASE_URL: local database required" in result.stderr
+    assert not (root / ".env").exists()
+    assert not (root / "web/.env.local").exists()
 
 
 @pytest.mark.parametrize("name", ["CUADRAO_APP_ORIGIN", "ARGUS_APP_ORIGIN"])
@@ -425,7 +450,7 @@ def test_qa_entrypoint_uses_selected_store_with_stub_processes(tmp_path, store):
     binary.mkdir()
     poetry = binary / "poetry"
     poetry.write_text(
-        '#!/bin/bash\nprintf "%s %s\\n" "$CUADRAO_PERSISTENCE_MODE" "$CUADRAO_MOCK_AUTH" >> "$CAPTURE"\n'
+        '#!/bin/bash\nprintf "%s %s %s\\n" "$CUADRAO_PERSISTENCE_MODE" "$CUADRAO_MOCK_AUTH" "${DATABASE_URL:+set}" >> "$CAPTURE"\n'
     )
     poetry.chmod(0o755)
     capture = root / "capture"
@@ -444,7 +469,7 @@ def test_qa_entrypoint_uses_selected_store_with_stub_processes(tmp_path, store):
     )
     assert result.returncode == 0, result.stderr
     assert capture.read_text().splitlines()
-    assert set(capture.read_text().splitlines()) == {"supabase false"}
+    assert set(capture.read_text().splitlines()) == {"supabase false set"}
 
 
 def test_stack_discovery_uses_resolver_and_explicit_manifest_defaults(
@@ -464,6 +489,11 @@ def test_stack_discovery_uses_resolver_and_explicit_manifest_defaults(
     assert se.run(["local", str(root), "--stack"]) == 0
     backend = (root / ".env").read_text()
     browser = (root / "web/.env.local").read_text()
+    assert {
+        line.split("=", 1)[0]
+        for line in backend.splitlines()
+        if "=postgresql://" in line
+    } == {"DATABASE_URL"}
     assert "CUADRAO_OPENROUTER_API_KEY_DEV=local-qa-disabled" in backend
     assert "NEXT_PUBLIC_MOCK_AUTH=false" in browser
     assert "server-secret" not in browser
@@ -747,7 +777,7 @@ def matching_stack_store(discovered_stack, store):
     current.update(
         {
             "SUPABASE_PROJECT_URL": "http://localhost:54331",
-            "SUPABASE_POSTGRES_SESSION_POOLER_URL": "postgresql://test:test@localhost:54332/test",
+            "DATABASE_URL": "postgresql://test:test@localhost:54332/test",
             "SUPABASE_ANON_PUBLIC_KEY": "stack-anon",
             "SUPABASE_SERVICE_ROLE_KEY": "stack-service",
         }
@@ -761,7 +791,7 @@ def matching_stack_store(discovered_stack, store):
     [
         ("SUPABASE_PROJECT_URL", "http://localhost:54321"),
         (
-            "SUPABASE_POSTGRES_SESSION_POOLER_URL",
+            "DATABASE_URL",
             "postgresql://test:test@localhost:54322/test",
         ),
         ("SUPABASE_ANON_PUBLIC_KEY", "other-stack-credential"),
@@ -836,7 +866,7 @@ def test_explicit_rediscovery_replaces_whole_stack_group(discovered_stack):
     browser = (root / "web/.env.local").read_text()
     assert "SUPABASE_PROJECT_URL=http://localhost:54341" in backend
     assert (
-        "SUPABASE_POSTGRES_SESSION_POOLER_URL=postgresql://test:test@localhost:54342/test"
+        "DATABASE_URL=postgresql://test:test@localhost:54342/test"
         in backend
     )
     assert "SUPABASE_ANON_PUBLIC_KEY=new-stack-anon" in backend

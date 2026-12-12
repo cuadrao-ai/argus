@@ -36,7 +36,7 @@ Every operation below was removed from `docs/api/openapi.yaml` when the legacy
 conversation routers were unmounted. None is served, including when its former
 feature flag is enabled. Historical payloads, examples and behavior below are
 retained as history only; this retirement ledger supersedes those descriptions.
-Conversation catch-all refusals do not implement the retired operations.
+Retired conversation and evidence-artifact paths return the same 404 as an unknown path. They do not check storage or load a conversation.
 
 The web chat stream and starter-prompt operations were also retired in #2001.
 Their endpoint descriptions have been removed below. Historical investing
@@ -241,7 +241,9 @@ approval, #230, #234, #235, #240, and #242 must link to the relevant anchored
 section before changing behavior.
 
 <a id="contract-idempotency-admission"></a>
-### Idempotency, admission, backpressure, and direct runs
+### Historical idempotency grammar
+
+These retained identities describe existing evidence. The API accepts no backtest commands.
 
 Alpha supports server-side idempotency for expensive state-changing operations.
 
@@ -312,124 +314,6 @@ mints a fresh confirmation identity and rewrites the card and payload together.
 An accepted job therefore spends its confirmation identity for the lifetime of
 the reservation; checkpoint or fallback state cannot make that identity active
 again on a later card.
-
-#### Atomic admission and backpressure
-
-One database-owned operation performs exact-replay/collision resolution,
-unique-simulation allowance enforcement, per-user and global queued/running
-capacity checks, durable job creation, and the allowance charge. A
-count-then-insert sequence in the API is not conforming admission.
-
-The transaction uses this deterministic decision order: exact replay or
-identity collision first, unique-simulation allowance exhaustion second,
-per-user capacity third, and global capacity fourth; only then does it insert
-the job and charge the allowance together. Per-user exhaustion is evaluated
-before global exhaustion when both apply. Exact replay returns before every
-allowance or capacity check, while a collision returns before either boundary
-can disclose or mutate state.
-
-After a non-replay chat refusal, the API inserts one terminal
-`backtest_jobs.status = failed` receipt for the attempted launch. The receipt
-has a distinct `rejection:<hash>` idempotency key, stable `failure_code` and
-`failure_detail`, and `execution_metadata.refused_before_dispatch = true`; it
-neither consumes an
-allowance nor occupies queued/running capacity. The assistant message links to
-that receipt and derives its user-safe copy from the receipt's recorded
-`failure_code`. If the receipt cannot be written, production fails closed
-instead of emitting an unrecorded business failure.
-
-The private-alpha limits remain:
-
-| Scope | Running | Queued |
-| --- | ---: | ---: |
-| Per user | 1 | 2 |
-| Global | 5 | 10 |
-
-Capacity rejection is provider-neutral and does not disclose counts or other
-users' work:
-
-| Exhausted boundary | HTTP status | Problem `code` | `Retry-After` |
-| --- | ---: | --- | ---: |
-| Per-user running or queued cap | `429` | `backtest_capacity_exceeded` | `15` seconds |
-| Global running or queued cap | `503` | `backtest_capacity_exceeded` | `15` seconds |
-
-`Retry-After` is the integer delta-seconds value `15`, not an HTTP date or a
-client timer. A capacity rejection creates no job and consumes no simulation
-allowance. An exact replay of an already admitted identity bypasses current
-capacity checks and returns its existing state.
-
-#### Direct `POST /backtests/run`
-
-The direct route remains a compatibility/manual execution path with its current
-successful `200 {"run": ...}` response. It is not a production admission
-bypass:
-
-1. It must use the same database-owned reservation, capacity limits, identity
-   collision rules, and unique-simulation charge as chat admission.
-2. Because this route cannot wait in the asynchronous queue, a new direct
-   admission must pass both the queued and running ceilings at both scopes,
-   then claim one running slot in the same transaction. This prevents the
-   compatibility path from jumping a saturated queue.
-3. The direct route atomically inserts a new job as `running`; a conforming
-   direct admission never creates a `queued` job. The durable row therefore
-   exists before synchronous execution begins. It may have
-   `conversation_id = null`; ownership remains `user_id`.
-4. The direct process transitions that job from `running` to a durable terminal
-   state, then returns the canonical finalized Run on success.
-5. An exact replay of a succeeded direct job returns the same Run. An exact
-   replay while its job is running returns
-   `409 idempotency_in_progress`, includes `Retry-After: 1`, and identifies the
-   owner-scoped job as `context.backtest_job_id` without starting work again.
-6. An exact replay of a durable failed, canceled, or expired direct job returns
-   that same terminal RFC 9457 failure. A new execution requires a new key.
-
-#### Stale direct-job reconciliation
-
-A direct job is stale only while `status = running` and the database clock has
-reached `started_at + interval '15 minutes'`. The server-side database
-reconciliation operation owns recovery; the API process, frontend, and client
-elapsed time do not. Private alpha adds no background sweeper.
-
-Every `POST /api/v1/backtests/run` invokes that operation. It preserves the
-approved decision order by resolving identity first: a collision returns
-immediately; an exact replay locks and reconciles that owner-scoped row if it is
-stale before returning its current state. For a new identity with no existing
-reservation, the operation then locks and reconciles at most `20` stale direct
-jobs globally in deterministic `started_at ASC, id ASC` order before allowance
-and capacity checks. This bounded pass releases capacity stranded by another
-crashed API process without charging or admitting the new request.
-`GET /api/v1/backtest-jobs/{id}` performs the same reconciliation for the
-requested owner-scoped direct job before returning it. Each path rechecks
-`operation_scope = backtests.run`, `status = running`, and staleness after the
-row lock is acquired.
-
-For each stale row, the finalizer and reconciler serialize on the same locked
-job row and apply this evidence order:
-
-1. Resolve the stable job-derived Run identity and query the fully finalized
-   Run/evidence tuple first. `result_run_id` being null is not evidence that the
-   tuple is absent.
-2. If one complete owner-matching tuple exists, atomically link its Run, set
-   `status = succeeded`, set `finished_at`, clear failure fields, and set
-   `retryable = false`. Exact replay then returns the canonical
-   `200 {"run": ...}` response.
-3. If no fully finalized tuple exists, atomically set `status = failed`, use
-   failure code `direct_execution_abandoned`, failure detail
-   `execution_interrupted`, set `retryable = true`, and set `finished_at`.
-   Exact replay returns `503` Problem Details with
-   `code = direct_execution_abandoned`, `context.backtest_job_id`, and no
-   `Retry-After`; it never runs the old key again. Here `retryable = true` means
-   the user may intentionally start the request again after recovery, and a new
-   execution requires a new `Idempotency-Key`.
-
-Both terminal outcomes release their running-capacity slot in the same
-transaction before admission evaluates a new request. If the finalizer obtains
-the row lock first, it commits the complete tuple and `succeeded` transition
-before the reconciler can inspect it. If stale reconciliation obtains the lock
-first, its `failed` transition is terminal: a late process must not create,
-attach, expose, or return a Run, change the job to `succeeded`, or deliver its
-obsolete HTTP success. This lock order prevents an orphan public Run and keeps
-every replay deterministic.
 
 <a id="contract-request-boundaries"></a>
 ### Chat request-size and RFC 9457 ownership
@@ -2594,14 +2478,7 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
 Authenticated endpoints require a registered session. An anonymous identity,
 including one issued before guest mode was retired, receives `401 unauthorized`.
 
-The following guest authentication operations were removed in #2170.
-
-| Method | Path | Status |
-| --- | --- | --- |
-| `POST` | `/api/v1/auth/guest` | Retired (404) |
-| `POST` | `/api/v1/auth/guest/handoffs` | Retired (404) |
-| `POST` | `/api/v1/auth/guest/handoffs/{handoff_id}/claim` | Retired (404) |
-| `POST` | `/api/v1/auth/guest/signup` | Retired (404) |
+Guest bootstrap, signup and handoff routes were removed in #2170. They return the same 404 as an unknown path.
 
 `GET /api/v1/me` returns the registered profile, `account_kind: "registered"`,
 `capabilities`, the `public_account_access_enabled` presentation permission
@@ -3146,8 +3023,7 @@ sources, which is ours to fix and never operator-forced); it is empty when the d
 itself is being retried. Every third-party step (Sign in with Apple through
 #793, Google/Gmail and Plaid tokens, PostHog personless event deletion) runs before the
 auth delete. A repeat request resumes the run, and so does the operator-run
-sweep (`scripts/ops/resume_account_deletions.py` inside
-`scheduled_maintenance.py`; nothing runs it on a schedule, see
+sweep (Render `resume-account-deletions`; nothing runs it on a schedule, see
 PRIVATE_LAUNCH_RUNBOOK.md for the cadence). `pending` is also empty when
 another request holds the run at that moment. Clients sign out as soon as
 this response (or `200`) arrives, keep showing "deletion in progress" as the
@@ -4351,380 +4227,9 @@ nothing.
 
 ---
 
-# 15. Backtests
+# 15. Retired backtests
 
-## `POST /backtests/run`
-
-**Required Header:**
-- `Idempotency-Key`: 1-128 visible ASCII characters (required to prevent
-  duplicate engine runs)
-- Missing or blank keys return `400 idempotency_key_required`.
-
-Run from an owned historical strategy reference or inline config.
-
-Private-alpha chat execution should prefer the durable `backtest_jobs` flow
-instead of executing heavy backtests synchronously inside the API process. This
-direct endpoint remains a compatibility/manual execution path with the existing
-successful response shape. Before direct synchronous compute begins, it must
-use the same atomic durable admission, idempotency collision check, per-user and
-global capacity limits, and unique-simulation charge as chat-launched work. Its
-durable job owns running/terminal state and the stable finalized Run identity.
-After every queued and running ceiling passes, a conforming direct job starts in
-`running` within that admission transaction and never enters `queued`.
-
-**Request: Saved Strategy**
-```json
-{
-  "strategy_id": "uuid",
-  "conversation_id": "uuid",
-  "symbols": ["TSLA"],
-  "timeframe": "1D",
-  "start_date": "2025-04-23",
-  "end_date": "2026-04-23",
-  "starting_capital": 1000
-}
-```
-
-**Request: Inline**
-```json
-{
-  "conversation_id": "uuid",
-  "template": "rsi_mean_reversion",
-  "asset_class": "equity",
-  "symbols": ["TSLA"],
-  "timeframe": "1D",
-  "start_date": "2025-04-23",
-  "end_date": "2026-04-23",
-  "side": "long",
-  "starting_capital": 1000,
-  "allocation_method": "equal_weight",
-  "parameters": {},
-  "benchmark_symbol": "SPY"
-}
-```
-
-**Validation Rules:**
-- `symbols` required (1-5 symbols)
-- all symbols must share same `asset_class`
-- mixed asset requests rejected with **422**
-- unsupported templates/timeframes rejected with **422**
-- `starting_capital` outside range [10, 100000000] rejected with **422**
-- A non-consuming quota exhaustion check runs before provider-backed coverage
-  preflight. Coverage rejection consumes no backtest allowance; the definitive
-  admission check and increment run only after coverage succeeds.
-- `config_snapshot.requested_date_range` records the submitted period, while
-  `config_snapshot.effective_date_range` records the common period actually
-  simulated. The response card and chart use the effective period.
-
-**Example 422: Mixed Asset Error**
-```json
-{
-  "type": "https://api.argus.app/problems/mixed-asset-not-supported",
-  "title": "Mixed Asset Simulation Not Supported",
-  "status": 422,
-  "detail": "Alpha supports grouped symbols within the same asset class only.",
-  "code": "mixed_asset_not_supported",
-  "request_id": "uuid",
-  "context": {
-    "conflicting_symbols": [
-      {"symbol": "AAPL", "asset_class": "equity"},
-      {"symbol": "BTC", "asset_class": "crypto"}
-    ]
-  }
-}
-```
-
-**Response:**
-```json
-{
-  "run": {
-    "id": "uuid",
-    "conversation_id": "uuid",
-    "strategy_id": "uuid",
-    "status": "completed",
-    "asset_class": "equity",
-    "symbols": ["NVDA", "BYD"],
-    "allocation_method": "equal_weight",
-    "benchmark_symbol": "SPY",
-    "metrics": {
-      "aggregate": {},
-      "by_symbol": {}
-    },
-    "conversation_result_card": {}
-  }
-}
-```
-
-Exact replay behavior:
-- succeeded job: return the same `200 {"run": ...}` response;
-- running job: return `409 idempotency_in_progress` with
-  `Retry-After: 1` and `context.backtest_job_id`;
-- failed/canceled/expired job: return the same terminal Problem Details;
-- same key with a different identity: return `409 idempotency_conflict`.
-
-## `GET /backtest-jobs/by-action/{confirmation_id}`
-
-Return the current owner-scoped durable job for one chat Run action identity.
-The lookup is restricted to `operation_scope = chat.run_backtest`; it never
-searches another user's jobs or direct/manual keys.
-
-**Response:** the same `BacktestJobResponse` shape used by job-id lookup.
-
-**Error rules:**
-- `404 Not Found`: the owner-scoped reservation does not exist for that action
-  identity at read time. This is not proof of business failure; one exact replay
-  remains safe.
-- `409 idempotency_conflict`: the owner-scoped reservation exists but its
-  stored identity does not match the immutable confirmation artifact. No job
-  details are returned and automatic replay must stop.
-- `500 internal_error`: durable persistence is unavailable or the existing job
-  lacks its required valid confirmation artifact. This is not replay-safe; the
-  client retries only the lookup.
-
-## `GET /backtest-jobs/{id}`
-
-Return one user-owned durable backtest job, whether workflow-backed or a direct
-compatibility job, and, once available, the canonical immutable run linked by
-`result_run_id`.
-
-This endpoint is the current private-alpha polling transport for durable job
-state and will remain the recovery fallback if Supabase Realtime is later added.
-Supabase `backtest_jobs` remains the source of truth, and API SSE must still end
-with the current chat turn instead of staying open for workflow-duration
-execution.
-
-For completed workflow-backed jobs, legacy `result_readout` remains private
-in storage and is always null in the public response. New jobs expose
-`result_readout_content`, the closed, language-tagged envelope derived from the
-canonical run card, through the same presentation boundary used for in-stream
-and reloaded results. Readers show its complete text only when its language
-matches the workspace; missing, null, invalid, or mismatched envelopes use the
-current template. `result_readout_source`, `result_readout_fallback_used`, and
-`result_readout_failure_mode` record whether composition succeeded or selected
-the template fallback. A reader-language mismatch does not change these saved
-creation-time diagnostics or trigger another model call.
-
-For a terminal `chat.research` job, `run` is null and `result_message` is the
-message the job produced: the persisted answer on success, the persisted
-failure note on failure (the ordinary `Message` shape, projected with the same
-redactions as `GET /conversations/{id}/messages`); it is null for every other
-job and status, and null, never an error, when the message cannot be read at
-that moment. The frontend projects it after the job card through the same
-hydration a reloaded transcript uses, so the open view paints it without a
-refetch, and keeps polling a succeeded research job until the message arrives.
-
-Completed jobs may also carry `next_experiments`, the same versioned Try next
-sidecar attached to in-stream results (`version: "argus_next_experiments/v1"`,
-`rows` capped at three). Each row is
-`{kind, label, label_key, why?, detail?, send_text?}`: `label_key` selects the
-localized row label, `why` is a typed reason (`code` + `params`, e.g.
-`beat_benchmark` with `points`), and prebaked rows add `detail` (a short
-suffix such as the pre-resolved peer symbol) plus `send_text` (the exact
-localized sentence a tap submits as an ordinary user turn). Reason params are
-one-decimal display figures the backend rounded: `points` is the magnitude of
-the run's shown benchmark gap (the `figures` `delta_vs_benchmark_pct`) and
-`drawdown` is its `max_drawdown_pct`; a
-gap inside the in-line cut carries no benchmark reason. The client prints them
-verbatim in the workspace locale, so the reason never quotes a different
-number than the card above it. The frontend
-renders rows only from this sidecar and never invents rows; `null` or an
-unknown `version` means no Try next section.
-
-A result follow-up (`semantic_turn_act: "result_followup"`) is answered by the
-model on a plain assistant message: `assistant_response` is the answer in the
-workspace language, and no `response_intent` heading is attached. Under the
-answer, `next_steps` carries one ordered list of three to five steps
-(`version: "argus_next_steps/v1"`) in the order the answer recommends them. Each
-item is either `{type: "test", kind}`, a runnable test Argus attaches from the
-latest result's Try next offer, or `{type: "question", text}`, a question the
-reader could ask next. The same message's `next_experiments` carries exactly the
-listed tests' rows, in list order and without `why` (the answer gives the
-reasons), and names its run as `source_run_id`. A tapped test submits what its
-row submits under a card, including the `refine_strategy` action with that
-`run_id` for `change_date_range` and `compare_buy_and_hold`; a tapped question
-sends its text as an ordinary user turn. The frontend renders one Try next
-section from `next_steps`, resolving each test to its row and dropping items it
-cannot resolve. A message without `next_steps` shows its `next_experiments` rows
-alone, which is the shape under a result card before any follow-up answer. When
-the reader asked what to try next (`result_followup_focus: "next_experiment"`)
-and the answer lists no steps, or no model answered and the retryable
-`recovery.code = "latest_result_followup_unavailable"` is shown, the list holds
-the result's tests alone (#590). `next_steps` is not specific to results: a
-research answer, inline or finished by a background job, ends with the same list,
-its runnable tests and calculations first and then two to four of the questions
-its research suggested (`research.follow_up.questions`), at most five items.
-
-```json
-"next_steps": {
-  "version": "argus_next_steps/v1",
-  "items": [
-    {"type": "test", "kind": "recurring_monthly_buys"},
-    {"type": "question", "text": "What drove DOCN's drop between February and August 2025?"},
-    {"type": "test", "kind": "change_date_range"}
-  ]
-}
-```
-
-When the user selects `change_date_range` or `compare_buy_and_hold`, the web
-client submits a result-presented `refine_strategy` action whose payload carries
-the source `run_id` and `next_experiment_kind`. The backend seeds the follow-up
-from that owner-scoped canonical result draft. Buy-and-hold applies its typed
-patch immediately; a date-range row opens a date-only clarification and applies
-the user's bounded date answer to the anchored draft. All omitted,
-still-applicable owned facts carry forward, including modeled fees, slippage,
-and their provenance. Other Try next kinds keep the ordinary conversational
-turn path. The action label remains localized presentation copy; it is not the
-source of recommendation semantics. The date-only question follows the normal
-model-voiced clarification path with `prompt_source = llm_generated` when the
-clarifier succeeds. Deterministic copy is limited to the existing typed offline
-path and must declare `prompt_source = degraded_fallback`.
-
-```json
-"next_experiments": {
-  "version": "argus_next_experiments/v1",
-  "rows": [
-    {
-      "kind": "same_setup_peer_asset",
-      "label": "Test the same setup on a similar asset",
-      "label_key": "chat.next_experiments.labels.same_setup_peer_asset",
-      "why": {"code": "beat_benchmark", "params": {"points": 29.1}},
-      "detail": "MSFT",
-      "send_text": "Test the same buy and hold setup on MSFT from 2023-01-03 to 2023-12-29 with $1000."
-    }
-  ]
-}
-```
-
-**Response: queued/running**
-```json
-{
-  "job": {
-    "id": "uuid",
-    "conversation_id": "uuid",
-    "request_message_id": "uuid",
-    "confirmation_message_id": "uuid",
-    "status": "running",
-    "result_run_id": null,
-    "failure_code": null,
-    "failure_detail": null,
-    "retryable": false,
-    "queued_at": "timestamp",
-    "started_at": "timestamp",
-    "finished_at": null,
-    "created_at": "timestamp",
-    "updated_at": "timestamp"
-  },
-  "run": null,
-  "result_readout": null,
-  "result_readout_source": null,
-  "result_readout_fallback_used": null,
-  "result_readout_failure_mode": null,
-  "next_experiments": null
-}
-```
-
-**Response: succeeded**
-```json
-{
-  "job": {
-    "id": "uuid",
-    "conversation_id": "uuid",
-    "request_message_id": "uuid",
-    "confirmation_message_id": "uuid",
-    "status": "succeeded",
-    "result_run_id": "uuid",
-    "failure_code": null,
-    "failure_detail": null,
-    "retryable": false,
-    "queued_at": "timestamp",
-    "started_at": "timestamp",
-    "finished_at": "timestamp",
-    "created_at": "timestamp",
-    "updated_at": "timestamp"
-  },
-  "run": {
-    "id": "uuid",
-    "status": "completed",
-    "conversation_result_card": {}
-  },
-  "result_readout": null,
-  "result_readout_source": "llm_explain_stage",
-  "result_readout_fallback_used": false,
-  "result_readout_failure_mode": null,
-  "next_experiments": {
-    "version": "argus_next_experiments/v1",
-    "rows": [
-      {
-        "kind": "change_date_range",
-        "label": "Test a different date range",
-        "label_key": "chat.next_experiments.labels.change_date_range",
-        "why": {"code": "beat_benchmark", "params": {"points": 2.3}}
-      }
-    ]
-  }
-}
-```
-
-**Response: failed/canceled/expired**
-```json
-{
-  "job": {
-    "id": "uuid",
-    "conversation_id": "uuid",
-    "status": "failed",
-    "result_run_id": null,
-    "failure_code": "market_data_unavailable",
-    "failure_detail": "market_data_issue",
-    "retryable": true,
-    "finished_at": "timestamp"
-  },
-  "run": null,
-  "result_readout": null,
-  "result_readout_source": null,
-  "result_readout_fallback_used": null,
-  "result_readout_failure_mode": null,
-  "next_experiments": null
-}
-```
-
-**Error rules:**
-- `404 Not Found`: job is missing or not owned by the authenticated user.
-- `500 Server Error`: durable persistence is unavailable in a non-dev path.
-
-## `GET /backtests/{id}`
-
-**Response:**
-```json
-{
-  "run": {
-    "id": "uuid",
-    "conversation_id": "uuid",
-    "strategy_id": "uuid",
-    "status": "completed",
-    "asset_class": "equity",
-    "symbols": ["NVDA", "BYD"],
-    "allocation_method": "equal_weight",
-    "benchmark_symbol": "SPY",
-    "metrics": {
-      "aggregate": {},
-      "by_symbol": {}
-    },
-    "conversation_result_card": {},
-    "chart": {},
-    "trades": []
-  }
-}
-```
-
-*Note: `chart` and `trades` are detail-only and must not be returned in list endpoints (e.g. History).*
-
-Completed chat-launched backtests auto-capture P1 evidence sidecars. The
-result-card metadata may include `idea_id`, `idea_version_id`,
-`evidence_artifact_id`, `evidence_lifecycle`, `artifact_type = "backtest"`,
-and after explicit decision capture, `decision_note_id` and `decision_state`.
-The two decision fields are derived on each transcript read from
-`decision_notes`, which owns them; the stored card copy is not the source.
-These are stable ids/enums and must not be localized.
+The run and job routes are unregistered. No HTTP request starts or finalizes a backtest.
 
 ## `POST /evidence-artifacts/{id}/decision`
 
@@ -5365,479 +4870,12 @@ Deferred surfaces:
 
 ---
 
-# 17.2 Memory (registered, role-gated)
+# 17.3 Archived Personal finance routes
 
-User-confirmed memory for registered accounts. Assisted, not
-automatic: Argus proposes, the user confirms, and only confirmed content
-becomes a durable `MemoryRecord`. Memory never influences interpretation,
-routing, or simulation truth; it may only inform post-interpretation surfaces
-such as explanations and recall notes.
-
-Exposure model, checked in this order on every endpoint:
-
-1. A verified registered session is required before any memory code runs.
-2. The default-off `ARGUS_ENABLE_PERSONALIZATION_MEMORY` flag, a wired
-   process service, and a `private_alpha_allowlist` role of `admin` or
-   `developer` are all required. Any missing piece returns
-   `404 personalization_memory_unavailable`, so ordinary registered accounts
-   see exactly the flag-off state. Current production rollout (flag, roles,
-   semantic recall) is owned by
-   [PRODUCT.md Current production availability and planned changes](PRODUCT.md#current-production-availability-and-planned-changes);
-   this section owns only the request exposure checks.
-
-`GET /memory/availability` is a presentation probe returning
-`{"available": bool}` so clients can hide the surface entirely; it never
-touches the memory subsystem.
-
-Sensitivity is backend truth:
-- No request accepts a sensitivity claim; any attempt is a 422.
-- The backend classifies candidate content with one structured LLM call
-  against the nine canonical sensitivity flags. Any flag forces restriction;
-  `broker_credential` and `raw_conversation` are never storable regardless of
-  claimed status or user confirmation.
-- Classifier failure returns `503 memory_assessment_unavailable` and nothing
-  is stored. Restricted edits return `400 memory_sensitivity_restricted`.
-
-Endpoints (all under `/api/v1`):
-
-- `POST /memory/enable` `{categories[], idempotency_key?}` -> consent settings.
-- `GET /memory/settings` -> `{enabled, enabled_categories[]}`.
-- `POST /memory/candidates` -> propose an explicit-request candidate;
-  `{created, candidate?}`; suppressed proposals return `created: false`.
-- `POST /memory/candidates/saved-decision` -> propose remembering a saved
-  decision (the first earned opt-in moment).
-- `POST /memory/candidates/{id}/confirm` `{context?}` -> mints one record and
-  one consent receipt from exactly the assessed content that was proposed.
-- `POST /memory/candidates/{id}/decline` -> `{declined}`.
-- `GET /memory/records` -> inspectable records with provenance and consent.
-- `GET /memory/records/{id}/explanation` -> why and where it was stored.
-- `PATCH /memory/records/{id}` `{label?, value?}` -> re-assessed edit.
-- `DELETE /memory/records/{id}` -> delete with provider reconciliation state.
-- `POST /memory/retrieval` `{query, purpose, limit?}` -> bounded recall.
-- `POST /memory/disable` -> off, existing records kept.
-- `POST /memory/reset` -> everything deleted.
-- `GET /memory/export` -> readable portable
-  `argus.personalization-memory-export/v1` document as an attachment.
-
-Stored chat metadata compatibility (no live chat endpoint):
-- Completed ordinary turns may carry `memory_recalls` (record id, label,
-  value, category) in the final stream payload and assistant message
-  metadata. It is an annotation added after the turn finishes; it never
-  feeds back into a request.
-- Try next rows in `next_experiments` may carry `label_short` and
-  `label_short_key` beside `label` and `label_key`. The short form is the
-  same ask written for a narrow screen; the backend owns both, and the
-  client never derives one from the other.
-
----
-
-# 17.3 Financial accounts (first slice)
-
-Registered users record the financial accounts that make up their picture:
-create one, reopen it, edit its details, and record or correct its starting
-balance with preserved history. Spec:
-[`docs/specs/lanes/financial-accounts-first-slice.md`](specs/lanes/financial-accounts-first-slice.md).
-The original account slice is extended by the complete financial loop below.
-Transfers, refunds, imports, plans, extra spaces and household remain outside this batch.
-
-Behind the default-off `ARGUS_FINANCIAL_ACCOUNTS_ENABLED` flag. While it is
-off, or when durable mode has no `DATABASE_URL`, every route below returns
-`404 financial_accounts_unavailable` before authentication, so the surface
-does not exist for anyone. When enabled, each route requires a registered session
-and returns `401 unauthorized` if authentication fails.
-
-## Account shape
-
-```json
-{
-  "id": "uuid",
-  "type": "checking",
-  "nature": "asset",
-  "currency": "DOP",
-  "currency_fraction_digits": 2,
-  "nickname": "Cuenta nomina",
-  "archived": false,
-  "ownership_share_bps": 10000,
-  "version": 1,
-  "created_at": "2026-09-01T13:00:00Z",
-  "updated_at": "2026-09-01T13:00:00Z",
-  "balance": {
-    "state": "known",
-    "amount_minor": 1250000,
-    "amount": "12500.00",
-    "as_of": "2026-09-01T09:00:00-04:00",
-    "basis": "opening",
-    "activity_since_tracking_minor": 0
-  },
-  "opening": {
-    "record_id": "uuid",
-    "revision": 1,
-    "amount_minor": 1250000,
-    "amount": "12500.00",
-    "as_of": "2026-09-01T09:00:00-04:00",
-    "time_zone": "America/Santo_Domingo",
-    "reason": null,
-    "recorded_at": "2026-09-01T13:00:00Z",
-    "revisions": [
-      {
-        "revision": 1,
-        "amount_minor": 1250000,
-        "amount": "12500.00",
-        "as_of": "2026-09-01T09:00:00-04:00",
-        "time_zone": "America/Santo_Domingo",
-        "reason": null,
-        "recorded_by": "uuid",
-        "recorded_at": "2026-09-01T13:00:00Z"
-      }
-    ]
-  }
-}
-```
-
-- `type` is one of `cash`, `checking`, `savings`, `investment`, `credit_card`,
-  `other_debt`, `property`, `vehicle`, `other_asset`. `nature` derives from it
-  (`credit_card` and `other_debt` are liabilities) and is never stored.
-- `currency` is an ISO 4217 code. Creates and currency edits accept only codes
-  in the CLDR tender set the profile's `currency_override` already uses;
-  unknown codes are `422 currency_unsupported`. Reads format the stored code's
-  CLDR exponent without re-checking tender membership, so a later CLDR
-  retirement cannot break GET or list (same stored-currency contract as the
-  profile). Every stored amount is an integer count of minor units
-  (`amount_minor`); `amount` is the same value as a dot-decimal string. The
-  client formats separators for its locale and sends dot-decimal strings back.
-- A balance is the signed value to the owner. The person types a liability as
-  the positive amount owed; the server flips the sign once. A liability above
-  zero is credit in the person's favor.
-- `balance.state = "unknown"` means the account has no opening or balance check. It has
-  no amount and is never presented as zero. `activity_since_tracking_minor`
-  is the signed total of recorded activity in the complete financial loop.
-- `nickname` is optional, trimmed, at most 60 Unicode code points; blank
-  clears it. `ownership_share_bps` is 1 to 10,000 (default 10,000) and is a
-  fact about the item, never a permission.
-- `as_of` values render in the revision's stored IANA `time_zone` (default
-  `America/Santo_Domingo`) so a later zone change never reinterprets a date.
-  Projected `balance.as_of` and Home freshness use the stored zone of the
-  observation or activity that supplies that latest timestamp, not the
-  opening's zone.
-- `version` increments on every write that touches the account or its
-  records. `opening.revision` increments on every opening write.
-
-## `POST /api/v1/financial-accounts`
-
-`Idempotency-Key` is required with the
-[contract grammar](#contract-idempotency-admission): missing or blank is
-`400 idempotency_key_required`; whitespace or bad length is
-`422 validation_error`. The reservation key is
-`(user_id, "financial_accounts.create", Idempotency-Key)` and the identity is
-the canonical hash of the validated body (type, currency, trimmed nickname,
-share, and the opening's minor units, explicit `as_of`, and zone). Same key
-and identity returns the original account with `200` and writes nothing; same
-key with a different identity is `409 idempotency_conflict`. Keys are scoped to
-the user; another user's identical key is a different reservation.
-
-**Request:**
-```json
-{
-  "type": "checking",
-  "currency": "DOP",
-  "nickname": "Cuenta nomina",
-  "amount": "12500.00",
-  "as_of": "2026-09-01T09:00:00-04:00",
-  "time_zone": "America/Santo_Domingo",
-  "ownership_share_bps": 10000
-}
-```
-
-- `amount` is optional. Omitting it on a Personal money account records an
-  opening of 0 at `as_of`, so the balance reads 0.00. Property, vehicle and
-  other assets, and Business accounts, keep an omitted value unknown. Accounts
-  saved without an opening before this rule keep their unknown balance. More fraction
-  digits than the currency allows is `422 amount_precision`; anything but
-  digits with one optional dot and leading minus is `422 amount_invalid`; a
-  value whose minor units exceed what storage holds (signed 64-bit) is
-  `422 amount_out_of_range`. Input is never rounded.
-- `as_of` is optional and defaults to the creation instant. A future instant
-  is `422 date_in_future`; a missing UTC offset is `422 date_invalid`. An
-  unknown zone is `422 time_zone_invalid`. A nickname over 60 code points is
-  `422 nickname_invalid`.
-
-**Response:** `201` with the account shape on first write, `200` on an exact
-replay.
-
-## `GET /api/v1/financial-accounts`
-
-**Response:** `{"accounts": [...]}` with every account the caller owns, oldest
-first, archived accounts included and flagged.
-
-## `GET /api/v1/financial-accounts/{id}`
-
-**Response:** the account shape. An account that does not exist, belongs to
-another user, or has an id that is not a UUID is
-`404 financial_account_not_found`; the shape never differs. The same rule
-applies to `PATCH` and `PUT …/opening`.
-
-## `PATCH /api/v1/financial-accounts/{id}`
-
-**Request:**
-```json
-{
-  "expected_version": 1,
-  "nickname": "Nomina",
-  "type": "savings",
-  "currency": "USD",
-  "archived": false,
-  "ownership_share_bps": 5000
-}
-```
-
-- `expected_version` is required. A mismatch is `409 stale_version` and
-  changes nothing. A successful edit increments `version`.
-- Fields are optional and independent. `nickname: null` or blank clears it.
-- Currency locks once the account has a record: `422 currency_locked`. Type
-  locks once an expense, balance check, or value update exists (`422 type_locked`);
-  with only an opening, a change inside the same nature is allowed and a nature
-  flip is `422 nature_change_requires_empty_account`.
-- `archived` is organizational. It changes no record and no balance, and the
-  account stays in the owner's list and totals. Restore is `archived: false`.
-
-**Response:** `200` with the account shape.
-
-## `PUT /api/v1/financial-accounts/{id}/opening`
-
-Record the starting balance on an account that has none, or correct it.
-
-**Request:**
-```json
-{
-  "expected_version": 1,
-  "expected_revision": 1,
-  "amount": "12000.00",
-  "as_of": "2026-09-01T08:00:00-04:00",
-  "time_zone": "America/Santo_Domingo",
-  "reason": "typo in starting balance"
-}
-```
-
-- `expected_version` is required and is the account `version` from the
-  GET/list/edit response the caller is acting on. A mismatch is
-  `409 stale_version` and writes nothing. Binding the opening write to that
-  caller-visible version makes a concurrent currency or type edit between the
-  client's read and this PUT unrepresentable as a successful write: the amount
-  is signed and scaled only under metadata the caller already saw.
-- `expected_revision` is the current opening revision, or `null` when the
-  account has no opening yet. A mismatch is `409 stale_version` and writes
-  nothing. Storage re-checks both the caller-supplied account version and the
-  opening revision under lock.
-- A first opening needs `amount`; `reason` is optional. A correction needs a
-  non-empty `reason` of at most 200 code points (`422 reason_required`,
-  `422 reason_invalid`) and at least one of `amount`, `as_of`, `time_zone`
-  (`422 field_missing`). Unchanged fields carry forward.
-- Every write appends a revision with the acting user and server instant and
-  increments both `opening.revision` and `version`. Earlier revisions stay in
-  `opening.revisions`; nothing is rewritten. With no activity in this slice a
-  date change reorders nothing, and the revision is still stored.
-
-**Response:** `200` with the account shape.
-
-
-## Complete financial loop (authorized September 29, 2026)
-
-This extends the same registered-owner surface with expenses, corrections, checked
-balances and Home. All requests use the existing flag, identity, money parsing and
-account version. This is the bounded first financial loop, not the complete MVEE.
-This paragraph describes the original #745 scope. The current personal-money
-extension below authorizes income, transfers, card payments and refunds; ingestion,
-household and plans remain separate assignments.
-
-### Activity and preview
-
-`POST /financial-accounts/{id}/activity/preview` and
-`POST /financial-accounts/{id}/activity` accept:
-
-```json
-{
-  "expected_version": 1,
-  "amount": "2000.00",
-  "occurred_at": "2026-09-02T12:00:00-04:00",
-  "time_zone": "America/Santo_Domingo",
-  "note": "Groceries",
-  "category_id": null,
-  "coverage": []
-}
-```
-
-The original account-scoped command records expense only; the canonical personal-money command below adds the other kinds. `amount` must be positive; its balance movement
-is negative for both assets and liabilities. `note` is optional, at most 200
-Unicode code points. `category_id` is optional and accepts the server catalog IDs
-from `GET /financial-categories`. Its envelope is `{categories:[{id,kind:"expense"}]}`
-with IDs `other`, `groceries`, `dining`, `transport`, `housing`, `health`, `shopping`,
-`interest_fees`, matching the locked design. Clients localize these IDs, never invent money
-meaning from labels. `occurred_at` requires an offset and cannot be in the future.
-The stored IANA zone is retained independently of the server zone.
-
-`coverage` is a list of `{observation_id, included}` answers. An opening and a
-balance check are both observations. For an activity on or before an observation's
-local calendar day, the preview asks whether it was already included. On the
-observation's own day, an activity dated the day it was recorded carries its real
-entry time: when that time is after the observation, no question is asked. A
-backdated activity on that day has no real time and always asks. Answers stored under
-the earlier same-day rule stand. Each affected account lists
-`skipped_observations: [{observation_id, reason}]` where `reason` is
-`after_observation_day`, `entered_after_observation` or `blank_opening` (an opening
-recorded as 0 because the balance was left blank never covers activity, so all
-activity counts on top of it), so a skipped question is
-never silent; the same reasons are stored on the activity revision. The server
-decides the entry day from its own clock at preview and again at confirm, and returns
-it as `entered_on` in `reviewed_request`; a client value is ignored. A preview made
-before midnight and confirmed after it is refused, because the reviewed request no
-longer matches the previewed token, so a midnight crossing never flips "same day"
-silently. Balance checks and opening corrections keep the by-day
-rule: they include or ask about every activity on or before their day. An included expense remains included in every later eligible
-observation. Contradictory answers are rejected. Expenses after an observation day
-cannot be included in it. Amount equality never establishes inclusion.
-
-Preview returns `{account_version, ready, observations, before, after, preview_token}`.
-Each observation has `{observation_id, kind, as_of, time_zone, amount_minor, amount, included}`;
-`time_zone` belongs to that stored observation, independently of the activity or other accounts.
-`included` is null when an answer is needed. `before` and nullable `after` are
-BalanceResponse. A ready preview supplies a token over the validated complete
-input and account version. Confirmation adds `preview_token` and requires
-`Idempotency-Key`; a missing answer cannot be committed. The token is recomputed
-server-side under the account lock. A stale account returns `409 stale_version`
-without writing anything. Preview itself is read-only and reserves nothing.
-
-Corrections use `POST /financial-accounts/{id}/activity/{record_id}/preview` and
-`PATCH /financial-accounts/{id}/activity/{record_id}` with the same complete input
-plus `expected_revision` and a required `reason` of at most 200 code points. The
-preview makes the proposed current balance visible before confirmation. A date or
-amount change is reviewed again; previous revisions and confirmations remain.
-
-Create/correct returns `{account, activity, replayed}`. Activity is:
-
-```json
-{
-  "record_id": "uuid", "revision": 1, "kind": "expense",
-  "amount_minor": 200000, "amount": "2000.00",
-  "balance_movement_minor": -200000,
-  "occurred_at": "2026-09-02T12:00:00-04:00",
-  "time_zone": "America/Santo_Domingo", "note": "Groceries",
-  "category_id": null, "reason": null,
-  "recorded_at": "2026-09-02T16:01:00Z", "recorded_by": "uuid",
-  "coverage": []
-}
-```
-
-`GET /financial-accounts/{id}/activity?limit=20&cursor=...` returns
-`{items, next_cursor}` ordered by occurred_at and record ID, descending. Limit is
-1..100. Cursors bind account and account version; a write requires refreshing the
-list instead of mixing pages from different snapshots. Activity detail at
-`GET /financial-accounts/{id}/activity/{record_id}` returns the current item.
-`GET /financial-accounts/{id}/activity/{record_id}/history` has the same bounded
-page envelope for revisions, newest first. Account GET does not embed these lists.
-
-### Checked balance
-
-`POST /financial-accounts/{id}/balance-checks/preview` accepts:
-
-```json
-{
-  "expected_version": 2, "amount": "7500.00",
-  "as_of": "2026-09-03T12:00:00-04:00",
-  "time_zone": "America/Santo_Domingo", "source": "manual", "note": null
-}
-```
-
-It returns `{account_version, currency, currency_fraction_digits,
-expected_amount_minor, observed_amount_minor, difference_minor, as_of,
-time_zone, preview_token}`. The amount uses the existing account sign convention,
-including positive typed debt owed. Expected/difference are null for unknown
-prior position. The confirmation POST to `/balance-checks` adds `preview_token`
-and `Idempotency-Key`; it atomically stores expected/observed/difference, reviewed
-account version, source, author, time and covered expense revisions. Response is
-`{account, check, replayed}`. A check has `{record_id, revision, kind, as_of,
-time_zone, source, expected_amount_minor, observed_amount_minor, difference_minor,
-unexplained_minor, note, recorded_at, recorded_by}`. `kind` is `balance_check` or
-`value_update` for recorded valuation accounts. Neither is spending or income.
-A zero difference is a check with zero adjustment, not fabricated activity.
-
-`GET /financial-accounts/{id}/balance-checks?limit=20&cursor=...` returns
-`{items,next_cursor}`. Original confirmation values never change. `unexplained_minor`
-is current explanation after explicit late activity/corrections, and never claims
-source matching from arithmetic alone. A partial included expense leaves a partial
-discrepancy. The latest observed position remains authoritative for included
-activity; excluded/new activity changes current balance.
-
-For this implementation batch, new checks must be at or after the latest
-observation's local day. Earlier insertion returns `422 check_before_latest_observation`
-and must be presented as unsupported in this build. This is a visible technical
-limitation, not an approved MVEE deferral. Same-day checks have an explicit server
-confirmation order; date-only expense input never supplies that order.
-
-### Opening with activity
-
-Existing opening PUT remains compatible for accounts without activity. With
-activity, `POST /financial-accounts/{id}/opening/preview` uses WriteOpeningRequest
-plus an explicit `as_of` for a new opening and `coverage` entries `{activity_id,included}` for each existing expense on or
-before the proposed opening day. It returns `{account_version,ready,activities,
-before,after,preview_token}`. Confirmation PUT supplies the token and answers.
-Unknown-to-known opening and corrections must not silently double-charge earlier
-expenses. Changing an opening behind a check changes its current explanation,
-not the immutable observed amount. An opening after an existing check is rejected
-as `422 opening_after_check`. New and corrected openings participate in the same
-account lock and preserve their existing append-only revision history.
-
-### Home and shared balance read
-
-BalanceResponse adds basis `balance_check` alongside `opening`, and the signed
-`activity_since_tracking_minor` is populated even when position is unknown.
-No opening/check still means unknown after recording expenses. There is no amount
-for an unknown balance. A checked balance does not imply complete expense coverage.
-
-`GET /financial-home` returns:
-
-```json
-{
-  "currencies": [{
-    "currency": "DOP", "currency_fraction_digits": 2,
-    "assets_minor": "750000", "cash_minor": "750000",
-    "other_assets_minor": "0", "debts_minor": "0", "net_worth_minor": "750000",
-    "known_accounts": 1, "unknown_accounts": 0,
-    "recorded_spending_minor": "200000", "as_of": "2026-09-03T12:00:00-04:00"
-  }],
-  "recent_activity": [], "recorded_at": "2026-09-03T16:01:00Z"
-}
-```
-
-All Home aggregate `*_minor` fields are exact decimal-integer strings, so valid
-account totals cannot overflow a native Int64 decoder. Per-account/activity amounts
-remain Int64. `debts_minor` is a nonnegative magnitude. `cash_minor` sums positive
-cash/checking/savings position; `other_assets_minor` sums other positive position.
-`assets_minor` is their sum. `as_of` is the latest underlying recorded financial
-date, distinct from response `recorded_at`. Unknown balances are excluded from
-known subtotals and explicitly counted; zero known balances remain known.
-
-Totals derive from the same account projection, include archived accounts and
-remain separate per currency. Personal ownership shares apply to position with
-integer half-even minor-unit rounding once per account. Positive position is an
-asset, negative position a debt, including bank overdrafts and credit-card credit.
-Spending is the recorded expense total, not complete spending or an affordability
-forecast. Recent activity is bounded to five rows. Each item is the activity response plus
-`account_id`, `account_nickname`, `currency`, and `currency_fraction_digits`.
-Opening preview `activities` items contain `activity_id`, `amount_minor`, `amount`,
-`occurred_at`, `note`, and nullable `included`. Check `note` is optional, at most
-200 Unicode code points, and persists without becoming correction provenance.
-
-### Replay, isolation and failure
-
-Activity, check and activity-aware opening writes are atomic with their scoped
-idempotency receipt. Same key and complete body replays the accepted record/revision
-before stale-version validation, even after the account advances. The returned
-account is the current projection, while the operation item identifies the accepted
-revision. A changed body returns 409 idempotency_conflict. No partial record,
-coverage or receipt survives a failed transaction. One account row lock serializes
-metadata, opening, activity and check writes. Reads use one coherent snapshot.
-All relation keys enforce the same owner/account. Cross-owner requests retain
-the existing refusal shape. No production client holds a direct write grant.
+The Personal accounts, activities, home, plan, search and import review routes
+are no longer mounted. Business keeps its own accounts, reporting, search and
+receipt review routes. The shared ledger, historical rows, saved-source removal
+and account erasure remain.
 
 ---
 
@@ -5950,17 +4988,6 @@ Feature flags may be returned in session/profile responses.
 
 For Alpha, the Settings "Upgrade" button may be shown behind a feature flag as a visual placeholder only. No billing, entitlement mutation, or upgrade API behavior is implemented.
 
-Backend runtime flags may also control internal engine behavior. Execution realism
-is active by default behind `ARGUS_ENABLE_EXECUTION_REALISM`, while modeled costs
-remain opt-in per idea. An explicit `false|0|off|no` value is the kill switch: it
-forces zero modeled costs and hides the cost surfaces, and nothing else. Metric
-math is one path in both flag states, so a kill-switch run is byte-identical to
-a flag-on run with no stated costs; the switch does not restore the
-pre-baseline arithmetic that existed before #468 (see "Pre-trade baseline").
-Runs without stated fees or slippage stay canonical "no fees/slippage". With the
-kill switch engaged, confirmation cards omit
-`capabilities.execution_costs_editable` and result cards omit `execution_costs`.
-
 ---
 
 # 20. Non-Negotiable Rules
@@ -6014,559 +5041,29 @@ If no, it likely should wait.
 > [!NOTE]
 > Keep `summary` out entirely and use `metrics` everywhere. “Summary” can later become an AI-written explanation, while `metrics` stays machine-readable.
 
-## Personal money activities (authorized September 29, 2026)
+# 17.4 Beta invites, founder group link and code gate
 
-Canonical routes, all under `/api/v1` and the existing registered-owner/default-off gate:
-- `POST /financial-activities/preview`, `POST /financial-activities`
-- `GET /financial-activities/{id}`, `GET /financial-activities/{id}/history`
-- `POST /financial-activities/{id}/preview`, `PATCH /financial-activities/{id}`
-- `GET /financial-activities/options`: `{accounts:[FinancialAccountResponse],eligibility:{kind:[account_type]},destination_eligibility:{paired_kind:[account_type]},categories:[string],sources:[string]}`.
-- `GET /financial-activities/purchases?currency=DOP`: `{items:[Activity]}`; each purchase adds `refunded_minor` and `refundable_minor`.
-
-The full command is `{kind,account_id?,source_account_id?,destination_account_id?,amount,destination_amount?,principal?,interest?,fees?,reversal_of_activity_id?,occurred_at,time_zone,note?,category_id?,source_id?,purchase_activity_id?,expected_revision?,reason?,expected_versions,coverage,preview_token?}`.
-Kind is `expense|income|transfer|card_payment|refund|debt_payment|payment_reversal`, immutable on correction. Loan splits and payment-return references follow the connected debt-payment contract below.
-Singles use account_id; pairs use source/destination. Irrelevant non-null fields fail.
-Amount is a positive decimal string; occurred_at requires an offset and cannot be
-future. Zone defaults to America/Santo_Domingo. Note/reason max 200 characters.
-Correction requires current expected_revision and nonempty reason. Expense/refund
-category is optional; income source is `salary|remittance|interest|other` or null.
-Linked refund category normalizes from purchase; an explicitly different value fails.
-Explicit `purchase_activity_id:null` unlinks; omission on a refund correction preserves
-the existing link and preview emits it explicitly. Cap errors never silently unlink.
-Expected_versions maps UUID to account version. Coverage is
-`[{account_id,observation_id,included}]`.
-
-Preview is `{ready,expected_versions,affected_accounts,reviewed_request,preview_token}`.
-Each affected account is `{account_id,currency,currency_fraction_digits,before,after,
-observations,skipped_observations,unexplained_before,unexplained_after}`. Before/after use BalanceResponse;
-after/unexplained_after are null until ready. Unexplained maps check UUID to nullable
-signed minor units. Observations use existing ObservationQuestion. Include all old/new
-leg accounts and old/new linked purchase accounts, even unchanged dependencies.
-Preview validates supplied version hints and returns the entire required version map.
-Ready reviewed_request is the normalized full command, with canonical category,
-complete expected_versions and preview_token null. Confirm sends exactly this command
-with the token and Idempotency-Key. Complete exact account-version set, activity
-revision and token must match under locks; stale writes change nothing.
-
-Activity is `{activity_id,revision,kind,amount_minor,amount,currency,
-currency_fraction_digits,occurred_at,time_zone,note,category_id,source_id,
-purchase_activity_id,purchase_revision,principal_minor,interest_minor,fees_minor,reversal_of_activity_id,reversal_of_revision,reason,recorded_at,recorded_by,legs}`.
-Leg is `{record_id,record_revision,account_id,role,amount_minor,amount,currency,currency_fraction_digits,balance_movement_minor,coverage}`;
-role is `single|source|destination`; coverage uses legacy CoverageAnswer.
-Write returns `{activity,accounts:[FinancialAccountResponse],replayed}`: accepted
-historical revision plus all affected accounts' current projections. History is
-`{items:[Activity],next_cursor:null}`, newest first. Account activity additionally
-exposes activity_id, role and active; retired legs have zero movement and active false.
-Home recent activity shows each paired operation once.
-
-Income admits cash/checking/savings/investment; expense/refund cash/checking/savings/
-credit_card. Transfer connects distinct cash/checking/savings/investment accounts;
-card payment uses those sources and credit_card destination. Payments, returns and linked refunds
-require the same currency. Transfers follow the paired-amount contract below. No FX conversion. Loan principal, interest and fees use the explicit
-`debt_payment` split below; no missing allocation is inferred. Positive card balance exposes credit_minor
-in BalanceResponse. Unknown remains unknown after activity.
-
-### Paired transfer amounts, default-off (#820)
-
-`amount` retains the source amount. `destination_amount` is an optional decimal
-string of at most 40 characters. Only transfers accept a non-null destination
-amount. Mixed currencies require both positive actual amounts, independently
-parsed in each canonical account currency. No exchange rate is supplied or stored.
-Same-currency transfers without the field keep equal legs. An explicit pair in
-one currency must be equal in minor units. Each visible response leg owns its
-formatted amount, minor amount, currency and fraction digits. When the source is
-hidden, the legacy top-level amount stays null and its required currency fields
-derive from the first visible leg. Hidden source denomination is not disclosed.
-
-`CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED` defaults to false and rejects mixed-currency
-preview and confirmation with `cross_currency_transfers_disabled`. While enabled
-locally, a missing received amount fails with `destination_amount_required`; an
-unequal same-currency pair fails with `transfer_amount_mismatch`. Non-transfer
-second amounts fail with `field_not_applicable`. Existing precision, range,
-positive-amount, access, revision and preview errors retain their contracts.
-
-A null or absent `destination_amount` is omitted from request serialization,
-including nested Household and Plan commands. Other explicit nulls are preserved.
-A supplied amount participates in existing preview and receipt hashes. Corrections
-replace the complete pair under the existing atomic revision and retry rules.
-Current Plan eligibility and credits require every leg to have the Plan currency.
-Mixed-currency Plan credit needs a separate accepted contract. Native entry,
-readback, correction and retry acceptance must pass before hosted activation.
-See [the accepted transfer contract](specs/lanes/cuadrao-cross-currency-transfers.md).
-
-Linked refunds target owned expenses, cannot precede purchase local financial date,
-and cumulative current linked refunds cannot exceed purchase. Purchase corrections
-cannot reduce below refunded amount, move after a linked refund, or change category
-while refunds are linked. Error directs explicit refund correction/unlink then purchase
-correction and optional relink. Purchase account correction preserves identity/links.
-
-`GET /financial-home?month=2026-09&time_zone=America/Santo_Domingo` adds
-`period:{month,time_zone,start_at,end_at_exclusive}`, `coverage:"recorded_only"`, and
-currency string integers gross_income_minor, gross_purchases_minor, refunds_minor,
-net_spending_minor. Default month uses the clock in the requested zone. Omitted
-zone uses the saved Plan reporting zone, initially America/Santo_Domingo. The
-half-open monthly interval controls received-month refund attribution. Net
-may be negative. Transfers and card payments contribute zero. Loan payments contribute
-only interest plus fees to gross_purchases_minor; returned loan costs contribute
-to refunds_minor in their actual return month. Principal never counts as spending.
-The compatibility field recorded_spending_minor remains lifetime gross active expense
-activity only, excluding refunds and loan-payment costs; it is distinct from the
-shared monthly gross/net spending fields. Activity uses full transaction amounts;
-position retains personal shares. Archived accounts remain in summaries.
-
-Legacy expense URLs, IDs and request receipt hashes stay replayable through the same
-planner/projection. Moved/retired legs cannot be independently corrected. Existing
-check/opening coverage behavior stays exact-revision and append-only.
-
-## Connected personal Plan and Home (September 29, 2026)
-
-All `/api/v1/financial-plan` routes reuse the financial-account exposure and registered-owner
-boundary. Cash expectations do not write balances. There is no FX conversion;
-connected debt-payment plans extend this same projection as specified below.
-
-`GET /financial-plan?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` returns the shared
-Plan/Home projection. Defaults are today through 30 days later in the saved time zone;
-start must be today and end is inclusive, at most 366 days later. A request without
-parameters always receives that default window, whatever longer `end_date` an earlier
-request used. Home's rolling next-30-days Coming up must read this route with no
-parameters, and Plan may request a longer `end_date` for its own exploration from the
-same projection service. Native Home adopts this independent window through #824's
-connected Upcoming work. The response is:
-
-```
-{home:HomeResponse,selection:{version,account_ids:[uuid],time_zone},accounts:[FinancialAccountResponse],
- expectations:[Expectation],occurrences:[Occurrence],currencies:[ForecastCurrency],
- start_date,end_date,coverage:"recorded_and_expected",has_expectations:boolean}
-```
-
-`Expectation` is `{id,version,kind:"income"|"bill",title,currency,currency_fraction_digits,
-amount_minor,amount,account_id:uuid|null,schedule:Schedule,archived:boolean,
-earliest_effective_date:date}`. Title is trimmed, 1..100 characters. `amount` is the
-existing positive dot-decimal string; `amount_minor` is an integer. Account is optional,
-but if selected must be owned cash/checking/savings in the same currency.
-`Schedule` is `{cadence:"once"|"weekly"|"every_two_weeks"|"monthly"|"twice_monthly",
-start_date:date,end_date:date|null,month_days:[integer]}`. Monthly defaults to the start
-day; twice-monthly requires two distinct days from 1..31, where 31 means month end.
-Short months clamp each anchor without drift and deduplicate coincident dates.
-All dates use the owner's saved reporting zone. Expectations retain their scheduled
-calendar dates when that zone changes. An explicitly bounded schedule spans at most ten years; no end date repeats until edited.
-
-`POST /financial-plan/expectations` accepts
-`{kind,title,currency,amount,account_id:null|uuid,schedule}`. `PATCH /financial-plan/expectations/{id}`
-accepts `{expected_version,title?,amount?,account_id?,schedule?,effective_date?,archived?}`.
-Kind/currency are immutable. Every write requires `Idempotency-Key`. Response is
-`{expectation:Expectation,replayed:boolean}`. A full structural edit means schedule or
-account changes. Its cutover defaults to `earliest_effective_date`, the later of today
-and the day after the last explicitly fulfilled occurrence, including future prepaid
-occurrences. An earlier cutover returns `422 plan_cutover_unsafe` with
-`earliest_effective_date` in the problem. New schedule start must be on/after cutover.
-Older schedule segments end before cutover. Title/amount edits update pending
-occurrences only and preserve every linked occurrence's snapshot and identity.
-Archiving hides pending movements but retains fulfilled history; restoring reuses it.
-No operation removes actual activity or changes its immutable kind.
-
-`PUT /financial-plan/selection` accepts `{expected_version,account_ids:[uuid],time_zone}`
-and returns `{selection,replayed}`. Version starts at zero with an empty selection and
-America/Santo_Domingo. Explicit empty stays empty. No account is silently included.
-The UI may propose eligible accounts and then save the reviewed selection.
-
-`Occurrence` is `{id,expectation_id,expectation_version,kind,title,currency,
-currency_fraction_digits,amount_minor,amount,account_id:uuid|null,due_date,projection_date,
-status:"planned"|"fulfilled"|"needs_review",activity_id:uuid|null,activity_revision:integer|null,
-exclusion_reason:null|"account_unassigned"|"account_not_selected"|"link_needs_review"|"account_changed",
-overdue:boolean}`. IDs are opaque stable strings. Linked snapshots survive edits.
-An activity account/currency mismatch yields needs_review and excludes that ambiguous
-occurrence from projection until explicitly relinked. Amount/date correction keeps
-explicit fulfillment. Refunds never reopen paid bills. Read status derives from the
-current canonical activity, not a stored completion flag.
-
-`POST /financial-plan/occurrences/{id}/fulfillment/preview` accepts
-`{expected_version:integer,activity:MoneyRequest}`. It returns
-`{occurrence:Occurrence,money:MoneyPreviewResponse}`. Use money.reviewed_request with
-money.preview_token in the confirmation body at the same path without `/preview`.
-Confirmation requires Idempotency-Key and returns
-`{occurrence:Occurrence,activity:MoneyActivityResponse,accounts:[FinancialAccountResponse],replayed}`.
-The entry must use the occurrence's selected cash account, currency and corresponding
-kind (bill becomes expense). Actual amount/date may differ and use existing money
-preview, observation coverage and correction rules. Activity and link commit together.
-
-`GET /financial-plan/occurrences/{id}/candidates` returns `{items:[MoneyActivityResponse]}`
-for current owner/direction/currency/account matches not linked elsewhere. Explicit
-linking uses `POST /financial-plan/occurrences/{id}/link` with
-`{expected_version,activity_id,activity_revision}` and Idempotency-Key. It returns
-`{occurrence,replayed}`. The selected activity detail is the review; no second preview
-route is needed. A changed activity revision is stale. Relinking replaces only this
-occurrence's link, preserves its expectation snapshot and never creates activity.
-One actual activity may fulfill only one occurrence. A different new activity cannot
-be created for an already linked occurrence; use its original entry or explicit relink.
-
-`ForecastCurrency` is `{currency,currency_fraction_digits,account_ids:[uuid],
-unknown_account_ids:[uuid],known_starting_minor:string,starting_minor:string|null,
-expected_income_minor:string,expected_bills_minor:string,net_cash_change_minor:string,
-ending_minor:string|null,first_shortfall_date:date|null,as_of:datetime|null,
-points:[{date,occurrence_id:uuid|null,change_minor:string,known_balance_minor:string,balance_minor:string|null}],
-order:"bills_before_income"}`. Points always begin with a zero-change baseline at start_date
-and null occurrence_id. Account-only edits retain cadence and choose the next scheduled
-date on/after the safe cutover automatically. Signed starting cash includes overdrafts. Any unknown
-included balance makes starting/ending/points totals null while known subtotals remain.
-Unfulfilled overdue movements project at start_date with their actual due_date retained.
-Same-day bills precede income, conservatively exposing a possible intraday shortfall;
-order is date-only, not a claim about transaction times. No expectations is incomplete
-coverage, never a claim future expenses are zero. Actual totals remain separate in the
-existing financial-home response. Both native Home and Plan consume this one projection.
-
-Pending expectations whose selected account changes type/currency expose account_changed.
-A selection that no longer identifies a cash account stays visible but contributes no
-cash total. Archived cash accounts remain included, consistent with recorded Home.
-
-`home` reuses the complete existing financial-home response, including recorded monthly
-totals and recent activity, derived from the same repeatable-read snapshot as the
-forecast. Native Home consumes this field with the forecast. The standalone financial-home
-route remains compatible for other callers.
-
-Forecast positions use the same per-account ownership attribution and rounding as
-recorded Home. Each expected whole-account movement changes that account's projected
-whole balance before attribution; its attributed delta supplies forecast totals.
-This keeps fulfillment continuous even at fractional-share minor-unit boundaries.
-Unknown account starting balances remain unknown and are excluded from known
-subtotals; their expected attributed movements remain visible without inventing a
-starting position. Saved selected accounts remain removable if archived or no
-longer eligible. Expectation UUID paths normalize before lookup and receipt scoping.
-
-## Connected financial Search
-
-`GET /api/v1/financial-search` uses the financial-accounts exposure and registered
-owner gate. It does not search conversations or legacy collections. Parameters are
-`q` (0–512 characters, default empty), `kind` (`account`, `activity`,
-`expectation`, or omitted for all), optional ISO `currency`, `limit` (1–50,
-default 20), and opaque `cursor` (maximum 2048 characters).
-
-The response is `{items, next_cursor}`. Each item is a discriminated union:
-`{kind: "account", account: FinancialAccountResponse}`,
-`{kind: "activity", activity: MoneyActivityResponse, archived: boolean}`, or
-`{kind: "expectation", expectation: Expectation}`. IDs, money, currency, notes,
-state and archive status derive from those existing domain projections. Activity
-IDs are logical activity IDs, never transfer legs or obsolete correction revisions.
-An activity is labeled archived when any current participating account is archived.
-
-Empty queries browse grouped results in account, activity, expectation order.
-Within a group, normalized title/note then canonical ID supplies stable ordering.
-Text matching is case/accent insensitive; punctuation in a query is literal, never
-a SQL wildcard. Only current owned records participate, including archived ones.
-Cursors bind owner, normalized query, kind, currency and a digest of the complete
-matching snapshot. Changed snapshots return `409 financial_search_stale_cursor`;
-malformed/mismatched cursors return `422 financial_search_invalid_cursor`. Clients
-refresh from page one and replace their retained visible range atomically, with at
-most one automatic stale-cursor restart before showing Retry. Response pages are
-bounded; database loading currently reuses the full owner snapshot and is not
-claimed to be bounded database work.
-
-This route reads only Personal records. The same matching, given a Business
-space as its scope, serves `GET /api/v1/business/search` (Business pilot below).
-
-`GET /api/v1/financial-plan/expectations/{expectation_id}` returns the existing
-`Expectation` projection, including archived or out-of-forecast-window records.
-Missing and other-owner IDs both return the existing financial-record 404.
-
-The iPhone keeps only an owner-scoped origin descriptor (query, kind, currency,
-loaded-page count and visible-row ID) across relaunch. Results are memory-only and
-refetched before restoration. Sign-out clears the descriptor; owner/generation
-guards reject stale results. Existing financial detail/edit controls retain domain
-ownership. Accepted changes invalidate Search and return refreshes its loaded range
-while preserving the origin and surviving row anchor.
-
-## Connected personal spending budgets (September 29, 2026)
-
-Budgets use one calendar month (`YYYY-MM`) in the saved Plan reporting time zone,
-one currency, explicitly selected owned accounts and expense categories, and an
-explicit `include_uncategorized` choice. There is no rollover. Changing the Plan
-zone re-evaluates the month boundaries without changing activity timestamps.
-
-`POST /api/v1/financial-plan/budgets` accepts
-`{name,limit,currency,month,account_ids:[uuid],category_ids:[string],include_uncategorized}`.
-`limit` is a positive decimal string parsed with the canonical currency exponent.
-Accounts must support expenses in that currency, including credit cards. At least
-one account and one category or Uncategorized must be selected. Duplicate scope
-members fail. `PATCH /financial-plan/budgets/{id}` accepts `expected_version` and
-any definition fields above, or `archived`. Both commands require Idempotency-Key
-and return `{budget:BudgetDefinition,replayed}`. Exact active scope duplicates
-return `409 budget_scope_conflict`, including restoration conflicts. Removal is
-reversible archive, never deletion of activity. Missing and other-owner IDs share
-the existing financial-record 404. Replay precedes version checks. Archiving
-retains ownership checks but tolerates an account whose type/currency changed;
-restoring validates the current eligible scope before activation.
-
-`BudgetDefinition` is `{id,version,name,limit_minor,limit,currency,
-currency_fraction_digits,month,account_ids,category_ids,include_uncategorized,archived}`.
-`GET /financial-plan/budgets/{id}` returns `BudgetProgress`, including archived
-budgets. `BudgetProgress` is `{budget,period,gross_purchases_minor,refunds_minor,
-spent_minor,remaining_minor,over_budget_minor,contributors}`. Period uses the
-existing `{month,time_zone,start_at,end_at_exclusive}` shape. Aggregate minor-unit
-amounts are signed decimal strings. `remaining_minor` is limit minus spent;
-`over_budget_minor` is max(spent minus limit, zero). The UI shows overage when
-remaining is negative. Contributors are current `MoneyActivityResponse`
-rows; their matched collection owns both the totals and detail navigation.
-`GET /financial-plan` adds `budgets:[BudgetProgress]`; nested and standalone Home
-add the same active budget projections as `budgets`, from the same owner snapshot.
-
-Recording owns actual spending. Expenses add their full recorded amount. Refunds
-subtract it, and net spending may be negative. Transfers and card payments add
-zero. A linked refund uses the current original purchase's account and category
-for scope, even when deposited elsewhere or when the purchase was in a previous
-month. The refund counts in its received month. Unlinked refunds use their own
-recorded account and category. Corrections re-evaluate the current activity and
-scope. Budget limits never change balances, cash forecasts, or bill fulfillment.
-
-Financial Search adds `kind=budget` and `{kind:"budget",budget:BudgetDefinition}`
-hits with the existing owner/filter/snapshot cursor contract and live detail
-route. The iPhone reuses the owner-scoped exact-command write journal for budget
-commands and retains budget/contributor navigation within its originating tab.
-
-## Connected personal savings goals
-
-Goals reuse the registered-owner `/financial-plan` gate, owner transaction and
-Idempotency-Key receipt replay before version checks. Inputs use decimal strings;
-stored amounts use integer minor units; derived aggregate amounts use strings.
-Currency is immutable. Goal commands never change money except an explicitly
-reviewed new contribution recorded through the existing Money command.
-
-`POST /financial-plan/goals` accepts `{name,currency,target,target_date?,
-destination_account_id?,contribution_plan?}`. The optional plan contains
-`{source_account_id,amount,schedule:Schedule}` and requires a destination.
-`PATCH /financial-plan/goals/{id}` accepts `{expected_version,name?,target?,
-target_date?,destination_account_id?,contribution_plan?,effective_date?,archived?}`.
-Null clears optional setup. Schedule cutover protects fulfilled/prepaid dates.
-Both return `{goal:GoalProgress,replayed}`. `GET /financial-plan/goals/{id}` returns
-GoalProgress. Plan adds `goals` and `goal_pools`; Home adds active `goals`.
-Search adds `kind=goal` with the same current goal detail projection.
-
-GoalProgress includes definition, assigned_minor, supported_minor,
-independently_backed_minor, remaining_minor, state, reasons, pools, contributions,
-planned_minor, projected_minor and projection_end_date. Unknown or shared-disputed
-support is null. Independently backed partial support is separately labeled.
-Reached requires resolved support at target with no review issue.
-
-`PUT /financial-plan/goals/allocations` accepts `{changes:[{goal_id,
-expected_version,account_id,amount,release_claim_ids:[]}],expected_account_versions}`.
-Version keys are account UUIDs. Each amount replaces that goal/account's assigned
-total. Explicit released links stop counting; retained linked components determine
-the remaining unlinked residual. All changes commit together and return
-`{goals,pools,replayed}`. Increased claims need known sufficient backing. Reductions
-remain allowed during a deficit. No allocation posts activity or changes balances.
-
-`GET /financial-plan/goals/{id}/contributions/candidates` returns eligible unclaimed
-current transfers. `POST /financial-plan/goals/{id}/contributions/link` accepts
-`{expected_version,activity_id,activity_revision,treatment:"add"|"included",
-occurrence_id?,expected_account_versions}` and returns `{goal,replayed}`. Included
-partitions unlinked assignment. Assigning 600 then including a transfer of 200
-leaves residual 400 plus current 200. Correction to 150 yields 550. The reviewed
-original amount is provenance only. One full destination personal amount belongs
-to one goal; its own occurrence can share that same claim without another credit.
-
-`POST /financial-plan/goals/{id}/contributions/preview` and `/contributions` accept
-`{expected_version,activity:MoneyRequest,occurrence_id?}`. Preview returns
-`{goal,money:MoneyPreviewResponse}`. Confirmation uses reviewed_request and
-preview_token and returns `{goal,activity,accounts,replayed}`. Recording and claim
-commit atomically. `POST /financial-plan/goals/{id}/contributions/{claim_id}/release`
-accepts `{expected_version}` and returns `{goal,replayed}`. Stop counting never
-changes money or reopens a fulfilled occurrence.
-
-Backing uses known current personal Recording position in same-currency cash,
-checking and savings. Account and goal archive retain backing/claims; goal archive
-suspends pending schedules. Pools report backing, assigned, available, shortfall
-and affected goals. Shared shortages make affected support null. One claimant
-supports min(claim,backing) with Needs review. Unknown cannot fund a new positive
-claim. Current original corrections propagate; incompatible or missing originals
-require review, never a stale-amount fallback. No general activity removal API is
-added. Reverse transfers change backing without inferring cancellation.
-
-Goal occurrences use kind `goal_transfer`, goal_id, nullable expectation_id and
-source/destination_account_id. The existing Schedule/occurrence owner handles
-recurrence and cutover. Forecasts apply selected signed account legs with current
-personal-share rounding and report transfer_effect_minor separately from income,
-bills and spending. Fulfilled and disputed links exclude another forecast payment.
-Planned/projection values remain separate from supported actual savings.
-
-Each GoalProgress also supplies `components:[{account_id,assigned_minor,
-supported_minor}]`. Allocation editors display these server-derived current
-per-account assignments and send explicit replacement intentions; clients do not
-reconstruct linked amounts or pool support. `GoalPool.account_name` is nullable,
-matching the existing optional Recording nickname.
-
-Contribution preview also returns `pools:[GoalPool]` for the reviewed projected
-account snapshot. The native money review shows supported goal progress after the
-contribution and any affected source-account shortfall before confirmation.
-
-
-## Connected personal debt-payment plans
-
-Registered owners use `POST /financial-plan/debts`, `GET/PATCH /financial-plan/debts/{id}` and `GET /{id}/payments/candidates`, `POST /{id}/payments/link`, `POST /{id}/payments/preview`, `POST /{id}/payments` under that debt prefix. Writes require `Idempotency-Key` and use existing owner-serialized Plan receipts. Debt creation takes `debt_account_id`, `name`, `source_account_id`, exact decimal `amount`, existing `schedule`, optional `assumptions`. Currency derives from the immutable debt account. Edits take `expected_version`, optional name/funding/amount/schedule/archive/assumptions and `effective_date`; schedule cutover preserves every claimed occurrence.
-
-Optional scenario assumptions take `annual_rate_percent`, explicit `recurring_fees`, `first_period_start`, `no_new_borrowing:true`. This is a fixed monthly arrears model for the recorded amount owed, including cards; it does not reproduce card billing rules. Unknown balance/terms, unsupported cadence, ambiguous period boundaries, overdue/review-needed payments or insufficient scheduled payments produce typed `payoff.state=unavailable` and a reason. Conditional payoff never records payment splits or clears actual debt. Explicit zero rate and fees are supported; absent values are not zero.
-
-Payment record/preview takes `expected_version`, canonical `activity`, optional `occurrence_id`. Linking takes `expected_version`, `activity_id`, `activity_revision`, optional `occurrence_id`, `expected_account_versions`. Linking changes no balances. Multiple payments can fulfill one debt occurrence. Extras reduce recorded debt without fulfilling future dates. Debt progress returns `debt`, Recording `balance`, `state` (`active`, `unknown`, `recorded_clear`, `needs_review`), `payoff`, `payments`, `occurrences`. Each debt occurrence carries `debt_plan_id`, `paid_minor`, `remaining_minor`. Shared Home/Plan forecasts use only that remainder. Known zero/credit is recorded clear; a later current correction/return reopens it. Archive suppresses future intentions and preserves actuals/history. Claimed debt occurrences remain readable with their current paid/remainder amounts and `exclusion_reason: plan_archived`; their remainder is excluded from forecast totals until restoration.
-
-Money activities add `debt_payment` and `payment_reversal`. A loan payment requires explicit decimal `amount`, `principal`, `interest`, `fees`, two same-currency accounts and ordinary preview/confirm coverage. Total must equal the nonnegative split. Funding loses total; other debt gains principal. The existing `interest_fees` category is the default cost scope; an existing explicit category override is retained. Card payment remains an equal-leg movement with no spending. A real return is a NEW dated `payment_reversal` referencing `reversal_of_activity_id` and original accounts. Loan return components are explicit; card returns use amount only. Cumulative returns are capped component by component against the current original. Original and return corrections enforce current linked caps and dates. Returns restore cash, increase debt and reverse costs in their own period. They never erase or zero the historical payment.
-
-Canonical activity responses add `principal_minor`, `interest_minor`, `fees_minor`, `reversal_of_activity_id`, `reversal_of_revision`. Spending contributors also expose `counted_spending_minor`, the contextual amount counted by the shared Recording spending owner. Payment total remains visible independently. Registered financial Search adds a typed `debt` hit carrying canonical debt progress and the existing owner-scoped snapshot/cursor rules.
-
-## Connected personal assets and net worth
-
-Property, vehicle and other-asset accounts retain their account identity and
-whole-value observations. `FinancialAccountResponse.asset` is null for other
-types. For optional assets it contains `personal_position_minor`, a nullable
-`current_estimate` and `estimates` in original observation order. Each estimate
-has `record_id`, `revision`, `kind` (`opening` or `value_update`), whole
-`amount_minor`, `amount`, `as_of`, `time_zone`, optional `estimate_basis`,
-`reason`, `recorded_by`, `recorded_at`, and its immutable `revisions`.
-The current estimate names exactly the canonical position's selected revision.
-Unknown has no current estimate and null personal position. Zero is known.
-The server applies the account's ownership share once using existing rounding.
-
-`POST /financial-accounts/{id}/asset-estimates/preview` reviews a new estimate
-or correction. `POST /financial-accounts/{id}/asset-estimates` confirms the same
-body with `Idempotency-Key` and the returned `preview_token`. Both require `expected_version`, `amount`, `as_of`,
-`time_zone`, optional `estimate_basis` (200 characters), and optional `reason`.
-To correct, also provide `record_id` and `expected_revision`; both are required
-together, and a correction requires a reason. Without them a new value-update
-observation is appended. Corrections append a revision to the selected opening
-or value-update identity and retain original observation order. The response
-contains the canonical `account`; confirmation also returns `record_id`,
-`revision` and `replayed`. These commands create no income, expense or transfer.
-
-`PUT /financial-accounts/{id}/asset-details` requires `Idempotency-Key`,
-`expected_version`, `ownership_share_bps` (1 through 10,000), and
-`related_debt_account_id` (existing owned liability ID or null). It atomically
-updates the account share, its one optional debt link, accepted change history
-and receipt. The response contains `account`, accepted `change_version` and
-`replayed`. `asset.related_debt_account_id` is the canonical original account
-ID; clients fetch/open that detail. `asset.changes` lists accepted versions,
-old/new share and old/new debt ID, author and recording time. Share changes to
-optional assets use this endpoint; generic PATCH rejects an actual share change
-for these types. Generic nickname/archive edits remain supported. Type changes
-cannot invalidate an asset/debt link or discard recorded estimate or accepted
-asset-details provenance (`422 type_locked`), even if the estimate is unknown
-and the debt link is null. These non-money details do not prevent recording the
-first estimate later.
-
-Each write replays its accepted operation before comparing the current version.
-A reused key with different content conflicts. An accepted retry returns the
-original accepted record/revision or change version plus the current account.
-A stale fresh write changes nothing. Observation writes use the existing
-financial-operation receipt. Details use their accepted change as the receipt,
-without a fake financial record. Initial create keeps its existing body and
-receipt, and the native owner-scoped write journal retains pending creates
-across relaunch. Initial estimate basis is unspecified until explicitly recorded.
-
-Linking never changes money, currency, debt plans or access. Multiple assets
-may independently reference the same debt; Home still counts that debt account
-once. Currency totals stay separate. Archive preserves position and history.
-Unknown assets and debts may link. Omission never withdraws a known estimate.
-
----
-
-# 17.4 Households (canonical membership and financial adapters)
-
-Registered-only, default-off `CUADRAO_HOUSEHOLDS_ENABLED`. The landed
-`households`, `household_members`, `household_invitations`, and
-`household_account_grants` remain the only Household authority. Personal
-financial endpoints remain strict-owner. While disabled, Household routes
-return `404 households_unavailable` before authentication. Responses are
-`Cache-Control: no-store`. The [permission policy](specs/lanes/household-permission-policy.md)
-owns member powers; local links are synthetic and never deliver messages.
-
-Native availability derives from the server response, without a client feature
-flag. Discovery must succeed before Household controls or destinations appear.
-The typed `households_unavailable` problem hides Household controls, returns to
-Personal, dismisses management/editors and clears protected in-memory reads. It
-preserves the actor's saved selection and exact pending command journal; it is
-not membership loss. Foreground and authenticated identity changes re-probe the
-surface. Re-enabling restores accessible selection and exposes explicit retry;
-it never automatically submits a pending command. Failed network discovery
-shows a scoped retry on Personal without claiming access ended. Actual scoped
-membership/access failures clear the saved selection; an invalid invitation or
-an unrelated 403/404 does not imply departure.
-
-## Lifecycle commands and recovery
-
-All lifecycle mutations require `Idempotency-Key` (1–128 visible ASCII
-characters), and commands against an existing household require body
-`expected_version` >= 1. The existing default-off #763 wire is extended here;
-mutations now return a `CommandResult`, including leave/revoke/remove:
-
-```json
-{"household_id":"uuid","membership_id":"uuid","state":"active",
- "replayed":false,"invitation":null}
-```
-
-`state` is `active` or `departed` for the original membership. A receipt replay
-never creates another household or membership, never reactivates a departed
-membership, and returns no protected household snapshot. Key reuse with another
-body returns `409 idempotency_conflict`; stale versions return `409` through
-Recording's canonical stale-version error. Exact bytes are retained by the
-native actor-partitioned journal until a definite response. Invitation creation
-returns `invitation: {id,household_id,expires_at,state,token,code,link}`; token,
-code and link appear only in the first response. Lost-response retry returns metadata with `token:null`:
-revoke and replace that invitation to obtain a usable link. Receipts do not
-store token plaintext or financial payloads.
-
-| Endpoint | Body in addition to `expected_version` when scoped |
-| --- | --- |
-| `POST /api/v1/households` | `name` optional <=80; `display_name` 1–60; no version |
-| `POST /api/v1/households/{id}/invitations` | none; current admin only |
-| `POST /api/v1/households/{id}/invitations/{invitation_id}/revoke` | none; current admin only |
-| `POST /api/v1/household-invitations/preview` | exactly one of `token` or `code`; no version/key or consumption |
-| `POST /api/v1/household-invitations/accept` | exactly one of `token` or `code`, `display_name`; no version |
-| `POST /api/v1/households/{id}/leave` | none; admin must explicitly transfer or close first |
-| `POST /api/v1/households/{id}/members/{user_id}/remove` | none; admin removes another current member |
-| `POST /api/v1/households/{id}/transfer-admin` | `user_id` of a current member |
-| `POST /api/v1/households/{id}/close` | none; admin only |
-
-Preview returns `{name,expires_at,available}`. Invitations expire after seven
-UTC days, can be revoked, and have one acceptor. Same-recipient acceptance
-retries return their original membership outcome even after departure/closure
-or later rejoin. A fresh invitation creates a new membership incarnation.
-
-The `code` is 12 Crockford base32 characters (60 bits) shown as
-`XXXX-XXXX-XXXX`; input ignores case, spaces and dashes and folds look-alike
-letters. Only a keyed digest is stored, outside every client-readable table,
-with the same single use, expiry and revoke rules (see
-[Invite code security](#invite-code-security)). `link` is
-`https://cuadrao.ai/invite#<token>` when `CUADRAO_INVITE_UNIVERSAL_LINK_ENABLED`
-is on, otherwise today's `argus-household://invite#<token>`. The QR is drawn on
-the device from `link`; no QR image is stored. Accepting a household invitation
-also admits the person to the beta and marks the who-invited-whom record
-accepted. Household invitations never use the beta invite quota.
-
-`GET /api/v1/households` returns `{households:[HouseholdRecord]}`; GET by ID
-returns one current authorized record, otherwise 404. A HouseholdRecord retains
-`id,name,status,admin_user_id,created_by,created_at,closed_at,members` and adds
-`version,membership_id,admin_membership_id,invitations,shares`. Each current
-member contains `user_id,membership_id,display_name,role,joined_at,is_self,is_admin`.
-Only admins receive invitation metadata. `shares` contains only the caller's
-own account consent, grouped as `{account_id,recipients:[{membership_id,permission}]}`.
-
-## Beta invites, founder group link and code gate
+The Household membership, invitation and planning routes are retired and return 404.
+Stored history and account-erasure behavior are unchanged.
 
 Registered-only, default-off `CUADRAO_BETA_INVITES_ENABLED`, durable PostgreSQL
 only. While disabled, or in memory mode, every `/api/v1/invites` route returns
 `404 invites_unavailable` before authentication. Responses are
-`Cache-Control: no-store`. Decisions: [October 2 lane locks](specs/argus-decision-log.md#october-2-2026-cuadrao-lane-locks);
-lane: [Household invitations](specs/lanes/mvee-five-lane-handoff.md#lane-1-household-invitations).
+`Cache-Control: no-store`. Decisions: [October 2 lane locks](specs/argus-decision-log.md#october-2-2026-cuadrao-lane-locks).
 
 | Endpoint | Who | Body / result |
 | --- | --- | --- |
 | `GET /api/v1/invites/access` | any registered | `{gate_enabled,admitted,waitlist_url,testflight_url}`. Gate off means `admitted:true` |
-| `GET /api/v1/invites` | sender | `{quota:{limit,used,remaining},invitations:[{id,kind,invitation_id,state,sent_at,expires_at,accepted_at}]}`; beta and household invites the caller sent. `accepted_at` is the in-app "invitation accepted" record |
+| `GET /api/v1/invites` | sender | `{quota:{limit,used,remaining},invitations:[{id,kind,invitation_id,state,sent_at,expires_at,accepted_at}]}`; beta invites the caller sent. `accepted_at` is the in-app "invitation accepted" record |
 | `POST /api/v1/invites` | any registered | `Idempotency-Key`; `{}`. Returns `{invitation:{id,kind,expires_at,token,code,link},quota}`. Secrets appear once; a replay returns `replayed:true` and none |
 | `POST /api/v1/invites/{id}/revoke` | sender | `204`; an accepted invite answers `409 invitation_consumed` |
-| `POST /api/v1/invites/preview` | any registered | exactly one of `token` or `code`; `{kind,available,expires_at,household_name}` |
-| `POST /api/v1/invites/redeem` | any registered | exactly one of `token` or `code`; `{admitted,outcome,kind,replayed}`. A household code answers `409 household_invitation_requires_accept` |
+| `POST /api/v1/invites/preview` | any registered | exactly one of `token` or `code`; `{kind,available,expires_at}` |
+| `POST /api/v1/invites/redeem` | any registered | exactly one of `token` or `code`; `{admitted,outcome,kind,replayed}`. Retired Household links and codes are not found |
 | `POST /api/v1/invites/group-links` | founder | `Idempotency-Key`; `{source_label,cap,expires_at}` with expiry inside a year |
 | `GET /api/v1/invites/group-links` | founder | `{links:[{id,source_label,cap,redeemed,overflow,expires_at,revoked_at,state}]}` |
 | `POST /api/v1/invites/group-links/{id}/revoke` | founder | `204` |
 | `POST /api/v1/invites/quota-grants` | founder | `Idempotency-Key`; `{user_id,extra}` adds beta invites |
-| `GET /api/v1/invites/network` | founder | the three numbers for `beta` and `household` separately, and per group link |
+| `GET /api/v1/invites/network` | founder | beta and historical Household referral counts, separately, and counts per group link |
 
 Each user has 10 beta invites; a live or accepted invite uses one, a revoked or
 expired unaccepted invite returns it. The eleventh answers
@@ -6579,7 +5076,7 @@ answer is `409 group_link_full`, the overflow is counted, and redeem failures
 carry `context.waitlist_url` when `CUADRAO_WAITLIST_URL` is set. A group link is
 beta-only and never creates a household membership; its record rows name the
 link, not a person, as the inviter. With `CUADRAO_BETA_INVITE_GATE_ENABLED` on, a
-caller who has not redeemed a beta code, a household invitation or a group link
+caller who has no stored admission from a beta code, a historical Household invitation or a group link
 gets `admitted:false` from access and `403 beta_invite_required` when sending a
 beta invite. The gate is read by the native app; it does not change
 `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` or web sign-up. Accounts that existed when
@@ -6590,9 +5087,9 @@ the new tables likewise matches no row when `auth.uid()` is null.
 
 ## Invite code security
 
-Applies to household invitation codes and to beta and group-link codes (#789).
-Without it, none of `CUADRAO_HOUSEHOLDS_ENABLED`, `CUADRAO_BETA_INVITES_ENABLED` or
-`CUADRAO_BETA_INVITE_GATE_ENABLED` may be turned on in a hosted environment.
+Applies to beta and group-link codes (#789). Neither
+`CUADRAO_BETA_INVITES_ENABLED` nor `CUADRAO_BETA_INVITE_GATE_ENABLED` may be
+turned on in a hosted environment without the invite code secret.
 
 **Keyed digests.** A code is stored only as HMAC-SHA-256 under
 `CUADRAO_INVITE_CODE_SECRET` (at least 32 characters, and not an obvious
@@ -6607,9 +5104,8 @@ expose a digest. A database check refuses any other digest shape. Link tokens
 are 256 random bits and stay plain SHA-256 digests on the invitation rows; a
 key would add nothing to that much entropy.
 
-**Fail closed.** With any of those three flags on and the secret missing,
-shorter than 32 characters or a placeholder, the surface does not start (households answer
-`404 households_unavailable`, invites `404 invites_unavailable`), and
+**Fail closed.** With either flag on and the secret missing,
+shorter than 32 characters or a placeholder, invites answer `404 invites_unavailable`, and
 `/internal/readiness` reports an `invite_codes` check as `degraded` (503), so
 the release warmup (`.github/warmup-render.sh`) fails. `/health` is unchanged. If the secret disappears while running, making or
 looking up a code answers `503 invite_codes_unavailable`. There is no unkeyed
@@ -6631,7 +5127,7 @@ argus_private.invite_code_digests group by 1`. The 8-character `v1` digests of
 its code), so migration `20261003150100` drops them. Those invitations keep
 their links.
 
-**Lookup limits.** Household preview and accept and beta preview and redeem,
+**Lookup limits.** Beta preview and redeem,
 by code or token, are limited per client IP (`resolve_client_ip`, the trusted
 `CF-Connecting-IP` header) and per account, with no founder or admin bypass:
 
@@ -6656,630 +5152,26 @@ at its daily failure cap on 4 processes for a year: about 8.8 x 10^8 guesses.
 Against 100,000 live codes the expected number of hits is about 8 x 10^-5 a
 year. With #788's 8 characters (40 bits) the same attack would expect about 80
 hits; with 10 characters (50 bits), about 0.08. Hitting one particular
-seven-day household code that way has odds of about 1.5 x 10^-11. Even with no
+seven-day beta code that way has odds of about 1.5 x 10^-11. Even with no
 limiter at all, 1,000 guesses a second for a year expects about 0.003 hits. So
 the limiter is defense in depth, and per-process counting is enough. The shape
 stays in the `XXXX-XXXX` family as three groups of four.
 
-## Explicit account consent
+## Saved source removal
 
-Each grant names one current recipient membership and binds its original owner
-membership. `permission` is `view` by default or explicit `edit`. This one stored
-permission authorizes activity editing, never account metadata, ownership,
-membership administration, or resharing. Joining/rejoining alone grants nothing.
-Departure withdraws outbound shares and recipient access immediately; closure
-ends all grants without deleting financial records or legitimate activity.
+POST `/api/v1/financial-connections/{id}/disconnect` removes a caller-owned saved source. It returns the connection, provider revocation result and number of unreviewed events removed. It never returns a credential. A repeat does not repeat remote revocation. When ingestion is off, only a saved document can be disconnected. The route requires financial accounts. Personal connection setup, discovery, sync and device intake are no longer mounted.
 
-- `POST /api/v1/households/{id}/account-grants`: owner body
-  `{expected_version,account_id,recipient_membership_id,permission}`.
-- `PATCH /api/v1/households/{id}/account-grants/{grant_id}`: owner body
-  `{expected_version,permission}`.
-- `DELETE /api/v1/households/{id}/account-grants/{grant_id}`: owner/admin body
-  `{expected_version}`.
-- `PUT /api/v1/households/{id}/accounts/{account_id}/grants`: owner atomically
-  replaces chosen recipients with `{expected_version,recipients:[{membership_id,permission}]}`.
-  Empty recipients withdraws sharing. This is separate from account creation.
-- `GET /api/v1/households/{id}/accounts`: authorized identification rows only,
-  deduplicated per account even when several recipient grants exist.
-
-## Financial scope and projections
-
-Financial adapters require durable PostgreSQL authorization; the memory-only
-lifecycle test adapter answers 404 on these financial routes.
-
-`GET /api/v1/households/{id}/snapshot` returns
-`{household_id,membership_id,authorization_version,accounts,activities,positions}`.
-Archived authorized accounts remain in positions and unknown counts; archive
-changes organization only.
-An account wraps the canonical account projection with `owner_name,permission,is_owner`.
-An activity wraps canonical activity with `author_name,can_edit,private_counterpart`.
-Hidden counterpart IDs, linked private purchases/reversals, private primary
-amount/note, and private payment breakdowns are redacted after full canonical
-owner rendering. Historical reads, Search, and receipts use that same projection.
-Raw author IDs are null in Household projections; Personal author fields retain
-their existing contract. Household asset change authors are likewise nullable.
-
-Positions contain `currency,currency_fraction_digits,amount_minor,unknown_count`.
-Only granted recorded owner shares contribute, once per account, without FX.
-An incomplete currency shows Balance unknown primarily and its canonical Known
-subtotal separately. No private plan data is included.
-
-- GET `/{id}/accounts/{account_id}` returns `{account,activities}`.
-- GET `/{id}/activities/{activity_id}/history` returns `{items}`.
-- GET `/{id}/search?q=&cursor=&limit=` returns `{items,next_cursor}`; each hit
-  has `id,kind,title,account_id,activity_id`. Cursor identity binds actor,
-  membership, current authorization version, query and visible records.
-- GET `/{id}/activity-options` derives eligible editable accounts and canonical
-  categories/sources/activity rules from Recording.
-- POST `/{id}/activities/preview` and POST `/{id}/activities/{activity_id}/preview`
-  accept `{membership_id,expected_version,activity:<MoneyRequest>}`.
-- POST `/{id}/activities` and PATCH `/{id}/activities/{activity_id}` accept that
-  same envelope with the reviewed request/token and `Idempotency-Key`.
-
-The service locks Household authorization, then canonical owner/account locks.
-It checks all old/new/reverse refund or reversal dependencies before the money
-planner and before replay. Every participating account needs a live edit grant
-and one original owner. An exact committed receipt replays after those live
-checks even if an unrelated Household command advanced the authorization
-generation; stale generations still reject new previews and writes. Recording
-owns calculations and owner-qualified rows;
-`recorded_by` is the actual authenticated actor. Receipt identity includes actor,
-household and membership incarnation. Native changes of identity, membership,
-permission generation or scope discard protected reads; denied reads return to
-Personal, preserving uncertain command recovery. The landed account-sharing
-package did not expose Household Plan or Argus. The worker extension below
-adds shared Plan; Household Argus remains outside its scope.
-
-## Shared Household planning contract sketch
-
-**Status:** Worker implementation contract for the [assigned shared planning lane](specs/argus-execution-board.md#connected-shared-household-planning-lane), October 1, 2026, published in [PR #773](https://github.com/lagarcess/argus/pull/773). The connected four-kind native journey, committed-response-loss recovery, three identities and disabled-feature checks passed against real isolated local Auth/API/Postgres at source `41cd27ac`; independent affected review is clean. Publication CI gates remain on the PR. This is local verification, not hosted enablement or physical-iPhone delivery. The manifest owns the exact verification state.
-
-The canonical Recording resolver owns complete original transaction revisions
-before disclosure. The scoped shared adapter composes independent plan consent
-with original account/activity authority. Household exposure remains server
-default-off; the isolated synthetic local stack alone enables it for acceptance.
-
-### Canonical definitions and consent
-
-A shared plan references one existing owner-qualified budget, bill expectation,
-savings goal, or debt plan. It retains that definition's ID, owner, version,
-currency, archive state, and recurrence. Sharing does not copy the definition,
-create another ledger, transfer ownership, or grant access to funding accounts.
-Creation in Household creates the canonical definition and its sharing binding
-atomically. Sharing an existing Personal definition binds that same record.
-
-The `PlanRef` is `{kind:"budget"|"bill"|"goal"|"debt",id:uuid}`.
-The server resolves its original owner. Clients cannot supply another owner's
-identity to impersonate that owner. One canonical definition has at most one
-active Household binding. The binding is authorization metadata, not another
-editable financial definition.
-
-Named recipients use their current `membership_id`. The plan owner alone
-chooses or replaces recipients. A recipient's sole stored permission is `view`
-or `edit`; the owner's edit and sharing powers derive from ownership. Account
-grants never grant plan editing. A plan editor never gains account editing,
-private activity correction, ownership, membership administration, or resharing.
-A named view-only participant may record/link and correct their own
-contributions. This grants neither definition editing nor another participant's
-contribution or private funding account access. The server enforces these
-separate powers; original activity/account authorization remains mandatory.
-
-Responsibilities contain `{membership_id,amount:decimal-string|null}` and
-exactly one scope: `period` (YYYY-MM), `occurrence_id`, `schedule_id`, or
-`agreed_date` (YYYY-MM-DD). Amounts
-are explicit, may be unequal, and describe intentions only. Null is unassigned,
-not zero. A bill or debt responsibility belongs to a stable occurrence. A goal
-responsibility belongs to its contribution schedule or explicit agreed date. A
-budget responsibility belongs to its calendar month. Responsibilities do not
-force equal shares or change the canonical amount. Existing domain rules still
-validate actual partial and extra payments. A budget limit remains a spending
-cap, not an expected cash movement. Responsibility changes use the plan version
-and preserve linked occurrence snapshots and safe schedule cutovers.
-
-### Safe shared projection
-
-The response is a dedicated discriminated `SharedPlan`, never a
-Personal `GoalProgress`, debt progress, Home response, or Plan receipt with
-fields removed afterward:
-
-```text
-{ref:PlanRef,version,household_id,membership_id,authorization_version,
- owner:{membership_id,display_name},permission:"view"|"edit",is_owner,
- definition:<SharedBudget|SharedBill|SharedGoal|SharedDebt>,
- participants:[{membership_id,display_name,is_self,permission}],
- responsibilities:[{person,amount_minor,period?,occurrence_id?,schedule_id?,agreed_date?}],
- occurrences:[SharedOccurrence],contributions:[SharedContribution],
- progress:<kind-specific shared progress>,archived,read_only,archive_reason,can_restore}
-```
-
-Shared definitions expose only deliberately shared name, currency/exponent,
-limit or target or agreed payment, dates, categories when relevant, and
-schedule. Account references appear only when the caller has a live independent
-account grant. Private funding setup is absent. A debt definition does not
-implicitly share the debt account balance, terms, or payoff model. Those facts
-require their own explicit account visibility. Missing backing or debt facts
-produce unknown progress, not zero or a reconstructed Personal dashboard.
-
-Every definition includes `earliest_effective_date` (YYYY-MM-DD), computed by
-the canonical scheduling owner. Scheduled edit forms use this cutoff for their
-apply-from date and may choose a later date. Recorded occurrences remain
-preserved; clients never infer a cutoff from visible contributions. An existing
-goal schedule may edit its separate `planned_contribution_amount` alongside
-its schedule. This changes intentions only and grants no private funding setup.
-
-`SharedContribution` is `{id,person:{membership_id,display_name},amount_minor,
-applied_minor,currency,currency_fraction_digits,date,status,purpose,occurrence_id,
-can_correct,can_release,original:null|AuthorizedOriginal}`.
-Its full amount derives from the current canonical activity; `applied_minor`
-separately reports the canonical value counted by this purpose. It is not a
-second editable total. Unknown current/support facts remain null. `AuthorizedOriginal`
-contains the typed activity destination only when the caller can currently
-inspect that original. Other callers receive null, not an activity ID or a
-private account ID. Source, destination, note, category detail, coverage,
-revisions, original history, pools, private goal IDs, and private totals are
-absent from this public contribution projection.
-
-Shared goal credit uses only explicitly consented canonical claims. A fully
-supported claim discloses its agreed current amount. Unsupported backing
-produces null support and `needs_review`; it never discloses a partial value
-such as `min(private_balance,claim)`, a shortfall amount, or affected private
-goals. A reached state requires all counted claims to have resolved support.
-Private allocations that were not shared never enter shared totals. This
-public rule does not change Personal's existing partial-support projection.
-
-Goal claim amounts retain the existing destination ownership-share rounding.
-The full recorded transfer and its supported allocation are distinct facts.
-Other plan purposes retain their existing canonical full-activity or explicit
-principal/cost treatment; a shared projection cannot choose another amount from
-a partial visible leg.
-
-Shared budgets derive actual spending through Recording's existing spending
-reducer using explicitly shared account scope and consented spending claims.
-An activity reached by both paths counts once. Expenses, received-period
-refunds, and explicit loan interest/fees retain their canonical rules. Shared
-bill and debt progress derive linked current actuals, with partial payments
-and residual obligations exposed separately from responsibility intentions.
-Transfers never become spending, income, bill fulfillment, or debt principal
-payment merely because they are contributions.
-
-### Routes and commands
-
-All routes reuse registered-only `CUADRAO_HOUSEHOLDS_ENABLED`, server discovery,
-`Cache-Control: no-store`, and live membership checks. They are additive under
-`/api/v1/households/{household_id}/plan`:
-
-| Route | Request and result |
-| --- | --- |
-| `GET /` | One authorized snapshot for Household Home, Plan, and Search detail, with scope identity, shared definitions, occurrences, and currency-separated progress. No Personal dashboard totals. |
-| `GET /options` | Actor-private eligible Money options, live named members and existing owned definitions; `owned_account_ids` distinguishes canonical definition setup from separate account edit grants. |
-| `GET /{kind}/{id}` | One current `SharedPlan`; missing, private, and unauthorized IDs all return the same 404. |
-| `POST /{kind}` | Scoped command with the canonical kind-specific create fields and explicit recipients/responsibilities. Canonical definition and consent commit together. |
-| `POST /{kind}/{id}/share` | Owner-only explicit binding of an existing canonical definition. Explicit sharing retains the canonical definition and previews named recipients/rights; only consented definition history becomes readable. |
-| `PATCH /{kind}/{id}` | `expected_plan_version` plus allowed definition or responsibility edits. Canonical CAS; archive/restore preserves activity and claims. |
-| `PUT /{kind}/{id}/participants` | Owner-only named recipient replacement. Empty recipients withdraws sharing. Permission and responsibility are distinct fields. |
-| `GET /{kind}/{id}/contributions/candidates` | Only the caller's authorized current activity candidates, subject to canonical claim conflicts. Private candidates are visible only to that caller. |
-| `POST /{kind}/{id}/contributions/link` | Current plan version, original activity ID/revision, explicit purpose and optional occurrence. Links canonical activity without posting money. |
-| `POST /{kind}/{id}/contributions/preview` | Current plan version, explicit purpose/occurrence, and canonical `MoneyRequest`. Only the recording actor receives its private Money review. |
-| `POST /{kind}/{id}/contributions` | The exact reviewed Money request and token. Activity, claim, scope receipt, and plan CAS commit atomically. |
-| `POST /{kind}/{id}/contributions/{claim_id}/release` | Current plan version. Stops the explicit attribution without deleting or reversing original money. |
-| `GET /{kind}/{id}/history` | Definition history within the caller's consent bounds, using the same safe projection. Private pre-sharing revisions are excluded. |
-| `POST /{kind}/{id}/contributions/{claim_id}/preview` and `PATCH /{kind}/{id}/contributions/{claim_id}` | Own-contribution correction through the same original Money review/token, revision and account versions; view permission alone never authorizes another person's activity. |
-| `PUT /{kind}/{id}/allocations` | Explicit own known savings allocation, account version and amount; uses the same canonical Personal/shared account pool and never posts Money activity. |
-
-Every scoped write includes `{membership_id,expected_authorization_version,
-expected_plan_version?}` and requires `Idempotency-Key`. Contribution purpose
-is explicit. `funding` links a real transfer but fulfills no expense or debt;
-`spending`, `bill_payment`, `goal_saving`, and `debt_payment` require the matching
-canonical activity kind and direction. A goal transfer can also fulfill its own
-scheduled occurrence through the same claim, never another credit.
-
-Mutation receipts retain command hash and canonical result identities, never a
-full Personal result or reusable financial snapshot. Replay rechecks live
-membership, binding, permission, and every original dependency before returning
-the current safe projection. A committed exact retry may precede stale-version
-rejection after those checks. Revocation, departure, or feature unavailability
-cannot turn an old receipt into access. New writes require current versions.
-An ordinary archived plan may restore only with `can_restore`; owner-departure
-archives never restore through remaining recipients. Released unscheduled
-extras may be reassigned under canonical active-claim uniqueness while released
-history remains retained; occurrence-bound claims preserve existing lifecycle.
-Corrections require the original activity authorization, its revision CAS, and
-all affected account versions. Existing correction controls retain the actor
-and append-only revision history. Current originals determine progress; accepted
-amounts are provenance only.
-
-### Canonical extension required for private-source posting
-
-Linking a caller-owned same-owner transfer already has a valid Recording fact.
-Recording a transfer from B's private account to A's authorized shared account
-requires the additive multi-owner Recording extension described in
-[DATA_MODEL.md](DATA_MODEL.md#shared-household-planning-storage-sketch).
-One logical transfer posts source and destination legs under their actual
-owners. It uses the existing Money planner, explicit preview/coverage, sorted
-owner locks, sorted account locks, and atomic revision/claim persistence.
-The actor must own or hold a live edit grant for every affected account. Plan
-permission alone is insufficient. A contribution link may disclose only the
-consented amount while its source stays private.
-
-Household Search adds typed `budget`, `bill`, `goal`, and `debt` destinations.
-Account IDs are nullable for plan hits. Query/cursor identity binds actor,
-household, membership incarnation, authorization version, and the authorized
-visible snapshot. Private funding values never participate in matching, count,
-ordering, summaries, or cursor content. Detail reopen rechecks current access.
-Native protected reads and navigation origins bind the same scope plus the
-authenticated session generation. Scope changes clear protected reads. Exact
-pending command bytes remain actor-partitioned for explicit recovery and never
-auto-submit under another membership or after access loss.
-
-### Founder-approved permissions and departure
-
-Approved October 1, 2026. The existing detail's People & permissions controls
-use named recipients, view by default, explicit edit, and unequal optional
-planned amounts. A participant reviews the person, amount, currency, date and
-status they disclose when recording/linking their own contribution. Their
-private source account, balance, notes and history stay private. View-only
-participation allows their own contribution commands and correction through
-original authorized activity; it does not permit plan editing or another
-participant's contribution commands.
-
-Before an owner leaves, the native flow explains that their shared plans become
-archived and read-only for remaining authorized members. Those members retain
-previously shared history and linked transactions through the safe projection.
-Archived plans contribute no future forecast movement. Departure never deletes
-financial activity, exposes private funding, or transfers ownership. The owner
-retains their original records. Remaining members still need live membership
-and their existing explicit plan consent; removal or revocation ends access.
-Rejoining creates no automatic consent or ownership transfer.
-
-A contributing member's departure also ends access to that person's future
-private financial changes, even when another member owns the active plan. Pin
-the last authorized original and related activity revisions for previously
-shared history; later Personal corrections must not alter another person's
-disclosed history. Remaining current members' contributions continue to update.
-Historical expenses and payments do not disappear or reverse on departure.
-Retained savings assignments do not establish current backing after consent
-ends: current supported credit is unknown and `needs_review`, while last
-authorized amounts remain history. No private withdrawal, correction or pool
-shortfall may be inferred from later changes. New membership and consent cannot
-overwrite the old authorized history.
-
-Allocation/schema/RLS source, migration/backfill code and synthetic tests on a
-new isolated disposable local database are expressly authorized. Remove legacy
-JSON allocations only after complete validated backfill and migration of all
-readers/writers to the canonical allocation owner. No fallback may hide an
-incomplete cutover. Production, shared hosted databases and existing demos are
-not migration targets. The implementation must prove that boundary and preserve
-Personal behavior.
-
-### Recording consumer handoff for ingestion, October 1
-
-The ingestion owner consumes these contracts from its own branch; this lane
-does not edit ingestion. Migration versions `20261002120000`–`20261002120300`
-are reserved for ingestion and unused here. The older #772 migration version
-`20261001190000` collided with this lane's allocation cutover. Its owner
-renumbered all four ingestion migrations into this reserved range at verified
-#772 head `5608a83ef7a28c3359195e947acc12c428cbe4f0`; no collision remains.
-
-- `MoneyService.preview`, `write`, `detail` and `history` keep their existing
-  keyword signatures, including optional `activity_id` and the write's
-  `idempotency_key`. Personal writes remain same-owner; plan participation
-  grants no account editing or automatic posting authority.
-- `MoneyActivityResponse.amount_minor` and `amount` may be null for an
-  authorized destination-only view of a cross-owner transaction. Private
-  primary notes, reason, source/category, authors and cost breakdown remain
-  redacted; only authorized legs are disclosed. Null is unknown, never zero.
-  Do not reconstruct the full transaction from one visible leg.
-- `PostgresRepository.list_accounts`, `money_reads.activity` and
-  `current_activities` retain their signatures. Current-group resolution
-  precedes visibility. Returned accounts remain list-compatible; `.canonical`
-  and `_canonical_*`, `_shared_links`, `_pool_external` are internal protected
-  facts and must never be serialized to an import candidate or client.
-- `money_postgres.persist` adds optional `leg_owners` keyed by account ID.
-  Its default retains same-owner posting. Only the authorized Household Money
-  adapter uses cross-owner legs; ingestion continues through Recording rather
-  than writing legs or memberships directly. Canonical `Membership` adds
-  optional `record_owner_id`; `ResolvedGroups` retains original group owners.
-- Keep exact reviewed request bytes, idempotency key, actor and account CAS
-  across retries. Committed exact retries return the original outcome; changed
-  content conflicts. Household adapters additionally bind membership and
-  recheck live account/plan authority before replay; leaving, removal or
-  revocation never resurrects access through a receipt.
-  Shared-plan history pins ended contributors at their last authorized facts;
-  this does not change ingestion's owner-authorized current activity reads.
-- Goal allocation load/persist signatures remain unchanged and use the
-  normalized relation, with stable consent IDs. Shared and Personal savings
-  consume the same `pool_assignments` / `pool_facts` owner. Import intake does
-  not create another allocation, spending total or financial ledger.
-
-## Connected financial sources (default-off)
-
-Registered-only, behind `ARGUS_INGESTION_ENABLED` nested inside
-`ARGUS_FINANCIAL_ACCOUNTS_ENABLED`. The flag is checked before authentication:
-while either is off every route answers 404 `financial_connections_unavailable`.
-Enabled routes require a registered session. Lane spec and the shared
-import-candidate contract:
-[financial-ingestion-connectors](specs/lanes/financial-ingestion-connectors.md).
-
-Connector-specific routes (Plaid Link, Gmail OAuth, Shortcuts device setup)
-and the review queue are documented with their packages. Imports are drafts
-until the person confirms them; no route here writes financial activity.
-
-Connection shape:
-`{id,source,status,label,last_success_at,last_attempt_at,last_error_code,attention_code,attention_at,created_at,disconnected_at}`.
-`source` is `plaid|gmail|shortcuts|statement`; `status` is
-`active|needs_reauth|error|disconnected`. A failed refresh keeps the previous
-`last_success_at`. `attention_code` is a warning that outlives successful
-refreshes (for example consent expiring soon) and clears only on
-re-authorization or disconnect. Credentials, cursors and sync leases are never returned.
-
-- GET `/api/v1/financial-connections` returns `{items}` for the caller only,
-  oldest first.
-- POST `/api/v1/financial-connections/{id}/disconnect` returns
-  `{connection,provider_revocation,unreviewed_removed}`.
-  `provider_revocation` is `revoked|failed|not_applicable`; it is `failed`
-  when a provider grant exists but its connector is switched off. The stored
-  credential and cursor are deleted even when provider revocation fails, and
-  unreviewed drafts from that connection are removed; confirmed activity stays.
-  Repeating the call returns the ended connection with `not_applicable` and `0`.
-  Another person's or an unknown id answers 404 `financial_connection_not_found`.
-  While `ARGUS_INGESTION_ENABLED` is off this route still disconnects a saved
-  document (`statement`) and erases its stored original, so a person can
-  always delete one. Any other source answers 404
-  `financial_connections_unavailable`, since no connector runs to revoke it.
-
-### Plaid connector (default-off)
-
-Mounted under `/api/v1/financial-connections/plaid`. Available only while the
-connected-sources surface above is on, `ARGUS_INGESTION_SECRET_KEY` is set and
-Plaid is configured (`PLAID_CLIENT_ID`/`PLAID_SECRET`, `PLAID_ENV`
-`sandbox|production`); otherwise every route, including the webhook, answers
-404 `financial_connections_unavailable`. User routes are registered-only like
-the routes above. Access tokens, cursors and provider payloads are never
-returned or logged; the only Plaid value returned is a Link token. Evidence and
-verification levels:
-[ingestion-plaid evidence](reports/evidence/ingestion-plaid/README.md).
-
-- POST `/plaid/link-token` with optional `{language: en|es}` returns
-  `{link_token, expiration}` for Link with `products=["transactions"]`, the
-  configured `PLAID_COUNTRY_CODES` and an opaque per-person `client_user_id`.
-- POST `/plaid/exchange` `{public_token}` (`public-...`) exchanges server-side,
-  seals the access token, labels the connection with the institution name and
-  returns 201 `{connection, created: true}`; the first sync runs after the
-  response. A retried exchange or a re-link of an Item the caller already has
-  returns 200 with the existing connection and `created: false`. An Item
-  connected by someone else (checked first and enforced by the global live
-  `(source, external_ref)` index under races) answers 409
-  `plaid_item_unavailable` and is left in place. Any other failure after the
-  exchange removes the new Item at Plaid before the error is returned.
-- POST `/plaid/{id}/sync` runs one bounded sync and returns
-  `{connection, sync: {status, added, modified, removed, error_code}}`.
-  `status` is `synced|not_ready|busy|no_sink|failed|sink_failed|superseded`;
-  `busy` means another sync holds the lease; `no_sink`/`sink_failed` mean
-  nothing was recorded (including candidates the sink reports as `ignored`)
-  and the cursor did not move; `superseded` means the lease was lost (for
-  example a webhook recorded `needs_reauth`) or another writer moved the
-  cursor, so this run changed nothing. Only a complete update is handed over;
-  if it exceeds 200 pages or 8 minutes the sync fails with
-  `plaid_sync_incomplete`, keeps the status and cursor, and hands nothing
-  over. A disconnected connection answers 409
-  `financial_connection_disconnected`.
-- POST `/plaid/{id}/link-token` creates a Link update-mode token for a
-  connection in `needs_reauth` or `error`, or one carrying an
-  `attention_code` (the Item is named server-side); otherwise 409
-  `financial_connection_not_reauthorizable`.
-- POST `/plaid/{id}/reconnected` re-checks the Item after update mode. A
-  healthy Item returns the connection `active` with its cursor and
-  `last_success_at` kept, clears `attention_code`/`attention_at` and resumes
-  syncing; a still-broken Item keeps its status and actionable
-  `last_error_code`.
-- POST `/plaid/webhook` takes no user session. It accepts only a valid
-  `Plaid-Verification` JWT (ES256, key from `/webhook_verification_key/get`,
-  `iat` within 5 minutes, `request_body_sha256` equal to the raw body hash) and
-  returns 200 `{received: true}`; anything else answers 400
-  `plaid_webhook_rejected` with no reason. When the key cannot be fetched
-  now (Plaid unreachable, 5xx, 429 / `RATE_LIMIT_EXCEEDED`, or the process's
-  key-fetch budget of 10 per minute is spent) it answers 503
-  `plaid_webhook_unverifiable` so Plaid redelivers. Stale or body-mismatched
-  tokens are refused before any key fetch; unknown kids are remembered for 5
-  minutes and keys are cached for 10 minutes. Transactions updates sync the
-  Item's live connections after the response; Item errors such as
-  `ITEM_LOGIN_REQUIRED` set `needs_reauth`, `USER_PERMISSION_REVOKED` sets
-  `error`, and `LOGIN_REPAIRED` re-checks and resumes. `PENDING_EXPIRATION`
-  and `PENDING_DISCONNECT` keep the connection `active` and set
-  `attention_code` (`plaid_pending_expiration`, `plaid_pending_disconnect`),
-  which successful syncs keep and only update mode or disconnect clears.
-  Unknown Items and other environments are acknowledged and ignored.
-
-`last_error_code` for Plaid failures is `plaid_<lowercased Plaid error code>`
-(for example `plaid_item_login_required`); transient provider failures keep
-the connection's status. Plaid errors from Link routes answer 422
-`plaid_request_invalid` or 502 `plaid_unavailable` with
-`context.plaid_error_code`. Disconnect calls Plaid `/item/remove`, retrying
-transient failures (unreachable, 429, 5xx) up to 3 attempts with backoff; an
-Item Plaid no longer knows counts as revoked.
-
-### Gmail connector (default-off)
-
-Mounted under `/api/v1/financial-connections/gmail`. Available only while the
-connected-sources surface above is on, `ARGUS_INGESTION_SECRET_KEY` is set and
-the Google OAuth web client is configured (`GOOGLE_OAUTH_CLIENT_ID`,
-`GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`); otherwise every
-route answers 404 `financial_connections_unavailable`. Registered-only like the
-routes above. Google tokens, the mailbox address, cursors and message bodies
-are never returned or logged; the only Google value returned is the consent
-URL. Verification level is **mocked provider** until a Google Cloud OAuth
-client and an authorized test inbox exist:
-[ingestion-gmail evidence](reports/evidence/ingestion-gmail/README.md).
-
-- POST `/gmail/authorize` returns `{authorization_url, expires_at}`: Google's
-  consent URL for scope `https://www.googleapis.com/auth/gmail.readonly` only,
-  with `access_type=offline`, `prompt=consent`, `include_granted_scopes=true`,
-  PKCE `S256` and a sealed, single-use `state` bound to the caller that
-  expires after ten minutes.
-- POST `/gmail/callback` `{code, state, senders?}` is posted by the web app
-  page at `GOOGLE_OAUTH_REDIRECT_URI` with the caller's session. It exchanges
-  the code with the PKCE verifier, requires the granted scopes to include
-  `gmail.readonly`, reads the address with `users.getProfile`, seals the
-  refresh token and returns 201 `{connection, created: true, senders}`. The
-  connection `label` is the masked address (`j***@gmail.com`). Authorizing the
-  same mailbox again returns 200 with `created: false` and the same
-  connection, now `active` with the new credential and its cursor and
-  `last_success_at` kept. `senders` (optional, at most 20) sets the allowlist;
-  omitted keeps it. Problems: 400 `gmail_oauth_state_invalid`
-  (`context.reason` `invalid|expired|replayed`), 429
-  `gmail_oauth_rate_limited` (this person redeemed more than 20 states in ten
-  minutes; others are unaffected), 400 `gmail_authorization_code_invalid`, 422
-  `gmail_scope_not_granted` (partial consent; the grant is revoked and nothing
-  is stored), 422 `gmail_sender_invalid` (the state stays usable), 409
-  `gmail_mailbox_unavailable` (another person holds this mailbox, including
-  when both callbacks race; never revoked), 502 `gmail_refresh_token_missing`
-  or `gmail_unavailable`. Any other failure after Google issued the grant
-  (profile refused, Google or database unavailable) revokes that grant before
-  answering; if the connection was already stored, a new one is disconnected
-  with its senders removed and a reconnected one moves to `needs_reauth`
-  (`gmail_token_revoked`).
-- GET `/gmail/{id}/senders` and PUT `/gmail/{id}/senders` `{senders}` return
-  `{senders: [{sender, kind: address|domain, created_at, backfilled_at}]}`.
-  Entries are lowercased email addresses or domain names (a domain covers its
-  subdomains); anything else answers 422 `gmail_sender_invalid`. A sender added
-  later is searched over the 90-day lookback on the next sync
-  (`backfilled_at` stays null until then). PUT on a disconnected connection
-  answers 409 `financial_connection_disconnected`.
-- GET `/gmail/{id}/sender-suggestions` returns `{suggestions: [{sender,
-  domain, messages, authenticated}]}`: the most frequent senders among up to 50
-  messages of the last 60 days, read from headers only (`From`,
-  `Authentication-Results`), excluding senders already allowed. It does not
-  decide which senders are banks.
-- POST `/gmail/{id}/sync` runs one bounded sync and returns `{connection, sync:
-  {status, mode, messages, candidates, ignored, skipped, attachments,
-  attachments_skipped, more_pending, scan_truncated, error_code}}`. `status` is
-  `synced|busy|no_sink|no_senders|failed|sink_failed|superseded`; `mode` is
-  `initial|incremental|recovery`. `skipped` counts `not_allowlisted`,
-  `unverified_sender` (Gmail did not authenticate the `From` domain),
-  `hidden_label`, `gone`, `too_large` and `unreadable`; `attachments_skipped`
-  counts `media_type`, `too_large`, `empty`, `signature`, `limit` and
-  `unreadable`. A message or attachment Gmail refuses on its own (oversized,
-  malformed, another per-item 4xx) is skipped and the cursor moves past it;
-  401/403, 429 and 5xx fail the sync. `ignored` counts candidates the sink
-  refused without recording; any ignored candidate makes the sync
-  `sink_failed`. Nothing is recorded and the cursor does not move for
-  `no_sink`, `no_senders`, `failed` or `sink_failed`. A disconnected connection answers 409
-  `financial_connection_disconnected`.
-
-Each relevant message becomes one draft candidate with `source=gmail`,
-`external_id` = the Gmail message id (attachments as `<message id>:<part id>`
-references with SHA-256 and size), `observed_at` = Gmail's `internalDate`,
-`account.institution` = the sender domain and a capped inert `excerpt` (subject
-and visible text). Amount, currency, dates, direction and account are left for
-the person to resolve, and `evidence` is `unclassified` (the person says what
-it is) because no content is interpreted in this wave.
-
-When Google issues a time-limited grant (`refresh_token_expires_in` in the
-token response), the connection stays `active` and carries
-`attention_code=gmail_access_time_limited` until the person authorizes again.
-
-`last_error_code` for Gmail is `gmail_token_revoked` (revoked or expired grant,
-or a refused access token) and `gmail_scope_missing` or `gmail_access_denied`
-(status `needs_reauth`; authorize again), `gmail_unavailable` after bounded
-retries of 429/5xx and `gmail_oauth_client_invalid` (status `error`), or
-`gmail_credential_unavailable`. Other routes map the same Google failures to 409
-with that code or 502 `gmail_unavailable`. Disconnect posts the refresh token to
-Google's revocation endpoint (a token Google no longer knows counts as revoked);
-after the local disconnect the adapter's `forget` hook deletes the sender
-allowlist, whether or not revocation succeeded. While the Google OAuth client
-or the sealing key is missing, the routes answer 404 yet a cleanup-only adapter
-still forgets the allowlist on disconnect; it also revokes at Google while the
-sealing key is set (without it revocation reports `failed`).
-
-Not end-to-end import: every Gmail draft is `unclassified` until the person
-fills it in, and drafts reach review only once reconciliation provides the
-candidate sink; without it sync answers `no_sink`.
-
-### Apple Shortcuts connector (default-off)
-
-Available whenever the connected-sources surface above is on; it stores no
-provider credential, so it does not need `ARGUS_INGESTION_SECRET_KEY`. While
-the surface is off both routes below, including intake, answer 404
-`financial_connections_unavailable`. Capabilities, setup and verification
-levels: [ingestion-shortcuts evidence](reports/evidence/ingestion-shortcuts/README.md).
-
-- POST `/api/v1/financial-connections/shortcuts/devices` `{device_name}`
-  (1-80 characters; registered-only like the routes above) creates a
-  `shortcuts` connection labeled with the device name and returns 201
-  `{connection, device_token, intake_url}`. `device_token`
-  (`sct1.<device id>.<secret>`, 256-bit secret) is returned only here; the
-  server keeps its SHA-256 digest and can never show it again. At most five
-  live devices per person; a sixth answers 409 `shortcuts_device_limit`, also
-  under concurrent enrollment (counted and stored under one per-person lock).
-  Disconnecting the connection through the shared disconnect route deletes the
-  digest (`provider_revocation: revoked`) and the token stops working.
-- POST `/api/v1/ingestion/shortcuts/events` takes no user session: only
-  `Authorization: Bearer <device_token>`. A missing, malformed, unknown,
-  forged or disconnected token answers the same 401
-  `shortcuts_device_unauthorized` with `WWW-Authenticate: Bearer`, also when
-  the device is disconnected while its capture is in flight. Body (at most
-  4 KiB, unknown fields refused; empty strings count as missing):
-  `{event_id?, kind, source_app, captured_at, amount?, currency?, merchant?,
-  card?, card_last4?, sender?, text?}`. `kind` is `transaction` (only with
-  `source_app: wallet`; no `sender`/`text`) or `message_capture` (with
-  `source_app: messages|notifications`; `text` required; no money fields).
-  `captured_at` carries a time zone and must be within 10 minutes ahead and
-  30 days behind the server clock (else 422 `shortcuts_event_out_of_window`).
-  Returns `{receipt_id, external_id, outcome}` only when the capture is held:
-  `outcome` is `recorded|unchanged`. Re-sending the same `event_id` (or,
-  without one, the same content captured in the same second) returns the same
-  `receipt_id` and `external_id` with `unchanged`. A malformed body answers
-  422 `shortcuts_event_invalid` with `context.fields`; content the evidence
-  contract refuses, 422 `shortcuts_event_invalid`; over the cap, 413
-  `shortcuts_event_too_large`. If the sink fails or does not hold the capture,
-  503 `shortcuts_events_not_saved` (`context.retryable: true`,
-  `Retry-After`); sending it again is safe. Until the reconciliation sink
-  exists every valid request answers 503 `shortcuts_intake_unavailable`
-  (`context.retryable: true`, `Retry-After`) and nothing is saved.
-- POST `/api/v1/ingestion/shortcuts/events/batch` `{events: [...]}` (1-200
-  events, at most 256 KiB) sends captures saved while offline. Same
-  authentication and rules, but every event gets a receipt in request order,
-  `{receipts}`, with `outcome` `recorded|unchanged` (held), `out_of_window`
-  or `rejected` (never saved; sending again does not help) or `not_saved`
-  (send again). One malformed event refuses the whole batch with 422 before
-  anything is saved. A sink failure part-way answers 503
-  `shortcuts_events_not_saved`: earlier events may already be held, and the
-  retry records only what is missing.
-- Limits (process-local; each API process counts separately and a restart
-  forgets): 30 failed device tokens per client address per 10 minutes,
-  checked before authentication; per device 20 requests a minute, 300
-  requests a day and 500 events a day (a batch spends one per event). Past any
-  of them: 429 `too_many_requests` with `Retry-After`.
-
-A Wallet `transaction` becomes `transaction` evidence with `status: unknown`
-and `direction: unknown`; `amount` is read from the formatted text only when a
-single value is possible, and `currency` only when the text names one
-(`RD$`, `US$`, `€`, an ISO code) or an explicit `currency` settles a bare `$`.
-Otherwise the field stays empty and is listed as uncertain. `card` becomes the
-account hint name and `card_last4` its mask; nothing else is inferred. A
-`message_capture` becomes `unclassified` evidence: inert text (`excerpt`,
-`sender` as description) with `kind` and every money field unresolved. An
-explicit `currency` settles only a bare `$` or an unmarked amount; any other
-marker it cannot vouch for (`R$`, `€` with `DOP`, `¥`) leaves currency
-unresolved. A sign or parentheses on the amount adds `direction` to the
-uncertain fields, and more than 18 digits leaves the amount unresolved.
-
-## Import review queue (default-off)
+## Document ingestion
 
 ### Document capture, preparation and review
 
 **PR #776 founder clarification, October 2: CAPTURE → SAVE → PREPARE → REVIEW → APPROVE.**
 A successful upload saves the supported source and an owner-scoped durable draft
 before extraction. It creates no expense, balance change, amount owed or sharing
-grant. The same connection ID reopens the draft from Chat or Plan. These are
-backend contracts under implementation in the default-off lane, not hosted or
-native availability claims.
+grant. The Business receipt dossier reopens the saved draft.
 
-No route saves a Personal document or asks for its read. `POST /api/v1/financial-documents`,
-`POST /financial-documents/{connection_id}/prepare`, its `/resume` and
-`PATCH /financial-documents/{connection_id}/proposal` are retired; the three
-`GET` routes below remain, read-only. A read is dispatched only for a Business,
-or for a held WhatsApp file. Each is charged before the provider call: the
+No Personal document capture, preparation, list, detail or download API
+remains. A read is dispatched only for a Business or for a held WhatsApp file. Each is charged before the provider call: the
 Business read budget, or the held daily cap. A dispatch for any other Personal
 draft is refused with `document_reading_not_allowed` and the draft stays saved.
 
@@ -7321,13 +5213,11 @@ negative, or above the 10 MiB cap), also leaves it off, with one warning per
 process. While the document surface is off, intake stops: upload and `prepare`
 answer 404 `financial_connections_unavailable`
 with `Cache-Control: no-store` and no extraction runs; with preparation jobs on,
-a queued draft waits, unchanged, until extraction is back. What the owner already
-saved stays theirs: list, `GET /financial-documents/{connection_id}`, its
-`/source` and disconnect keep working. They also keep working while
-`ARGUS_INGESTION_ENABLED` is off, as long as financial accounts are on; then
-no preparation job starts and no model can be called. Without financial
-accounts every route answers 404 `financial_connections_unavailable`. Plaid,
-Gmail, Shortcuts and `GET /api/v1/financial-connections` keep their own gates.
+a queued draft waits, unchanged, until extraction is back. Disconnect still
+erases the owner's saved document. This also works while `ARGUS_INGESTION_ENABLED`
+is off, as long as financial accounts are on; no preparation job starts and
+no model can be called. Without financial accounts the upload and disconnect
+routes answer 404 `financial_connections_unavailable`.
 
 Capture validation and source persistence run in a worker thread. One process
 runs at most four captures at once, from every person and channel, and never
@@ -7354,48 +5244,18 @@ at most 80 characters; an empty result is stored as `document`. A draft's `statu
 is preparation state (`saved|queued|preparing|review_ready|needs_attention`), never
 an approval flag. Approval remains owned by reconciliation events on that connection.
 
-Held WhatsApp files wait privately in the sender's Personal scope. Their
-`resolution.whatsapp_held` provenance marker excludes them from the collection
-before pagination, even while intake is off. A held read creates no import event
-or record. Its daily refusal code is `whatsapp_held_read_budget_day`: the draft
+Held WhatsApp files wait privately in the sender's Personal scope. A held read
+creates no import event or record. Its daily refusal code is
+`whatsapp_held_read_budget_day`: the draft
 stays saved and unread, and the existing resume pass can queue it on the next
 Santo Domingo day while intake is ready. `CUADRAO_WHATSAPP_HELD_READS_PER_DAY`
 defaults to 100. W8 adds no held-file endpoint or webhook caller.
 
-- `GET /financial-documents?limit=50&offset=0` returns bounded draft metadata and
-  `next_offset`; maximum limit is 100. Full preparation is not included in lists.
-- `GET /financial-documents/{connection_id}` returns source metadata, lifecycle,
-  version, consent, proposal and optional `preparation`. Preparation contains typed
-  observations, receipt detail, candidates, completeness/readability and projection
-  issues. Internal provider/route metadata is excluded. The connection ID links to
-  existing import review; no duplicate approval state is stored here.
-  `preparation.receipt.issue_date_printed` (string or null) is the issue date
-  exactly as the receipt prints it, copied before it is interpreted.
-  `preparation.receipt.buyer_rnc` (string or null) is the RNC of the buyer as
-  printed. `preparation.receipt.buyer_name` (string or null) is the name of the
-  buyer as printed. A Business read uses the buyer's RNC and name to type the
-  draft and to name a sale's client; no server code reads the printed issue
-  date. A read saved before any of these existed returns null for it.
-  `preparation.receipt.payment_form` (`01` to `07` or null) and
-  `preparation.receipt.expense_type` (`01` to `11` or null) are the DGII Forma
-  de pago and Tipo de gasto codes the reader read. Null means it read none, and
-  a read saved before they existed returns null for both. A Business dossier
-  offers them in `declaration_suggestions` with the source `receipt` for Forma
-  de pago and `reading` for Tipo de gasto.
-  `preparation.receipt.receipt_kind` (`goods`, `services`, `mixed` or
-  `unknown`) is the reader's kind of the whole purchase, judged from the store
-  and any visible lines. `unknown` means neither made it clear, and a read
-  saved before the field existed returns `unknown`. A Business dossier offers
-  it in `declaration_suggestions.amount_side` with the source `reading`.
-- `GET /financial-documents/{connection_id}/source` returns verified original
-  bytes for PDF, text, CSV, XLSX, XML and EML. PNG/JPEG images return a rebuilt
-  JPEG, made on first download if missing and reused on later downloads. The
-  original remains retained; there is no bulk rebuild or original-image fallback.
-  Responses are attachments with a safe generic filename, their download media
-  type, `Cache-Control: no-store` and `nosniff`. Missing or unreadable images
-  return 422 `document_source_unavailable`. The API proxies private Storage
-  bytes; no signed URL leaves the server. Another person's connection is 404.
-  A Storage outage is a retryable 503 `document_storage_unavailable`.
+The reader saves the printed buyer's RNC and name. Business uses them to type
+the draft and name a sale's client. The printed issue date is retained as
+evidence. The dossier offers printed Forma de pago, Tipo de gasto
+and the reader's purchase kind through `declaration_suggestions`, as described
+in the Business receipt contract.
 
 All draft/source reads are owner-only and `no-store`. Missing retained source on
 an older checkpoint, or a stored object that is gone, is explicit
@@ -7499,132 +5359,11 @@ reads are owner-only and uncached. Disconnect removes retained source and draft
 without deleting already accepted activity. Source and extracted contents never
 belong in logs, analytics, public evidence or automatically shared household data.
 
-Same gate as connected sources: `ARGUS_INGESTION_ENABLED` inside
-`ARGUS_FINANCIAL_ACCOUNTS_ENABLED`, flag before authentication, registered
-only. Reconciliation is the single sink for every connector, so this is the
-one place imports are reviewed. Nothing here writes activity except `accept`
-and `accept-batch`, which record through the existing money service
-(`MoneyService.preview`/`write`, the same rules, receipts and coverage
-questions as `/financial-activities`).
-
-Event shape: `{id,state,evidence,version,attention,attention_detail,
-possible_duplicates,existing_activity_matches,recorded_duplicates,activity_id,
-facts,resolution,unresolved,account_shared_with_household,observations,
-created_at,updated_at}`.
-
-- `state`: `open|accepting|accepted|dismissed`. Open drafts affect no balance,
-  budget, goal, Home or search.
-- `facts`: `{amount,currency,direction,occurred_on,account_id,kind}`; for an
-  accepted event the recorded activity's facts first (they outlive redacted
-  evidence), then the person's resolution, then the most authoritative live observation
-  (posted before pending; statement, Plaid, Gmail, Shortcuts). `kind` may be a
-  proposal from the source's hint or direction; the person confirms it in
-  preview. Amounts are positive decimal strings; currency is never guessed.
-- `unresolved`: fields that must be supplied before preview
-  (`amount|currency|occurred_on|account_id|kind`, the other leg of a
-  two-account kind, and anything the source marked uncertain). For a
-  two-account kind the observed account is the destination when the money
-  arrived in it (`direction=inflow`, such as a card payment seen on the
-  card), so `source_account_id` is asked for; otherwise it is the source and
-  `destination_account_id` is asked for.
-- `attention`: `source_changed` (a source revised an accepted event's
-  amount, currency or date beyond the window, and not back to what was
-  recorded; a person's correction at review never counts; detail carries
-  `before`/`after`), `source_removed`, `possible_duplicate`,
-  `ambiguous_match` (several events matched equally; none was linked).
-  `possible_duplicates` is symmetric: both events carry the warning until the
-  person merges them or acknowledges that they differ.
-- `existing_activity_matches`: recorded activity on the same account with the
-  same amount and currency within five days that no import points to yet
-  (linkable). `recorded_duplicates`: other import events whose recorded
-  activity matches the same way (merge into them instead of recording again).
-- `account_shared_with_household`: whether the resolved account is explicitly
-  shared, shown before confirming; importing never creates a grant.
-- `observations[]`: each source's own view (`source,connection_id,external_id,
-  evidence,status,live,revisions,observed_at,occurred_on,posted_on,due_on,
-  amount,currency,direction,merchant,description,excerpt,balance_scope,
-  institution,account_name,account_mask,attachments,redacted`). Text is inert
-  provider content. `live=false` means removed or superseded (pending replaced
-  by posted). `redacted=true` keeps only provenance after a disconnect.
-
-Routes under `/api/v1/financial-imports`:
-
-- GET `?state=open|accepted|dismissed` returns `{items}` (default `open`,
-  which includes `accepting`).
-- GET `/{id}` returns one event.
-- PATCH `/{id}` `{version,changes}` sets the person's resolution. Allowed keys:
-  `kind,account_id,source_account_id,destination_account_id,amount,currency,
-  occurred_on,direction,category_id,source_id,purchase_activity_id,note,
-  time_zone`; `null`
-  clears one. Setting `account_id` remembers the mapping for that source's
-  account hint, so later imports from it resolve automatically. Re-checks
-  possible duplicates only when a matching fact changes (amount, currency,
-  date, account, direction, mask), so a note or category edit keeps the
-  person's earlier answer.
-- POST `/{id}/merge` `{version,into_event_id,into_version}`: the person says
-  two events are the same purchase; both versions are checked. Refused when
-  one source reported both (`import_merge_same_source`), both are already
-  recorded (`import_merge_two_records`) or either is dismissed
-  (`import_dismissed`). An accepted event survives and takes over the other's
-  open duplicate questions.
-- POST `/{id}/dismiss|reopen|acknowledge` `{version}`. Dismissing, by the
-  person or because every source withdrew it, also clears the event from its
-  partners' possible duplicates. `acknowledge` clears a
-  source warning after the person checked the record, or records that a
-  possible duplicate is a different purchase (cleared on both events).
-- POST `/{id}/link-activity` `{version,activity_id}`: the purchase is already
-  recorded (manual, voice, earlier import). One import per activity
-  (`activity_already_linked`); refused with `import_accept_in_progress` while
-  another import is being recorded.
-- POST `/{id}/preview` `{overrides?}` returns `{event,preview}` where `preview`
-  is the money service preview (`reviewed_request`, `preview_token`, affected
-  accounts and coverage questions). Refused for `import_unresolved`,
-  `import_currency_mismatch` (no conversion), `activity_invalid` (overrides
-  that do not form a valid activity), `import_not_activity` (balances,
-  due-date and statement notices are evidence, not money that moved).
-- POST `/{id}/accept` `{version,request}` with `Idempotency-Key` (at most 80
-  characters) records the reviewed request. The event is claimed first and the
-  claim stores the reviewed request: a retry with the same key replays the
-  claimed request and its activity (whatever the retry's body says); another key first completes an interrupted claim by
-  replaying its stored request under its own key, then answers 409
-  `import_already_accepted`. Only refusals the money service raises before
-  writing release the claim, as does a stored claim that no longer
-  validates. Warnings raised while an acceptance was in flight (a source
-  withdrew or changed it) stay on the accepted event.
-- POST `/accept-batch` `{items:[{event_id,version}]}` (at most 100) with
-  `Idempotency-Key` (at most 40 characters) records each item that has no open
-  question and returns `{items:[{event_id,outcome,activity_id?,replayed?,code?}]}`.
-  `needs_review` codes: `stale_version`, `import_unresolved`,
-  `import_possible_duplicate` (any duplicate warning or matching record),
-  `balance_coverage_required`, the preview refusals above, and any money
-  service refusal (its own code) for that item alone. Retrying the same batch
-  key replays recorded items.
-
-Problems: 404 `financial_import_not_found`; 409 `stale_version` and the
-conflicts above; 422 validation codes (`activity_invalid`, `kind_invalid`,
-`category_unknown`, `source_unknown`, `time_zone_unknown`, `*_id_invalid`);
-recording errors use the existing financial-accounts problems. Evidence a
-connector submits after its connection ended is ignored (`SubmitResult.ignored`),
-so an in-flight sync cannot recreate drafts a disconnect removed. A source
-revision that changes an open event's matching facts re-checks its possible
-duplicates on both sides, as a new observation would. A disconnect that
-removes one source from an event other sources still back gives that event a
-new version (an earlier `version` is stale) and re-checks its duplicates.
-`context.plaid_error_code`. Disconnect calls Plaid `/item/remove`, retrying
-transient failures (unreachable, 429, 5xx) up to 3 attempts with backoff; an
-Item Plaid no longer knows counts as revoked.
-allowlist, whether or not revocation succeeded. While the sealing key is set
-but the Google OAuth client is not, the routes answer 404 yet a revoke-only
-adapter still revokes and forgets on disconnect.
-
-Not end-to-end import: every Gmail draft is `unclassified` until the person
-fills it in, and drafts reach review only once reconciliation provides the
-candidate sink; without it sync answers `no_sink`.
-`sender` as description) with `kind` and every money field unresolved. An
-explicit `currency` settles only a bare `$` or an unmarked amount; any other
-marker it cannot vouch for (`R$`, `€` with `DOP`, `¥`) leaves currency
-unresolved. A sign or parentheses on the amount adds `direction` to the
-uncertain fields, and more than 18 digits leaves the amount unresolved.
+The retired Personal import review queue is no longer mounted. Reconciliation
+still retains source evidence for shared ingestion and cleanup. Submissions
+after disconnect are ignored so an in-flight read cannot recreate drafts. Removing
+one source from an event that another source still backs advances its version
+and rechecks duplicates.
 
 ### WhatsApp receipt intake (default-off)
 
@@ -7859,11 +5598,14 @@ its Inicio counts, and month-close pending work. Deleting an accepted record
 also removes its money from period totals, Registros, Inicio, and exports,
 including the 606 and 607. Restore brings back the same money activity and
 document facts. The delete confirmation points to Eliminados for restoration.
-Eliminados shows the deadline from each document’s `purge_at` and offers
-restore when `restore_available` is true.
+Eliminados lists and counts a deleted receipt or note only before its `purge_at`.
+At that instant the dossier, receipt detail, source and preview return 404
+`business_document_purged` while the stored document awaits the daily erasure pass.
+Before then, restore is offered only when `restore_available` is true.
 
-An exact-byte repeat upload returns the existing deleted document with its
-deletion metadata and restore availability. It neither creates another item
+An exact-byte repeat upload before the purge time returns the existing deleted document
+with its deletion metadata and restore availability. A repeat after that deadline and
+before physical erasure returns 404 `business_document_purged`. It neither creates another item
 nor restores the existing one. Activity records `delete_document` and
 `restore_document` through the action ledger. Their links open Eliminados and
 the restored document respectively.
@@ -7937,7 +5679,7 @@ Receipt summary/detail add `activity:{state,unread,completion_cursor}` after can
 
 The Bandeja's counts each have one meaning and one name. `unread_count` is new activity this person has not opened; the web shows it as the badge's activity dot, never as the Bandeja number. `pending_review_count` is every row the Bandeja lists, opened or not: each receipt that is neither `confirmed` nor `dismissed` and is not an email original, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source (the drafts `GET /business/captures?view=inbox` lists), plus each email the caller may read whose `standing` is not null, while email receiving is available (see email deliveries). `reading_count` also counts each email whose `standing` is `reading`, and `presentation` is `working` while any receipt or email is being read. An email's `standing` is `null` when it is no row of its own: it saved a new file (one no earlier email and no earlier upload brought), so that receipt is the row; it saved its own text as the original and no attachment, so that original is the row; or it settled with every saved file a repeat and nothing refused. Otherwise it is `reading` while the delivery is `received` or `processing` or any part is `pending`, and `no_receipt` once it settled and it is `rejected`, has no parts, or has a refused part. Mail from a blocked sender is `no_receipt`. Once a retry saves a new file, the email stops counting and that receipt counts instead, so nothing counts twice. `ready_to_review_count` is the "por revisar" number, the web's `porRevisar` rule: each receipt that is not `confirmed`, not `dismissed`, not an email original, not still being read (`queued`, `preparing`, `read_pending`, or `activity.state` `reading`) and whose `attention` is not `unreadable`, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source, one per draft. An email never counts here, whatever its `standing`. `por_igualar_count` is the Transacciones "Por igualar" number: every bank movement whose state is `sugerencia` or `falta_comprobante` plus every `sin_movimiento` document, from any period, by the movements read rule (`docs/contracts/business-bank-matching.md`). It is null while bank matching is off. `GET /business/email/deliveries`, `/{id}` and `/inbox` return `standing` on each delivery. `GET /business/receipts` returns the same object as `activity` for either view, and `GET /business/overview` returns the same `ready_to_review_count` from the same server projection. The sidebar badge and the Resumen's "En tu bandeja" render `pending_review_count`. An unknown count renders no number, never 0. The in-memory app keeps no notes and counts none. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}` carries `bandeja: {por_revisar, con_problema, leyendo}`, its membership in three buckets: `por_revisar` is the `ready_to_review_count` rule for that receipt, `con_problema` is true while the receipt is `needs_attention` and no count sums it, `leyendo` is the `reading_count` rule (its `activity.state` is `reading`). A `confirmed` or `dismissed` receipt and an email original have all three false. So `ready_to_review_count` equals the receipts flagged `por_revisar` plus the notes, and `reading_count` the receipts flagged `leyendo` plus the `reading` emails. The web renders the flags; it does not recompute them. `ReceiptActivityCounts` also carries `confirmed_count` and `dismissed_count`, the receipts that left the Bandeja each way (never the email original), counted over every receipt of the Business whichever `view` is read, so `view=inbox` says what it does not list and the web needs no second fetch of `view=all`.
 
-One server module, `bandeja_group`, puts each Bandeja row in one group and gives it one label. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}`, each note of `GET /business/captures` and each delivery of `GET /business/email/deliveries`, `/{id}` and `/inbox` carries `bandeja_group: {group, reason, label, draft_id, version}`. `group` is `listo`, `attention`, `reading` or `eliminados`; it is null for a `confirmed` receipt, an unmarked `dismissed` receipt and an email original. A dismissed receipt with `resolution.deleted` belongs to `eliminados` and does not enter the open groups or counts. A `dismissed` receipt with no deleted mark is a legacy import's: it has no label and `GET /business/receipts` does not list it in either view, while `dismissed_count` still counts it. A receipt row is in `reading` while its own read is pending, while another original receipt on its open draft is being read, or while the Business read limit holds its read (`attention` `read_budget_day` or `read_budget_month`), and its `reason` is `reading`; a failed read is `attention`. A receipt whose one draft is being approved (`accepting`) is `listo` with null `draft_id` and `version`, so it shows as ready and a list approval cannot name it; naming it anyway is refused with `business_draft_not_open`. `reason` is null for `listo` and otherwise one word, and the first gap below names it. `draft_id` and `version` are what an approval of this row names; they are null while the row has no open draft.
+One server module, `bandeja_group`, puts each Bandeja row in one group and gives it one label. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}`, each note of `GET /business/captures` and each delivery of `GET /business/email/deliveries`, `/{id}` and `/inbox` carries `bandeja_group: {group, reason, label, draft_id, version}`. `group` is `listo`, `attention`, `reading` or `eliminados`; it is null for a `confirmed` receipt, an unmarked `dismissed` receipt and an email original. Before its purge time, a dismissed receipt with `resolution.deleted` belongs to `eliminados` and does not enter the open groups or counts. A `dismissed` receipt with no deleted mark is a legacy import's: it has no label and `GET /business/receipts` does not list it in either view, while `dismissed_count` still counts it. A receipt row is in `reading` while its own read is pending, while another original receipt on its open draft is being read, or while the Business read limit holds its read (`attention` `read_budget_day` or `read_budget_month`), and its `reason` is `reading`; a failed read is `attention`. A receipt whose one draft is being approved (`accepting`) is `listo` with null `draft_id` and `version`, so it shows as ready and a list approval cannot name it; naming it anyway is refused with `business_draft_not_open`. `reason` is null for `listo` and otherwise one word, and the first gap below names it. `draft_id` and `version` are what an approval of this row names; they are null while the row has no open draft.
 
 `label` is the one word the Bandeja list shows, from `bandeja_group.bandeja_label`, and the web renders it without a rule of its own:
 
@@ -9242,8 +6984,9 @@ The legacy case-based endpoint remains compatible. Operation responses add nulla
 The first issuing envelope requires DOP, explicit goods/services, taxable/exempt,
 18/16/0 percent tax, tax excluded from line price, cash/credit and income type.
 USD/EUR and tax-included drafts remain saved with explicit preparation errors.
-Preparation enforces item description 80, customer name 150/address 100 and payment
-term 15 characters. Notes and instructions join with two newlines into the official
+Preparation enforces item description 80, customer name 150 and payment term 15
+characters. Sender and customer addresses use the same limit as Business profile
+details. Notes and instructions join with two newlines into the official
 PDF note, at most 250 combined; the original fields remain separate in the immutable
 snapshot. That PDF note is not an XML fiscal field. No truncation or prose inference
 occurs. Line discounts include their matching amount subdiscount. A discrepancy
@@ -9604,7 +7347,7 @@ person starts their space, every route below except POST `/space` answers 404
   without reapplying an older draft. Reusing a key with a changed command conflicts.
   Keys are scoped by actor and operation; save/upload commands include the Business
   ID in their compared payload, so a key cannot silently be reused for another Business.
-- `details` contains optional Business-provided strings `address` (200), `province`
+- `details` contains optional Business-provided strings `address` (100), `province`
   (80), `municipality` (80), `email` (254), `phone` (40), `website` (2048), and
   `description` (280). Limits apply after trimming/normalization. PATCH merges only
   supplied detail keys, preserving independent contact/presence saves. A supplied
@@ -10056,7 +7799,7 @@ accept path recorded.
   A writer failure logs a safe classification and never fails the source action.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,
-  currencies, assistant_available: false, chat_available, invoicing_available,
+  currencies, invoicing_available,
   settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types}, receipt_reading, logo_url}`. `settlement_available` is the
   server's one answer on Por cobrar and Por pagar, true only while `CUADRAO_BUSINESS_SETTLEMENT_ENABLED`
   is on (default off). While it is false the month close carries no settlement state, its net result
@@ -10087,9 +7830,7 @@ accept path recorded.
   the selected currency; switching clears amount bounds without conversion.
   The generic report API retains its broader currency-array contract. `accounts` lists unarchived cash, checking, savings and credit
   card accounts. `currencies` lists their currencies. The limits come from the
-  document settings. `chat_available` is true only while
-  `ARGUS_BUSINESS_CHAT_ENABLED` is on; while it is false `/biz` shows no
-  composer, no New chat and no Business Recents. `invoicing_available` is the
+  document settings. `invoicing_available` is the
   server's one answer on Facturación: true only while
   `CUADRAO_BUSINESS_INVOICING_ENABLED` is on (default off) and the fiscal
   provider is wired in this process (`CUADRAO_FISCAL_SANDBOX_*` complete), so
@@ -11236,8 +8977,9 @@ accept path recorded.
   `annotation_unavailable_reason`; standalone activities cannot be annotated.
   `revision` is the exact draft version for these commands. `attachment_sources`
   carries source/receipt IDs, filename, media type, nullable source availability
-  and `download_available` for the current viewer. `attachment_count` counts linked
-  files with retained content. Evidence stays linked when its stored content is missing.
+  and `download_available` for the current viewer. `attachment_count` counts only
+  linked supporting files with retained content, not the original document or its parts.
+  Evidence stays linked when its stored content is missing.
 
 - PUT `/api/v1/business/drafts/{draft_id}/current-note` accepts
   `{expected_version, note}` and `Idempotency-Key` (1..80 characters). A current

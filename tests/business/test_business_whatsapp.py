@@ -21,7 +21,7 @@ from argus.api.whatsapp import (
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
 from argus.domain.business.spaces import InMemorySpaceStore
 from argus.domain.ingestion.whatsapp.store import InMemoryWhatsAppStore
-from argus.domain.owner_scope import BusinessSpace
+from argus.domain.owner_scope import PERSONAL, BusinessSpace
 from fastapi.testclient import TestClient
 
 from tests.business.conftest import ALICE, BOB
@@ -145,8 +145,7 @@ def test_whatsapp_receipt_is_reviewed_and_confirmed_like_an_upload(
         for e in alice.get("/expenses", **window).json()["items"]
     ] == [(first["expense_id"], receipt_id)]
     assert bob.get(f"/receipts/{receipt_id}").status_code == 404
-    personal = client.get("/api/v1/financial-documents", headers=alice.auth).json()
-    assert personal["items"] == []
+    assert documents_service().hub.connections.list(user_id=alice.person, scope=PERSONAL) == []
 
 
 def test_forwards_and_captions_reach_the_inbox_like_a_direct_send(wa_biz) -> None:  # noqa: ANN001

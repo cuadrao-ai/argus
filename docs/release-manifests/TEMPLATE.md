@@ -49,7 +49,7 @@ remain unchanged under the fixed compatibility list.
 - Gated candidate parents and intended landing method:
 - Landed `origin/main` SHA:
 - Gate-to-landed-SHA identity: exact / invalidated and rerun
-- Landed-ref verification: `--verify-landed-ref origin/main`, status and SHA
+- Landed-ref verification: workflow `landed` mode, status and SHA
 - Sanitized production project and database host:
 - Database transport: `sslmode=verify-full`, production CA, GSS disabled
 - Candidate migrations, with version, name, file SHA-256, statement count, and

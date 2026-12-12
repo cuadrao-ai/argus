@@ -12,18 +12,14 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from argus.domain.business import fiscal_identity
 from argus.domain.business.contracts.dgii import (
     DgiiDeclaration,
 )
 from argus.domain.business.contracts.dossier import AmountsCheck, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessFacts, Known
 from argus.domain.business.dgii_606_rules import itbis_limit
-from argus.domain.business.fiscal_identity import (
-    cedula_check_digit_ok,
-    identity_digits,
-    normalized_ncf,
-    rnc_check_digit_ok,
-)
+from argus.domain.business.fiscal_identity import identity_digits, normalized_ncf
 from argus.domain.business.purchase_review import (
     AMOUNT_PARTS,
     amount_parts,
@@ -33,8 +29,6 @@ from argus.domain.business.purchase_review import (
     net_amount,
 )
 from argus.domain.business.rnc_registry import RncRegistry, UnknownRncRegistry
-
-CHECK_DIGIT = {9: rnc_check_digit_ok, 11: cedula_check_digit_ok}
 
 
 def _known(fact: object) -> str | date | None:
@@ -61,12 +55,8 @@ def review_flags(
         return ()
     flags = []
     digits = identity_digits(_known(fiscal.rnc))
-    check = CHECK_DIGIT.get(len(digits or ""))
-    if (
-        check is not None
-        and not check(digits)
-        and (registry or UnknownRncRegistry()).lookup(digits) is None
-    ):
+    verdict = fiscal_identity.taxpayer_id_validity(digits, registry or UnknownRncRegistry())
+    if verdict == "check_digit":
         flags.append(ReviewFlag(code="rnc_check_digit", field="rnc", confirm=True))
     number = _known(fiscal.ecf) or _known(fiscal.ncf)
     if number and normalized_ncf(number) is None:

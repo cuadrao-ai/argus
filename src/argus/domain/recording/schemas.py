@@ -116,10 +116,6 @@ class FinancialAccountResponse(BaseModel):
     asset: AssetProjection | None = None
 
 
-class FinancialAccountListResponse(BaseModel):
-    accounts: list[FinancialAccountResponse]
-
-
 def account_response(stored: StoredAccount) -> FinancialAccountResponse:
     from argus.domain.recording.asset_reads import asset_projection
 

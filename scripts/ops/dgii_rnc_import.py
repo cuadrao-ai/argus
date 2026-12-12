@@ -4,22 +4,20 @@ import argparse
 import array
 import csv
 import io
-import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import unicodedata
 import zipfile
 import zlib
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
-from urllib.parse import parse_qs, urlsplit
 
 _IDENT_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.")
 _TIMEOUT = re.compile(r"^[0-9]+(ms|s|min|h)$")
@@ -27,10 +25,7 @@ _SIZE = re.compile(r"^[0-9]+(B|KB|MB|GB)$")
 _SIZE_UNIT = {"B": 1, "KB": 1024, "MB": 1024 * 1024, "GB": 1024**3}
 _KEPT_LENGTHS = frozenset({9, 11})
 _ELEVEN_KEY_BASE = 10**10
-_COPY_CHUNK = 1 << 20
-# The pooler's transaction mode lends each transaction another server connection.
-_TRANSACTION_POOLER_PORT = 6543
-_CONNINFO_PORT = re.compile(r"(?:^|\s)port\s*=\s*'?([^\s']*)")
+_TXT_CHUNK = 1 << 20
 _CSV_ENTRY = re.compile(r"RNC_Contribuyentes_Actualizado_.*\.csv", re.IGNORECASE)
 _TXT_ENTRY = "DGII_RNC.TXT"
 _TXT_PIPES = 10
@@ -110,7 +105,6 @@ class LoadConfig:
     live_table: str = "public.dgii_rnc"
     load_table: str = "public.dgii_rnc_load"
     swap_function: str = "public.dgii_rnc_swap"
-    lookup_function: str = "public.dgii_rnc_lookup"
     min_rows: int = 700_000
     anomaly_limit: int = 25
     loss_limit: int = 25
@@ -121,16 +115,6 @@ class LoadConfig:
 
 
 LOAD = LoadConfig()
-
-
-def load_action(*, enabled: str, dry_run: str, secret_present: str) -> str:
-    if dry_run == "true":
-        return "load skipped: dry run"
-    if enabled != "true":
-        return "load skipped: DGII_RNC_LOAD_ENABLED is not true"
-    if secret_present != "true":
-        return "load skipped: SUPABASE_STAGING_DB_URL is absent"
-    return "load"
 
 
 def parse_zip(
@@ -234,58 +218,6 @@ def copy_text(rows: tuple[RncRow, ...]) -> str:
     return "".join(_copy_line(row) for row in rows)
 
 
-def load_script(result: ParseResult, config: LoadConfig) -> str:
-    return _copy_header(config) + copy_text(result.rows) + "\\.\n"
-
-
-def swap_script(config: LoadConfig) -> str:
-    function = _sql_ident(config.swap_function)
-    timeout = _statement_timeout(config.statement_timeout)
-    min_rows = _require_min_rows(config.min_rows)
-    return f"SET statement_timeout = '{timeout}';\n" f"SELECT {function}({min_rows});\n"
-
-
-def previous_names_sql(config: LoadConfig) -> str:
-    timeout = _statement_timeout(config.statement_timeout)
-    live = _sql_ident(config.live_table)
-    return (
-        f"SET statement_timeout = '{timeout}';\n"
-        "SELECT COALESCE(json_object_agg(rnc, trade_name), '{}') "
-        f"FROM {live} WHERE trade_name IS NOT NULL;\n"
-    )
-
-
-def headroom_sql(config: LoadConfig) -> str:
-    timeout = _statement_timeout(config.statement_timeout)
-    live = _sql_ident(config.live_table)
-    load = _sql_ident(config.load_table)
-    return (
-        f"SET statement_timeout = '{timeout}';\n"
-        "SELECT pg_database_size(current_database());\n"
-        f"SELECT COALESCE(pg_total_relation_size(to_regclass('{live}')), 0);\n"
-        f"SELECT COALESCE(pg_total_relation_size(to_regclass('{load}')), 0);\n"
-    )
-
-
-def size_report_sql(config: LoadConfig) -> str:
-    timeout = _statement_timeout(config.statement_timeout)
-    live = _sql_ident(config.live_table)
-    load = _sql_ident(config.load_table)
-    return (
-        f"SET statement_timeout = '{timeout}';\n"
-        "SELECT pg_database_size(current_database());\n"
-        f"SELECT pg_total_relation_size('{live}'::regclass);\n"
-        f"SELECT pg_total_relation_size('{load}'::regclass);\n"
-    )
-
-
-def swap_row_count(stdout: str) -> int:
-    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
-    if len(lines) != 1 or not lines[0].isdigit():
-        raise RncImportError("swap did not return one row count")
-    return int(lines[0])
-
-
 def require_swap_count(count: int, config: LoadConfig) -> None:
     minimum = _require_min_rows(config.min_rows)
     if count < minimum:
@@ -320,68 +252,41 @@ def require_load_headroom(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dgii_rnc_import")
-    commands = parser.add_subparsers(dest="command", required=True)
-
-    parse_command = commands.add_parser("parse")
-    parse_command.add_argument("csv_zip")
-    parse_command.add_argument("txt_zip")
-
-    gate_command = commands.add_parser("gate")
-    gate_command.add_argument("--enabled", default=None)
-    gate_command.add_argument("--dry-run", default=None)
-    gate_command.add_argument("--secret-present", default=None)
-
-    load_command = commands.add_parser("load")
-    load_command.add_argument("csv_zip")
-    load_command.add_argument("txt_zip")
-
+    parser.add_argument("command", choices=["parse"])
+    parser.add_argument("csv_zip")
+    parser.add_argument("txt_zip")
     args = parser.parse_args(argv)
     try:
-        if args.command == "gate":
-            print(
-                load_action(
-                    enabled=_flag(args.enabled, "ENABLED"),
-                    dry_run=_flag(args.dry_run, "DRY_RUN"),
-                    secret_present=_flag(args.secret_present, "SECRET_PRESENT"),
-                )
-            )
-            return 0
-        config = _config_from_env()
-        loading = args.command == "load"
-        database_url = os.environ.get("SUPABASE_STAGING_DB_URL", "") if loading else ""
-        result = parse_zip(
-            args.csv_zip,
-            config,
-            trade_name_zip=args.txt_zip,
-            keep_rows=False,
-            previous_names=(
-                (lambda: _previous_trade_names(database_url, config))
-                if database_url
-                else None
-            ),
-        )
-        try:
-            for line in summary_lines(result):
-                print(line)
-            validate(result, config)
-            if not loading:
-                return 0
-            if database_url == "":
-                print("load skipped: SUPABASE_STAGING_DB_URL is absent")
-                return 0
-            _apply_load(database_url, result, config)
-            return 0
-        finally:
-            _discard_spill(result.spill_path)
+        with checked_registry(args.csv_zip, args.txt_zip, _config_from_env()):
+            pass
     except RncImportError as exc:
         print(exc, file=sys.stderr)
         return 1
+    return 0
 
 
-def _flag(value: str | None, env_name: str) -> str:
-    if value is None:
-        return os.environ.get(env_name, "")
-    return value
+@contextmanager
+def checked_registry(
+    csv_zip: str | Path,
+    txt_zip: str | Path,
+    config: LoadConfig,
+    *,
+    previous_names: Callable[[], dict[str, str]] | None = None,
+) -> Iterator[ParseResult]:
+    result = parse_zip(
+        csv_zip,
+        config,
+        trade_name_zip=txt_zip,
+        keep_rows=False,
+        previous_names=previous_names,
+    )
+    try:
+        for line in summary_lines(result):
+            print(line)
+        validate(result, config)
+        yield result
+    finally:
+        _discard_spill(result.spill_path)
 
 
 def _config_from_env() -> LoadConfig:
@@ -441,7 +346,7 @@ def _file_date(info: zipfile.ZipInfo) -> date:
 def _text_chunks(archive: zipfile.ZipFile, info: zipfile.ZipInfo):
     with archive.open(info, "r") as raw:
         while True:
-            block = raw.read(_COPY_CHUNK)
+            block = raw.read(_TXT_CHUNK)
             if not block:
                 break
             yield block.decode("latin-1")
@@ -453,8 +358,8 @@ def _physical_lines(chunks):
     for chunk in chunks:
         parts = _LINE_END.split(pending + chunk)
         pending = parts.pop()
-        if len(pending) > _COPY_CHUNK:
-            raise RncImportError(f"txt line is over {_COPY_CHUNK} characters")
+        if len(pending) > _TXT_CHUNK:
+            raise RncImportError(f"txt line is over {_TXT_CHUNK} characters")
         yield from parts
     if pending:
         yield pending
@@ -476,9 +381,7 @@ def _read_trade_names(source: bytes | str | Path | None) -> _TradeNames:
 
 def _trade_names(archive: zipfile.ZipFile) -> dict[str, str]:
     """Column 3 of the TXT by RNC. The CSV has no trade name. Blank stays out."""
-    matches = [
-        info for info in archive.infolist() if info.filename.endswith(_TXT_ENTRY)
-    ]
+    matches = [info for info in archive.infolist() if info.filename.endswith(_TXT_ENTRY)]
     if len(matches) != 1:
         raise RncImportError(f"zip holds {len(matches)} {_TXT_ENTRY} entries")
     names: dict[str, str] = {}
@@ -804,18 +707,6 @@ def _copy_optional(value: str | None) -> str:
     return "\\N" if value is None else _escape_copy(value)
 
 
-def _copy_header(config: LoadConfig) -> str:
-    table = _sql_ident(config.load_table)
-    timeout = _statement_timeout(config.statement_timeout)
-    return (
-        f"SET statement_timeout = '{timeout}';\n"
-        "SET client_encoding = 'UTF8';\n"
-        f"TRUNCATE {table};\n"
-        f"COPY {table} (rnc, name, trade_name, status, file_date, "
-        "activity, start_date, regime) FROM STDIN WITH (FORMAT text);\n"
-    )
-
-
 def _rnc_key(digits: str) -> int:
     value = int(digits) + 1
     if len(digits) == 9:
@@ -852,10 +743,6 @@ def _discard_spill(path: str | None) -> None:
         os.unlink(path)
     except FileNotFoundError:
         return
-
-
-def _previous_trade_names(database_url: str, config: LoadConfig) -> dict[str, str]:
-    return json.loads(_psql(database_url, previous_names_sql(config)))
 
 
 def _kept_count(result: ParseResult) -> int:
@@ -915,138 +802,6 @@ def _sql_ident(value: str) -> str:
     if not value or any(char not in _IDENT_CHARS for char in value):
         raise RncImportError("refusing SQL identifier")
     return value
-
-
-def _apply_load(database_url: str, result: ParseResult, config: LoadConfig) -> None:
-    database_size, relation_bytes, stale_load = _psql_integers(
-        database_url, headroom_sql(config), 3
-    )
-    # The copy truncates the load table first, so its rows are not part of the peak.
-    settled_size = database_size - stale_load
-    peak = require_load_headroom(settled_size, relation_bytes, config)
-    print(f"database_bytes={database_size}")
-    print(f"live_relation_bytes={relation_bytes}")
-    print(f"load_relation_bytes={stale_load}")
-    print(f"headroom_bytes={peak - settled_size}")
-    print(f"peak_bytes={peak}")
-    if result.spill_path is None:
-        _psql(database_url, load_script(result, config))
-    else:
-        _psql_copy(database_url, _copy_header(config), result.spill_path)
-    count = swap_row_count(_psql(database_url, swap_script(config)))
-    print(f"swap_rows={count}")
-    require_swap_count(count, config)
-    database_after, live_bytes, load_bytes = _psql_integers(
-        database_url,
-        size_report_sql(config),
-        3,
-    )
-    print(f"database_bytes_after={database_after}")
-    print(f"relation_bytes {config.live_table}={live_bytes}")
-    print(f"relation_bytes {config.load_table}={load_bytes}")
-
-
-def _psql(database_url: str, script: str) -> str:
-    try:
-        completed = subprocess.run(
-            _psql_argv(database_url),
-            input=script,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-    except FileNotFoundError:
-        raise RncImportError("psql is not installed") from None
-    if completed.returncode != 0:
-        raise RncImportError(_psql_failure(completed.stderr, database_url))
-    return _redact(completed.stdout, database_url)
-
-
-def _psql_argv(database_url: str) -> list[str]:
-    """The scripts set a session timeout and load across many statements, so
-    they need one server connection: never the transaction pooler."""
-
-    ports = _ports(database_url) or {_port(os.environ.get("PGPORT", ""))}
-    if _TRANSACTION_POOLER_PORT in ports:
-        raise RncImportError(
-            "refusing port 6543: the load needs a session connection (port 5432)"
-        )
-    return ["psql", "-v", "ON_ERROR_STOP=1", "-X", "-q", "-t", "-A", database_url]
-
-
-def _ports(database_url: str) -> set[int | None]:
-    if "://" not in database_url:
-        return {_port(value) for value in _CONNINFO_PORT.findall(database_url)}
-    parts = urlsplit(database_url)
-    named = parse_qs(parts.query).get("port", [])
-    hosts = parts.netloc.rpartition("@")[2].split(",")
-    return {_port(host.rpartition(":")[2]) for host in hosts if ":" in host} | {
-        _port(value) for value in named
-    }
-
-
-def _port(value: str) -> int | None:
-    return int(value) if value.isdigit() else None
-
-
-def _psql_failure(stderr: str, database_url: str) -> str:
-    """One line only: the DETAIL and CONTEXT lines of a failed COPY quote the row."""
-    lines = _redact(stderr, database_url).strip().splitlines()
-    errors = [line for line in lines if "ERROR:" in line]
-    return (errors or lines or ["psql failed"])[0]
-
-
-def _write_copy(stdin, header: bytes, payload_path: str, stop=None) -> None:
-    stdin.write(header)
-    with open(payload_path, "rb") as source:
-        while stop is None or not stop():
-            chunk = source.read(_COPY_CHUNK)
-            if not chunk:
-                break
-            stdin.write(chunk)
-    if stop is None or not stop():
-        stdin.write(b"\\.\n")
-
-
-def _psql_copy(database_url: str, header: str, payload_path: str) -> str:
-    try:
-        completed = subprocess.Popen(
-            _psql_argv(database_url),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-    except FileNotFoundError:
-        raise RncImportError("psql is not installed") from None
-    assert completed.stdin is not None
-    try:
-        _write_copy(
-            completed.stdin,
-            header.encode("ascii"),
-            payload_path,
-            stop=lambda: completed.poll() is not None,
-        )
-    except BrokenPipeError:
-        pass
-    stdout, stderr = completed.communicate()
-    if completed.returncode != 0:
-        raise RncImportError(_psql_failure(stderr.decode("utf-8", "replace"), database_url))
-    return _redact(stdout.decode("utf-8", "replace"), database_url)
-
-
-def _psql_integers(database_url: str, script: str, expected: int) -> tuple[int, ...]:
-    lines = [
-        line.strip() for line in _psql(database_url, script).splitlines() if line.strip()
-    ]
-    if len(lines) != expected or any(not line.isdigit() for line in lines):
-        raise RncImportError(f"expected {expected} integers from psql")
-    return tuple(int(line) for line in lines)
-
-
-def _redact(text: str, secret: str) -> str:
-    if secret == "":
-        return text
-    return text.replace(secret, "[redacted]")
 
 
 if __name__ == "__main__":

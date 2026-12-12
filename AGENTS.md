@@ -40,8 +40,6 @@ The execution history is in
 A spec, roadmap or green test does not assign work. Your brief does.
 
 Layout: `src/argus/api/` API, `src/argus/domain/business/` Business domain,
-`src/argus/agent_runtime/` research question types, interpretation types,
-recovery codes and state models,
 `web/` web app, `marketing/` marketing site, `native/Packages/` legacy Swift
 packages with no personal app, `supabase/migrations/`,
 `tests/` (with `tests/evals/`), `scripts/` checks and ops tools, `.github/` CI and setup.
@@ -65,7 +63,7 @@ packages with no personal app, `supabase/migrations/`,
 poetry run ruff check src tests workflows scripts
 poetry run python scripts/check_modularity_budget.py
 python scripts/check_cross_folder_links.py
-poetry run pytest tests -q --no-cov
+CUADRAO_OPENROUTER_API_KEY_DEV= poetry run pytest tests -q --no-cov
 python scripts/check_config_credentials.py
 python .agent/scripts/ownership/verify_branch_ownership.py
 cd web && bun run lint && bun test && bun run build
@@ -76,8 +74,6 @@ cd marketing && bun run lint && bun run typecheck && bun test && bun run build
   `assert.ok(a === b, "...")`. `bun run lint` refuses the rest. Every `bun test` in `web/` stops at the
   memory ceiling in `web/__tests__/memory-ceiling-worker.ts`.
 - Postgres tests need `ARGUS_DISPOSABLE_DATABASE_URL` on a throwaway local DB, never staging/prod.
-- When changing the remaining runtime types, blank the local model credential:
-  `CUADRAO_OPENROUTER_API_KEY_DEV= ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture poetry run pytest tests/test_spine_guardrails.py -q --no-cov`
 - Modularity budgets (`.agent/modularity_budget.json`) are shared: check the merged tree.
 
 ## Codebase rules
@@ -103,8 +99,7 @@ cd marketing && bun run lint && bun run typecheck && bun test && bun run build
 - Every new table gets row-level security (own rows only), proven by disposable Postgres tests.
 - Hosted databases change only via `scripts/ops/apply_approved_migrations.py` with a
   committed approval record, and staging gets a migration only from a merged PR.
-- Staging only. Never touch production databases, services or keys. Keep paid hosted
-  jobs off locally (`ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED` unset).
+- Staging only. Never touch production databases, services or keys.
 - Never commit secrets or env files (`.example` files hold placeholders). Never print
   secret values or write through a linked `.env`. The web gets only `NEXT_PUBLIC_*`.
 - New settings use `CUADRAO_*` names (`ARGUS_*` is a read-only fallback). Declare hosted

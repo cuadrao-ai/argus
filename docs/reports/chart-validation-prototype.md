@@ -7,8 +7,8 @@ exact deliverable head are recorded in the PR closeout comment after review.
 ## Scope and contract
 
 The [spec](https://github.com/lagarcess/argus/blob/651870a54be4e5506dbb38f3902fef1a97eef8df/docs/superpowers/specs/2026-09-28-chart-validation-prototype.md) bounds
-the work. [Prototype setup](../../prototypes/chart-validation/README.md) links
-standalone platform commands. One [proposed fixture contract](../../prototypes/chart-validation/CONTRACT.md)
+the work. The prototype was retired in #2815; its [setup](https://github.com/cuadrao-ai/argus/blob/55ca361080b5b44f20555fc8777ac4755a18c39f/prototypes/chart-validation/README.md) and
+[proposed fixture contract](https://github.com/cuadrao-ai/argus/blob/55ca361080b5b44f20555fc8777ac4755a18c39f/prototypes/chart-validation/CONTRACT.md) are pinned to the last available tree. The contract
 preserves canonical historical `{time, value}` semantics and adds prototype-only
 projection and gap columns. Clients neither infer financial facts nor fetch data.
 

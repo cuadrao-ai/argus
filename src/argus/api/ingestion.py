@@ -77,16 +77,12 @@ def start_ingestion(app) -> None:  # noqa: ANN001
         hub = _build_hub(app, box)
         if hub is None:
             return
+        from argus.api.connection_cleanup import register_cleanup
+
+        app.state.source_cleanup = register_cleanup(
+            hub, pool=getattr(app.state, "financial_accounts_pool", None)
+        )
         configure_ingestion_hub(hub)
-        from argus.api.plaid import start_plaid
-
-        start_plaid(ingestion_hub())
-        from argus.api.gmail import start_gmail
-
-        start_gmail(ingestion_hub(), getattr(app.state, "financial_accounts_pool", None))
-        from argus.api.shortcuts import start_shortcuts
-
-        start_shortcuts(app, ingestion_hub())
         from argus.api.documents import start_documents
 
         start_documents(app, ingestion_hub())
@@ -156,15 +152,10 @@ def _reconciliation(pool, connections):  # noqa: ANN001, ANN202
 
 
 def stop_ingestion(app) -> None:  # noqa: ANN001
-    from argus.api.plaid import stop_plaid
-
-    stop_plaid()
-    from argus.api.gmail import stop_gmail
-
-    stop_gmail()
-    from argus.api.shortcuts import stop_shortcuts
-
-    stop_shortcuts()
+    cleanup = getattr(app.state, "source_cleanup", None)
+    if cleanup is not None:
+        cleanup.close()
+        app.state.source_cleanup = None
     from argus.api.whatsapp import configure_whatsapp
 
     configure_whatsapp(None)

@@ -36,7 +36,7 @@ async function bandeja(changeBeforeTheInboxAnswers: boolean) {
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
 
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const seed = (await fixture.receipts("all"))[0];
   const activity: ReceiptActivityCounts = { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0, ready_to_review_count: 0 };
   const accepted = (title: string): ReceiptSummary => ({ ...seed, id: "accepted-receipt", title, merchant: title, bandeja_group: { group: null, reason: null, label: "accepted", draft_id: null, version: null } });

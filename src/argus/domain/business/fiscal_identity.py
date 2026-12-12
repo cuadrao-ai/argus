@@ -1,9 +1,14 @@
+from __future__ import annotations
+
 import json
 import re
 import unicodedata
 from decimal import Decimal
 from importlib.resources import files
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from argus.domain.business.rnc_registry import RncRegistry
 
 # How many digits each kind of filer tax id has. The app reads the same file.
 FILER_TAX_ID_LENGTH: dict[str, int] = json.loads(
@@ -167,6 +172,20 @@ def cedula_check_digit_ok(digits: str) -> bool:
                 number -= 9
         total += number
     return total % 10 == 0
+
+
+def taxpayer_id_validity(
+    digits: str | None, registry: RncRegistry
+) -> Literal["valid", "length", "check_digit"]:
+    """An RNC or cédula with a bad check digit is valid only if listed."""
+
+    kind = _FILER_TAX_ID_KIND.get(len(digits or ""))
+    if digits is None or kind is None:
+        return "length"
+    check = rnc_check_digit_ok if kind == "rnc" else cedula_check_digit_ok
+    if check(digits) or registry.lookup(digits) is not None:
+        return "valid"
+    return "check_digit"
 
 
 def normalized_ncf(value: str | None) -> str | None:

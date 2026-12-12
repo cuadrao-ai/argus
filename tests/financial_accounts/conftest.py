@@ -97,60 +97,6 @@ def client(surface_env: None, gateway: MagicMock) -> Iterator[TestClient]:
         yield test_client
 
 
-class AccountsApi:
-    """One caller's view of the routes, so tests read as the person's steps."""
-
-    def __init__(self, client: TestClient, token: str | None) -> None:
-        self._client = client
-        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
-
-    def create(self, body: dict[str, Any], *, key: str | None):
-        headers = dict(self._headers)
-        if key is not None:
-            headers["Idempotency-Key"] = key
-        return self._client.post("/api/v1/financial-accounts", json=body, headers=headers)
-
-    def list(self):
-        return self._client.get("/api/v1/financial-accounts", headers=self._headers)
-
-    def get(self, account_id: str):
-        return self._client.get(
-            f"/api/v1/financial-accounts/{account_id}", headers=self._headers
-        )
-
-    def edit(self, account_id: str, body: dict[str, Any]):
-        return self._client.patch(
-            f"/api/v1/financial-accounts/{account_id}", json=body, headers=self._headers
-        )
-
-    def opening(self, account_id: str, body: dict[str, Any]):
-        return self._client.put(
-            f"/api/v1/financial-accounts/{account_id}/opening",
-            json=body,
-            headers=self._headers,
-        )
-
-
-@pytest.fixture
-def alice(client: TestClient) -> AccountsApi:
-    return AccountsApi(client, ALICE)
-
-
-@pytest.fixture
-def bob(client: TestClient) -> AccountsApi:
-    return AccountsApi(client, BOB)
-
-
-@pytest.fixture
-def anonymous_session(client: TestClient) -> AccountsApi:
-    return AccountsApi(client, ANONYMOUS_TOKEN)
-
-
-@pytest.fixture
-def anonymous(client: TestClient) -> AccountsApi:
-    return AccountsApi(client, None)
-
-
 @pytest.fixture
 def legacy_blank_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
     """Blank creates keep an unknown balance, like accounts saved before blank meant 0."""

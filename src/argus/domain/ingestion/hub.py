@@ -90,7 +90,12 @@ class IngestionHub:
         )
 
     def disconnect(
-        self, *, user_id: str, connection_id: str, scope: OwnerScope
+        self,
+        *,
+        user_id: str,
+        connection_id: str,
+        scope: OwnerScope,
+        require_revocation: bool = False,
     ) -> DisconnectOutcome:
         connection = self.connections.get(
             user_id=user_id, connection_id=connection_id, scope=scope
@@ -115,10 +120,12 @@ class IngestionHub:
             except Exception as exc:
                 revocation = "failed"
                 logger.warning(
-                    "Provider revocation failed; local credential is deleted anyway",
+                    "Provider revocation failed",
                     source=connection.source,
                     failure_mode=type(exc).__name__,
                 )
+        if require_revocation and revocation != "revoked":
+            return DisconnectOutcome(connection, revocation, 0)
         ended = self.connections.disconnect(
             user_id=user_id, connection_id=connection_id, now=self.clock()
         )

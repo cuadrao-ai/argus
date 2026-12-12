@@ -268,13 +268,8 @@ def test_concurrent_link_and_estimate_accept_only_one_version(assets):
 @pytest.mark.parametrize("kind", ["property", "vehicle", "other_asset"])
 @pytest.mark.parametrize("share,personal_minor", [(5000, 500000), (3333, 333300)])
 def test_unknown_asset_details_lock_type_and_preserve_history(
-    assets, client, monkeypatch, kind, share, personal_minor
+    assets, kind, share, personal_minor
 ):
-    from argus.api.financial_accounts import (
-        FinancialAccountsContext,
-        require_financial_accounts_context,
-    )
-
     service, api, owner = assets
     asset = create(service, owner, kind=kind, amount=None)
     request = AssetDetailsRequest(
@@ -293,17 +288,6 @@ def test_unknown_asset_details_lock_type_and_preserve_history(
             user_id=owner, account_id=asset.account.id, request=edit, scope=PERSONAL
         )
 
-    monkeypatch.setitem(
-        client.app.dependency_overrides,
-        require_financial_accounts_context,
-        lambda: FinancialAccountsContext(service=service, user_id=owner),
-    )
-    response = client.patch(
-        "/api/v1/financial-accounts/" + asset.account.id,
-        json=edit.model_dump(exclude_none=True),
-    )
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "type_locked"
     unchanged = service.get(user_id=owner, account_id=asset.account.id, scope=PERSONAL)
     assert unchanged.account.type == kind
     assert unchanged.account.version == 2

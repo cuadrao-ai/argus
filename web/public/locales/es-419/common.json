@@ -312,46 +312,6 @@
     },
     "data": {
       "title": "Controles de datos",
-      "personalization": {
-        "menu": "Personalización",
-        "title": "Memoria",
-        "close": "Cerrar memoria",
-        "loading": "Cargando memoria...",
-        "load_error": "No se pudo cargar la memoria.",
-        "intro": "Cuadrao solo recuerda lo que confirmas. Aquí puedes revisar, editar, borrar o apagar todo.",
-        "toggle_label": "Recordar memorias confirmadas",
-        "toggle_on_note": "Activado. Las memorias nuevas siguen necesitando tu confirmación.",
-        "toggle_off_note": "Apagado. Las memorias existentes se conservan hasta que las borres.",
-        "records_title": "Lo que Cuadrao recuerda",
-        "empty": "Nada todavía. Cuando confirmes una memoria aparecerá aquí.",
-        "saved_on": "Guardada el {{date}}",
-        "why_stored": "¿Por qué se guardó?",
-        "edit": "Editar memoria",
-        "edit_label": "Etiqueta de la memoria",
-        "edit_value": "Contenido de la memoria",
-        "delete": "Borrar memoria",
-        "confirm_delete": "¿Confirmar?",
-        "explanation_intro": "Confirmaste esta memoria el {{date}}.",
-        "explanation_source": "Fuente: {{kind}}.",
-        "export": "Exportar datos de memoria",
-        "reset": "Restablecer memoria",
-        "reset_confirm": "¿Borrar todo?",
-        "categories": {
-          "personalization_preference": "Preferencia de personalización",
-          "workflow_preference": "Preferencia de flujo de trabajo",
-          "explicit_decision_note": "Decisión guardada",
-          "past_session_anchor": "Referencia de sesión anterior"
-        },
-        "errors": {
-          "explain": "No se pudo cargar la explicación. Intenta de nuevo.",
-          "edit": "No se pudo guardar ese cambio. Intenta de nuevo.",
-          "restricted": "Cuadrao mantiene los detalles sensibles fuera de la memoria.",
-          "delete": "No se pudo borrar esa memoria. Intenta de nuevo.",
-          "toggle": "No se pudo actualizar la configuración de memoria. Intenta de nuevo.",
-          "reset": "No se pudo restablecer la memoria. Intenta de nuevo.",
-          "export": "No se pudieron exportar tus datos de memoria. Intenta de nuevo."
-        }
-      },
       "security": "Seguridad"
     },
     "help": {

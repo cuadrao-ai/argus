@@ -37,7 +37,7 @@ async function mount() {
   const { dossierFixtureIds } = await import("@/components/business-app/dossier-fixtures");
   const { setChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(null);
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const ready = await fixture.receipt("rcpt-ferreteria");
   const blurry = await fixture.receipt("rcpt-blurry");
   const readyDossier = await fixture.dossier(dossierFixtureIds.ready);

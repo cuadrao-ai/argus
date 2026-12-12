@@ -2,6 +2,7 @@
 
 // DRAFT (design lane): Actividad's Filtros on the shared filter frame, with removable chips.
 
+import { ListFilterChips } from "../foundation/ListFilterToolbar";
 import { useState, type ReactNode } from "react";
 import { CalendarDays, ListChecks, Shapes, Users, X, type LucideIcon } from "lucide-react";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
@@ -51,8 +52,8 @@ export function ActivityFilterChips({ value, onChange, options, words }: Props) 
     ...(["people", "areas", "actions"] as const).flatMap(group => value[group].map(id => ({ key: `${group}:${id}`, label: options[group].find(option => option.value === id)?.label ?? id, remove: () => onChange({ ...value, [group]: value[group].filter(item => item !== id) }) }))),
   ];
   if (!chips.length) return null;
-  return <div className={styles.chips} data-testid="activity-filter-chips">
+  return <ListFilterChips testId="activity-filter-chips">
     {chips.map(chip => <button type="button" key={chip.key} className={styles.chip} aria-label={words.remove(chip.label)} onClick={chip.remove}><span>{chip.label}</span><X size={14} aria-hidden="true" /></button>)}
     <button type="button" className={styles.clear} onClick={() => onChange({ ...EMPTY_ACTIVITY_FILTERS, date: narrow ? "all" : value.date })}>{words.clear}</button>
-  </div>;
+  </ListFilterChips>;
 }

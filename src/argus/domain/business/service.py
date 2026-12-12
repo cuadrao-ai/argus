@@ -19,7 +19,6 @@ from psycopg import Connection
 from argus.domain.business import analytics as business_analytics
 from argus.domain.business import ledger
 from argus.domain.business.authority import ActionError
-from argus.domain.business.config import business_chat_enabled
 from argus.domain.business.document_type import DocumentType
 from argus.domain.business.receipt_preview import RECEIPT_PREVIEW_TYPES
 from argus.domain.business.receipts import (
@@ -89,9 +88,7 @@ class BusinessService:
             "accounts": accounts,
             # An expense is saved in its account's currency; nothing converts.
             "currencies": sorted({account["currency"] for account in accounts}),
-            "assistant_available": False,
             # Whether /biz offers a composer, New chat and Recents at all.
-            "chat_available": business_chat_enabled(),
             "receipt_limits": {
                 "max_bytes": load_document_extraction_settings().max_bytes,
                 "media_types": list(SOURCE_MEDIA_TYPES),
@@ -296,9 +293,19 @@ class BusinessService:
     def source(
         self, scope: BusinessScope, receipt_id: str, *, preview: bool = False
     ) -> tuple[str, bytes]:
+        from argus.domain.business.contracts.deletion import deletion
+        from argus.domain.business.supporting_files import file_window
+        from argus.domain.business.transactions import one_read
+
         before = self.documents.get(
             user_id=scope.person_id, connection_id=receipt_id, scope=scope.owner
         )
+        window = deletion(before.status, before.resolution)
+        if window is None:
+            with one_read(self.imports.store) as tx:
+                window = file_window(tx, receipt_id) if tx else None
+        if window:
+            window.require_available()
         if preview and before.media_type not in RECEIPT_PREVIEW_TYPES:
             raise DocumentServiceError("document_media_type_unsupported")
 
@@ -329,6 +336,8 @@ class BusinessService:
             preview and download[0] != RECEIPT_PREVIEW_TYPES[before.media_type]
         ):
             raise DocumentServiceError("document_source_unavailable")
+        if window:
+            window.require_available()
         return download
 
     async def start_entry(

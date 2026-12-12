@@ -950,6 +950,8 @@ briefcase icon. Nested sections, trays and dialogs have no intro sentence.
   one center line. Agregar appears once per screen, in the bar, never on Negocio. A
   screen's toolbar keeps only its own tools (Registros: views, period, currency, filters,
   Export, table settings).
+- `ListFilterToolbar` owns the toolbar padding, chip row and gap to the table in Bandeja, Registros and Actividad.
+- `EmptyState` owns the filtered and search-empty art (`/brand/records-search.webp`) in all three lists.
 - **Search field:** "Buscar ⌘K", 200px, a field and never a hover expansion. When
   the bar has no room beside the heading and Agregar it becomes the 44px search
   button. A phone keeps its own search icon.
@@ -1658,6 +1660,8 @@ the label to a tone in `ReceptionStatus.tsx` and decides no label of its own.
 
 #### Eliminados
 
+- A document leaves Eliminados at its Borrado definitivo time. The daily pass erases its files and rows later.
+- Ver, Restaurar and the trash action have fixed places, even when an action is unavailable.
 - The toolbar shows only search and Agregar. The help line sits where the
   filters sit on the other tabs. The date, Filtros, the chips, the column
   settings and Revisar recibos are not on Eliminados.
@@ -1671,9 +1675,9 @@ the label to a tone in `ReceptionStatus.tsx` and decides no label of its own.
 
 #### Empty tabs
 
-- Every empty tab shows the tray art, a title and one line, from the
+- An empty tab without filters shows the tray art, a title and one line, from the
   `reception_preview` and `document_delete` locale keys. A filtered list with no
-  rows offers to clear the filters instead. Owner: `empty` in
+  rows uses the shared filtered state and offers to clear the filters. Owner: `empty` in
   `web/components/business-app/recepcion/ReceptionPreview.tsx`.
 
 #### Typed notes

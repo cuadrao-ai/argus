@@ -60,7 +60,7 @@ export function createBusinessReportHttpFixture() {
     money_kind: index % 2 ? "income" : "expense", money_effect: index === 2 ? "unknown" : "known", adjustment_effect: null,
     title: index === 125 ? "José Peña" : `Proveedor ${index + 1}`,
     counterparty: index === 125 ? "José Peña" : `Proveedor ${index + 1}`, counterparty_key: null, category_key: "uncategorized", funding_key: null, funding_label: null, funding_kind: null,
-    attachment_count: index === 0 || index === 125 ? 1 : 0, has_document: index === 0 || index === 125, document_kind: "unknown", fiscal_classification: "unknown", fiscal_number: null,
+    attachment_count: 0, has_document: index === 0 || index === 125, document_kind: "unknown", fiscal_classification: "unknown", fiscal_number: null,
     // Sales carry no 606 answers; every third purchase still needs its tipo de gasto, every fifth its forma de pago.
     dgii_606: index % 2 ? null : { expense_type: index % 3 ? { code: "02", label: "Gastos por trabajos, suministros y servicios" } : null, payment_form: index % 5 ? { code: "01", label: "Efectivo" } : null },
     note: `Nota ${index + 1}`, settlement_status: "paid", dependency_fingerprint: `dependency-${index}`, can_edit_note: true, can_append_supporting: true, annotation_unavailable_reason: null,
@@ -105,9 +105,8 @@ export function createBusinessReportHttpFixture() {
           ...source, source_available: source.receipt_id === fixtureId(700) ? controls.originalAvailable : source.source_available,
           download_available: !controls.readOnly && (source.receipt_id !== fixtureId(700) || controls.originalAvailable),
         })) ?? [];
-        const count = attachments.filter(source => source.source_available).length;
         return { ...row, reasons: reportReasons(...row.missing), can_edit_note: !controls.readOnly, can_append_supporting: !controls.readOnly,
-          attachment_count: count, has_document: count > 0, attachment_sources: attachments };
+          has_document: attachments.some(source => source.source_available), attachment_sources: attachments };
       });
       const presentation = serverLayout(report.schema_version === 2 && report.presentation ? report.presentation : controls.presentation);
       return Response.json(reportAnswerSchema.parse({ presentation, columns: serverColumns(presentation, report.filters.record_families[0] === "sale"), items, matching_count: matching.length, page: report.page, page_size: report.page_size, page_count: Math.ceil(matching.length / report.page_size),
@@ -178,6 +177,7 @@ export function createBusinessReportHttpFixture() {
         const sourceId = fixtureId(6000 + controls.files);
         storage.set(receiptId, bytes!);
         row.has_document = true;
+        row.attachment_count++;
         row.attachment_sources = [...row.attachment_sources ?? [], { source_id: sourceId, receipt_id: receiptId, filename: decodeURIComponent(headers.get("X-Document-Filename")!), media_type: headers.get("Content-Type"), source_available: true, download_available: true }];
         result = { draft_id: row.draft_id, version: row.revision, outcome: "appended", source_id: sourceId, receipt_id: receiptId, sha256: "b".repeat(64) };
       }

@@ -252,7 +252,7 @@ describe("the AI reading state", () => {
     const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
     const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
     const ReceiptReviewPanel = (await import("@/components/business-app/ReceiptReviewPanel")).default;
-    const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+    const fixture = createFixtureBusinessDataSource();
     const source: BusinessDataSource = {
       ...fixture,
       receipt: async (id, signal) => ({ ...await fixture.receipt(id, signal), draft_id: null, activity: { state: "reading", unread: false, completion_cursor: null }, bandeja: { por_revisar: false, con_problema: false, leyendo: true } }),

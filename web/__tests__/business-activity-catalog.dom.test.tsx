@@ -29,13 +29,14 @@ const items = [...actions, "untranslated_action"].map((action, i) => ({
 
 const withoutPhotos = items.map(item => ({ ...item, actor: { ...item.actor, photo_url: null } }));
 let liveItems = withoutPhotos;
+let waitForPage: Promise<void> | undefined;
 const pageSchema = openapi.match(/^    ActivityPage:\n(?: {5,}.*\n)+/m);
 assert.ok(pageSchema, "the published activity page");
 const facets = Bun.YAML.parse(pageSchema[0]).ActivityPage.properties;
 const facetValues = { areas: facets.areas.items.enum as string[], action_groups: facets.action_groups.items.enum as string[] };
 let activityReads = 0;
 mock.module("@/lib/business-activity-api", () => ({
-  getBusinessActivity: async () => { activityReads++; return { items: liveItems, next_cursor: null, ...facetValues }; },
+  getBusinessActivity: async () => { activityReads++; await waitForPage; return { items: liveItems, next_cursor: null, ...facetValues }; },
 }));
 mock.module("@/components/business-app/actividad/activity-sample", () => ({
   fixtureItems: () => withoutPhotos,
@@ -52,6 +53,7 @@ afterEach(async () => {
   globalThis.fetch = originalFetch;
   liveItems = withoutPhotos;
   activityReads = 0;
+  waitForPage = undefined;
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -83,6 +85,7 @@ async function mount(mode: "live" | "fixture") {
 
 test("every feed action uses the supplied area and managers-only mark", async () => {
   const page = await mount("live");
+  assert.ok(document.querySelector('[data-list-filter-toolbar]') !== null, "Actividad uses the shared toolbar");
   const rows = page.rows();
   assert.equal(rows.length, items.length);
   items.forEach((item, i) => {
@@ -148,4 +151,27 @@ test("Actividad downloads signed photos as inline images and refreshes after a p
   assert.equal(activityReads, 2);
   assert.equal(page.rows()[0]?.querySelector('img[alt=""]')?.getAttribute("src") ?? null, null);
   assert.equal(page.rows()[0]?.querySelector('[data-avatar="initials"]')?.textContent, "PD");
+});
+
+test("Actividad keeps the last rows while applying or clearing a filter, then replaces them", async () => {
+  const page = await mount("live");
+  const original = page.rows().map(row => row.textContent);
+  assert.ok(original.length > 1);
+  const filtered = Promise.withResolvers<void>();
+  waitForPage = filtered.promise;
+  await page.click(`button[aria-label="${spanish.business.review.date}: ${copy.filters.all}"]`, copy.filters.all);
+  await page.click("button", spanish.business.history.today);
+  assert.deepEqual(page.rows().map(row => row.textContent), original, "show the last rows until the request settles");
+  liveItems = withoutPhotos.slice(1, 2);
+  await page.act(async () => filtered.resolve());
+  const expected = page.rows().map(row => row.textContent);
+  assert.equal(expected.length, 1);
+  const cleared = Promise.withResolvers<void>();
+  waitForPage = cleared.promise;
+  await page.click(`button[aria-label="${spanish.business.review.date}: ${spanish.business.history.today}"]`, spanish.business.history.today);
+  await page.click("button", copy.filters.all);
+  assert.deepEqual(page.rows().map(row => row.textContent), expected, "clearing a filter also waits for the new answer");
+  liveItems = withoutPhotos;
+  await page.act(async () => cleared.resolve());
+  assert.deepEqual(page.rows().map(row => row.textContent), original);
 });

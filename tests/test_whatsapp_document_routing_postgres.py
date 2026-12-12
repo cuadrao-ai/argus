@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from argus.api.documents import DocumentContext, require_saved_document_context
 from argus.api.main import app
 from argus.api.whatsapp import whatsapp_runtime
 from argus.domain.business.spaces import PostgresSpaceStore
@@ -179,7 +178,7 @@ async def test_unavailable_private_storage_requires_redelivery(
 
 
 @pytest.mark.asyncio
-async def test_private_staging_crash_stays_out_of_personal_listing_and_redelivers(
+async def test_private_staging_crash_stays_hidden_and_redelivers(
     webhook: Webhook, monkeypatch
 ):
     with webhook.pool.connection() as db:
@@ -187,11 +186,6 @@ async def test_private_staging_crash_stays_out_of_personal_listing_and_redeliver
             "update public.spaces set business_rnc=null where created_by=%s",
             (webhook.owner,),
         )
-    monkeypatch.setitem(
-        app.dependency_overrides,
-        require_saved_document_context,
-        lambda: DocumentContext(webhook.documents, webhook.owner),
-    )
     upload = webhook.documents.upload
     staged = []
 
@@ -206,8 +200,6 @@ async def test_private_staging_crash_stays_out_of_personal_listing_and_redeliver
         await _assert_interrupted(webhook, raw)
 
     [connection_id] = staged
-    response = await webhook.client.get("/api/v1/financial-documents")
-    assert response.json()["items"] == []
     draft = webhook.documents.get(
         user_id=webhook.owner, connection_id=connection_id, scope=PERSONAL
     )

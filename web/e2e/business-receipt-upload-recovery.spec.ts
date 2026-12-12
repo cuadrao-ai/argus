@@ -6,7 +6,7 @@ async function openIntake(page: Page, reading = false) {
   // All external traffic is refused. Every Business request is fixture-only.
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: reading } });
+  const source = createFixtureBusinessDataSource({ receiptReading: { enabled: reading } });
   const attempts: { key: string; consent: string | undefined; bytes: Buffer; documentType?: string }[] = [];
   const state: { status: number; limitOnce?: string; beforeReply?: (filename: string) => Promise<void> } = { status: 422 };
   await page.route("**/api/v1/business/**", async (route) => {
@@ -30,7 +30,6 @@ async function openIntake(page: Page, reading = false) {
       return route.fulfill({ status: state.status, json: { code: state.status === 415 ? "document_media_type_unsupported" : "invalid_document", detail: "PRIVATE_VALIDATION_DETAIL" } });
     }
     if (path === "space") return route.fulfill({ json: { id: "fixture-space", name: "Negocio de prueba" } });
-    if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
     if (path === "receipts" || path === "captures") return route.fulfill({ json: { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none" } } });
     // The server lists the own Business first, and Agregar is its prepare capability; an empty directory shows no Agregar.
     if (path === "spaces") return route.fulfill({ json: { spaces: (await source.spaces()).slice(0, 1) } });

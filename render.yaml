@@ -30,8 +30,6 @@ services:
         value: "false"
       - key: CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED
         value: "false"
-      - key: CUADRAO_HOUSEHOLDS_ENABLED
-        value: "false"
       - key: CUADRAO_BETA_INVITES_ENABLED
         value: "false"
       - key: CUADRAO_BETA_INVITE_GATE_ENABLED
@@ -63,6 +61,12 @@ services:
       - key: CUADRAO_REGISTERED_DAILY_TURN_CEILING
         value: "200"
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
+        sync: false
+      - key: CUADRAO_MIGRATION_LEDGER_SIGNING_KEY
+        sync: false
+      - key: CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM
+        sync: false
+      - key: CUADRAO_PRODUCTION_LEDGER_READ_URL
         sync: false
       - key: DATABASE_URL
         sync: false
@@ -390,6 +394,12 @@ services:
         sync: false
       - key: CUADRAO_WHATSAPP_OUTBOUND_ENABLED
         value: "true"
+      - key: CUADRAO_MIGRATION_LEDGER_SIGNING_KEY
+        sync: false
+      - key: CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM
+        sync: false
+      - key: CUADRAO_PRODUCTION_LEDGER_READ_URL
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: POSTHOG_PROJECT_TOKEN
@@ -415,8 +425,6 @@ services:
       - key: RESEND_BUSINESS_API_KEY
         sync: false
       # Live staging turns these on. The manifest records that. The blueprint stays false.
-      - key: CUADRAO_HOUSEHOLDS_ENABLED
-        value: "false"
       - key: CUADRAO_BETA_INVITES_ENABLED
         value: "false"
       - key: CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED

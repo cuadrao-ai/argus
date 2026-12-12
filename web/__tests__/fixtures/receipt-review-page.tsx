@@ -35,7 +35,7 @@ export async function mount(overrides: (fixture: BusinessDataSource) => Partial<
   const i18n = i18next.createInstance();
   if (dgiiNames) i18n.use(dgiiChoiceLabel);
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish }, en: { translation: english } }, interpolation: { escapeValue: false }, ...(dgiiNames ? { postProcess: dgiiChoiceLabel.name, postProcessPassResolved: true } : {}) });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+  const fixture = createFixtureBusinessDataSource();
   // The email's own document stands in for a receipt saved with reading off.
   const source = {
     ...fixture,

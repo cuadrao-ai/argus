@@ -42,7 +42,7 @@ try {
       unexpected.push(url.origin); return route.abort();
     });
     await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true, whatsappSettings: true });
-    const source = createFixtureBusinessDataSource({ chatAvailable: false });
+    const source = createFixtureBusinessDataSource();
     await page.route("**/api/v1/business/**", async route => {
       const url = new URL(route.request().url());
       const path = url.pathname.split("/business/")[1];
@@ -62,7 +62,6 @@ try {
       if (path === "consent") return fulfillAcceptedBusinessConsent(route);
       if (path === "space") return route.fulfill({ json: { id: owner.space_id, name: owner.name } });
       if (path === "workspace") return route.fulfill({ json: await source.workspace() });
-      if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
       if (path === "fiscal-profile") return route.fulfill({ json: { ...await source.fiscalProfile(), name: owner.name } });
       if (path === "email") return route.fulfill({ json: { enabled: true, receiving_address: "recibos@example.invalid" } });
       if (path === "captures" || path === "email/deliveries" || path === "email/senders") return route.fulfill({ json: { items: [] } });

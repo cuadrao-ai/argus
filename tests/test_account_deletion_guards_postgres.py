@@ -16,7 +16,6 @@ from argus.domain.account_deletion.service import (
 )
 from argus.domain.household.access import require_edit, resolve
 from argus.domain.household.errors import HouseholdNotFound as HouseholdUnavailable
-from argus.domain.household.financial import HouseholdFinancialService
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 
 from tests.household.financial_fixtures import DSN
@@ -388,9 +387,8 @@ def test_an_activity_two_households_pin_goes_with_the_oldest_claim(lane, world, 
             (loser, list(legs)),
         ).fetchone()
     assert legs and loser_members
-    money = HouseholdFinancialService(lane[0])
     for member in loser_members:
-        with money.households.transaction(member, loser) as (c, h, m):
+        with lane[0].transaction(member, loser) as (c, h, m):
             scope = resolve(c, member, h, m)
             editable = {
                 aid for aid, a in scope.accounts.items() if a.permission == "edit"

@@ -60,7 +60,7 @@ async function mount(query: string, overrides: Partial<BusinessDataSource> = {},
   setChosenGrant(null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const source = { ...createFixtureBusinessDataSource({ chatAvailable: true }), mode: "live", spaces: async () => [OWN], spaceDirectory: async () => ({ spaces: [OWN], closed_spaces: [] }), ...overrides };
+  const source = { ...createFixtureBusinessDataSource(), mode: "live", spaces: async () => [OWN], spaceDirectory: async () => ({ spaces: [OWN], closed_spaces: [] }), ...overrides };
   const shell = { currentView: "workspace", conversationId: null, isBelowTablet: false, sidebarCollapsed: false, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined };
   function Shell() {
     const workspace = useChatWorkspace();
@@ -244,7 +244,7 @@ describe("an Actividad row opens what it is about", () => {
   test("an approval opens its record", async () => {
     const { dossierFixtureIds } = await import("@/components/business-app/dossier-fixtures");
     const asked: string[] = [];
-    const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: true });
+    const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
     feed = async () => ({ items: [{ ...item("approval", "Lucía Peña", "approve_expense", 5), object: { kind: "draft", id: dossierFixtureIds.ready, label: "Ferretería La Esquina" } }], next_cursor: null });
     const page = await mount("view=activity", { dossier: (id: string) => { asked.push(id); return fixture.dossier(id); } });
     try {
@@ -362,16 +362,16 @@ describe("Actividad failures carry a reference", () => {
 
 describe("Inicio on a live Business", () => {
   for (const status of [403, 404]) test(`a ${status} refusal replaces Inicio with the chosen Business access line`, async () => {
-    const { getBusinessOverview } = await import("@/lib/business-api");
+    const { getBusinessWorkspace } = await import("@/lib/business-api");
     const priorFetch = globalThis.fetch;
     const priorAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
     process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
     globalThis.fetch = async (url, init) => {
-      if (new URL(String(url)).pathname.endsWith("/business/overview")) return Response.json({ code: "business_unavailable" }, { status });
+      if (new URL(String(url)).pathname.endsWith("/business/workspace")) return Response.json({ code: "business_unavailable" }, { status });
       return priorFetch(url, init);
     };
     try {
-      const page = await mount("view=overview", { overview: getBusinessOverview });
+      const page = await mount("view=overview", { workspace: getBusinessWorkspace });
       try {
         const line = spanish.business.lifecycle.errors.business_unavailable;
         await page.settle(() => page.host.textContent?.includes(line) === true);
@@ -389,7 +389,7 @@ describe("Inicio on a live Business", () => {
   const cardReference = (page: { host: HTMLElement }) => page.host.querySelector('[data-testid="home-attention"] [data-testid="error-reference"]')?.getAttribute("title") ?? "";
 
   test("a failed card with no request id shows a generated Ref. beside Reintentar", async () => {
-    const page = await mount("view=overview", { overview: async () => { throw Object.assign(new Error("Conflict"), { status: 409, code: "conflict" }); } });
+    const page = await mount("view=overview", { receiptPage: async () => { throw Object.assign(new Error("Conflict"), { status: 409, code: "conflict" }); } });
     try {
       await page.settle(() => failedCard(page));
       assert.match(cardReference(page), /^c[0-9a-f]{8}$/);
@@ -399,7 +399,7 @@ describe("Inicio on a live Business", () => {
 
   const emptyBandeja = async (count = 0): Promise<Partial<BusinessDataSource>> => {
     const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-    const base = createFixtureBusinessDataSource({ chatAvailable: true });
+    const base = createFixtureBusinessDataSource();
     return { receipts: async () => [], receiptPage: async (...args: Parameters<NonNullable<typeof base.receiptPage>>) => {
       const page = await base.receiptPage!(...args);
       return { items: [], activity: { ...page.activity, pending_review_count: count, bandeja_attention_count: 0, bandeja_listo_count: count } };

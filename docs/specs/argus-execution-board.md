@@ -1289,7 +1289,7 @@ they do not modify its canonical services. Versions `20261002120000` through
 collision is resolved: #772 head `5608a83ef7a28c3359195e947acc12c428cbe4f0`
 uses all four reserved versions. Its owner renumbered ingestion on its own
 branch; this lane did not edit ingestion or its infrastructure. The consumer handoff lives in
-the existing [API contract](../API_CONTRACT.md#recording-consumer-handoff-for-ingestion-october-1).
+the existing [retired handoff in the historical API contract](https://github.com/cuadrao-ai/argus/blob/89100dd4eb64034047d34e8be4be4793458c989c/docs/API_CONTRACT.md#recording-consumer-handoff-for-ingestion-october-1).
 
 ### Published review and assembled acceptance, October 1
 
@@ -1468,8 +1468,8 @@ checkpoint. The founder restart above settles permissions and departure; depende
 now follows those rules.
 
 The proposed technical shape is preserved in the existing
-[API contract](../API_CONTRACT.md#shared-household-planning-contract-sketch) and
-[data model](../DATA_MODEL.md#shared-household-planning-storage-sketch). It is
+[historical API contract](https://github.com/cuadrao-ai/argus/blob/89100dd4eb64034047d34e8be4be4793458c989c/docs/API_CONTRACT.md#shared-household-planning-contract-sketch) and
+[retained data model](../DATA_MODEL.md#retained-shared-household-planning-storage). It is
 not implemented or enabled. The architecture check identified a required
 complete-transaction/current-revision resolver, actual leg owners, safe read
 projections, global claim uniqueness, one normalized savings allocation owner,
@@ -3050,8 +3050,8 @@ add expected records and derived occurrences without copying actual balances.
 The new delivery checkout is isolated from the retained demos. No other MVEE
 batch is activated and no new product deferral is introduced.
 
-September 29 contract checkpoint: the [connected Plan API contract](../API_CONTRACT.md#connected-personal-plan-and-home-september-29-2026)
-uses derived dated occurrences and one durable link to an existing canonical
+September 29 historical checkpoint: the now-[archived Personal finance routes](../API_CONTRACT.md#173-archived-personal-finance-routes) used
+derived dated occurrences and one durable link to an existing canonical
 activity. Fulfillment composes with the recording transaction under the same
 owner lock. Activity amount/date corrections retain fulfillment; a changed
 account or currency requires link review. Refunds never reopen a bill.
@@ -3249,9 +3249,8 @@ assignment, not a claim that this slice completes the ecosystem.
 Current checkpoint: #747 is landed. All five recording kinds, inspection, corrections, balance-check
 coverage and recovery passed assembled simulator acceptance against real local
 Auth/API/Postgres. The [recording, retained accounts and restart guide](../reports/evidence/personal-money-recording/ios/README.md)
-make the demonstration repeatable. The shared
-[API contract](../API_CONTRACT.md#personal-money-activities-authorized-september-29-2026)
-and additive storage contract are committed. The isolated 585xx stack and Argus
+record that historical demonstration. The [API archive note](../API_CONTRACT.md#173-archived-personal-finance-routes)
+describes what is no longer mounted; the additive storage contract remains. The isolated 585xx stack and Argus
 Personal Money simulator remain running; the earlier 584xx demo is preserved.
 Workers have completed their bounded assignments and released the simulator to
 the captain. This is local synthetic-user evidence, not physical-phone delivery.
@@ -3772,12 +3771,8 @@ inspection, not a new hosted verification.
   openings/accounts only. The database migration is
   the landed first slice.
   It is not an activity ledger, household or planning implementation.
-- Agent API,
-  [conversation API](../../src/argus/api/routers/conversations.py),
-  [search API](../../src/argus/api/routers/search.py),
-  [profile API](../../src/argus/api/routers/profile.py) and
-  [personalization API](../../src/argus/api/routers/personalization_memory.py)
-  anchor inherited services. Existing web settings are behavioral references,
+- Inherited services are recorded in the [API contract](../API_CONTRACT.md).
+  The [profile API](../../src/argus/api/routers/profile.py) remains active. Existing web settings are behavioral references,
   not permission to resume the web remake.
 - [Architecture voice/chart direction](../ARCHITECTURE.md#voice-and-chart-direction)
   selects xAI and Swift Charts. It does not supply implemented production voice,

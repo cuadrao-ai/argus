@@ -32,7 +32,7 @@ async function mount({ width = 1440, role = "owner", prepare = true, permissions
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const Inbox = (await import("@/components/business-app/BusinessInboxPanel")).default;
   const BusinessHeader = (await import("@/components/business-app/foundation/BusinessHeader")).default;
-  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const i18n = (await import("i18next")).default.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } }, interpolation: { escapeValue: false } });
   const seed = (await source.receipts("all"))[0];
@@ -54,7 +54,7 @@ async function mount({ width = 1440, role = "owner", prepare = true, permissions
   const opened: BusinessPanelState[] = [];
   let context: BusinessContextValue = { receivingChannels: { email: { available: true }, whatsapp: { available: true } },
     userId: "count-person", source: { ...source, receiptPage: async () => ({ items: receipts, activity: globalActivity }), ...(receiptsOnly ? { captures: async () => ({ items: [], has_more: false }) } : {}), ...(markRead ? { markReceiptRead: markRead } : {}), ...(approveListos ? { approveListos } : {}) },
-    records: { workspace: await source.workspace(), overview: null, inbox: receipts, notes, notesTruncated: false, emails, error: false, receiptActivity: globalActivity },
+    records: { workspace: await source.workspace(), inbox: receipts, notes, notesTruncated: false, emails, error: false, receiptActivity: globalActivity },
     spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload: () => { reloads++; }, refresh: async () => "updated",
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel: { kind: "inbox" }, openPanel: next => opened.push(next),
     actions: { create: role === "owner" && prepare ? [{ id: "upload_receipt", label: "Agregar", icon: Plus, run: () => { uploads++; } }] : [], composer: [], starterEntries: [] },
@@ -770,4 +770,14 @@ test("Eliminados' loading rows span the whole list, not one of its columns", asy
   assert.equal(pending?.querySelectorAll(":scope > li").length, 5, "the wait keeps its five rows under the Eliminados headings");
   const css = readFileSync(join(import.meta.dir, "../components/business-app/recepcion/reception.module.css"), "utf-8");
   assert.ok(/^\.list:has\(> \.deletedColumns\) > ul > li \{ grid-column:1 \/ -1; \}$/m.test(css), "every row of the Eliminados grid, loading or loaded, takes the full line");
+});
+
+
+test("Bandeja uses the shared toolbar for filter controls and the Eliminados help", async () => {
+  const page = await mount();
+  const toolbar = () => page.host.querySelector('[data-list-filter-toolbar]');
+  assert.ok(toolbar() !== null, "Bandeja uses the shared toolbar");
+  assert.ok(toolbar()?.querySelector('[data-testid="reception-filter-chips"]') != null, "chips are inside the toolbar");
+  await page.click(page.tab("eliminados"));
+  assert.ok(toolbar()?.querySelector('[data-testid="deleted-list-help"]') != null, "Eliminados help occupies the same toolbar");
 });

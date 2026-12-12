@@ -18,7 +18,7 @@ type Server = { accepted: Map<string, string>; holdAccept: Promise<void> | null 
 async function openBusiness(page: Page, server: Server) {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true, consent: "required" });
-  const source = createFixtureBusinessDataSource({ chatAvailable: true, receiptReading: {} });
+  const source = createFixtureBusinessDataSource({ receiptReading: {} });
   await page.route("**/api/v1/business/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.split("/business/")[1];
@@ -35,7 +35,6 @@ async function openBusiness(page: Page, server: Server) {
     if (path === "workspace") return route.fulfill({ json: await source.workspace() });
     if (path === "space") return route.fulfill({ json: { id: "fixture-space", name: "Colmado de José" } });
     if (path === "spaces") return route.fulfill({ json: { spaces: (await source.spaces()).slice(0, 1) } });
-    if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
     if (path === "receipts") return route.fulfill({ json: { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0 } } });
     if (path === "email") return route.fulfill({ json: { enabled: false, receiving_address: null } });
     if (path === "email/deliveries" || path === "captures") return route.fulfill({ json: { items: [] } });

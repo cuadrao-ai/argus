@@ -17,21 +17,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from argus.api.decision_contract import DecisionComputation
 from argus.api.public_excerpt_schemas import PublicExcerptCalculationTurn
-from argus.domain.computation_marker import (
-    computation_from_tool_card,
-    computation_from_tool_cards,
-)
-from argus.domain.public_excerpt_turns import _public_calculation
 
-from tests.domain.calculations import WORKED_ARGUMENTS
-from tests.domain.calculations.support import run_calculation
 from tests.test_public_excerpt_snapshots_postgres import _public_id
 
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "").strip()
@@ -47,15 +39,36 @@ DIGEST = "a" * 64
 KIND_CHECK = "public_excerpt_snapshots_kind_check"
 
 
-def _computed_answer_metadata() -> dict[str, Any]:
-    """The metadata a computed answer stores: its card and the marker derived from it."""
-    card = run_calculation("price_multiple", WORKED_ARGUMENTS["price_multiple"])
-    computation = computation_from_tool_card(card)
-    assert computation is not None
-    return {
-        "tool_result_cards": [card.model_dump(mode="json")],
-        "computation": computation.model_dump(mode="json"),
-    }
+# Representative stored data; reading these rows must not run a calculator.
+_SINGLE_COMPUTATION = {
+    "kind": "price_multiple",
+    "inputs": {"currency": "USD", "symbol": "AAPL", "price": 150, "per_share": 6},
+}
+_SECOND_COMPUTATION = {
+    "kind": "price_multiple",
+    "inputs": {"currency": "USD", "symbol": "MSFT", "price": 410, "per_share": 6},
+}
+_TWO_CALCULATIONS = {
+    "kind": "calculation",
+    "question": "Apple or Microsoft at these multiples?",
+    "computed_at": "2026-09-12T00:00:00Z",
+    "calculations": [
+        {
+            "title": {"locale_key": "tools.calc.price_multiple.title"},
+            "answer": {
+                "label": {"locale_key": "tools.calc.fields.multiple"},
+                "value": 25,
+            },
+        },
+        {
+            "title": {"locale_key": "tools.calc.price_multiple.title"},
+            "answer": {
+                "label": {"locale_key": "tools.calc.fields.multiple"},
+                "value": 68.33,
+            },
+        },
+    ],
+}
 
 
 class _ComputedAnswer:
@@ -92,7 +105,11 @@ class _ComputedAnswer:
                 self.owner_id,
                 self.conversation_id,
                 "Apple trades at 25 times earnings.",
-                Jsonb(metadata or _computed_answer_metadata()),
+                Jsonb(
+                    metadata
+                    if metadata is not None
+                    else {"computation": _SINGLE_COMPUTATION}
+                ),
             ),
         )
         return self
@@ -239,28 +256,15 @@ def test_deleting_the_computed_answer_revokes_its_calculation_receipt() -> None:
 
 
 def test_a_receipt_freezes_every_calculation_of_an_answer_weighing_options() -> None:
-    cards = [
-        run_calculation(
-            "price_multiple", {**WORKED_ARGUMENTS["price_multiple"], **changes}
-        ).model_copy(update={"artifact_id": str(uuid4()), "call_id": str(uuid4())})
-        for changes in ({}, {"symbol": "MSFT", "price": 410})
-    ]
-    computation = computation_from_tool_cards(cards)
-    assert computation is not None
-    turn = PublicExcerptCalculationTurn(
-        question="Apple or Microsoft at these multiples?",
-        calculations=[_public_calculation(card) for card in cards],
-        computed_at=datetime(2026, 9, 12, tzinfo=timezone.utc),
-    )
     with psycopg.connect(DSN) as connection:
         try:
             with connection.cursor() as cursor:
                 answer = _ComputedAnswer(cursor).seed(
                     metadata={
-                        "tool_result_cards": [
-                            card.model_dump(mode="json") for card in cards
-                        ],
-                        "computation": computation.model_dump(mode="json"),
+                        "computation": {
+                            "calculations": [_SINGLE_COMPUTATION, _SECOND_COMPUTATION],
+                            "symbols": ["AAPL", "MSFT"],
+                        },
                     }
                 )
                 cursor.execute(
@@ -273,14 +277,15 @@ def test_a_receipt_freezes_every_calculation_of_an_answer_weighing_options() -> 
                 assert marker.kinds == ["price_multiple", "price_multiple"]
                 cursor.execute("set local role service_role")
                 receipt_id = answer.insert_receipt(
-                    kind="calculation", payload=turn.model_dump(mode="json")
+                    kind="calculation", payload=_TWO_CALCULATIONS
                 )
                 cursor.execute(
                     "select payload from public.public_excerpt_snapshots where id = %s",
                     (receipt_id,),
                 )
-                frozen = PublicExcerptCalculationTurn.model_validate(cursor.fetchone()[0])
-                assert len(frozen.calculations) == 2
-                assert frozen == turn
+                stored = cursor.fetchone()[0]
+                assert stored == _TWO_CALCULATIONS
+                frozen = PublicExcerptCalculationTurn.model_validate(stored)
+                assert [item.answer.value for item in frozen.calculations] == [25, 68.33]
         finally:
             connection.rollback()

@@ -36,30 +36,19 @@ def attempt(service, owner: str, connection: str):  # noqa: ANN001, ANN201
     return service.store.job(user_id=owner, connection_id=connection)
 
 
-def test_the_personal_document_routes_only_read(client):
-    routes = {
-        (method, route.path)
-        for route in client.app.routes
-        if getattr(route, "path", "").startswith(DOCUMENTS)
-        for method in route.methods - {"HEAD"}
-    }
-    assert routes == {
-        ("GET", DOCUMENTS),
-        ("GET", f"{DOCUMENTS}/{{connection_id}}"),
-        ("GET", f"{DOCUMENTS}/{{connection_id}}/source"),
-    }
-
-
 @pytest.mark.parametrize(
     ("method", "path"),
     [
+        ("GET", ""),
+        ("GET", "/{id}"),
+        ("GET", "/{id}/source"),
         ("POST", ""),
         ("POST", "/{id}/prepare"),
         ("POST", "/{id}/resume"),
         ("PATCH", "/{id}/proposal"),
     ],
 )
-def test_a_retired_personal_write_saves_and_reads_nothing(
+def test_retired_personal_document_routes_are_unregistered(
     client, monkeypatch, identities, method, path
 ):
     monkeypatch.setenv("ARGUS_DOCUMENT_EXTRACTION_ENABLED", "true")
@@ -73,8 +62,9 @@ def test_a_retired_personal_write_saves_and_reads_nothing(
             "X-Extraction-Consent": "true",
         },
     )
-    assert response.status_code == (405 if path == "" else 404)
-    assert response.json().get("code") != "financial_document_not_found", "no handler ran"
+    unknown = client.request(method, "/api/v1/no-such-route")
+    assert response.status_code == unknown.status_code == 404
+    assert response.json() == unknown.json()
     saved = documents_service().hub.connections.list(
         user_id=identities[ALICE]["id"], scope=PERSONAL
     )

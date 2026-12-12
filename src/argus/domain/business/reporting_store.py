@@ -563,7 +563,7 @@ def projected_records(
                     if draft
                     else "business_annotation_unsupported",
                     "has_document": bool(connected),
-                    "attachment_count": len(files),
+                    "attachment_count": sum(source.supporting_only for source in files),
                     "attachment_filenames": tuple(
                         source.filename for source in connected.values() if source.filename
                     ),

@@ -15,10 +15,6 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GENERAL_MODULES = (
-    "argus.agent_runtime",
-    "argus.agent_runtime.state",
-    "argus.agent_runtime.state.models",
-    "argus.agent_runtime.research_query",
     "argus.api.schemas",
     "argus.api.artifact_presentation",
 )
@@ -69,32 +65,18 @@ if sys.argv[1] != "round_trip":
     importlib.import_module(sys.argv[1])
 else:
     from faker import Faker
-    from argus.agent_runtime.state.models import (
-        ArtifactReference, ConversationMessage, FinalResponsePayload, ResponseIntent,
-        TaskSnapshot, ThreadState,
-    )
     from argus.api.schemas import Message
 
     fake = Faker()
     # Open facts include zero and an unknown; neither can be lost to defaults.
     facts = {fake.word(): {"known": 0, "unknown": None, "answer": fake.pyfloat()}}
-    reference = ArtifactReference(
-        artifact_id=fake.uuid4(), artifact_kind=fake.word(), metadata=facts,
-    )
-    final = FinalResponsePayload(result=facts)
     message = Message(
         id=fake.uuid4(), conversation_id=fake.uuid4(), role="assistant",
         content=fake.sentence(), created_at=fake.date_time(), metadata=facts,
     )
-    intent = ResponseIntent(kind="artifact_assumptions", facts=facts)
-    snapshot = TaskSnapshot(artifact_references=[reference])
-    thread = ThreadState(thread_id=fake.uuid4(), latest_task_snapshot=snapshot)
-    for instance in (reference, final, message, intent, snapshot, thread):
-        assert type(instance).model_validate_json(instance.model_dump_json()) == instance
-    for model in (ArtifactReference, FinalResponsePayload, Message, ResponseIntent,
-                  ConversationMessage):
-        assert model.model_json_schema()["type"] == "object"
-    assert reference.metadata == final.result == message.metadata == intent.facts == facts
+    assert Message.model_validate_json(message.model_dump_json()) == message
+    assert Message.model_json_schema()["type"] == "object"
+    assert message.metadata == facts
 
 assert not any(
     name == root or name.startswith(root + ".")

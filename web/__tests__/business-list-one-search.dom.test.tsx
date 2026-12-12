@@ -37,7 +37,7 @@ async function mount(screen: Screen, list: (parts: { act: typeof import("react")
   const { I18nextProvider } = await import("react-i18next");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const BusinessHeader = (await import("@/components/business-app/foundation/BusinessHeader")).default;
-  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const i18n = (await import("i18next")).default.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } }, interpolation: { escapeValue: false } });
   const seed = (await source.receipts("all"))[0];
@@ -53,7 +53,7 @@ async function mount(screen: Screen, list: (parts: { act: typeof import("react")
   const chosen: GrantedSpace = { space_id: invoiceScope.businessId, grant_id: invoiceScope.grantId!, name: "Negocio sintético", role: "owner", capabilities: ["read", "prepare"], permissions: ["read", "prepare", "approve", "manage", "download", "export"], access_seen: true };
   const context: BusinessContextValue = {
     userId: invoiceScope.userId, source: { ...source, mode: search ? "live" : source.mode, receiptPage: async () => ({ items: receipts }), searchListMatches },
-    records: { workspace: await source.workspace(), overview: null, inbox: receipts, notes, notesTruncated: false, emails: [], error: false },
+    records: { workspace: await source.workspace(), inbox: receipts, notes, notesTruncated: false, emails: [], error: false },
     spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload: () => {}, refresh: async () => "updated",
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel: { kind: screen }, openPanel: () => {},
     actions: { create: [], composer: [], starterEntries: [] },

@@ -1,12 +1,8 @@
-import json
 from dataclasses import replace
 from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from argus.domain.household.access import AccountAccess, HouseholdFinancialScope
-from argus.domain.household.errors import HouseholdNotFound
-from argus.domain.household.projection import activity
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording import canonical_groups
 from argus.domain.recording.errors import AccountNotFound
@@ -41,17 +37,6 @@ def catalog(owner, receipts, current):
         for leg in receipt["legs"]
     ]
     return headers, memberships
-
-
-def scope(owner, visible):
-    return HouseholdFinancialScope(
-        str(uuid4()),
-        str(uuid4()),
-        str(uuid4()),
-        1,
-        {visible: AccountAccess(owner, fake.first_name(), "view")},
-        {owner: fake.first_name()},
-    )
 
 
 def correct(scene, original, **changes):
@@ -90,10 +75,10 @@ def test_current_group_revision_controls_amount_instead_of_latest_visible_histor
     headers, memberships = catalog(scene[1], [first, second], {aid: 1})
     resolved = canonical_groups.resolve(records, headers, memberships)
 
-    result = activity(scope(scene[1], source), records, aid, canonical=resolved)
+    result = render_activity(aid, resolved.history[aid], resolved.current[aid])
 
-    assert result["activity"]["revision"] == 1
-    assert result["activity"]["amount_minor"] == 2500
+    assert result["revision"] == 1
+    assert result["amount_minor"] == 2500
     assert set(resolved.history[aid]) == {1}
 
 
@@ -105,12 +90,6 @@ def test_group_without_authoritative_header_cannot_replay_visible_record_history
     resolved = canonical_groups.resolve(records, [], memberships)
 
     assert resolved.current_visible({source}) == {}
-    with pytest.raises(HouseholdNotFound):
-        activity(
-            scope(scene[1], source), records, original["activity_id"], canonical=resolved
-        )
-
-
 def test_corrected_away_account_cannot_select_its_obsolete_activity_revision(scene):
     old, destination = account(scene), account(scene)
     first = save(scene, kind="expense", account_id=old, amount="25")["activity"]
@@ -122,14 +101,7 @@ def test_corrected_away_account_cannot_select_its_obsolete_activity_revision(sce
 
     assert resolved.current_visible({old}) == {}
     assert resolved.current_visible({destination}) == {aid: 2}
-    with pytest.raises(HouseholdNotFound):
-        activity(scope(scene[1], old), records, aid, canonical=resolved)
-    history = activity(scope(scene[1], old), records, aid, 1, canonical=resolved)
-    assert history["activity"]["amount_minor"] == 2500
-
-
-@pytest.mark.parametrize("visible_role", ["source", "destination"])
-def test_full_loan_group_is_resolved_before_household_visibility(scene, visible_role):
+def test_full_loan_group_keeps_the_canonical_amounts(scene):
     source = account(scene, "checking", amount="1000")
     destination = account(scene, "other_debt", amount="1000")
     original = save(
@@ -152,22 +124,6 @@ def test_full_loan_group_is_resolved_before_household_visibility(scene, visible_
     assert canonical["amount_minor"] == 11000
     assert canonical["principal_minor"] == 10000
     assert canonical["interest_minor"] == 800 and canonical["fees_minor"] == 200
-    visible = source if visible_role == "source" else destination
-    hidden = destination if visible_role == "source" else source
-    result = activity(scope(scene[1], visible), records, aid, canonical=resolved)
-
-    assert result["activity"]["amount_minor"] == (
-        11000 if visible_role == "source" else None
-    )
-    assert result["private_counterpart"] and not result["can_edit"]
-    assert result["activity"]["principal_minor"] is None
-    assert result["activity"]["interest_minor"] is None
-    assert result["activity"]["fees_minor"] is None
-    assert hidden not in json.dumps(result, default=str)
-    if visible_role == "destination":
-        assert result["activity"]["note"] is None
-
-
 @pytest.mark.parametrize(
     "fault",
     ["missing_record", "wrong_revision", "wrong_owner", "wrong_role", "missing_source"],

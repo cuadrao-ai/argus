@@ -16,10 +16,7 @@
 
 # 1. Architecture Philosophy
 
-The existing conversational runtime and backtesting engine are infrastructure
-that the approved ecosystem carries forward.
-
-Their architectural responsibilities remain:
+The investing chat and backtest engine are retired. Current services follow these principles:
 
 - Preserve conversational state, grounded responses, and artifact continuity.
 - Keep quantitative execution reproducible and separate from interpretation.
@@ -106,9 +103,8 @@ bounded runtime contract and its migration plan.
 
 | Foundation | Direction | What remains to deliver |
 | --- | --- | --- |
-| Render Workflows | Extend the existing backtest execution foundation to assigned import and export jobs. Receipt reads run in a plain background worker instead, as recorded below. | Separate task families, persisted product state, duplicate-safe effects, bounded retries and recovery after interruption. This extension is not already delivered. |
+| Render Workflows | Proposed import and export tasks are separate from the retired backtest engine. Receipt reads run in a plain background worker instead, as recorded below. | Separate task families, persisted product state, duplicate-safe effects, bounded retries and recovery after interruption. This extension is not already delivered. |
 | LangGraph | Start from the existing orchestration and checkpointing foundation. | Define Cuadrao's state and action contract. Preserve the active Argus runtime until its authorized transition; do not start a second chat brain per client. |
-| Mem0 and pgvector | Reuse the existing semantic-recall integration; retain Supabase/Postgres as the storage foundation rather than adding a second memory database. | Define Cuadrao recall scope, consent, correction, revocation, deletion and first-release availability in #826. The current adapter configures pgvector and returns canonical record IDs; this is code evidence, not hosted enablement evidence. |
 | On-demand context injection | Retrieve the permitted records and memories needed for the current request. | Resolve retrieved IDs through current authorization and canonical records before model dispatch. Define bounded context selection and stale/deleted/revoked-result handling; similarity is not authority or financial truth. |
 | Supabase and financial services | Keep identity, storage and canonical financial operations under existing owners. | Complete the approved space contract and share the same actions across manual and conversational entry points. |
 | OpenRouter, Perplexity and Grok voice | Retain the [selected provider direction](specs/argus-decision-log.md#ai-providers). | Connect only assigned capabilities with shared consent and server-side credentials. Voice selection does not settle first-release inclusion. |
@@ -118,7 +114,7 @@ React Email and react-pdf are candidates for their assigned template and busines
 PDF work, not new consumer launch dependencies. Specialist OCR needs evidence of
 lower total correction effort and cost against the existing vision path.
 
-Founder-locked clarification, October 4: LangGraph, Mem0/pgvector, scoped
+Founder-locked clarification, October 4: LangGraph, scoped
 on-demand context injection and Render Workflows are the starting stack for
 Cuadrao's continuous agentic chat. Temporal, Inngest, Trigger.dev and Novu are
 not additional launch dependencies. Evaluate a replacement or addition only
@@ -126,9 +122,7 @@ against a demonstrated unmet requirement in the assigned slice, including
 recovery, approval waits or scheduling. Braintrust is optional evaluation and
 tracing tooling; quality evaluation remains required without selecting it.
 Reconcile any external trace content and retention before transmitting user data.
-This lock supersedes the earlier blanket pgvector deferral for Cuadrao memory;
-it does not authorize a general vector-search rewrite, provider activation or a
-new runtime. No library license or copied application-code rights are established
+This lock does not authorize provider activation or a new runtime. No library license or copied application-code rights are established
 by this reuse map.
 
 Founder decision, November 1, 2026: receipt reads leave the API for a plain
@@ -143,7 +137,7 @@ Retirement inventories describe old tasks and configuration, not blanket deletio
 of these foundations. Before removal, name current callers, the replacement
 owner, retained state and migration evidence. A retired backtest task does not
 retire Render Workflows; a retired chat route does not authorize deletion of
-checkpoints or memory infrastructure needed by its successor. Preserve current
+checkpoints needed by its successor. Preserve current
 behavior until its authorized transition and verify secret consumers before
 revocation or renaming.
 
@@ -234,7 +228,11 @@ API Control Plane (argus-api / FastAPI / Render)
 ## Existing Alpha web surface
 
 The public website is built from `marketing/` and the signed-in Business web
-app from `web/`. The personal mobile apps are archived.
+app from `web/`. The personal mobile apps are archived. Personal finance, source setup,
+sync and Household routes are retired. Beta invites remain separate. The API retains
+Household cleanup for account erasure and disconnect adapters for stored
+grants. Business forwarding, uploads, bank CSV matching and ledger operations
+do not use those adapters.
 
 **Chosen because:**
 
@@ -390,13 +388,11 @@ The backend should coordinate systems, not become monolithic business chaos.
 - Route requests
 - Persist data
 - Call LLM provider
-- Create durable backtest jobs
 - Trigger execution workflows
 - Hydrate job/result state from Supabase
 - Stream responses
 - Enforce quotas (Usage Counters)
 - Enforce rate limits
-- Enforce per-user and global backtest concurrency limits
 - Enforce engine constraints
 - Enforce asset_class coherence (Same-asset runs only)
 - Expose clean APIs
@@ -490,7 +486,8 @@ health check. A read is recorded only for a Business, or for a held WhatsApp
 file (`read_refusal` in `src/argus/domain/ingestion/documents/read_scope.py`,
 asked by every dispatch and by the sweep before a first attempt). Each is
 charged before the provider call: the Business read budget, or the held daily
-cap. No route saves a Personal document.
+cap. The archived Personal document routes are not mounted. Business receipt
+reads, held-file access and saved-source erasure stay on their existing paths.
 
 **Year check.** The reader often writes the wrong year. An issue date is a year
 to check when the reader wrote it (origin `extracted`) and its year is not the
@@ -1087,7 +1084,7 @@ fails waits for the next pass. Each pass writes one `Purge pass` log line with
 the counts of both purges. The pace is held in the worker's memory, so a worker
 that restarts runs the pass again at start. The purges are idempotent. The
 closed-Business purge and the account deletion retries are not in this pass.
-An operator runs them by hand with `scripts/ops/scheduled_maintenance.py`
+An operator runs them by hand with the Render `resume-account-deletions` job
 (see PRIVATE_LAUNCH_RUNBOOK.md).
 
 **Off means gone.** `WhatsAppSettings` in
@@ -1125,20 +1122,6 @@ while intake is off, because a Bandeja list reads them from stored rows.
 - Simpler than WebSockets
 - Ideal for one-way streaming
 - Lower implementation overhead
-
-## Backtest Job Status
-
-**Private-Alpha Transport:** API polling on durable job rows now; Supabase
-Realtime is the selected target once the first workflow-backed path is stable.
-
-**Use for:**
-
-- queued/running/succeeded/failed/canceled/expired job updates
-- result-card hydration after the chat request has ended
-- refresh/reload recovery from durable state
-
-API SSE remains request-scoped. Do not hold long-lived API streams open for
-workflow-duration backtests.
 
 ## Standard Request / Response (REST)
 
@@ -1285,25 +1268,6 @@ portfolio results, persistence, or quotas.
 Build prompt → call LLM → parse response → validate facts → route.
 - **Rule**: The API opens no LangGraph checkpointer. The investing chat that used one was retired in #2001, and its checkpointer was removed after it. `InMemorySessionManager` is not used.
 - One LLM call per turn for intent classification. Downstream calls (explain, clarify, name suggestion) are permitted but do not reclassify intent.
-
-### Execution Workflow (Stateless)
-
-The runtime compute process that executes simulations. In the private-alpha
-target architecture this is a Render Workflow task, not the API process. It
-loads pandas/numpy/vectorbt/numba and the backtest engine only for the lifetime
-of the job.
-
-### Backtest Engine (Domain Logic)
-
-The simulation logic (Numba/Python) that calculates metrics and returns results.
-It remains domain code in the monorepo, but the production runtime boundary is
-the workflow execution plane. Execution realism (trading fees + slippage) is
-modeled in the engine behind `ARGUS_ENABLE_EXECUTION_REALISM`. The capability is
-active by default, while modeled costs remain opt-in per idea. An explicit
-`false|0|off|no` value is the kill switch and preserves the pre-realism cost path
-byte-identical, so evidence artifacts stay reproducible across the flag boundary.
-
-*Stateless systems should scale horizontally later.*
 
 # 9. Third Party Systems
 
@@ -1517,20 +1481,9 @@ stays blank and the input revision advances with the result. Public sharing
 freezes a computed answer's card as its own `calculation` leaf through the
 shipped selected-turn contract.
 
-A computed answer is an artifact without a run. The answering model, the
-research provider or the no-search voicing answer, returns its prose and one
-typed calculation request with each input's source; the runtime holds every
-input to that source, computes in process, fills the prose's figures from the
-card and publishes it, and the one marker owner
-(`argus.domain.computation_marker`) writes `metadata.computation` from it. Every
-later reader derives from that pair and nothing else: a decision stores its
-inputs and re-runs the declaration's one compute function, Search projects an
-answer dossier and counts results under an asset, the conversation rail ticks a
-result, comparison lines up two cards' typed facts in Python, continuing copies
-the card into a new chat, and sharing freezes it. None of these creates a
-backtest run, a job, an evidence artifact or a strategy. The only paid read is
-a refresh of cited inputs the user starts, which goes through the research
-allowance and the cost ledger like a turn.
+Older stored shares can still contain a computed answer and its inputs. The
+snapshot reader validates that stored shape; the removed chat and calculator
+fixture paths no longer write message metadata or generate shared receipts.
 
 ### Registered in-process calculations
 
@@ -1538,11 +1491,7 @@ allowance and the cost ledger like a turn.
 `src/argus/domain/calculations/__init__.py` is the only catalog of free
 calculations. Do not restate that inventory here: names, count, and modules
 belong to that owner. Each registered calculation is local, never confirmed,
-and recomputes in process through its own compute function. CI derives the
-live set from the same owner (for example
-`tests/domain/calculations/test_web_fixture.py` reads
-`get_calculation_declarations()`), so a new registration cannot leave a
-hand-maintained doc table behind.
+and recomputes in process through its own compute function.
 
 Open product work that is not yet registered in that catalog, including
 candidates under PR #634, is out of scope for this architecture summary until
@@ -1700,39 +1649,9 @@ Mapped internally to:
 - Simpler engine integration
 - Faster shipping
 
-# 13. Backtest Execution Flow
+# 13. Retired simulation execution
 
-1. User requests simulation in chat
-2. API validates request (symbol set, **asset_class parity**, and quota)
-3. AI extracts supported strategy config if needed
-4. API creates a durable `backtest_jobs` row with status `queued`
-5. API triggers a Render Workflow with a compact job id or payload reference
-6. Workflow marks the job `running`
-7. Workflow reads fresh market data from Supabase cache or fetches from provider
-   on cache miss
-8. Strategy kernel produces raw signals
-9. Execution reducer applies long-only position state, cash, sizing, and policy
-   constraints
-10. Engine computes metrics and chart markers from executed fills only
-11. The shared typed finalizer idempotently commits the immutable run, Idea,
-    IdeaVersion, EvidenceArtifact, and enriched result-card identity as one
-    logical operation. Local/in-process execution uses this same boundary.
-12. Workflow marks the job `succeeded` only after finalization returns the
-    complete identity and links `result_run_id`; a recoverable finalization
-    failure uses the existing `failed` status with
-    `failure_code = finalization_failed` and `retryable = true`.
-13. Supabase Realtime notifies the browser of job status changes.
-14. The server reconciles a completed asynchronous job to its canonical
-    finalized result before the chat UI hydrates durable Supabase records. The
-    result, evidence, and decision identities therefore survive reload; reload,
-    history, and search cannot expose partial or client-reconstructed state.
-15. The finalized run appears in history.
-
-The execution ledger is the boundary between strategy logic and result
-presentation. Signals are diagnostics until they become order intents and fills.
-Long-only runs must ignore exit signals while flat and duplicate full-position
-entries while already long. Chart markers, trade counts, win-rate inputs, and
-user-facing trade explanations consume fills, not raw triggers.
+No application worker starts or finalizes a backtest. The receipt reader runs separately.
 
 # 14. Search Architecture
 
@@ -1916,54 +1835,19 @@ Deploy the API before the web app. The web app works in either order:
 `web/lib/identity-picture-cache.ts` downloads a picture on each page load when
 the response has no version, and an older web build ignores the version.
 
-## Guest Identity and Policy Boundary
+## Registered-account boundary
 
-Supabase Auth owns both permanent and anonymous identities. Anonymous users
-receive the ordinary `authenticated` Postgres role; verified Auth truth
-(`is_anonymous`) plus an active `guest_workspaces` row determines guest status.
-Editable profile metadata, browser state, and the frontend flag never determine
-authorization.
+The API accepts registered sessions only. The request identity check in
+`src/argus/api/request_identity.py` refuses anonymous identities, including ones
+created before #2170. Production sets
+`CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false`, so the allowlist and qualifying
+Business invitations or grants admit registered accounts, not the retired guest
+switch. The [API contract](API_CONTRACT.md#7-authentication-endpoints) owns the
+admission behavior.
 
-One request-scoped typed account context is the server policy owner for guest
-capabilities, fixed expiry, and lifetime allowances. The existing conversation,
-LangGraph, message settlement, and backtest-admission paths remain the only
-runtime and accounting owners.
-
-Two server flags own separate policy boundaries:
-
-- `CUADRAO_GUEST_ACCESS_ENABLED` defaults on; explicit `false` is the emergency
-  bootstrap kill switch.
-- `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false` in production separately
-  controls ordinary permanent-account access, so production is invite only.
-  Staging sets it to `true` for internal use. Unlike the guest flag it fails
-  closed when unset, so an environment that omits it denies public registration.
-  The production rule in `scripts/ops/staging_env_manifest.json` owns the value.
-
-`NEXT_PUBLIC_GUEST_ACCESS_ENABLED` also defaults on and selects presentation
-only; explicit `false` restores the preserved auth-first landing. An explicit
-client/server disagreement fails closed. With the flag false, as in
-production, the allowlist owns signup and login admission: only an email with an
-active row enters, and a disabled row still refuses it. When the flag is true,
-the allowlist owns role elevation and explicit denial only, and an absent row no
-longer blocks. With the flag false and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`
-true (default false; staging and production set it to true), the Business invitation and grant tables admit exactly the email a live
-invitation or grant on an open Business names; a disabled allowlist row still
-refuses it, and an email admitted only that way cannot start a Business or
-invite anyone.
-Turning the server guest flag off stops bootstrap only: active verified guests
-drain through their fixed expiry or conversion instead of being abruptly
-deauthorized.
-
-Cleanup is a bounded privileged database operation. It locks the Auth identity
-and workspace, removes an eligible conversation graph, guest feedback text,
-and matching LangGraph checkpoint thread, then deletes the anonymous Auth row
-inside that same transaction. Claimed source identities receive a
-reconciliation grace and are deleted only after the transferred graph has zero
-remaining source owners. This closes the cross-system check/delete race and
-cannot delete a converted or permanent account.
-Append-only cost and route/security evidence may remain only with privacy-safe
-nullable attribution. No hosted Supabase setting is changed by the feature
-branch.
+Stored guest data is retained for bounded expiry and account erasure. The
+[operator-run maintenance procedure](PRIVATE_LAUNCH_RUNBOOK.md#operator-run-maintenance)
+and [data model](DATA_MODEL.md#51-guest_workspaces) describe the retention path.
 
 # 19. Failure Handling Standards
 
@@ -2020,15 +1904,3 @@ When choosing any technical path, ask:
 > *Does this preserve the separation between deterministic simulation truth, LLM-owned language, and contextual intelligence?*
 
 If not, it likely should wait.
-
-# 22. Agent Runtime Decision Filter
-
-When writing any code that touches `src/argus/agent_runtime/`, ask:
-
-1. **Does this add a regex, localized stop-word/alias table, display-label token matcher, or early-return gate before the LLM call?** If yes, stop. Move language interpretation to the LLM system prompt or consume typed action metadata instead.
-2. **Does this store derived state in `TaskSnapshot`?** If yes, stop. Compute it fresh from `pending_strategy_summary` instead.
-3. **Does this add natural language strings to a stage file?** If yes, stop. The LLM generates the response; stage files orchestrate only.
-4. **Does this use `.invoke()` on the graph in production?** If yes, stop. Use `astream_events()` instead.
-5. **Does this add a second LLM call for intent classification?** If yes, stop. One classification call per turn.
-
-If the answer to any of these is "yes", the change reintroduces the brittleness the runtime remediation exists to eliminate.

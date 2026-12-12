@@ -5,9 +5,7 @@ from __future__ import annotations
 import hmac
 import importlib
 import io
-import subprocess
 import sys
-from types import ModuleType
 from typing import Any
 
 import anyio
@@ -164,80 +162,11 @@ def test_argus_package_import_installs_safe_handler() -> None:
     _assert_handlers_are_safe()
 
 
-def test_memory_import_installs_safe_handler_without_observability() -> None:
-    script = """
-import sys
-import argus.memory
-from loguru import logger
-blocked = sorted(
-    name for name in sys.modules
-    if name == "argus.observability" or name.startswith("argus.observability.")
-)
-if blocked:
-    raise SystemExit("loaded " + ",".join(blocked))
-handlers = logger._core.handlers
-if not handlers:
-    raise SystemExit("no handlers")
-for handler in handlers.values():
-    formatter = handler._exception_formatter
-    if formatter._diagnose or formatter._backtrace:
-        raise SystemExit("unsafe handler")
-"""
-    completed = subprocess.run(
-        [sys.executable, "-c", script],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert completed.returncode == 0, completed.stderr or completed.stdout
-
-
 def test_api_app_import_installs_safe_handler() -> None:
     from argus.api import app_setup
 
     importlib.reload(app_setup)
     _assert_handlers_are_safe()
-
-
-def test_workflows_main_import_installs_safe_handler(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeRetry:
-        def __init__(self, **kwargs: object) -> None:
-            del kwargs
-
-    class FakeWorkflows:
-        def __init__(self, **kwargs: object) -> None:
-            del kwargs
-
-        def task(self, fn: object | None = None, **kwargs: object):
-            del kwargs
-
-            def decorate(inner: object) -> object:
-                return inner
-
-            if fn is not None:
-                return decorate(fn)
-            return decorate
-
-        def start(self) -> None:
-            return None
-
-    fake_render_sdk = ModuleType("render_sdk")
-    fake_render_sdk.Retry = FakeRetry
-    fake_render_sdk.Workflows = FakeWorkflows
-    fake_proof = ModuleType("workflows.proof")
-    fake_proof.PostgresProofJobGateway = object
-    fake_proof.run_workflow_proof = lambda *args, **kwargs: {}
-    monkeypatch.setitem(sys.modules, "render_sdk", fake_render_sdk)
-    monkeypatch.setitem(sys.modules, "workflows.proof", fake_proof)
-    logger.remove()
-    logger.add(sys.stderr)
-    sys.modules.pop("workflows.main", None)
-    importlib.import_module("workflows.main")
-    _assert_handlers_are_safe()
-
-
 
 
 @pytest.mark.parametrize("module_name", _OPS_SCRIPT_MODULES)

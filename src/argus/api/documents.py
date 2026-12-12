@@ -89,8 +89,8 @@ def _start_documents(app: object, hub: IngestionHub) -> None:
 
 
 def start_saved_documents(app: object, hub: IngestionHub | None) -> None:
-    """Ingestion is off: reading and removal only. No job starts and the
-    extractor is switched off, so nothing here can reach a model."""
+    """Ingestion is off: keep saved sources available to the retained paths.
+    No job starts and the extractor cannot reach a model."""
 
     configure_documents(
         None
@@ -178,13 +178,6 @@ def require_document_surface(
 class DocumentContext:
     service: DocumentsService
     user_id: str
-
-
-def require_saved_document_context(
-    service: DocumentsService = Depends(require_saved_documents),  # noqa: B008
-    accounts: FinancialAccountsContext = Depends(require_financial_accounts_context),  # noqa: B008
-) -> DocumentContext:
-    return DocumentContext(service, accounts.user_id)
 
 
 def require_removal_surface(request: Request) -> tuple[IngestionHub, bool]:

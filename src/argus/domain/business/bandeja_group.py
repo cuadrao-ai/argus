@@ -29,7 +29,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from argus.domain.business.document_type import SALE, DocumentType, direction
-from argus.domain.business.fiscal_identity import client_required, identity_digits
+from argus.domain.business.fiscal_identity import (
+    FILER_TAX_ID_LENGTH,
+    client_required,
+    identity_digits,
+)
 from argus.domain.business.ledger import business_day
 
 # The deletion contract imports this type while receipt contracts initialize.
@@ -198,13 +202,11 @@ def _no_number(draft: DraftStanding) -> bool:
 def _invalid_rnc(draft: DraftStanding) -> bool:
     """A blank RNC is missing, not invalid: only a number can be wrong."""
 
-    from argus.domain.business.review_flags import CHECK_DIGIT
-
     rnc = _fiscal(draft).rnc
     if _blank(rnc):
         return False
     digits = identity_digits(rnc.value)
-    return len(digits or "") not in CHECK_DIGIT or _flagged(draft, "rnc_check_digit")
+    return len(digits or "") not in FILER_TAX_ID_LENGTH.values() or _flagged(draft, "rnc_check_digit")
 
 
 def upload_year(first_received_at: datetime | None) -> int | None:

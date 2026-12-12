@@ -32,7 +32,6 @@ OTHER_OWNERS = {
     "memory/postgres_store.py": {"candidate", "owner"},
     "memory/service.py": {"record", "owner"},
     "memory/store.py": {"candidate", "owner"},
-    "api/routers/personalization_memory.py": {"ctx.subject"},
     "domain/household/projection.py": {"access"},
     "domain/recording/canonical_groups.py": {"member", "group"},
 }
@@ -99,7 +98,7 @@ domain/account_deletion/service.py:_owned_spaces SQL where created_by = %s with 
 domain/business/account_deletion.py:retain SQL where created_by=%s with (user_id,)
 domain/business/account_deletion.py:retain SQL where current_owner_id=%s with (user_id,)
 domain/business/close_mail.py:<module> SQL fragment s.current_owner_id=o.recipient_id
-domain/business/close_mail.py:enqueue_purge_reminders SQL select current_owner_id, where current_owner_id is not null with (REMINDER_AFTER, REOPEN_WINDOW)
+domain/business/close_mail.py:purge_reminder_candidates SQL select current_owner_id, where current_owner_id is not null with (REMINDER_AFTER, REOPEN_WINDOW)
 domain/business/custody_graph.py:_rewrite old.get('owner_id') == user
 domain/business/custody_graph.py:detach SQL select created_by, select current_owner_id with (space_id,)
 domain/business/custody_graph.py:retained_dependencies SQL fragment created_by=%s, fragment current_owner_id=%s

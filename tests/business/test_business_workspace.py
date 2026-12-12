@@ -20,7 +20,6 @@ from pydantic import ValidationError
 @pytest.mark.parametrize(
     "field,limit",
     [
-        ("address", 200),
         ("province", 80),
         ("municipality", 80),
         ("phone", 40),

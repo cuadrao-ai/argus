@@ -24,7 +24,7 @@ class GmailRevocationUnavailable(RuntimeError):
 class GmailAdapter:
     source = "gmail"
 
-    def __init__(self, client: GmailClient, senders: SenderRepository) -> None:
+    def __init__(self, client: GmailClient, senders: SenderRepository | None) -> None:
         self.client = client
         self.senders = senders
 
@@ -43,4 +43,5 @@ class GmailAdapter:
             raise GmailRevocationUnavailable(exc.reason) from None
 
     def forget(self, connection: SourceConnection) -> None:
-        self.senders.delete(connection_id=connection.id)
+        if self.senders is not None:
+            self.senders.delete(connection_id=connection.id)

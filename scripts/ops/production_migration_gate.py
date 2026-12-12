@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
-import sys
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import (
     Collection,
@@ -24,9 +20,9 @@ from typing import (
     TypeVar,
     cast,
 )
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MigrationClassification = Literal[
     "additive",
@@ -39,11 +35,9 @@ _MIGRATION_PATH = re.compile(
 )
 _EXACT_COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 _PROJECT_REF = re.compile(r"^[a-z0-9]{20}$")
-_REMOTE_BRANCH_REF = re.compile(
-    r"^(?P<remote>[A-Za-z0-9][A-Za-z0-9._-]*)/"
-    r"(?P<branch>[A-Za-z0-9][A-Za-z0-9._/-]*)$"
-)
 _RENDER_PATH = "render.yaml"
+_ENV_MANIFEST_PATH = "scripts/ops/staging_env_manifest.json"
+GateTarget = Literal["production", "staging"]
 _MIGRATION_APPLY = "never"
 # Production history was hand-reconciled through this pre-gate migration.
 _LEDGER_RECONCILIATION_THROUGH = "20260811210000"
@@ -65,17 +59,6 @@ _RECONCILED_PRODUCTION_LEDGER_SHA256S = (
 
 class MigrationGateError(RuntimeError):
     """Raised when the gate cannot prove a safe, exact comparison."""
-
-
-class _OperatorGitEnvironment(BaseSettings):
-    """Allow credential configuration discovery only for the landed-ref fetch."""
-
-    model_config = SettingsConfigDict(case_sensitive=True, env_file=None)
-
-    HOME: str | None = None
-    PATH: str | None = None
-    XDG_CONFIG_HOME: str | None = None
-    GIT_CONFIG_GLOBAL: str | None = None
 
 
 class DatabaseCursor(Protocol):
@@ -136,9 +119,10 @@ class ProductionDatabaseTarget:
 
 @dataclass(frozen=True)
 class MigrationGateContract:
-    """Production identity derived from the candidate release contract."""
+    """Expected identity from the protected release configuration."""
 
-    production_supabase_project_ref: str
+    project_ref: str
+    service_name: str
 
 
 @dataclass(frozen=True)
@@ -149,19 +133,48 @@ class AppliedMigration:
     name: str
     statements: tuple[str, ...] | None
 
-    @property
-    def statements_sha256(self) -> str | None:
-        if self.statements is None:
-            return None
-        return _statements_sha256(self.statements)
+    def snapshot(self) -> LedgerMigration:
+        return LedgerMigration(
+            version=self.version,
+            name=self.name,
+            statement_count=None if self.statements is None else len(self.statements),
+            statements_sha256=(
+                None if self.statements is None else _statements_sha256(self.statements)
+            ),
+            singleton_sha256=(
+                _trimmed_sha256(self.statements[0])
+                if self.statements is not None and len(self.statements) == 1
+                else None
+            ),
+        )
+
+
+class LedgerMigration(BaseModel):
+    """The comparison needs digests and counts, never the stored SQL itself."""
+
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, strict=True, hide_input_in_errors=True
+    )
+    version: str = Field(pattern=r"^[0-9]{14}$")
+    name: str = Field(pattern=r"^[A-Za-z0-9_ -]*$", max_length=200)
+    statement_count: int | None = Field(ge=0)
+    statements_sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+    singleton_sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def _consistent_digests(self) -> LedgerMigration:
+        if (self.statement_count is None) != (self.statements_sha256 is None) or (
+            (self.statement_count == 1) != (self.singleton_sha256 is not None)
+        ):
+            raise ValueError("inconsistent ledger digest metadata")
+        return self
 
     def as_record(self) -> AppliedMigrationRecord:
+        # Preserve the historical fingerprint input exactly.
         return {
             "version": self.version,
             "name": self.name,
-            "statement_count": (
-                len(self.statements) if self.statements is not None else None
-            ),
+            "statement_count": self.statement_count,
             "statements_sha256": self.statements_sha256,
         }
 
@@ -215,39 +228,90 @@ class CandidateMigration:
         }
 
 
-MigrationT = TypeVar("MigrationT", CandidateMigration, AppliedMigration)
+MigrationT = TypeVar("MigrationT", CandidateMigration, AppliedMigration, LedgerMigration)
+
+
+def ledger_service_names(manifest: bytes) -> dict[GateTarget, str]:
+    """Read the two API service names from the staging environment manifest."""
+
+    try:
+        api = json.loads(manifest)["services"]["api"]
+        services: dict[GateTarget, str] = {
+            "staging": api["service_name"],
+            "production": api["production"]["service_name"],
+        }
+    except (TypeError, KeyError, ValueError) as exc:
+        raise MigrationGateError(
+            "API services are missing from the environment manifest"
+        ) from exc
+    if services["staging"] == services["production"] or any(
+        not isinstance(name, str) or not re.fullmatch(r"[a-z0-9-]+", name)
+        for name in services.values()
+    ):
+        raise MigrationGateError("API service identities are not distinct and valid")
+    return services
 
 
 def load_gate_contract(
     repo_root: Path,
-    candidate_sha: str,
+    trusted_sha: str,
+    *,
+    target: GateTarget = "production",
 ) -> MigrationGateContract:
-    """Read the target contract from the exact candidate commit."""
+    """Read canonical service and project identities from trusted Git."""
 
-    _verify_candidate_sha(repo_root, candidate_sha)
-    raw = _read_git_file(repo_root, candidate_sha, _RENDER_PATH)
+    _verify_candidate_sha(repo_root, trusted_sha)
+    manifest = _read_git_file(repo_root, trusted_sha, _ENV_MANIFEST_PATH)
+    services = ledger_service_names(manifest)
+    raw = _read_git_file(repo_root, trusted_sha, _RENDER_PATH)
     try:
         render_source = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise MigrationGateError(f"candidate {_RENDER_PATH} must be valid UTF-8") from exc
+        raise MigrationGateError(f"trusted {_RENDER_PATH} must be valid UTF-8") from exc
+    production_service = re.escape(services["production"])
     api_block = re.search(
-        r"(?ms)^  - type:[^\n]*\n(?:(?!^  - type:).)*?^    name: cuadrao-api\s*$(?:(?!^  - type:).)*",
+        r"(?ms)^  - type:[^\n]*\n(?:(?!^  - type:).)*?"
+        rf"^    name: {production_service}\s*$(?:(?!^  - type:).)*",
         render_source,
     )
     if api_block is None:
-        raise MigrationGateError("candidate render.yaml does not declare cuadrao-api")
+        raise MigrationGateError(
+            f"trusted render.yaml does not declare {services['production']}"
+        )
     supabase_url = re.search(
         r"(?m)^      - key: SUPABASE_URL\s*$\n" r"^        value:\s*([^\s#]+)\s*$",
         api_block.group(0),
     )
     if supabase_url is None:
-        raise MigrationGateError(
-            "candidate cuadrao-api does not declare a literal SUPABASE_URL"
+        raise MigrationGateError("production API does not declare a literal SUPABASE_URL")
+    production_ref = _project_ref_from_supabase_url(supabase_url.group(1).strip("'\""))
+    if target == "production":
+        return MigrationGateContract(production_ref, services[target])
+    staging_project_ref = _manifest_staging_project_ref(manifest)
+    if staging_project_ref == production_ref:
+        raise MigrationGateError("staging project matches the production project")
+    return MigrationGateContract(staging_project_ref, services[target])
+
+
+def _manifest_staging_project_ref(manifest: bytes) -> str:
+    try:
+        (entry,) = (
+            value
+            for value in json.loads(manifest)["services"]["web"]["entries"]
+            if value["name"] == "CUADRAO_AUTH_EMAIL_PROJECT_REF"
         )
-    project_ref = _project_ref_from_supabase_url(
-        supabase_url.group(1).strip("'\""),
-    )
-    return MigrationGateContract(production_supabase_project_ref=project_ref)
+        project_ref = entry["value"]
+        if (
+            entry["kind"] != "plain"
+            or not isinstance(project_ref, str)
+            or not _PROJECT_REF.fullmatch(project_ref)
+        ):
+            raise ValueError("invalid project reference")
+    except (TypeError, KeyError, ValueError) as exc:
+        raise MigrationGateError(
+            "staging project is missing or invalid in the manifest"
+        ) from exc
+    return project_ref
 
 
 def read_candidate_migrations(
@@ -288,46 +352,6 @@ def read_candidate_migrations(
     return migrations
 
 
-def resolve_production_target(
-    database_url: str,
-    *,
-    expected_project_ref: str,
-) -> ProductionDatabaseTarget:
-    """Verify a direct or pooler URL without retaining its credentials."""
-
-    if not _PROJECT_REF.fullmatch(expected_project_ref):
-        raise MigrationGateError("checked-in production project ref is invalid")
-    try:
-        parsed = urlsplit(database_url)
-        host = (parsed.hostname or "").lower()
-        _ = parsed.port
-    except ValueError as exc:
-        raise MigrationGateError("production database URL is malformed") from exc
-    if parsed.scheme.lower() not in {"postgres", "postgresql"} or not host:
-        raise MigrationGateError(
-            "production database URL must be an absolute Postgres URL"
-        )
-    if parsed.query or parsed.fragment:
-        raise MigrationGateError(
-            "production database URL must not contain query parameters or fragments"
-        )
-    username = unquote(parsed.username or "")
-    direct_host = f"db.{expected_project_ref}.supabase.co"
-    direct_match = host == direct_host
-    pooler_match = host.endswith(".pooler.supabase.com") and re.fullmatch(
-        r"[A-Za-z_][A-Za-z0-9_-]*\." + expected_project_ref, username
-    )
-    if not direct_match and not pooler_match:
-        raise MigrationGateError(
-            "production database target does not match the checked-in "
-            "Supabase project ref"
-        )
-    return ProductionDatabaseTarget(
-        project_ref=expected_project_ref,
-        database_host=host,
-    )
-
-
 def read_applied_migrations(
     database_url: str,
     *,
@@ -354,6 +378,7 @@ def read_applied_migrations(
         with connection.cursor() as cursor:
             _begin_read_only_transaction(cursor)
             try:
+                cursor.execute("set local statement_timeout = '10s'")
                 _assert_ledger_reader_privileges(cursor)
                 cursor.execute(
                     "select version, coalesce(name, ''), statements "
@@ -458,20 +483,58 @@ def _ledger_failure_detail(exc: Exception) -> str:
         None,
     )
     sqlstate_detail = f"SQLSTATE {sqlstate}" if sqlstate else None
-    return ", ".join(
-        part for part in (kind, sqlstate_detail, type(exc).__name__) if part
-    )
+    return ", ".join(part for part in (kind, sqlstate_detail, type(exc).__name__) if part)
 
 
 def _assert_ledger_reader_privileges(cursor: DatabaseCursor) -> None:
     """Reject privileged sessions before reading any ledger rows."""
 
     cursor.execute(
-        "select rolsuper, rolbypassrls, "
-        "has_table_privilege(current_user, "
-        "'supabase_migrations.schema_migrations', 'INSERT'), "
-        "has_schema_privilege(current_user, 'public', 'CREATE') "
-        "from pg_catalog.pg_roles where rolname = current_user"
+        """
+        select rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication
+                   or not rolcanlogin or session_user <> current_user,
+               exists (select 1 from pg_catalog.pg_auth_members where member = r.oid),
+               not has_schema_privilege('supabase_migrations', 'USAGE')
+                   or not has_table_privilege(
+                       'supabase_migrations.schema_migrations', 'SELECT'
+                   )
+                   or has_table_privilege(
+                       'supabase_migrations.schema_migrations',
+                       'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'
+                   )
+                   or has_any_column_privilege(
+                       'supabase_migrations.schema_migrations', 'INSERT,UPDATE,REFERENCES'
+                   ),
+               has_database_privilege(current_database(), 'CREATE')
+                   or exists (
+                       select 1 from pg_catalog.pg_namespace n
+                       where left(n.nspname, 3) <> 'pg_' and n.nspname <> 'information_schema'
+                         and (n.nspowner = r.oid or has_schema_privilege(n.oid, 'CREATE'))
+                   )
+                   or exists (
+                       select 1 from pg_catalog.pg_class c
+                       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+                       where left(n.nspname, 3) <> 'pg_' and n.nspname <> 'information_schema'
+                         and (c.relowner = r.oid
+                           or (c.oid <> 'supabase_migrations.schema_migrations'::regclass
+                               and case when c.relkind in ('r','p','v','m','f')
+                               then has_table_privilege(
+                                   c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'
+                               ) or has_any_column_privilege(c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                               when c.relkind = 'S' then has_sequence_privilege(
+                                   c.oid, 'SELECT,USAGE,UPDATE'
+                               )
+                               else false end))
+                   )
+                   or exists (
+                       select 1 from pg_catalog.pg_proc p
+                       join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+                       where p.prosecdef
+                         and n.nspname not in ('pg_catalog', 'information_schema')
+                         and has_function_privilege(p.oid, 'EXECUTE')
+                   )
+          from pg_catalog.pg_roles r where r.rolname = current_user
+        """.strip()
     )
     privileges = cursor.fetchone()
     if (
@@ -522,7 +585,7 @@ def build_migration_report(
     candidate_sha: str,
     target: ProductionDatabaseTarget,
     candidate_migrations: Sequence[CandidateMigration],
-    applied_migrations: Sequence[AppliedMigration],
+    applied_migrations: Sequence[AppliedMigration | LedgerMigration],
     reconciled_candidate_catalog_sha256: str | None = None,
     reconciled_production_ledger_sha256s: Collection[str] | None = None,
 ) -> dict[str, object]:
@@ -532,16 +595,17 @@ def build_migration_report(
         candidate_migrations,
         source="candidate",
     )
-    applied_by_version = _unique_by_version(
-        applied_migrations,
-        source="production",
-    )
+    ledger = [
+        row.snapshot() if isinstance(row, AppliedMigration) else row
+        for row in applied_migrations
+    ]
+    applied_by_version = _unique_by_version(ledger, source="production")
     candidate_catalog_sha256 = _candidate_catalog_sha256(candidate_migrations)
     candidate_catalog_matches_reconciliation = (
         reconciled_candidate_catalog_sha256 is None
         or candidate_catalog_sha256 == reconciled_candidate_catalog_sha256
     )
-    production_ledger_sha256 = _production_ledger_sha256(applied_migrations)
+    production_ledger_sha256 = _production_ledger_sha256(ledger)
     production_ledger_matches_reconciliation = (
         reconciled_production_ledger_sha256s is None
         or production_ledger_sha256 in reconciled_production_ledger_sha256s
@@ -660,7 +724,7 @@ def build_migration_report(
         "candidate_migrations": [
             migration.as_record() for migration in candidate_migrations
         ],
-        "applied_migrations": [migration.as_record() for migration in applied_migrations],
+        "applied_migrations": [migration.as_record() for migration in ledger],
         "missing_migrations": missing,
         "unexpected_applied_migrations": unexpected,
         "name_drift": name_drift,
@@ -730,141 +794,6 @@ def build_migration_report(
     }
 
 
-def main(
-    argv: Sequence[str] | None = None,
-    *,
-    environ: Mapping[str, str] | None = None,
-    repo_root: Path | None = None,
-    connect_factory: ConnectFactory | None = None,
-    reconciled_candidate_catalog_sha256: str | None = (
-        _RECONCILED_CANDIDATE_CATALOG_SHA256
-    ),
-    reconciled_production_ledger_sha256s: Collection[str] | None = (
-        _RECONCILED_PRODUCTION_LEDGER_SHA256S
-    ),
-) -> int:
-    """Run the production migration gate and write its durable JSON report."""
-
-    parser = argparse.ArgumentParser(
-        description=(
-            "Compare an exact candidate's migrations with production's "
-            "read-only Supabase ledger. This command never applies migrations."
-        )
-    )
-    parser.add_argument(
-        "--candidate-sha",
-        required=True,
-        help="Exact 40-character candidate commit SHA.",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        required=True,
-        help="Path for the JSON release-evidence report.",
-    )
-    parser.add_argument(
-        "--trusted-sha",
-        help="Exact trusted checkout SHA; read only migration objects from candidate.",
-    )
-    parser.add_argument(
-        "--verify-landed-ref",
-        metavar="REMOTE/BRANCH",
-        help=(
-            "Fetch and require this remote branch to resolve to the candidate "
-            "before reading production. Use for the final post-landing gate."
-        ),
-    )
-    args = parser.parse_args(list(argv) if argv is not None else None)
-    root = repo_root or Path(__file__).resolve().parents[2]
-    source = os.environ if environ is None else environ
-
-    try:
-        trusted_sha = args.trusted_sha or args.candidate_sha
-        _verify_checkout_head(root, trusted_sha)
-        landed_sha = (
-            verify_landed_ref(root, args.candidate_sha, args.verify_landed_ref)
-            if args.verify_landed_ref
-            else None
-        )
-        contract = load_gate_contract(root, trusted_sha)
-        candidate_migrations = read_candidate_migrations(
-            root,
-            args.candidate_sha,
-        )
-        database_url = str(source.get("ARGUS_PRODUCTION_DATABASE_URL") or "").strip()
-        if not database_url:
-            raise MigrationGateError(
-                "ARGUS_PRODUCTION_DATABASE_URL must be set explicitly; "
-                "dotenv discovery is disabled"
-            )
-        target = resolve_production_target(
-            database_url,
-            expected_project_ref=contract.production_supabase_project_ref,
-        )
-        ssl_root_cert = _resolve_ssl_root_cert(
-            str(source.get("ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT") or "").strip()
-        )
-        applied_migrations = read_applied_migrations(
-            database_url,
-            ssl_root_cert=ssl_root_cert,
-            connect_factory=connect_factory,
-        )
-        report = build_migration_report(
-            candidate_sha=args.candidate_sha,
-            target=target,
-            candidate_migrations=candidate_migrations,
-            applied_migrations=applied_migrations,
-            reconciled_candidate_catalog_sha256=(reconciled_candidate_catalog_sha256),
-            reconciled_production_ledger_sha256s=(reconciled_production_ledger_sha256s),
-        )
-        report["landing_verification"] = (
-            {
-                "status": "verified",
-                "remote_ref": args.verify_landed_ref,
-                "resolved_sha": landed_sha,
-            }
-            if landed_sha is not None
-            else {"status": "not_requested_pre_landing"}
-        )
-        exit_code = 0 if report["status"] == "pass" else 1
-    except MigrationGateError as exc:
-        report = {
-            "schema_version": "argus.production_migration_gate.v1",
-            "status": "blocked",
-            "candidate_sha": args.candidate_sha,
-            "database_access": "read_only",
-            "database_transport": "tls_verify_full",
-            "migration_apply": _MIGRATION_APPLY,
-            "stop_reasons": ["gate_execution_failed"],
-            "error": str(exc),
-        }
-        exit_code = 2
-
-    report["trusted_sha"] = args.trusted_sha or args.candidate_sha
-    report["checked_at"] = (
-        datetime.now(timezone.utc)
-        .isoformat()
-        .replace(
-            "+00:00",
-            "Z",
-        )
-    )
-    rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
-    try:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered, encoding="utf-8")
-    except OSError as exc:
-        report["status"] = "blocked"
-        report["stop_reasons"] = ["evidence_write_failed"]
-        report["error"] = (
-            f"migration gate evidence could not be written ({type(exc).__name__})"
-        )
-        rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
-        exit_code = 2
-    sys.stdout.write(rendered)
-    return exit_code
-
-
 def _unique_by_version(
     migrations: Sequence[MigrationT],
     *,
@@ -892,24 +821,6 @@ def _read_applied_statements(value: object) -> tuple[str, ...] | None:
     return tuple(value)
 
 
-def _resolve_ssl_root_cert(value: str) -> str:
-    path = Path(value)
-    try:
-        if not value or not path.is_absolute():
-            raise OSError
-        resolved = path.resolve(strict=True)
-        if not resolved.is_file():
-            raise OSError
-        with resolved.open("rb") as certificate:
-            if not certificate.read(1):
-                raise OSError
-    except OSError as exc:
-        raise MigrationGateError(
-            "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT must be an absolute " "readable file"
-        ) from exc
-    return str(resolved)
-
-
 def _candidate_catalog_sha256(
     candidate_migrations: Sequence[CandidateMigration],
 ) -> str:
@@ -931,7 +842,7 @@ def _candidate_catalog_sha256(
 
 
 def _production_ledger_sha256(
-    applied_migrations: Sequence[AppliedMigration],
+    applied_migrations: Sequence[LedgerMigration],
 ) -> str:
     payload = [
         migration.as_record()
@@ -947,7 +858,7 @@ def _production_ledger_sha256(
 
 def _historical_migration_mappings(
     candidate_by_version: Mapping[str, CandidateMigration],
-    applied_by_version: Mapping[str, AppliedMigration],
+    applied_by_version: Mapping[str, LedgerMigration],
 ) -> tuple[list[dict[str, object]], set[str], set[str]]:
     mappings: list[dict[str, object]] = []
     mapped_candidate_versions: set[str] = set()
@@ -993,37 +904,33 @@ def _historical_migration_mappings(
 
 
 def _migration_content_matches(
-    candidate: CandidateMigration,
-    applied: AppliedMigration,
+    candidate: CandidateMigration, applied: LedgerMigration
 ) -> bool:
-    if applied.statements is None:
-        return False
-    if candidate.statements == applied.statements:
-        return True
-    return (
-        len(applied.statements) == 1
-        and candidate.source.strip() == applied.statements[0].strip()
+    return applied.statements_sha256 == candidate.statements_sha256 or (
+        applied.singleton_sha256 == _trimmed_sha256(candidate.source)
     )
 
 
 def _content_drift_record(
     candidate: CandidateMigration,
-    applied: AppliedMigration,
+    applied: LedgerMigration,
 ) -> dict[str, object]:
     return {
         "version": candidate.version,
         "reason": (
             "missing_applied_statements"
-            if applied.statements is None
+            if applied.statement_count is None
             else "statements_mismatch"
         ),
         "candidate_statement_count": len(candidate.statements),
         "candidate_statements_sha256": candidate.statements_sha256,
-        "applied_statement_count": (
-            len(applied.statements) if applied.statements is not None else None
-        ),
+        "applied_statement_count": applied.statement_count,
         "applied_statements_sha256": applied.statements_sha256,
     }
+
+
+def _trimmed_sha256(source: str) -> str:
+    return hashlib.sha256(source.strip().encode("utf-8")).hexdigest()
 
 
 def _statements_sha256(statements: Sequence[str]) -> str:
@@ -1120,7 +1027,10 @@ def _ends_begin_atomic(source: str, index: int) -> bool:
     begin_end = index - 6
     while begin_end >= 0 and source[begin_end].isspace():
         begin_end -= 1
-    if begin_end == index - 6 or source[max(0, begin_end - 4) : begin_end + 1].lower() != "begin":
+    if (
+        begin_end == index - 6
+        or source[max(0, begin_end - 4) : begin_end + 1].lower() != "begin"
+    ):
         return False
     before = begin_end - 5
     return before < 0 or not (source[before].isalnum() or source[before] in "_$")
@@ -1305,50 +1215,6 @@ def _verify_checkout_head(repo_root: Path, candidate_sha: str) -> None:
         raise MigrationGateError("checkout has tracked changes outside the candidate")
 
 
-def verify_landed_ref(
-    repo_root: Path,
-    candidate_sha: str,
-    remote_ref: str,
-) -> str:
-    """Fetch and prove a remote branch resolves to the gated candidate."""
-
-    _verify_candidate_sha(repo_root, candidate_sha)
-    match = _REMOTE_BRANCH_REF.fullmatch(remote_ref)
-    if (
-        match is None
-        or ".." in remote_ref
-        or "@{" in remote_ref
-        or "//" in remote_ref
-        or remote_ref.endswith((".", "/"))
-    ):
-        raise MigrationGateError("landed ref must use a safe REMOTE/BRANCH name")
-    remote = match.group("remote")
-    branch = match.group("branch")
-    tracking_ref = f"refs/remotes/{remote}/{branch}"
-    _run_git(
-        repo_root,
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        remote,
-        f"+refs/heads/{branch}:{tracking_ref}",
-        operator_credentials=True,
-    )
-    resolved = (
-        _run_git(
-            repo_root,
-            "rev-parse",
-            "--verify",
-            f"{tracking_ref}^{{commit}}",
-        )
-        .decode("ascii", errors="strict")
-        .strip()
-    )
-    if resolved != candidate_sha:
-        raise MigrationGateError("landed ref does not match the candidate SHA")
-    return resolved
-
-
 def _read_git_file(repo_root: Path, candidate_sha: str, path: str) -> bytes:
     return _run_git(repo_root, "show", f"{candidate_sha}:{path}")
 
@@ -1359,7 +1225,9 @@ def _project_ref_from_supabase_url(supabase_url: str) -> str:
         host = (parsed.hostname or "").lower()
         _ = parsed.port
     except ValueError as exc:
-        raise MigrationGateError("candidate cuadrao-api SUPABASE_URL is malformed") from exc
+        raise MigrationGateError(
+            "candidate cuadrao-api SUPABASE_URL is malformed"
+        ) from exc
     host_match = re.fullmatch(r"([a-z0-9]{20})\.supabase\.co", host)
     if parsed.scheme.lower() != "https" or host_match is None:
         raise MigrationGateError(
@@ -1368,21 +1236,14 @@ def _project_ref_from_supabase_url(supabase_url: str) -> str:
     return host_match.group(1)
 
 
-def _run_git(repo_root: Path, *args: str, operator_credentials: bool = False) -> bytes:
-    environment = {"GIT_TERMINAL_PROMPT": "0"}
-    if operator_credentials:
-        environment.update(_OperatorGitEnvironment().model_dump(exclude_none=True))
+def _run_git(repo_root: Path, *args: str) -> bytes:
     result = subprocess.run(
         [shutil.which("git") or "git", *args],
         cwd=repo_root,
-        env=environment,
+        env={"GIT_TERMINAL_PROMPT": "0"},
         capture_output=True,
         check=False,
     )
     if result.returncode != 0:
         raise MigrationGateError(f"Git candidate read failed: git {args[0]}")
     return result.stdout
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

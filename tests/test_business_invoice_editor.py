@@ -6,9 +6,11 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceDraft,
     InvoiceItem,
 )
+from argus.domain.business.fiscal_sandbox.contracts import digest
 from argus.domain.business.invoicing.preparation import number, payload
 from argus.domain.business.invoicing.store import InvoiceError
 from argus.domain.business.invoicing.validation import amounts, draft_errors
+from argus.domain.business.workspace import DETAIL_LIMITS
 
 from tests.fiscal import conftest as fiscal_fixtures
 
@@ -99,6 +101,39 @@ def test_unsupported_input_remains_saved_but_preparation_refuses(
         payload(changed, case, issuer(case))
     assert field in caught.value.field_errors
     assert getattr(changed, field) == change[field]
+
+
+def test_invoice_sender_and_customer_use_the_shared_address_limit(
+    draft, case_factory, monkeypatch
+):
+    limit = DETAIL_LIMITS["address"] - 10
+    monkeypatch.setitem(DETAIL_LIMITS, "address", limit)
+    case = case_factory()
+
+    def prepare_at(length):
+        address = "x" * length
+        supplied = {
+            **case.payload,
+            "sender": {**case.payload["sender"], "address": address},
+        }
+        allocation = case.model_copy(
+            update={"payload": supplied, "payload_digest": digest(supplied)}
+        )
+        customer = draft.customer_input.model_copy(update={"address": address})
+        return payload(
+            draft.model_copy(update={"customer_input": customer}),
+            allocation,
+            issuer(allocation),
+        )
+
+    allowed = prepare_at(limit)
+    assert len(allowed["sender"]["address"]) == len(allowed["buyer"]["address"]) == limit
+    with pytest.raises(InvoiceError) as refused:
+        prepare_at(limit + 1)
+    assert refused.value.field_errors == {
+        "issuer.identity": "provider_length",
+        "customer_input.address": f"provider_max_{limit}",
+    }
 
 
 def test_description_limit_does_not_truncate_and_jurisdiction_is_explicit(

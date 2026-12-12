@@ -65,7 +65,7 @@ async function mount(locale:"es-419"|"en"="es-419"){
   const {createFixtureBusinessDataSource}=await import("../components/business-app/fixture-data");
   const {lookupRegistry,setLegalName}=await import("../lib/business-dgii");
   const i18n=i18next.createInstance();await i18n.init({lng:locale,resources:{[locale]:{translation:locale==="en"?english:spanish}}});
-  const fixture=createFixtureBusinessDataSource({chatAvailable:true});
+  const fixture=createFixtureBusinessDataSource();
   const context={invoicing:"sample" as const,source:{...fixture,mode:"live",lookupRegistry,saveLegalName:setLegalName},chosen:{space_id:SPACE,name:"La Palma",role:"owner",permissions:["read","manage"]},records:{workspace:{country:"DO"}},reload:()=>{},actions:{create:[]}} as unknown as BusinessContextValue;
   const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
   const {setChosenGrant} = await import("../lib/business-grant");

@@ -162,16 +162,16 @@ function LegacyTransaccionesPanel() {
   };
   const previewChanged = () => setPreviewRevision((value) => value + 1);
   const recordsEmptyContent = <div className={cardClass}>{!selectionRecords?.length ? (
-    <EmptyState kind="no_results" mark="receipt" illustration="/brand/records-document.webp" compact testId="transacciones-records-empty"
+    <EmptyState kind="first_run" mark="receipt" illustration="/brand/records-document.webp" compact testId="transacciones-records-empty"
       title={t(`${EMPTY_COPY}.${filter.kind}.title`)} body={t(`${EMPTY_COPY}.selection.body`)} />
   ) : !filteredRecords?.length ? (
-    <EmptyState kind="filtered" mark="search" illustration="/brand/records-search.webp" compact title={t(`${EMPTY_COPY}.filters.title`)} body={t(`${EMPTY_COPY}.filters.body`)}
+    <EmptyState kind="filtered" title={t(`${EMPTY_COPY}.filters.title`)} body={t(`${EMPTY_COPY}.filters.body`)}
       action={{
         label: t("business.transactions.layout.clear"),
         run: () => { changePreviewFilters(emptyPreviewFilters(previewFilters.amount.currency)); previewChanged(); },
       }} />
   ) : (
-    <EmptyState kind="no_results" illustration="/brand/records-search.webp" compact title={t(`${EMPTY_COPY}.search.title`)} body={t(`${EMPTY_COPY}.search.body`)}
+    <EmptyState kind="no_results" title={t(`${EMPTY_COPY}.search.title`)} body={t(`${EMPTY_COPY}.search.body`)}
       action={{ label: t(`${EMPTY_COPY}.search.clear`), run: () => setFilter({ ...filter, query: "" }) }} />
   )}</div>;
 
@@ -210,7 +210,7 @@ function LegacyTransaccionesPanel() {
         {!igualar ? <RecordsTypeTabs value={filter.kind} onChange={(kind) => { if (kind === "venta") setPreviewFilters((current) => ({ ...current, expense_type: [] })); setFilter((current) => ({ ...current, kind })); }} /> : null}
         {!igualar && source.mode === "fixture" && process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MOCK_AUTH === "true" ? <RecordsOverviewPreview family={filter.kind === "venta" ? "sale" : "purchase"} loading={list.kind === "loading"} answer={sampleOverview?.answer} notReadyCount={sampleOverview?.notReadyCount ?? null} selected={previewFilters.ready === false} onChoose={fiscalToggle.toggle} /> : null}
         {!igualar ? <RecordsToolbar onViewRestore={fiscalToggle.clear} appliedPeriod={previewPeriod} onPeriodChange={setPreviewPeriod} appliedFilters={previewFilters} onFiltersChange={changePreviewFilters} preferences={shownPreferences} onPreferencesChange={setViewPreferences} onPreviewChange={previewChanged} filter={filter} onChange={setFilter} period={period} setPeriod={setPeriod} options={<>{exportAction}{localPaging && shownPreferences ? <RecordsSettingsPreview value={shownPreferences} onChange={setViewPreferences} onRestore={() => setViewPreferences(sampleRecordsPreferences())} /> : !phone ? <DensityMenu state={densityState} /> : null}</>} /> : null}
-        {!igualar && records.overview ? <div className="-mt-1 mb-4"><OutsidePeriodNote count={records.overview.outside_period_count} latestOn={records.overview.outside_period_latest_on} onShowAll={() => setPeriod("all")} /></div> : null}
+        {view?.mode === "records" ? <div className="-mt-1 mb-4"><OutsidePeriodNote {...view.outsidePeriod} onShowAll={() => setPeriod("all")} /></div> : null}
         {igualar && controller.currencyMenu ? (
           <div data-testid="transacciones-currency" className="mb-3">
             <MonthCurrencyMenu currencies={controller.currencyMenu.choices} value={controller.currencyMenu.value} onChoose={controller.chooseCurrency} note={<OtherCurrencies others={bank?.otherCurrencies ?? []} onChoose={controller.chooseCurrency} />} />
@@ -238,7 +238,7 @@ function LegacyTransaccionesPanel() {
           <div className={cardClass}>
             {bank.segment === "por_igualar"
               ? <EmptyState kind="done" compact testId="transacciones-done" title={t("business.transactions.empty.done_title")} body={counts ? t("business.transactions.empty.done_body", { count: counts.movimientos }) : undefined} />
-              : <EmptyState kind="filtered" compact title={t("business.transactions.empty.segment")} />}
+              : <EmptyState kind="filtered" title={t("business.transactions.empty.segment")} />}
           </div>
         ) : (
           <>

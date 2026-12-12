@@ -10,17 +10,20 @@ from uuid import uuid4
 import pytest
 from argus.api.business_spaces import business_spaces
 from argus.api.documents import documents_service
+from argus.api.financial_accounts import financial_accounts_service
 from argus.api.ingestion import ingestion_hub
 from argus.domain.business.receipt_consent import SCOPE_VERSION
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
 from argus.domain.business.service import BusinessService
+from argus.domain.owner_scope import PERSONAL
+from argus.domain.recording.errors import AccountNotFound
 from faker import Faker
 from fastapi.testclient import TestClient
 from httpx import Response
 
 from tests.business.conftest import ALICE, BOB
 from tests.business.receipt_stub import ReceiptStub, receipt_date, receipt_purchase
-from tests.personal_documents_support import save_personal
+from tests.personal_documents_support import personal_checking_account, save_personal
 
 BASE = "/api/v1/business"
 RECEIPT = (
@@ -273,22 +276,15 @@ def test_every_route_waits_for_the_space_and_starting_it_is_idempotent(
 
 
 def test_business_and_personal_never_see_each_other(alice: Owner) -> None:
-    client, auth = alice.client, alice.auth
-    personal = client.post(
-        "/api/v1/financial-accounts",
-        json={"type": "checking", "currency": "DOP", "nickname": "Casa"},
-        headers={**auth, "Idempotency-Key": str(uuid4())},
-    )
-    assert personal.status_code == 201, personal.text
-    personal_id = personal.json()["id"]
+    personal_id = personal_checking_account(alice.person).account.id
     business_id = alice.account("DOP", "Caja")
     assert [a["id"] for a in alice.get("/workspace").json()["accounts"]] == [business_id]
-    listed = client.get("/api/v1/financial-accounts", headers=auth).json()
-    assert [a["id"] for a in listed["accounts"]] == [personal_id]
-    assert (
-        client.get(f"/api/v1/financial-accounts/{business_id}", headers=auth).status_code
-        == 404
-    )
+    accounts = financial_accounts_service()
+    assert accounts is not None
+    listed = accounts.list_accounts(user_id=alice.person, scope=PERSONAL)
+    assert [a.account.id for a in listed] == [personal_id]
+    with pytest.raises(AccountNotFound):
+        accounts.get(user_id=alice.person, account_id=business_id, scope=PERSONAL)
     expense = {
         "account_id": personal_id,
         "amount": "125.00",
@@ -298,17 +294,10 @@ def test_business_and_personal_never_see_each_other(alice: Owner) -> None:
     }
     refused = alice.post("/expenses", expense, key=str(uuid4()))
     assert refused.status_code == 404, refused.text
+    assert refused.json()["code"] == "financial_account_not_found"
     receipt_id = prepared(alice)
-    documents = client.get("/api/v1/financial-documents", headers=auth).json()
-    assert receipt_id not in {d["connection_id"] for d in documents["items"]}
-    assert (
-        client.get(f"/api/v1/financial-documents/{receipt_id}", headers=auth).status_code
-        == 404
-    )
-    personal_document = save_personal(client, alice.person, consent=False).connection_id
+    personal_document = save_personal(alice.client, alice.person, consent=False).connection_id
     assert personal_document != receipt_id
-    documents = client.get("/api/v1/financial-documents", headers=auth).json()
-    assert [d["connection_id"] for d in documents["items"]] == [personal_document]
     assert [r["id"] for r in alice.get("/receipts", view="all").json()["items"]] == [
         receipt_id
     ]
@@ -331,8 +320,6 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
             {"id": usd, "nickname": "Card", "type": "checking", "currency": "USD"},
         ],
         "currencies": ["DOP", "USD"],
-        "assistant_available": False,
-        "chat_available": False,
         "invoicing_available": False,
         "settlement_available": False,
         "typed_notes_available": False,
@@ -357,13 +344,6 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
             ],
         },
     }
-
-
-def test_workspace_says_whether_business_chat_is_on(alice: Owner, monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.setenv("ARGUS_BUSINESS_CHAT_ENABLED", "true")
-    assert alice.get("/workspace").json()["chat_available"] is True
-    monkeypatch.setenv("ARGUS_BUSINESS_CHAT_ENABLED", "false")
-    assert alice.get("/workspace").json()["chat_available"] is False
 
 
 def test_workspace_says_whether_invoicing_is_on(alice: Owner, monkeypatch) -> None:  # noqa: ANN001
@@ -399,6 +379,19 @@ def test_create_account_needs_a_key_and_replays(alice: Owner) -> None:
     assert first.json()["nickname"] == "Caja chica"
     refused = alice.post("/accounts", {**body, "type": "property"}, key="acct-2")
     assert refused.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("key", "status", "code"),
+    [
+        ("   ", 400, "idempotency_key_required"),
+        ("has space", 422, "validation_error"),
+        ("x" * 129, 422, "validation_error"),
+    ],
+)
+def test_account_creation_uses_the_shared_idempotency_key_grammar(alice, key, status, code):
+    result = alice.post("/accounts", {"type": "cash", "currency": "DOP", "nickname": "Caja"}, key=key)
+    assert (result.status_code, result.json()["code"]) == (status, code)
 
 
 def test_upload_with_consent_prepares_a_reviewable_receipt(

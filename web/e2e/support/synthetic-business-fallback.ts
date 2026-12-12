@@ -79,7 +79,7 @@ export async function fulfillSyntheticBusinessFallback(
     }) });
   }
 
-  const source = context.source ?? createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { can_change: false } });
+  const source = context.source ?? createFixtureBusinessDataSource({ receiptReading: { can_change: false } });
   const owner = context.owner ?? (await source.spaces())[0];
 
   if (path === "spaces") {
@@ -97,10 +97,6 @@ export async function fulfillSyntheticBusinessFallback(
   if (path === "workspace") {
     if (method !== "GET") throw new Error("Synthetic workspace requires GET");
     return route.fulfill({ json: await source.workspace() });
-  }
-  if (path === "overview") {
-    if (method !== "GET") throw new Error("Synthetic overview requires GET");
-    return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
   }
   if (path === "fiscal-profile/fields") {
     if (method !== "GET") throw new Error("Synthetic fiscal-profile/fields requires GET");

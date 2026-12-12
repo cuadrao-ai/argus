@@ -734,36 +734,36 @@ def test_production_migration_gate_is_executable_and_precedes_service_deploy() -
     runbook = _source("docs/PRIVATE_LAUNCH_RUNBOOK.md")
     release_contract = _source("docs/specs/private-alpha-ci-cd-sota.md")
     manifest = _source("docs/release-manifests/TEMPLATE.md")
-    command = "scripts/ops/production_migration_gate.py"
+    command = "#production-migration-ledger-on-render"
+    assert "read-production-migration-ledger" in runbook
+    assert "CUADRAO_PRODUCTION_LEDGER_READ_URL" in runbook
+    assert "CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA" in runbook
+    assert "verify-full" in runbook
 
     promotion_path = release_contract.split("### Promotion Path", 1)[1].split(
         "## Implementation Phases",
         1,
     )[0]
     tester_gate = runbook.split("## Before Tester Sessions", 1)[1].split(
-        "## Backtest Workflow Modes",
+        "## Render Environment Ownership",
         1,
     )[0]
 
     for source in (promotion_path, tester_gate):
         normalized = " ".join(source.split())
         assert command in source
-        assert "ARGUS_PRODUCTION_DATABASE_URL" in source
-        assert "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT" in source
         assert "status=pass" in source
         assert "never applies migrations" in normalized
         assert "human" in normalized.lower()
         assert "statement" in normalized.lower()
         assert "content drift" in normalized.lower()
-        assert "query" in normalized.lower()
-        assert "verify-full" in normalized.lower()
 
     promotion_gate_index = promotion_path.index(command)
     promotion_candidate_index = promotion_path.index(
         "exact would-be `main` promotion commit"
     )
     promotion_landing_index = promotion_path.index("Land only the gated candidate")
-    promotion_landed_gate_index = promotion_path.index("--verify-landed-ref origin/main")
+    promotion_landed_gate_index = promotion_path.index("`landed` mode")
     assert promotion_candidate_index < promotion_gate_index
     assert promotion_gate_index < promotion_landing_index
     assert promotion_landing_index < promotion_landed_gate_index
@@ -781,21 +781,15 @@ def test_production_migration_gate_is_executable_and_precedes_service_deploy() -
     assert "rerun the gate against that landed SHA" in " ".join(promotion_path.split())
     runbook_gate_index = tester_gate.index(command)
     runbook_landing_index = tester_gate.index("Land or read back the candidate")
-    runbook_landed_gate_index = tester_gate.index("--verify-landed-ref origin/main")
+    runbook_landed_gate_index = tester_gate.index("`landed` mode")
     assert "exact would-be `main` promotion commit" in tester_gate
     assert runbook_gate_index < runbook_landing_index
     assert runbook_landing_index < runbook_landed_gate_index
     assert runbook_landed_gate_index < tester_gate.index("sync the Blueprint")
     assert runbook_landed_gate_index < tester_gate.index(
-        "Confirm the approved workflow controls"
-    )
-    assert runbook_landed_gate_index < tester_gate.index(
         "Deploy production `cuadrao-api`, then **`cuadrao-documents-worker`**"
     )
     assert runbook_gate_index < tester_gate.index("sync the Blueprint")
-    assert runbook_gate_index < tester_gate.index(
-        "Confirm the approved workflow controls"
-    )
     assert runbook_gate_index < tester_gate.index(
         "Deploy production `cuadrao-api`, then **`cuadrao-documents-worker`**"
     )
@@ -1085,9 +1079,8 @@ def test_public_alpha_load_and_cost_evidence_is_durable() -> None:
 
 
 def test_registered_provider_spend_cap_is_documented() -> None:
-    safety = " ".join(_source("docs/GUEST_PUBLIC_LAUNCH_SAFETY.md").split())
-    assert "There is no hard provider spending limit." not in safety
-    assert "registered key is not capped at `$10/week`" in safety
+    runbook = " ".join(_source("docs/PRIVATE_LAUNCH_RUNBOOK.md").split())
+    assert "registered production model key must be capped at `$10/week`" in runbook
 
 
 def test_private_launch_runbook_assigns_app_origin_and_smtp_secret_correctly() -> None:
@@ -1101,21 +1094,6 @@ def test_private_launch_runbook_assigns_app_origin_and_smtp_secret_correctly() -
     assert "password-recovery redirects" in ownership_text
     assert "the API uses it for Business invitations." in ownership_text
     assert "`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`" in ownership_text
-
-
-def test_execution_realism_contract_is_consistent_across_canon_and_release_docs() -> None:
-    for path in (
-        "docs/ARCHITECTURE.md",
-        "docs/API_CONTRACT.md",
-        "docs/PRIVATE_LAUNCH_RUNBOOK.md",
-        "docs/specs/private-alpha-next-roadmap.md",
-    ):
-        source = " ".join(_source(path).split())
-
-        assert "ARGUS_ENABLE_EXECUTION_REALISM" in source
-        assert "active by default" in source
-        assert "costs remain opt-in per idea" in source
-        assert "`false|0|off|no`" in source
 
 
 def test_api_contract_does_not_exclude_supported_execution_costs() -> None:

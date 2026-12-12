@@ -54,15 +54,15 @@ async function mount(start: string) {
   setChosenGrant(A.grant_id);
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   const fixture = createFixtureBusinessDataSource();
-  const [receipts, workspace, overview, notes, emails] = await Promise.all([
-    fixture.receiptPage!("inbox"), fixture.workspace(), fixture.overview("", null), fixture.captures(), fixture.emailDeliveries(),
+  const [receipts, workspace, notes, emails] = await Promise.all([
+    fixture.receiptPage!("inbox"), fixture.workspace(), fixture.captures(), fixture.emailDeliveries(),
   ]);
   const noneReading = receipts.activity && { ...receipts.activity, reading_count: 0 };
   const server = { spaces: [A, B], version: "list-1", action: "receipt_upload", refused: null as string | null, sessionEnded: false };
   const source: BusinessDataSource = {
     ...fixture, mode: "live",
     spaceDirectory: async () => ({ spaces: server.spaces, closed_spaces: [] }),
-    workspace: liveBusinessDataSource.workspace, overview: liveBusinessDataSource.overview,
+    workspace: liveBusinessDataSource.workspace,
     receiptPage: liveBusinessDataSource.receiptPage, receiptChanges: liveBusinessDataSource.receiptChanges,
     captures: liveBusinessDataSource.captures, emailDeliveries: liveBusinessDataSource.emailDeliveries,
   };
@@ -82,7 +82,6 @@ async function mount(start: string) {
     }, { headers: { ETag: server.version } });
     if (path === "activity") return Response.json({ items: [{ id: `${server.action}-${grant}`, occurred_at: new Date().toISOString(), actor: null, object: null, action: server.action }], next_cursor: null });
     if (path === "workspace") return Response.json(workspace);
-    if (path === "overview") return Response.json(overview);
     if (path === "captures") return Response.json(notes);
     if (path === "email/deliveries") return Response.json({ items: emails });
     return Response.json({});

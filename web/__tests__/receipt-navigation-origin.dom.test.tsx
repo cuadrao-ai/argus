@@ -23,7 +23,7 @@ async function mount(prepared: boolean, width: number) {
   const { BusinessWorkspaceProvider, useBusiness } = await import("@/components/business-app/BusinessWorkspace");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const BusinessPanel = (await import("@/components/business-app/BusinessPanel")).default;
-  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const summaries = await fixture.receipts("all");
   const seed = await fixture.receipt(prepared ? summaries.find(row => row.draft_id)!.id : "rcpt-blurry");
   const arrivals: ReceiptDetail[] = Array.from({ length: 28 }, (_, index) => ({

@@ -38,7 +38,7 @@ async function mount(overrides: Overrides = {}) {
     const visibleSettings = useVisibleBusinessSettings(null, { live: false, invitations: false, emailAvailable: true });
     const search = useBusinessSearch({ visibleSettings, source, openPanel: () => undefined, actions, canAdd: true, scope: "own", canExport: true, openExport: () => undefined });
     const [open, setOpen] = useState(false);
-    const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search } as unknown as ChatWorkspace;
+    const workspace = { id: "business", conversationSurface: "business", search } as unknown as ChatWorkspace;
     return (
       <ChatWorkspaceProvider value={workspace}>
         <button type="button" data-testid="opener" onClick={() => setOpen(true)}>Buscar</button>

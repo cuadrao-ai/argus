@@ -277,3 +277,18 @@ def test_shared_ownership_capacity_and_stale_review(scene):
     assert service.get(scene[1], g["id"])["supported_minor"] == "500"
     with pytest.raises(StaleVersion):
         allocate(scene, service, [(g, aid, "4")])
+
+
+@pytest.mark.parametrize("clear_date", [False, True])
+def test_goal_null_archive_does_not_erase_saved_state(scene, clear_date):
+    goals, _, goal = setup_goal(scene, target="1500", target_date="2026-12-01")
+    patch = {"target_date": None} if clear_date else {}
+    body = GoalEdit(expected_version=1, archived=None, **patch)
+    written = goals.edit(scene[1], goal["id"], body, str(uuid4()))["goal"]
+    reopened = goals.get(scene[1], goal["id"])
+    for result in (written, reopened):
+        assert result["goal"]["version"] == 2
+        assert result["goal"]["archived"] is False
+        assert result["goal"]["target_date"] == (None if clear_date else "2026-12-01")
+        assert result["supported_minor"] == "0"
+        assert result["remaining_minor"] == "150000"

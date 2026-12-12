@@ -46,7 +46,7 @@ async function mountAcceso(role:Role){
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
  const {default:Access}=await import("@/app/design-workspace/BusinessAccessPreview");
  const chosen={space_id:`space-${role}`,name:"La Palma",grant_id:`grant-${role}`,role:role==="owner"?"owner":"accountant",business_role:role,permissions:[...PERMISSIONS[role]],capabilities:["read"],access_seen:true} as GrantedSpace;
- const context={source:{...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live"},chosen,reload:()=>{}} as never;
+ const context={source:{...createFixtureBusinessDataSource(),mode:"live"},chosen,reload:()=>{}} as never;
  const i18n=i18next.createInstance();await i18n.init({lng:"en",resources:{en:{translation:english}},interpolation:{escapeValue:false}});
  const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
  await act(async()=>root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Access/></BusinessContext.Provider></I18nextProvider>));

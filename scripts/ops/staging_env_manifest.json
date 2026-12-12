@@ -402,6 +402,36 @@
           }
         },
         {
+          "name": "CUADRAO_MIGRATION_LEDGER_SIGNING_KEY",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production ledger job signing key",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production project database CA certificate in PEM format for the approved migration job",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_PRODUCTION_LEDGER_READ_URL",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production operator job restricted ledger reader connection",
+            "optional": true
+          }
+        },
+        {
           "name": "DATABASE_URL",
           "kind": "secret",
           "keep_current": true,
@@ -409,7 +439,7 @@
             "enter": "the production database project (lgdhvepyrzbnscqssgqq) settings: the transaction pooler connection string (port 6543)"
           },
           "local": {
-            "copy_from": "SUPABASE_POSTGRES_SESSION_POOLER_URL"
+            "enter": "the disposable local database URL"
           }
         },
         {
@@ -426,14 +456,6 @@
         {
           "name": "SUPABASE_ANON_PUBLIC_KEY",
           "kind": "plain",
-          "local_only": true,
-          "local": {
-            "enter": "the selected local store"
-          }
-        },
-        {
-          "name": "SUPABASE_POSTGRES_SESSION_POOLER_URL",
-          "kind": "secret",
           "local_only": true,
           "local": {
             "enter": "the selected local store"
@@ -513,17 +535,6 @@
           "kind": "secret",
           "production": {
             "not_set": true
-          }
-        },
-        {
-          "name": "CUADRAO_HOUSEHOLDS_ENABLED",
-          "kind": "plain",
-          "value": "true",
-          "requires": [
-            "CUADRAO_INVITE_CODE_SECRET"
-          ],
-          "production": {
-            "value": "false"
           }
         },
         {

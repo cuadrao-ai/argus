@@ -22,41 +22,19 @@ def _jobs() -> tuple[MaintenanceJob, ...]:
     return maintenance_jobs(guest_limit=25)
 
 
-def test_scheduled_pass_invokes_every_registered_ops_job() -> None:
+def test_the_existing_maintenance_pass_only_keeps_guest_retention() -> None:
     jobs = _jobs()
 
-    assert [job.name for job in jobs] == [
-        "guest_workspace_retention",
-        "account_deletion_resume",
-    ]
+    assert [job.name for job in jobs] == ["guest_workspace_retention"]
     assert jobs[0].argv[0] == "scripts/ops/cleanup_expired_guest_workspaces.py"
-    assert jobs[1].argv[0] == "scripts/ops/resume_account_deletions.py"
-    for job in jobs:
-        assert (ROOT / job.argv[0]).is_file()
+    assert (ROOT / jobs[0].argv[0]).is_file()
+    assert maintenance_jobs(guest_limit=40)[0].argv[1:] == ("--limit", "40")
 
 
-def test_bounded_batch_arguments_reach_each_job() -> None:
-    jobs = maintenance_jobs(guest_limit=40)
-
-    assert jobs[0].argv == (
-        "scripts/ops/cleanup_expired_guest_workspaces.py",
-        "--limit",
-        "40",
-    )
-    assert jobs[1].argv[1:] == ("--limit", "25")
-    tuned = maintenance_jobs(guest_limit=40, deletion_limit=3)
-    assert tuned[0].argv[-1] == "40" and tuned[1].argv[1:] == ("--limit", "3")
-
-
-def test_deletion_limit_is_its_own_bounded_flag() -> None:
-    from scripts.ops.scheduled_maintenance import _build_parser
-
-    parser = _build_parser()
-    args = parser.parse_args(["--guest-limit", "40", "--deletion-limit", "9"])
-    assert (args.guest_limit, args.deletion_limit) == (40, 9)
-    for bad in ("0", "101"):
-        with pytest.raises(SystemExit):
-            parser.parse_args(["--deletion-limit", bad])
+def test_the_old_deletion_limit_is_not_a_laptop_option() -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--deletion-limit", "9"])
+    assert caught.value.code == 2
 
 
 def test_a_failed_retention_purge_does_not_hide_later_jobs() -> None:
@@ -66,13 +44,11 @@ def test_a_failed_retention_purge_does_not_hide_later_jobs() -> None:
         invoked.append(job.name)
         return 1 if job.name == "guest_workspace_retention" else 0
 
-    outcomes = run_maintenance(_jobs(), runner=runner)
+    later = MaintenanceJob("fixture_later_job", ())
+    outcomes = run_maintenance((*_jobs(), later), runner=runner)
     summary = summarize(outcomes)
 
-    assert invoked == [
-        "guest_workspace_retention",
-        "account_deletion_resume",
-    ]
+    assert invoked == ["guest_workspace_retention", "fixture_later_job"]
     assert summary["status"] == "degraded"
     assert summary["failed_count"] == 1
     assert summary["failed_jobs"] == ["guest_workspace_retention"]
@@ -81,12 +57,12 @@ def test_a_failed_retention_purge_does_not_hide_later_jobs() -> None:
 def test_a_failed_job_is_counted_and_named() -> None:
     outcomes = run_maintenance(
         _jobs(),
-        runner=lambda job: 1 if job.name == "account_deletion_resume" else 0,
+        runner=lambda job: 1,
     )
     summary = summarize(outcomes)
 
     assert summary["status"] == "degraded"
-    assert summary["failed_jobs"] == ["account_deletion_resume"]
+    assert summary["failed_jobs"] == ["guest_workspace_retention"]
 
 
 def test_a_job_that_cannot_start_is_a_counted_failure_not_a_crash() -> None:
@@ -96,7 +72,7 @@ def test_a_job_that_cannot_start_is_a_counted_failure_not_a_crash() -> None:
     outcomes = run_maintenance(_jobs(), runner=runner)
     summary = summarize(outcomes)
 
-    assert summary["failed_count"] == 2
+    assert summary["failed_count"] == 1
     assert all(outcome.error == "interpreter is gone" for outcome in outcomes)
 
 
@@ -106,7 +82,7 @@ def test_a_clean_pass_reports_ready_and_no_failures() -> None:
     assert summary["status"] == "ready"
     assert summary["failed_count"] == 0
     assert summary["failed_jobs"] == []
-    assert summary["job_count"] == 2
+    assert summary["job_count"] == 1
 
 
 def test_scheduler_carries_no_state_so_a_retry_repeats_the_same_pass() -> None:
@@ -131,7 +107,7 @@ def test_main_exits_nonzero_and_prints_a_machine_readable_summary(
     monkeypatch.setattr(
         scheduled_maintenance,
         "run_job",
-        lambda job: 1 if job.name == "account_deletion_resume" else 0,
+        lambda job: 1,
     )
 
     exit_code = main([])
@@ -139,8 +115,8 @@ def test_main_exits_nonzero_and_prints_a_machine_readable_summary(
 
     assert exit_code == 1
     assert summary["status"] == "degraded"
-    assert summary["failed_jobs"] == ["account_deletion_resume"]
-    assert summary["job_count"] == 2
+    assert summary["failed_jobs"] == ["guest_workspace_retention"]
+    assert summary["job_count"] == 1
 
 
 def test_main_exits_zero_only_when_every_job_succeeded(monkeypatch, capsys) -> None:

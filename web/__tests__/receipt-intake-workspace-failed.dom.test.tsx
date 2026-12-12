@@ -23,7 +23,7 @@ async function renderIntake(records: Record<string, unknown>, reload: () => void
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   const context = {
     source: {},
-    records: { workspace: null, overview: null, inbox: null, notes: null, notesError: false, notesTruncated: false, emails: null, emailsError: false, error: false, closed: false, serverReference: null, ...records },
+    records: { workspace: null, inbox: null, notes: null, notesError: false, notesTruncated: false, emails: null, emailsError: false, error: false, closed: false, serverReference: null, ...records },
     bridge: null,
     reload,
   } as unknown as BusinessContextValue;

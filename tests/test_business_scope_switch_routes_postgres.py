@@ -24,8 +24,7 @@ from psycopg import Connection
 from tests import test_financial_accounts_postgres as shared
 from tests.business.test_business_api import RECEIPT
 from tests.business_cleanup import delete_spaces
-from tests.local_supabase_support import local_supabase_gateway
-from tests.test_financial_accounts_api_postgres import ORIGIN
+from tests.local_supabase_support import ORIGIN, local_supabase_gateway
 
 pytestmark = pytest.mark.skipif(
     not (shared.DSN and os.getenv("ARGUS_LOCAL_SUPABASE_URL")),
@@ -56,7 +55,6 @@ ENV = {
     "ARGUS_FINANCIAL_ACCOUNTS_ENABLED": "true",
     "ARGUS_INGESTION_ENABLED": "true",
     "ARGUS_DOCUMENT_EXTRACTION_ENABLED": "true",
-    "ARGUS_BUSINESS_CHAT_ENABLED": "true",
     "CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED": "true",
     "CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED": "true",
     "CUADRAO_APP_ORIGIN": "https://app.example.test",
@@ -476,12 +474,6 @@ def test_every_route_binds_to_the_chosen_grant_and_a_record_of_another_business_
             headers={**_as(bob, web.grant_a), "Idempotency-Key": str(uuid4())},
         )
     ) == (403, "business_permission_denied")
-    assert (
-        client.get(f"{API}/business/workspace", headers=_as(bob, web.grant_a)).json()[
-            "chat_available"
-        ]
-        is False
-    )
     # The selected accountant grant cannot fall back to Bob's own management rights.
     access = f"{API}/business/access"
     assert _code(client.get(access, headers=_as(bob, web.grant_a))) == (
@@ -712,7 +704,6 @@ def test_admin_changes_reading_and_former_owner_loses_controls_after_transfer(
     selected = _as(alice, own["grant_id"])
     workspace = web.client.get(f"{route}/workspace", headers=selected)
     assert workspace.status_code == 200, workspace.text
-    assert not workspace.json()["chat_available"]
     reading = workspace.json()["receipt_reading"]
     assert not reading["can_change"]
     for enabled in (True, False):

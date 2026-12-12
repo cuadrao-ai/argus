@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
+from typing import TypeVar
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
@@ -24,6 +26,7 @@ from argus.domain.business.contracts.recovery import SenderLease
 from argus.domain.business.transactions import ActionTransaction
 
 OUTCOME = TypeAdapter(ActionOutcome)
+_Command = TypeVar("_Command", bound=Command)
 
 
 def same_authority(tx: ActionTransaction, actor: ActorProvenance) -> bool:
@@ -82,7 +85,12 @@ def action_key(turn_key: str, index: int) -> str:
     return f"{hashlib.sha256(turn_key.encode()).hexdigest()}:{index}"
 
 
-def receipt(tx: ActionTransaction, key: str, command: Command) -> dict | None:
+def resolve_receipt(
+    tx: ActionTransaction, key: str, command_for: Callable[[dict | None], _Command]
+) -> tuple[_Command, dict | None]:
+    """Build and verify a command against the same actor-scoped receipt.
+    A state-dependent command can replay its stored kind rather than today's draft."""
+
     if not 1 <= len(key) <= 80:
         raise ActionError("invalid_input", "idempotency_key_invalid")
     rows = tx.rows(
@@ -90,27 +98,21 @@ def receipt(tx: ActionTransaction, key: str, command: Command) -> dict | None:
         " where space_id=%s and actor_id=%s and idempotency_key=%s",
         (tx.context.actor.space_id, tx.context.actor.actor_id, key),
     )
-    if not rows:
-        return None
-    row = rows[0]
+    row = rows[0] if rows else None
+    command = command_for(row)
+    if row is None:
+        return command, None
     actor = ActorProvenance.model_validate(row["actor"])
     if row["input_hash"] != canonical_input_hash(command) or not same_authority(
         tx, actor
     ):
         raise ActionError("idempotency_conflict", "business_action_conflict")
-    return row
+    return command, row
 
 
-def stored_action(tx: ActionTransaction, key: str) -> str | None:
-    """The action a key's receipt stored. A command built from state that can
-    move between attempts reads it first, so a retry builds the same command."""
-
-    rows = tx.rows(
-        "select command->>'action' as action from public.business_action_receipts"
-        " where space_id=%s and actor_id=%s and idempotency_key=%s",
-        (tx.context.actor.space_id, tx.context.actor.actor_id, key),
-    )
-    return rows[0]["action"] if rows else None
+def receipt(tx: ActionTransaction, key: str, command: Command) -> dict | None:
+    _, saved = resolve_receipt(tx, key, lambda _: command)
+    return saved
 
 
 def start_receipt(

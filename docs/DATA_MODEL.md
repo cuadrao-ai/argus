@@ -134,7 +134,7 @@ financial_record_revisions
 financial_account_idempotency
 ```
 
-Default-off, registered-only (`CUADRAO_HOUSEHOLDS_ENABLED`):
+Retired Household surface; these tables remain for existing data and account erasure:
 ```text
 households
 household_members
@@ -142,8 +142,7 @@ household_invitations
 household_account_grants
 ```
 
-Default-off, registered-only (`CUADRAO_BETA_INVITES_ENABLED`; household
-invitations also write the record):
+Default-off, registered-only (`CUADRAO_BETA_INVITES_ENABLED`):
 ```text
 beta_invitations
 invite_referrals
@@ -360,7 +359,9 @@ product behavior reads it, and no API path writes it.
 
 ## 5.1 guest_workspaces
 
-Server-owned policy record for one temporary anonymous identity.
+Legacy workspace record for one temporary anonymous identity. No app or API
+creates guest workspaces after #2170. Keep the rows and expiry job until an
+approved database retirement removes them together.
 
 ### Fields
 - `user_id`: `uuid` (Primary Key, references `profiles.id`)
@@ -391,19 +392,14 @@ Server-owned policy record for one temporary anonymous identity.
   reconciliation grace and abandoned bootstrap identities after five minutes.
   Privacy-safe append-only cost and route/security evidence may retain nullable
   attribution; transcript-bearing state may not.
-- Guest Start over is one service-owned transaction. It locks the workspace,
-  validates the complete conversation-owned graph, removes that graph and its
-  checkpoint thread, and binds one new empty conversation to the same
-  workspace. It does not replace the Auth identity, move `expires_at`, or reset
-  any lifetime allowance or feedback counter. Append-only cost, route, security,
-  and audit evidence is not rewritten.
 
 ---
 
 ## 5.2 guest_workspace_handoffs
 
-Server-owned claim record for moving one anonymous workspace into one permanent
-account created by signup or verified by login.
+Legacy claim records from the former signup and login handoff. The app no longer
+creates or claims them. The stored rows, their database guards, and cleanup
+remain until the separate database retirement.
 
 ### Fields
 - `id`: `uuid` (Primary Key)
@@ -428,23 +424,8 @@ account created by signup or verified by login.
 - Browser roles cannot read or execute against this table. Only the service
   role may create or claim a handoff.
 - A pending source workspace has at most one handoff.
-- Preparing a signup handoff locks the source state, reuses the same pending row
-  for a same-email retry, rotates its opaque-secret hash, and refuses to change
-  the email after a destination Auth UUID is bound.
-- A server-only proof in password-signup metadata binds the newly inserted
-  non-anonymous Auth UUID in the same database transaction, then is removed
-  from Auth metadata. A signup handoff never outlives its source workspace.
-- Claim locks the handoff and complete source product graph, resolves the
-  destination only from verified Auth email truth, verifies every foreign
-  owner, and transfers all mutable product rows in one transaction.
-- A consumed handoff remains a read-only replay oracle for the same bound
-  destination when a signup or login response is lost. It never repeats the
-  transfer or accepts another destination.
-- Conversation, message, strategy, job/run, Idea/IdeaVersion, evidence,
-  decision, and context ids do not change. Checkpoint rows keep
-  `thread_id == conversation_id`.
-- Guest counters and feedback are not merged into registered allowances.
-  Immutable cost, provider, security, and audit evidence is not rewritten.
+- The retained signup trigger binds a destination only from a proof in Auth
+  metadata. Normal signup does not submit a guest handoff proof.
 - Source anonymous Auth deletion occurs in bounded cleanup only after a
   fifteen-minute claim-reconciliation grace, and in the same transaction that
   re-verifies the source owns no transferred product row. Any claim or cleanup
@@ -1045,7 +1026,7 @@ Join table mapping strategies to collections.
 
 # 12. backtest_runs
 
-Represents an immutable result of a simulation. Every run is reproducible from its `config_snapshot`.
+Retained simulation results. No application job creates or finalizes runs.
 
 ### Fields
 - `id`: `uuid` (Primary Key)
@@ -1311,14 +1292,9 @@ Constraints:
 - The public decision write contract accepts at most 500 note characters. The
   durable column remains nullable `text` so previously accepted longer notes
   stay readable; no migration or destructive truncation is introduced.
-- A stored `computation` may carry `symbols`, at most five asset identities the
-  marker owner derives from the computation's typed `symbol` inputs; a
-  computation about no asset omits the key. Search counts a computed answer
-  under an asset from `messages.metadata->'computation'->'symbols'` on the
-  owner's assistant messages, bounded and owner-scoped, with no new table,
-  index or migration. The message marker itself is written from the answer's
-  tool result card by one owner (`argus.domain.computation_marker`), on the
-  chat turn and on the recompute route alike.
+- Historical `metadata.computation` may include up to five asset identities
+  in `symbols`. The calculator fixture and marker writer are retired. Stored
+  message metadata and share snapshots are not rewritten.
 
 ### Run dossier read projection
 
@@ -1830,13 +1806,11 @@ audience split is enforced. The public read selects only
 grant would be dead code that reads like protection, and adding the grant would
 put the owner and source columns one PostgREST call away from the browser.
 
-## 12.1.2 Memory Persistence Incubation
+## 12.1.2 Retired Memory storage
 
-Memory is an isolated, no-consumer persistence checkpoint. It
-does not change P2 recall, Omnisearch, canonical Ideas, EvidenceArtifacts,
-DecisionNotes, conversations, backtests, LangGraph state, or ordinary Guest
-chat. Product exposure, API wiring, runtime retrieval, Data Controls, providers,
-analytics, and hosted-database application remain closed.
+Personalization Memory no longer exposes application routes or writes. The
+following database objects and stored rows remain until the separately approved
+database retirement. Existing account-erasure behavior remains in place.
 
 Memory is registered-account-only and off by absence. Supabase Auth and
 `guest_workspaces` are the database-canonical eligibility boundary:
@@ -1943,8 +1917,8 @@ the registered user later completes a fresh scoped opt-in.
 
 ## 12.1.4 Financial accounts (first slice)
 
-Registered-only, behind `ARGUS_FINANCIAL_ACCOUNTS_ENABLED`. Spec:
-[`docs/specs/lanes/financial-accounts-first-slice.md`](specs/lanes/financial-accounts-first-slice.md).
+The shared ledger and saved Personal accounts remain in storage. The
+[archived Personal finance routes](API_CONTRACT.md#173-archived-personal-finance-routes) are no longer mounted.
 Migration `20260928200000_financial_accounts_first_slice.sql`. Ownership is one
 fact, `financial_accounts.user_id`; records and revisions carry a copy for
 indexed RLS, and composite foreign keys `(account_id, user_id)` and
@@ -2006,8 +1980,7 @@ them over `DATABASE_URL`; there is no client write path.
 ### Complete financial loop extension
 
 Migration `20260929090000_financial_loop.sql` extends these same records with
-`expense` and `balance_check`; it does not add a parallel ledger. The canonical
-wire and review behavior is [the complete financial loop contract](API_CONTRACT.md#complete-financial-loop-authorized-september-29-2026).
+`expense` and `balance_check`; it does not add a parallel ledger.
 
 `financial_record_revisions.details` holds typed kind-specific facts. Expense
 revisions store optional note/category beside the existing signed amount/date,
@@ -2044,28 +2017,14 @@ Unknown positions remain absent from known subtotals and explicitly counted.
 Archived accounts retain their money in this projection.
 
 
-## 12.1.5 Households (membership, invitations, grants)
+## 12.1.5 Retained Household data and beta invites
 
-The landed `20261001090000_household_membership.sql` is extended by
-`20261001120000_household_consent_recovery.sql`, behind default-off
-`CUADRAO_HOUSEHOLDS_ENABLED`. These remain the only Household membership tables.
-Financial ownership stays `financial_accounts.user_id`; no share changes
-`space_id`, financial ownership, or the Personal owner-only RLS policies.
-
-`households.version` is a positive CAS/authorization generation. Scoped commands
-serialize under the household row lock; financial adapters then acquire the
-existing Recording owner/account locks. `household_members.id` is the membership
-incarnation: leave/removal sets `left_at`, and a fresh invite creates a new ID.
-Members carry a user-supplied `display_name`; administrator authority remains
-`households.admin_user_id`, not a second stored role.
-
-`household_invitations` stores only a token hash and seven-day UTC expiry.
-`accepted_membership_id` binds same-recipient retries to the original membership,
-including after departure, closure and rejoin. Historical accepted memberships
-are backfilled where the invitation acceptance timestamp identifies the row.
-Unresolvable historical outcomes fail closed. Token plaintext is returned once.
-The short typed code is not stored on this table: its keyed digest lives in
-`argus_private.invite_code_digests` (below), and plaintext is returned once.
+The retired Household routes no longer create or expose memberships, grants,
+invitations or shared plans. Existing Household rows, plan history, command
+receipts, and digest rows remain. The account-erasure transaction still closes
+or transfers Household ownership, ends memberships and revokes grants, retains
+authorized financial history, and removes identifying invite data. It does not
+depend on beta invites being enabled.
 
 `argus_private.invite_code_digests` (migration
 `20261003150100_invite_code_digests_private.sql`, #789) holds one row per typed
@@ -2073,7 +2032,7 @@ code: `digest` (primary key, `v2.<key id>.<HMAC-SHA-256 hex>` under
 `CUADRAO_INVITE_CODE_SECRET`, enforced by a check), exactly one of
 `household_invitation_id` or `beta_invitation_id` (unique, cascading), `created_at`
 and `rehashed_at` (set when a code found under the previous secret moves to the
-current one). The schema is unreachable for anon and authenticated; the table has
+current one for a beta code). The schema is unreachable for anon and authenticated; the table has
 RLS with no policy and no privilege for anon, authenticated or service_role.
 Only the backend database owner reads it. The earlier `code_hash` columns on
 `household_invitations` and `beta_invitations` are dropped.
@@ -2082,7 +2041,7 @@ Only the backend database owner reads it. The earlier `code_hash` columns on
 group links (`kind='group_link'`, a `source_label`, a cap in `max_uses`, an
 expiry, `use_count` and `overflow_count`). Creation is idempotent on
 `(created_by, idempotency_key)` with a request hash. `invite_referrals` is the
-who-invited-whom record: one row per beta or household invitation and one row
+who-invited-whom record: one row per beta invitation, existing Household invitation, or one row
 per group-link redemption, with `kind`, `inviter_origin_id` (the row that
 admitted the sender), a random `sender_ref`, and live `sender_user_id` and
 `acceptor_user_id`. Live ids use `ON DELETE SET NULL`; the `invite_sender_refs`
@@ -2095,37 +2054,10 @@ All five tables have RLS on, explicit per-command policies (owner-scoped
 select, no client insert, update or delete) and every client privilege revoked;
 only the API service reads and writes them.
 
-Each active `household_account_grants` row binds `owner_membership_id` and
-`recipient_membership_id` in the same household. The owner composite FK also
-binds `owner_user_id`; the financial account composite FK preserves original
-ownership. The unique active key is `(household_id,account_id,recipient_membership_id)`.
-`permission` is the sole view/edit fact. There is no global editable permission
-beside a recipient permission. Projections deduplicate these grant rows by
-account. Departure revokes both directions of consent; closure revokes all.
-All old unbound grant rows are preserved but revoked by the extension migration:
-no migration invents named consent. Future sharing requires an explicit choice.
-
-`household_command_receipts` has primary key `(actor_id,operation,idempotency_key)`
-and stores canonical body hash, household ID, original membership ID and optional
-invitation ID. It stores neither capabilities nor protected snapshots. Exact
-retry returns only current state of that original outcome; invite replay returns
-token-null metadata under current admin authorization. Financial receipts remain
-Recording-owned, with actor/household/membership-qualified scope and live grant
-checks before replay. Committed financial receipts replay before rejecting an
-old Household generation; generation checks continue to protect new writes.
-All Household authorization tables and receipts are
-service-owned, RLS-enabled, with no direct anon/authenticated table grants.
-
-Financial records and legitimate activity survive leave/removal/closure.
-The forward `20261001130000_household_grant_deletion.sql` migration makes both
-membership-bound grant FKs cascade on membership deletion. Leave, removal and
-closure continue to preserve revoked grant rows; deleting an auth user removes
-the authorization edges referencing their deleted membership. It never deletes
-another owner's financial accounts or legitimate record history. Historical
-identity FKs retain the landed deletion behavior. Closing a household
-is explicit; an administrator transfers authority to a current member or closes
-before leaving. API shapes and read redaction are owned by
-[API_CONTRACT.md](API_CONTRACT.md#174-households-canonical-membership-and-financial-adapters).
+All retained Household authorization tables and receipts have RLS enabled.
+Migration `20261209011151_retire_household_member_helper.sql` removed the old
+membership SQL helper and its three read policies. This code retirement does
+not change any database object, privilege or stored row.
 
 ## 12.2 backtest_jobs
 
@@ -2178,8 +2110,7 @@ canonical immutable `backtest_runs` row and reference it through
   `workflows.proof` (thorough research runs ride this same lifecycle; a
   succeeded research job keeps `result_run_id` null and references its answer
   message through `execution_metadata.research_result_message_id`. A
-  `workflows.proof` row is the Render workflow runtime proof seeded by
-  `workflows/proof.py` for the canary: it is not conversation work, carries no
+  `workflows.proof` row identifies a historical proof, not conversation work. It carries no
   conversation, no request or confirmation message, and no run, and is never
   admitted through the API. Because every conversation activity reader joins
   jobs to a conversation, a proof row cannot project as activity; before this
@@ -2459,9 +2390,8 @@ subject on `research_searches`.
 
 ## 14.2 guest_funnel_milestones
 
-Records that a guest funnel milestone has been reached, so it is emitted at most
-once per subject. Milestone events are the acquisition funnel's numerator, and a
-duplicate inflates conversion counts in one direction.
+Legacy at-most-once milestone claims. No live app or worker records these
+events. The expiry job still purges the retained rows.
 
 The subject is the same visitor key that meters guest allowances, not a
 `user_id`: renewing a temporary workspace mints a fresh `user_id`, so a
@@ -2496,21 +2426,6 @@ user-keyed milestone would re-fire on every renewal. Like
 - `claim_guest_funnel_milestone` also takes over an already-expired claim in the
   same statement, so a returning visitor is correct even between purge runs.
 
-### Milestone policy
-- Milestone-class kinds are `first_useful_assistant_response_completed`,
-  `first_simulation_admitted`, `first_result_completed`,
-  `account_creation_completed`, `existing_account_sign_in_completed`, and
-  `temporary_workspace_claimed`.
-- Every other guest funnel kind is repeatable volume or step data and is not
-  claimed. A guest reaches confirmation, sees a conversion prompt, hits a limit,
-  and submits feedback as many times as they actually do.
-- A duplicate claim is a silent no-op. A retried request must not fail because
-  it already succeeded.
-- A milestone whose claim cannot be resolved or persisted is suppressed rather
-  than emitted, because duplicates bias the funnel in one direction.
-- Visitor keys are IP-derived, so callers sharing one egress address share a
-  subject and a second visitor's milestone can be suppressed. This is the same
-  property guest allowance metering already accepts.
 
 ---
 
@@ -2574,7 +2489,7 @@ and removal of the exact stored Apple credential commit in one transaction,
 fenced by the live run claim. A missing credential without a terminal receipt
 keeps an Apple-linked pending run unresolved. No second deletion journal exists.
 A run waiting on a third party keeps the account locked and its auth user in place. It finishes when the person
-retries or an operator runs `scripts/ops/scheduled_maintenance.py`. Nothing runs
+retries or an operator runs the Render `resume-account-deletions` job. Nothing runs
 that sweep on a schedule, by the founder's decision of October 3, 2026, and no
 cron is to be created for it. The
 [launch runbook](PRIVATE_LAUNCH_RUNBOOK.md#account-deletion-runs-lane-6) owns
@@ -3050,234 +2965,12 @@ Recording position and spending remain the actual owners. Loan interest and fees
 
 Debt-plan archive preserves canonical payments and claimed occurrence snapshots. The shared occurrence projection marks retained archived intentions `plan_archived`, suppressing only residual forecast movement. Restore derives the same residual from current canonical activity.
 
-## Shared Household planning storage sketch
+## Retained shared Household planning storage
 
-**Status:** Worker storage contract for the [assigned shared planning lane](specs/argus-execution-board.md#connected-shared-household-planning-lane), October 1, 2026. Schema/cutover source is applied only to NEW disposable Postgres on port 59752. The connected native journey and focused independent review passed; exact publication gates are recorded on PR #773. No existing demo or hosted database is migrated. The [API contract](API_CONTRACT.md#shared-household-planning-contract-sketch) owns the scoped public wire and approved permission/departure rules.
-
-The implemented design adds consent and responsibility references to existing
-owner-qualified definitions. The alternative adds Household scope directly to
-every canonical definition and replaces owner-qualified readers with scope
-readers. References retain existing Personal ownership, identities, and
-recurrence with fewer authorization changes. Neither candidate permits copied
-definitions, shadow Personal goals, a second allocation engine, or stored
-editable actual totals.
-
-### Binding and participant records
-
-The `household_plan_bindings` contains `id`, `household_id`,
-`owner_membership_id`, `owner_user_id`, exactly one of `budget_id`,
-`expectation_id`, `goal_id`, or `debt_plan_id`, and `revoked_at`.
-The original definition ID remains its financial identity. Composite foreign
-keys bind the selected definition to its original owner and the owner's current
-membership to the same Household. Binding lifecycle also records owner-departure
-archive, the retained authorized recipients and previously shared definition
-revision. Read-only archived history grants no write or future projection. An
-expectation binding admits bills, not
-private expected income. A partial unique key permits one live, non-departed binding per
-canonical definition; retained departed bindings preserve prior consent. There is no second plan amount, balance, name, schedule,
-completion flag, or owner in a copied body.
-
-The `household_plan_participants` contains `binding_id`,
-`membership_id`, one permission `view|edit`, and revocation state. Owner powers
-derive from original ownership; no stored owner role competes with that fact.
-The participant membership FK binds the same Household incarnation. Joining or
-rejoining cannot reactivate consent. The household row/version remains the
-authorization lock and generation owner.
-
-Responsibilities belong to the canonical definition's versioned state and name
-participant membership, optional explicit minor-unit amount, and their
-occurrence or period. They retain safe cutover and fulfilled snapshot rules.
-They contain intentions, never receipts, editable progress, or account balance.
-Every activity or definition edit retains the actual authenticated actor and
-append-only correction history. View-only participants may record/link and
-correct their own contributions, without definition editing or access to other
-participants' private funding. These powers require distinct server checks.
-
-### One canonical claim and allocation owner
-
-`financial_plan_links` remains the activity-claim owner. The proposed extension
-separates definition owner `user_id` from `activity_owner_id`, backfilled to the
-same value for existing rows. Definition foreign keys continue to use
-`user_id`. The exact activity-revision FK uses `activity_owner_id`. A unique
-`(activity_owner_id,activity_id)` over active or occurrence-bound claims replaces
-the existing same-owner uniqueness. Released unscheduled extras remain historical
-rows without reserving the active slot. Personal and shared writers cannot
-count one activity twice; scheduled claim lifecycle remains unchanged.
-
-Shared claims add binding, contributor membership, explicit purpose, and an
-optional budget purpose. Checks require one canonical definition purpose and
-an owner-qualified binding. A goal claim may fulfill its own occurrence without
-another attribution. Shared bills permit multiple independently claimed actual
-payments on one occurrence; the existing single-claim rule remains for Personal
-bill occurrences. Debt's existing multiple-payment rule remains. Budget
-matching and explicit claims deduplicate by logical activity identity.
-Funding transfers are attributed receipts, not spending or bill/debt fulfillment.
-
-Goal claims and any explicit unlinked residual allocations identify the actual
-destination account owner through owner-qualified account references. The
-existing `goal_projection` pool reducer must load all Personal and shared claims
-against that owner's account capacity. Claim creation, replacement, correction,
-and release use the same owner serialization. There is one pool per original
-account, regardless of which definition owner or Household uses it. Actual
-account position, account ownership-share rounding, and current activity remain
-Recording facts. Unshared private claims affect capacity validation internally
-but never become shared contribution rows or shared totals.
-
-No shared adapter calls a Personal projection and filters its output. Shared
-responses select consented definition facts and claims before projection. Full
-private pools, min(balance,claim) support, shortfall amounts, affected private
-goals, funding accounts, notes, history, and copied Personal receipts cannot
-enter the shared output. Fully supported public credit discloses the consented
-claim amount; unresolved support stays null with a review state.
-
-Private cross-owner attribution cannot remain directly readable through the
-definition owner's `financial_plan_links.owner_read` policy. Shared claim rows
-require service projection; existing same-owner Personal rows retain their read
-policy. Private residual account references likewise cannot enter an owner-
-readable goal body. The canonical `financial_goal_allocations` relation
-stores `goal_id`, `goal_owner_id`, `account_id`, `account_owner_id`, and
-`unlinked_minor`, with both owner-qualified FKs and a unique goal/account key.
-Existing JSON residuals backfill into that relation and cease to be a second
-authoritative allocation store. The Personal API's allocation shape remains
-derived and compatible. Only the safe API exposes shared residuals; there is no
-direct Household SELECT grant. This normalization is a required migration and
-deployment-compatibility risk, not a second allocation reducer. Source changes
-and backfill rehearsal are approved only for a new disposable local test
-database. Validate every legacy allocation, exact amount, owner reference and
-row count before removing JSON; update all readers/writers in the same cutover.
-No incomplete migration fallback is permitted. Existing demos and hosted
-databases remain untouched.
-
-### Smallest multi-owner Money extension
-
-The extended `financial_activity_memberships` retains one logical group
-owner in `user_id` and adds `record_owner_id`, completely backfilled from
-`user_id` for pre-extension rows. Group/revision FKs
-keep `user_id`; record/revision FKs use `record_owner_id`. Each leg stays bound
-to its original account and owner. Existing same-owner rows retain the same
-identity, revision, money facts, and coverage.
-
-The source account owner owns a paired transfer/payment group. Canonical
-Recording persistence writes each leg, observation coverage, and account-version
-update under that leg's actual owner. It derives amount and payment splits from
-the same original signed leg revisions. It creates no parallel income, expense,
-transaction copy, or saved aggregate. Current activity readers assemble the
-complete logical group internally, then expose only independently authorized
-legs and public consented contribution facts.
-
-One Recording resolver loads the authoritative group `current_revision`, its
-exact revision membership, and all original-owner leg records internally.
-Every Personal and Household activity, balance-linked summary, spending,
-refund/return cap, debt progress, and goal claim reader derives from that
-resolver. `groups(load_owner(...))`, the first visible leg, and
-`max(visible_history)` cannot choose the canonical revision or primary amount.
-A destination-only loan view must not turn principal into the full payment.
-An account removed from the current revision must not revive an earlier active
-leg. Personal spending counts only the owned funding leg's canonical costs;
-destination debt principal does not become spending. Transfers/card payments
-remain zero spending in every scope.
-
-Personal and Household disclosure are explicit projections over that complete
-canonical fact. A source owner's private note, cost breakdown, source identity,
-and history never copy into a foreign-owned destination revision or public
-contribution. Destination revision details retain only facts necessary for that
-owner's canonical movement and exact group linkage. They do not depend on
-filtering a private note after raw table access has already exposed it.
-
-Cross-owner payment returns require an explicit original group owner beside
-the existing exact original activity/revision reference. A generated
-`reversal_of_owner_id` derives from revision details, with same-owner fallback
-only for pre-extension rows. Its composite FK preserves the original canonical
-identity. Purchase refunds retain their existing owner-qualified boundary.
-Neither a return nor a correction may create an unqualified foreign reference.
-
-Membership SELECT RLS must not expose the other owner's record/account IDs
-through the group-owner row. Existing Personal read access stays owner-scoped;
-cross-owner metadata requires a safe service projection. New binding,
-participant, and command receipt tables have RLS enabled and no direct
-`anon` or `authenticated` grants. Shared claims do not widen direct Personal
-table policies to Household members.
-
-The group owner's existing membership SELECT policy cannot expose a foreign
-leg merely because `user_id` matches. Direct membership reads require the
-caller to own the leg as well. Account owners retain reads of their own
-financial records; full cross-owner group assembly remains service-owned.
-
-Consent history records `first_shared_revision` and each named recipient's
-`granted_revision`. New consent cannot expose earlier private revisions.
-Owner departure pins retained definition, claim, activity and allocation
-**revision references**, not copied balances/totals/ledgers. Service-only
-`household_plan_archived_*` relations and restrictive foreign keys preserve
-those previously shared facts. Remaining readers still need their live granted
-membership incarnation; archived plans provide no future projections or writes.
-Private post-departure edits cannot enter retained history.
-
-Contributor departure uses the same canonical retention owner even on an active
-plan owned by someone else. The protected retention relations pin exact
-original/related activity and allocation revision references to the ended
-membership incarnation. `membership_ended_at` records that access boundary;
-signed `last_applied_minor` and nonnegative `last_supported_minor` are immutable
-last-authorized disclosure evidence, never editable current money or pool
-totals. Current Goal backing is null/`needs_review` after that consent ends.
-Remaining members' current activity continues through the ordinary canonical
-reader. Distinct allocation revisions preserve history when fresh explicit
-consent follows rejoining.
-
-Migration `20261002050000` fails atomically if a legacy active binding already
-contains a departed contributor without its authorized retention boundary.
-Today's private state cannot safely backfill a past consent boundary. Recover
-verified history before such a cutover; never invent a snapshot or hide the
-gap through a fallback. Its rehearsal/application is limited to NEW local
-Postgres59752, which retained seven account rows unchanged; it does not authorize
-any existing demonstration, hosted or production migration.
-
-### Transactions, receipts, and migration risks
-
-Cross-owner groups cannot retain cascades that delete another account owner's
-leg, claim, or payment-return history when the group owner is removed. The
-migration must preserve surviving owners' financial history and reject an
-unsafe destructive deletion. Owner departure archives their shared plans, retains the previously shared
-history for remaining authorized members and suppresses future projections.
-The retained view contains no private funding. Departure revokes the departing
-member's household access; removal/revocation still ends a recipient's access.
-Closure revokes household access while preserving owners' records and history.
-These operations never delete financial activity or transfer ownership. This lane does not add account
-deletion or define a new profile-erasure policy.
-
-Shared mutations take the Household row lock, resolve the current binding and
-membership, acquire all involved owner advisory locks in UUID order, then all
-old/new/dependency account locks in UUID order. They never acquire a Household
-lock after an owner/account lock. Plan and Recording commands share this owner
-lock convention. Canonical activity correction must discover every claim owner
-before acquiring locks; it cannot take a second owner lock after account locks.
-Read projections use one coherent database snapshot and live scope checks.
-
-Correction/return dependency discovery includes every old and new account leg,
-every exact original/refund/return reference, and every Personal/shared claim
-that can change backing or fulfillment. The transaction locks the complete
-owner set before any account lock, revalidates the dependency set under those
-locks, and rejects a changed set without posting. Partial correction of one
-side is invalid. Activity authorship alone does not grant authority over another
-owner's account. After an edit grant is withdrawn, a paired correction requiring
-that account is denied; retained originals remain readable only through the
-caller's currently authorized projection.
-
-A service-owned scoped receipt binds actor, Household, original membership,
-operation, key, normalized request hash, and accepted canonical identities.
-It stores no protected result snapshot. Activity, leg revisions, coverage,
-account versions, claim, plan version, and receipt commit or roll back together.
-Replay uses live authorization before loading an accepted result. Existing
-Personal receipt bodies and replay semantics remain compatible.
-
-The migration risks are composite-FK replacement, direct SELECT leakage through
-cross-owner memberships/claims, changed claim uniqueness, and multi-owner lock
-ordering. Backfill and constraint validation must preserve all existing rows.
-PG tests must exercise real concurrent claim/record/correction/revoke commands,
-failure rollback, exact retries, owner-qualified malformed inserts, and direct
-registered/anonymous RLS reads. Existing Personal goal pools, receipts, budgets,
-debt returns, recurrence, and Household same-owner financial tests remain
-regression coverage. This sketch is not permission to apply hosted migrations.
-
+`household_plan_bindings`, `household_plan_participants`,
+`household_plan_receipts`, definition and allocation revisions, and
+`household_plan_archived_*` stay in place for account erasure and retained
+history. No Household planning command is mounted.
 
 ## Connected personal asset estimates and links
 
@@ -3377,29 +3070,9 @@ Apple ID settings.
 Capture never writes a row for a code that belongs to another Apple ID: that is
 `409 apple_identity_mismatch`, and the token is revoked at Apple instead.
 
-## Connected financial sources
+## Source connections
 
-Default-off with `ARGUS_INGESTION_ENABLED`. Lane spec:
-[financial-ingestion-connectors](specs/lanes/financial-ingestion-connectors.md).
-
-`financial_source_connections` holds one row per person-authorized connection
-(Plaid Item, Gmail mailbox, Shortcuts device). It owns status, last successful
-and last attempted refresh, the last actionable error code, an attention warning
-(`attention_code`, `attention_at`) that successful syncs do not clear, the provider sync
-cursor, a short sync lease (`lease_holder`, `lease_until`) and the sealed
-provider credential (`secret_ciphertext`, AES-256-GCM bound to
-`source:id`, key `ARGUS_INGESTION_SECRET_KEY`). One live row per
-`(source, external_ref)` across all people, so a Plaid Item or mailbox grant
-never backs two people's connections; webhooks resolve by the same pair.
-Cursor advances are compare-and-set under the lease; failures never clear
-`last_success_at` or the cursor, and recording a failure releases the lease so
-a sync already in flight cannot report success over it. A check constraint keeps disconnected rows free
-of credential, cursor and lease. `secret_key_fingerprint` (Lane 6) names the
-key that sealed `secret_ciphertext` (`SecretBox.key_id`, 32 hex characters,
-non-secret); every sealing path sets it (Plaid link and update-mode reconnect,
-Gmail connect and reconnect), it is null with no credential, and rows sealed
-before Lane 6 have none. Account deletion gives up on a credential that does
-not open only when its fingerprint is the running key's.
+`financial_source_connections` is shared with Business document intake. It retains ownership, source, status, timestamps, lease, cursor and sealed credentials for old personal sources. There is no API to open or sync those old sources. Existing credentials and their key fingerprints remain available for disconnect and account deletion. No rows, indexes, grants or tables are removed.
 
 Registered owners may `SELECT` only the non-secret columns (column grant); no
 client role can read `secret_ciphertext`, `sync_cursor` or the lease, or write
@@ -3409,35 +3082,9 @@ These rows are connection state, never financial records. Imported evidence
 and review state belong to reconciliation; canonical activity remains in the
 existing activity tables written only through `MoneyService`.
 
-### Gmail sender allowlist
+### Retained personal source data
 
-`financial_source_gmail_senders` (migration
-`20261002120100_financial_source_gmail_senders.sql`) holds the senders a person
-chose for one Gmail connection: `(connection_id, sender)` primary key,
-`user_id`, `created_at` and `backfilled_at` (when that sender's lookback window
-was last searched; null means the next sync searches it). `sender` is a
-lowercased address or domain name with no whitespace, quotes, parentheses,
-commas or angle brackets, so it can never inject Gmail search operators. The
-connector reads only messages whose authenticated `From` matches an entry.
-Rows cascade with their connection and their user, and the Gmail adapter's
-`forget` hook deletes them on disconnect. The server writes rows only through the owner's
-live Gmail connection (checked in the same transaction). Registered owners may
-`SELECT` their rows; no client role can write. Rows never hold message content.
-Proven by `tests/test_ingestion_gmail_postgres.py`.
-
-The cursor for a Gmail connection is the mailbox `historyId` in
-`financial_source_connections.sync_cursor`; the sealed credential is the
-Google refresh token. Access tokens are never stored.
-
-`financial_shortcut_device_tokens` holds one row per Shortcuts connection:
-`connection_id` (primary key, cascades from `financial_source_connections`),
-`user_id`, `token_sha256` (32-byte SHA-256 digest of the device token; the
-token itself is never stored) and `created_at`. Disconnect deletes the row, and
-intake also requires the connection to be live. Enrollment counts a person's
-live device digests and inserts the new one in a single transaction under a
-per-person advisory lock, so the five-device limit holds under concurrency. Row level security is enabled
-with no policies and every client grant revoked, so no client role can read or
-write it. Proven by `tests/test_ingestion_shortcuts_postgres.py`.
+`financial_source_gmail_senders` retains sender rules under their original connection and owner. Clients can read only their own rows; they cannot write them. Disconnect clears the sender rules. `financial_shortcut_device_tokens` retains per-device token digests. Clients have no access. Disconnect revokes the digest. Both tables still have their existing cascading foreign keys, RLS and grants. See `tests/test_ingestion_gmail_postgres.py` and `tests/test_ingestion_shortcuts_postgres.py`.
 
 Held WhatsApp files (migration `20261125001000_whatsapp_held_files.sql`) are
 Personal uploads with `financial_source_connections.owner_space_id` null:
@@ -4146,7 +3793,7 @@ open items read the date from the resolution, not from the revision.
 | `business_notifications` | Migration `20261104074419`. UUID `id`, `business_id` referencing `spaces`, `recipient_user_id` referencing `auth.users`, `kind` (`invitation_received` or `new_sender_waiting`), UUID `subject_id`, and `created_at`, nullable `read_at` and `resolved_at`. Both foreign keys cascade on deletion; notifications are personal state and never move to custody aliases. The unresolved `(business_id, recipient_user_id, kind, subject_id)` tuple is unique. Server-only table: all privileges revoked from `anon` and `authenticated`, with RLS enabled. The bell reads only `read_at`: a person has read an invitation when a row of theirs for it carries `read_at`, and marking one read creates the row or sets `read_at` once. Which invitations the bell lists comes from `business_access_invites` and its one liveness rule, never from `resolved_at`. Server writers create and resolve rows for pending senders. No notification text or delivery credentials. |
 | `business_search_recents` | A member's recent Business searches: `space_id`, `user_id` (the member, owner or grantee), the query as typed (1 to 512 characters), `query_key` (the query folded as search folds it) and `searched_at`. Unique `(space_id, user_id, query_key)`: searching again replaces the text and moves it to the top. The API keeps the 10 newest per member and Business. Row security on, no client grants; only the service-role API reads and writes, for the signed-in member in the Business their live grant names. Deleting the member or the space cascades the row. Migration `20261020200000_business_search_memory.sql`. |
 | `business_search_opens` | Records a member opened from a Business search result: `space_id`, `user_id`, `kind` (one of the search lists), `record_id`, `opened_count` and `last_opened_at`, primary key `(space_id, user_id, kind, record_id)`. `record_id` is not a foreign key: a record gone from search simply ranks nothing. Search ranks that member's opened records first. The API keeps the 200 most recently opened per member and Business. Row security on, no client grants; same owner, cascade and migration as `business_search_recents`. |
-| `business_search_index` | One row per findable record of a Business, primary key `(kind, record_id)`, with `space_id` (cascades with the space). `kind` is `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries` or `email_senders`. A row holds stored facts only: `draft_id`, `receipt_id`, `expense_id`; `amount` (a document's, as its draft states it) or `amount_minor` (a saved record's money row), `currency`, `occurred_on`; `rnc`, `ncf`, `ecf` and their digits in `fiscal_digits`; `folded` (the text a word query matches, without case or accents); `note` and `note_folded` (the current note on the record's draft); `sender` and `received_at`. The title, the Bandeja label and the 606 answers are not stored: each can change with no write, so a search reads them from their owners for the rows it shows. A typed note is no document and has no row; its text is never copied here. The view `argus_private.business_search_projection` is the one definition of a row. Row triggers named `business_search_*` on `financial_source_connections`, `financial_document_extractions`, `business_sources`, `business_draft_sources`, `financial_import_events`, `financial_import_observations`, `business_email_deliveries`, `business_email_parts`, `business_email_senders`, `financial_accounts`, `financial_records`, `financial_record_revisions`, `financial_activity_groups` and `financial_activity_memberships` make the changed record's row equal to the view in the writer's own transaction, cascades and other triggers included. A refresh first takes a transaction advisory lock on its record, so two writers of one record take turns and the second reads what the first committed. A table the view starts to read needs a trigger in the same migration, and each trigger fires on every column the view reads from its table except the primary key; a test reads that from the catalog. A refresh that fails warns and never refuses the write; `scripts/ops/rebuild_business_search_index.py` checks (`--check`) and rebuilds one Business or all. `argus_private.business_search_fold` is the one owner of how text is folded for matching (no case, no accents, one space between words): the view folds stored text with it, and `search_index.find` folds each term of a query with it inside the statement. Fiscal digits follow the same rule through `argus_private.business_search_digits`. `tests/test_business_search_index_fold_postgres.py` proves that a stored text is found by its own text. Indexes: GIN trigram on `(space_id, folded)` and on `(space_id, note_folded)`, GIN on `(space_id, fiscal_digits)`, B-tree on `(space_id, amount)`, `(space_id, amount_minor)` and `(space_id, kind)`; `btree_gin` lets a GIN index lead with `space_id`. Row security on, no policy and no client grants: only the service-role API reads it, for the Business its request is bound to. No endpoint reads it yet. Migration `20261206141903_business_search_index.sql`. |
+| `business_search_index` | One row per findable record of a Business, primary key `(kind, record_id)`, with `space_id` (cascades with the space). `kind` is `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries` or `email_senders`. A row holds stored facts only: `draft_id`, `receipt_id`, `expense_id`; `amount` (a document's, as its draft states it) or `amount_minor` (a saved record's money row), `currency`, `occurred_on`; `rnc`, `ncf`, `ecf` and their digits in `fiscal_digits`; `folded` (the text a word query matches, without case or accents); `note` and `note_folded` (the current note on the record's draft); `sender` and `received_at`. The title, the Bandeja label and the 606 answers are not stored: each can change with no write, so a search reads them from their owners for the rows it shows. A typed note is no document and has no row; its text is never copied here. The view `argus_private.business_search_projection` is the one definition of a row. Row triggers named `business_search_*` on `financial_source_connections`, `financial_document_extractions`, `business_sources`, `business_draft_sources`, `financial_import_events`, `financial_import_observations`, `business_email_deliveries`, `business_email_parts`, `business_email_senders`, `financial_accounts`, `financial_records`, `financial_record_revisions`, `financial_activity_groups` and `financial_activity_memberships` make the changed record's row equal to the view in the writer's own transaction, cascades and other triggers included. A refresh first takes a transaction advisory lock on its record, so two writers of one record take turns and the second reads what the first committed. A table the view starts to read needs a trigger in the same migration, and each trigger fires on every column the view reads from its table except the primary key; a test reads that from the catalog. A refresh that fails warns and never refuses the write; the Render `rebuild-business-search-index` job checks by default and rebuilds one Business or all only with `--apply`. `argus_private.business_search_fold` is the one owner of how text is folded for matching (no case, no accents, one space between words): the view folds stored text with it, and `search_index.find` folds each term of a query with it inside the statement. Fiscal digits follow the same rule through `argus_private.business_search_digits`. `tests/test_business_search_index_fold_postgres.py` proves that a stored text is found by its own text. Indexes: GIN trigram on `(space_id, folded)` and on `(space_id, note_folded)`, GIN on `(space_id, fiscal_digits)`, B-tree on `(space_id, amount)`, `(space_id, amount_minor)` and `(space_id, kind)`; `btree_gin` lets a GIN index lead with `space_id`. Row security on, no policy and no client grants: only the service-role API reads it, for the Business its request is bound to. No endpoint reads it yet. Migration `20261206141903_business_search_index.sql`. |
 | `business_fiscal_observations` | Server-only immutable semantic evidence from response, authenticated callback, exact-ID poll, artifact read or unknown contact. Ordered identity key, source and digest dedupe, sanitized code/body hash, private artifact locators, applied/quarantined disposition and optional composite `(operation_id,space_id)` foreign key. At most 256 observations per operation and 1000 unmatched quarantine rows through the service. No raw body, free-text diagnostic, bearer, actor or callback-selected Business. Business/operation purge cascades; unmatched callbacks remain bounded quarantine. One pure projector derives statuses; no mutable provider-status copy. |
 | `business_invoice_commands` | Business plus command key uniquely binds the canonical request digest and immutable result. Transaction advisory lock serializes retries independently from optimistic version checks. Server-only RLS with no client access. |
 | `business_invoice_revisions` | Immutable UUID revision with invoice/Business/version, optional same-Business customer FK, full partial editor input and exact server amounts or null. Unique invoice/version. Updates are refused. Customer edits never rewrite revisions. |
@@ -4448,6 +4095,9 @@ bucket. Only the service role reaches the bucket. Same-owner connections may
 share an object. Writes never overwrite bytes; identical retries are no-ops.
 Existing `{user_id}/{connection_id}/{sha256}` objects remain in place.
 
+Retiring the Personal document API does not move or erase saved sources. The
+owner disconnect and account-erasure paths still clean up those references.
+
 The row retains `source_bucket`, `source_path`, `source_media_type`,
 `source_size_bytes` and `source_sha256`, all set or all null. The additive
 migration accepts legacy and sealed paths. New `rebuilt_bucket`, `rebuilt_path`,
@@ -4459,7 +4109,7 @@ and is verified against the draft digest on reads. Non-image legacy sources may
 still download from inline bytes; images require a rebuilt copy. No existing
 objects or inline bytes move in this migration.
 
-User downloads and attachment exports select verified originals for PDF, text,
+Business downloads and attachment exports select verified originals for PDF, text,
 CSV, XLSX, XML and EML, and verified rebuilt JPEGs for PNG/JPEG images. Lane 06C's
 bounded helper builds a missing image on its first download; later downloads
 reuse the stored copy. Originals always remain retained. There is no bulk rebuild

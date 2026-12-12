@@ -13,13 +13,12 @@ from argus.api.routers import auth as auth_router
 from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
-from tests.local_supabase_support import local_supabase_gateway
+from tests.local_supabase_support import ORIGIN, local_supabase_gateway, login_local_user
 from tests.test_apple_name_deletion_postgres import (
     build_apple_service,
     deletion_service,
     profile,
 )
-from tests.test_financial_accounts_api_postgres import ORIGIN, _login
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="isolated Supabase Auth required"
@@ -41,7 +40,7 @@ def test_signed_auth_name_retry_relaunch_and_explicit_clear(monkeypatch):
             patch.object(api_state, "DATABASE_URL", dsn),
             TestClient(app, base_url="http://localhost:3000") as client,
         ):
-            headers = {**_login(client, gateway, "apple-name", created), **ORIGIN}
+            headers = {**login_local_user(client, gateway, "apple-name", created), **ORIGIN}
             user_id = created[0]
             subject = str(uuid4())
             with psycopg.connect(dsn) as connection:

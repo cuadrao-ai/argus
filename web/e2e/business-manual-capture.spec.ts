@@ -10,7 +10,7 @@ type CaptureMode = "ok" | "lost" | "denied" | "stale" | "business_action_unsettl
 async function setup(page: Page, draftId?: string, workspaceUnavailable = false, listedDraftId?: string) {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   const state = { mode: "ok" as CaptureMode, notesUnavailable: false, captureQueries: [] as string[], workspaceUnavailable, starts: 0, approvals: 0, workspaceLoads: 0, requests: [] as string[], captures: [] as { input: BusinessCaptureInput; key: string }[] };
   if (listedDraftId) await source.captureNote({ text: LISTED_NOTE, draft: { draft_id: listedDraftId, version: (await source.dossier(listedDraftId)).version } }, "fixture-listed-note");
   await page.route("**/api/v1/business/**", async (route) => {
@@ -28,7 +28,6 @@ async function setup(page: Page, draftId?: string, workspaceUnavailable = false,
         if (state.workspaceUnavailable) return route.fulfill({ status: 403, json: { detail: { code: "permission_denied", status: 403, title: "Action refused", detail: "permission_denied", request_id: "capture-test" } } });
         return route.fulfill({ json: { ...await source.workspace(), typed_notes_available: true } });
       }
-      if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
       if (path === "receipts") return route.fulfill({ json: { items: [] } });
       if (path === "search") return route.fulfill({ json: await source.search(url.searchParams.get("q") ?? "") });
       if (path === "captures" && method === "GET") {

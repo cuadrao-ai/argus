@@ -37,7 +37,7 @@ async function mount() {
   setChosenGrant(null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const source = { ...fixture, receipt: async (id: string, signal?: AbortSignal) => ({ ...await fixture.receipt(id, signal), draft_id: dossierFixtureIds.fiscal }) };
   let api: ReturnType<typeof useBusiness> | null = null;
   function Probe() {

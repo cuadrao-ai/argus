@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# The daily DGII RNC load. `download` stops after the zips, for the workflow.
+# Download the public registry files for parse-only CI and the Render job.
 set -euo pipefail
 
-importer="$(cd "$(dirname "$0")" && pwd)/dgii_rnc_import.py"
 user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
 fetch() {
@@ -21,8 +20,6 @@ fetch() {
   code="$(sed -n 's/^http_code=//p' download.txt)"
   if [ "$code" != "200" ]; then
     echo "download failed: $2"
-    head -c 400 "$2" || true
-    echo
     return 1
   fi
 }
@@ -35,26 +32,8 @@ download() {
   fi
 }
 
-if [ "${1:-}" = "download" ]; then
-  download
-  exit 0
+if [ "$#" != "1" ] || [ "$1" != "download" ]; then
+  echo "usage: $0 download (only downloads; run refresh-dgii-registry on Render to load)" >&2
+  exit 2
 fi
-
-secret_present=false
-if [ -n "${SUPABASE_STAGING_DB_URL:-}" ]; then
-  secret_present=true
-fi
-decision="$(python3 "$importer" gate \
-  --enabled "${DGII_RNC_LOAD_ENABLED:-}" \
-  --dry-run false \
-  --secret-present "$secret_present")"
-echo "$decision"
-if [ "$decision" != "load" ]; then
-  exit 0
-fi
-
-workdir="$(mktemp -d)"
-trap 'rm -rf "$workdir"' EXIT
-cd "$workdir"
 download
-python3 "$importer" load rnc-csv.zip rnc-txt.zip

@@ -1,4 +1,4 @@
-"""Connected-source list and disconnect over the real auth dependency."""
+"""Retained-source disconnect over the real auth dependency."""
 
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -14,6 +14,9 @@ from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
 
 NOW = datetime(2026, 10, 1, 13, 0, tzinfo=timezone.utc)
 URL = "/api/v1/financial-connections"
+
+
+DISCONNECT = f"{URL}/00000000-0000-4000-8000-000000000000/disconnect"
 
 
 class FakeSink:
@@ -60,18 +63,6 @@ def connect(identities, token: str, ref: str = "item-1"):  # noqa: ANN001
     )
 
 
-def test_flag_off_answers_absent_for_everyone(surface_env, gateway):  # noqa: ANN001
-    with (
-        patch.object(api_state, "supabase_gateway", gateway),
-        TestClient(app) as client,
-    ):
-        signed_in = client.get(URL, headers=bearer(ALICE))
-        anonymous = client.get(URL)
-    for response in (signed_in, anonymous):
-        assert response.status_code == 404
-        assert response.json()["code"] == "financial_connections_unavailable"
-
-
 def test_ingestion_requires_financial_accounts_surface(monkeypatch, gateway):  # noqa: ANN001
     monkeypatch.setenv("ARGUS_INGESTION_ENABLED", "true")
     monkeypatch.setenv("ARGUS_FINANCIAL_ACCOUNTS_ENABLED", "false")
@@ -80,26 +71,12 @@ def test_ingestion_requires_financial_accounts_surface(monkeypatch, gateway):  #
         TestClient(app) as client,
     ):
         assert ingestion_hub() is None
-        assert client.get(URL, headers=bearer(ALICE)).status_code == 404
+        assert client.post(DISCONNECT, headers=bearer(ALICE)).status_code == 404
 
 
 def test_anonymous_sessions_and_unsigned_requests_are_refused(client):
-    assert client.get(URL, headers=bearer(ANONYMOUS_TOKEN)).status_code == 401
-    assert client.get(URL).status_code == 401
-
-
-def test_list_shows_status_and_freshness_without_secrets(client, identities):
-    row = connect(identities, ALICE)
-    body = client.get(URL, headers=bearer(ALICE)).json()
-    assert [item["id"] for item in body["items"]] == [row.id]
-    item = body["items"][0]
-    assert item["status"] == "active" and item["label"] == "Chase"
-    assert set(item) == {
-        "id", "source", "status", "label", "last_success_at", "last_attempt_at",
-        "last_error_code", "attention_code", "attention_at", "created_at",
-        "disconnected_at",
-    }  # fmt: skip
-    assert client.get(URL, headers=bearer(BOB)).json()["items"] == []
+    assert client.post(DISCONNECT, headers=bearer(ANONYMOUS_TOKEN)).status_code == 401
+    assert client.post(DISCONNECT).status_code == 401
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -189,3 +166,23 @@ def test_retrying_a_disconnect_finishes_cleanup_that_failed(client, identities):
     assert retry["unreviewed_removed"] == 3
     assert sink.forgotten == [(identities[ALICE]["id"], row.id)]
     assert len(adapter.seen) == 1  # the provider is not asked twice
+
+
+def test_old_seed_grant_stays_retryable_until_revocation_succeeds(client, identities):
+    hub = ingestion_hub()
+    user_id = identities[ALICE]["id"]
+    row = connect(identities, ALICE)
+    adapter = Adapter(fail=True)
+    sink = FakeSink()
+    hub.register(adapter)
+    hub.sink = sink
+    retry = dict(
+        user_id=user_id, connection_id=row.id, scope=PERSONAL, require_revocation=True
+    )
+    assert hub.disconnect(**retry).provider_revocation == "failed"
+    kept = hub.connections.get(user_id=user_id, connection_id=row.id, scope=PERSONAL)
+    assert kept.status == "active" and kept.secret == row.secret
+    assert not sink.forgotten
+    adapter.fail = False
+    assert hub.disconnect(**retry).provider_revocation == "revoked"
+    assert sink.forgotten == [(user_id, row.id)]

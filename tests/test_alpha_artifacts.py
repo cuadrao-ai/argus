@@ -15,71 +15,6 @@ def _markdown_section(text: str, anchor: str, next_anchor: str) -> str:
     return text[start:end]
 
 
-def test_reliability_contract_locks_admission_and_run_reconciliation() -> None:
-    contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
-
-    admission = _markdown_section(
-        contract,
-        "contract-idempotency-admission",
-        "contract-request-boundaries",
-    )
-    admission_rules = " ".join(admission.split())
-    for exact_rule in (
-        "`(user_id, operation_scope, Idempotency-Key)`",
-        "`chat.run_backtest`",
-        "`backtests.run`",
-        "`launch_payload_hash` is the full persisted `payload_hash`",
-        "`sha256:` followed by 64 lowercase hexadecimal characters",
-        "List order is preserved",
-        "Per-user exhaustion is evaluated before global exhaustion",
-        "never creates a `queued` job",
-        "`409 idempotency_conflict`",
-        "`429` | `backtest_capacity_exceeded` | `15` seconds",
-        "`503` | `backtest_capacity_exceeded` | `15` seconds",
-        "`409 idempotency_in_progress`",
-        "`Retry-After: 1`",
-    ):
-        assert exact_rule in admission_rules
-
-    reconciliation = _markdown_section(
-        contract,
-        "contract-run-action-reconciliation",
-        "contract-chat-turn-lifecycle",
-    )
-    reconciliation_rules = " ".join(reconciliation.split())
-    for exact_rule in (
-        "`confirmation_id` is the Run action identity",
-        "`Idempotency-Key` must equal `confirmation_id`",
-        "`GET /api/v1/backtest-jobs/by-action/{confirmation_id}`",
-        "`confirmation_id` alone is not comparison input",
-        "`404 not_found` means the owner-scoped reservation does not exist",
-        "`500 internal_error`",
-        "must not replay",
-        "`queued` or `running`",
-        "`failed`, `canceled`, or `expired`",
-    ):
-        assert exact_rule in reconciliation_rules
-
-    direct_start = contract.index("## `POST /backtests/run`")
-    direct_end = contract.index(
-        "## `GET /backtest-jobs/by-action/{confirmation_id}`",
-        direct_start,
-    )
-    direct_endpoint = " ".join(contract[direct_start:direct_end].split())
-    assert "a conforming direct job starts in `running`" in direct_endpoint
-    assert "queued/running job" not in direct_endpoint
-
-    contract_rules = " ".join(contract.split())
-    assert "A runnable confirmation card must include `confirmation_id`" in contract_rules
-    assert (
-        "`run_backtest` actions must include `payload.confirmation_id`" in contract_rules
-    )
-    assert (
-        "`run_backtest` actions may include `payload.confirmation_id`"
-        not in contract_rules
-    )
-
-
 def test_api_contract_documents_backend_owned_retest_period_truth() -> None:
     contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
     message_start = contract.index("\n## Message\n")
@@ -119,43 +54,6 @@ def test_api_contract_documents_retest_provider_coverage_admission() -> None:
         "never executes a backtest",
     ):
         assert exact_rule in action_contract
-
-
-def test_reliability_contract_locks_stale_direct_job_reconciliation() -> None:
-    contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
-    data_model = (ROOT / "docs" / "DATA_MODEL.md").read_text(encoding="utf-8")
-
-    admission = _markdown_section(
-        contract,
-        "contract-idempotency-admission",
-        "contract-request-boundaries",
-    )
-    admission_rules = " ".join(admission.split())
-    for exact_rule in (
-        "`started_at + interval '15 minutes'`",
-        "`20` stale direct jobs",
-        "`started_at ASC, id ASC`",
-        "fully finalized Run/evidence tuple first",
-        "`direct_execution_abandoned`",
-        "`execution_interrupted`",
-        "same locked job row",
-        "returns `503` Problem Details",
-        "a new execution requires a new `Idempotency-Key`",
-        "release their running-capacity slot in the same transaction",
-        "must not create, attach, expose, or return a Run",
-    ):
-        assert exact_rule in admission_rules
-
-    data_model_rules = " ".join(data_model.split())
-    for exact_rule in (
-        "`status = failed`",
-        "`failure_code = direct_execution_abandoned`",
-        "`failure_detail = execution_interrupted`",
-        "`retryable = true`",
-        "fully finalized Run/evidence tuple",
-        "finalizer and stale reconciler serialize on the same locked job row",
-    ):
-        assert exact_rule in data_model_rules
 
 
 def test_reliability_contract_locks_chat_request_boundaries() -> None:

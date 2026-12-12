@@ -1,4 +1,4 @@
-"""Worked arguments per declared calculation, shared by kernel and fixture tests."""
+"""Worked arguments for the calculation declaration tests."""
 
 from __future__ import annotations
 
@@ -117,32 +117,6 @@ WORKED_ARGUMENTS: dict[str, dict[str, Any]] = {
         "multiple_base": 22,
         "multiple_high": 28,
         "horizon_years": 5,
-    },
-}
-
-FAILING_ARGUMENTS: dict[str, dict[str, Any]] = {
-    "time_value_payment_below_interest": {
-        "direction": "borrow",
-        "currency": "DOP",
-        "present_value": 180_000,
-        "payment": 2_000,
-        "future_value": 0,
-        "annual_rate_pct": 14,
-        "periods": None,
-    },
-    "price_multiple_division_by_zero": {
-        "currency": "USD",
-        "symbol": "AAPL",
-        "price": 150,
-        "per_share": 0,
-        "multiple": None,
-    },
-    "growth_projection_unreachable": {
-        "currency": "USD",
-        "start_value": 1_000,
-        "end_value": 2_000,
-        "annual_rate_pct": 0,
-        "periods": None,
     },
 }
 

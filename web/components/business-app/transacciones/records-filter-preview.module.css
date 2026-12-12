@@ -45,7 +45,6 @@
   .toolbar :global([data-add-primary]) { width:44px; min-width:44px; padding:0; gap:0; }
   .toolbarSearch:not([data-phone=true]) { flex:1 1 10rem; min-width:10rem; max-width:16rem; width:10rem; }
 }
-.chips { display:flex; flex-wrap:wrap; gap:4px 8px; width:100%; }
 .chip { display:inline-flex; align-items:center; gap:7px; min-height:44px; padding:0 10px; border-radius:999px; font-size:14px; color:color-mix(in srgb,var(--fg) 75%,transparent); }
 .chip span { padding:5px 0; }
 .chip:hover { background:color-mix(in srgb,var(--fg) 5%,transparent); }

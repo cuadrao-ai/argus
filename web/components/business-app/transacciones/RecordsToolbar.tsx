@@ -9,6 +9,7 @@ import { useOverlayLayer } from "@/components/layout/overlayStack";
 import { customPeriod, PERIOD_PRESETS, todayIso, type Period, type PeriodKey } from "../business-format";
 import { usePeriodLabel } from "../BusinessPeriodControl";
 import { RangeCalendar, type DayRange } from "../foundation/RangeCalendar";
+import { ListFilterChips, ListFilterToolbar } from "../foundation/ListFilterToolbar";
 import { primaryButtonClass, secondaryButtonClass } from "../business-ui";
 import styles from "./records-filter-preview.module.css";
 import type { RecordsViewPreferences } from "./records-view-preferences";
@@ -86,13 +87,12 @@ function PeriodChoices({ period, setPeriod, close }: { period: Period; setPeriod
 export function RecordsToolbarPending({ options }: { options: ReactNode }) {
   const { isBelowTablet: phone, isBelowDesktop } = useResponsiveLayout();
   const control = (size: string) => <RecordsLoadingBar className={`${loading.control} ${size} !rounded-full`} />;
-  return <div className={styles.toolbarContainer} data-surface-block="toolbar" aria-hidden="true"><div data-testid="records-toolbar" className={`${styles.toolbar} mb-4 flex flex-wrap items-center gap-2`}>
+  return <ListFilterToolbar className={styles.toolbarContainer} controlsClassName={styles.toolbar} controlsTestId="records-toolbar" hidden>
     {isBelowDesktop ? null : control(loading.views)}
     {!phone && barSearchAvailable ? null : <div className={styles.toolbarSearch} data-phone={phone}>{control(loading.search)}</div>}
     {control(loading.period)}{control(loading.currency)}{control(loading.filters)}
     <div className={styles.toolbarOptions}>{options}</div>
-    <div className={styles.chips} />
-  </div></div>;
+  </ListFilterToolbar>;
 }
 
 export type ConnectedRecordsToolbar = { reportPeriod: ReportPeriod; catalogues?: ReportFilterCatalogues; applyFilters: (filters: PreviewFilters) => void; views: RecordsViews };
@@ -145,7 +145,7 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
     busy: false,
     notice: null,
   };
-  return <div className={styles.toolbarContainer} data-surface-block="toolbar"><div data-testid="records-toolbar" className={`${styles.toolbar} mb-4 flex flex-wrap items-center gap-2`}>
+  const controls = <>
     {preview ? <RecordsViewsPreview views={connected?.views ?? sampleViews} /> : null}
     {searchInBar ? null : (
       <div className={styles.toolbarSearch} data-phone={phone}>
@@ -159,9 +159,16 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
     <ToolbarPicker label={t("business.transactions.layout.filters.currency")} value={previewFilters.amount.currency}>
       {(close) => <div>{recordsCurrencySchema.options.map((currency) => <button key={currency} type="button" className={optionClass} onClick={() => { if (currency !== previewFilters.amount.currency) applyFilters({ ...previewFilters, amount: { currency, min: "", max: "" } }); close(); }}>{currency}{previewFilters.amount.currency === currency ? <Check className="h-4 w-4" aria-hidden="true" /> : null}</button>)}</div>}
     </ToolbarPicker>
-    {datePreview ? <RecordsFiltersPreview offered={preferences?.columns.map((column) => column.key)} family={filter.kind === "venta" ? "sale" : "purchase"} catalogues={connected?.catalogues} options={options} value={previewFilters} onChange={applyFilters} /> : <div className="ml-auto flex items-center gap-3">{options}</div>}
-    {filter.query && !searchInBar ? <div className="flex w-full items-center gap-2 pt-1">
-      <button type="button" onClick={() => onChange({ ...filter, query: "" })} className="flex min-h-11 items-center gap-1.5 rounded-full px-2 text-[13px] text-[#56635e] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] dark:text-white/65 dark:hover:bg-white/5"><X className="h-3.5 w-3.5" aria-hidden="true" />{t(datePreview ? "business.transactions.layout.clear_search" : "business.transactions.layout.clear")}</button>
-    </div> : null}
-  </div></div>;
+  </>;
+  const searchClear = filter.query && !searchInBar ? (
+    <button type="button" onClick={() => onChange({ ...filter, query: "" })} className="flex min-h-11 items-center gap-1.5 rounded-full px-2 text-[13px] text-[#56635e] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] dark:text-white/65 dark:hover:bg-white/5"><X className="h-3.5 w-3.5" aria-hidden="true" />{t(datePreview ? "business.transactions.layout.clear_search" : "business.transactions.layout.clear")}</button>
+  ) : null;
+  return datePreview ? (
+    <RecordsFiltersPreview offered={preferences?.columns.map((column) => column.key)} family={filter.kind === "venta" ? "sale" : "purchase"} catalogues={connected?.catalogues} controls={controls} options={options} searchClear={searchClear} value={previewFilters} onChange={applyFilters} />
+  ) : (
+    <ListFilterToolbar className={styles.toolbarContainer} controlsClassName={styles.toolbar} controlsTestId="records-toolbar" chips={searchClear ? <ListFilterChips>{searchClear}</ListFilterChips> : null}>
+      {controls}
+      <div className={styles.toolbarOptions}>{options}</div>
+    </ListFilterToolbar>
+  );
 }

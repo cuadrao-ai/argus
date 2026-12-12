@@ -27,6 +27,7 @@ from tests.test_account_deletion_postgres import (
     _run,
     _run_id,
     _service,
+    access_granted,
     world,  # noqa: F401
 )
 
@@ -50,7 +51,7 @@ def test_relaunch_polls_saved_request_and_only_then_deletes_auth(lane, world):  
 
     admin = SqlAuthAdmin()
     adapter = PostHogEventDeletion(
-        "https://us.posthog.com", "1", "synthetic", transport=httpx.MockTransport(submit)
+        "https://us.posthog.com", "1", "synthetic", transport=access_granted(submit)
     )
     with pytest.raises(AccountDeletionIncomplete) as raised:
         _service(lane, admin, analytics=adapter, allow_fake=False).delete_account(
@@ -101,7 +102,7 @@ def test_alpha_denial_is_durable_operator_needed_and_retryable(lane, world):  # 
         "https://us.posthog.com",
         "1",
         "synthetic",
-        transport=httpx.MockTransport(
+        transport=access_granted(
             lambda _: httpx.Response(403, json={"detail": "synthetic private detail"})
         ),
     )
@@ -143,7 +144,7 @@ def test_apple_admission_and_receipt_survive_analytics_retry(
         )
 
     adapter = PostHogEventDeletion(
-        "https://us.posthog.com", "1", "synthetic", transport=httpx.MockTransport(submit)
+        "https://us.posthog.com", "1", "synthetic", transport=access_granted(submit)
     )
     service = _service(
         lane, admin, analytics=adapter, apple=apple.service, allow_fake=False

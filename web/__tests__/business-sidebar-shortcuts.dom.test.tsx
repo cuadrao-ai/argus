@@ -35,7 +35,7 @@ async function mount(command: boolean) {
     registry = useBusinessKeyboardShortcuts({ openPanel, actions: { create: [] }, chosen: null });
     const business = { panel, openPanel, records: { inbox: [] } } as unknown as BusinessContextValue;
     const shell = { currentView: "workspace", sidebarCollapsed: false, isBelowTablet: false } as ChatShellBridge;
-    return <ChatWorkspaceProvider value={{ keyboardShortcuts: registry, chatAvailable: false } as ChatWorkspace}>
+    return <ChatWorkspaceProvider value={{ keyboardShortcuts: registry } as ChatWorkspace}>
       <BusinessContext.Provider value={business}>
         <KeyboardHandler /><BusinessSidebarNav shell={shell} />
         <output data-testid="panel">{panel.kind}</output>

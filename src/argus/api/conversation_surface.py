@@ -2,7 +2,7 @@
 
 Stored Personal scope remains readable by internal ownership checks, but public
 surface requests refuse it. Business conversations retain their existing space
-and feature checks; shared WhatsApp turn authorization stays unchanged.
+checks; shared WhatsApp turn authorization stays unchanged.
 """
 
 from __future__ import annotations
@@ -34,21 +34,8 @@ from argus.api.business_spaces import (
 )
 from argus.api.dependencies import current_user, problem
 from argus.api.schemas import ConversationSurface, User
-from argus.domain.business.config import business_chat_enabled
 from argus.domain.business.scope import resolve_business_scope
 from argus.domain.owner_scope import PERSONAL, BusinessSpace, OwnerScope, holds, scope_of
-
-
-def refuse_closed_chat(request: Request, surface: ConversationSurface) -> None:
-    if surface == "business" and not business_chat_enabled():
-        raise problem(
-            request,
-            status_code=404,
-            code="business_chat_unavailable",
-            title="Not Found",
-            detail="Business chat is not available.",
-            headers={"Cache-Control": "no-store"},
-        )
 
 
 def _require_chat_owner(request: Request, user_id: str, space_id: str) -> None:
@@ -150,20 +137,6 @@ def require_personal_conversation(
 
     if is_business_conversation(user_id=user.id, conversation_id=conversation_id):
         raise conversation_not_found(request)
-
-
-def require_open_business_chat(
-    request: Request,
-    user: User = Depends(current_user),  # noqa: B008
-) -> None:
-    """No turn or card action on a Business conversation while Business chat
-    is off; a Personal one reaches the route unchanged. The id is read from the
-    path so each route keeps its own parameter type."""
-
-    if not business_chat_enabled() and is_business_conversation(
-        user_id=user.id, conversation_id=str(request.path_params["conversation_id"])
-    ):
-        refuse_closed_chat(request, "business")
 
 
 def _uuid_text(value: str) -> str | None:

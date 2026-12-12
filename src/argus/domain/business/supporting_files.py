@@ -28,7 +28,7 @@ from argus.domain.business.authority import (
     authorize,
 )
 from argus.domain.business.contracts.actions import SUPPORTING_FILE_LIMIT
-from argus.domain.business.contracts.deletion import PURGE_AFTER
+from argus.domain.business.contracts.deletion import PurgeWindow
 from argus.domain.business.contracts.dossier import AttachmentSource, SupportingFile
 from argus.domain.business.reporting_query import Contract
 from argus.domain.business.transactions import ActionTransaction, transaction
@@ -108,6 +108,32 @@ def _files(tx: ActionTransaction, draft_id: UUID | str) -> list[dict[str, Any]]:
     )
 
 
+def file_window(tx: ActionTransaction, receipt_id: str) -> PurgeWindow | None:
+    """When the last record holding these bytes goes away. An upload can
+    belong to a draft via its source or observation. For a detached
+    supporting file only the last unlink remains."""
+    [row] = tx.rows(
+        "with sources as (select s.id,s.space_id from public.business_sources s"
+        " where s.space_id=%s and s.connection_id=%s),"
+        " holders as (select l.draft_id as id from sources s"
+        " join public.business_draft_sources l using (space_id)"
+        " where l.source_id=s.id union select o.event_id"
+        " from public.financial_import_observations o"
+        " where o.user_id=%s and o.connection_id=%s),"
+        " marks as (select case when e.state='dismissed' then"
+        " (e.resolution#>>'{deleted,at}')::timestamptz end as at"
+        " from holders join public.financial_import_events e using(id)"
+        " where e.owner_space_id=%s)"
+        " select case when count(*)=0 then"
+        " (select max(r.created_at) from sources s join public.business_draft_revisions r"
+        " on r.space_id=s.space_id and r.source_ids=array[s.id]"
+        " where r.supporting_change='unlinked')"
+        " when count(at)=count(*) then max(at) end as at from marks",
+        (tx.context.actor.space_id, receipt_id, tx.context.owner_id, receipt_id, tx.context.actor.space_id),
+    )
+    return PurgeWindow(at=row["at"]) if row["at"] is not None else None
+
+
 def supporting_files_full(linked: Iterable[bool]) -> bool:
     return sum(linked) >= SUPPORTING_FILE_LIMIT
 
@@ -128,8 +154,8 @@ def supporting_state(
 
     shown = []
     for row in files:
-        purge_at = None if row["linked"] else row["unlinked_at"] + PURGE_AFTER
-        if purge_at is not None and purge_at <= now:
+        window = None if row["linked"] else PurgeWindow(at=row["unlinked_at"])
+        if window and window.expired(now):
             continue
         shown.append(
             SupportingFile(
@@ -139,7 +165,7 @@ def supporting_state(
                 media_type=row["media_type"],
                 size_bytes=row["size_bytes"],
                 state="linked" if row["linked"] else "unlinked",
-                purge_at=purge_at,
+                purge_at=window.purge_at if window else None,
                 unlink_available=offered("unlink_supporting_file", row),
                 restore_available=offered("restore_supporting_file", row),
             )
@@ -210,7 +236,7 @@ def _refusal(
         tx, [file["receipt_id"], *_same_bytes(tx, file["sha256"])], draft_id
     ):
         return "supporting_file_already_linked"
-    if file["unlinked_at"] + PURGE_AFTER <= datetime.now(timezone.utc):
+    if PurgeWindow(at=file["unlinked_at"]).expired():
         return "supporting_file_restore_expired"
     return "supporting_file_limit_reached" if full else None
 
@@ -417,7 +443,7 @@ def _unlink(
         version=event.version,
         outcome="unlinked",
         source_id=source_id,
-        purge_at=revision["created_at"] + PURGE_AFTER,
+        purge_at=PurgeWindow(at=revision["created_at"]).purge_at,
     )
 
 

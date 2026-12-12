@@ -70,9 +70,9 @@ Instrumented scenario selection-to-idle: 1935.46 ms. Twelve swipe commands plus
 synchronization: 5725.51 ms. App-only command wall time: 4749.06 ms. These include
 harness/adb overhead and are **not input-to-pixel latency**.
 
-## Reproduce and capture lifecycle
+## Historical reproduction and capture lifecycle
 
-From repository root, set `JAVA_HOME` to Android Studio's JBR, `ANDROID_HOME` to the
+From the [pre-retirement tree](https://github.com/cuadrao-ai/argus/blob/55ca361080b5b44f20555fc8777ac4755a18c39f/prototypes/chart-validation/android/README.md), set `JAVA_HOME` to Android Studio's JBR, `ANDROID_HOME` to the
 SDK, and `GRADLE_USER_HOME=/tmp/argus-chart-gradle`. Follow the standalone Android
 README to boot only `Argus_Chart_Validation_2825`, serial `emulator-5584`.
 

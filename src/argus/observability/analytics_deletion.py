@@ -7,6 +7,7 @@ from typing import Literal, Protocol, runtime_checkable
 
 from argus.observability.envelope import posthog_project_token_configured
 from argus.observability.posthog_deletion import (
+    DeletionAccess,
     DeletionConfigurationError,
     DeletionSetting,
     EventDeletionResult,
@@ -23,6 +24,11 @@ NOT_APPLICABLE_REASON = "posthog_not_configured"
 
 @runtime_checkable
 class EventAnalyticsDeletion(Protocol):
+    def check_access(self, distinct_id: str) -> DeletionAccess:
+        """Whether a deletion for this person would be authorized now. Deletes
+        nothing. Never raises."""
+        ...
+
     def advance(
         self, distinct_id: str, submission_id: str, request_id: str | None
     ) -> EventDeletionResult: ...

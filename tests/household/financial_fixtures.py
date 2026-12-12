@@ -6,21 +6,21 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from argus.domain.household.financial import HouseholdFinancialService
-from argus.domain.household.postgres import PostgresHouseholdRepository
 from argus.domain.household.repository import FinancialAccountLookup
-from argus.domain.household.schemas import CreateHouseholdRequest, Recipient
-from argus.domain.household.service import HouseholdService
 from argus.domain.owner_scope import PERSONAL
-from argus.domain.recording.money_schemas import MoneyRequest
 from argus.domain.recording.postgres_repository import PostgresFinancialAccountRepository
 from argus.domain.recording.records import OpeningWrite
 from argus.domain.recording.repository import NewAccount
 from psycopg_pool import ConnectionPool
 
+from .legacy_rows import LegacyHouseholdRows
+from .legacy_service import HouseholdService
+from .schemas import CreateHouseholdRequest, Recipient
+
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
 NOW = datetime.now(timezone.utc)
+TEST_CODE_SECRET = "household-tests-invite-code-secret-0123456789"
 
 
 def database_now() -> datetime:
@@ -33,12 +33,14 @@ def key():
 
 
 @pytest.fixture
-def lane():
+def lane(monkeypatch):
+    monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", TEST_CODE_SECRET)
+    monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET_PREVIOUS", raising=False)
     users = [key() for _ in range(3)]
     pool = ConnectionPool(DSN, min_size=1, max_size=5)
     records = PostgresFinancialAccountRepository(pool)
     service = HouseholdService(
-        PostgresHouseholdRepository(
+        LegacyHouseholdRows(
             pool, FinancialAccountLookup(records), clock=lambda: NOW
         )
     )
@@ -155,37 +157,4 @@ def share(s, actor, hid, aid, mid, permission="view"):
             recipients=[Recipient(membership_id=mid, permission=permission)],
         ),
         hid,
-    )
-
-
-def money(s, actor, hid, body, *, aid=None, k=None, member=None, version=None):
-    h = s.get(user_id=actor, household_id=hid)
-    return HouseholdFinancialService(s).money(
-        actor,
-        hid,
-        body,
-        aid,
-        k,
-        membership_id=member or h.membership_id,
-        expected_household_version=version or h.version,
-    )
-
-
-def reviewed(s, actor, hid, body, aid=None):
-    preview = money(s, actor, hid, body, aid=aid)
-    assert preview["ready"]
-    return MoneyRequest.model_validate(
-        preview["reviewed_request"] | {"preview_token": preview["preview_token"]}
-    )
-
-
-def expense(aid, amount="25", revision=None):
-    return MoneyRequest(
-        kind="expense",
-        account_id=aid,
-        amount=amount,
-        occurred_at=NOW - timedelta(days=1),
-        time_zone="UTC",
-        expected_revision=revision,
-        reason="Receipt correction" if revision else None,
     )

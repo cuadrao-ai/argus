@@ -26,7 +26,7 @@ from psycopg.rows import dict_row
 from argus.domain.business.actions.document_ledger import original_activity
 from argus.domain.business.annotations import SUPPORTING_SOURCE_SQL, UPLOAD_HELD_SQL
 from argus.domain.business.authority import ActionError
-from argus.domain.business.contracts.deletion import PURGE_AFTER, deletion
+from argus.domain.business.contracts.deletion import DeletedDocument, deletion
 from argus.domain.business.transactions import lock_owner
 from argus.domain.ingestion.documents.objects import SourceObjects, connection_prefix
 from argus.domain.ingestion.documents.store_postgres import lock_sources
@@ -145,7 +145,7 @@ _UNLINKED_DUE = (
     " where l.source_id=s.id and l.space_id=s.space_id)"
     " and not exists (select 1 from public.business_draft_revisions r"
     " where r.space_id=s.space_id and r.supporting_change='unlinked'"
-    " and r.source_ids=array[s.id] and r.created_at>%s)"
+    " and r.source_ids=array[s.id] and not (r.created_at <@ %s))"
 )
 
 
@@ -166,7 +166,7 @@ def purge_supporting(
         f"select s.connection_id,{UPLOAD_HELD_SQL} as held"
         " from public.business_sources s"
         " where s.space_id=%s and s.id=%s and" + _UNLINKED_DUE,
-        (space_id, source_id, now - PURGE_AFTER),
+        (space_id, source_id, DeletedDocument.expired_times(now)),
     )
     if not found:
         return False
@@ -245,7 +245,7 @@ def purge(
     )
     if marker is None:
         raise ActionError("invalid_input", "business_document_not_deleted")
-    if reason == "expiry" and marker.purge_at > now:
+    if reason == "expiry" and not marker.expired(now):
         raise ActionError("invalid_input", "business_document_purge_not_due")
     if any(
         row["lease_until"] is not None and row["lease_until"] > now for row in attachments
@@ -384,7 +384,7 @@ class DocumentExpiry:
                 " join public.financial_source_connections c"
                 " on c.id=s.connection_id and c.owner_space_id=s.space_id"
                 " where" + _UNLINKED_DUE + " order by s.space_id,s.id limit %s",
-                (now - PURGE_AFTER, BATCH * MAX_BATCHES),
+                (DeletedDocument.expired_times(now), BATCH * MAX_BATCHES),
             ).fetchall()
 
     def _due(
@@ -395,19 +395,19 @@ class DocumentExpiry:
                 "select owner_space_id,user_id::text,id from ("
                 " select e.owner_space_id,e.user_id,e.id from public.financial_import_events e"
                 " where e.state='dismissed' and e.resolution ? 'deleted'"
-                " and (e.resolution->'deleted'->>'at')::timestamptz<=%(cutoff)s"
+                " and (e.resolution->'deleted'->>'at')::timestamptz <@ %(expired)s"
                 " union all"
                 " select c.owner_space_id,d.user_id,d.connection_id"
                 " from public.financial_document_extractions d"
                 " join public.financial_source_connections c on c.id=d.connection_id"
                 " and c.user_id=d.user_id"
                 " where (d.draft->>'status')='dismissed' and (d.draft->'resolution') ? 'deleted'"
-                " and (d.draft->'resolution'->'deleted'->>'at')::timestamptz<=%(cutoff)s"
+                " and (d.draft->'resolution'->'deleted'->>'at')::timestamptz <@ %(expired)s"
                 " and c.owner_space_id is not null"
                 ") due where %(after)s::uuid is null or (owner_space_id,id)>(%(after)s,%(id)s)"
                 " order by owner_space_id,id limit %(limit)s",
                 {
-                    "cutoff": now - PURGE_AFTER,
+                    "expired": DeletedDocument.expired_times(now),
                     "after": after[0] if after else None,
                     "id": after[1] if after else None,
                     "limit": BATCH,

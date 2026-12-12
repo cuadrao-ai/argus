@@ -10,7 +10,7 @@ const FILLS: [string, string][] = [["Esmeralda", "rgb(35, 83, 71)"], ["Salvia", 
 async function liveProfile(page: Page, theme: "light" | "dark", pictureTransport?: { edge: number; media_types: string[] }) {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   const state = { appearance: { kind: "default" } as Record<string, unknown>, revision: 1, uploads: 0, pictureRequests: [] as { key: string; mime: string; bytes: string }[], failPicture: false, patches: [] as unknown[], pauseSave: null as Promise<void> | null };
   await page.route("**/fixture-image/**", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
   await page.route("**/api/v1/business/**", async (route) => {
@@ -21,7 +21,6 @@ async function liveProfile(page: Page, theme: "light" | "dark", pictureTransport
     if (path === "spaces") return route.fulfill({ json: { spaces: [{ space_id: SPACE, name: "La Palma", grant_id: "owner-grant", role: "owner", business_role: "owner", permissions: ["read", "manage"], capabilities: ["read", "prepare", "approve"], access_seen: true }], can_start_business: true, countries: ["DO"] } });
     if (path === "space") return route.fulfill({ json: { id: SPACE, name: "La Palma" } });
     if (path === "workspace") return route.fulfill({ json: await source.workspace() });
-    if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
     if (path === "fiscal-profile") return route.fulfill({ json: { name: "La Palma", tax_id: null, can_edit: true } });
     if (path === "receipts" || path === "captures") return route.fulfill({ json: { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none" } } });
     if (path === "owned-spaces") return route.fulfill({ json: { spaces: [] } });

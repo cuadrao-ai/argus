@@ -65,6 +65,7 @@ rig = support.rig
 jobs_env = api.jobs_env
 jobs_client = api.jobs_client
 reader = api.reader
+retry_with_consent = api.retry_with_consent
 owner = api.owner
 reads_finish_inside_the_request = api.reads_finish_inside_the_request
 
@@ -638,28 +639,30 @@ def test_a_recorded_read_goes_through_the_workers_pull(jobs_client, owner, monke
     connection = api.upload(jobs_client, owner)
 
     api.wait_for(
-        lambda: api.document(jobs_client, connection)["status"] == "review_ready"
+        lambda: api.document(owner, connection).status == "review_ready"
     )
     job = api.job(connection)
     assert (job.attempt, provider.calls) == (1, 1)
     assert job.dispatched_at is not None, "a pull took the attempt"
 
 
-def test_the_owner_retry_goes_through_the_queue_too(jobs_client, owner, monkeypatch):
+def test_the_owner_retry_goes_through_the_queue_too(
+    jobs_client, owner, monkeypatch, retry_with_consent
+):
     provider = api.Provider("succeed")
     api.install(monkeypatch, provider)
     connection = api.upload(jobs_client, owner)
     api.wait_for(
-        lambda: api.document(jobs_client, connection)["status"] == "review_ready"
+        lambda: api.document(owner, connection).status == "review_ready"
     )
     service = documents_service()
     draft = service.store.draft(user_id=owner, connection_id=connection)
     service._update(owner, draft, status="needs_attention", error_code="anything")
 
-    api.retry_with_consent(jobs_client, owner, connection)
+    retry_with_consent(connection)
 
     api.wait_for(
-        lambda: api.document(jobs_client, connection)["status"] == "review_ready"
+        lambda: api.document(owner, connection).status == "review_ready"
     )
     assert (api.job(connection).attempt, provider.calls) == (1, 1), "replayed, unpaid"
 

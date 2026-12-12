@@ -21,7 +21,7 @@ Legend: **Collected** = we or a partner receive it off the device. **Linked** = 
 | Audio data (live voice) | [A CONFIRMAR: only if voice ships] | Yes | No | App functionality | none yet |
 | Purchases: purchase history | [A CONFIRMAR: only if the Full tier ships; Apple handles payment] | [A CONFIRMAR] | No | App functionality | personal_subscription |
 
-Not collected, per the current code: health, fitness, browsing history, contacts, sensitive info. Search queries are different: Personal research and memory searches go to Perplexity, so "search history" is [A CONFIRMAR] and may need a Yes. Confirm everything at the release candidate.
+Not collected, per the current code: health, fitness, browsing history, contacts, sensitive info. Search queries are different: Personal research go to Perplexity, so "search history" is [A CONFIRMAR] and may need a Yes. Confirm everything at the release candidate.
 
 ## Third-party AI disclosure (App Review guideline 5.1.2(i))
 
@@ -29,14 +29,14 @@ Apple requires the app to say clearly what personal data is sent to third-party 
 
 | Item | Draft answer |
 | --- | --- |
-| Who receives data | OpenRouter and the model providers behind it (chat, receipt reading, memory check), Perplexity (finance research, memory embeddings). [A CONFIRMAR: final list for the release] |
-| What is sent | Chat text and context, chosen documents and photos, candidate memory text, search queries. See each flow's `sent` field. |
+| Who receives data | OpenRouter and the model providers behind it (chat, receipt reading), Perplexity (finance research). [A CONFIRMAR: final list for the release] |
+| What is sent | Chat text and context, chosen documents and photos, search queries. See each flow's `sent` field. |
 | Why | To answer, to read receipts into drafts, to remember facts. |
-| Permission | Required before the first send. Today the repo has persisted permission only for WhatsApp in Business and per-document extraction. Personal chat and memory have no persisted shared permission yet (issue 828). This is a release blocker for Personal. |
+| Permission | Required before the first send. Today the repo has persisted permission only for WhatsApp in Business and per-document extraction. Personal chat has no persisted shared permission yet (issue 828). This is a release blocker for Personal. |
 | Withdrawal | Stops later requests. Cannot recall data already sent. |
 | Training use by providers | To confirm per model. Do not state "not used for training" until confirmed. |
 
-Draft in-app wording is in each flow's `consent_text`. Personal chat and memory text are placeholders until the consent design is chosen.
+Draft in-app wording is in each flow's `consent_text`. Personal chat text are placeholders until the consent design is chosen.
 
 ## Other release items this worksheet touches
 

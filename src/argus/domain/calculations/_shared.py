@@ -44,8 +44,6 @@ MAX_PERIODS = 1200
 # or below it is no plan.
 MIN_ANNUAL_RATE_PCT = -100.0
 REPAIR_PREFIX = "tools.calc.repairs"
-# The one argument name that identifies an asset a calculation is about.
-SYMBOL_FIELD = "symbol"
 # A required input neither the user nor a page supplied.
 MISSING_INPUT_CODE = "missing_input"
 

@@ -33,7 +33,7 @@ for (const theme of ["light", "dark"] as const) for (const width of [1440, 390])
     page.on("response", response => { if (response.status() >= 400) diagnostics.push(`${response.status()}: ${response.url()}`); });
     const workers: string[] = [];
     page.on("worker", worker => workers.push(worker.url()));
-    const source = createFixtureBusinessDataSource({ chatAvailable: false });
+    const source = createFixtureBusinessDataSource();
     const receipt = { ...await source.receipt("rcpt-ferreteria"), media_type: kind === "pdf" ? "application/pdf" : "image/png", preview_media_type: kind === "pdf" ? "application/pdf" : "image/jpeg", filename: `comprobante.${kind === "pdf" ? "pdf" : "png"}` };
     await installReceiptBusiness(page, (parts, route) => {
       if (parts[0] === "guide-cards") return Promise.resolve({ dismissed: true });

@@ -2,6 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { Banknote, Paperclip, Tag, Users, X, type LucideIcon } from "lucide-react";
+import { ListFilterChips, ListFilterToolbar } from "../foundation/ListFilterToolbar";
 import MoneyInput from "@/components/money/MoneyInput";
 import { FilterFrame, FilterPanel, type FilterOpening, type FilterPanelHandle } from "../foundation/FilterPanel";
 import { dgiiOptionLabel } from "../receipt-fact-presentation";
@@ -57,7 +58,7 @@ function FilterEditor({ opening, initial, apply, catalogues, offered, family }: 
   </FilterFrame>;
 }
 
-export default function RecordsFiltersPreview({ options, value: filters, onChange, catalogues, offered, family }: { offered?: readonly string[]; family: RecordFamily; catalogues?: ReportFilterCatalogues; options: ReactNode; value: PreviewFilters; onChange: (next: PreviewFilters) => void }) {
+export default function RecordsFiltersPreview({ controls, options, searchClear, value: filters, onChange, catalogues, offered, family }: { offered?: readonly string[]; family: RecordFamily; catalogues?: ReportFilterCatalogues; controls: ReactNode; options: ReactNode; searchClear: ReactNode; value: PreviewFilters; onChange: (next: PreviewFilters) => void }) {
   const { t } = useTransaccionesWords();
   const panel = useRef<FilterPanelHandle<FilterGroup>>(null);
   const setFilters = onChange;
@@ -73,9 +74,11 @@ export default function RecordsFiltersPreview({ options, value: filters, onChang
     if (group === "amount") return [filters.amount.currency, filters.amount.min ? `${word("amount.min")} ${filters.amount.min}` : "", filters.amount.max ? `${word("amount.max")} ${filters.amount.max}` : ""].filter(Boolean).join(" · ");
     return filters.expense_type.map((value) => expenseTypeLabel(t, value, catalogues?.expense_types)).join(", ");
   };
-  return <>
+  return <ListFilterToolbar className={styles.toolbarContainer} controlsClassName={styles.toolbar} controlsTestId="records-toolbar" chips={
+    <ListFilterChips testId="records-preview-filter-chips">{active.map((group) => <button key={group} type="button" className={styles.chip} aria-label={group === "amount" ? undefined : word("remove") + " " + chipLabel(group)} aria-haspopup={group === "amount" ? "dialog" : undefined} onClick={(event) => group === "amount" ? panel.current?.open(event.currentTarget, "amount") : setFilters({ ...filters, [group]: emptyPreviewFilters(filters.amount.currency)[group] })}><span>{`${chipLabel(group)}${group === "fiscal_data" ? ": " : " · "}${valueLabel(group)}`}</span>{group !== "amount" ? <X size={14} aria-hidden="true" /> : null}</button>)}{canClear ? <button type="button" className={styles.clear} onClick={() => setFilters(emptyPreviewFilters(filters.amount.currency))}>{t("business.transactions.layout.clear")}</button> : null}{searchClear}</ListFilterChips>
+  }>
+    {controls}
     <FilterPanel ref={panel} count={active.length} height={320}>{(opening) => <FilterEditor opening={opening} offered={offered} family={family} catalogues={catalogues} initial={filters} apply={setFilters} />}</FilterPanel>
     <div className={styles.toolbarOptions}>{options}</div>
-    <div className={styles.chips} data-testid="records-preview-filter-chips">{active.map((group) => <button key={group} type="button" className={styles.chip} aria-label={group === "amount" ? undefined : word("remove") + " " + chipLabel(group)} aria-haspopup={group === "amount" ? "dialog" : undefined} onClick={(event) => group === "amount" ? panel.current?.open(event.currentTarget, "amount") : setFilters({ ...filters, [group]: emptyPreviewFilters(filters.amount.currency)[group] })}><span>{`${chipLabel(group)}${group === "fiscal_data" ? ": " : " · "}${valueLabel(group)}`}</span>{group !== "amount" ? <X size={14} aria-hidden="true" /> : null}</button>)}{canClear ? <button type="button" className={styles.clear} onClick={() => setFilters(emptyPreviewFilters(filters.amount.currency))}>{t("business.transactions.layout.clear")}</button> : null}</div>
-  </>;
+  </ListFilterToolbar>;
 }

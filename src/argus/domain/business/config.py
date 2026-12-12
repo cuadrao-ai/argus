@@ -11,23 +11,6 @@ from argus.domain.ingestion.documents.config import enabled_flag
 from argus.settings_names import setting_aliases
 
 
-class BusinessChatSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
-    enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(
-        default=False, validation_alias=setting_aliases("BUSINESS_CHAT_ENABLED")
-    )
-
-
-def business_chat_enabled() -> bool:
-    """Off until Business turns have their own tool
-    restrictions; reading and deleting Business chats never depends on it."""
-
-    try:
-        return BusinessChatSettings().enabled
-    except ValidationError:
-        return False
-
-
 class BusinessBankMatchingSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
     enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(

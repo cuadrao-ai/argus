@@ -46,7 +46,7 @@ async function mount(width: number, initial: boolean | undefined | "hold") {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   let answer = initial;
   let asked = 0;
   let release: ((value: BusinessDirectory) => void) | undefined;

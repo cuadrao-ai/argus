@@ -1,13 +1,13 @@
 # Import the DGII RNC registry
 
-An operator runs the refresh by hand. It downloads the two public RNC zips, parses them, and loads the rows into staging only when the approval checks pass. No hosted service runs it on a schedule. The GitHub workflow only downloads and parses.
+The operator runs the refresh as a one-off job on the existing Render API build.
+It downloads and checks the two public RNC zips in the job. Only an explicit
+`--apply` publishes the registry. There is no scheduled refresh or laptop load.
 
 ## What the job does
 
-Two runs share `scripts/ops/dgii_rnc_daily.sh`, which owns the URLs and the download. Only the manual run loads.
-
-- An operator runs the script by hand. See [Run the refresh by hand](#run-the-refresh-by-hand).
-- `.github/workflows/dgii-rnc-import.yml` runs `dgii_rnc_daily.sh download` and then the parse, so CI checks the real published files. It runs on a pull request that touches the job and on `workflow_dispatch`. It has no schedule. It has no database credential and never loads.
+The Render job and the parse-only workflow share the download helper and parser.
+The workflow has no database credential, has no schedule, and never loads.
 
 The publisher has one zip for each button on its page, and each zip holds one file.
 
@@ -26,7 +26,7 @@ The job finds the CSV by that name pattern in any folder of `rnc-csv.zip`. It re
 python3 scripts/ops/dgii_rnc_import.py parse rnc-csv.zip rnc-txt.zip
 ```
 
-In the manual run, the gate then decides whether to load. A load copies `rnc`, `name`, `trade_name`, `status`, `file_date`, `activity`, `start_date`, and `regime` into `public.dgii_rnc_load` and finishes that session. A later session calls `public.dgii_rnc_swap(min_rows integer)`, which returns the integer row count now in `public.dgii_rnc`. `min_rows` is 700000. The job prints that integer as `swap_rows` and fails if it is below 700000. The job does not call `public.dgii_rnc_lookup`.
+The job checks the files, database privileges and size before any load. A load copies `rnc`, `name`, `trade_name`, `status`, `file_date`, `activity`, `start_date`, and `regime` into `public.dgii_rnc_load` and commits the copy. The same session then calls `public.dgii_rnc_swap(min_rows integer)`, which returns the integer row count now in `public.dgii_rnc`. `min_rows` is 700000. The job prints that integer as `swap_rows` and fails if it is below 700000. The job does not call `public.dgii_rnc_lookup`.
 
 `name` is the razón social, `activity` the actividad económica, `start_date` the fecha de inicio, and `regime` the régimen. A blank value is NULL. A `fecha` that is not a real dd/mm/yyyy date is NULL. On the first real parse, 729443 rows held a date of that shape and 729442 of them parsed. Status is copied as written, and the load keeps every estado.
 
@@ -40,7 +40,7 @@ The loader keeps a row only when the RNC normalizes to 9 or 11 digits and the tr
 
 More than 25 lost rows fail the job and load nothing. A lost row is a dropped row or a kept row with a blank estado. RNC and name are the other fields the table requires, and a row without either is already a dropped row. The file dated 2026-10-31 has 1 dropped row and 0 blank estados. A blank `activity`, `start_date`, `regime`, or `trade_name` is not a lost row, because the table allows NULL there.
 
-`parse` and `load` print the summary before they apply the checks, so a failed check still leaves the file facts in the log. No line and no error prints a name, an RNC, or a row. A failed `psql` prints only its `ERROR:` line, because its `DETAIL` and `CONTEXT` lines quote the row.
+`parse` and `load` print the summary before they apply the checks, so a failed check still leaves the file facts in the log. No line and no error prints a name, an RNC, or a row. Database failures log the error type, not database driver details.
 
 | Line | What it tells you |
 | --- | --- |
@@ -52,42 +52,51 @@ More than 25 lost rows fail the job and load nothing. A lost row is a dropped ro
 | `trade_names`, `trade_name_txt_*`, `trade_name_same_as_name` | Whether the TXT loaded, and counts that describe column 3. The `trade_name_txt_*` counts are 0 when the TXT failed. |
 | `status`, `rnc_length` | One count for each estado and each RNC length. |
 
-## Run the refresh by hand
+## Run the refresh on Render
 
-Run `bash scripts/ops/dgii_rnc_daily.sh` from a checkout of `codex/private-alpha-next`. It is staging only. The importer uses only the standard library. Set each value in the shell that runs the script. No file in the repository holds one.
+1. Use `cuadrao-api-staging` first. Verify its deployed build includes this tool
+   and copy the full 40-character build SHA. The job uses that service's
+   existing `DATABASE_URL`, `SUPABASE_URL`, and
+   `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`. The job takes no database target argument.
+2. Create a [one-off job](https://render.com/docs/one-off-jobs) on that service.
+   Put this in its start command and replace `<deployed-build-sha>` with the
+   build SHA from step 1. Keep the default compute plan for the first check.
 
-| Setting | Value |
-| --- | --- |
-| `DGII_RNC_LOAD_ENABLED` | `true` turns the load on. Any other value downloads nothing and exits 0. |
-| `SUPABASE_STAGING_DB_URL` | The staging database URL on direct port 5432. An empty value downloads nothing and exits 0. |
-| `DGII_RNC_STATEMENT_TIMEOUT`, `DGII_RNC_LOAD_HEADROOM_FLOOR`, `DGII_RNC_SIZE_LIMIT` | Optional. An empty value keeps the default. |
+   ```sh
+   poetry run python -m scripts.ops.render_operator_job --build-sha '<deployed-build-sha>' refresh-dgii-registry --check-only
+   ```
 
-The machine must have `psql`. A missing `psql` fails the job with `psql is not installed`.
+3. Open the service's **One-Off Jobs** tab. Match the job's build SHA and wait
+   for a successful exit. The log ends with `check-only: would publish N
+   registry rows; nothing changed`. The check runs in a read-only database
+   transaction. It verifies the schema, grants, size and registry file; it
+   does not truncate, copy or publish anything.
+4. After Lucas approves the write, run the same command with `--apply` in
+   place of `--check-only`. Do not run other registry jobs at the same time.
+   After both jobs succeed on staging, use `cuadrao-api` and its own deployed
+   build SHA for the same check-first process, only with separate approval.
 
-The manual run is the only loader. Never set `SUPABASE_STAGING_DB_URL` or `DGII_RNC_LOAD_ENABLED` as a secret or variable on GitHub. The workflow reads neither.
+### Verify a load
 
-## Turn loading on
+The job must succeed and log `swap_rows` equal to `rows`, followed by database
+and relation sizes. `public.dgii_rnc_load` is empty after success. The swap
+changes the live registry in one transaction; a failed swap keeps the previous
+published registry. A workflow parse is not evidence of a load.
 
-Set `DGII_RNC_LOAD_ENABLED` to `true` in the shell that runs the script. Any other value, including an empty one, skips the load. The gate prints `load skipped: DGII_RNC_LOAD_ENABLED is not true`.
+### Capacity and scheduling
 
-## Set the staging database secret
+[Render documents](https://render.com/docs/one-off-jobs) that a one-off job uses
+its base service's compute plan by default, with its own temporary storage.
+The Blueprint declares 512 MB for staging and 2 GB for production. The job
+streams the CSV and COPY payload through temporary files and needs no persistent
+disk. Fit for the current published zips on these instances is **not verified**.
+Use the first staging check-only run to confirm before applying. If the default
+plan is too small, choose an explicit larger one-off job plan; no service
+resize is needed.
 
-Set `SUPABASE_STAGING_DB_URL` only in the shell that runs the script. An empty value skips the load. The gate prints `load skipped: SUPABASE_STAGING_DB_URL is absent`. The job does not print the URL.
-
-## Check the files without loading
-
-A pull request that touches the job, or a manual run of the workflow, downloads the real zips and parses them. Neither run loads, because the workflow has no database credential. Manual dispatch is listed once this workflow file is on the repository default branch.
-
-## Verify a load
-
-After a load, compare `swap_rows` in the job log with the staging count, then look up one RNC.
-
-```sql
-select count(*) from public.dgii_rnc;
-select * from public.dgii_rnc_lookup('123456789');
-```
-
-Replace the quoted argument with the RNC you want to read. Run that lookup as the database owner or `service_role`. `authenticated` cannot execute it. The swap replaces `public.dgii_rnc` in one transaction. A failed swap leaves the previous rows in place. A lookup waits only for the renames, because the key is built before the swap locks the registry.
+There is no cron. Scheduling later needs a separately approved trigger for
+this same job, with the deployed build SHA, a check before apply, and a
+way to report failed or overlapping runs.
 
 ## Watch the database size
 
@@ -124,12 +133,12 @@ The three DGII migrations set no function timeout.
 
 ## Set the swap timeout
 
-The load runs `psql` against `SUPABASE_STAGING_DB_URL`, the database owner. It does not call the swap through an HTTP API, and it does not `SET ROLE authenticated`. The copy session ends before the swap session starts. Each session starts with `SET statement_timeout = '5min'`.
-
-Loading waits on migration slots `20261018190000`, `20261102204200`, and `20261102225200`.
+The job uses one session on explicit port 5432 with verified TLS. It holds
+a registry lock across the checks, copy and swap. The timeout defaults to
+5 minutes per statement. It never runs the lookup function.
 
 Set the variable `DGII_RNC_STATEMENT_TIMEOUT` to another interval, such as `10min`, when the swap of about 800000 rows needs longer. An empty value keeps 5 minutes. The value must be a number followed by `ms`, `s`, `min`, or `h`.
 
 ## Wait for the migration
 
-Loading waits on migrations `20261018190000_dgii_rnc_registry.sql`, `20261102204200_dgii_rnc_csv_columns.sql`, and `20261102225200_dgii_rnc_rename_swap.sql`, and on a separate staging approval. The importer copies the three new columns, so it fails on a database without the second migration. `public.dgii_rnc_swap(min_rows integer)` is security definer with an empty search path. It renames the load table into place, then sets each table's grants again, because grants stay with a table through a rename. A null or non-positive `min_rows` raises before the swap locks `public.dgii_rnc_load`. `public.dgii_rnc_lookup(p_rnc text)` is volatile and is not security definer. `anon` and `authenticated` cannot execute it. The load job does not call lookup. This runbook does not record a completed load.
+Loading waits on migrations `20261018190000_dgii_rnc_registry.sql`, `20261102204200_dgii_rnc_csv_columns.sql`, and `20261102225200_dgii_rnc_rename_swap.sql`, and on separate approval to apply on the selected service. The importer copies the three new columns, so it fails on a database without the second migration. `public.dgii_rnc_swap(min_rows integer)` is security definer with an empty search path. It renames the load table into place, then sets each table's grants again, because grants stay with a table through a rename. A null or non-positive `min_rows` raises before the swap locks `public.dgii_rnc_load`. `public.dgii_rnc_lookup(p_rnc text)` is volatile and is not security definer. `anon` and `authenticated` cannot execute it. The load job does not call lookup. This runbook does not record a completed load.

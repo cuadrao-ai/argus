@@ -3,6 +3,9 @@ from __future__ import annotations
 import importlib
 import logging
 import re
+import socket
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,7 +13,9 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
+import uvicorn
 from argus.api import main
 from argus.api import state as api_state
 from argus.api.access_tokens import SessionId, TokenRefused, UserId, VerifiedToken
@@ -360,6 +365,70 @@ def test_the_server_access_log_drops_only_the_health_check(
     )
 
     assert all(f.filter(record) for f in access.filters) is logged
+
+
+class _Keep(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(record.getMessage())
+
+
+@contextmanager
+def _server_access_lines() -> Iterator[list[str]]:
+    access = logging.getLogger("uvicorn.access")
+    keep = _Keep()
+    level = access.level
+    access.addHandler(keep)
+    access.setLevel(logging.INFO)
+    try:
+        yield keep.lines
+    finally:
+        access.removeHandler(keep)
+        access.setLevel(level)
+
+
+@contextmanager
+def _served(app: FastAPI) -> Iterator[str]:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(app, log_config=None, lifespan="off"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
+        thread.start()
+        try:
+            while not server.started and thread.is_alive():
+                time.sleep(0.01)
+            assert server.started, "the server did not start"
+            yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+
+
+def test_no_request_log_line_carries_the_query_string() -> None:
+    secrets = _secrets()
+    app = FastAPI()
+    add_core_middleware_and_handlers(app)
+
+    @app.get("/business/search")
+    def search(q: str) -> dict[str, int]:
+        return {"length": len(q)}
+
+    with _messages() as messages, _server_access_lines() as access, _served(app) as base:
+        response = httpx.get(f"{base}/business/search", params={"q": secrets["query"]})
+
+    assert response.status_code == 200
+    assert len(access) == 1, access
+    assert access[0].endswith('"GET /business/search HTTP/1.1" 200'), access
+    requests = [line for line in _lines(messages) if line.startswith("request ")]
+    assert len(requests) == 1, requests
+    assert requests[0].startswith(
+        "request method=GET route=/business/search status=200 "
+    ), requests
+    assert secrets["query"] not in "\n".join(access)
+    _assert_absent(messages, secrets)
 
 
 def test_a_signed_in_request_splits_sign_in_from_work(

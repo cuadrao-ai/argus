@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date
 
+from argus.domain.business import fiscal_identity
 from argus.domain.business.contracts.dgii import (
     DgiiDeclaration,
     PurchaseDeclaration,
@@ -19,12 +20,7 @@ from argus.domain.business.dgii_validation import (
     ncf_type,
 )
 from argus.domain.business.document_type import direction
-from argus.domain.business.fiscal_identity import (
-    cedula_check_digit_ok,
-    identity_digits,
-    normalized_ncf,
-    rnc_check_digit_ok,
-)
+from argus.domain.business.fiscal_identity import identity_digits, normalized_ncf
 from argus.domain.business.missing_reasons import (
     DETAIL_MISSING,
     REASONS,
@@ -240,11 +236,10 @@ def hard_rejects(record: FiscalRecord, registry: RncRegistry) -> list[dict]:
     number = normalized_ncf(fact_value(record, "ecf") or fact_value(record, "ncf"))
     presented = fact_value(record, "ecf") or fact_value(record, "ncf")
     issues = []
-    if digits is None or len(digits) not in {9, 11}:
+    verdict = fiscal_identity.taxpayer_id_validity(digits, registry)
+    if verdict == "length":
         issues.append(_reject(record, "fiscal_identity_length", "rnc"))
-    elif registry.lookup(digits) is None and not (
-        rnc_check_digit_ok(digits) if len(digits) == 9 else cedula_check_digit_ok(digits)
-    ):
+    elif verdict == "check_digit":
         issues.append(_reject(record, "fiscal_identity_check_digit", "rnc"))
     if (declaration.id_type == "1" and (digits is None or len(digits) != 9)) or (
         declaration.id_type == "2" and (digits is None or len(digits) != 11)

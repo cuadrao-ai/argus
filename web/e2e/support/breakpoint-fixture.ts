@@ -88,10 +88,6 @@ export async function installBreakpointFixture(
       });
     }
 
-    if (path.endsWith("/api/v1/memory/availability")) {
-      return json(route, { available: false, reason: "disabled" });
-    }
-
     if (path.endsWith("/starter-prompts")) {
       return json(route, { prompts: [] });
     }

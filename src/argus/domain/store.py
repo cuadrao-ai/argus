@@ -93,12 +93,6 @@ class AlphaStore:
     collection_strategies: dict[str, set[str]] = field(default_factory=dict)
     backtest_runs: dict[str, Any] = field(default_factory=dict)
     backtest_run_owners: dict[str, str] = field(default_factory=dict)
-    backtest_finalizations: dict[tuple[str, str], str] = field(default_factory=dict)
-    backtest_finalization_lock: Any = field(
-        default_factory=RLock,
-        repr=False,
-        compare=False,
-    )
     conversation_message_lock: Any = field(
         default_factory=RLock,
         repr=False,
@@ -181,7 +175,6 @@ class AlphaStore:
         self.collection_strategies.clear()
         self.backtest_runs.clear()
         self.backtest_run_owners.clear()
-        self.backtest_finalizations.clear()
         self.chat_turn_lifecycles.clear()
         self.conversation_read_states.clear()
         self.ideas.clear()

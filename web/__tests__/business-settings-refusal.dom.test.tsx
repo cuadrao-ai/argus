@@ -26,7 +26,7 @@ async function mount(kind:"profile"|"access"){
  const {createFixtureBusinessDataSource}=await import("../components/business-app/fixture-data");
  const {setChosenGrant}=await import("../lib/business-grant");setChosenGrant("selected-owner");
  const Component=kind==="profile"?(await import("../app/design-workspace/BusinessProfilePreview")).default:(await import("../app/design-workspace/BusinessAccessPreview")).default;
- const context={source:{...createFixtureBusinessDataSource({chatAvailable:true}),mode:"live"},chosen:{space_id:id,grant_id:"selected-owner",name:profile.name,role:"owner",business_role:"owner",permissions:["read","manage","assign_owner"]},records:{workspace:{country:"DO"}},reload:()=>{},actions:{create:[]}} as unknown as BusinessContextValue;
+ const context={source:{...createFixtureBusinessDataSource(),mode:"live"},chosen:{space_id:id,grant_id:"selected-owner",name:profile.name,role:"owner",business_role:"owner",permissions:["read","manage","assign_owner"]},records:{workspace:{country:"DO"}},reload:()=>{},actions:{create:[]}} as unknown as BusinessContextValue;
  const i18n=i18next.createInstance();await i18n.init({lng:"en",resources:{en:{translation:messages}}});
  const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
  await act(async()=>root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Component/></BusinessContext.Provider></I18nextProvider>));

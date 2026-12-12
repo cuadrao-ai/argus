@@ -147,3 +147,24 @@ def test_plaid_must_be_sandbox_with_credentials() -> None:
         )
     with pytest.raises(guard.StagingRefused):
         guard.refuse_unless_plaid_sandbox({"PLAID_ENV": "sandbox"})
+
+
+def test_seed_keeps_old_grant_revocation_explicit_and_never_creates_grants():
+    from unittest.mock import Mock
+
+    from argus.domain.owner_scope import BusinessSpace
+
+    seed = importlib.import_module("business_month_seed")
+    with pytest.raises(SystemExit):
+        seed.parse_args(["--with-plaid"])
+    with pytest.raises(SystemExit):
+        seed.parse_args(["--revoke-old-seed-grants"])
+    assert not seed.parse_args(["--reset"]).revoke_old_seed_grants
+    assert seed.parse_args(["--reset", "--revoke-old-seed-grants"]).revoke_old_seed_grants
+    scope = BusinessSpace("seed-business")
+    hub = Mock()
+    hub.list.return_value = []
+    seed._reset(hub, Mock(), Mock(), "seed-owner", scope, False)
+    hub.list.assert_called_once_with(user_id="seed-owner", scope=scope)
+    hub.register.assert_not_called()
+    hub.disconnect.assert_not_called()

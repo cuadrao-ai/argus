@@ -302,6 +302,27 @@ def _profile(biz):
     return BASE + f"/spaces/{first['id']}/profile"
 
 
+def test_profile_save_accepts_100_address_characters_but_refuses_101(biz):
+    path = _profile(biz)
+    address = "x" * 100
+    refused = biz.patch(
+        path,
+        headers={**AUTH, "Idempotency-Key": str(uuid4())},
+        json={"expected_revision": 0, "details": {"address": address + "x"}},
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["context"]["field_errors"] == {"address": "string_too_long"}
+
+    saved = biz.patch(
+        path,
+        headers={**AUTH, "Idempotency-Key": str(uuid4())},
+        json={"expected_revision": 0, "details": {"address": f" {address} "}},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["details"]["address"] == address
+    assert biz.get(path, headers=AUTH).json()["details"]["address"] == address
+
+
 def test_profile_save_refuses_bad_details_with_one_error_per_field(biz):
     path = _profile(biz)
     refused = biz.patch(

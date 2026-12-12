@@ -1,17 +1,19 @@
-"""Owner-chosen prose is no longer refused by credential-shape heuristics.
-
-Credential safety checks remain independent of sharing decisions.
-"""
+"""Public receipt preview, credential safety, and stored-read compatibility."""
 
 from __future__ import annotations
 
 import re
 
 import pytest
+from argus.api.public_excerpt_schemas import (
+    PublicExcerptCalculationTurn,
+    PublicExcerptTurnsPayload,
+)
 from argus.domain.public_excerpts import (
     audit_public_excerpt_document,
     normalize_owner_note,
 )
+from argus.domain.supabase_public_excerpts import _public_view_from_row
 
 # Owner notes use the same exact-preview boundary as question and answer prose.
 
@@ -138,3 +140,41 @@ def test_the_two_credential_grammars_cannot_disagree() -> None:
         ), f"{spelling} missing from the shared key pattern"
         # ...and in the assignment rule the receipt path consumes.
         assert credential_shapes.keyed_credential_in(f"{spelling}=x"), spelling
+
+
+@pytest.mark.parametrize("values", [(25,), (25, 68.33)], ids=["single", "multiple"])
+def test_stored_calculation_receipt_remains_readable_until_revoked(
+    values: tuple[int | float, ...],
+) -> None:
+    stamp = "2026-09-12T00:00:00Z"
+    calculations = [
+        {
+            "title": {"locale_key": "tools.calc.price_multiple.title"},
+            "answer": {
+                "label": {"locale_key": "tools.calc.fields.multiple"},
+                "value": value,
+            },
+        }
+        for value in values
+    ]
+    turn = {
+        "kind": "calculation",
+        "question": "What are the price multiples?",
+        "computed_at": stamp,
+        **(calculations[0] if len(values) == 1 else {"calculations": calculations}),
+    }
+    row = {
+        "created_at": stamp,
+        "payload": {"schema_version": 2, "kind": "turns", "turns": [turn]},
+    }
+
+    view = _public_view_from_row("stored-receipt", row)
+    assert view.status == "available"
+    assert isinstance(view.payload, PublicExcerptTurnsPayload)
+    receipt = view.payload.turns[0]
+    assert isinstance(receipt, PublicExcerptCalculationTurn)
+    assert tuple(calc.answer.value for calc in receipt.calculations) == values
+
+    revoked = _public_view_from_row("stored-receipt", {**row, "revoked_at": stamp})
+    assert revoked.status == "revoked"
+    assert revoked.payload is None

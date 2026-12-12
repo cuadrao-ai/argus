@@ -27,12 +27,6 @@ KEPT_FILES = {
 # Single strings that stay in a file whose other strings may not name it.
 KEPT_STRINGS = {
     ("argus/api/main.py", "Argus Alpha API"): "OpenAPI document title",
-    (
-        "argus/api/personalization_memory_index.py",
-        "Mem0 extraction is disabled; Argus owns memory extraction "
-        "through its own task registry and storage through user "
-        "confirmation.",
-    ): "internal assertion, never returned",
 }
 
 
