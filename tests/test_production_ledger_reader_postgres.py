@@ -87,6 +87,16 @@ def test_ledger_reader_accepts_public_extension_view_select(
         _assert_ledger_reader_privileges(cursor)
 
 
+# The installed views can belong to the extension owner, not the setup login.
+# Use fixture-owned views at the same names for the extra-grant cases.
+_OWNED_STATS_VIEWS = (
+    "drop extension pg_stat_statements;"
+    "create view extensions.pg_stat_statements as select 1 as query;"
+    "create view extensions.pg_stat_statements_info as select 1 as dealloc;"
+    "grant select on extensions.pg_stat_statements, extensions.pg_stat_statements_info to public;"
+)
+
+
 @pytest.mark.parametrize(
     ("grant", "failed_checks"),
     [
@@ -124,17 +134,20 @@ def test_ledger_reader_accepts_public_extension_view_select(
             id="same-name-table-in-extensions",
         ),
         pytest.param(
-            "grant delete on extensions.pg_stat_statements to {reader}",
+            _OWNED_STATS_VIEWS
+            + "grant delete on extensions.pg_stat_statements to {reader}",
             "other object access",
             id="extension-view-write",
         ),
         pytest.param(
-            "grant select on extensions.pg_stat_statements_info to {reader} with grant option",
+            _OWNED_STATS_VIEWS
+            + "grant select on extensions.pg_stat_statements_info to {reader} with grant option",
             "other object access",
             id="extension-view-grant-option",
         ),
         pytest.param(
-            "grant select (query) on extensions.pg_stat_statements to {reader} with grant option",
+            _OWNED_STATS_VIEWS
+            + "grant select (query) on extensions.pg_stat_statements to {reader} with grant option",
             "other object access",
             id="extension-view-column-grant-option",
         ),
