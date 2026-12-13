@@ -1386,7 +1386,6 @@
           "missing_count_one": "{{count}} detail missing",
           "missing_count_other": "{{count}} details missing",
           "not_ready": "Missing data",
-          "ready": "Ready",
           "unknown": "Status unavailable",
           "missing": {
             "expense_type_missing": "Expense type is missing",

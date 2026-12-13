@@ -513,7 +513,7 @@ def test_an_unpaid_sale_reads_everywhere_and_is_collected(world) -> None:  # noq
     assert manifest["records"][0]["funding"] == "unknown"
     assert forms["607"] == "prepared_candidate"
     [line] = routes.table_file(world, "sale")
-    assert (line["NCF"], line["Total"], line["Estado"]) == ("B0100000031", "1180", "Listo")
+    assert (line["NCF"], line["Total"], line["Estado"]) == ("B0100000031", "1180", "")
     routes.assert_sales_dgii_refused(world)
 
     settled = _settle(world, activity, "cobrado", "transferencia")

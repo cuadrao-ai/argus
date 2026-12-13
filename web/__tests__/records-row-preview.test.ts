@@ -30,7 +30,6 @@ test("preview labels exist at their exact EN and ES paths without renaming the o
   const en = (await import("@/public/locales/en/common.json")).default.business.transactions;
   assert.equal(es.columns.moneda, "Moneda"); assert.equal(es.columns.notas, "Notas");
   assert.equal(en.columns.moneda, "Currency"); assert.equal(en.columns.notas, "Notes");
-  assert.equal(es.layout.workflow.ready, "Listo"); assert.equal(en.layout.workflow.ready, "Ready");
   assert.equal(es.layout.column_attachment, "Adjunto"); assert.equal(en.layout.column_attachment, "Attachment");
   assert.equal(es.layout.overview.export.title, "Listos para exportar");
 });

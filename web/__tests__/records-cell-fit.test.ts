@@ -24,8 +24,8 @@ test("Estado uses the shared fixed chip width and never wraps or spills", () => 
 });
 
 test.each([["es-419", spanish], ["en", english]] as const)("the everyday status chips fit their width in %s", (_, locale) => {
-  const { ready, not_ready } = locale.business.transactions.layout.workflow;
-  for (const label of [ready, not_ready, locale.business.receipts.duplicate_resolution.different]) {
+  const { not_ready } = locale.business.transactions.layout.workflow;
+  for (const label of [not_ready, locale.business.receipts.duplicate_resolution.different]) {
     const chip = Math.ceil(label.length * CHARACTER_PX) + CHIP_PADDING_PX;
     assert.ok(chip <= STATUS_CHIP_WIDTH, `"${label}" needs ${chip}px of ${STATUS_CHIP_WIDTH}px`);
   }
