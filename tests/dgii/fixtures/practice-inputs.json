@@ -92,8 +92,8 @@
           "other_taxes": "0.00",
           "legal_tip": "0.00",
           "form": "606",
-          "category": "02",
-          "paid_on": "2026-09-08",
+          "category": null,
+          "paid_on": null,
           "services_amount": "0.00",
           "goods_amount": "200.00",
           "itbis_withheld": "0.00",
@@ -103,7 +103,7 @@
           "income_withholding_type": null,
           "income_withheld": "0.00",
           "income_perceived": "0.00",
-          "payment_method": "01",
+          "payment_method": null,
           "actual_refund": false,
           "purchase_activity_id": null
         }

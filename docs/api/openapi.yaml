@@ -10314,6 +10314,13 @@ components:
             - credit
             - debit
           - type: 'null'
+        comprobante_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+        kept_off_606:
+          type: boolean
+          default: false
         source_owned_fields:
           items:
             type: string
@@ -12354,6 +12361,13 @@ components:
             - credit
             - debit
           - type: 'null'
+        comprobante_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+        kept_off_606:
+          type: boolean
+          default: false
         source_owned_fields:
           items:
             type: string

@@ -2446,8 +2446,9 @@ one.
 `fiscal_inclusion_available` is true when the caller may answer
 `POST /business/drafts/{id}/fiscal-inclusion` now, by the gate that action
 enforces: a member holding `prepare` without `assign_owner`, on an `open` or
-`accepted` draft whose facts make the 606 question apply (a personal receipt
-with a fiscal number). It is false for the current Dueño. `refund_candidates` is the
+`accepted` draft the 606 question applies to (a personal receipt with a fiscal
+number, and not a purchase on a consumer comprobante,
+`marks.question_606_applies`). It is false for the current Dueño. `refund_candidates` is the
 server's list of purchases this draft may refund, `[{id, merchant,
 occurred_on, amount, currency}]` with `id` the activity the declaration's
 `purchase_activity_id` names: empty unless the draft's kind is `refund` or its
@@ -3176,6 +3177,29 @@ no note number is `credit` when its kind is `refund`, or when its declaration
 holds `actual_refund` or a `modified_ncf`. Any other record is null. A review
 shows NCF modificado on a note and the refund question on a purchase's credit
 note.
+
+The dossier carries `comprobante_type`: the type code the record's own number
+names, such as `B02` or `E31`, the e-CF first, else the NCF.
+`fact_blockers.comprobante_type` owns it and reads `fiscal_identity.ncf_code`
+and `ncf_kind`. It is null with no number, a malformed one, or a well-formed
+code that `fiscal_identity.NCF_TYPES` does not list. It is derived on every
+read and never stored, so it follows an edited number. The web shows the code
+with its label from the locale and never reads the number.
+
+The dossier carries `kept_off_606`: true for a purchase on a consumer
+comprobante (B02 or E32), the one `fiscal_identity.kept_off_606` names, through
+`purchase_review.kept_off_606_purchase`. Such a purchase has no 606 answers:
+the review shows no Reporte 606 card, and its Registros row's `dgii_606` is
+null. Its `fiscal_question_applies` and `fiscal_inclusion_available` are false
+and its `declaration_suggestions` are all null. A review write that changes
+one of its 606 answers (`category`, `category_suggested`, `payment_method` or
+`paid_on`) from the declaration the review showed, on `purchase` or in
+`dgii.declaration`, is 409 `business_606_not_applicable` and writes nothing;
+`purchase_review.gives_606_answer` decides. A `dgii.declaration` that sends
+those answers back as shown, as a save of the amounts does, is no 606 answer
+and is written. Answers saved before the record became a consumer purchase
+stay stored, and nothing reads them. False for a sale and for any other
+purchase.
 
 The draft dossier carries `review_flags`, a list of `{code, field, confirm}`
 objects, with the comparison fields above on `amounts_mismatch`,
@@ -4011,8 +4035,9 @@ person starts their space, every route below except POST `/space` answers 404
     (the e-CF check state comes later); the 606 itself is not built. A
     prepare-holder without `assign_owner` answers POST
     `/api/v1/business/drafts/{id}/fiscal-inclusion` (`Idempotency-Key`, body
-    `{version, include}`) for a personal receipt with a fiscal number (the
-    current Dueño receives 403 `business_permission_denied`; otherwise 409
+    `{version, include}`) for a personal receipt with a fiscal number that is
+    not a purchase on a consumer comprobante (B02, E32) (the current Dueño
+    receives 403 `business_permission_denied`; otherwise 409
     `business_606_not_applicable`); the answer is the fact
     `fiscal.include_606`, a revision and a `decide_606` ledger row. Receipt
     summaries and details, expenses and their detail, and the draft dossier
@@ -4031,8 +4056,10 @@ person starts their space, every route below except POST `/space` answers 404
     `fiscal_known` true means no fiscal number; all read by one
     server function so a list row and its record always agree. The dossier
     also carries `fiscal_question_applies` (boolean, default false), computed
-    only by the canonical facts rule: Personal with an NCF or e-CF, never
-    income. The web shows the entire 606 block only when this is true. Receipt
+    only by `marks.question_606_applies`: the canonical facts rule (Personal
+    with an NCF or e-CF, never income) on a record that is not a purchase on a
+    consumer comprobante (B02, E32). The web shows the entire 606 block only
+    when this is true. Receipt
     summaries add
     `personal_editable` for anyone with prepare on a receipt that has a
     draft. They also carry `sin_comprobante`, true when a person stated the
@@ -5029,8 +5056,10 @@ accept path recorded.
   and `payment_form`, each `{code, label}` with the DGII list's own name, or null
   while the answer is missing (a suggested tipo de gasto nobody confirmed is
   missing, as in the export). `dgii_606` itself is null for a record the 606
-  never lists: a sale, a Personal record the accountant did not admit, or a
-  purchase the owner said has no comprobante. An answer written in Bandeja or on
+  never lists: a sale, a Personal record the accountant did not admit, a
+  purchase the owner said has no comprobante, or a purchase on a consumer
+  comprobante (B02 or E32, `purchase_review.kept_off_606_purchase`). The
+  «Lo que ves» file writes `No aplica` for both answers of such a row. An answer written in Bandeja or on
   the recorded record shows in the next read. The answer's `expense_types` lists
   every DGII tipo de gasto as `{code, label}` in code order, even on an empty
   Business. `missing` is always a valid filter value and is never listed. The screen offers tipo de gasto
@@ -5196,7 +5225,8 @@ accept path recorded.
   explicit zero. Missing values are never treated as populated zeroes. ITBIS
   applies to every admitted matching record. Goods/services apply only where
   the existing `dgii_606` projection is non-null: an admitted purchase not
-  explicitly sin comprobante, even if its declaration or amount is missing.
+  explicitly sin comprobante and not on a consumer comprobante, even if its
+  declaration or amount is missing.
   Sales have no goods/services fields and contribute to neither denominator.
   A metric with no applicable records has no entry; an empty result has no
   fiscal totals. Currency eligibility for a DGII line does not remove foreign

@@ -47,6 +47,50 @@ def takes_purchase_declaration(document_type: DocumentType, facts: BusinessFacts
     return direction(document_type) is PURCHASE and not is_sin_comprobante(facts)
 
 
+def kept_off_606_purchase(document_type: DocumentType, facts: BusinessFacts) -> bool:
+    """A purchase on a comprobante the 606 never lists (``kept_off_606``): it
+    has no 606 answers. The dossier's ``kept_off_606``, Registros'
+    ``purchase_606``, the 606 question (``marks.question_606_applies``) and a
+    review's 606 answers (``gives_606_answer``) read this."""
+
+    number = _fiscal(facts, "ecf") or _fiscal(facts, "ncf")
+    return direction(document_type) is PURCHASE and kept_off_606(number)
+
+
+#: The 606 answers a person gives on a purchase's Reporte 606 cards: Tipo de
+#: gasto, confirmed or not, Forma de pago and Fecha de pago. Tipo de ID
+#: follows the RNC, and the server drops a write of it (``SOURCE_OWNED``).
+ANSWERS_606 = ("category", "category_suggested", "payment_method", "paid_on")
+
+
+def _answers_606(declaration: DgiiDeclaration | None) -> tuple:
+    purchase = (
+        declaration
+        if isinstance(declaration, PurchaseDeclaration)
+        else apply_purchase(None, PurchaseReview())
+    )
+    return tuple(getattr(purchase, name) for name in ANSWERS_606)
+
+
+def gives_606_answer(
+    document_type: DocumentType,
+    facts: BusinessFacts,
+    shown: DgiiDeclaration | None,
+    written: DgiiDeclaration | None,
+) -> bool:
+    """Whether a write gives a 606 answer to a purchase that has none
+    (``kept_off_606_purchase``): it changes one from the declaration the
+    review showed. A write that sends the shown answers back, as a save of
+    the amounts does, gives none. Answers saved before stay stored, and
+    nothing reads them."""
+
+    return (
+        written is not None
+        and kept_off_606_purchase(document_type, facts)
+        and _answers_606(written) != _answers_606(shown)
+    )
+
+
 def takes_payment_split(document_type: DocumentType) -> bool:
     """Whether a 607 payment split belongs on this record: a sale. The one
     rule behind the dossier's payment_split_editable and the review's write."""

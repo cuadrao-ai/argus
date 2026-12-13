@@ -317,7 +317,7 @@ describe("the v2 dossier frame", () => {
       const general = page.panelOf("general");
       assert.ok(general);
       assert.deepEqual([...general.querySelectorAll("section > div > h3")].map((title) => title.textContent), ["Comprobante", "Reporte 606", "Montos"]);
-      assert.deepEqual([...general.querySelectorAll('[data-testid="receipt-facts-comprobante"] [data-fact]')].slice(0, 4).map((row) => row.getAttribute("data-fact")), ["rnc", "counterparty", "fiscal_number", "occurred_on"]);
+      assert.deepEqual([...general.querySelectorAll('[data-testid="receipt-facts-comprobante"] [data-fact]')].slice(0, 5).map((row) => row.getAttribute("data-fact")), ["rnc", "counterparty", "fiscal_number", "comprobante_type", "occurred_on"]);
       assert.deepEqual([...general.querySelectorAll('[data-testid="receipt-facts-montos"] li[data-fact]')].map((row) => row.getAttribute("data-fact")), ["net_amount", "itbis", "amount"]);
       assert.deepEqual([...general.querySelectorAll('[data-testid="receipt-facts-montos"] li[data-fact] > span:first-child')].map((label) => label.textContent), ["Subtotal", "ITBIS", "Total"]);
       for (const row of general.querySelectorAll("li[data-fact]")) assert.ok(row.children.length >= 3, "label, status slot and value");

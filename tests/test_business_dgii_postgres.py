@@ -101,6 +101,14 @@ def cash_account(service, context):
 
 
 def reviewed(service, context, account, index=0, purchase=None, override=None):
+    result, kind = review(service, context, account, index, purchase, override)
+    assert result.outcome == "applied", result
+    return result.draft_id, result.version, kind
+
+
+def review(
+    service, context, account, index=0, purchase=None, override=None, declared=None
+):
     item = INPUTS[index]
     data = ORACLE[item["record_id"]]
     value = json.loads(json.dumps(item["input"]))
@@ -108,6 +116,8 @@ def reviewed(service, context, account, index=0, purchase=None, override=None):
         value["declaration"]["purchase_activity_id"] = str(purchase)
     if override:
         value["fiscal"].update(override)
+    if declared:
+        value["declaration"].update(declared)
     capture = service.capture(
         context,
         CaptureNote(
@@ -145,8 +155,7 @@ def reviewed(service, context, account, index=0, purchase=None, override=None):
         ),
         str(uuid4()),
     )
-    assert result.outcome == "applied", result
-    return result.draft_id, result.version, kind
+    return result, kind
 
 
 def handover_dgii(service, context, period):
@@ -236,6 +245,24 @@ def test_practice_human_capture_revision_approval_and_actual_export(actions):
         assert dossier.history[-1].after_dgii is not None
         assert dossier.history[-1].actor.actor_id == context.actor.actor_id
         assert dossier.approval_result.approved_revision == dossier.history[-1].version
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"category": "02"}, {"payment_method": "01"}, {"paid_on": "2026-09-08"}],
+    ids=["tipo de gasto", "forma de pago", "fecha de pago"],
+)
+def test_practice_consumer_purchase_takes_no_606_answer(actions, answer):
+    """P03 is a B02 purchase the 606 never lists: a review that answers its
+    Tipo de gasto, Forma de pago or Fecha de pago is refused."""
+
+    service, context, _ = actions
+    account = cash_account(service, context)
+    result, _ = review(service, context, account, 2, declared=answer)
+    assert (result.outcome, result.code) == (
+        "invalid_input",
+        "business_606_not_applicable",
+    )
 
 
 @pytest.mark.parametrize("sale,buyer", [(False, None), (True, "199990048"), (True, None)])

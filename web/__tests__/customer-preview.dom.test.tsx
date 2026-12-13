@@ -376,8 +376,8 @@ test("document type belongs to terms and fiscal credit routes back to missing cu
     await page.click("Next");
     assert.ok(document.querySelector('button[aria-label^="Document type:"]'));
     assert.ok(document.querySelector('[data-testid="invoice-editor"] form')?.textContent?.includes("Document type"));
-    await page.click("E32 · Consumer invoice");
-    await page.click("E31 · Fiscal credit");
+    await page.click("E32 · Consumer");
+    await page.click("E31 · Tax credit");
     await page.click("Next");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Who is this invoice for?");
     assert.equal(document.querySelector("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
@@ -386,7 +386,7 @@ test("document type belongs to terms and fiscal credit routes back to missing cu
     await page.fill("#invoice-taxId", "123456789");
     await page.click("Next");
     await page.click("Next");
-    assert.ok(document.querySelector('button[aria-label="Document type: E31 · Fiscal credit"]'));
+    assert.ok(document.querySelector('button[aria-label="Document type: E31 · Tax credit"]'));
     await page.click("Next");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Your invoice is ready");
   } finally { await page.unmount(); }
