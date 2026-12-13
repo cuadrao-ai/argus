@@ -24,7 +24,7 @@ for (const [state, word] of words) test(`the server's part state ${state} uses t
   const { default: ReceiptPartNotice } = await import("@/components/business-app/dossier/ReceiptPartNotice");
   const i18n = (await import("i18next")).default.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } } });
-  const file = { receipt_id: "id", filename: "factura.pdf", size_bytes: 100, media_type: "application/pdf", channel: "web", sent_by: null, received_at: "2026-12-09T00:00:00Z", read_state: state } satisfies ReceiptPart;
+  const file = { receipt_id: "id", filename: "factura.pdf", size_bytes: 100, media_type: "application/pdf", channel: "web", sent_by: null, received_at: "2026-12-09T00:00:00Z", read_state: state, display_fields: [] } satisfies ReceiptPart;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
