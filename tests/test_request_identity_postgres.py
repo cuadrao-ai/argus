@@ -59,15 +59,15 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def pool() -> Iterator[Any]:
-    from argus.domain import postgres_history_reader
+    from argus.domain import identity_pool
 
-    postgres_history_reader.history_reader_for_database_url.cache_clear()
-    reader = postgres_history_reader.history_reader_for_database_url(DSN)
+    identity_pool.identity_pool_for_database_url.cache_clear()
+    opened = identity_pool.identity_pool_for_database_url(DSN)
     try:
-        yield reader.pool
+        yield opened
     finally:
-        reader.pool.close()
-        postgres_history_reader.history_reader_for_database_url.cache_clear()
+        opened.close()
+        identity_pool.identity_pool_for_database_url.cache_clear()
 
 
 @pytest.fixture
@@ -252,7 +252,7 @@ def resolve(pool: Any, key: SigningKey) -> Iterator[Resolve]:
     verifier = verifier_for(KeySetServer([key.public_jwk()]))
     counting = _CountingPool(pool)
     gateway = SimpleNamespace(
-        token_verifier=verifier, history_reader=SimpleNamespace(pool=counting)
+        token_verifier=verifier, identity_pool=counting
     )
 
     def run(
@@ -557,7 +557,7 @@ def test_a_query_that_fails_on_a_live_connection_runs_once(
 def pool_without_startup_options(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     """The identity pool behind a pooler that drops startup options, as the
     local transaction pooler does."""
-    from argus.domain import db_timing, postgres_history_reader
+    from argus.domain import db_timing, identity_pool
 
     connect = db_timing._TimedConnection.connect.__func__
 
@@ -568,13 +568,13 @@ def pool_without_startup_options(monkeypatch: pytest.MonkeyPatch) -> Iterator[An
     monkeypatch.setattr(
         db_timing._TimedConnection, "connect", classmethod(without_options)
     )
-    postgres_history_reader.history_reader_for_database_url.cache_clear()
-    reader = postgres_history_reader.history_reader_for_database_url(DSN)
+    identity_pool.identity_pool_for_database_url.cache_clear()
+    opened = identity_pool.identity_pool_for_database_url(DSN)
     try:
-        yield reader.pool
+        yield opened
     finally:
-        reader.pool.close()
-        postgres_history_reader.history_reader_for_database_url.cache_clear()
+        opened.close()
+        identity_pool.identity_pool_for_database_url.cache_clear()
 
 
 def test_the_statement_cap_holds_when_the_pooler_drops_startup_options(

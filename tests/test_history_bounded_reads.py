@@ -3,7 +3,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
-from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
@@ -469,81 +468,3 @@ def test_history_cursor_missing_or_ambiguous_pivot_fails_closed(
         )
 
     assert len(pool.cursor.executions) == 1
-
-
-def test_history_pool_is_the_identity_budget_with_its_statement_cap(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from argus.domain import postgres_history_reader
-    from argus.domain.connection_budget import IDENTITY_STATEMENT_TIMEOUT_MS, budget_for
-
-    captured: list[tuple[Any, ...]] = []
-
-    class _Pool:
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            captured.append((*args, kwargs))
-
-        def close(self) -> None:
-            return None
-
-    postgres_history_reader.history_reader_for_database_url.cache_clear()
-    monkeypatch.setattr(postgres_history_reader, "CappedReadPool", _Pool)
-
-    postgres_history_reader.history_reader_for_database_url(
-        "postgresql://history-pool/argus"
-    )
-
-    assert captured == [
-        (
-            "postgresql://history-pool/argus",
-            budget_for("postgresql://history-pool/argus").identity,
-            {"statement_timeout_ms": IDENTITY_STATEMENT_TIMEOUT_MS},
-        )
-    ]
-    postgres_history_reader.history_reader_for_database_url.cache_clear()
-
-
-def test_supabase_persistence_requires_and_injects_history_database_reader(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from argus.domain import supabase_gateway
-
-    monkeypatch.setenv("SUPABASE_URL", "https://argus.local")
-    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key")
-    monkeypatch.setenv("SUPABASE_ANON_KEY", "test-anon-key")
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    with pytest.raises(RuntimeError, match="DATABASE_URL"):
-        supabase_gateway.SupabaseGateway.from_env()
-
-    reader = MagicMock()
-    monkeypatch.setenv("DATABASE_URL", "postgresql://history-pool/argus")
-    monkeypatch.setattr(supabase_gateway, "create_client", MagicMock())
-    reader_factory = MagicMock(return_value=reader)
-    monkeypatch.setattr(
-        supabase_gateway,
-        "history_reader_for_database_url",
-        reader_factory,
-    )
-    search_reader = MagicMock()
-    search_reader_factory = MagicMock(return_value=search_reader)
-    monkeypatch.setattr(
-        supabase_gateway,
-        "PostgresSearchReader",
-        search_reader_factory,
-    )
-    keyset_reader = MagicMock()
-    keyset_reader_factory = MagicMock(return_value=keyset_reader)
-    monkeypatch.setattr(
-        supabase_gateway,
-        "PostgresKeysetReader",
-        keyset_reader_factory,
-    )
-
-    gateway = supabase_gateway.SupabaseGateway.from_env()
-
-    assert gateway.history_reader is reader
-    assert gateway.search_reader is search_reader
-    assert gateway.keyset_reader is keyset_reader
-    reader_factory.assert_called_once_with("postgresql://history-pool/argus")
-    search_reader_factory.assert_called_once_with(reader.pool)
-    keyset_reader_factory.assert_called_once_with(reader.pool)

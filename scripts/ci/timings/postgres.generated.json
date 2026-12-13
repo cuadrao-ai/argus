@@ -226,7 +226,6 @@
   "tests/test_invite_code_security_postgres.py": 0.832207,
   "tests/test_local_reader_walk_postgres.py": 3.165475,
   "tests/test_login_failure_parity_postgres.py": 0.512217,
-  "tests/test_message_artifact_update_postgres.py": 0.283365,
   "tests/test_month_close_postgres.py": 1.339513,
   "tests/test_owner_funds_postgres.py": 0.990422,
   "tests/test_paired_transfers_postgres.py": 0.607268,
