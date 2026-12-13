@@ -74,7 +74,7 @@ const paintedSoFar = (page: Page) => page.evaluate(() => (window as Window & { _
 async function setup(page: Page, language: Language, options: { languageChosen?: boolean } = {}) {
   await installAccount(page, language, options);
   await recordPaint(page);
-  const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: true, can_change: false } });
+  const source = createFixtureBusinessDataSource({ receiptReading: { enabled: true, can_change: false } });
   const receipt = await source.receipt("rcpt-ferreteria");
   const activity = { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 1, ready_to_review_count: 1 };
   await page.route("**/api/v1/business/**", async (route) => {

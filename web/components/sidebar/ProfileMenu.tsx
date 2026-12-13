@@ -62,10 +62,8 @@ import {
   personAvatarAppearance,
 } from "@/lib/avatar-theme";
 import {
-  localeForLanguage,
   normalizeEnabledLanguage,
 } from "@/lib/language-features";
-import { memoryAvailable as fetchMemoryAvailable } from "@/lib/memory-privacy";
 import { cuadraoLegalLinks } from "@/lib/cuadrao-legal-links";
 import { navigateFromOverlay } from "@/lib/overlay-history";
 import { QuickJumpBadge } from "@/components/keyboard/QuickJumpBadge";
@@ -158,14 +156,12 @@ export default function ProfileMenu({
   const [accountKind, setAccountKind] = useState<"registered" | null>(
     null,
   );
-  const [memoryControlsAvailable, setMemoryControlsAvailable] = useState(false);
   const homeCountryAvailable = !isBusiness && accountKind === "registered";
   const receivingAvailable = useReceivingChannels().whatsapp.available;
   // Opened for the held files, Ajustes lists WhatsApp until the profile answers.
   const [whatsappSettings, setWhatsAppSettings] = useState(false);
   const [heldFiles, setHeldFiles] = useState(false);
   const previousHeldFilesRequest = useRef(heldFilesRequest);
-  const settingsLanguage = normalizeEnabledLanguage(i18n.resolvedLanguage);
   // What Ajustes lists for this account, in its order.
   const windowSections = SETTINGS_WINDOW_ORDER.filter((panel) => ({
     appearance: true,
@@ -173,7 +169,6 @@ export default function ProfileMenu({
     country: homeCountryAvailable,
     sidebar: Boolean(sidebarPreference),
     whatsapp: whatsappSettings || heldFiles,
-    memory: memoryControlsAvailable,
     business_name: false,
     account: true,
   } satisfies Record<SettingsPanel, boolean>)[panel]);
@@ -268,19 +263,6 @@ export default function ProfileMenu({
       /Mac|iPhone|iPad|iPod/.test(navigator.userAgent),
     );
   }, []);
-
-  // Memory stays invisible unless the backend exposes it to this account.
-  useEffect(() => {
-    if (!isOpen || accountKind !== "registered") return;
-    let isCurrent = true;
-    void fetchMemoryAvailable().then((available) => {
-      if (isCurrent) setMemoryControlsAvailable(available);
-    });
-    return () => {
-      isCurrent = false;
-    };
-  }, [isOpen, accountKind]);
-
 
   /*
    * One registration per visible surface.
@@ -630,8 +612,6 @@ export default function ProfileMenu({
 
   if (!isOpen && !activeModal) return null;
 
-  const locale = localeForLanguage(settingsLanguage);
-
   if (activeModal === "settings-window") {
     const frame = {
       sections: windowSections,
@@ -663,8 +643,6 @@ export default function ProfileMenu({
             panel={panel}
             heldFiles={heldFiles}
             asSheet={false}
-            locale={locale}
-            anchorRef={anchorRef}
             onClose={closeSettingsWindow}
             onBack={closeSettingsWindow}
             onHistoryMutated={onHistoryMutated}

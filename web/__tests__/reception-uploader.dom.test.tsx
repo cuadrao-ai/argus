@@ -21,7 +21,7 @@ async function senderCell(lng: typeof LANGUAGES[number] | "cimode", receipt: Par
   const { I18nextProvider } = await import("react-i18next");
   const Row = (await import("@/components/business-app/recepcion/ReceptionArrivalRow")).default;
   const { receptionRows } = await import("@/components/business-app/recepcion/reception-model");
-  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const i18n = (await import("i18next")).default.createInstance();
   const resources = lng === "cimode" ? {} : { [lng]: { translation: (await import(`@/public/locales/${lng}/common.json`)).default } };
   await i18n.init({ lng, resources, interpolation: { escapeValue: false } });

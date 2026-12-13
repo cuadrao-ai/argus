@@ -77,7 +77,7 @@ def test_phantom_maintenance_surface_is_absent_but_operator_job_remains() -> Non
     assert "argus-maintenance" not in render_yaml
     assert "ARGUS_RENDER_CRON_ENV" not in env_contract
     assert "cron-deploy-status" not in env_sync
-    assert (ROOT / "scripts" / "ops" / "scheduled_maintenance.py").is_file()
+    assert (ROOT / "scripts" / "ops" / "render_operator_job.py").is_file()
 
 
 def test_release_docs_name_the_live_services_without_a_cron_surface() -> None:
@@ -95,7 +95,7 @@ def test_release_docs_name_the_live_services_without_a_cron_surface() -> None:
     for source in (runbook, data_model, release_contract, manifest):
         assert "argus-maintenance" not in source
         assert "cron-deploy-status" not in source
-    assert "scripts/ops/scheduled_maintenance.py" in runbook
+    assert "scripts.ops.render_operator_job" in runbook
     assert "operator-run" in runbook
 
 

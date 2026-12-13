@@ -35,7 +35,7 @@ try {
         return route.abort();
       });
       await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
-      const source = createFixtureBusinessDataSource({ chatAvailable: false });
+      const source = createFixtureBusinessDataSource();
       const spaces = (await source.spaces()).slice(0, 1);
       const calls = { notes: 0, emails: 0, receipts: 0, month: 0, openItems: 0 };
       let receiptsDown = true;

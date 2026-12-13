@@ -9,8 +9,8 @@ from argus.domain.account_deletion.service import (
 )
 from argus.observability.posthog_deletion import PostHogEventDeletion
 
-from tests.household.financial_fixtures import DSN
-from tests.household.financial_fixtures import lane as lane
+from tests.account_deletion_fixtures import DSN
+from tests.account_deletion_fixtures import lane as lane
 from tests.test_account_deletion_apple_admission_postgres import (
     apple as apple,  # noqa: F401
 )
@@ -18,15 +18,13 @@ from tests.test_account_deletion_apple_admission_postgres import (
     capture,
     link,
 )
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401
-)
 from tests.test_account_deletion_postgres import (
     SqlAuthAdmin,
     _locked,
     _run,
     _run_id,
     _service,
+    access_granted,
     world,  # noqa: F401
 )
 
@@ -50,7 +48,7 @@ def test_relaunch_polls_saved_request_and_only_then_deletes_auth(lane, world):  
 
     admin = SqlAuthAdmin()
     adapter = PostHogEventDeletion(
-        "https://us.posthog.com", "1", "synthetic", transport=httpx.MockTransport(submit)
+        "https://us.posthog.com", "1", "synthetic", transport=access_granted(submit)
     )
     with pytest.raises(AccountDeletionIncomplete) as raised:
         _service(lane, admin, analytics=adapter, allow_fake=False).delete_account(
@@ -101,7 +99,7 @@ def test_alpha_denial_is_durable_operator_needed_and_retryable(lane, world):  # 
         "https://us.posthog.com",
         "1",
         "synthetic",
-        transport=httpx.MockTransport(
+        transport=access_granted(
             lambda _: httpx.Response(403, json={"detail": "synthetic private detail"})
         ),
     )
@@ -143,7 +141,7 @@ def test_apple_admission_and_receipt_survive_analytics_retry(
         )
 
     adapter = PostHogEventDeletion(
-        "https://us.posthog.com", "1", "synthetic", transport=httpx.MockTransport(submit)
+        "https://us.posthog.com", "1", "synthetic", transport=access_granted(submit)
     )
     service = _service(
         lane, admin, analytics=adapter, apple=apple.service, allow_fake=False

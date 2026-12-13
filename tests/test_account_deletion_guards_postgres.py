@@ -14,16 +14,11 @@ from argus.domain.account_deletion.service import (
     AccountDeletionIncomplete,
     subject_hash,
 )
-from argus.domain.household.access import require_edit, resolve
-from argus.domain.household.errors import HouseholdNotFound as HouseholdUnavailable
-from argus.domain.household.financial import HouseholdFinancialService
+from argus.domain.owner_scope import PERSONAL
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 
-from tests.household.financial_fixtures import DSN
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
-)
+from tests.account_deletion_fixtures import DSN
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_postgres import (
     FailingAnalytics,
     FakeRevoker,
@@ -388,16 +383,11 @@ def test_an_activity_two_households_pin_goes_with_the_oldest_claim(lane, world, 
             (loser, list(legs)),
         ).fetchone()
     assert legs and loser_members
-    money = HouseholdFinancialService(lane[0])
     for member in loser_members:
-        with money.households.transaction(member, loser) as (c, h, m):
-            scope = resolve(c, member, h, m)
-            editable = {
-                aid for aid, a in scope.accounts.items() if a.permission == "edit"
-            }
-            assert not legs & editable
-            with pytest.raises(HouseholdUnavailable):
-                require_edit(scope, legs)
+        assert all(
+            lane[1].get_account(user_id=member, account_id=account_id, scope=PERSONAL) is None
+            for account_id in legs
+        )
 
 
 def _take_claim(user_id: str, *, release: bool = False) -> None:

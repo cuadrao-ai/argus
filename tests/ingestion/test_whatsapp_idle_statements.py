@@ -130,9 +130,7 @@ def stub_api_dependencies(
         email_intake,
         financial_accounts,
         fiscal_operations,
-        households,
         ingestion,
-        personalization_memory,
         profile_images,
     )
 
@@ -142,8 +140,6 @@ def stub_api_dependencies(
         (email_intake, "email_intake"),
         (financial_accounts, "financial_accounts"),
         (fiscal_operations, "fiscal"),
-        (households, "households"),
-        (personalization_memory, "personalization_memory"),
         (profile_images, "profile_images"),
     ):
         monkeypatch.setattr(module, f"start_{name}", Mock())

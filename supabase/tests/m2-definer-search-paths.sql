@@ -7,7 +7,6 @@ DECLARE
   owner_id uuid := gen_random_uuid();
   guest_id uuid := gen_random_uuid();
   outsider_id uuid := gen_random_uuid();
-  household_id uuid := gen_random_uuid();
   account_id uuid;
   conversation_id uuid;
   feedback_id uuid := gen_random_uuid();
@@ -66,20 +65,6 @@ BEGIN
     WHERE record_id=(result->>'record_id')::uuid);
 
   EXECUTE 'RESET ROLE';
-  INSERT INTO public.households(id,admin_user_id,created_by)
-    VALUES(household_id,owner_id,owner_id);
-  INSERT INTO public.household_members(household_id,user_id)
-    VALUES(household_id,owner_id);
-  CREATE TEMP TABLE household_members(household_id uuid,user_id uuid,left_at timestamptz);
-  INSERT INTO pg_temp.household_members VALUES(household_id,outsider_id,null);
-  ASSERT public.is_active_household_member(household_id,owner_id);
-  ASSERT NOT public.is_active_household_member(household_id,outsider_id);
-  EXECUTE 'SET LOCAL ROLE authenticated';
-  ASSERT public.is_active_household_member(household_id,owner_id);
-  EXECUTE 'RESET ROLE';
-  UPDATE public.household_members SET left_at=now() WHERE user_id=owner_id;
-  ASSERT NOT public.is_active_household_member(household_id,owner_id);
-
   SELECT * INTO window_row FROM argus_private.validated_usage_windows(
     owner_id,'feedback','[{"period":"day","limit":2}]',now());
   ASSERT window_row.limit_count=2 AND NOT window_row.guest_session;

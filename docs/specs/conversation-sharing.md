@@ -89,7 +89,7 @@ date, with retrieval time where available. No field is populated by a new
 provider call at sharing time.
 
 The concrete schema is owned by `src/argus/api/public_excerpt_schemas.py`, with
-API shapes in [API_CONTRACT.md](../API_CONTRACT.md#public-evidence-receipts) and
+API shapes in [the historical API contract](https://github.com/cuadrao-ai/argus/blob/8516b46bd8cf9220be61fd33f18ff6cd788e1e17/docs/API_CONTRACT.md#public-evidence-receipts) and
 storage rules in [DATA_MODEL.md](../DATA_MODEL.md#1213-public_excerpt_snapshots).
 Optional text additions preserve old version 2 documents. The renderer uses the
 same payload for owner preview and the signed-out page.

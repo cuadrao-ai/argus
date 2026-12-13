@@ -32,7 +32,7 @@ async function mount({ width = 1440, role = "owner", prepare = true, permissions
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const Inbox = (await import("@/components/business-app/BusinessInboxPanel")).default;
   const BusinessHeader = (await import("@/components/business-app/foundation/BusinessHeader")).default;
-  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const i18n = (await import("i18next")).default.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } }, interpolation: { escapeValue: false } });
   const seed = (await source.receipts("all"))[0];

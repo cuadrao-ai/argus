@@ -1,4 +1,4 @@
-"""Business conversations remain scoped; Personal conversation access is retired."""
+"""Retired conversation and artifact paths stay unmatched."""
 
 from __future__ import annotations
 
@@ -23,8 +23,6 @@ from argus.domain.business.spaces import InMemorySpaceStore
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from tests.conversation_fixtures import seed_message
-
 ALICE = "00000000-0000-4000-8000-00000000a11c"
 BOB = "00000000-0000-4000-8000-0000000000b0"
 NOW = datetime(2026, 10, 8, tzinfo=timezone.utc)
@@ -48,8 +46,7 @@ def _user(request: Request) -> User:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    monkeypatch.setenv("CUADRAO_BUSINESS_CHAT_ENABLED", "true")
+def client() -> Iterator[TestClient]:
     previous_spaces = business_spaces()
     previous_access = business_access()
     api_state.store.reset()
@@ -82,37 +79,7 @@ def _start_space(person: str) -> str:
     return space.id
 
 
-def _create(client: TestClient, person: str, title: str, surface: str | None = None):
-    from argus.api.schemas import Conversation
-
-    conversation_id = api_state.store.new_id()
-    api_state.store.conversations[conversation_id] = Conversation(
-        id=conversation_id, surface=surface or "business", title=title, created_at=NOW, updated_at=NOW
-    )
-    api_state.store.conversation_owners[conversation_id] = person
-    api_state.store.conversation_spaces[conversation_id] = business_access().spaces_for(person)[0].space_id
-    seed_message(
-        conversation_id=conversation_id,
-        role="user",
-        content=f"{title} question",
-    )
-    return conversation_id
-
-
-def _personal_record() -> str:
-    from argus.api.schemas import Conversation
-
-    item = Conversation(
-        id=api_state.store.new_id(),
-        title="Household ledger",
-        created_at=NOW,
-        updated_at=NOW,
-        surface="personal",
-    )
-    api_state.store.conversations[item.id] = item
-    api_state.store.conversation_owners[item.id] = ALICE
-    api_state.store.messages[item.id] = []
-    return item.id
+RECORD = "00000000-0000-4000-8000-00000000c0de"
 
 
 @pytest.mark.parametrize(
@@ -127,10 +94,8 @@ def _personal_record() -> str:
 )
 def test_personal_surface_is_retired(client, method, path, body):
     _start_space(ALICE)
-    personal = _personal_record()
     response = client.request(method, "/api/v1" + path, json=body, headers=_as(ALICE))
     assert response.status_code == 404, response.text
-    assert api_state.store.conversations[personal].deleted_at is None
 
 
 @pytest.mark.parametrize(
@@ -144,18 +109,15 @@ def test_personal_surface_is_retired(client, method, path, body):
         ("POST", "/messages", {"content": "Hello"}),
     ],
 )
-def test_personal_id_cannot_bypass_retirement(client, method, suffix, body):
+def test_conversation_id_routes_are_retired(client, method, suffix, body):
     _start_space(ALICE)
-    personal = _personal_record()
     response = client.request(
         method,
-        f"/api/v1/conversations/{personal}{suffix}",
+        f"/api/v1/conversations/{RECORD}{suffix}",
         json=body,
         headers=_as(ALICE),
     )
     assert response.status_code == 404, response.text
-    assert api_state.store.conversations[personal].title == "Household ledger"
-    assert api_state.store.conversations[personal].deleted_at is None
 
 
 @pytest.mark.parametrize(
@@ -169,8 +131,20 @@ def test_personal_id_cannot_bypass_retirement(client, method, suffix, body):
 )
 def test_retired_artifact_actions_stay_closed_for_business(client, suffix):
     _start_space(ALICE)
-    business = _create(client, ALICE, "Shop ledger", surface="business")
     response = client.post(
-        f"/api/v1/conversations/{business}{suffix}", json={}, headers=_as(ALICE)
+        f"/api/v1/conversations/{RECORD}{suffix}", json={}, headers=_as(ALICE)
     )
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("persistence", ["memory", "supabase"])
+@pytest.mark.parametrize("method", ["GET", "POST", "PATCH", "DELETE"])
+def test_retired_evidence_path_is_unmatched_without_auth_or_storage(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, persistence: str, method: str
+) -> None:
+    monkeypatch.setattr(api_state, "supabase_gateway", None)
+    monkeypatch.setattr(api_state, "PERSISTENCE_MODE", persistence)
+    unknown = client.request(method, "/api/v1/not-an-operation")
+    retired = client.request(method, f"/api/v1/evidence-artifacts/{ALICE}/decision")
+    assert retired.status_code == unknown.status_code == 404
+    assert retired.json() == unknown.json()

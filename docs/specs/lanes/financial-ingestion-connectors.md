@@ -1,47 +1,6 @@
-# Connected-source ingestion: shared contract and ownership
+# Saved import evidence and removal
 
-**Status:** Active lane, October 1, 2026. Default-off behind
-`ARGUS_INGESTION_ENABLED`, nested inside `ARGUS_FINANCIAL_ACCOUNTS_ENABLED`.
-**Experience owner:** [MVEE §4.6, §4.7 and §5](../argus-minimum-viable-ecosystem-experience.md#4-information-ingestion-one-destination-several-entry-methods).
-**Technical owners kept:** canonical activity remains `recording.money_service`
-([API](../../API_CONTRACT.md#personal-money-activities-authorized-september-29-2026),
-[data](../../DATA_MODEL.md#personal-money-activity-extension-authorized-september-29-2026)).
-This lane adds observation and review in front of it, not a second ledger.
-
-## Outcome
-
-Reduce manual entry through three complementary sources that feed one reviewed
-import flow:
-
-| Source | Covers | Never claims |
-| --- | --- | --- |
-| Plaid | Supported foreign (non-Dominican) bank and card accounts | Dominican bank coverage; sandbox success as institution coverage |
-| Gmail | Bank alerts, statement notices, due-date notices and attachments, including Dominican banks | That an alert is a full balance or a due notice is a payment |
-| Apple Shortcuts | Wallet transaction automations and user-run captures on the person's iPhone | A universal Apple Pay feed or background tracking iOS does not provide |
-
-A person may combine them: local accounts through email and documents, foreign
-accounts through Plaid, card taps through Shortcuts. The same purchase seen by
-several sources stays one financial event with traceable evidence.
-
-## Decisions resolved inside existing authority
-
-- **No unattended posting.** MVEE §4.7: "Begin with the same draft/review
-  boundary. Any future automatic acceptance of trusted feeds requires an
-  explicit policy." Every candidate is a draft until the person confirms it,
-  individually or in a reviewed batch. Drafts never affect balances, budgets,
-  goals, Home or alerts (MVEE §5 Drafts).
-- **Gmail connects through Google OAuth** with `gmail.readonly`, the narrowest
-  scope that reads message bodies and attachments. It is a Google *restricted*
-  scope: production use beyond manually added test users requires Google OAuth
-  verification and an annual third-party security assessment, which is a
-  founder step. Forwarding is not a substitute for the connection.
-- **Plaid is server-side only.** `PLAID_CLIENT_ID`/`PLAID_SECRET` and Item
-  access tokens never reach a client, transcript, log or analytics event.
-- **Connecting a source shares nothing.** New connections and imported drafts
-  are personal. Household visibility continues to come only from explicit
-  account grants (household permission policy). Accepting an import onto an
-  account that is already shared shares that activity exactly as a manual
-  entry on the same account would; review shows that scope before confirming.
+The personal connector enrollment and sync surfaces are retired. These notes describe retained evidence, the shared ledger and deletion only.
 
 ## The import-candidate contract
 
@@ -63,20 +22,15 @@ connector emits only this, through `CandidateSink.submit`.
 | Source files | `attachments[]` | Reference plus SHA-256 and size only; bytes are not in the candidate |
 | Doubt | `uncertain` and `unresolved()` | Missing is `None`; doubtful is listed; both must be resolved by the person before acceptance |
 
-Unknown fields are refused (`extra="forbid"`), so a connector cannot pass raw
-email bodies or provider payloads through the contract.
+Unknown fields are refused (`extra="forbid"`), so raw mail bodies or transport payloads cannot pass through the contract.
 
 ## Ownership
 
 | Responsibility | Owner | Not owned by |
 | --- | --- | --- |
-| Provider auth, fetch, pagination, provider retries, extraction | Each connector | Reconciliation |
-| Stable `external_id`; same-source re-delivery, provider modifications and removals expressed as candidates | Each connector | Reconciliation (does not re-derive provider identity) |
-| Connection status, freshness, attention warnings, cursor, sync lease, credential sealing, keyed identifier digests | `ingestion.connections` + `IngestionHub` (shared) | Connectors (they call it) |
-| Evidence storage, cross-source matching, event grouping, review queue, reviewed batches | Reconciliation (`ingestion.reconcile`, single owner, wave 2) | Connectors |
-| Account mapping (hint to `financial_accounts` row) | Reconciliation, confirmed by the person | Connectors |
-| Corrections from sources after acceptance (amount changed, removed) | Reconciliation raises a review item; the person corrects through existing activity correction | Anyone silently editing canonical rows |
-| Canonical writes, money rules, idempotency, household projection | `MoneyService` and existing recording owners | Ingestion |
+| Saved observations and event state | Reconciliation | The ledger |
+| Canonical writes, money rules, idempotency | `MoneyService` and existing recording owners | Source cleanup |
+| Existing grants and unreviewed-source cleanup | `IngestionHub.disconnect` and its registered cleanup adapters | Reconciliation does not revoke credentials |
 
 ### Deduplication rules (reconciliation)
 
@@ -112,46 +66,13 @@ email bodies or provider payloads through the contract.
 ## Disconnect, retention and credentials
 
 - **Disconnect** (`POST /api/v1/financial-connections/{id}/disconnect`) tries
-  provider revocation (Plaid `/item/remove`, Google token revocation), then
+  revocation of any saved grant, then
   always deletes the stored credential, cursor and lease, then deletes
   unreviewed drafts from that connection. Confirmed activity is the person's
   record and stays, with minimal provenance (source kind, dates, external id).
   A failed provider revocation is reported so the person can revoke there too.
 - **Retention:** candidates keep extracted fields, a capped excerpt and
   attachment references, never full email bodies or provider payloads.
-- **Credentials** are sealed with AES-256-GCM under `ARGUS_INGESTION_SECRET_KEY`,
-  bound to `source:connection_id`. Without the key, credential-storing
-  connectors stay off.
+- **Previously stored credentials** remain bound to `source:connection_id`. The account-erasure process keeps a pending grant if it cannot decrypt and revoke it.
 - **Untrusted content:** email bodies, attachments and notification text are
   data. No model or rule executes them; extraction outputs only contract fields.
-
-## Delivery waves
-
-| Wave | Branch | Base | Depends on |
-| --- | --- | --- | --- |
-| 0 Contract and connection state | `claude/ingestion-contract` | `15e57931584b21dd7f9e453dbeb9127fc4b8cff3` | none |
-| 1A Plaid | `claude/ingestion-plaid` | fresh integration | wave 0 (one-way merge) |
-| 1B Gmail | `claude/ingestion-gmail` | fresh integration | wave 0 (one-way merge) |
-| 1C Apple Shortcuts | `claude/ingestion-shortcuts` | fresh integration | wave 0 (one-way merge) |
-| 2 Reconciliation and review | `claude/ingestion-reconciliation` | fresh integration | waves 0, 1A-C |
-
-Each worker branch starts from freshly fetched `codex/private-alpha-next`,
-records its base and merges unmerged dependencies one way. No branch is rebased.
-
-## Verification levels
-
-Evidence is labeled with the level it actually reached:
-
-- **Sandbox:** Plaid Sandbox through server-side credentials.
-- **Mocked provider:** Gmail API and OAuth replayed from recorded,
-  synthetic fixtures until a Google Cloud OAuth client and an explicitly
-  authorized test inbox exist.
-- **Physical device:** Shortcuts behavior on a real iPhone. Simulator or VM
-  runs cannot prove Wallet or notification automation.
-
-## Open founder decisions
-
-- Automatic acceptance policy for any feed (not authorized; drafts only).
-- Google OAuth verification and security assessment for Gmail production.
-- Plaid production access, pricing and institution coverage beyond Sandbox.
-- Native review presentation adoption with the iPhone delivery owner.

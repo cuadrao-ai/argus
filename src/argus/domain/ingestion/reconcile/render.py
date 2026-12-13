@@ -117,7 +117,6 @@ def event_view(
     *,
     existing_activity_matches: list[str],
     recorded_duplicates: list[str],
-    account_shared: bool | None,
 ) -> dict[str, Any]:
     return {
         "id": event.id,
@@ -140,7 +139,6 @@ def event_view(
         },
         "resolution": {k: v for k, v in event.resolution.items() if k not in _INTERNAL},
         "unresolved": unresolved(event, observations, facts),
-        "account_shared_with_household": account_shared,
         "observations": [observation_view(o) for o in observations],
         "created_at": event.created_at,
         "updated_at": event.updated_at,

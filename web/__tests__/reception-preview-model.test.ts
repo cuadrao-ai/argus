@@ -5,14 +5,14 @@ import { createFixtureBusinessDataSource } from "@/components/business-app/fixtu
 import { receptionMatches, receptionRows, receptionIndexMatches, receptionDocumentTitle, receptionTarget, listoItem, rowLabel } from "@/components/business-app/recepcion/reception-model";
 
 async function sample() {
-  const source = createFixtureBusinessDataSource({ chatAvailable: true });
+  const source = createFixtureBusinessDataSource();
   const receipts = await source.receipts("all");
   const emails = await source.emailDeliveries();
   return { receipts, emails, rows: receptionRows(receipts, [], emails) };
 }
 
 test("a receipt, a note and an email each show the label the server sent, and the sample has a row of every label", async () => {
-  const source = createFixtureBusinessDataSource({ chatAvailable: true });
+  const source = createFixtureBusinessDataSource();
   const rows = receptionRows(await source.receipts("all"), (await source.captures(50, "inbox")).items, await source.emailDeliveries());
   for (const kind of ["receipt", "note", "email"] as const) {
     const row = rows.find(item => item.kind === kind);

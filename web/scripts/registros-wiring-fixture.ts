@@ -8,7 +8,7 @@ import { dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
 const fixture = createBusinessReportHttpFixture();
 fixture.records[0].gross_amount = "9007199254740993.01";
 fixture.records[0].recorded_amount = "9007199254740993.01";
-const fixtureSource = createFixtureBusinessDataSource({ chatAvailable: false });
+const fixtureSource = createFixtureBusinessDataSource();
 const workspace = await fixtureSource.workspace();
 const sampleDossier = await fixtureSource.dossier(dossierFixtureIds.ready);
 const originalFiles = new Map(fixture.records.map(row => [row.draft_id, row.attachment_sources?.[0]]));

@@ -72,7 +72,7 @@ async function mountForm({permissions=OWNER,live=true,language="en",name="La Pal
  const {BusinessContext}=await import("@/components/business-app/BusinessWorkspace");
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
  const {default:Form}=await import("@/components/business-app/BusinessInvitationForm");
- const fixture=createFixtureBusinessDataSource({chatAvailable:false});
+ const fixture=createFixtureBusinessDataSource();
  const context={source:live?{...fixture,mode:"live"}:fixture,chosen:{...space(permissions),name},reload:()=>{}} as unknown as BusinessContextValue;
  const form=(close:()=>void,onRefused?:(error:unknown)=>void)=><BusinessContext.Provider value={context}><Form onClose={close} onRefused={onRefused}/></BusinessContext.Provider>;
  const refusals:unknown[]=[];
@@ -471,7 +471,7 @@ test("dismissing send results refreshes the open Acceso list, whichever door ope
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
  const {default:Form}=await import("@/components/business-app/BusinessInvitationForm");
  const {default:Access}=await import("@/app/design-workspace/BusinessAccessPreview");
- const context={source:{...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live"},chosen:space(OWNER),reload:()=>{}} as unknown as BusinessContextValue;
+ const context={source:{...createFixtureBusinessDataSource(),mode:"live"},chosen:space(OWNER),reload:()=>{}} as unknown as BusinessContextValue;
  const page=await render(close=><BusinessContext.Provider value={context}><Access/><Form onClose={close}/></BusinessContext.Provider>);
  try{
   await page.settle(()=>page.host.textContent?.includes("miembro@example.test")===true);
@@ -495,7 +495,7 @@ async function mountWorkspace(permissions:string[],invitationsAvailable=false){
  const {setChosenGrant}=await import("@/lib/business-grant");
  setChosenGrant(null);
  const chosen=space(permissions);
- const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[chosen],spaceDirectory:async()=>({spaces:[chosen],closed_spaces:[],invitations_available:invitationsAvailable})};
+ const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[chosen],spaceDirectory:async()=>({spaces:[chosen],closed_spaces:[],invitations_available:invitationsAvailable})};
  const state:{panel:string;ready:boolean}={panel:"",ready:false};
  function Probe(){
   const workspace=useChatWorkspace();const business=useBusiness();

@@ -44,34 +44,6 @@ def empty() -> dict[str, Any]:
     }
 
 
-def shared_links(connection: Any, user_id: str) -> list[dict[str, Any]]:
-    """Current canonical consent supplies internal claim dependencies only."""
-    return [
-        dict(
-            claim_id=str(cid),
-            activity_owner_id=str(activity_owner),
-            occurrence_id=str(oid) if oid else None,
-            activity_id=str(aid),
-            expectation_id=str(eid) if eid else None,
-            goal_id=str(gid) if gid else None,
-            debt_plan_id=str(did) if did else None,
-            snapshot=snapshot,
-            attribution=attribution,
-            purpose=purpose,
-            released=released is not None,
-            retained=ended is not None,
-            retained_applied=applied,
-        )
-        for cid, oid, activity_owner, aid, eid, gid, did, snapshot, attribution, purpose, released, ended, applied in connection.execute(
-            "select l.claim_id,l.occurrence_id,l.activity_owner_id,l.activity_id,l.expectation_id,l.goal_id,l.debt_plan_id,l.snapshot,l.attribution,l.purpose,l.released_at,r.membership_ended_at,r.last_applied_minor "
-            "from public.financial_plan_links l join public.household_plan_bindings b on b.id=l.binding_id "
-            "left join public.household_plan_archived_claims r on r.binding_id=l.binding_id and r.claim_id=l.claim_id "
-            "where l.user_id=%s and b.departed_at is null and b.revoked_at is null",
-            (user_id,),
-        ).fetchall()
-    ]
-
-
 def claim_owners(user_id: str, links: list[dict[str, Any]]) -> set[str]:
     return {
         user_id,
@@ -155,36 +127,42 @@ def load(connection: Any, user_id: str, repository: Any = None) -> dict[str, Any
             )
         )
     if repository is not None:
-        from argus.domain.recording import canonical_groups
-        from argus.domain.recording.money_reads import render_activity
-
-        state["_shared_links"] = shared_links(connection, user_id)
-        canonical = canonical_groups.load(
-            repository,
-            connection,
-            claim_owners(user_id, state["_shared_links"]),
-            scope=PERSONAL,
-        )
-        state["_canonical_groups"] = canonical
-        state["_canonical_records"] = canonical.records
-        state["_canonical_activities"] = {
-            aid: render_activity(aid, canonical.history[aid], revision)
-            for aid, revision in canonical.current.items()
-        }
-        # Foreign pool state stays internal. The existing single pool reducer uses
-        # current full groups, while public account positions remain owner-only.
-        state["_claim_pool_states"] = {
-            owner: load(connection, owner)
-            for owner in {
-                link["attribution"]["destination_owner_id"]
-                for link in state["_shared_links"]
-                if link["purpose"] == "goal_saving"
-                and not link["released"]
-                and not link["retained"]
-            }
-            if owner != user_id
-        }
+        attach_activity_context(connection, user_id, repository, state, [])
     return state
+
+
+def attach_activity_context(
+    connection: Any, user_id: str, repository: Any, state: dict[str, Any], links: list[dict[str, Any]]
+) -> None:
+    from argus.domain.recording import canonical_groups
+    from argus.domain.recording.money_reads import render_activity
+
+    state["_shared_links"] = links
+    canonical = canonical_groups.load(
+        repository,
+        connection,
+        claim_owners(user_id, state["_shared_links"]),
+        scope=PERSONAL,
+    )
+    state["_canonical_groups"] = canonical
+    state["_canonical_records"] = canonical.records
+    state["_canonical_activities"] = {
+        aid: render_activity(aid, canonical.history[aid], revision)
+        for aid, revision in canonical.current.items()
+    }
+    # Foreign pool state stays internal. The existing single pool reducer uses
+    # current full groups, while public account positions remain owner-only.
+    state["_claim_pool_states"] = {
+        owner: load(connection, owner)
+        for owner in {
+            link["attribution"]["destination_owner_id"]
+            for link in state["_shared_links"]
+            if link["purpose"] == "goal_saving"
+            and not link["released"]
+            and not link["retained"]
+        }
+        if owner != user_id
+    }
 
 
 def read(repository: Any, user_id: str) -> tuple[dict[str, Any], list[StoredAccount]]:
@@ -270,7 +248,7 @@ def write(
         from argus.domain.recording.canonical_groups import VisibleAccounts, owner_closure
 
         owners = owner_closure(
-            connection, claim_owners(user_id, shared_links(connection, user_id))
+            connection, {user_id}
         )
         for owner in owners:
             owner_lock(connection, owner)
@@ -291,7 +269,7 @@ def write(
         # newly discovered owner out of order or reducing an incomplete original.
         if not set(
             owner_closure(
-                connection, claim_owners(user_id, shared_links(connection, user_id))
+                connection, {user_id}
             )
         ) <= set(owners):
             raise StaleVersion()

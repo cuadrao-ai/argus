@@ -43,7 +43,7 @@ async function mountSwitcher(shell:ChatShellBridge,capability:()=>boolean,permis
  const {setChosenGrant}=await import("@/lib/business-grant");
  const chosen=space(permissions);
  setChosenGrant(null);
- const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[chosen],spaceDirectory:async()=>({spaces:[chosen],closed_spaces:[],invitations_available:capability()})};
+ const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[chosen],spaceDirectory:async()=>({spaces:[chosen],closed_spaces:[],invitations_available:capability()})};
  let reload:()=>void=()=>{};
  let choose=(_grant:string|null)=>{};
  function Probe(){
@@ -80,7 +80,7 @@ async function mountLiveAcceso(states:()=>AccessWire,permissions=OWNER,options?:
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
  const {default:Access}=await import("@/app/design-workspace/BusinessAccessPreview");
  const chosen=space(permissions);
- const context={source:{...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live"},chosen,reload:()=>window.dispatchEvent(new Event(businessAccessChangedEvent))} as never;
+ const context={source:{...createFixtureBusinessDataSource(),mode:"live"},chosen,reload:()=>window.dispatchEvent(new Event(businessAccessChangedEvent))} as never;
  const page=await mountTree(<BusinessContext.Provider value={context}><Access/></BusinessContext.Provider>);
  await page.settle(()=>page.host.querySelector("[data-testid=business-access-preview]")!==null);
  return page;
@@ -95,7 +95,7 @@ test("desktop sidebar hides invite until directory is ready",{timeout:10000},asy
  const {useChatWorkspace}=await import("@/components/chat/ChatWorkspace");
  const {setChosenGrant}=await import("@/lib/business-grant");
  setChosenGrant(null);
- const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[chosen],spaceDirectory:()=>new Promise(resolve=>{const finish=()=>resolve({spaces:[chosen],closed_spaces:[],invitations_available:true});bag.done?finish():setTimeout(finish,60);})};
+ const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[chosen],spaceDirectory:()=>new Promise(resolve=>{const finish=()=>resolve({spaces:[chosen],closed_spaces:[],invitations_available:true});bag.done?finish():setTimeout(finish,60);})};
  function Probe(){const workspace=useChatWorkspace();useEffect(()=>{workspace?.onShellChange?.(desktopShell);},[workspace]);return <header>{workspace?.sidebarHeader?.(desktopShell)}</header>;}
  const page=await mountTree(<BusinessConsentTestProvider accepted><BusinessWorkspaceProvider source={source as never} userId="mock-auth-user"><Probe/></BusinessWorkspaceProvider></BusinessConsentTestProvider>);
  await page.settle(()=>document.querySelector("button[aria-haspopup=menu]")!==null);
@@ -133,7 +133,7 @@ test("invite hides as soon as directory reload starts",{timeout:10000},async()=>
  const {useChatWorkspace}=await import("@/components/chat/ChatWorkspace");
  const {setChosenGrant}=await import("@/lib/business-grant");
  setChosenGrant(null);
- const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[chosen],spaceDirectory:()=>new Promise(resolve=>{const finish=()=>resolve({spaces:[chosen],closed_spaces:[],invitations_available:available});if(hold)setTimeout(finish,120);else finish();})};
+ const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[chosen],spaceDirectory:()=>new Promise(resolve=>{const finish=()=>resolve({spaces:[chosen],closed_spaces:[],invitations_available:available});if(hold)setTimeout(finish,120);else finish();})};
  let reload=()=>{};
  const {useBusiness}=await import("@/components/business-app/BusinessWorkspace");
  function Probe(){const workspace=useChatWorkspace();const business=useBusiness();reload=business.reload;useEffect(()=>{workspace?.onShellChange?.(desktopShell);},[workspace]);return <header>{workspace?.sidebarHeader?.(desktopShell)}</header>;}
@@ -160,7 +160,7 @@ test("directory reload error keeps invite closed",{timeout:10000},async()=>{
  const {useChatWorkspace}=await import("@/components/chat/ChatWorkspace");
  const {setChosenGrant}=await import("@/lib/business-grant");
  setChosenGrant(null);
- const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[chosen],spaceDirectory:()=>fail?Promise.reject(new Error("directory down")):Promise.resolve({spaces:[chosen],closed_spaces:[],invitations_available:true})};
+ const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[chosen],spaceDirectory:()=>fail?Promise.reject(new Error("directory down")):Promise.resolve({spaces:[chosen],closed_spaces:[],invitations_available:true})};
  let reload=()=>{};
  function Probe(){const workspace=useChatWorkspace();const business=useBusiness();reload=business.reload;useEffect(()=>{workspace?.onShellChange?.(desktopShell);},[workspace]);return <header>{workspace?.sidebarHeader?.(desktopShell)}</header>;}
  const page=await mountTree(<BusinessConsentTestProvider accepted><BusinessWorkspaceProvider source={source as never} userId="mock-auth-user"><Probe/></BusinessWorkspaceProvider></BusinessConsentTestProvider>);
@@ -217,7 +217,7 @@ test("switching businesses erases the previous draft and does not restore it",{t
  const businessB=space(OWNER,"Negocio B");
  businessB.grant_id="grant-b";
  setChosenGrant(businessA.grant_id);
- const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[businessA,businessB],spaceDirectory:async()=>({spaces:[businessA,businessB],closed_spaces:[],invitations_available:true})};
+ const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[businessA,businessB],spaceDirectory:async()=>({spaces:[businessA,businessB],closed_spaces:[],invitations_available:true})};
  function Probe(){
   const workspace=useChatWorkspace();
   const business=useBusiness();

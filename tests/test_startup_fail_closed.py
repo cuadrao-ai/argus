@@ -39,10 +39,8 @@ def startup(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[FastAPI, Mock, li
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "memory")
     for module, stem in (
-        ("personalization_memory", "personalization_memory"),
         ("financial_accounts", "financial_accounts"),
         ("ingestion", "ingestion"),
-        ("households", "households"),
         ("apple_sign_in", "apple_sign_in"),
     ):
         for prefix in ("start", "stop"):
@@ -170,7 +168,7 @@ def gateway_config(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock, str]:
     client, auth = Mock(), Mock()
     monkeypatch.setattr(supabase_gateway, "create_client", client)
     monkeypatch.setattr(supabase_gateway, "_auth_client_factory", auth)
-    monkeypatch.setattr(supabase_gateway, "history_reader_for_database_url", Mock())
+    monkeypatch.setattr(supabase_gateway, "identity_pool_for_database_url", Mock())
     return client, auth, service_key
 
 

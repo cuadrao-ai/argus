@@ -127,23 +127,19 @@ def test_there_is_no_override_parameter() -> None:
     assert "override" not in inspect.signature(guard.refuse_unless_staging).parameters
 
 
-def test_plaid_must_be_sandbox_with_credentials() -> None:
-    guard.refuse_unless_plaid_sandbox(
-        {
-            "PLAID_ENV": "sandbox",
-            "PLAID_CLIENT_ID": "client",
-            "PLAID_SECRET": "secret",
-            "CUADRAO_INGESTION_SECRET_KEY": "key",
-        }
-    )
-    with pytest.raises(guard.StagingRefused):
-        guard.refuse_unless_plaid_sandbox(
-            {
-                "PLAID_ENV": "production",
-                "PLAID_CLIENT_ID": "client",
-                "PLAID_SECRET": "secret",
-                "CUADRAO_INGESTION_SECRET_KEY": "key",
-            }
-        )
-    with pytest.raises(guard.StagingRefused):
-        guard.refuse_unless_plaid_sandbox({"PLAID_ENV": "sandbox"})
+def test_seed_reset_reads_only_its_business_and_has_no_grant_options():
+    from unittest.mock import Mock
+
+    from argus.domain.owner_scope import BusinessSpace
+
+    seed = importlib.import_module("business_month_seed")
+    for retired in ("--with-plaid", "--revoke-old-seed-grants"):
+        with pytest.raises(SystemExit):
+            seed.parse_args(["--reset", retired])
+    scope = BusinessSpace("seed-business")
+    hub = Mock()
+    hub.list.return_value = []
+    seed._reset(hub, Mock(), "seed-owner", scope)
+    hub.list.assert_called_once_with(user_id="seed-owner", scope=scope)
+    hub.register.assert_not_called()
+    hub.disconnect.assert_not_called()

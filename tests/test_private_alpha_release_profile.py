@@ -63,14 +63,6 @@ def _settings_tool(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_invite_code_surfaces_are_declared_off_by_default() -> None:
-    from argus.domain.household.invite_codes import CODE_FLAGS
-
-    production = _production("api")
-    for flag in CODE_FLAGS:
-        assert production[flag] == {"value": "false"}
-
-
 def test_release_profile_is_non_secret_and_holds_no_environment() -> None:
     profile = _profile()
     serialized = json.dumps(profile).lower()
@@ -242,7 +234,6 @@ def test_public_account_access_is_open_in_env_template() -> None:
     backend_example = (ROOT / ".env.example").read_text(encoding="utf-8")
 
     assert "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=true" in backend_example
-    assert "ARGUS_DISCOVERY_GLOBAL_DAILY_CEILING=500" in backend_example
 
 
 def test_profile_utility_validates_and_hashes_the_profile_with_the_manifest() -> None:

@@ -11,7 +11,7 @@ describe("the clock every test starts from", () => {
   });
 
   test("keeps the sample records inside the default month", async () => {
-    const source = createFixtureBusinessDataSource({ chatAvailable: false });
+    const source = createFixtureBusinessDataSource();
     const thisMonth = await source.expenses("2026-10-01", null);
     const everything = await source.expenses("2000-01-01", null);
     assert.ok(everything.length > 0);

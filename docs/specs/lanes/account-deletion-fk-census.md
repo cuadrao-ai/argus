@@ -16,9 +16,9 @@ A plain delete fails. The first error is the `retain_foreign_activity` trigger: 
 - **One trigger blocks:** `retain_foreign_activity` on `financial_activity_groups`.
 - **One check blocks:** `households_check`. `households.admin_user_id` is ON DELETE SET NULL, but an active household must have an admin, so the SET NULL itself fails.
 
-Eight more blocking-type keys had rows in the probes and never fired:
+Six more blocking-type keys had rows in the probes and never fired:
 
-- **Six run between the person's own rows and go in the same cascade:** the three asset debt-link keys, `memory_records` → `memory_consent_actions` (seeded with a reconciliation still pending), `run_context_packets` → `context_packets` (from the guest probe), and the deferred `financial_activity_groups` → current revision.
+- **Four run between the person's own rows and go in the same cascade:** the three asset debt-link keys and the deferred `financial_activity_groups` → current revision.
 - **Two restrict in the catalog, but their rows go first through another cascade:** `financial_goal_allocations.contributor_membership_id` goes through the person's own account, and `financial_plan_links` (`budget_id`, `user_id`) goes through the plan owner's `user_id`.
 
 Lane 6 shouldn't rely on that order once it re-keys rows.
@@ -83,15 +83,6 @@ Once the blockers are lifted, the cascade removes or changes these rows. "Protec
 | `households` | 0 | 1 |  | 1 |  |
 | `invite_referrals` | 0 | 3 |  | 2 |  |
 | `invite_sender_refs` | 1 | 0 |  |  |  |
-| `memory_candidates` | 1 | 0 |  |  |  |
-| `memory_consent_actions` | 1 | 0 |  |  |  |
-| `memory_prompt_history` | 1 | 0 |  |  |  |
-| `memory_provenance` | 1 | 0 |  |  |  |
-| `memory_provider_cleanup` | 1 | 0 |  |  |  |
-| `memory_provider_projections` | 1 | 0 |  |  |  |
-| `memory_reconciliations` | 1 | 0 |  |  |  |
-| `memory_records` | 1 | 0 |  |  |  |
-| `memory_settings` | 1 | 0 |  |  |  |
 | `messages` | 1 | 0 |  |  |  |
 | `profiles` | 1 | 0 |  |  |  |
 
@@ -158,8 +149,6 @@ Every uuid column whose name marks a person or a membership, or that has a forei
 |---|---|---|
 | `argus_private.account_deletion_runs.user_id` | yes | **none** |
 | `apple_sign_in_credentials.user_id` | no | `auth.users` RESTRICT |
-| `backtest_jobs.user_id` | no | `profiles` CASCADE |
-| `backtest_runs.user_id` | no | `profiles` CASCADE |
 | `beta_admissions.user_id` | no | `auth.users` CASCADE |
 | `beta_invitations.created_by` | yes | `auth.users` SET NULL |
 | `beta_invite_quota_grants.granted_by` | yes | `auth.users` SET NULL |
@@ -181,14 +170,8 @@ Every uuid column whose name marks a person or a membership, or that has a forei
 | `business_turns.actor_id` | no | `auth.users` CASCADE |
 | `business_whatsapp_ai_consents.owner_id` | no | No direct FK. The insertion trigger verifies the person against the linked sender. Erasing the account deletes its consent receipts, including those whose link is retained for masked attribution. |
 | `chat_turn_lifecycles.user_id` | no | `profiles` CASCADE |
-| `collection_strategies.user_id` | no | `profiles` CASCADE |
-| `collections.user_id` | no | `profiles` CASCADE |
-| `context_packets.user_id` | no | `profiles` CASCADE |
 | `conversation_read_states.user_id` | no | `conversations` CASCADE; `profiles` CASCADE |
 | `conversations.user_id` | no | `spaces` CASCADE; `profiles` CASCADE |
-| `cost_ledger_entries.user_id` | yes | `profiles` SET NULL |
-| `decision_notes.user_id` | no | `profiles` CASCADE |
-| `evidence_artifacts.user_id` | no | `profiles` CASCADE |
 | `feedback.user_id` | yes | `profiles` SET NULL |
 | `financial_account_idempotency.user_id` | no | `auth.users` CASCADE |
 | `financial_accounts.user_id` | no | `spaces` CASCADE; `auth.users` CASCADE |
@@ -255,28 +238,13 @@ Every uuid column whose name marks a person or a membership, or that has a forei
 | `household_plan_receipts.membership_id` | no | `household_members` RESTRICT |
 | `households.admin_user_id` | yes | `auth.users` SET NULL |
 | `households.created_by` | yes | `auth.users` SET NULL |
-| `idea_versions.user_id` | no | `profiles` CASCADE |
-| `ideas.user_id` | no | `profiles` CASCADE |
 | `invite_referrals.acceptor_user_id` | yes | `auth.users` SET NULL |
 | `invite_referrals.sender_user_id` | yes | `auth.users` SET NULL |
 | `invite_sender_refs.user_id` | no | `auth.users` CASCADE |
-| `memory_candidates.owner_id` | no | `profiles` CASCADE |
-| `memory_consent_actions.owner_id` | no | `profiles` CASCADE |
-| `memory_prompt_history.owner_id` | no | `profiles` CASCADE |
-| `memory_provenance.owner_id` | no | `profiles` CASCADE; `memory_candidates` CASCADE; `memory_records` CASCADE |
-| `memory_provider_cleanup.owner_id` | no | `profiles` CASCADE |
-| `memory_provider_projections.owner_id` | no | `memory_records` CASCADE |
-| `memory_reconciliations.owner_id` | no | `profiles` CASCADE |
-| `memory_records.owner_id` | no | `profiles` CASCADE; `memory_consent_actions` RESTRICT |
-| `memory_settings.owner_id` | no | `profiles` CASCADE |
 | `messages.user_id` | no | `profiles` CASCADE |
 | `profile_photos.user_id` | no | `auth.users` CASCADE |
 | `profiles.id` | no | `auth.users` CASCADE |
-| `public_excerpt_snapshots.owner_id` | no | `profiles` CASCADE |
-| `route_receipts.user_id` | yes | `profiles` SET NULL |
-| `run_context_packets.user_id` | no | `profiles` CASCADE |
 | `spaces.created_by` | no | `auth.users` CASCADE |
-| `strategies.user_id` | no | `profiles` CASCADE |
 | `usage_counters.user_id` | no | `profiles` CASCADE |
 
 ## Full census
@@ -554,44 +522,14 @@ Migration `20261018230000_business_month_close.sql` adds four foreign keys. A se
 | Table | Column(s) | References | On delete | On update | Deferrable | Re-key to a placeholder | Plain delete, live probe | Lane 6 must |
 |---|---|---|---|---|---|---|---|---|
 | `apple_sign_in_credentials` | `user_id` | `auth.users` | RESTRICT | NO ACTION | no | Points straight at `auth.users`: a placeholder id must be a real `auth.users` row, or this key must change. The column is `not null`. | Catalog only. The probes had no rows here | **Step 2, before step 7 (#793).** RESTRICT on purpose: the account delete is refused while a token is stored. Revocation is a step in the resumable run. The run calls #793's `revoke()`, which on integration today raises `AppleRevocationPending` for every Apple error. On Apple 200 the row is deleted and the run continues. On `invalid_grant` (already revoked) the row is deleted too: by the run's `delete_if_unchanged` today, by `revoke()` once #802 lands. On a transient failure the run stays pending and retries, and the account delete waits. On `credential_unreadable` (key rotated) nothing can be revoked: #802's owner-only `discard_unreadable` deletes the row and the run records `apple_revoke: unrecoverable`; until #802 lands the step stays pending. No token is logged. |
-| `backtest_jobs` | `confirmation_message_id` | `messages` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `backtest_jobs` | `conversation_id` | `conversations` | CASCADE | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `backtest_jobs` | `request_message_id` | `messages` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `backtest_jobs` | `result_run_id` | `backtest_runs` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `backtest_jobs` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `backtest_runs` | `conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `backtest_runs` | `strategy_id` | `strategies` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `backtest_runs` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `chat_turn_lifecycles` | `assistant_message_id` | `messages` | SET NULL | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. It sets a link to null between two of the person's own rows that both go at step 7. |
 | `chat_turn_lifecycles` | `conversation_id` | `conversations` | CASCADE | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `chat_turn_lifecycles` | `turn_id` | `messages` | CASCADE | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `chat_turn_lifecycles` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `collection_strategies` | `collection_id` | `collections` | CASCADE | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `collection_strategies` | `strategy_id` | `strategies` | CASCADE | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `collection_strategies` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `collections` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `context_packets` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `conversation_read_states` | `conversation_id, user_id` | `conversations` | CASCADE | CASCADE | no | Follows the parent's owner id through ON UPDATE CASCADE. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `conversation_read_states` | `user_id` | `profiles` | CASCADE | CASCADE | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `conversations` | `owner_space_id, user_id` | `spaces` | CASCADE | NO ACTION | deferrable | Composite owner key, ON UPDATE NO ACTION, not deferrable: neither side can change its owner id first. Moving it, to a new plan owner or a household's placeholder, needs this key made DEFERRABLE INITIALLY IMMEDIATE (not ON UPDATE CASCADE): update the parent and its children in place, keeping ids and revisions. The new id must also reach `auth.users` through the parent. | Catalog only. The probes had no rows here | None. A Business chat goes with the person's space at step 7. |
 | `conversations` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `cost_ledger_entries` | `backtest_job_id` | `backtest_jobs` | SET NULL | NO ACTION | no | No owner column. | Guest probe: sets 1 to null | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `cost_ledger_entries` | `backtest_run_id` | `backtest_runs` | SET NULL | NO ACTION | no | No owner column. | Guest probe: sets 1 to null | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `cost_ledger_entries` | `conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: sets 1 to null | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `cost_ledger_entries` | `message_id` | `messages` | SET NULL | NO ACTION | no | No owner column. | Guest probe: sets 1 to null | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `cost_ledger_entries` | `route_receipt_id` | `route_receipts` | SET NULL | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `cost_ledger_entries` | `user_id` | `profiles` | SET NULL | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: sets 1 to null | None. The cost row stays with no user id. Check in the lane PR that it holds no other identifier. |
-| `decision_notes` | `evidence_artifact_id` | `evidence_artifacts` | CASCADE | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `decision_notes` | `idea_id` | `ideas` | CASCADE | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `decision_notes` | `idea_version_id` | `idea_versions` | CASCADE | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `decision_notes` | `source_conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `decision_notes` | `source_message_id` | `messages` | SET NULL | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `decision_notes` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `evidence_artifacts` | `idea_id` | `ideas` | CASCADE | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `evidence_artifacts` | `idea_version_id` | `idea_versions` | CASCADE | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `evidence_artifacts` | `source_conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `evidence_artifacts` | `source_run_id` | `backtest_runs` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `evidence_artifacts` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `feedback` | `user_id` | `profiles` | SET NULL | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Sets 1 to null | **Step 6 first.** Clear the account email and the user id from `context`. SET NULL clears only the column and leaves the email (decision 16). The probe confirmed it. |
 | `guest_workspace_handoffs` | `destination_user_id` | `auth.users` | SET NULL | NO ACTION | no | Points straight at `auth.users`: a placeholder id must be a real `auth.users` row, or this key must change. The column is nullable, so it can be set to null instead. | Catalog only. The probes had no rows here | None. It sets to null. |
 | `guest_workspace_handoffs` | `source_conversation_id` | `conversations` | CASCADE | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. It's the person's own data. |
@@ -599,42 +537,10 @@ Migration `20261018230000_business_month_close.sql` adds four foreign keys. A se
 | `guest_workspaces` | `claimed_by` | `profiles` | SET NULL | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Catalog only. The probes had no rows here | None. It sets to null. |
 | `guest_workspaces` | `conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
 | `guest_workspaces` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. Guests go through the same command (acceptance). The workspace goes with `profiles`. |
-| `idea_versions` | `idea_id` | `ideas` | CASCADE | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `idea_versions` | `source_conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `idea_versions` | `source_run_id` | `backtest_runs` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `idea_versions` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `ideas` | `active_version_id` | `idea_versions` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `ideas` | `source_conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `ideas` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_candidates` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_consent_actions` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_prompt_history` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_provenance` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_provenance` | `owner_id, candidate_id` | `memory_candidates` | CASCADE | NO ACTION | no | Composite owner key, ON UPDATE NO ACTION, not deferrable: neither side can change its owner id first. Moving it, to a new plan owner or a household's placeholder, needs this key made DEFERRABLE INITIALLY IMMEDIATE (not ON UPDATE CASCADE): update the parent and its children in place, keeping ids and revisions. The new id must also reach `auth.users` through the parent. | Catalog only. The probes had no rows here | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_provenance` | `owner_id, record_id` | `memory_records` | CASCADE | NO ACTION | no | Composite owner key, ON UPDATE NO ACTION, not deferrable: neither side can change its owner id first. Moving it, to a new plan owner or a household's placeholder, needs this key made DEFERRABLE INITIALLY IMMEDIATE (not ON UPDATE CASCADE): update the parent and its children in place, keeping ids and revisions. The new id must also reach `auth.users` through the parent. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_provider_cleanup` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_provider_projections` | `owner_id, record_id` | `memory_records` | CASCADE | NO ACTION | no | Composite owner key, ON UPDATE NO ACTION, not deferrable: neither side can change its owner id first. Moving it, to a new plan owner or a household's placeholder, needs this key made DEFERRABLE INITIALLY IMMEDIATE (not ON UPDATE CASCADE): update the parent and its children in place, keeping ids and revisions. The new id must also reach `auth.users` through the parent. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_reconciliations` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `memory_records` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. It goes with `profiles` at step 7. The probe confirmed it. |
-| `memory_records` | `owner_id, consent_action_id, candidate_id` | `memory_consent_actions` | RESTRICT | NO ACTION | no | Composite owner key, ON UPDATE NO ACTION, not deferrable: neither side can change its owner id first. Moving it, to a new plan owner or a household's placeholder, needs this key made DEFERRABLE INITIALLY IMMEDIATE (not ON UPDATE CASCADE): update the parent and its children in place, keeping ids and revisions. The new id must also reach `auth.users` through the parent. | 1 removed inside the person's own cascade, doesn't block | None. This RESTRICT sits inside the person's own cascade, and the probe confirmed it doesn't block, even with a reconciliation pending. `guard_memory_record_delete` lets it through once the profile is gone. |
-| `memory_settings` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `messages` | `conversation_id` | `conversations` | CASCADE | NO ACTION | no | No owner column. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `messages` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `profile_photos` | `user_id` | `auth.users` | CASCADE | NO ACTION | no | Points straight at `auth.users`: a placeholder id must be a real `auth.users` row, or this key must change. The column is `not null`. No re-key: a placeholder has no photo. | Catalog only. The probes had no rows here. | None. The row goes at step 7. The object it names (`people/{user_id}/{sha256}.webp` in the private `profile-images` bucket) goes in the `storage` step, with anything else in `people/{user_id}/`, beside the retained document sources. |
 | `profiles` | `id` | `auth.users` | CASCADE | NO ACTION | no | Points straight at `auth.users`: a placeholder id must be a real `auth.users` row, or this key must change. The column is `not null`. | Cascades 1 | None. It goes at step 7 and takes the chat, research and memory tree with it. |
-| `public_excerpt_snapshots` | `evidence_artifact_id` | `evidence_artifacts` | SET NULL | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `public_excerpt_snapshots` | `owner_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Catalog only. The probes had no rows here | None. Public links the person published stop working. It's their own content. |
-| `public_excerpt_snapshots` | `source_conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `public_excerpt_snapshots` | `source_run_id` | `backtest_runs` | SET NULL | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `route_receipts` | `conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: sets 1 to null | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `route_receipts` | `message_id` | `messages` | SET NULL | NO ACTION | no | No owner column. | Guest probe: sets 1 to null | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `route_receipts` | `run_id` | `backtest_runs` | SET NULL | NO ACTION | no | No owner column. | Guest probe: sets 1 to null | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `route_receipts` | `user_id` | `profiles` | SET NULL | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: sets 1 to null | None. The route receipt stays with no user id. Check in the lane PR that it holds no other identifier. |
-| `run_context_packets` | `context_packet_id` | `context_packets` | RESTRICT | NO ACTION | no | No owner column. | Guest probe: 1 removed inside the person's own cascade, doesn't block | None. This RESTRICT sits inside the person's own cascade from `profiles`. The guest probe confirmed it doesn't block. |
-| `run_context_packets` | `run_id` | `backtest_runs` | CASCADE | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `run_context_packets` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
-| `strategies` | `conversation_id` | `conversations` | SET NULL | NO ACTION | no | No owner column. | Guest probe: cascades 1 | None. It sets a link to null between two of the person's own rows that both go at step 7. |
-| `strategies` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 1 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 | `usage_counters` | `user_id` | `profiles` | CASCADE | NO ACTION | no | Single-column key to `profiles`, not a composite owner key. The row follows that parent: it goes with the person's own rows, or is re-pointed to a placeholder's parent row. | Guest probe: cascades 2 | None. The person's own chat, research or memory data. It goes with `profiles` at step 7 and nothing is shared. |
 
 ## How the probe works
@@ -646,9 +552,9 @@ The fixture reuses the Household fixtures under `tests/household/`. Their real s
 - **Plans B owns, shared with A:** a bill and a goal. A pays into both, backs B's goal, and carries a 50% responsibility in each.
 - **A #773 archive on a plan A owns:** C joins household 1, pays into a bill A owns, and leaves.
 - **Household 2:** B is admin. A joins, pays into B's bill, backs B's goal, and leaves, so departure archives pin A's activity under B's binding.
-- **A's own rows:** a Plaid connection, an asset linked to one debt and then re-linked to another, a profile, a conversation and message, an account-deletion feedback row, and a full memory graph with a reconciliation still pending.
+- **A's own rows:** a Plaid connection, an asset linked to one debt and then re-linked to another, a profile, a conversation and message, and an account-deletion feedback row.
 
-A second probe deletes a guest with the whole chat, research, route-receipt and cost-ledger graph from the guest cleanup tests. It goes through with no blocker.
+A second probe deletes a guest with a conversation, its messages, a guest workspace, usage counters, feedback and agent checkpoints. It goes through with no blocker.
 
 The probe runs `set constraints all immediate`, deletes A, and records each error. Then it lifts that one constraint, trigger or check inside the transaction and tries again until the delete goes through. Finally it compares every table before and after, and rolls everything back.
 

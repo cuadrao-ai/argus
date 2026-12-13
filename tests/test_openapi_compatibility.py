@@ -275,7 +275,7 @@ def test_conversation_routes_are_absent_from_both_contracts(generated: dict, che
     for document in (generated, checked):
         paths = document["paths"]
         assert "/api/v1/history" not in paths
-        assert not any(path.startswith("/api/v1/conversations") for path in paths)
+        assert not any(path.startswith(("/api/v1/conversations", "/api/v1/evidence-artifacts")) for path in paths)
 
 
 def test_server_timing_header_is_checked_in_as_the_app_declares_it(

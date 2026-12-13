@@ -177,9 +177,7 @@ def test_destination_amount_is_transfer_only(scene, kind):
         command(scene, **values)
 
 
-def test_hidden_source_denomination_is_absent_in_both_projections(scene, monkeypatch):
-    from argus.domain.household.access import AccountAccess, HouseholdFinancialScope
-    from argus.domain.household.projection import activity as household_activity
+def test_hidden_source_denomination_is_absent_in_personal_projection(scene, monkeypatch):
     from argus.domain.recording.money_reads import (
         groups,
         render_activity,
@@ -202,24 +200,13 @@ def test_hidden_source_denomination_is_absent_in_both_projections(scene, monkeyp
     records = scene[0].list_accounts(user_id=scene[1], scope=PERSONAL)
     history = groups(records)
     aid = saved["activity"]["activity_id"]
-    personal = visible_activity(render_activity(aid, history[aid]), {dest}, history)
-    scope = HouseholdFinancialScope(
-        scene[1],
-        "synthetic",
-        "synthetic",
-        1,
-        {dest: AccountAccess(scene[1], "Synthetic", "view")},
-        {},
-    )
-    household = household_activity(scope, records, aid)
-    for view in (personal, household["activity"]):
-        assert view["amount"] is None and view["amount_minor"] is None
-        assert view["currency"] == "USD" and view["currency_fraction_digits"] == 2
-        assert [
-            (leg["account_id"], leg["currency"], leg["amount"]) for leg in view["legs"]
-        ] == [(dest, "USD", "0.70")]
-        assert view["note"] is None and view["recorded_by"] is None
-    assert household["private_counterpart"] and not household["can_edit"]
+    view = visible_activity(render_activity(aid, history[aid]), {dest}, history)
+    assert view["amount"] is None and view["amount_minor"] is None
+    assert view["currency"] == "USD" and view["currency_fraction_digits"] == 2
+    assert [
+        (leg["account_id"], leg["currency"], leg["amount"]) for leg in view["legs"]
+    ] == [(dest, "USD", "0.70")]
+    assert view["note"] is None and view["recorded_by"] is None
 
 
 def test_old_serialized_requests_and_nested_envelopes_keep_exact_hashes():
@@ -341,7 +328,7 @@ def test_plan_matcher_never_credits_source_summary_for_mixed_pair(scene, monkeyp
     assert credit(actual, accepted, "funding", {}, []) is None
 
 
-def test_existing_personal_and_household_plan_envelopes_keep_frozen_hashes():
+def test_existing_personal_plan_envelopes_keep_frozen_hashes():
     import importlib
     import json
     from pathlib import Path
@@ -442,35 +429,6 @@ def test_replacing_destination_retires_exact_old_leg_and_preserves_replays(
         leg["amount_minor"]
         for leg in money.detail(user_id=scene[1], activity_id=aid, scope=PERSONAL)["legs"]
     ] == [100, 6100]
-
-
-def test_actual_goal_link_refuses_mixed_transfer_without_a_claim(scene, monkeypatch):
-    from argus.domain.recording.errors import RecordingInputError
-
-    from tests.financial_accounts.test_goals import link, setup_goal
-
-    monkeypatch.setenv("CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED", "true")
-    source, dest = (
-        account(scene, currency="USD"),
-        account(scene, "savings", currency="DOP"),
-    )
-    planner, _, goal = setup_goal(scene, dest)
-    money, body = command(
-        scene,
-        kind="transfer",
-        source_account_id=source,
-        destination_account_id=dest,
-        amount="1",
-        destination_amount="60",
-    )
-    actual = money.write(
-        user_id=scene[1], request=body, idempotency_key="mixed-goal", scope=PERSONAL
-    )["activity"]
-    before = planner.get(scene[1], goal["id"])
-    with pytest.raises(RecordingInputError, match="goal_contribution_mismatch"):
-        link(scene, planner, goal, actual)
-    assert planner.candidates(scene[1], goal["id"])["items"] == []
-    assert planner.get(scene[1], goal["id"]) == before
 
 
 @pytest.mark.parametrize(

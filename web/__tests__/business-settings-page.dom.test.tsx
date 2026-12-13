@@ -50,7 +50,7 @@ async function mount(query: string, space: GrantedSpace, overrides: Partial<Busi
   setChosenGrant(rememberedGrant ?? (space.role === "owner" ? null : space.grant_id));
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const source = { ...createFixtureBusinessDataSource({ chatAvailable: true }), spaces: async () => [space], ...overrides };
+  const source = { ...createFixtureBusinessDataSource(), spaces: async () => [space], ...overrides };
   const shell = { currentView: "workspace", conversationId: null, isBelowTablet: false, sidebarCollapsed: false, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined } as unknown as ChatShellBridge;
   let panel: BusinessPanelState = { kind: "overview" };
   let chosenReady = false;

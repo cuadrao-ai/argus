@@ -131,7 +131,6 @@ export type ChatWorkspace = Readonly<{
   id: string;
   /** The owning surface for shared settings and feedback controls. */
   conversationSurface: ConversationSurface;
-  chatAvailable: boolean;
   initialView: ChatShellView;
   profileInHeader: boolean;
   keyboardShortcuts?: readonly WorkspaceKeyboardShortcut[];

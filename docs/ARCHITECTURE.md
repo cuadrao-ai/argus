@@ -4,7 +4,7 @@
 
 **Status:** Active | **Alpha Architecture v1 Locked**
 **Audience:** Engineers, AI agents, founders
-**Purpose:** Define the existing runtime's technical boundaries and intended contracts. The [MVEE](specs/argus-minimum-viable-ecosystem-experience.md) owns product experience. New financial-record, ingestion, household, and native-client architecture remains to be designed through explicit scoped work.
+**Purpose:** Define the existing runtime's technical boundaries and intended contracts. The [MVEE](specs/argus-minimum-viable-ecosystem-experience.md) owns product experience. New financial-record, ingestion and native-client architecture remains to be designed through explicit scoped work.
 
 > [!IMPORTANT]
 > **Locked Status**: No structural architecture shifts (service ownership changes or protocol swaps) are allowed without explicit approval. Additive refinements and implementation detail documentation are permitted.
@@ -16,13 +16,8 @@
 
 # 1. Architecture Philosophy
 
-The existing conversational runtime and backtesting engine are infrastructure
-that the approved ecosystem carries forward.
+The investing chat and backtest engine are retired. Current services follow these principles:
 
-Their architectural responsibilities remain:
-
-- Preserve conversational state, grounded responses, and artifact continuity.
-- Keep quantitative execution reproducible and separate from interpretation.
 - Simplicity and speed are favored over premature complexity.
 - Systems should be modular enough to evolve without rewrites.
 - Launch speed matters more than theoretical perfection.
@@ -106,19 +101,18 @@ bounded runtime contract and its migration plan.
 
 | Foundation | Direction | What remains to deliver |
 | --- | --- | --- |
-| Render Workflows | Extend the existing backtest execution foundation to assigned import and export jobs. Receipt reads run in a plain background worker instead, as recorded below. | Separate task families, persisted product state, duplicate-safe effects, bounded retries and recovery after interruption. This extension is not already delivered. |
+| Render Workflows | Proposed import and export tasks are separate from the retired backtest engine. Receipt reads run in a plain background worker instead, as recorded below. | Separate task families, persisted product state, duplicate-safe effects, bounded retries and recovery after interruption. This extension is not already delivered. |
 | LangGraph | Start from the existing orchestration and checkpointing foundation. | Define Cuadrao's state and action contract. Preserve the active Argus runtime until its authorized transition; do not start a second chat brain per client. |
-| Mem0 and pgvector | Reuse the existing semantic-recall integration; retain Supabase/Postgres as the storage foundation rather than adding a second memory database. | Define Cuadrao recall scope, consent, correction, revocation, deletion and first-release availability in #826. The current adapter configures pgvector and returns canonical record IDs; this is code evidence, not hosted enablement evidence. |
 | On-demand context injection | Retrieve the permitted records and memories needed for the current request. | Resolve retrieved IDs through current authorization and canonical records before model dispatch. Define bounded context selection and stale/deleted/revoked-result handling; similarity is not authority or financial truth. |
 | Supabase and financial services | Keep identity, storage and canonical financial operations under existing owners. | Complete the approved space contract and share the same actions across manual and conversational entry points. |
 | OpenRouter, Perplexity and Grok voice | Retain the [selected provider direction](specs/argus-decision-log.md#ai-providers). | Connect only assigned capabilities with shared consent and server-side credentials. Voice selection does not settle first-release inclusion. |
-| Resend and Apple push | Keep Resend for approved email uses; use direct APNs for iOS push. | Deliver the assigned inbox/push journey with private payloads. Email templates do not expand consumer Updates or household invitation channels. |
+| Resend and Apple push | Keep Resend for approved email uses; use direct APNs for iOS push. | Deliver the assigned inbox/push journey with private payloads. Email templates do not expand consumer Updates or retired invitation channels. |
 
 React Email and react-pdf are candidates for their assigned template and business
 PDF work, not new consumer launch dependencies. Specialist OCR needs evidence of
 lower total correction effort and cost against the existing vision path.
 
-Founder-locked clarification, October 4: LangGraph, Mem0/pgvector, scoped
+Founder-locked clarification, October 4: LangGraph, scoped
 on-demand context injection and Render Workflows are the starting stack for
 Cuadrao's continuous agentic chat. Temporal, Inngest, Trigger.dev and Novu are
 not additional launch dependencies. Evaluate a replacement or addition only
@@ -126,9 +120,7 @@ against a demonstrated unmet requirement in the assigned slice, including
 recovery, approval waits or scheduling. Braintrust is optional evaluation and
 tracing tooling; quality evaluation remains required without selecting it.
 Reconcile any external trace content and retention before transmitting user data.
-This lock supersedes the earlier blanket pgvector deferral for Cuadrao memory;
-it does not authorize a general vector-search rewrite, provider activation or a
-new runtime. No library license or copied application-code rights are established
+This lock does not authorize provider activation or a new runtime. No library license or copied application-code rights are established
 by this reuse map.
 
 Founder decision, November 1, 2026: receipt reads leave the API for a plain
@@ -143,7 +135,7 @@ Retirement inventories describe old tasks and configuration, not blanket deletio
 of these foundations. Before removal, name current callers, the replacement
 owner, retained state and migration evidence. A retired backtest task does not
 retire Render Workflows; a retired chat route does not authorize deletion of
-checkpoints or memory infrastructure needed by its successor. Preserve current
+checkpoints needed by its successor. Preserve current
 behavior until its authorized transition and verify secret consumers before
 revocation or renaming.
 
@@ -158,37 +150,6 @@ LLMs interpret and voice; they do not own truth.
 ---
 
 # 3. Existing Client Surfaces
-
-## Conversational Surface
-
-### Chat Workspace
-
-The existing conversational workspace. The MVEE defines its role alongside the other ecosystem surfaces.
-
-Contains:
-
-- conversation thread
-- AI messages
-- user messages
-- starter prompts
-- progress states
-- result cards
-- follow-up actions
-
-## Retrieval and Account Surfaces
-
-### Recents
-
-Mixed chronological feed of:
-
-- chats
-- completed backtests
-- durable idea/evidence activity
-
-### Legacy Strategy and Collection Records
-
-Retained only for owner-scoped historical reads. No dedicated UI, API router,
-or write path remains; durable idea/evidence recall lives in Omnisearch.
 
 ### Settings
 
@@ -211,30 +172,21 @@ API Control Plane (argus-api / FastAPI / Render)
         +--> Supabase (Auth + Postgres + Storage)
         |
         +--> OpenRouter (LLM)
-        |
-        +--> Render Workflow (Backtest Execution Plane)
-                |
-                +--> Supabase Market Data Cache
-                |
-                +--> Market Data Provider (Alpaca / Kraken)
-                |
-                +--> Backtest Engine (Simulation Logic)
-                |
-                +--> Supabase Result Records
 ```
 
 **Later Optional:**
 - **Static/CDN Frontend Delivery**: only after a route/auth audit proves the app
   experience and authorization model remain intact.
-- **Alternate Execution Backend**: always-on workers or external compute if
-  Render Workflows do not meet reliability or cost needs.
 ---
 # 5. Frontend Architecture
 
 ## Existing Alpha web surface
 
 The public website is built from `marketing/` and the signed-in Business web
-app from `web/`. The personal mobile apps are archived.
+app from `web/`. The personal mobile apps are archived. Personal finance, source setup,
+sync and shared plan routes and beta invites are retired. The API retains
+cleanup of stored rows for account erasure, which also revokes a stored mailbox
+grant.
 
 **Chosen because:**
 
@@ -276,7 +228,7 @@ phones, rather than assuming the chosen framework guarantees performance.
 This locks the platform stacks, not a new service topology or implementation
 assignment. Client/API contracts, native authentication and guest continuity,
 local storage/offline synchronization, device integrations, supported OS/device
-ranges, financial-record and household design, ownership/task breakdown, and
+ranges, financial-record design, ownership/task breakdown, and
 rollout order still require scoped technical definition. No runtime, feature
 gate, or production deployment changes are made by this decision.
 
@@ -319,12 +271,9 @@ Sources checked September 28, 2026: [xAI voice APIs](https://docs.x.ai/developer
 
 ## Frontend Responsibilities
 
-- Chat UI
-- Streaming responses
 - Optimistic interactions
 - Auth flows
 - Surface navigation
-- Rendering metrics/results
 - Settings/preferences
 - Local UI state
 
@@ -390,15 +339,8 @@ The backend should coordinate systems, not become monolithic business chaos.
 - Route requests
 - Persist data
 - Call LLM provider
-- Create durable backtest jobs
-- Trigger execution workflows
-- Hydrate job/result state from Supabase
-- Stream responses
 - Enforce quotas (Usage Counters)
 - Enforce rate limits
-- Enforce per-user and global backtest concurrency limits
-- Enforce engine constraints
-- Enforce asset_class coherence (Same-asset runs only)
 - Expose clean APIs
 
 ## Non-Goals
@@ -406,7 +348,6 @@ The backend should coordinate systems, not become monolithic business chaos.
 - Rendering UI logic
 - Storing long-term state in memory
 - Becoming deeply stateful
-- Importing or executing the heavy backtest stack in the API startup path
 
 ## How a request is identified
 
@@ -490,7 +431,8 @@ health check. A read is recorded only for a Business, or for a held WhatsApp
 file (`read_refusal` in `src/argus/domain/ingestion/documents/read_scope.py`,
 asked by every dispatch and by the sweep before a first attempt). Each is
 charged before the provider call: the Business read budget, or the held daily
-cap. No route saves a Personal document.
+cap. The archived Personal document routes are not mounted. Business receipt
+reads, held-file access and saved-source erasure stay on their existing paths.
 
 **Year check.** The reader often writes the wrong year. An issue date is a year
 to check when the reader wrote it (origin `extracted`) and its year is not the
@@ -1087,7 +1029,7 @@ fails waits for the next pass. Each pass writes one `Purge pass` log line with
 the counts of both purges. The pace is held in the worker's memory, so a worker
 that restarts runs the pass again at start. The purges are idempotent. The
 closed-Business purge and the account deletion retries are not in this pass.
-An operator runs them by hand with `scripts/ops/scheduled_maintenance.py`
+An operator runs them by hand with the Render `resume-account-deletions` job
 (see PRIVATE_LAUNCH_RUNBOOK.md).
 
 **Off means gone.** `WhatsAppSettings` in
@@ -1109,37 +1051,6 @@ while intake is off, because a Bandeja list reads them from stored rows.
 ---
 # 7. Communication Protocols
 
-## Chat Messaging
-
-**Preferred MVP Transport:** SSE (Server Sent Events)
-
-**Use for:**
-
-- AI token streaming
-- Progress updates
-- Request-scoped stage updates
-- Partial explanations
-
-**Why:**
-
-- Simpler than WebSockets
-- Ideal for one-way streaming
-- Lower implementation overhead
-
-## Backtest Job Status
-
-**Private-Alpha Transport:** API polling on durable job rows now; Supabase
-Realtime is the selected target once the first workflow-backed path is stable.
-
-**Use for:**
-
-- queued/running/succeeded/failed/canceled/expired job updates
-- result-card hydration after the chat request has ended
-- refresh/reload recovery from durable state
-
-API SSE remains request-scoped. Do not hold long-lived API streams open for
-workflow-duration backtests.
-
 ## Standard Request / Response (REST)
 
 **Use for:**
@@ -1147,8 +1058,6 @@ workflow-duration backtests.
 - Auth
 - Settings
 - CRUD operations
-- History
-- Run requests
 - Detail fetches
 
 ## Deferred: WebSockets
@@ -1157,7 +1066,6 @@ Only introduce later if required for:
 
 - Collaborative sessions
 - Many concurrent background jobs
-- Persistent live market feeds
 
 # 8. Stateful vs Stateless Systems
 
@@ -1173,14 +1081,10 @@ Canonical state store.
 - Profiles
 - Preferences
 - Legacy onboarding state (inert compatibility JSON on old profile rows)
-- Conversations
-- Messages
-- Durable chat-turn lifecycle records
-- Legacy Strategy and Collection rows (read compatibility only)
-- Backtest jobs
-- Backtest history
-- Computed answers (a tool result card and its computation marker on an
-  assistant message; no run)
+- Stored rows of the retired chat product (conversations, messages, chat-turn
+  lifecycles). No route or worker reads or writes them; they wait for their
+  drop migration. The backtest, research and memory tables are dropped
+  ([data model](DATA_MODEL.md)).
 - Archived / deleted records
 - Feedback records
 
@@ -1260,50 +1164,12 @@ on another server connection.
 `tests/test_transaction_pooler_postgres.py` runs the pools through a local
 pooler in transaction mode when `CUADRAO_DISPOSABLE_POOLER_URL` names one.
 
-### Market Data Cache
-
-Temporary performance state owned by Supabase first. It accelerates repeat
-provider reads across users and workflows, but it is not the source of truth for
-portfolio results, persistence, or quotas.
-
-**Owns:**
-
-- Fresh market data snapshots keyed by provider, asset class, symbol, timeframe,
-  data window, and schema version
-- Expiry metadata based on market/timeframe clocks
-- Cache hit/miss evidence for job execution metadata
-
 ## Stateless Systems
 
 ### API Layer
 
 `src/argus/api/main.py` registers the request routers, including
 `src/argus/api/routers/auth.py`.
-
-### AI Orchestrator (Stateless Per Request)
-
-Build prompt → call LLM → parse response → validate facts → route.
-- **Rule**: The API opens no LangGraph checkpointer. The investing chat that used one was retired in #2001, and its checkpointer was removed after it. `InMemorySessionManager` is not used.
-- One LLM call per turn for intent classification. Downstream calls (explain, clarify, name suggestion) are permitted but do not reclassify intent.
-
-### Execution Workflow (Stateless)
-
-The runtime compute process that executes simulations. In the private-alpha
-target architecture this is a Render Workflow task, not the API process. It
-loads pandas/numpy/vectorbt/numba and the backtest engine only for the lifetime
-of the job.
-
-### Backtest Engine (Domain Logic)
-
-The simulation logic (Numba/Python) that calculates metrics and returns results.
-It remains domain code in the monorepo, but the production runtime boundary is
-the workflow execution plane. Execution realism (trading fees + slippage) is
-modeled in the engine behind `ARGUS_ENABLE_EXECUTION_REALISM`. The capability is
-active by default, while modeled costs remain opt-in per idea. An explicit
-`false|0|off|no` value is the kill switch and preserves the pre-realism cost path
-byte-identical, so evidence artifacts stay reproducible across the flag boundary.
-
-*Stateless systems should scale horizontally later.*
 
 # 9. Third Party Systems
 
@@ -1321,23 +1187,7 @@ byte-identical, so evidence artifacts stay reproducible across the flag boundary
 
 **Use for:**
 
-- Chat intelligence
-- Strategy extraction
-- Explanations
-
-### Market Data Provider
-
-**Use for:**
-
-- Historical price data
-- Supported symbols
-
-Provider ownership:
-
-- Alpaca is primary for equity and crypto availability.
-- Kraken public REST complements coverage for currency pairs and crypto fallback.
-- Provider-specific windows are execution truth. Kraken OHLC returns only the latest 720 candles per interval, so the runtime must ask the user to shorten the request or widen the timeframe when the requested window cannot be served.
-- Backtests remain single asset class per run: `equity`, `crypto`, or `currency_pair`.
+- Receipt and document reading
 
 ### PostHog (Server-Side Product Analytics)
 
@@ -1372,18 +1222,7 @@ Minimal but critical for Alpha stability.
 
 # 10. Canonical Product Objects
 
-Argus does not have one canonical object. It has multiple first-class objects.
-
 - **User**: Identity + preferences.
-- **Conversation**: A thread representing one isolated idea journey.
-- **Message**: A unit inside a conversation.
-- **Strategy definition**: A supported executable template + parameters used in
-  conversational drafts and immutable run configuration, not a saved-record
-  surface.
-- **Backtest Run**: Immutable simulation result.
-- **Legacy Strategy / Collection record**: Owner-scoped historical data kept
-  read-compatible without a current create, manage, or navigation surface.
-- **Asset**: Supported symbol/instrument metadata (includes `asset_class`).
 
 Authenticated profile language is product state, not browser state. Signup
 validates the selected language and creates the profile with its server-derived
@@ -1400,339 +1239,9 @@ on the account at sign-in. A key the shown language lacks is read from that
 language's own chain (`en` for English readers, `es-419` then `en` for Spanish
 readers), and both locale files carry the same keys, which a test enforces.
 
-# 11. Conversation Model
+# 13. Retired simulation execution
 
-## Multi-Chat Required
-
-Each conversation is isolated.
-
-**Reasons:**
-
-- Cleaner context windows
-- Lower memory leakage
-- Easier retrieval
-- Idea-oriented UX
-- Better organization
-
-## Memory Boundary (Alpha)
-
-**AI may use:**
-
-- Current thread history
-- User profile/preferences
-
-*AI should not depend on unrelated thread memory.*
-
-> [!TIP]
-> **Global Rule**: Historical Collection rows may contain mixed asset classes.
-> Backtest runs may not mix asset classes operationally, and no current flow
-> creates or manages Collections.
-
-## Conversational Runtime Architecture
-
-The agent runtime is a **LangGraph `StateGraph`** executing a pipeline of named stages. The graph is the execution contract. No routing logic exists outside the graph's conditional edge functions.
-
-This section describes the investing chat runtime retired in #2001. The API no
-longer opens its LangGraph checkpointer or reserves a database connection for
-it. The `checkpoint_migrations`, `checkpoints`, `checkpoint_blobs` and
-`checkpoint_writes` tables remain in the database with no reader until a later
-cleanup drops them.
-
-### Tool Stack
-
-| Tool | Role | Scope |
-|---|---|---|
-| **LangChain** (`langchain_openrouter`, `langchain_core`) | LLM call layer | `ChatOpenRouter`, `.with_structured_output()`, `.ainvoke()`, `SystemMessage`/`HumanMessage`/`AIMessage` types |
-| **LangGraph** (`langgraph.graph`) | Graph execution layer | `StateGraph`, `astream_events()`, thread-scoped state |
-
-These responsibilities are absolute and do not cross. Routing is not implemented inside LangChain calls.
-
-### Pipeline (Per Turn)
-
-```
-HTTP POST /api/v1/chat/stream (SSE)
-    │
-    ▼
-[Pre-flight] Auth validation, quota check (stateless, no LLM)
-    │
-    ▼
-[LangGraph: astream_events()]
-    ├── [interpret]  LLM classifies intent, extracts strategy fields, detects semantic_turn_act.
-    │                Post-LLM validation only: symbol resolution, asset parity, date limits,
-    │                missing required fields. → streams stage_start event immediately.
-    │
-    ├── [clarify]    if needs_clarification → LLM generates context-aware question.
-    │                No hardcoded prompt templates. → streams question tokens.
-    │
-    ├── [confirm]    if ready_for_confirmation → deterministic confirmation card assembly.
-    │                → streams stage_outcome event; frontend renders card.
-    │
-    ├── [execute]    declaration policy gates the actual callable before any launch payload.
-    │                Local calls return immediately; backtests retain confirmation and jobs.
-    │                → streams declaration-owned tool_progress with typed argument facts.
-    │
-    ├── [explain]    backtest success → LLM generates result narrative from metrics.
-    │                Direct tool answers use their typed result/card binding without this call.
-    │                → streams explanation tokens.
-    │
-    └── [next_step]  LLM suggests follow-up actions. → streams next-step chips.
-    │
-    ▼
-SSE stream: done event with final payload
-```
-
-### Executable tool declarations
-
-`domain/capability_registry.py:get_tool_catalog` is the catalog assembly point.
-Each declaration binds a real callable's typed argument and return models to its
-description, cross-argument rules, domain and units, failure semantics, execution
-cost, confirmation callback, progress template, and versioned card presenter.
-Its schema, catalog text, runtime dispatch and result projection derive from
-those declarations. Availability derives from the existing feature-flag owner.
-Strategy templates retain their registry and unsupported-admission checks.
-
-The interpreter's system prompt, seven intents and response schema remain
-unchanged. Catalog-driven model selection is parked for roadmap decision 9.
-The existing validated Run action calls the declared backtest with its canonical
-`StrategySummary`; the same confirmation owner checks the approved inputs.
-Unapproved direct calls return `confirmation_required`, and one approval cannot
-authorize a second backtest. Research declarations expose the typed query and
-shape supported by the existing service, preserving its routing and retrieval
-contracts. This lane adds no question-to-tool classifier or production calculator.
-
-The callable's models generate a closed nested input tree for schema and runtime
-validation. Unknown fields are rejected at their owning level; explicit maps
-retain their declared openness. Legacy models retain their read behavior.
-Neutral `domain/tool_contracts.py` transports import no catalog or backtest code;
-serializer-pinned model paths remain unchanged. Outcomes distinguish `succeeded`,
-`invalid`, `ambiguous`, `bounded`, and `unavailable`. Unsuccessful outcomes cannot
-carry an answer. Cross-argument blank rules count `None`; zero remains known.
-
-`tool_result_cards` and per-call `tool_jobs` retain each call's identity through
-streaming, publication, worker completion and reload. Existing workers, quota,
-cost ledger and persistence owners remain authoritative. The card presenter owns
-display facts while the callable owns the typed result. Local editable tools
-recompute through the guarded message-artifact writer: the original unknown
-stays blank and the input revision advances with the result. Public sharing
-freezes a computed answer's card as its own `calculation` leaf through the
-shipped selected-turn contract.
-
-A computed answer is an artifact without a run. The answering model, the
-research provider or the no-search voicing answer, returns its prose and one
-typed calculation request with each input's source; the runtime holds every
-input to that source, computes in process, fills the prose's figures from the
-card and publishes it, and the one marker owner
-(`argus.domain.computation_marker`) writes `metadata.computation` from it. Every
-later reader derives from that pair and nothing else: a decision stores its
-inputs and re-runs the declaration's one compute function, Search projects an
-answer dossier and counts results under an asset, the conversation rail ticks a
-result, comparison lines up two cards' typed facts in Python, continuing copies
-the card into a new chat, and sharing freezes it. None of these creates a
-backtest run, a job, an evidence artifact or a strategy. The only paid read is
-a refresh of cited inputs the user starts, which goes through the research
-allowance and the cost ledger like a turn.
-
-### Registered in-process calculations
-
-`get_calculation_declarations()` in
-`src/argus/domain/calculations/__init__.py` is the only catalog of free
-calculations. Do not restate that inventory here: names, count, and modules
-belong to that owner. Each registered calculation is local, never confirmed,
-and recomputes in process through its own compute function. CI derives the
-live set from the same owner (for example
-`tests/domain/calculations/test_web_fixture.py` reads
-`get_calculation_declarations()`), so a new registration cannot leave a
-hand-maintained doc table behind.
-
-Open product work that is not yet registered in that catalog, including
-candidates under PR #634, is out of scope for this architecture summary until
-it lands in `get_calculation_declarations()`.
-
-Recovery preserves the current question's ownership. When interpreter candidates
-fail, focused strategy repair requires a typed strategy read from that same turn;
-an outage, a ticker, or a pending test cannot supply that intent. An unread turn
-keeps the interpreter-unavailable recovery and retry contract. Likewise, the
-current interpretation must identify an answer to a pending need before it can
-block knowledge or arithmetic; the previous `await_user_reply` alone cannot.
-
-Inline research attempts share the active turn's remaining deadline. The lookup
-ladder reserves the normal knowledge-voicing timeout (at most half the remaining
-turn) for the existing answer-without-lookup path, and bounds both the provider
-transport and its async wait. The turn also owns a single-use call reservation
-for that recovery answer, so interpreter retries cannot consume its last attempt.
-A cancelled sync provider may still finish remotely,
-so its admission charge is retained and its late result is never published or
-cached. Interpreter-unavailable copy names failed question understanding in both
-locales without assuming the user requested a test.
-
-Progress is a declaration locale key with typed arguments, emitted when that
-call executes. Graph-stage events retain operational meaning and cannot select
-product prose. A stage without tool progress renders a neutral loader. This
-path requires no extra model call.
-
-### NLU Ownership Rule
-
-The LLM is the **only NLU layer**. Deterministic code validates facts it cannot know — it does not classify intent, detect approval signals, or generate user-facing text.
-
-Structured action chips are not natural-language NLU shortcuts. They enter LangGraph as explicit product operations attached to the current confirmation or result artifact. Normal user text still reaches the structured LLM interpreter before routing decisions.
-
-| Layer | Owns |
-|---|---|
-| LLM (interpret node) | Intent, task_relation, semantic_turn_act, strategy field extraction, social/approval/education detection, assistant_response |
-| Deterministic (post-LLM) | Asset class parity check, date range limit check, missing required fields check |
-
-No regex gate intercepts a user message before the LLM sees it. No hardcoded natural language string competes with the LLM's response in any stage file.
-
-User-facing prose is language-agnostic by construction. The runtime keeps no
-per-language copy tables: LLM-authored prose is written in the detected turn
-language, degraded/recovery copy renders from typed codes, and result chrome
-renders from typed keys the frontend localizes (B4, #154). English/Spanish parity
-is proven by the eval harness, not hardcoded. See `docs/CONVERSATIONAL_RUNTIME.md`
-— "Language-Agnostic Prose Composition".
-
-### Session State Rule
-
-`TaskSnapshot` is the authoritative in-turn state. It stores only non-derivable fields:
-- `pending_strategy_summary` — strategy under construction
-- `confirmed_strategy_summary` — strategy approved for execution
-- `last_stage_outcome` — what the runtime last did
-- `latest_backtest_result_reference` — artifact pointer to last completed run
-
-Derived state (missing fields, pending needs, field provenance) is computed fresh each turn from `pending_strategy_summary`. It is never persisted.
-
-### Durable Chat-Turn Lifecycle Ownership
-
-Supabase owns the current durable lifecycle of every accepted non-backtest chat
-turn.
-The lifecycle record answers whether accepted work is still running or reached
-a durable terminal outcome. Chat turns admitted under `chat.run_backtest` use
-the durable `backtest_jobs` lifecycle instead, so the two records do not compete
-to own one execution. The chat-turn lifecycle does not store conversation
-meaning, route the graph, queue work, or replace messages.
-
-The chat request boundary durably creates `accepted` with the user message. The
-runtime worker moves it to `running`. Terminal assistant persistence owns
-`completed`, while the existing terminal-runtime-failure guard owns
-`recoverable_failed`. A server-side reconciler, invoked on the next chat POST
-and conversation-message read, owns stale `abandoned` or `reconciled` outcomes.
-SSE delivery and the frontend never own these transitions: a lost response is
-transport ambiguity until durable state proves otherwise. Exact transition and
-read semantics live in `docs/API_CONTRACT.md` under
-`contract-chat-turn-lifecycle`; the current-state persistence shape lives in
-`docs/DATA_MODEL.md` section 8.1.
-
-### Conversation Activity and Read Projection
-
-The API combines `chat_turn_lifecycles`, conversation-scoped `backtest_jobs`,
-fully finalized Run/evidence truth, and `conversation_read_states` into one
-activity projection. Operation state and attention state are independent: a
-task can be working while an older completion is still unseen. The frontend
-renders this typed projection; it does not scan prose or infer completion from
-transport events.
-
-Conversation and History pages project activity only after pagination, in one
-owner-scoped batch of at most 100 task ids. Reads may reconcile at most 20 stale
-turns using the existing lifecycle evidence predicate, but never advance read
-state. Mark-read mutations lock and revalidate the referenced terminal source
-before advancing the monotonic boundary. Activity reads and mutations do not
-change `conversations.updated_at`, previews, ordering, or list cursors.
-
-### Conversation Artifact Continuity
-
-Conversation text is input, not state truth. Once a confirmation card, result
-card, saved strategy, or failed-action artifact exists, every subsequent turn
-must first resolve the active artifact anchor before interpreting the user
-message as a new task.
-
-Artifact anchors are resolved in this order:
-
-1. The structured action payload attached to the user turn.
-2. The latest active confirmation card in the same conversation.
-3. The latest completed backtest result referenced by the turn or conversation.
-4. The latest retryable failed-action artifact, if the user is retrying that
-   failure.
-5. No artifact anchor, which means the turn starts a new idea.
-
-After an anchor is resolved, the runtime builds the working draft from the
-artifact's canonical configuration (`confirmation_payload`, completed
-`backtest_run.config_snapshot`, saved strategy state, or failed-action launch
-payload). The LLM may interpret the user's messy text as a patch over that
-draft, but omitted artifact fields must carry forward. A date-only edit cannot
-erase assets, contribution amount, cadence, timeframe, benchmark, or strategy
-type that were already canonical in the anchored artifact.
-
-The deterministic guardrail layer applies the patch and validates the resulting
-draft. If the patched draft is executable, Argus emits a new confirmation card.
-If required information is genuinely missing, Argus asks a targeted
-clarification. Generic guidance such as "try next" must never replace an
-artifact-patch response when the user is attempting to modify or rerun a known
-setup.
-
-Failure and retry artifacts follow the same rule. A retry button represents one
-specific failed action and payload. Later turns that create a new active draft,
-new confirmation, completed result, or explicit cancellation must supersede or
-expire stale retry affordances so the user never has to guess what "Retry" will
-do after reload.
-
-# 12. Strategy Architecture (Alpha)
-
-## Controlled Template System
-
-Users speak freely. AI maps requests into supported templates.
-
-**Example:**
-
-User says: *"Buy Tesla after oversold dips."*
-
-Mapped internally to:
-```json
-{
-  "template": "rsi_mean_reversion",
-  "symbol": "TSLA",
-  "rsi_threshold": 30
-}
-```
-
-## Why This Model
-
-- Reliable execution
-- Lower hallucination risk
-- Simpler engine integration
-- Faster shipping
-
-# 13. Backtest Execution Flow
-
-1. User requests simulation in chat
-2. API validates request (symbol set, **asset_class parity**, and quota)
-3. AI extracts supported strategy config if needed
-4. API creates a durable `backtest_jobs` row with status `queued`
-5. API triggers a Render Workflow with a compact job id or payload reference
-6. Workflow marks the job `running`
-7. Workflow reads fresh market data from Supabase cache or fetches from provider
-   on cache miss
-8. Strategy kernel produces raw signals
-9. Execution reducer applies long-only position state, cash, sizing, and policy
-   constraints
-10. Engine computes metrics and chart markers from executed fills only
-11. The shared typed finalizer idempotently commits the immutable run, Idea,
-    IdeaVersion, EvidenceArtifact, and enriched result-card identity as one
-    logical operation. Local/in-process execution uses this same boundary.
-12. Workflow marks the job `succeeded` only after finalization returns the
-    complete identity and links `result_run_id`; a recoverable finalization
-    failure uses the existing `failed` status with
-    `failure_code = finalization_failed` and `retryable = true`.
-13. Supabase Realtime notifies the browser of job status changes.
-14. The server reconciles a completed asynchronous job to its canonical
-    finalized result before the chat UI hydrates durable Supabase records. The
-    result, evidence, and decision identities therefore survive reload; reload,
-    history, and search cannot expose partial or client-reconstructed state.
-15. The finalized run appears in history.
-
-The execution ledger is the boundary between strategy logic and result
-presentation. Signals are diagnostics until they become order intents and fills.
-Long-only runs must ignore exit signals while flat and duplicate full-position
-entries while already long. Chart markers, trade counts, win-rate inputs, and
-user-facing trade explanations consume fills, not raw triggers.
+No application worker starts or finalizes a backtest. The receipt reader runs separately.
 
 # 14. Search Architecture
 
@@ -1777,10 +1286,6 @@ Use soft-delete patterns where practical.
 - Recovery UX
 - Analytics continuity
 
-## Archive Preferred for Chats
-
-Chats may be archived without loss.
-
 # 16. Security Model
 
 ## MVP Priorities
@@ -1804,8 +1309,6 @@ Design clean seams now, not heavy systems now.
 
 - Stateless APIs
 - Explicit contracts
-- Render Workflow execution boundary
-- Supabase-backed market data cache
 - Durable job status
 - Normalized data model
 
@@ -1816,7 +1319,6 @@ Design clean seams now, not heavy systems now.
 - Advanced quotas
 - Distributed tracing
 - Realtime fanout systems
-- **Mixed-Asset Support**: Deferred until custom benchmark and complex allocation systems exist.
 
 # 18. Deployment Shape
 
@@ -1827,7 +1329,6 @@ Simple, scalable, and practical Alpha hosting.
   boundary.
 - **Backend**: Render Web Service (FastAPI).
 - **Database/Auth**: Supabase (Postgres + Auth).
-- **Backtest Execution**: Render Workflows for pay-per-run execution.
 
 Private-alpha release validation is governed by the founder-approved contract in
 `docs/specs/private-alpha-release-integrity-contract.md`. One checked-in
@@ -1916,54 +1417,19 @@ Deploy the API before the web app. The web app works in either order:
 `web/lib/identity-picture-cache.ts` downloads a picture on each page load when
 the response has no version, and an older web build ignores the version.
 
-## Guest Identity and Policy Boundary
+## Registered-account boundary
 
-Supabase Auth owns both permanent and anonymous identities. Anonymous users
-receive the ordinary `authenticated` Postgres role; verified Auth truth
-(`is_anonymous`) plus an active `guest_workspaces` row determines guest status.
-Editable profile metadata, browser state, and the frontend flag never determine
-authorization.
+The API accepts registered sessions only. The request identity check in
+`src/argus/api/request_identity.py` refuses anonymous identities, including ones
+created before #2170. Production sets
+`CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false`, so the allowlist and qualifying
+Business invitations or grants admit registered accounts, not the retired guest
+switch. The [API contract](API_CONTRACT.md#7-authentication-endpoints) owns the
+admission behavior.
 
-One request-scoped typed account context is the server policy owner for guest
-capabilities, fixed expiry, and lifetime allowances. The existing conversation,
-LangGraph, message settlement, and backtest-admission paths remain the only
-runtime and accounting owners.
-
-Two server flags own separate policy boundaries:
-
-- `CUADRAO_GUEST_ACCESS_ENABLED` defaults on; explicit `false` is the emergency
-  bootstrap kill switch.
-- `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false` in production separately
-  controls ordinary permanent-account access, so production is invite only.
-  Staging sets it to `true` for internal use. Unlike the guest flag it fails
-  closed when unset, so an environment that omits it denies public registration.
-  The production rule in `scripts/ops/staging_env_manifest.json` owns the value.
-
-`NEXT_PUBLIC_GUEST_ACCESS_ENABLED` also defaults on and selects presentation
-only; explicit `false` restores the preserved auth-first landing. An explicit
-client/server disagreement fails closed. With the flag false, as in
-production, the allowlist owns signup and login admission: only an email with an
-active row enters, and a disabled row still refuses it. When the flag is true,
-the allowlist owns role elevation and explicit denial only, and an absent row no
-longer blocks. With the flag false and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`
-true (default false; staging and production set it to true), the Business invitation and grant tables admit exactly the email a live
-invitation or grant on an open Business names; a disabled allowlist row still
-refuses it, and an email admitted only that way cannot start a Business or
-invite anyone.
-Turning the server guest flag off stops bootstrap only: active verified guests
-drain through their fixed expiry or conversion instead of being abruptly
-deauthorized.
-
-Cleanup is a bounded privileged database operation. It locks the Auth identity
-and workspace, removes an eligible conversation graph, guest feedback text,
-and matching LangGraph checkpoint thread, then deletes the anonymous Auth row
-inside that same transaction. Claimed source identities receive a
-reconciliation grace and are deleted only after the transferred graph has zero
-remaining source owners. This closes the cross-system check/delete race and
-cannot delete a converted or permanent account.
-Append-only cost and route/security evidence may remain only with privacy-safe
-nullable attribution. No hosted Supabase setting is changed by the feature
-branch.
+No job expires stored guest data. The guest retention pass was removed in #2815,
+and the [data model](DATA_MODEL.md#51-guest_workspaces) describes the tables that
+remain until the separate database retirement.
 
 # 19. Failure Handling Standards
 
@@ -1971,52 +1437,6 @@ branch.
 
 User must still receive graceful fallback and retry path.
 
-## Engine Failure
-
-Show honest error + preserve conversation.
-
-## Market Data Failure
-
-Retry or explain temporary issue.
-
 ## Partial Failure
 
 Never leave user confused.
-
-# 20. Implementation Dependency Order
-
-### Layer 1: Truth Layer
-- `PRODUCT.md`
-- `ARCHITECTURE.md`
-- `API_CONTRACT.md`
-- `DATA_MODEL.md`
-
-### Layer 2: Runtime Foundation
-- Auth
-- Conversations
-- Messages
-- Persistence
-
-### Layer 3: Intelligence Layer
-- Starter prompts
-- Extraction prompts
-- Response streaming
-
-### Layer 4: Engine Layer
-- Templates
-- Execution
-- Metrics
-- History
-
-### Layer 5: Polish Layer
-- Search
-- Feedback
-- Feature flags
-
-# 21. Architecture Decision Filter
-
-When choosing any technical path, ask:
-
-> *Does this preserve the separation between deterministic simulation truth, LLM-owned language, and contextual intelligence?*
-
-If not, it likely should wait.

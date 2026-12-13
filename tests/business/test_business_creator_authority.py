@@ -23,7 +23,7 @@ SQL_FIELD = re.compile(
     r"(?:\s*(?:=|<>|!=|is\s+not|is)\s*(?:%s|[\w.]+))?",
     re.I,
 )
-# These receivers belong to the Personal memory and household models, whose
+# These receivers belong to the Personal memory and ledger models, whose
 # owner_id is a different field. A Business context in those files is scanned.
 OTHER_OWNERS = {
     "memory/contracts.py": {"self.consent_receipt", "self"},
@@ -32,8 +32,6 @@ OTHER_OWNERS = {
     "memory/postgres_store.py": {"candidate", "owner"},
     "memory/service.py": {"record", "owner"},
     "memory/store.py": {"candidate", "owner"},
-    "api/routers/personalization_memory.py": {"ctx.subject"},
-    "domain/household/projection.py": {"access"},
     "domain/recording/canonical_groups.py": {"member", "group"},
 }
 
@@ -75,8 +73,6 @@ domain/business/transfer.py:_resolve SQL set current_owner_id=%s with (actor_id,
 domain/business/transfer.py:eligibility SQL where s.current_owner_id=g.grantee_id with (grant_id, space_id, owner_id)
 domain/business/workspace_postgres.py:create_additional SQL where current_owner_id=%s with (actor_id,)
 domain/recording/owner_funds_postgres.py:transact SQL where created_by=%s with (row.owner_space_id, row.user_id)
-domain/supabase_public_excerpts.py:create_public_excerpt_snapshot self.get_live_public_excerpt_for_artifact(owner_id=snapshot.owner_id, evidence_artifact_id=snapshot.evidence_artifact_id)
-domain/supabase_public_excerpts.py:create_public_excerpt_snapshot self.get_live_public_excerpt_for_selection(owner_id=snapshot.owner_id, selection_key=snapshot.selection_key)
 """.strip().splitlines()
     # Recheck the storage/ownership snapshot inside the transaction after authorization.
     + """
@@ -99,7 +95,7 @@ domain/account_deletion/service.py:_owned_spaces SQL where created_by = %s with 
 domain/business/account_deletion.py:retain SQL where created_by=%s with (user_id,)
 domain/business/account_deletion.py:retain SQL where current_owner_id=%s with (user_id,)
 domain/business/close_mail.py:<module> SQL fragment s.current_owner_id=o.recipient_id
-domain/business/close_mail.py:enqueue_purge_reminders SQL select current_owner_id, where current_owner_id is not null with (REMINDER_AFTER, REOPEN_WINDOW)
+domain/business/close_mail.py:purge_reminder_candidates SQL select current_owner_id, where current_owner_id is not null with (REMINDER_AFTER, REOPEN_WINDOW)
 domain/business/custody_graph.py:_rewrite old.get('owner_id') == user
 domain/business/custody_graph.py:detach SQL select created_by, select current_owner_id with (space_id,)
 domain/business/custody_graph.py:retained_dependencies SQL fragment created_by=%s, fragment current_owner_id=%s
@@ -116,18 +112,6 @@ domain/business/purge.py:_erase_objects SQL where created_by=%s with (placeholde
     + [
         "domain/ingestion/whatsapp/ai_consent.py:_valid_grant authorize(connection, TrustedActor(actor_id=row['owner_id'], space_id=row['space_id'], actor_kind='member'), row['grant_id'])"
     ]
-    # Household and beta invitation rows have their own unrelated created_by.
-    + """
-domain/household/invites.py:_insert SQL insert created_by with (iid, kind, hash_token(token), user_id, source_label, max_uses, now, expires_at, key, request_hash)
-domain/household/invites.py:_quota SQL where created_by=%s with (user_id, user_id, self._clock())
-domain/household/invites.py:_replay SQL where created_by=%s with (user_id, key)
-domain/household/invites.py:revoke SQL where created_by=%s with (invitation_id, user_id)
-domain/household/planning.py:project store.definition(c, b['kind'], b['definition_id'], b['owner_id'], b['retained_revision'])
-domain/household/postgres.py:_require_member_row SQL select created_by with (household_id,)
-domain/household/postgres.py:close SQL select created_by with (household_id,)
-domain/household/postgres.py:create_household SQL insert created_by with (hid, trimmed, user_id, user_id, now)
-domain/household/postgres.py:create_invitation SQL insert created_by with (invite_id, household_id, hash_token(token), user_id, now, expires)
-""".strip().splitlines()
 )
 
 

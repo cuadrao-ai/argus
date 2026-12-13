@@ -64,7 +64,7 @@ async function mount(query: string, language: keyof typeof LANGUAGES = "es-419")
   setChosenGrant(null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: language, resources: { [language]: { translation: LANGUAGES[language] } }, interpolation: { escapeValue: false } });
-  const source = { ...createFixtureBusinessDataSource({ chatAvailable: true }), mode: "live", spaces: async () => [OWN], spaceDirectory: async () => ({ spaces: [OWN], closed_spaces: [] }) };
+  const source = { ...createFixtureBusinessDataSource(), mode: "live", spaces: async () => [OWN], spaceDirectory: async () => ({ spaces: [OWN], closed_spaces: [] }) };
   const base = { currentView: "workspace", conversationId: null, isBelowTablet: false, sidebarCollapsed: false, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined } as const;
   // The person's account answered with what the server has saved for them.
   const account = { member: "ana", dismissed: [...dismissed] };

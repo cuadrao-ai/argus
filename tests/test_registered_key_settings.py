@@ -61,6 +61,11 @@ def test_owner_accepts_exactly_one_name_per_environment() -> None:
     assert not set(MODEL_CREDENTIAL_ENV_NAMES) & set(RETIRED_MODEL_CREDENTIAL_ENV_NAMES)
 
 
+def test_guest_keys_are_not_read_even_as_retired_settings() -> None:
+    credential_names = (*MODEL_CREDENTIAL_ENV_NAMES, *RETIRED_MODEL_CREDENTIAL_ENV_NAMES)
+    assert not any("_GUEST_" in name for name in credential_names)
+
+
 @pytest.mark.parametrize(
     ("environment", "name"),
     [*((environment, DEV) for environment in LOCAL_APP_ENVS), *HOSTED, (" Production ", PROD)],

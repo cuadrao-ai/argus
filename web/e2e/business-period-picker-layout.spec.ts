@@ -7,7 +7,7 @@ async function openPicker(page: Page, width: number) {
   await page.addInitScript(() => { const style = document.createElement("style"); style.textContent = "nextjs-portal { display: none !important; }"; document.addEventListener("DOMContentLoaded", () => document.head.appendChild(style)); });
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
-  await page.goto("/dev/business-preview?chat=off");
+  await page.goto("/dev/business-preview");
   await page.getByRole("button", { name: /^Registros/ }).or(page.getByRole("link", { name: /^Registros/ })).first().click();
   await page.locator('[data-testid="records-toolbar"] button[aria-haspopup="dialog"]').nth(width > 900 ? 1 : 0).click();
   await expect(page.getByTestId("range-picker")).toBeVisible();

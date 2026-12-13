@@ -10,7 +10,7 @@ const FILLS: [string, string][] = [["Esmeralda", "rgb(35, 83, 71)"], ["Salvia", 
 async function liveProfile(page: Page, theme: "light" | "dark", pictureTransport?: { edge: number; media_types: string[] }) {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   const state = { appearance: { kind: "default" } as Record<string, unknown>, revision: 1, uploads: 0, pictureRequests: [] as { key: string; mime: string; bytes: string }[], failPicture: false, patches: [] as unknown[], pauseSave: null as Promise<void> | null };
   await page.route("**/fixture-image/**", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
   await page.route("**/api/v1/business/**", async (route) => {

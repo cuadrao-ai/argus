@@ -36,7 +36,7 @@ async function open(receipt: Partial<ReceiptDetail>, prepared: boolean) {
   setChosenGrant(null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const source: BusinessDataSource = {
     ...fixture,
     receipt: async (id, signal) => ({ ...await fixture.receipt(id, signal), draft_id: prepared ? dossierFixtureIds.fiscal : null, delete_available: true, ...receipt }),

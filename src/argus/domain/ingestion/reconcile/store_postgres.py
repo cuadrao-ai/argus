@@ -326,16 +326,6 @@ class _PostgresTx:
             (self._user, connection_id),
         )
 
-    def account_shared(self, account_id: str) -> bool:
-        rows = self._rows(
-            """select exists (
-                select 1 from public.household_account_grants
-                where account_id = %s::uuid and owner_user_id = %s and revoked_at is null
-            ) as shared""",
-            (account_id, self._user),
-        )
-        return bool(rows and rows[0]["shared"])
-
 
 class PostgresImportStore:
     def __init__(self, pool: ConnectionPool) -> None:

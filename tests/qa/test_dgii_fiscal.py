@@ -221,13 +221,12 @@ def test_names_follow_the_seed_and_fiscal_ids_do_not() -> None:
     ]
 
 
-def test_bank_csv_layout_matches_plaid_and_the_manifest() -> None:
+def test_bank_csv_layout_matches_the_manifest() -> None:
     plan = fiscal.build_plan(DRY, seed=202609)
     rows = list(csv.DictReader(plan.csv_body.splitlines()))
     assert list(rows[0]) == ["date", "description", "amount", "type"]
     assert {row["type"] for row in rows} <= {"débito", "crédito"}
-    plaid = fiscal.plaid_transactions(plan.lines)
-    assert len(rows) == len(plaid) == len(plan.lines)
+    assert len(rows) == len(plan.lines)
     documents = {document.filename: document for document in plan.documents}
     paired = {pair["filename"] for pair in plan.manifest["pairs"]}
     debits = [line for line in plan.lines if line.type == "débito"]
@@ -248,19 +247,11 @@ def test_bank_csv_layout_matches_plaid_and_the_manifest() -> None:
         "ruido:cerca",
     }
     amounts = {document.amount for document in plan.documents}
-    for line, row, transaction in zip(plan.lines, rows, plaid, strict=False):
-        assert (
-            row["date"] == line.occurred_on.isoformat() == transaction["date_transacted"]
-        )
-        assert row["description"] == line.description == transaction["description"]
+    for line, row in zip(plan.lines, rows, strict=True):
+        assert row["date"] == line.occurred_on.isoformat()
+        assert row["description"] == line.description
         assert Decimal(row["amount"]) == line.amount
-        assert transaction["iso_currency_code"] == "DOP"
         assert "QA-SEED" in line.description
-        signed = Decimal(str(transaction["amount"]))
-        if line.type == "débito":
-            assert signed == line.amount
-        else:
-            assert signed == -line.amount
         assert DRY.start <= line.occurred_on <= DRY.end
         if line.tag == "sin-comprobante":
             assert line.amount not in amounts
@@ -378,9 +369,13 @@ async def test_seed_extractor_obeys_preparation_and_admission_contract() -> None
     prepared = extractor.prepare(content, "text/plain")
     admission = AsyncMock()
     batch = await extractor.extract(
-        content=content, filename=document.filename, media_type="text/plain",
-        connection_id=str(uuid4()), observed_at=datetime.now(timezone.utc),
-        prepared=prepared, before_request=admission,
+        content=content,
+        filename=document.filename,
+        media_type="text/plain",
+        connection_id=str(uuid4()),
+        observed_at=datetime.now(timezone.utc),
+        prepared=prepared,
+        before_request=admission,
     )
     assert batch.readable
     assert prepared.pages == 1

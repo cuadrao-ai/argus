@@ -6,11 +6,15 @@ directly and read as ``tests.document_reads_support`` reads."""
 
 import asyncio
 from pathlib import Path
+from uuid import uuid4
 
 from argus.api.documents import documents_service
+from argus.api.financial_accounts import financial_accounts_service
 from argus.domain.ingestion.documents.jobs import PreparationJobs
 from argus.domain.ingestion.documents.service import DocumentOutcome, DocumentsService
 from argus.domain.owner_scope import PERSONAL
+from argus.domain.recording.repository import StoredAccount
+from argus.domain.recording.schemas import CreateFinancialAccountRequest
 from fastapi.testclient import TestClient
 
 from tests import document_reads_support as reads
@@ -81,3 +85,19 @@ def prepare_personal(
         return outcome
 
     return client.portal.call(prepare)
+
+
+def personal_checking_account(
+    user_id: str, *, currency: str = "DOP", nickname: str = "Personal"
+) -> StoredAccount:
+    """Seed an account through the shared ledger, without a Personal HTTP route."""
+    accounts = financial_accounts_service()
+    assert accounts is not None
+    return accounts.create(
+        user_id=user_id,
+        request=CreateFinancialAccountRequest(
+            type="checking", currency=currency, nickname=nickname,
+        ),
+        scope=PERSONAL,
+        idempotency_key=str(uuid4()),
+    ).stored

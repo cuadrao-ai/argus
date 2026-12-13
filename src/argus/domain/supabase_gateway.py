@@ -8,7 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
 from loguru import logger
@@ -17,57 +17,16 @@ from supabase_auth import SyncGoTrueClient
 from argus.api.access_tokens import AccessTokenVerifier
 from argus.api.account_access import AllowlistEntry
 from argus.api.age_confirmation import parse_age_confirmation
-from argus.api.schemas import (
-    BacktestRun,
-    Conversation,
-    EvidenceArtifact,
-    Language,
-    Locale,
-    User,
-)
-from argus.domain.chat_turn_lifecycle_gateway import (
-    ChatTurnLifecycleGatewayMixin,
-)
+from argus.api.schemas import Language, Locale, User
+from argus.domain.db_timing import CappedReadPool
+from argus.domain.identity_pool import identity_pool_for_database_url
 from argus.domain.login_browser_check import (
     LOGIN_PROVIDER_TIMEOUT_SECONDS,
     complete_password_login,
 )
-from argus.domain.owner_scope import OwnerScope, postgrest_scoped, scope_of, space_id
-from argus.domain.postgres_history_reader import (
-    PostgresHistoryReader,
-    history_reader_for_database_url,
-)
-from argus.domain.postgres_keyset_reader import (
-    ConversationKeysetCursorError,
-    PostgresKeysetReader,
-)
-from argus.domain.postgres_search_reader import (
-    PostgresSearchReader,
-    SearchReadResult,
-)
 from argus.domain.preferred_name import first_name_typed
 from argus.domain.store import utcnow
 from argus.domain.supabase_auth import SupabaseAuthMixin
-from argus.domain.supabase_computed_answers import SupabaseComputedAnswerReadMixin
-from argus.domain.supabase_conversation_messages import (
-    ConversationMessagePersistenceMixin,
-)
-from argus.domain.supabase_decisions import DecisionAttachmentPersistenceMixin
-from argus.domain.supabase_guest_retention import GuestRetentionMixin
-from argus.domain.supabase_message_reads import (
-    _COMPLETED_RESULT_BATCH_SIZE,
-    SupabaseMessageReadMixin,
-    _distinct_chunks,
-    _unique_owned_rows_by_id,
-)
-from argus.domain.supabase_message_reads import (
-    MessageAnchorError as MessageAnchorError,
-)
-from argus.domain.supabase_message_reads import (
-    MessageCursorError as MessageCursorError,
-)
-from argus.domain.supabase_public_excerpts import SupabasePublicExcerptMixin
-from argus.domain.supabase_query_helpers import fetch_all_rows as fetch_all_rows_batched
 from argus.domain.usage_counter_reader import UsageCounterReader, align_usage_period
 from argus.domain.usage_limits import (
     USAGE_COUNTER_LOCK as _USAGE_COUNTER_LOCK,
@@ -78,13 +37,7 @@ from argus.domain.usage_limits import (
 from argus.domain.usage_limits import (
     check_usage_limits as _check_usage_limits,
 )
-from argus.observability.cost_ledger import normalize_cost_ledger_entry
 from supabase import Client, ClientOptions, create_client
-
-
-class ConversationCursorError(ValueError):
-    """Raised when a conversation cursor pivot cannot be resolved exactly."""
-
 
 _PROFILE_LOCALE_BY_LANGUAGE: dict[Language, Locale] = {
     "en": "en-US",
@@ -189,21 +142,12 @@ def _auth_client_factory(url: str, key: str) -> AuthClientFactory:
 @dataclass
 class SupabaseGateway(
     SupabaseAuthMixin,
-    GuestRetentionMixin,
-    ChatTurnLifecycleGatewayMixin,
-    SupabaseMessageReadMixin,
-    SupabasePublicExcerptMixin,
-    ConversationMessagePersistenceMixin,
     UsageCounterReader,
-    DecisionAttachmentPersistenceMixin,
-    SupabaseComputedAnswerReadMixin,
 ):
     client: Client
     auth_client_factory: AuthClientFactory | None = None
     token_verifier: AccessTokenVerifier | None = None
-    history_reader: PostgresHistoryReader | None = None
-    search_reader: PostgresSearchReader | None = None
-    keyset_reader: PostgresKeysetReader | None = None
+    identity_pool: CappedReadPool | None = None
     mock_user_email: str | None = os.getenv("MOCK_USER_EMAIL")
     mock_user_password: str | None = os.getenv("MOCK_USER_PASSWORD")
     _cached_mock_user: User | None = None
@@ -226,16 +170,14 @@ class SupabaseGateway(
         if not auth_key:
             logger.error("startup_config_refused{reason=missing_SUPABASE_ANON_KEY}")
             raise RuntimeError("Set SUPABASE_ANON_KEY or SUPABASE_ANON_PUBLIC_KEY.")
-        history_reader = history_reader_for_database_url(database_url)
+        identity_pool = identity_pool_for_database_url(database_url)
         token_verifier = AccessTokenVerifier(_auth_url(url))
         logger.info("Sign-in tokens are checked locally for issuer {}", token_verifier.issuer)
         return cls(
             client=create_client(url, key, options=_supabase_client_options()),
             auth_client_factory=_auth_client_factory(url, auth_key),
             token_verifier=token_verifier,
-            history_reader=history_reader,
-            keyset_reader=PostgresKeysetReader(history_reader.pool),
-            search_reader=PostgresSearchReader(history_reader.pool),
+            identity_pool=identity_pool,
         )
 
     def new_id(self) -> str:
@@ -246,31 +188,10 @@ class SupabaseGateway(
             raise RuntimeError("Supabase Auth is not configured.")
         return self.auth_client_factory()
 
-    def _fetch_all_rows(
-        self,
-        query_factory: Callable[[int, int], Any],
-    ) -> list[dict[str, Any]]:
-        return fetch_all_rows_batched(query_factory)
-
     def reset_dev_data(self) -> None:
         user = self.get_or_create_mock_user()
         user_id = user.id
-        for table in (
-            "feedback",
-            "usage_counters",
-            "conversation_read_states",
-            "chat_turn_lifecycles",
-            "collection_strategies",
-            "decision_notes",
-            "evidence_artifacts",
-            "idea_versions",
-            "ideas",
-            "backtest_runs",
-            "messages",
-            "strategies",
-            "collections",
-            "conversations",
-        ):
+        for table in ("feedback", "usage_counters"):
             self.client.table(table).delete().eq("user_id", user_id).execute()
 
     def get_or_create_mock_user(self) -> User:
@@ -422,282 +343,6 @@ class SupabaseGateway(
         row = _row_one(rows)
         return User.model_validate(row) if row else None
 
-    def create_conversation(
-        self,
-        *,
-        user_id: str,
-        title: str,
-        title_source: str,
-        language: str | None,
-        scope: OwnerScope,
-    ) -> Conversation:
-        now = _now_iso()
-        payload: dict[str, Any] = {
-            "user_id": user_id,
-            "title": title,
-            "title_source": title_source,
-            "language": language,
-            "created_at": now,
-            "updated_at": now,
-            "pinned": False,
-            "archived": False,
-        }
-        if (owner_space_id := space_id(scope)) is not None:
-            payload["owner_space_id"] = owner_space_id
-        created = self.client.table("conversations").insert(payload).execute()
-        return Conversation.model_validate(_row_one(created))
-
-    def list_conversations(
-        self,
-        *,
-        user_id: str,
-        scope: OwnerScope,
-        limit: int | None,
-        archived: bool | None = None,
-        deleted: bool = False,
-        cursor_updated_at: datetime | None = None,
-        cursor_id: str | None = None,
-    ) -> list[Conversation]:
-        if (cursor_updated_at is None) != (cursor_id is None):
-            raise ConversationCursorError("invalid conversation cursor pivot")
-
-        if cursor_id is not None:
-            try:
-                normalized_cursor_id = str(UUID(cursor_id))
-            except (AttributeError, TypeError, ValueError):
-                raise ConversationCursorError(
-                    "invalid conversation cursor pivot"
-                ) from None
-            if normalized_cursor_id != cursor_id:
-                raise ConversationCursorError("invalid conversation cursor pivot")
-
-        if limit is not None and self.keyset_reader is not None:
-            try:
-                keyset_rows = self.keyset_reader.list_conversation_rows(
-                    user_id=user_id,
-                    scope=scope,
-                    limit=limit,
-                    archived=archived,
-                    deleted=deleted,
-                    cursor_updated_at=cursor_updated_at,
-                    cursor_id=cursor_id,
-                )
-            except ConversationKeysetCursorError as exc:
-                raise ConversationCursorError(
-                    "invalid conversation cursor pivot"
-                ) from exc
-            return [Conversation.model_validate(row) for row in keyset_rows]
-
-        cursor_pinned: bool | None = None
-        canonical_cursor_id: str | None = None
-        if cursor_updated_at is not None and cursor_id is not None:
-            pivot_rows = (
-                self.client.table("conversations")
-                .select("id,pinned")
-                .eq("user_id", user_id)
-                .eq("id", cursor_id)
-                .limit(2)
-                .execute()
-                .data
-                or []
-            )
-            if len(pivot_rows) != 1:
-                raise ConversationCursorError("invalid conversation cursor pivot")
-            pivot = pivot_rows[0]
-            canonical_cursor_id = str(pivot.get("id") or "")
-            pinned = pivot.get("pinned")
-            if canonical_cursor_id != cursor_id or not isinstance(pinned, bool):
-                raise ConversationCursorError("invalid conversation cursor pivot")
-            cursor_pinned = pinned
-
-        query = postgrest_scoped(
-            self.client.table("conversations").select("*").eq("user_id", user_id),
-            scope,
-            "owner_space_id",
-        )
-        if deleted:
-            query = query.not_.is_("deleted_at", "null")
-        else:
-            query = query.is_("deleted_at", "null")
-
-        if archived is not None:
-            query = query.eq("archived", archived)
-
-        if (
-            cursor_updated_at is not None
-            and canonical_cursor_id is not None
-            and cursor_pinned is not None
-        ):
-            timestamp = cursor_updated_at.isoformat()
-            within_tier = (
-                f"or(updated_at.lt.{timestamp},"
-                f"and(updated_at.eq.{timestamp},id.lt.{canonical_cursor_id}))"
-            )
-            if cursor_pinned:
-                keyset_filter = f"pinned.eq.false,and(pinned.eq.true,{within_tier})"
-            else:
-                keyset_filter = f"and(pinned.eq.false,{within_tier})"
-            query = query.or_(keyset_filter)
-
-        ordered = (
-            query.order("pinned", desc=True)
-            .order("updated_at", desc=True)
-            .order("id", desc=True)
-        )
-        if limit is None:
-            rows_data = self._fetch_all_rows(lambda start, end: ordered.range(start, end))
-        else:
-            rows_data = ordered.limit(limit + 1).execute().data or []
-        return [Conversation.model_validate(row) for row in rows_data]
-
-    def get_conversation(
-        self, *, user_id: str, conversation_id: str
-    ) -> Conversation | None:
-        rows = (
-            self.client.table("conversations")
-            .select("*")
-            .eq("user_id", user_id)
-            .eq("id", conversation_id)
-            .limit(1)
-            .execute()
-        )
-        row = _row_one(rows)
-        return Conversation.model_validate(row) if row else None
-
-    def patch_conversation(
-        self, *, user_id: str, conversation_id: str, patch: dict[str, Any]
-    ) -> Conversation | None:
-        patch["updated_at"] = _now_iso()
-        self.client.table("conversations").update(patch).eq("id", conversation_id).eq(
-            "user_id", user_id
-        ).execute()
-        return self.get_conversation(user_id=user_id, conversation_id=conversation_id)
-
-    def soft_delete_conversation(self, *, user_id: str, conversation_id: str) -> bool:
-        now = _now_iso()
-        result = (
-            self.client.table("conversations")
-            .update({"deleted_at": now, "updated_at": now})
-            .eq("id", conversation_id)
-            .eq("user_id", user_id)
-            .execute()
-        )
-        return bool(result.data)
-
-    def soft_delete_all_conversations(self, *, user_id: str, scope: OwnerScope) -> int:
-        now = _now_iso()
-        query = (
-            self.client.table("conversations")
-            .update({"deleted_at": now, "updated_at": now})
-            .eq("user_id", user_id)
-            .is_("deleted_at", "null")
-        )
-        result = postgrest_scoped(query, scope, "owner_space_id").execute()
-        return len(result.data or [])
-
-    def conversation_scope(
-        self, *, user_id: str, conversation_id: str
-    ) -> OwnerScope | None:
-        """The stored conversation's scope, or None when the person has no such row."""
-        rows = (
-            self.client.table("conversations")
-            .select("owner_space_id")
-            .eq("user_id", user_id)
-            .eq("id", conversation_id)
-            .limit(1)
-            .execute()
-        )
-        row = _row_one(rows)
-        return scope_of(row.get("owner_space_id")) if row else None
-
-    def get_evidence_artifact(
-        self, *, user_id: str, artifact_id: str
-    ) -> EvidenceArtifact | None:
-        rows = (
-            self.client.table("evidence_artifacts")
-            .select("*")
-            .eq("user_id", user_id)
-            .eq("id", artifact_id)
-            .limit(1)
-            .execute()
-        )
-        row = _row_one(rows)
-        return EvidenceArtifact.model_validate(row) if row else None
-
-    def get_backtest_jobs_by_ids(
-        self,
-        *,
-        user_id: str,
-        conversation_id: str,
-        job_ids: list[str],
-    ) -> dict[str, dict[str, Any]]:
-        if not job_ids:
-            return {}
-        jobs_by_id: dict[str, dict[str, Any]] = {}
-        for requested in _distinct_chunks(
-            job_ids,
-            size=_COMPLETED_RESULT_BATCH_SIZE,
-        ):
-            rows = (
-                self.client.table("backtest_jobs")
-                .select("*")
-                .eq("user_id", user_id)
-                .eq("conversation_id", conversation_id)
-                .in_("id", requested)
-                .limit(len(requested) + 1)
-                .execute()
-                .data
-                or []
-            )
-            if len(rows) > len(requested):
-                continue
-            jobs_by_id.update(
-                _unique_owned_rows_by_id(
-                    rows,
-                    requested_ids=set(requested),
-                    user_id=user_id,
-                    conversation_id=conversation_id,
-                )
-            )
-        return jobs_by_id
-
-    def create_route_receipt(
-        self,
-        *,
-        user_id: str | None,
-        receipt: dict[str, Any],
-        conversation_id: str | None = None,
-        message_id: str | None = None,
-        metadata: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        payload = {
-            "user_id": user_id,
-            "conversation_id": conversation_id,
-            "message_id": message_id,
-            "task": receipt["task"],
-            "tier": receipt["tier"],
-            "model": receipt.get("model"),
-            "fallback_model": receipt.get("fallback_model"),
-            "mode": receipt["mode"],
-            "schema_name": receipt.get("schema_name"),
-            "latency_ms": receipt.get("latency_ms", 0),
-            "outcome": receipt["outcome"],
-            "failure_mode": receipt.get("failure_mode"),
-            "fallback_used": bool(receipt.get("fallback_used")),
-            "token_usage": receipt.get("token_usage"),
-            "context_packet_ids": receipt.get("context_packet_ids") or [],
-            "metadata": metadata or {},
-            "created_at": receipt.get("created_at") or _now_iso(),
-        }
-        created = self.client.table("route_receipts").insert(payload).execute()
-        return dict(_row_one(created) or {})
-
-    def create_cost_ledger_entry(self, *, entry: dict[str, Any]) -> dict[str, Any]:
-        payload = normalize_cost_ledger_entry(entry)
-        payload["occurred_at"] = payload["occurred_at"] or _now_iso()
-        created = self.client.table("cost_ledger_entries").insert(payload).execute()
-        return dict(_row_one(created) or {})
-
     def health_check(self) -> dict[str, Any]:
         started = time.perf_counter()
         self.client.table("profiles").select("id").limit(1).execute()
@@ -705,132 +350,6 @@ class SupabaseGateway(
             "status": "ready",
             "duration_ms": int((time.perf_counter() - started) * 1000),
         }
-
-    def get_backtest_runs_by_ids(
-        self,
-        *,
-        user_id: str,
-        conversation_id: str,
-        run_ids: list[str],
-    ) -> dict[str, BacktestRun]:
-        if not run_ids:
-            return {}
-        runs_by_id: dict[str, BacktestRun] = {}
-        for requested in _distinct_chunks(
-            run_ids,
-            size=_COMPLETED_RESULT_BATCH_SIZE,
-        ):
-            rows = (
-                self.client.table("backtest_runs")
-                .select("*")
-                .eq("user_id", user_id)
-                .eq("conversation_id", conversation_id)
-                .in_("id", requested)
-                .limit(len(requested) + 1)
-                .execute()
-                .data
-                or []
-            )
-            if len(rows) > len(requested):
-                continue
-            owned_rows = _unique_owned_rows_by_id(
-                rows,
-                requested_ids=set(requested),
-                user_id=user_id,
-                conversation_id=conversation_id,
-            )
-            runs_by_id.update(
-                {
-                    run_id: BacktestRun.model_validate(row)
-                    for run_id, row in owned_rows.items()
-                }
-            )
-        return runs_by_id
-
-    def touch_conversation_title(
-        self,
-        *,
-        user_id: str,
-        conversation_id: str,
-        title: str,
-        title_source: str,
-        last_message_preview: str,
-    ) -> None:
-        self.client.table("conversations").update(
-            {
-                "title": title,
-                "title_source": title_source,
-                "last_message_preview": last_message_preview,
-                "updated_at": _now_iso(),
-            }
-        ).eq("id", conversation_id).eq("user_id", user_id).execute()
-
-    def list_history_rows(
-        self,
-        *,
-        user_id: str,
-        scope: OwnerScope,
-        limit: int,
-        archived: bool = False,
-        deleted: bool = False,
-        cursor_activity_at: datetime | None = None,
-        cursor_id: str | None = None,
-        cursor_pinned: bool | None = None,
-        cursor_type_rank: int | None = None,
-    ) -> dict[str, list[dict[str, Any]]]:
-        if self.history_reader is None:
-            raise RuntimeError("Persistent History requires its Postgres reader.")
-        return self.history_reader.list_rows(
-            user_id=user_id,
-            scope=scope,
-            limit=limit,
-            archived=archived,
-            deleted=deleted,
-            cursor_activity_at=cursor_activity_at,
-            cursor_id=cursor_id,
-            cursor_pinned=cursor_pinned,
-            cursor_type_rank=cursor_type_rank,
-        )
-
-    def read_conversation_preview_messages(
-        self, *, user_id: str, conversation_ids: list[str]
-    ) -> list[dict[str, Any]]:
-        if self.keyset_reader is None:
-            raise RuntimeError("Persistent previews require the Postgres reader.")
-        return self.keyset_reader.read_conversation_preview_messages(
-            user_id=user_id, conversation_ids=conversation_ids
-        )
-
-    def search_rows(
-        self,
-        *,
-        user_id: str,
-        scope: OwnerScope,
-        query: str,
-        source_limit: int,
-        cursor_updated_at: datetime | None = None,
-        cursor_id: str | None = None,
-        decision_state: str | None = None,
-        include_ledger_groups: bool = False,
-        conversation_ids: list[str] | None = None,
-    ) -> SearchReadResult:
-        if self.search_reader is None:
-            raise RuntimeError("Persistent Search requires its Postgres reader.")
-        kwargs: dict[str, Any] = {
-            "user_id": user_id,
-            "scope": scope,
-            "query": query,
-            "source_limit": source_limit,
-            "cursor_updated_at": cursor_updated_at,
-            "cursor_id": cursor_id,
-            "decision_state": decision_state,
-            "include_ledger_groups": include_ledger_groups,
-        }
-        if conversation_ids is not None:
-            kwargs["conversation_ids"] = conversation_ids
-        return self.search_reader.search_rows(
-            **kwargs,
-        )
 
     def check_and_increment_usage(
         self, *, user_id: str, resource: str, period: str, limit_count: int

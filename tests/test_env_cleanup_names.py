@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from argus.domain.household.invite_codes import InviteCodeSecretSettings
 from argus.domain.recording.money_transfers import TransferSettings
 from argus.llm import openrouter, openrouter_model_env
 
@@ -33,17 +32,6 @@ def test_transfer_setting_ignores_the_removed_prefix(monkeypatch):
     assert TransferSettings().cross_currency_transfers_enabled is True
 
 
-@pytest.mark.parametrize("field", ["secret", "secret_previous"])
-def test_invite_secret_ignores_the_removed_prefix(field, monkeypatch, faker):
-    suffix = f"INVITE_CODE_{field.upper()}"
-    value = faker.password(length=40)
-    monkeypatch.delenv(f"CUADRAO_{suffix}", raising=False)
-    monkeypatch.setenv(f"ARGUS_{suffix}", value)
-    assert getattr(InviteCodeSecretSettings(), field) is None
-    monkeypatch.setenv(f"CUADRAO_{suffix}", value)
-    assert getattr(InviteCodeSecretSettings(), field).get_secret_value() == value
-
-
 def test_graveyard_settings_are_grouped_and_not_hosted():
     root = Path(__file__).resolve().parents[1]
     example = (root / ".env.example").read_text()
@@ -54,15 +42,6 @@ def test_graveyard_settings_are_grouped_and_not_hosted():
     assert names == {
         'ARGUS_TITLE_AUTOGEN_ENABLED',
         'ARGUS_TITLE_AUTOGEN_TIMEOUT_MS',
-        'GOOGLE_OAUTH_CLIENT_ID',
-        'GOOGLE_OAUTH_CLIENT_SECRET',
-        'GOOGLE_OAUTH_REDIRECT_URI',
-        'PLAID_CLIENT_ID',
-        'PLAID_COUNTRY_CODES',
-        'PLAID_CREDENTIALS_INJECTED',
-        'PLAID_ENV',
-        'PLAID_SECRET',
-        'PLAID_WEBHOOK_URL',
     }
     for name in names:
         assert example.count(f"\n{name}=") == 1

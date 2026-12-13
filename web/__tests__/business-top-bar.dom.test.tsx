@@ -52,7 +52,7 @@ async function mount({ width = 1280, grant = null, overrides = {}, renderPanel =
   clearToasts();
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const source = { ...createFixtureBusinessDataSource({ chatAvailable: true }), captures: async () => ({ items: [] }), ...overrides };
+  const source = { ...createFixtureBusinessDataSource(), captures: async () => ({ items: [] }), ...overrides };
   const searches: string[] = [];
   const invitationTriggers: HTMLElement[] = [];
   const below = width < 720;
@@ -334,7 +334,7 @@ describe("Ocultar montos", () => {
 /** The fixture workspace with Por cobrar and Por pagar on, for a test of the settlement step or the Cobros y pagos section. */
 async function settlementOn(): Promise<Partial<BusinessDataSource>> {
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+  const fixture = createFixtureBusinessDataSource();
   return { workspace: async () => ({ ...await fixture.workspace(), settlement_available: true }) };
 }
 
@@ -365,7 +365,7 @@ describe("the Business top bar on a phone", () => {
 
   test("Inicio keeps one receipt failure after the phone greeting, on every width, and retries the source", async () => {
     const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-    const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+    const fixture = createFixtureBusinessDataSource();
     const receiptReads: string[] = [];
     const page = await mount({ width: 390, overrides: {
       ...await settlementOn(),

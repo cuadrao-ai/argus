@@ -226,7 +226,6 @@ def test_model_or_flag_mismatch_fails_promotion(
     ("service", "key"),
     [
         ("api", "CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS"),
-        ("api", "ARGUS_RESEARCH_GLOBAL_DAILY_CEILING"),
         ("documents_worker", "CUADRAO_DOCUMENT_JOBS_MAX_READS"),
     ],
 )
@@ -281,7 +280,6 @@ def test_capture_uses_runtime_model_resolution_and_keeps_missing_flags_unknown(
 
     monkeypatch.setenv("CUADRAO_CHAT_MODEL", "  provider/model  ")
     monkeypatch.setenv("CUADRAO_CHAT_FALLBACK_MODEL", "  ")
-    monkeypatch.setenv("ARGUS_MEMORY_EMBEDDING_MODEL", "  ")
     monkeypatch.delenv("CUADRAO_ACCOUNT_DELETION_ENABLED", raising=False)
     observed = measured_release_configuration(
         writer._candidate_sha(ROOT), repository_root=ROOT
@@ -290,7 +288,6 @@ def test_capture_uses_runtime_model_resolution_and_keeps_missing_flags_unknown(
     assert observed["CUADRAO_CHAT_FALLBACK_MODEL"] == resolve_openrouter_model(
         fallback=True
     )
-    assert "ARGUS_MEMORY_EMBEDDING_MODEL" not in observed
     assert "ARGUS_RESEARCH_RAIL_ENABLED" not in observed
     assert observed["CUADRAO_ACCOUNT_DELETION_ENABLED"] is None
 

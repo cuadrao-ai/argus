@@ -13,7 +13,7 @@ export type BusinessOverride = (parts: string[], route: Route, source: Source) =
 export async function installReceiptBusiness(page: Page, override?: BusinessOverride, theme: "light" | "dark" = "light") {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
   await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: true } });
+  const source = createFixtureBusinessDataSource({ receiptReading: { enabled: true } });
   await page.route("**/api/v1/business/**", async (route) => {
     const url = new URL(route.request().url());
     const parts = url.pathname.split("/business/")[1].split("/");

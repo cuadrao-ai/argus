@@ -40,7 +40,7 @@ async function workspace(withBandeja = false) {
   const { setChosenGrant } = await import("@/lib/business-grant");
   const { useChatWorkspace } = await import("@/components/chat/ChatWorkspace");
   setChosenGrant(null);
-  const base = createFixtureBusinessDataSource({ chatAvailable: false });
+  const base = createFixtureBusinessDataSource();
   const template = await base.receipt("rcpt-ferreteria");
   const older = await base.receipt("rcpt-blurry");
   const arrivals: ReceiptDetail[] = ["older", "b", "a"].map((name, index) => ({

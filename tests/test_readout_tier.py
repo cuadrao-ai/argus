@@ -55,7 +55,6 @@ def test_missing_readout_configuration_cannot_borrow_another_tier(
     "task,tier",
     [
         ("name_suggestion", "utility"),
-        ("memory_sensitivity", "utility"),
         ("clarification", "chat"),
         ("chat_composer", "chat"),
         ("discovery_voicing", "chat"),

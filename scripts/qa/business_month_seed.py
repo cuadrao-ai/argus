@@ -1,13 +1,11 @@
 """Fill one staging Business with one period of practice books and a bank CSV.
 
 Documents go through the product upload, preparation, review, and approval
-path. Bank lines are written to a CSV because Cuadrao has no statement
-import, and, with ``--with-plaid``, the same lines are created in Plaid
-sandbox. Nothing here talks to a project other than staging.
+path. Bank lines are written to a CSV for local review. Nothing here talks to a project other than staging.
 
 ``--email`` must be ``qa-seed@...`` or ``qa-seed+...@...``. The account may
 own no Business, or only the Business this seed created (named ``QA Seed``).
-``--reset`` disconnects seed documents and seed Plaid connections. It cannot
+``--reset`` disconnects seed documents. It cannot
 clear approved expenses and incomes. The product has no void, delete, or
 reversal for those books.
 
@@ -15,7 +13,6 @@ A dry run needs the dev dependency group (``faker``).
 
     python scripts/qa/business_month_seed.py --dry-run
     python scripts/qa/business_month_seed.py --email qa-seed+october@example.com --reset
-    python scripts/qa/business_month_seed.py --email qa-seed+october@example.com --with-plaid
 """
 
 from __future__ import annotations
@@ -37,7 +34,6 @@ if str(QA_DIR) not in sys.path:
 from business_month_guard import (  # noqa: E402
     SEED_SPACE_NAME,
     StagingRefused,
-    refuse_unless_plaid_sandbox,
     refuse_unless_staging,
     require_qa_owner,
     require_seed_space,
@@ -49,7 +45,6 @@ from dgii_fiscal import (  # noqa: E402
     build_plan,
     duplicate_guard_line,
     parse_period,
-    plaid_transactions,
     write_duplicate_guard,
     write_outputs,
 )
@@ -77,10 +72,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--reset",
         action="store_true",
-        help="Disconnect seed documents and seed Plaid connections.",
-    )
-    parser.add_argument(
-        "--with-plaid", action="store_true", help="Mirror the CSV in Plaid sandbox."
+        help="Disconnect seed documents.",
     )
     parser.add_argument(
         "--dry-run",
@@ -132,8 +124,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         refuse_unless_staging(os.environ)
-        if args.with_plaid:
-            refuse_unless_plaid_sandbox(os.environ)
     except StagingRefused as error:
         print(str(error), file=sys.stderr)
         return 2
@@ -148,8 +138,6 @@ def _ingest(args: argparse.Namespace, plan, manifest_path: Path) -> int:  # noqa
     """Import product code only after the staging guard has already refused."""
 
     refuse_unless_staging(os.environ)
-    if args.with_plaid:
-        _require_sandbox_client()
 
     from datetime import datetime, time, timezone
     from uuid import UUID
@@ -190,12 +178,7 @@ def _ingest(args: argparse.Namespace, plan, manifest_path: Path) -> int:  # noqa
             clock,
             connections=connections,
         )
-        box = None
-        if args.with_plaid:
-            from argus.domain.ingestion.secrets import SecretBox
-
-            box = SecretBox.from_env()
-        hub = IngestionHub(connections, box=box, sink=sink, clock=clock)
+        hub = IngestionHub(connections, box=None, sink=sink, clock=clock)
         store = PostgresDocumentStore(
             pool,
             SupabaseSourceObjects(
@@ -221,7 +204,7 @@ def _ingest(args: argparse.Namespace, plan, manifest_path: Path) -> int:  # noqa
         space, _created = spaces.create(user_id, SEED_SPACE_NAME)
         scope = BusinessSpace(space.id)
         if args.reset:
-            _reset(hub, store, sink, user_id, scope, args.with_plaid)
+            _reset(hub, store, user_id, scope)
         account_id = accounts.create(
             user_id=user_id,
             idempotency_key="qa-seed-checking-dop",
@@ -269,8 +252,6 @@ def _ingest(args: argparse.Namespace, plan, manifest_path: Path) -> int:  # noqa
         print(f"prepared: {prepared}")
         print(f"approved: {approved}")
         print(f"approval-refused: {refused}")
-        if args.with_plaid:
-            print(_plaid(hub, user_id, plan))
         print(f"project: {refuse_unless_staging(os.environ)}")
         return 0
     finally:
@@ -377,18 +358,6 @@ class _SeedExtractor:
         )
 
 
-def _require_sandbox_client() -> None:
-    from argus.domain.ingestion.plaid.config import plaid_config_from_env
-
-    config = plaid_config_from_env()
-    if config.environment != "sandbox" or config.base_url != "https://sandbox.plaid.com":
-        raise StagingRefused("refusing to write: Plaid is not sandbox")
-    if not config.configured:
-        raise StagingRefused(
-            "refusing to write: Plaid sandbox credentials are not configured"
-        )
-
-
 def _owner_id(pool, email: str) -> str:  # noqa: ANN001
     with pool.connection() as connection:
         row = connection.execute(
@@ -423,9 +392,7 @@ def _enable_consent(store, space_id: str, user_id: str) -> None:  # noqa: ANN001
     )
 
 
-def _reset(hub, store, sink, user_id: str, scope, with_plaid: bool) -> None:  # noqa: ANN001
-    from argus.domain.owner_scope import PERSONAL
-
+def _reset(hub, store, user_id: str, scope) -> None:  # noqa: ANN001
     removed = 0
     for connection in hub.list(user_id=user_id, scope=scope):
         if connection.source != "statement" or connection.status == "disconnected":
@@ -435,46 +402,8 @@ def _reset(hub, store, sink, user_id: str, scope, with_plaid: bool) -> None:  # 
             continue
         hub.disconnect(user_id=user_id, connection_id=connection.id, scope=scope)
         removed += 1
-    plaid_removed = 0
-    if with_plaid:
-        _register_plaid(hub)
-    for connection in hub.list(user_id=user_id, scope=PERSONAL):
-        if connection.source != "plaid" or connection.status == "disconnected":
-            continue
-        if not _marked(sink, user_id, connection.id):
-            continue
-        hub.disconnect(user_id=user_id, connection_id=connection.id, scope=PERSONAL)
-        plaid_removed += 1
     print(f"reset-documents: {removed}")
-    print(f"reset-plaid: {plaid_removed}")
     print(APPROVED_BOOKS)
-
-
-def _register_plaid(hub) -> None:  # noqa: ANN001
-    from argus.domain.ingestion.plaid.config import plaid_config_from_env
-    from argus.domain.ingestion.plaid.connector import PlaidConnector
-
-    config = plaid_config_from_env()
-    if config.environment != "sandbox" or config.base_url != "https://sandbox.plaid.com":
-        raise StagingRefused("refusing to write: Plaid is not sandbox")
-    connector = PlaidConnector(hub, config)
-    hub.register(connector.adapter)
-    hub._qa_plaid = connector  # noqa: SLF001
-
-
-def _marked(sink, user_id: str, connection_id: str) -> bool:  # noqa: ANN001
-    from argus.domain.owner_scope import PERSONAL
-
-    with sink.store.transaction(user_id, scope=PERSONAL) as tx:
-        observations = tx.connection_observations(connection_id)
-    for observation in observations:
-        text = " ".join(
-            str(observation.candidate.get(name) or "")
-            for name in ("description", "merchant")
-        )
-        if "QA-SEED" in text:
-            return True
-    return False
 
 
 async def _capture(service, actions, context, user_id, scope, document):  # noqa: ANN001
@@ -568,68 +497,6 @@ def _event(actions, context, sink, connection_id: str):  # noqa: ANN001
         )
     with sink.store.transaction(context.owner_id, scope=context.scope) as tx:
         return tx.event(str(draft_id))
-
-
-def _plaid(hub, user_id: str, plan) -> str:  # noqa: ANN001
-    connector = getattr(hub, "_qa_plaid", None)
-    if connector is None:
-        _register_plaid(hub)
-        connector = hub._qa_plaid  # noqa: SLF001
-    for connection in hub.list(user_id=user_id, scope=_personal()):
-        if (
-            connection.source == "plaid"
-            and connection.status != "disconnected"
-            and _marked(hub.sink, user_id, connection.id)
-        ):
-            return "plaid: replayed"
-    public = connector.client.post(
-        "/sandbox/public_token/create",
-        {
-            "institution_id": "ins_109508",
-            "initial_products": ["transactions"],
-            "options": {
-                "override_username": "user_transactions_dynamic",
-                "override_password": "pass_good",
-            },
-        },
-    )["public_token"]
-    exchanged = connector.link.exchange(user_id=user_id, public_token=public)
-    token = hub.credential(exchanged.connection)
-    if not token:
-        raise StagingRefused("refusing to continue: the sandbox credential did not open")
-    transactions = plaid_transactions(plan.lines)
-    aligned = _create_transactions(connector, token, transactions)
-    connector.client.post("/transactions/refresh", {"access_token": token})
-    outcome = connector.sync(exchanged.connection)
-    return f"plaid: {outcome.status} added={outcome.added} currency_aligned={aligned}"
-
-
-def _personal():
-    from argus.domain.owner_scope import PERSONAL
-
-    return PERSONAL
-
-
-def _create_transactions(connector, token: str, transactions: list[dict]) -> bool:  # noqa: ANN001
-    from argus.domain.ingestion.plaid.client import PlaidError
-
-    try:
-        connector.client.post(
-            "/sandbox/transactions/create",
-            {"access_token": token, "transactions": transactions},
-        )
-        return True
-    except PlaidError as error:
-        if error.error_code not in {"INVALID_FIELD", "INVALID_REQUEST"}:
-            raise StagingRefused(
-                f"plaid sandbox refused the lines: {error.error_type}/{error.error_code}"
-            ) from None
-    fallback = [{**row, "iso_currency_code": "USD"} for row in transactions]
-    connector.client.post(
-        "/sandbox/transactions/create",
-        {"access_token": token, "transactions": fallback},
-    )
-    return False
 
 
 if __name__ == "__main__":

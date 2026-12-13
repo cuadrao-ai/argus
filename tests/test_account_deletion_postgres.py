@@ -13,6 +13,7 @@ import uuid
 from datetime import timedelta
 from hashlib import sha256
 
+import httpx
 import psycopg
 import pytest
 from argus.domain.account_deletion.auth_admin import PLACEHOLDER_BAN, PLACEHOLDER_DOMAIN
@@ -22,8 +23,6 @@ from argus.domain.account_deletion.service import (
     AccountDeletionService,
     subject_hash,
 )
-from argus.domain.household.planning import SharedPlanningService
-from argus.domain.household.schemas import CreateHouseholdRequest
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.owner_scope import PERSONAL
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
@@ -31,18 +30,20 @@ from argus.observability.product_events import actor_hash_for_user
 from psycopg_pool import ConnectionPool
 
 from tests.account_deletion_census import sweep
-from tests.household.financial_fixtures import DSN, NOW, account, database_now, key
-from tests.household.financial_fixtures import command as household_command
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.household.shared_cleanup import cleanup
-from tests.household.shared_plan_fixtures import money, request
-from tests.household.test_shared_planning_departure import accept, invitation, leave
+from tests.account_deletion_fixtures import DSN, NOW, account, database_now, key
+from tests.account_deletion_fixtures import clear_retained_rows as cleanup
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
+from tests.account_deletion_retained_rows import (
+    add_retained_member,
+    seed_contribution,
+    seed_departure,
+    seed_invitation_history,
+    seed_plan,
+    seed_retained_group,
+)
 from tests.test_account_deletion_fk_census_postgres import (
     HANDOFF_BLOCKERS,
     _bill,
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
-    _occurrence,
-    _plan_as,
     build_world,
     probe,
 )
@@ -185,7 +186,7 @@ def _service(  # noqa: ANN201
     profile_images=None,  # noqa: ANN001
 ):
     return AccountDeletionService(
-        households=lane[0]._repository,
+        connections=lane[0],
         auth_admin=admin,
         revoker=revoker or FakeRevoker(),
         analytics=analytics or RecordingAnalyticsDeletion(),
@@ -197,6 +198,18 @@ def _service(  # noqa: ANN201
         profile_images=profile_images,
         clock=database_now,
     )
+
+
+def access_granted(respond):  # noqa: ANN001, ANN201
+    """A provider that accepts the deletion permission check, then answers
+    every other request with ``respond``."""
+
+    def handler(request):  # noqa: ANN001, ANN202
+        if request.url.path.endswith("/preview/"):
+            return httpx.Response(200, json={"count": 0})
+        return respond(request)
+
+    return httpx.MockTransport(handler)
 
 
 def _run_id(user_id: str) -> str:
@@ -219,95 +232,30 @@ def _run(run_id: str) -> tuple:
 
 
 def _extras(lane, world):  # noqa: ANN001, F811
-    """A departed binding A owns, a plan only A is in, a noted record, sources."""
-    households, records, _ = lane
-    a, b = world["a"], world["b"]
-    plans = SharedPlanningService(households)
-    h1 = world["households"][0]
-    amid = households.get(user_id=a, household_id=h1).membership_id
-    aa = world["aa"]
-    s1 = dict(households=households, records=records, plans=plans, hid=h1, a=a, b=b)
-    solo = _plan_as(s1, a, amid, "bill", [], [(amid, "100")], _bill(aa))
+    """Seed a handed-over archive, a plan with no successor, and provider data."""
+    connections, records, _ = lane
+    a, b, c = world["a"], world["b"], world["c"]
+    h1, amid, bmid = world["households"][0], world["amid"], world["bmid"]
+    aa, ba, ca = world["aa"], world["ba"], account(records, c)
+    with connections.connection() as db, db.transaction():
+        solo = seed_plan(db, records, h1, a, amid, "bill", _bill(aa), [], [(amid, 10000)])
+        cmid = add_retained_member(db, h1, c)
+        seed_invitation_history(db, h1, a, cmid, c, NOW)
+        pair = seed_plan(db, records, h1, b, bmid, "bill", _bill(ba), [amid, cmid], [(bmid,4000),(amid,3000),(cmid,3000)])
+        seed_contribution(db, records, pair, a, amid, aa, "3")
+        seed_contribution(db, records, pair, c, cmid, ca, "4")
 
-    # C comes back to H1; B's plan has both A and C paying, so once both are
-    # deleted it shows "Former member 1" and "Former member 2" ("Exmiembro").
-    c = world["c"]
-    cmid = accept(s1, c, invitation(s1, a))
-    with psycopg.connect(DSN) as conn:
-        ba = str(
-            conn.execute(
-                "select id from public.financial_accounts where user_id=%s and type <> 'other_debt' order by created_at limit 1",
-                (b,),
-            ).fetchone()[0]
-        )
-    bmid = households.get(user_id=b, household_id=h1).membership_id
-    pair = _plan_as(
-        s1,
-        b,
-        bmid,
-        "bill",
-        [amid, cmid],
-        [(bmid, "40"), (amid, "30"), (cmid, "30")],
-        _bill(ba),
-    )
-    money(s1, a, pair, request("expense", aa, "3"), "bill_payment", _occurrence(pair))
-    money(
-        dict(s1, c=c),
-        c,
-        pair,
-        request("expense", account(records, c), "4"),
-        "bill_payment",
-        _occurrence(pair),
-    )
+        h3, a3 = seed_retained_group(db, a, "Third")
+        b3 = add_retained_member(db, h3, b)
+        seed_invitation_history(db, h3, a, b3, b, NOW)
+        departed = seed_plan(db, records, h3, a, a3, "bill", _bill(aa), [b3], [(a3,5000),(b3,5000)])
+        seed_contribution(db, records, departed, a, a3, aa, "7", note="regalo secreto")
+        db.execute("update public.households set admin_user_id=%s where id=%s", (b,h3))
+        seed_departure(db, h3, a3, NOW, binding=departed["binding"])
 
-    h3 = household_command(
-        households,
-        a,
-        "create",
-        lambda: households.create(
-            user_id=a, request=CreateHouseholdRequest(name="Third", display_name="Alice")
-        ),
-    ).household_id
-    s3 = dict(s1, hid=h3)
-    s3["amid"] = households.get(user_id=a, household_id=h3).membership_id
-    s3["bmid"] = accept(s3, b, invitation(s3, a))
-    departed = _plan_as(
-        s3,
-        a,
-        s3["amid"],
-        "bill",
-        [s3["bmid"]],
-        [(s3["amid"], "50"), (s3["bmid"], "50")],
-        _bill(aa),
-    )
-    money(
-        s3,
-        a,
-        departed,
-        request("expense", aa, "7", note="regalo secreto"),
-        "bill_payment",
-        _occurrence(departed),
-    )
-    household_command(
-        households,
-        a,
-        "transfer_admin",
-        lambda: households.transfer_admin(
-            user_id=a, household_id=h3, new_admin_user_id=b
-        ),
-        h3,
-    )
-    leave(s3, a)
-
-    pool_conn = PostgresConnectionRepository(lane[0]._repository._pool)
-    gmail = pool_conn.create(
-        user_id=a,
-        source="gmail",
-        external_ref="mbx-" + key(),
-        label="Gmail",
-        now=NOW,
-        secret=b"g",
-        scope=PERSONAL,
+    gmail = PostgresConnectionRepository(connections.pool).create(
+        user_id=a, source="gmail", external_ref="mbx-" + key(), label="Gmail",
+        now=NOW, secret=b"g", scope=PERSONAL,
     )
     return dict(solo=solo, pair=pair, departed=departed, h3=h3, gmail=gmail.id)
 
@@ -327,57 +275,20 @@ def _rows_holding(conn, needle):  # noqa: ANN001
     return found
 
 
-def _members_of(user_ids):  # noqa: ANN001
-    with psycopg.connect(DSN) as c:
-        return {
-            str(r[0])
-            for r in c.execute(
-                "select id from public.household_members where user_id=any(%s::uuid[])",
-                (list(user_ids),),
-            ).fetchall()
-        }
-
-
-def _totals(snapshot, gone):  # noqa: ANN001
-    """The money B sees per plan. Two things change exactly as on an ordinary
-    leave (#773), not because of the deletion: the shared debt plan becomes a
-    read-only archive, which stops its future schedule, and a departed
-    member's goal savings stop counting as applied (the archive keeps
-    last_applied_minor, which reads do not use yet). So A's applied amounts and
-    schedule-derived remainders are not compared; every amount, date and
-    purpose is, and so is everyone else's applied money, except goal savings:
-    a goal's backing is the destination account's balance, and A's accounts
-    and balances go with A, so savings into A's accounts can no longer show as
-    backed (a known gap reported with Lane 6)."""
-    keep = {}
-    for plan in snapshot["plans"]:
-        keep[(plan["ref"]["kind"], plan["ref"]["id"])] = dict(
-            actual=plan["progress"]["actual_minor"],
-            contributions=sorted(
-                (
-                    c["amount_minor"],
-                    None
-                    if (c.get("person") or {}).get("membership_id") in gone
-                    or c["purpose"] == "goal_saving"
-                    else c["applied_minor"],
-                    c["date"],
-                    c["purpose"],
-                )
-                for c in plan["contributions"]
-            ),
-        )
-    return keep
-
-
-def _names(value):  # noqa: ANN001
-    if isinstance(value, dict):
-        out = {value["display_name"]} if "display_name" in value else set()
-        for v in value.values():
-            out |= _names(v)
-        return out
-    if isinstance(value, list):
-        return set().union(*(_names(v) for v in value)) if value else set()
-    return set()
+def _shared_amounts(conn, groups):
+    """Compare pinned canonical rows, not the removed plan UI projection."""
+    return conn.execute(
+        """select l.claim_id, v.amount_minor, v.as_of, v.revision
+             from public.financial_plan_links l
+             join public.household_plan_bindings b on b.id=l.binding_id
+             join public.financial_activity_memberships m
+               on m.activity_id=l.activity_id and m.activity_revision=l.activity_revision
+             join public.financial_record_revisions v
+               on v.record_id=m.record_id and v.revision=m.record_revision
+            where b.household_id=any(%s::uuid[])
+            order by l.claim_id,v.amount_minor,v.as_of,v.revision""",
+        (groups,),
+    ).fetchall()
 
 
 def _side_effect_free(placeholder, email):  # noqa: ANN001
@@ -436,13 +347,6 @@ def _cleanup(world, placeholders, hids):  # noqa: ANN001
 def world(lane):  # noqa: F811
     with ConnectionPool(DSN, min_size=1, max_size=4, open=True) as pool:
         built = build_world(lane, pool)
-    with psycopg.connect(DSN) as c:
-        built["aa"] = str(
-            c.execute(
-                "select id from public.financial_accounts where user_id=%s and type <> 'other_debt' order by created_at limit 1",
-                (built["a"],),
-            ).fetchone()[0]
-        )
     built.update(_extras(lane, built))
     built["placeholders"] = []
     try:
@@ -453,15 +357,13 @@ def world(lane):  # noqa: F811
 
 def test_deleting_a_sharing_person_keeps_everyone_elses_history(lane, world):  # noqa: F811
     a, b = world["a"], world["b"]
-    plans = SharedPlanningService(lane[0])
     hids = world["households"] + [world["h3"]]
     with psycopg.connect(DSN) as conn:
         plain_error, blockers, _, _ = probe(conn, a, sweep(conn))
     assert plain_error is not None
     assert HANDOFF_BLOCKERS <= {(i.table, i.columns) for k, i in blockers if k == "fk"}
-    gone = _members_of([a])
-    before = {h: _totals(plans.snapshot(b, h), gone) for h in hids}
     with psycopg.connect(DSN) as conn:
+        before = _shared_amounts(conn, hids)
         email = conn.execute("select email from auth.users where id=%s", (a,)).fetchone()[
             0
         ]
@@ -498,18 +400,16 @@ def test_deleting_a_sharing_person_keeps_everyone_elses_history(lane, world):  #
         {"distinct_ids": [actor_hash_for_user(a)], "delete_events": True}
     ]
 
-    gone = _members_of(admin.created)
-    after = {h: _totals(plans.snapshot(b, h), gone) for h in hids}
-    for h in hids:
-        for ref, totals in before[h].items():
-            if ref in after[h]:
-                assert after[h][ref] == totals, (h, ref)
+    with psycopg.connect(DSN) as conn:
+        after = _shared_amounts(conn, hids)
+    # Dropped plans leave no claims. Every survivor retains the same record facts.
+    assert before and after and set(after) <= set(before)
     h1 = world["households"][0]
     # The plan only A was in is gone; every other plan of A's in H1 is B's now.
     with psycopg.connect(DSN) as conn:
         assert not conn.execute(
             "select 1 from public.household_plan_bindings where definition_id=%s",
-            (world["solo"]["ref"]["id"],),
+            (world["solo"]["id"],),
         ).fetchone()
         live = conn.execute(
             "select kind, owner_user_id, departed_at from public.household_plan_bindings"
@@ -563,38 +463,18 @@ def test_deleting_a_sharing_person_keeps_everyone_elses_history(lane, world):  #
             ).fetchall()
         }
         assert {"member_deleted", "plan_handed_over"} <= events
-    # The handed-over plans are B's to edit, and A shows as a former member
-    # (B has no profile language, so English).
-    snapshot = plans.snapshot(b, h1)
-    owned = [p for p in snapshot["plans"] if p["is_owner"] and not p["read_only"]]
-    assert len(owned) >= 4
-    names = _names(snapshot)
-    assert "Alice" not in names and any(
-        n.startswith("Former member") for n in names
-    ), names
-
-    # C is deleted too: in the plan both of them were in, they are numbered.
+    # A second erasure keeps both anonymous contributors and their archived revisions.
     c_admin = SqlAuthAdmin(after_create=_side_effect_free)
-    assert _service(lane, c_admin).delete_account(user_id=world["c"]).status == "done"
+    c_outcome = _service(lane, c_admin).delete_account(user_id=world["c"])
     world["placeholders"] += c_admin.created
-
-    def pair_names() -> set[str]:
-        pair = [
-            p
-            for p in plans.snapshot(b, h1)["plans"]
-            if p["ref"]["id"] == world["pair"]["ref"]["id"]
-        ][0]
-        return {c["person"]["display_name"] for c in pair["contributions"]}
-
-    assert pair_names() == {"Former member 1", "Former member 2"}
-    with psycopg.connect(DSN, autocommit=True) as conn:
-        conn.execute(
-            "insert into public.profiles(id,email,language)"
-            " select id,email,'es-419' from auth.users where id=%s"
-            " on conflict (id) do update set language='es-419'",
-            (b,),
-        )
-    assert pair_names() == {"Exmiembro 1", "Exmiembro 2"}
+    assert c_outcome.status == "done", c_outcome
+    with psycopg.connect(DSN) as conn:
+        owners = conn.execute(
+            "select distinct activity_owner_id::text from public.household_plan_archived_claims where binding_id=%s",
+            (world["pair"]["binding"],),
+        ).fetchall()
+    assert len(owners) == 2
+    assert {owner for (owner,) in owners} <= set(admin.created + c_admin.created)
 
     # Nothing links the person to the run any more, so a rerun finds no
     # account (the API answers it as done), and placeholders are refused.
@@ -735,6 +615,67 @@ def test_the_sweep_resumes_idle_pending_runs(lane, world):  # noqa: F811
     with psycopg.connect(DSN) as conn:
         assert not conn.execute("select 1 from auth.users where id=%s", (a,)).fetchone()
     assert _run(run_id)[:2] == ("done", None)
+
+
+def test_render_deletion_plans_leave_the_pending_run_unchanged(lane, world, monkeypatch, capsys):  # noqa: F811
+    import json
+    from contextlib import nullcontext
+
+    from scripts.ops import render_operator_job as jobs
+    from tests.test_apply_approved_migrations import POOLER, REF, SHA
+
+    a = world["a"]
+    admin = SqlAuthAdmin()
+    failing = _service(lane, admin, FakeRevoker(fail={"gmail"}))
+    with pytest.raises(AccountDeletionIncomplete):
+        failing.delete_account(user_id=a)
+    world["placeholders"] += admin.created
+    _age(a, age=timedelta(days=8), step="gmail")
+
+    def saved_run():
+        with psycopg.connect(DSN) as conn:
+            return conn.execute(
+                "select user_id,status,steps,updated_at,claim_id from argus_private.account_deletion_runs where subject_hash=%s",
+                (subject_hash(a),),
+            ).fetchone()
+
+    before = saved_run()
+    assert before[1] == "data_deleted"
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("RENDER_GIT_COMMIT", SHA)
+    monkeypatch.setenv("SUPABASE_URL", f"https://{REF}.supabase.co")
+    monkeypatch.setenv("DATABASE_URL", f"postgres://postgres.{REF}:synthetic@{POOLER}:5432/postgres")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "synthetic-role-key")
+    monkeypatch.setenv("CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM", "synthetic CA")
+    monkeypatch.setattr(jobs, "_open_job_db", lambda *_: psycopg.connect(DSN, autocommit=True))
+    monkeypatch.setattr(jobs, "_deletion_service", lambda *_: pytest.fail("write service"))
+
+    run_id = _run_id(a)
+    healthy = _service(lane, SqlAuthAdmin(), FakeRevoker())
+    try:
+        head = ["--build-sha", SHA]
+        assert jobs.main([*head, "resume-account-deletions"]) == 0
+        sweep = capsys.readouterr().out
+        assert a not in sweep
+        assert json.loads(sweep.splitlines()[-1])["would_resume_accounts"] == 1
+        assert jobs.main([
+            *head, "force-account-deletion-step", "--check-only", "--user-id", a,
+            "--step", "gmail", "--reason", "synthetic provider unavailable", "--operator", "fixture",
+        ]) == 0
+        force = capsys.readouterr().out
+        assert a not in force
+        plan = json.loads(force.splitlines()[-1])
+        assert (plan["pending_days"], plan["forced"]) == (8, False)
+        assert saved_run() == before
+        assert _locked(a) == (True, True)
+        monkeypatch.setattr(jobs, "_deletion_service", lambda *_: nullcontext(healthy))
+        assert jobs.main([*head, "resume-account-deletions", "--apply"]) == 0
+        result = json.loads(capsys.readouterr().out.splitlines()[-1])
+        assert result["done"] == 1
+        assert _run(run_id)[:2] == ("done", None)
+    finally:
+        if _run(run_id)[0] != "done":
+            healthy.delete_account(user_id=a)
 
 
 def test_sender_refs_rotate_to_a_distinct_value_per_row(lane, world):  # noqa: F811

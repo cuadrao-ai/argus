@@ -1,5 +1,7 @@
 # Share the answer evidence
 
+The replay drivers target the historical code that produced this evidence, not the current app. Run them at the recorded revision.
+
 This is local acceptance evidence for the existing receipt pipeline. GitHub CI,
 the exact-head Codex review and terminal audit are recorded on the lane PR; this
 file alone does not claim release readiness. Checked-in sharing flags remain off.

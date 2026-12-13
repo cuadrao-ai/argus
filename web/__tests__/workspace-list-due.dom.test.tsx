@@ -40,7 +40,7 @@ test("the workspace checks the lists at the clock moment its first answer named,
   setSystemTime(new Date("2026-12-01T03:59:59.000Z"));
   const pastTheMoment = () => setSystemTime(new Date(Date.parse(dueAt) + 5000));
   const checks: (string | null)[] = [];
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const source = {
     ...fixture,
     mode: "live" as const,

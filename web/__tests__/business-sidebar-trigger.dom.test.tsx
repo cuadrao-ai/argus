@@ -26,7 +26,7 @@ test("the phone sidebar button keeps its keyboard focus ring when the member has
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: es } } });
   const empty = () => null;
   const workspace = {
-    id: "business", chatAvailable: false, conversationSurface: "business", initialView: "workspace",
+    id: "business", conversationSurface: "business", initialView: "workspace",
     sidebarNav: empty, sidebarFooter: empty, headerLeading: empty, headerActions: empty,
     panel: empty, onShellChange: empty,
   } as ChatWorkspace;

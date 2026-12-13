@@ -160,7 +160,6 @@ export function withLocalBusinessPreview(
       country: current()!.country,
       accounts: [],
       currencies: [],
-      chat_available: false,
       invoicing_available: false,
       // The server's default: Por cobrar and Por pagar are off.
       settlement_available: false,

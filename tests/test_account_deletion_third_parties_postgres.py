@@ -30,12 +30,9 @@ from loguru import logger
 from psycopg_pool import ConnectionPool
 
 from tests import apple_sign_in_support as apple_support
+from tests.account_deletion_fixtures import DSN, NOW, key
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.document_sources_support import LOCAL_STORAGE, source_objects, stored_paths
-from tests.household.financial_fixtures import DSN, NOW, key
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
-)
 from tests.test_account_deletion_postgres import (
     FakeRevoker,
     SqlAuthAdmin,

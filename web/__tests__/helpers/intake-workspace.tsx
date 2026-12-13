@@ -27,7 +27,7 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
   setChosenGrant(spaces ? spaces[1].grant_id : null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const uploads: Upload[] = [];
   const { useToasts } = await import("../../components/business-app/foundation/toasts");
   const ReceiptDossierReview = dossier ? (await import("../../components/business-app/ReceiptDossierReview")).default : null;

@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording.errors import (
+    AccountNotFound,
     IdempotencyConflict,
     RecordingInputError,
     StaleVersion,
@@ -63,7 +64,7 @@ def scene(request):
     yield service, user, account.account.id
     if pool:
         with pool.connection() as connection:
-            from tests.household.shared_cleanup import cleanup
+            from tests.account_deletion_fixtures import clear_retained_rows as cleanup
 
             cleanup(connection, [user])
             connection.execute("delete from auth.users where id=%s", (user,))
@@ -509,3 +510,22 @@ def test_home_freshness_compares_instants_across_source_zone_clock_change(scene)
     assert home_response(accounts)["currencies"][0]["as_of"].isoformat() == (
         "2025-11-02T01:15:00-06:00"
     )
+
+
+def test_legacy_wrong_account_correction_cannot_move_the_source(scene):
+    service, user, original = scene
+    from tests.financial_accounts.test_personal_money import account
+    different = account(scene, "cash")
+    expense_row, reviewed = expense(scene, "25", 2)
+    correction = reviewed.model_copy(update={
+        "expected_revision": 1, "reason": "Wrong account", "preview_token": None
+    })
+    correction_args = dict(
+        user_id=user, account_id=different, request=correction, record_id=expense_row.record_id,
+    )
+    with pytest.raises(AccountNotFound):
+        service.loop.preview_activity(**correction_args)
+    with pytest.raises(AccountNotFound):
+        service.loop.write_activity(**correction_args, idempotency_key=str(uuid4()))
+    assert service.get(user_id=user, account_id=original, scope=PERSONAL).account.version == 2
+    assert service.get(user_id=user, account_id=different, scope=PERSONAL).account.version == 1

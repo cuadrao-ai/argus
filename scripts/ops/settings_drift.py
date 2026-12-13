@@ -46,13 +46,19 @@ PRODUCTION_ID_NAMES = {
 
 
 def production_service_id(label: str) -> str:
-    name = PRODUCTION_ID_NAMES[label]
     try:
         text = PRODUCTION_IDS_FILE.read_text()
     except OSError as exc:
         raise ManifestError(
             f"cannot read the production service ids: {type(exc).__name__}"
         ) from None
+    return production_service_id_in(text, label)
+
+
+def production_service_id_in(text: str, label: str) -> str:
+    """Read one production service id from the text of the ids file."""
+
+    name = PRODUCTION_ID_NAMES[label]
     found = re.findall(rf'^{name}="(srv-[a-z0-9]+)"$', text, re.MULTILINE)
     if len(found) != 1:
         raise ManifestError(f"{name} needs exactly one service id")

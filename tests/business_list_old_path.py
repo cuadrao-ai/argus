@@ -39,9 +39,7 @@ def _imports_list(self, *, user_id, states, scope):  # noqa: ANN001, ANN202
         self.money.accounts.list_accounts(user_id=user_id, scope=scope)
     )
     with self.store.transaction(user_id, scope=scope) as tx:
-        context = _ViewContext(
-            tx.links(), tx.activity_links(), activities, tx.account_shared
-        )
+        context = _ViewContext(tx.links(), tx.activity_links(), activities)
         return [self._view(e, tx.observations(e.id), context) for e in tx.events(states)]
 
 

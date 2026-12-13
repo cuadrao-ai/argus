@@ -71,10 +71,8 @@ vendor claims from research need current evidence before a release relies on the
 ## Launch URLs
 
 - App: `https://arguschat.ai`
-- API: `https://api.arguschat.ai`, moved 2026-08-13 and live. It must stay on a
-  subdomain of the app's registrable domain: the guest handoff cookie is
-  `SameSite=Lax`, so on `onrender.com` it was third-party and every iOS browser
-  dropped it, which broke guest conversion for every user until the move.
+- API: `https://api.arguschat.ai`. Keep it on a subdomain of the app's
+  registrable domain.
   `test_api_and_app_share_a_registrable_domain` pins the two hosts together.
   Changing the host requires a `cuadrao-app` rebuild, because
   `NEXT_PUBLIC_CUADRAO_API_URL` is baked into the web bundle at build time.
@@ -133,7 +131,7 @@ pass (workspace `cuadrao`, `tea-d5rdkfk9c44c73e7a1ig`). No secret values.
 `render.yaml` is the service list. This section names only what the file
 cannot settle.
 
-1. **`cuadrao-api-staging` is in the blueprint with the onrender subdomain enabled.** Dashboard service `srv-db4mrrvlk1mc73d733j0`. `render.yaml` records Python, plan `0.5c-512mb`, branch `codex/private-alpha-next`, `autoDeployTrigger: checksPass`, `renderSubdomainPolicy: enabled`, and build `poetry install`, which is the recorded dashboard command. The start command in yaml is the production uvicorn command. That live start is still unconfirmed and is a must-check before any Blueprint sync. The subdomain stays enabled because `cuadrao-app-staging` sets `NEXT_PUBLIC_CUADRAO_API_URL` to `https://cuadrao-api-staging.onrender.com/api/v1`. Its env names come from `services.api.entries` in `scripts/ops/staging_env_manifest.json`. A literal is in yaml only where the manifest records a non-secret value, except `CUADRAO_HOUSEHOLDS_ENABLED` and `CUADRAO_BETA_INVITES_ENABLED`. Those two stay `"false"` in yaml. The manifest keeps them `"true"` for the live staging dashboard. Do not copy that true value into `render.yaml`. Everything else is `sync: false` with no value. The API manifest has no `remove` names. The hold key `CUADRAO-DEV-KEY-PILOT` is not in yaml. Do not copy the staging-true flags onto production.
+1. **`cuadrao-api-staging` is in the blueprint with the onrender subdomain enabled.** Dashboard service `srv-db4mrrvlk1mc73d733j0`. `render.yaml` records Python, plan `0.5c-512mb`, branch `codex/private-alpha-next`, `autoDeployTrigger: checksPass`, `renderSubdomainPolicy: enabled`, and build `poetry install`, which is the recorded dashboard command. The start command in yaml is the production uvicorn command. That live start is still unconfirmed and is a must-check before any Blueprint sync. The subdomain stays enabled because `cuadrao-app-staging` sets `NEXT_PUBLIC_CUADRAO_API_URL` to `https://cuadrao-api-staging.onrender.com/api/v1`. Its env names come from `services.api.entries` in `scripts/ops/staging_env_manifest.json`. A literal is in yaml only where the manifest records a non-secret value. Everything else is `sync: false` with no value. The API manifest has no `remove` names. The hold key `CUADRAO-DEV-KEY-PILOT` is not in yaml. Do not copy the staging-true flags onto production.
 
 2. **`cuadrao-app-staging` autoDeploy is `checksPass`, matching the dashboard.** Service `srv-db5ihr7lot8c73f3b3h0`, slug `cuadrao-web-staging`. `NEXT_PUBLIC_MOCK_AUTH=false` is in `render.yaml` and is not managed by the staging manifest. The manifest preserves the current `NEXT_PUBLIC_CUADRAO_API_URL` and `NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY` values. Its `remove` list contains only `CUADRAO_RESEND_WEBHOOK_SECRET`, which is absent from this service's yaml block and may still be on the dashboard. Runtime compatibility inputs are outside the app-managed hosted declarations. `CUADRAO_AUTH_EMAIL_HOOK_SECRET` and `CUADRAO_AUTH_EMAIL_RESEND_API_KEY` are `sync: false` in yaml and `hold` in the manifest. Inject them only for a reviewed activation.
 
@@ -183,7 +181,7 @@ Render env tab, production, names and non-secret flags:
 3. An independent Eval verdict covers that same SHA. The verdict comes from someone who did not write the code, and it says `PASS` or `PASS+NOTES`. Green CI and an approving bot review are not that verdict. Record who wrote it and the SHA it names. A `FAIL`, a missing verdict, or a verdict for a different SHA stops the window.
 4. Lucas approves the promotion window in writing: the candidate SHA, the maintenance posture for destructive migrations, and who may touch production. That approval is the sign-off's first line. It is not implied by this checklist.
 5. Promotion onto `main` follows the Shipping playbook. Land one promotion PR at a time with a squash (`gh pr merge <pr> --squash` on GitHub, or `origin pr merge <pr>` when the Origin CLI resolves this repository). Read the PR back and require it merged with `main` as its base. A queued merge is not a landed tip. After each squash, `git fetch origin main` and require `origin/main` to be that squash commit before the next squash starts. Recheck that the Eval verdict still describes the patch. A squash creates a new SHA, so the earlier migration-gate report does not carry forward.
-6. Resolve the exact would-be `main` commit and run the production migration gate on it before it is published, using the command in [Before Tester Sessions](#before-tester-sessions). Keep every autodeploy trigger manual (`off`). After the squash lands, check out that landed SHA and rerun the gate with `--verify-landed-ref origin/main`. `status=pass` on the landed SHA is the only schema proof that authorizes a deploy. Any new squash, rebase, or concurrent main movement sends the operator back to this step.
+6. Resolve the exact would-be `main` commit and run the production migration gate on it before it is published, using the command in [Before Tester Sessions](#before-tester-sessions). Keep every autodeploy trigger manual (`off`). After the squash lands, rerun prepare and verify in `landed` mode. `status=pass` on the landed SHA is the only schema proof that authorizes a deploy. Any new squash, rebase, or concurrent main movement sends the operator back to this step.
 
 ### 2. Supabase, before the code deploy
 
@@ -202,8 +200,6 @@ Live requirement from the classifier:
 - `additive`: human review and a live readback.
 - `contract-replacing`: an expand/contract plan or a maintenance window.
 - `destructive`: a maintenance window, a backup and readback plan, and Lucas's approval for that file.
-
-`20261003150100_invite_code_digests_private` is destructive. Set `CUADRAO_INVITE_CODE_SECRET` on dashboard `cuadrao-api` before the API deploy that follows it, using `openssl rand -base64 48` as in the [household hosted gate](#household-and-beta-invite-hosted-gate). Keep `CUADRAO_HOUSEHOLDS_ENABLED`, `CUADRAO_BETA_INVITES_ENABLED`, and `CUADRAO_BETA_INVITE_GATE_ENABLED` false until that secret is installed and readiness has passed. Do not put the secret in the manifest.
 
 These three files are on `main`. Apply one only when the landed gate lists it as missing, and apply it in version order with the 63:
 
@@ -337,7 +333,7 @@ The web app no longer has receipt sharing (#2369). It also no longer reads `NEXT
 
 #### Keys the integration profile adds
 
-Confirm these settings before the service deploys. Code defaults for the three ceilings match these numbers (`src/argus/domain/usage_limits.py`). Only the guest and registered turn ceilings remain profile-managed. The research ceiling and trusted header require separate operator readback. The trusted-header default in code is `CF-Connecting-IP` when the name is absent. The business app is `cuadrao-app` ([item 5](#render-services-and-promotion-day-items)). Do not copy the business-web contract onto dashboard `cuadrao-marketing`.
+Confirm these settings before the service deploys. The trusted header requires separate operator readback. The trusted-header default in code is `CF-Connecting-IP` when the name is absent. The business app is `cuadrao-app` ([item 5](#render-services-and-promotion-day-items)). Do not copy the business-web contract onto dashboard `cuadrao-marketing`.
 
 On `cuadrao-api`, before the API deploy, confirm these
 operator requirements. Active controls removed from the profile require a
@@ -346,26 +342,17 @@ separate readback. They are not app-managed hosted declarations.
 | Name | Required operator readback |
 | --- | --- |
 | `ARGUS_TRUSTED_CLIENT_IP_HEADER` | `CF-Connecting-IP` |
-| `CUADRAO_GUEST_SESSION_DAILY_TURN_CEILING` | `100` |
-| `CUADRAO_REGISTERED_DAILY_TURN_CEILING` | `200` |
-| `ARGUS_REGISTERED_DAILY_RESEARCH_CEILING` | `15` |
 | `CUADRAO_ACCOUNT_DELETION_ENABLED` | `false` |
 | `CUADRAO_APPLE_REVOCATION_CAPTURE_ENABLED` | `false` |
-| `CUADRAO_BETA_INVITES_ENABLED` | `false` |
-| `CUADRAO_BETA_INVITE_GATE_ENABLED` | `false` |
 | `CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED` | `false` |
 | `ARGUS_FINANCIAL_ACCOUNTS_ENABLED` | `false` |
-| `CUADRAO_HOUSEHOLDS_ENABLED` | `false` |
 | `ARGUS_INGESTION_ENABLED` | `false` |
-| `PLAID_ENV` | `sandbox` |
-| `PLAID_CREDENTIALS_INJECTED` | `false` |
-| `PLAID_COUNTRY_CODES` | `US` |
 
 The business-web contract on `cuadrao-app` still requires `ARGUS_TRUSTED_CLIENT_IP_HEADER=CF-Connecting-IP` before that service's build. Do not set the business-web contract on the marketing site.
 
 The business-web env lives in the settings manifest's `web` surface, not in `render.yaml`. `render.yaml` declares no env for `cuadrao-marketing` or `cuadrao-app`. The manifest's `documents_worker` surface describes 15 settings per hosted environment. Its staging idle-poll ceiling is 60 seconds; production keeps 5 seconds. `staging_env.py apply all --confirm` now includes the staging worker. The tool still refuses `--live-names` on the worker until the founder's names-only live readback is done; production readback and delete-list work remain separate. The audited marketing env is the release profile `marketing` surface, taken from the marketing launch runbook and the keys `marketing/` reads.
 
-These profile `optional` names are secrets. Set one only when Lucas is turning that surface on, and never record the value. Absence is allowed by the audit. `CUADRAO_INVITE_CODE_SECRET` is the exception timed above. The others are `CUADRAO_INVITE_CODE_SECRET_PREVIOUS`, `ARGUS_INGESTION_SECRET_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_WEBHOOK_URL`, `CUADRAO_APPLE_TEAM_ID`, `CUADRAO_APPLE_SIGN_IN_KEY_ID`, `CUADRAO_APPLE_SIGN_IN_PRIVATE_KEY`, and `CUADRAO_APPLE_BUNDLE_ID`.
+These profile `optional` names are secrets. Set one only when Lucas is turning that surface on, and never record the value. Absence is allowed by the audit. They are `ARGUS_INGESTION_SECRET_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `CUADRAO_APPLE_TEAM_ID`, `CUADRAO_APPLE_SIGN_IN_KEY_ID`, `CUADRAO_APPLE_SIGN_IN_PRIVATE_KEY`, and `CUADRAO_APPLE_BUNDLE_ID`.
 
 Leave these unset on `cuadrao-api`. They are not in the production profile, staging sets several of them true, and a live value would fail the audit as unexpected under the `cuadrao-api` label: `CUADRAO_WHATSAPP_*`, `CUADRAO_DOCUMENT_EXTRACTION_ENABLED`, `CUADRAO_FINANCIAL_ACCOUNTS_ENABLED`, `CUADRAO_INGESTION_ENABLED`, `NEXT_PUBLIC_CUADRAO_API_URL`, and `NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY`. Those two public names belong on `cuadrao-app`, not on `cuadrao-api`. Do not copy the staging-true flags onto `cuadrao-marketing`.
 
@@ -418,24 +405,20 @@ Do the production steps in this order.
 
 Staging currently sends interim templates that use `{{ .ConfirmationURL }}`. After PR #1267 is deployed to `cuadrao-app-staging`, replace the recovery, email_change, and invite staging templates with the token-hash versions. Rerun the same password-reset smoke test on staging.
 
-### DGII RNC schedule
+### DGII RNC refresh
 
-No hosted service refreshes the registry. Lucas runs `scripts/ops/dgii_rnc_daily.sh` by hand from `codex/private-alpha-next`, as [Run the refresh by hand](runbooks/dgii-rnc-import.md#run-the-refresh-by-hand) describes. That manual run is the only loader. The workflow `.github/workflows/dgii-rnc-import.yml` only downloads and parses on matching pull requests or manual dispatch. It has no schedule or database credential and never loads.
-
-This promotion does not enable loading. Keep `DGII_RNC_LOAD_ENABLED` and `SUPABASE_STAGING_DB_URL` unset until Lucas explicitly approves the first staging load. Set those values only in the shell that runs the script, never as repository variables or secrets. Do not point the script at the production database.
-
-Before the separately approved first load, confirm these steps.
-
-1. Confirm the manual run uses a checkout of `codex/private-alpha-next`. Promotion to `main` starts no schedule.
-2. Confirm the required migrations and size gate in [Import the DGII RNC registry](runbooks/dgii-rnc-import.md#wait-for-the-migration) and [Watch the database size](runbooks/dgii-rnc-import.md#watch-the-database-size). Keep the load disabled until Lucas approves.
-3. After approval, confirm the first manual run succeeds using [Verify a load](runbooks/dgii-rnc-import.md#verify-a-load). A successful workflow parse is not evidence of a database load.
+Run the registry refresh as a manual one-off job on the existing API build.
+Follow [Run the refresh on Render](runbooks/dgii-rnc-import.md#run-the-refresh-on-render).
+Run check-only on staging first and wait for its success before a separately
+approved staging apply. Production follows only after both staging runs succeed.
+The workflow only downloads and parses. Neither this change nor a promotion starts a schedule.
 
 ### 5. Deploy order
 
 After the landed gate reports `status=pass` and the env readbacks above match the founder choices:
 
 1. Do not Blueprint-sync. Never Blueprint-sync until someone has reviewed the sync diff. The `cuadrao-api-staging` start command is still unconfirmed and is a must-check before that sync. This checklist does not sync. `renderSubdomainPolicy: disabled` stays on `cuadrao-api` in the file. Disabling the live subdomain is the promotion-day item in [item 4](#render-services-and-promotion-day-items). Autodeploy on the production dashboard services stays off.
-2. Set the env in [section 3](#3-render-environment-on-production) on dashboard `cuadrao-api` before that service deploys. Confirm the approved workflow controls through a separate operator readback before restarting the service. The retired API mode commands no longer write those controls. Do not set the business-web contract on dashboard `cuadrao-marketing`.
+2. Set the env in [section 3](#3-render-environment-on-production) on dashboard `cuadrao-api` before that service deploys. Do not set the business-web contract on dashboard `cuadrao-marketing`.
 3. Run the six commands in the [staging drift check](#staging-drift-check), for the three staging and the three production services. Stop on any `drift` line. Then run the audit before the deploys:
 
 ```bash
@@ -465,17 +448,14 @@ The `cuadrao-api` commit matches `ARGUS_RELEASE_SHA`. Read the `cuadrao-document
 1. Health. `GET https://api.arguschat.ai/health` returns HTTP 200. The app origin `https://arguschat.ai` loads. After the subdomain proof, `GET https://argus-ohr5.onrender.com/health` returns HTTP 404.
 2. Smoke. Walk [Smoke Test](#smoke-test) on the deployed SHA with an allowlisted account. Then run both canary surfaces in [Before Tester Sessions](#before-tester-sessions): release coherence and the authenticated browser journey. Both must pass on that SHA.
 3. Forged `CF-Connecting-IP`, issue #694, still open. The test is unchanged. Requests to `api.arguschat.ai` with forged `CF-Connecting-IP`, `True-Client-IP`, and `X-Forwarded-For` values must resolve to the tester's real egress IP (IPv6 to the /64), not to the forged value. Issue #694's ops-gated `GET /internal/client-ip` is not in this tree, and the issue says to build it only for the promotion window and remove it afterward. Do not send the forged-header probe until that endpoint exists. Building it is [open question 6](#open-questions-for-the-founder). A Cloudflare Worker in front of `cuadrao-api` remains forbidden, because Worker subrequests rewrite `CF-Connecting-IP` to one Cloudflare IPv6.
-4. Log watch on `cuadrao-api` through the smoke and both canaries. Stop on a burst of claim failures. The lines are `Guest compute claim failed; returning claim unavailable`, `Registered compute claim failed; returning claim unavailable`, and `Research allowance claim failed; treating capacity as exhausted`. A claim failure is HTTP 503 with `Argus could not start this turn. Please try again.` An ordinary ceiling is HTTP 429 with `Too many conversation turns today.` The canary should not trip the ceiling. One deliberate 429 is recorded; a 429 during the canary stops the promotion.
-5. Vision model. After `CUADRAO_VISION_MODEL` is set and the audit is green, read back that the name is present on dashboard `cuadrao-api` and record the model id in the manifest the same way the other model ids are recorded. A live extraction proof needs Lucas to turn extraction on. `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` defaults off, is not in the release profile, and `ARGUS_INGESTION_ENABLED` is `false`. Until both the allow-list and an approved extraction call exist, the readback is the name and the model id only. That limit is [open question 2](#open-questions-for-the-founder) and [open question 3](#open-questions-for-the-founder).
+4. Vision model. After `CUADRAO_VISION_MODEL` is set and the audit is green, read back that the name is present on dashboard `cuadrao-api` and record the model id in the manifest the same way the other model ids are recorded. A live extraction proof needs Lucas to turn extraction on. `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` defaults off, is not in the release profile, and `ARGUS_INGESTION_ENABLED` is `false`. Until both the allow-list and an approved extraction call exist, the readback is the name and the model id only. That limit is [open question 2](#open-questions-for-the-founder) and [open question 3](#open-questions-for-the-founder).
 
 ### 7. Rollback, in order
 
 1. Stop tester exposure. Leave the Send Email Hook off.
 2. Emergency-only env flips, used for the incident they match and then recorded:
    - Workflow dispatch and execution controls require a separately approved operator change and readback. The retired `api-safe-off` command cannot perform emergency rollback.
-   - Guest access: set `NEXT_PUBLIC_GUEST_ACCESS_ENABLED=false`, then `CUADRAO_GUEST_ACCESS_ENABLED=false`. Leave `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false`.
-   - `ARGUS_ENABLE_EXECUTION_REALISM=false` is the execution-realism kill switch.
-   Sharing flags, the three ceilings, `ARGUS_TRUSTED_CLIENT_IP_HEADER`, and `renderSubdomainPolicy` are not emergency flips.
+   Sharing flags, the registered ceilings, `ARGUS_TRUSTED_CLIENT_IP_HEADER`, and `renderSubdomainPolicy` are not emergency flips.
 3. Revert code, keep migrations. Roll dashboard `cuadrao-api` and `cuadrao-documents-worker` back to the same previous successful deploy. Leave `cuadrao-marketing` on its current marketing deploy. Do not roll `cuadrao-app` back unless this promotion deployed it. A Render rollback restores that deploy's env values as well, so read the env back afterward and re-apply any secret that was rotated since that artifact. Do not reverse, edit, or delete applied SQL. Old code has to tolerate the expanded schema, or Lucas approves a forward fix. The [waitlist rollback floor](#waitlist-rollback-floor) still forbids a code rollback below `061ba50e` while active `requested` rows can exist, until that section's maintenance proof is done.
 4. If the hook was enabled despite section 4, disable production Supabase's Send Email Hook first, then set the web flag false. Restoring the previous Auth SMTP sender is part of that readback.
 5. Code rollback does not change `renderSubdomainPolicy`. Production still has the `cuadrao-api` onrender subdomain enabled. Restoring or disabling `https://argus-ohr5.onrender.com` is a separate founder decision on promotion day.
@@ -506,7 +486,6 @@ renderSubdomainPolicy on cuadrao-api: still enabled / disabled readback / 404 re
 Staging auth From (item 6, A or B, outside this PR):
 Dashboard checks (Auth site URL, redirects, captcha, hook, SMTP; Render env names):
 ARGUS_TRUSTED_CLIENT_IP_HEADER on cuadrao-api and cuadrao-app:
-Ceilings (guest turn / registered turn / registered research):
 CUADRAO_VISION_MODEL set on cuadrao-api: yes / blocked, model id:
 MARKETING_POSTAL_ADDRESS: set and matched approved string / not set
 Auth hook: off
@@ -574,9 +553,6 @@ Local preflight doctrine:
 - Do local candidate work from sibling worktrees only, never nested inside
   another Argus checkout, so dotenv cannot inherit a parent `.env` and turn a
   mocked run into a live-provider run.
-- For deterministic agent-runtime sweeps, blank live provider keys and set
-  `ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture`. A clean mocked sweep
-  is seconds-scale; minutes means stop and investigate live-call leakage.
 
 1. Confirm the local checkout is the candidate commit you intend to promote:
 
@@ -586,8 +562,7 @@ git rev-parse HEAD
 ```
 
 The status command must show no tracked changes, and the SHA must be the exact
-candidate. The migration gate enforces both before it opens a database
-connection.
+candidate. The migration gate enforces both before GitHub reads the candidate's migration objects.
 
 2. Run the local predeploy smoke gate before any internet-facing canary:
 
@@ -595,79 +570,13 @@ connection.
 .github/local-smoke.sh --expected-sha "$(git rev-parse HEAD)"
 ```
 
-3. After selecting production as the target and recording the intended config
-   and deploy mode without changing it, run the production migration gate
-   before any operation that can deploy a service, including a Blueprint sync
-   or a change to autodeploy configuration. Export the production direct or
-   session-pooler URL from the operator secret store under the gate-only name
-   below. The URL must not contain query parameters or a fragment because libpq
-   can use them to override the validated host or user. Do not put it on the
-   command line, and the gate deliberately does not discover dotenv files, so
-   the values must be exported into the running process. The gate forces
-   `sslmode=verify-full`; it cannot fall back to a plaintext connection, which
-   is why it needs the production root CA by absolute path.
-
-```bash
-export ARGUS_PRODUCTION_DATABASE_URL="$CUADRAO_PRODUCTION_LEDGER_READ_URL"
-export ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT="$HOME/.argus/prod-ca-2021.crt"
-ARGUS_CANDIDATE_SHA="$(git rev-parse HEAD)"
-poetry run python scripts/ops/production_migration_gate.py \
-  --candidate-sha "$ARGUS_CANDIDATE_SHA" \
-  --output temp/release-evidence/production-migration-gate.json
-```
-
-The founder provisions `CUADRAO_PRODUCTION_LEDGER_READ_URL` separately. Use a
-session-pooler URL with user `<role>.<project-ref>`. The role must have only
-USAGE on `supabase_migrations` and SELECT on its `schema_migrations` table,
-with no ownership, privileged memberships or inherited write permissions.
-The founder must prove a write is denied by the role's grants, independently
-of the gate's read-only transaction. Never substitute the operator write URL.
-The gate rejects superuser, bypass-RLS, ledger INSERT and public-schema CREATE
-privileges before reading the ledger. Unknown privilege results also block.
-
-For the manual promotion check, the founder first bootstraps
-`.github/workflows/production-migration-gate.yml`, the gate and its tests onto
-protected `main`. Configure environment `production-migration-ledger` to allow
-only the `main` branch, with no PR refs or tags. Store the read URL there as
-secret `CUADRAO_PRODUCTION_LEDGER_READ_URL`, never as a repository-level secret.
-Store the public CA PEM in that environment's variable
-`CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT`; the workflow writes it to a temporary
-file and supplies the gate's existing CA-path variable. Keep the default
-workflow token read-only. Only the trusted publishing job requests status writes.
-Require commit status `production-migration-gate` on `main`.
-
-Dispatch the workflow from `main` with the open promotion PR number, including
-draft PRs. Repeat manually after every push. It runs trusted tests and dependencies,
-uses production identity from trusted `main`, and reads candidate migration Git
-objects without checking out or executing candidate code or configuration. It
-rechecks the PR's open state, target and exact head before publishing a result.
-Missing credentials, errors and changed heads cannot establish success.
-
-The default read-only token is defense in depth, not status authenticity.
-Same-repository collaborators can change explicit workflow `permissions` and
-publish a status with the same name. Before merging, verify that the status links
-to this protected-main workflow run and that its report identifies the current
-PR head and trusted checkout SHA. The founder alone performs the live proof:
-a draft promotion with one unapplied dummy migration must fail, then pass after
-that migration is removed and the workflow is rerun. These steps do not apply
-migrations or authorize a deployment.
-
-**Keep the CA at `~/.argus/prod-ca-2021.crt`, not in `~/Downloads`.** The
-certificate is public, the same file Supabase serves at a public URL, so it is
-a path and not a credential. But `~/Downloads` is TCC-protected on macOS and a
-freshly downloaded copy carries `com.apple.quarantine`, so an agent process is
-denied even though the file is world-readable and a normal shell reads it
-fine. The gate then reports `must be an absolute readable file`, which reads
-like a missing file and is not. One-time setup:
-
-```bash
-mkdir -p ~/.argus
-cp ~/Downloads/prod-ca-2021.crt ~/.argus/prod-ca-2021.crt
-xattr -c ~/.argus/prod-ca-2021.crt
-```
+3. Run the [production migration gate](#production-migration-ledger-on-render)
+   before any deploy-capable operation, including a Blueprint sync or a
+   change to autodeploy. Use the open promotion PR and require the report's
+   `status=pass` before proceeding. The gate never applies migrations.
 
 The gate reads every migration from the exact candidate Git tree, verifies the
-production Supabase project, opens a read-only database session, and compares
+production project and requires a signed, read-only Render snapshot. GitHub compares
 the full candidate list with the version, name, and parsed statement arrays in
 `supabase_migrations.schema_migrations`. Read the candidate, applied, missing,
 unexpected, name-drift, and content-drift lists in the JSON. Candidate and
@@ -709,25 +618,12 @@ in production.
 State the intended order explicitly in the manifest for any promotion carrying
 a migration, so the operator cannot get it backwards from the checklist alone.
 
-4. Land or read back the candidate on `main` without rewriting the gated
-   commit. Keep the checkout on the gated candidate and rerun the same
-   executable gate in landed-ref mode:
-
-```bash
-poetry run python scripts/ops/production_migration_gate.py \
-  --candidate-sha "$ARGUS_CANDIDATE_SHA" \
-  --verify-landed-ref origin/main \
-  --output temp/release-evidence/production-migration-gate.json
-```
-
-The option fetches `origin/main` inside the gate and blocks before database
-access if the fetch, ref resolution, or exact-SHA comparison fails. It then
-repeats schema parity and records the landing proof in the final JSON. Do not
-continue on any nonzero result. A squash, rebase, conflict edit, new merge
-commit, or concurrent `main` update invalidates the earlier report. Keep every
-live trigger manual, check out the exact landed commit, rerun steps 1 and
-2, then rerun the gate against the landed SHA as described in step 3 and replace
-the manifest evidence. When `checksPass` is already live, use only a landing
+4. Land or read back the candidate without rewriting the gated commit. Run the same
+   workflow in `landed` mode with a fresh signed receipt. GitHub verifies the
+   merge result for that PR is the current `main` SHA and reruns parity.
+   Preserve the report. If landing changes the SHA, rerun the gate against
+   the landed SHA before any deploy. A concurrent `main` change invalidates
+   the proof. When `checksPass` is already live, use only a landing
 method that preserves the pre-gated commit SHA; otherwise code can deploy before
 the landed tree is verified.
 
@@ -762,15 +658,6 @@ For local founder/operator runs, `.github/canary-render.sh` also accepts
 `MOCK_USER_EMAIL`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` from the root
 `.env`. The `ARGUS_CANARY_*` names remain the preferred GitHub Actions names.
 
-9. Confirm the approved workflow controls through a separate operator readback.
-   Real-workflow validation still requires `Run backtest` to use the durable
-   Render Workflow job path. The retired API mode commands exit with code 2
-   without hosted writes. The release-profile audit cannot prove controls that
-   are outside its app-managed declarations. Keep the workflow runtime proof
-   and canary gates below, and stop if the intended mode cannot be verified.
-
-Restart `cuadrao-api` after an approved operator change to Render env values.
-
 10. Deploy production `cuadrao-api`, then **`cuadrao-documents-worker`**, from the candidate commit.
    Deploy `cuadrao-marketing` manually from `main`, per [§5](#5-deploy-order).
 
@@ -794,20 +681,11 @@ Read the `cuadrao-documents-worker` deploy commit on the dashboard. If the API
 or worker commit is not `ARGUS_RELEASE_SHA`, stop and deploy that stale service
 before running the strict canaries.
 
-12. Run the product warmup script and verify the release config. When Supabase
-   verifier credentials are present, this also runs the stale queued/running
-   job scan:
+12. Run the product warmup script and verify the release config:
 
 ```bash
 .github/warmup-render.sh --expect-mode safe-off
 ```
-
-Render workflow dispatch is ceremony-gated spend: the hosted product (real
-users) and the scheduled Private Alpha Canary workflow are the only paths that
-run paid `workflow_proof` / `run_backtest_job` tasks.
-Local and dev-agent work runs backtests in-process on local compute; the mode
-scripts pin dispatch off (dev hard-off, QA default-off with explicit
-pre-export opt-in).
 
 13. Run both authoritative canary surfaces with privacy-safe evidence. They are
 separate fail-red jobs, so one cannot hide or relabel a failure in the other.
@@ -1043,9 +921,6 @@ remains the API/web environment fingerprint; record it as
 manifest must also name the candidate SHA, deployed API/web SHAs, canary
 evidence, rollback target, and approver.
 
-The stale job scan is an operator-run step. It is not a deployed release
-surface, and nothing runs it automatically.
-
 **Destructive ops jobs refuse to guess their target.** `DATABASE_URL`,
 `SUPABASE_URL` (or `SUPABASE_PROJECT_URL`), and `SUPABASE_SERVICE_ROLE_KEY`
 must be set explicitly in the process environment. Dotenv discovery is disabled,
@@ -1053,67 +928,6 @@ so a job with none of them set exits 2 rather than resolving whatever `.env`
 happens to sit above it. Each job prints the resolved database and Supabase host,
 without credentials, before doing anything destructive; read that line and
 confirm it is the environment you meant.
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  .github/stale-backtest-jobs.sh --json
-```
-
-## Backtest Workflow Modes
-
-The Render Workflow service these tasks ran on no longer exists. The legacy
-code still names two tasks:
-
-- `argus-backtests/workflow_proof`: proof/canary task for API -> Render Workflow
-  -> Supabase lifecycle validation.
-- `argus-backtests/run_backtest_job`: real backtest execution task.
-
-The `api-safe-off`, `api-proof-shadow-on`, and `api-real-workflow-on` commands
-are retired. They exit with code 2 without hosted writes because their settings
-are outside the approved app-managed hosted declarations. Compatibility aliases
-have the same behavior. Do not use these commands to activate or roll back a
-workflow mode.
-
-The runtime controls remain in code with their existing behavior. Any operator
-change needs separate approval and a readback of the intended controls. In
-real-workflow mode, `Run backtest` must create a durable real job, and the UI must
-read its queued, running, succeeded, or failed state from Supabase. Prove that
-behavior with the existing workflow and canary gates before tester exposure.
-The profile audit alone does not establish a runtime mode.
-
-### Retrieving workflow task logs
-
-Use the workflow ID as `resource` and the run ID as the separate `taskRun`
-filter. A `trn-...` ID is not a log resource: that call returned HTTP 500 in
-the [issue #484 production probe](reports/evidence/484/README.md). The same
-run returned HTTP 200 with logs using the correct filter. This is a call-pattern
-problem, not a current Render limitation; no duplicate log store is needed.
-
-The read-only query below follows Render's [List logs API](https://api-docs.render.com/reference/list-logs).
-Set the workspace, workflow, and task-run IDs from Render. Choose explicit UTC
-bounds around the run's `startedAt` and `completedAt` from
-`GET /v1/task-runs/{taskRunId}`; for a running task use the current time as the
-end. The default one-hour window can miss an older run entirely.
-
-```bash
-curl --fail-with-body --silent --show-error --get \
-  'https://api.render.com/v1/logs' \
-  --header "Authorization: Bearer ${RENDER_API_KEY}" \
-  --data-urlencode "ownerId=${RENDER_OWNER_ID}" \
-  --data-urlencode "resource=${RENDER_WORKFLOW_ID}" \
-  --data-urlencode "taskRun=${RENDER_TASK_RUN_ID}" \
-  --data-urlencode "startTime=${TASK_LOG_START_UTC}" \
-  --data-urlencode "endTime=${TASK_LOG_END_UTC}" \
-  --data-urlencode 'direction=forward' \
-  --data-urlencode 'limit=100'
-```
-
-Read the `logs` array from the response object. When `hasMore` is true, repeat
-with `nextStartTime` and `nextEndTime` as the next bounds until it is false.
-An HTTP failure or a null response is not an empty log result. For no matching
-lines, check the owner, workflow, run, time window, and retention first.
-The job's `execution_metadata.workflow_backtest` remains durable execution
-evidence when a task crashes or its logs have expired.
 
 ## Render Environment Ownership
 
@@ -1165,7 +979,10 @@ Keep true secrets manual in Render:
 - `CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`
 - `POSTHOG_PROJECT_TOKEN`
 - `PERPLEXITY_API_KEY`
-- `CUADRAO_VISITOR_KEY_SECRET`
+
+The registered production model key must be capped at `$10/week`. Verify the
+cap in the provider console and disable or bound automatic credit top-up before
+promotion. Do not record the key value.
 
 Keep `NEXT_PUBLIC_POSTHOG_KEY` present but empty. Product analytics capture is
 server-side only through the sanitized observability envelope.
@@ -1181,44 +998,42 @@ Set `CUADRAO_OPS_TOKEN` manually in Render for `cuadrao-api`; it is intentionall
 
 ## Operator-Run Maintenance
 
-Maintenance is not a Render service and is not part of the deployed release
-topology. An operator runs the retained entry point from a laptop against an
-explicit target:
+Account deletion and search repair are operator-run one-off jobs on the existing API build.
+No maintenance service or schedule is added.
 
-```bash
-poetry run python scripts/ops/scheduled_maintenance.py
-```
-
-That pass runs guest workspace retention first, then the account deletion
-sweep (`scripts/ops/resume_account_deletions.py`). Every job runs even
-when an earlier one fails, so one failure never hides another. The retention
-windows in `DATA_MODEL.md` hold only as often as an operator runs this command.
+All Render operator jobs derive a session-mode connection from the service's
+existing `DATABASE_URL`. Port 6543 becomes 5432; port 5432 stays as is. The
+pooler host, login and database stay the same, and the API setting is not
+changed. The job accepts only those ports, a pooler host and the
+`postgres.<ref>` user for the project in `SUPABASE_URL`. It refuses a query
+or fragment and never logs the URL.
 
 ### Account deletion runs (Lane 6)
 
-The account deletion sweep resumes runs still waiting on a third party (Apple,
-Plaid, Gmail, PostHog). Those accounts are locked meanwhile (signed out, every
-route but `POST /account/delete` refuses them) and their auth delete waits, so
-they finish only when the person retries or an operator runs this pass. Nothing
-runs it on a schedule: retries stay manual (this operator-run sweep, no cron),
-as Lucas decided at 2:04 AM CT on Oct 3, 2026, to be revisited before an
-external beta. **Cadence: while any run is in flight, run
-`scheduled_maintenance.py` at least daily.** To see whether any is:
+Run the sweep manually on the existing Render API build while any deletion is
+in flight, at least daily. A run can also resume when the person retries.
+Use `cuadrao-api-staging` first; use `cuadrao-api` only for an approved production
+operation. On the selected service, verify the deployed build and copy its full
+40-character SHA. Create a one-off job and replace the placeholder in its
+start command:
 
-```sql
-select status, count(*), min(created_at)
-  from argus_private.account_deletion_runs
- where status <> 'done'
- group by status;
+```sh
+poetry run python -m scripts.ops.render_operator_job --build-sha '<deployed-build-sha>' resume-account-deletions --check-only --limit 25
 ```
 
-`--deletion-limit` (1-100, default 25) bounds how many runs one pass resumes,
-apart from `--guest-limit`. The sweep prints
-`resumed`/`done`/`pending`/`failed`/`busy`: `pending` is a step still owed,
-`busy` a run another pass or request holds right now (left alone), and `failed`
-exits nonzero. To revoke, the operator process also needs
-`ARGUS_INGESTION_SECRET_KEY`, the `PLAID_*` keys and the `ARGUS_APPLE_*` keys;
-without them those revocations stay pending, never done.
+In the service's **One-Off Jobs** tab, verify the build and find the plan JSON.
+It counts eligible accounts, due Business purges, and Businesses in the reminder
+window. It does not revoke, send, purge or change stored state. Check-only is the
+default. The job uses the service's existing `DATABASE_URL`, `SUPABASE_URL`,
+`SUPABASE_SERVICE_ROLE_KEY` and `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`; it accepts no
+target override. Its database connection requires the session pooler on port
+5432 and verify-full TLS. Start with a staging check after deploying the reviewed build.
+
+Use `--apply` instead of `--check-only` only after the check and approval to act.
+`--limit` is 1–100, default 25, separately bounding the account and Business
+batches. The existing service retries pending steps and sends eligible reminders.
+Read the final `resumed`/`done`/`pending`/`failed`/`busy` counts. Busy runs are
+left alone; a pending provider step can be retried; failures exit nonzero.
 
 What the logs and run record tell you:
 
@@ -1246,9 +1061,8 @@ What the logs and run record tell you:
   revoke). `apple_unconfigured` means this process has no `ARGUS_APPLE_*`
   config: the step stays pending, never silently done. `already_revoked` means
   Apple says the token was already dead (the person removed the app).
-- **The already_revoked spike.** Apple `invalid_grant`, Google
-  `invalid_grant`/`invalid_token` and Plaid `ITEM_NOT_FOUND`/
-  `INVALID_ACCESS_TOKEN` are recorded `already_revoked` and counted per run,
+- **The already_revoked spike.** Apple `invalid_grant` and Google
+  `invalid_grant`/`invalid_token` are recorded `already_revoked` and counted per run,
   with an `account_deletion.already_revoked` metric each. When 5 or more runs
   updated in the last 24 hours have seen one (any provider), the run logs
   `account_deletion.already_revoked_spike` (with the count): worth a look, a
@@ -1285,17 +1099,16 @@ What the logs and run record tell you:
   id). Decide whether it can still finish. If it can't (Apple keeps answering
   `invalid_request` because the person removed the app, a provider is gone for
   good, a token sealed under a key nobody holds any more), force it. Run it
-  first without `--confirm`: that is a dry run that prints the step, how many
-  days it has waited and its last error, and changes nothing. Then add
-  `--confirm`:
+  with `--check-only` first to print the step, wait time and last error.
+  Then run a separately approved job with `--confirm`.
 - **storage** (`account_deletion.storage_failing`, retained document sources,
   #778): fix Storage; the next resume finishes it; not forceable.
 
 ```bash
-poetry run python scripts/ops/force_account_deletion_step.py \
-  --user-id <uuid> --step apple|plaid|gmail|analytics \
-  --reason "Apple invalid_request for 7 days; app removed" --operator <your name> \
-  [--confirm]
+poetry run python -m scripts.ops.render_operator_job \
+  --build-sha '<deployed-build-sha>' force-account-deletion-step \
+  --check-only --user-id '<account-uuid>' --step analytics \
+  --reason 'synthetic provider unavailable' --operator '<operator>'
 ```
 
 It refuses a step pending for less than 7 days (`step_pending_under_7_days`)
@@ -1309,19 +1122,122 @@ and your name in the run record, which outlives the deletion, then resumes the
 run. **The reason must
 not contain personal data**: no name, email or account details (the script
 refuses an `@`). There is no route for this. Get the user id from the support
-request or the person's account, never from logs (they carry none).
+request or the person's account, never from logs. Keep the start command private; it names
+one account. Do not copy the account ID into operator reports.
 
-The pass exits nonzero if any job fails, and prints a final JSON summary line
-with `status`, `failed_count`, and `failed_jobs`. Alert on a nonzero exit or on
-`"status": "degraded"`. Keep the per-job output: guest cleanup prints its
-`selected`/`auth_deleted`/`auth_delete_failed`/`purge_failed` counts, and the
-reconciler prints its scan report.
+### Repair the Business search index
 
-Provide `DATABASE_URL`, `SUPABASE_URL` or `SUPABASE_PROJECT_URL`,
-`SUPABASE_SERVICE_ROLE_KEY`, and `RENDER_API_KEY` only in the operator process.
-Do not copy production deletion credentials into CI. Record the command target,
-timestamp, final summary line, and selected or purged counts in operator
-evidence.
+On the same service and build, create a one-off job with this start command:
+
+```sh
+poetry run python -m scripts.ops.render_operator_job --build-sha '<deployed-build-sha>' rebuild-business-search-index --check-only --space '<business-uuid>'
+```
+
+Use one or more `--space` flags, or explicitly choose `--all`. Read
+`differing_rows` in the job log. Zero is current; a nonzero difference
+exits 1 and still writes nothing. Exit 2 means the job was refused or failed
+before reporting a result. If repair is approved, run again with `--apply`
+instead of `--check-only`. Confirm `rebuilt_rows` and run check-only again
+for zero drift. A rebuild takes the existing index write lock until commit.
+
+### Production migration ledger on Render
+
+The required `production-migration-gate` status and approval stay in GitHub.
+Only the ledger read runs on Render. There is no laptop database fallback,
+write mode, SQL argument, or user-supplied command.
+
+1. On each API service, set `CUADRAO_PRODUCTION_LEDGER_READ_URL` and
+   `CUADRAO_MIGRATION_LEDGER_SIGNING_KEY`. Reuse `SUPABASE_URL` and
+   `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`. Do not change `DATABASE_URL`.
+   Use a session-pooler login `<reader-role>.<project-ref>` for `postgres`.
+   In the matching project's SQL editor, replace the password placeholder
+   with a fresh password and run only these statements. Keep the password
+   out of the repo. Create a separate login on staging and production.
+
+   ```sql
+   CREATE ROLE cuadrao_ledger_reader LOGIN PASSWORD '<choose-a-unique-password>';
+   GRANT USAGE ON SCHEMA supabase_migrations TO cuadrao_ledger_reader;
+   GRANT SELECT ON TABLE supabase_migrations.schema_migrations TO cuadrao_ledger_reader;
+   ```
+
+   Outside the ledger, the privilege check permits only the existing SELECT
+   grants on `extensions.pg_stat_statements` and
+   `extensions.pg_stat_statements_info`. Do not grant anything on those views.
+   The role must have no other application-table access, ownership,
+   memberships, or write grants.
+   It must have no EXECUTE grant on owner-privileged functions outside
+   `pg_catalog` and `information_schema`, including grants through PUBLIC.
+   The job verifies the project, session role and TLS `verify-full` and
+   uses a read-only transaction. Use separate credentials and keys on staging.
+2. In the protected `production-migration-ledger` GitHub environment, add
+   `CUADRAO_MIGRATION_LEDGER_VERIFY_KEY` and
+   `CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA`. The latter is the full
+   reviewed, deployed API build SHA on `main`. The Render signing key and
+   GitHub verification key are base64 of their respective 32 raw Ed25519
+   key bytes. Never put the private key on GitHub. In the same protected
+   environment, set `CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY` and
+   `CUADRAO_MIGRATION_LEDGER_STAGING_RENDER_BUILD_SHA` for the staging
+   rehearsal. Use a separate staging key pair, and pin the full reviewed SHA
+   actually deployed to staging. The expected production project comes from
+   the trusted Render blueprint. The staging project comes from the
+   environment manifest's existing `CUADRAO_AUTH_EMAIL_PROJECT_REF` staging
+   value. The gate binds each target to its Render service id, not its name.
+   A service keeps its id when someone renames it, and `RENDER_SERVICE_NAME`
+   keeps the name the service was created with. The staging id is
+   `services.api.service_id` in that manifest. The production id is
+   `ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID` in `.github/argus-env.sh`. The job
+   checks its own `RENDER_SERVICE_ID` and `SUPABASE_URL` against the challenge
+   before connecting. A build from before this binding refuses the new
+   challenge, so pin a build SHA that has it.
+3. Dispatch **Production migration gate** on `main` with the PR number,
+   `gate_target=production`, `gate_action=prepare`, and `gate_mode=promotion`
+   (or `landed` for readback). Rehearse first with `gate_target=staging`.
+   The summary shows the Render service id and fixed command. Start it there:
+
+   ```sh
+   render jobs create <target-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <reviewed-build-sha> read-production-migration-ledger --challenge <challenge-from-run-summary>'
+   ```
+
+4. Check the Render job exited successfully. The signed receipt contains a
+   compact, lossless copy of the migration versions, names, statement counts
+   and digests, not the SQL. The updated verifier also accepts the earlier
+   JSON receipts. Update the verifier before using a build that signs compact
+   receipts, then start a fresh prepare run.
+   Copy all lines following `Signed ledger receipt` into a temporary text
+   file, without log prefixes. Dispatch the same workflow with the same target,
+   PR and mode, `gate_action=verify`, the prepare run ID, and the receipt. For a
+   promotion:
+
+   ```sh
+   gh workflow run production-migration-gate.yml --ref main \
+     -f pull_request=<pr-number> -f gate_target=production \
+     -f gate_action=verify -f gate_mode=promotion \
+     -f prepare_run_id=<prepare-run-id> -F receipt=@<receipt-file>
+   ```
+
+   For production, require the protected workflow run and report to show
+   `status=pass` for the exact head. Verify reuses the successful prepare on the
+   same workflow SHA rather than running the tests again. The receipt expires
+   fifteen minutes from prepare. Start over
+   after a push, a migration apply, or a changed build pin. GitHub statuses
+   do not expire, so rerun if the proof is no longer current at merge. Use
+   `landed` for the final comparison without overwriting the original required
+   promotion status. Delete the copied receipt when finished.
+5. Bootstrap with the existing protected gate for the promotion that installs
+   the new workflow; deploy the reviewed API reader build. Rehearse on staging
+   before cutover, then confirm the expected production read-only report before
+   removing the old GitHub `CUADRAO_PRODUCTION_LEDGER_READ_URL` secret and
+   `CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT` variable. The new gate fails
+   closed until its reviewed reader is deployed. Leave `ARGUS_APPLY_DATABASE_URL`
+   for the independent apply fallback.
+
+**Staging check-only rehearsal.** Use `gate_target=staging` for both dispatches.
+Check that the job exits successfully, that its complete receipt fits the
+workflow input, and that verify returns an artifact with `gate_target=staging`
+and `publication_status=report_only`. Review any migration differences in the
+report. The rehearsal never publishes a commit status and does not count as
+production evidence. Record the elapsed times from prepare, including job
+startup, receipt handoff and verification, before cutover.
 
 ### Applying an approved migration list
 
@@ -1403,17 +1319,69 @@ poetry run python scripts/ops/apply_approved_migrations.py \
   --allow-host 127.0.0.1 --allow-database rehearsal            # plan only
 ```
 
+#### Run the approved migration tool on Render
+
+1. Start on **staging**, with `cuadrao-api-staging` as the base service. Verify
+   the service has a successful build that contains the operator job entry
+   point. Copy that build's full commit SHA. A job uses the most recent
+   successful build and its environment snapshot, not an arbitrary commit
+   selected in the command. For the first install, deploy the reviewed API
+   build explicitly: an operator-tool-only diff does not select the API
+   in the normal staging deploy workflow.
+2. The job derives session mode from the base service's existing
+   `DATABASE_URL` as described in Operator-Run Maintenance. The applier
+   still verifies port 5432 and the committed approval target. Add only
+   `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM` (the project's database CA certificate
+   in PEM format). Never put the URL or certificate in the job command.
+3. Commit the approval and approved versions files under
+   `docs/release-manifests/` on top of the exact candidate. Merge the approval
+   into `codex/private-alpha-next` before the run. The build runs the tool;
+   the job reads the approval and migration SQL from the named Git commits.
+   It does not run code from the candidate or require deploying it first.
+4. In an authenticated Render CLI, start the job with the base service ID
+   copied from its dashboard. Replace the placeholders in the command below.
+   Use the approved host and database and any options covered by the record.
+
+   ```bash
+   render jobs create <staging-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <build-sha> apply-approved-migrations --approval-sha <approval-commit-sha> --candidate-sha <candidate-sha> --hosted-approval docs/release-manifests/<approval>.json --approved-file docs/release-manifests/<versions>.json --allow-host <approved-host> --allow-database <approved-database> --check-only'
+   ```
+
+5. Open that service's **One-Off Jobs** page and select the returned job ID.
+   Check the logged build and approval SHAs, a successful exit, every planned
+   version, and the final `dry run: ...; nothing applied` line. This run checks
+   the target and TLS, takes the run lock, and reads the ledger. It does not
+   execute migration SQL or record a ledger row. Stop if a check fails or the
+   plan differs.
+6. After the staging check-only succeeds, use the same command with
+   `--execute --hosted-confirm <approval-id>` in place of `--check-only`.
+   Verify a successful exit, all expected `committed` lines and the final
+   `applied ... step(s)` line. If it stops or the outcome is uncertain, check
+   the ledger before retrying. Only after both staging runs work, use the
+   same procedure on `cuadrao-api` with its own approval and credentials.
+
+**Suspended base service:** Starting a new job while its base service is
+already suspended is **not verified**. The [One-Off Jobs
+documentation](https://render.com/docs/one-off-jobs#terminating-a-job)
+confirms only that an already-running job continues after suspension.
+Plan the first staging check on an active service, after a separately approved
+resume if needed.
+
+**Laptop fallback:** Keep the existing command and checks above until both the
+staging check-only and real apply have succeeded on Render. Then remove the
+laptop path in a separate PR.
+
+### Parity checks
+
+Run database-backed parity tests on a disposable local stack using
+[`.github/qa.sh`](../scripts/qa/README.md). For staging browser checks, use
+the deployed app and API over HTTPS. There is no separate Render job for
+database-only parity QA.
+
 ## Runtime Tuning Flags
 
 These are optional runtime knobs (not secrets). Defaults are safe for
 private-alpha launch; record any override in the release manifest.
 
-- `ARGUS_ENABLE_EXECUTION_REALISM` — models trading fees + slippage end to end.
-  The capability is active by default, but modeled costs remain opt-in per
-  idea. Runs without stated fees or slippage stay idealized and retain the "No
-  fees/slippage" assumptions footer. Set the flag explicitly to
-  `false|0|off|no` only as a kill switch; that restores the pre-realism path
-  byte-for-byte. Record any kill-switch override in the release manifest.
 - `CUADRAO_STRUCTURED_REASONING_EFFORT` / `CUADRAO_CAPABILITY_REASONING_EFFORT` —
   per-tier OpenRouter reasoning-effort overrides for the structured
   interpretation and capability-conflict calls
@@ -1423,9 +1391,6 @@ private-alpha launch; record any override in the release manifest.
 - Prompt caching is automatic: structured-artifact calls
   (interpretation/repair/field-fidelity/capability-conflict) send a stable
   prefix so OpenRouter can cache it. No env toggle; it activates for those tasks.
-- `ARGUS_RUN_LIVE_EVALS=1` — runs the live eval suite under `tests/evals/` (real
-  model spend). Unset/`0` keeps evals mocked. Set it for the pre-merge
-  landing-gate run and every `main` promotion candidate.
 
 ### Live eval is a comparison, not a scoreboard
 
@@ -1495,7 +1460,6 @@ them.
   retain their original scorecards unchanged. New promotions require schema-v3
   measurement scorecards and configuration-bearing baseline/A/B evidence.
   This catches configuration mistakes, not deliberate evidence tampering.
-  `tests/evals/README.md` still requires a live run after a model/provider change.
 - **The manifest names both commits.** Beside the candidate or rollback SHA,
   name the SHA each piece of evidence measured whenever the two differ.
 
@@ -1570,78 +1534,7 @@ maintain a cheaper subset, so there are no coverage gaps to reason about.
 no case differing in either direction. Treat a single flipped case as signal
 and re-run to confirm rather than assuming variance.
 
-### Model-facing text is frozen against a scorecard
-
-`tests/test_interpreter_prompt_freeze.py` fingerprints every piece of text the
-interpretation model reads: prompt builders and Pydantic
-`Field(description=...)` across the eval-reachable tree. It costs nothing and
-runs in about a second, so it is the cheap layer that decides when the paid one
-has to run.
-
-Changing that text requires a live eval on the branch, its scorecard committed
-under `docs/reports/evidence/`, a case-by-case comparison against the scorecard
-named in `.agent/interpreter_prompt_fingerprint.json`, and a regenerated
-fingerprint. Because the fingerprint is a single file recording one measured
-state, **only one lane may hold this surface at a time**; two concurrent prompt
-lanes conflict on it and neither measures the combined result.
-
-Why this exists: PR #491 rewrote the shared prompt for a DCA change on
-2026-08-14. Its own tests passed, CI went 6/6 green, and it regressed asset
-extraction, start-date preservation, and discovery routing in three unrelated
-places. No unit test sends a message through a model, so nothing but the paid
-eval could have caught it, and that ran after the merge.
-
-## Household and beta invite hosted gate
-
-Before any hosted activation, generate a separate secret for that environment
-with `openssl rand -base64 48`, as defined in
-[Invite code security](API_CONTRACT.md#invite-code-security). Set
-`CUADRAO_INVITE_CODE_SECRET` on the API service in Render before the deploy that
-applies destructive migration `20261003150100`. Keep the secret out of release
-evidence and logs. That migration discards old unkeyed codes; existing links
-remain valid. Follow the destructive-migration gate above, including the
-maintenance window, backup/readback plan, and explicit founder approval.
-
-Keep `CUADRAO_HOUSEHOLDS_ENABLED`, `CUADRAO_BETA_INVITES_ENABLED`, and
-`CUADRAO_BETA_INVITE_GATE_ENABLED` false until the secret is installed and the
-approved migration deployment has passed readiness. Enable a flag only through
-an explicit, reviewed hosted change.
-
-Before enabling any of these flags, the operator must verify one API instance
-and `WEB_CONCURRENCY=1` in the deployed Render configuration and record the
-non-secret readback in the release manifest. The invite lookup counters live
-in each API process; multiple instances or workers multiply the budgets.
-If the worker or instance count cannot be confirmed, keep the flags off.
-This local checklist does not authorize hosted configuration or migration work.
-
-## Guest Staged Rollout
-
-The operational security checklist for later internet-facing Guest exposure is
-[Guest Public Launch Safety](GUEST_PUBLIC_LAUNCH_SAFETY.md). It is a promotion
-and traffic-exposure gate, not a prerequisite for merging the Guest
-implementation into the internal integration branch.
-
-Product defaults:
-
-```bash
-CUADRAO_GUEST_ACCESS_ENABLED=true
-CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false
-NEXT_PUBLIC_GUEST_ACCESS_ENABLED=true
-CUADRAO_VISITOR_KEY_SECRET=<unique high-entropy environment secret>
-ARGUS_DISCOVERY_GLOBAL_DAILY_CEILING=500
-```
-
-Guest access is part of the normal product shape. The two Guest flags are
-default-on emergency kill switches; explicit `false` activates rollback. The
-frontend flag controls presentation only and the API remains authoritative.
-Production sets `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` to `false`, so it is
-invite only: permanent signup and login admit only an email with an active
-allowlist row, and the team adds those rows. A disabled row still refuses the
-email. A Business invitation admits an email only while
-`CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true, and production sets that
-switch to true. That third flag is the one that fails closed when unset, so it
-must be set explicitly on every service that reads it; omitting it denies
-registration.
+## Registered Auth CAPTCHA
 
 Staging uses Cloudflare Turnstile test keys: the always-pass site key in
 `NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY` (the Cuadrao name; the Argus name
@@ -1652,86 +1545,7 @@ CAPTCHA secret does not start with `1x0000` or `2x0000`. Those are Cloudflare's
 published test patterns. A search of `web`, `src` and `scripts` found no code that
 rejects them, so this is a manual release check, recorded in the release manifest.
 
-Hosted Supabase prerequisites are external operations and must be recorded in
-the release manifest: anonymous Auth enabled, approved CAPTCHA configuration,
-`NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY` present in the web build, provider
-anonymous-sign-in limits, Argus origin enforcement and per-IP attempt limits,
-no direct anonymous-role access to product tables, migrations applied through
-`20260727230000_add_visitor_usage_counters.sql`, and a founder-approved
-`ARGUS_DISCOVERY_GLOBAL_DAILY_CEILING`. Generate a unique
-`CUADRAO_VISITOR_KEY_SECRET` for each deployed environment so visitor identifiers
-remain opaque and cannot be correlated across environments. Without the public
-site key, non-loopback production preserves the auth landing rather than
-beginning an unusable Guest bootstrap. Do not mutate hosted Auth configuration
-as part of a code promotion.
-
-Guest cleanup is an operator-run step, and nothing runs this deletion
-automatically. The at-least-daily floor is an operator's responsibility, and the
-retention windows in `DATA_MODEL.md` hold exactly as often as someone runs the
-command below.
-
-To inspect what the next scheduled pass would select, without deleting:
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --dry-run --limit 25
-```
-
-Run the deleting form by hand only to drain a backlog faster than the schedule,
-and only against an environment you intend to delete rows in:
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --limit 25
-```
-
-Record the selected/deleted/preserved/failed counts and oldest eligible expiry
-in the release manifest. A nonzero `auth_delete_failed` result or a failed
-cleanup transaction must alert and retry; never compensate by deleting product
-rows manually.
-
-The same run is the retention boundary for the visitor-keyed tables, which are
-deliberately not foreign-key bound and so have no owner to cascade from. It
-reports `visitor_usage_purged`, `funnel_milestones_purged`, and `purge_failed`.
-A nonzero `purge_failed` also exits nonzero and must alert: while it persists,
-IP-derived visitor digests are being retained past their stated window. A dry
-run deletes nothing and always reports zero for all three. Product deletion, anonymous-identity
-revalidation, and Auth-row deletion are one database transaction. Claimed
-source identities use a fifteen-minute reconciliation grace; incomplete
-bootstrap identities use five minutes.
-
-Conversion safety is non-negotiable: new accounts use ordinary signup to create
-a different permanent Auth identity, then claim the complete guest graph
-through the workspace-lifetime, email-hash-bound handoff. Existing accounts use
-the short-lived handoff that login claims before returning a permanent session.
-Guest usage never merges into registered hour/day counters. Cleanup
-re-verifies anonymous source truth and must not delete a permanent account or
-the transferred graph.
-
-Product analytics reach PostHog only through the closed wave 1 event registry
-(`docs/DATA_MODEL.md` section 12.1.1); the earlier guest funnel events and the
-browser `POST /api/v1/analytics/guest-events` relay were removed in SPEC 0
-package 0C-1. PostHog keys, autocapture, session replay, prompts, assistant
-prose, amounts, exact capital/dates, email, Auth material, private
-titles/previews, provider/model names, and raw transcripts stay out.
-
-Rollback order:
-
-1. set `NEXT_PUBLIC_GUEST_ACCESS_ENABLED=false`;
-2. set `CUADRAO_GUEST_ACCESS_ENABLED=false`;
-3. leave `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false` untouched, because rolling
-   guest access back does not change who may register;
-4. verify the preserved centered auth landing path;
-5. stop new guest creation while retaining existing rows for safe expiry,
-   conversion, or bounded cleanup.
-
-Step 2 is a drain, not an active-session kill switch: already-verified guests
-remain usable until their fixed policy boundary.
-
-Do not roll back by reversing migrations or deleting anonymous users in bulk.
-Authentication continues to land both guest and registered identities directly
-in ordinary chat. Guest behavior differs through verified identity,
-persistence, allowances, and conversion policy, not through onboarding.
+Keep anonymous sign-in disabled. Hosted Auth configuration changes need separate approval.
 
 ### Paid waitlist rollback controls
 
@@ -1777,7 +1591,7 @@ a forward fix. Before any authorized rollback below that commit:
 
 Never front the API with a Cloudflare Worker in the `arguschat.ai` zone.
 Worker subrequests rewrite `CF-Connecting-IP` to a single Cloudflare IPv6
-and would collapse every guest into one rate-limit bucket.
+and collapses per-address rate-limit buckets.
 
 The API `renderSubdomainPolicy` takes effect only when Blueprint or
 dashboard settings are applied at the next `main` promotion, together with
@@ -1802,62 +1616,18 @@ verification.
 Use an allowlisted account and verify:
 
 - Login succeeds.
-- A new conversation can be created.
-- Cold-start starter chips are visible, feel current, and do not reference 2024
-  by default.
-- Clicking a cold-start starter chip submits a natural-language prompt into the
-  normal chat runtime.
-- A Spanish prompt reaches confirmation without coaching or manual translation.
-- The confirmation card shows exactly three card-scoped, structured actions:
-  - `Run backtest` starts the supported job path.
-  - `Change assumptions` is the single editing entry point. Single-field and
-    compound edits preserve every explicit assumption the user did not change.
-  - `Cancel` marks the draft canceled and removes the executable action.
-- `Change dates` and `Change asset` do not render as separate actions.
-- With `ARGUS_IN_PLACE_CARD_EDITS_ENABLED=false`, the capital and dates drawers
-  do not render. Capital and date changes continue through the conversational
-  `Change assumptions` path.
-- A supported backtest completes and shows a result card.
-- The result includes a readable Quick take.
-- Explain result opens a deeper card-scoped explanation without replacing the
-  Quick take.
-- Retry preserves the failed setup and recovers through a structured action, not
-  duplicated user text.
-- Reloading the page preserves the conversation, job state, and result.
 - Feedback can be submitted.
 
 ## Founder-Facing Tester Notes
 
 Before sending the URL, make sure tester instructions say:
 
-- Argus Alpha provides educational historical simulations only, not investment,
-  tax, legal, brokerage, or execution advice.
-- Alpha backtests are intentionally narrow: same-asset runs only, long-only,
-  equal-weight multi-symbol logic, max 5 symbols, and daily bars.
-- Market or benchmark data can be unavailable. If that happens, retry the same
-  setup, change the dates, or choose a different supported asset/benchmark.
 - Feedback buttons and the feedback dialog are the primary first-session
   listening channel. PostHog is limited to the approved server-side product
   events and must not receive raw prompts, credentials, balances, holdings,
   audio, route receipts, provider/model metadata, or frontend session data.
 - Terms, Privacy Policy, and explicit alpha consent remain a founder-owned gate
   before inviting users outside the private circle.
-
-## Supabase Persistence Check
-
-Before the smoke test, capture current counts:
-
-```sql
-select
-  (select count(*) from public.conversations) as conversations_total,
-  (select count(*) from public.messages) as messages_total,
-  (select count(*) from public.backtest_runs) as backtest_runs_total,
-  (select count(*) from public.route_receipts where run_id is not null) as run_receipts_total,
-  (select count(*) from public.feedback) as feedback_total;
-```
-
-After the smoke test, run the same query. A completed backtest should increase
-`backtest_runs_total`, and the related route receipts should include a `run_id`.
 
 ## Data Cleanup Boundary
 

@@ -176,7 +176,6 @@ def durable_builder(monkeypatch, faker):  # noqa: ANN001, ANN201
     )
     monkeypatch.setattr(api_state, "supabase_gateway", MagicMock())
     monkeypatch.setattr(runtime, "deletion_pool", MagicMock())
-    monkeypatch.setattr(runtime, "household_repository", MagicMock())
     monkeypatch.setattr(runtime, "standalone_revoker", MagicMock())
     monkeypatch.setattr(runtime, "standalone_apple", MagicMock())
     return runtime
@@ -272,31 +271,23 @@ def test_an_unknown_build_failure_logs_its_origin_without_exception_text(
     assert response.json()["detail"] == "Account deletion is not available right now."
 
 
-@pytest.mark.parametrize("provider", ["plaid", "apple"])
 def test_optional_builder_warnings_do_not_log_exception_text(
-    monkeypatch, faker, failure_logs, provider
+    monkeypatch, faker, failure_logs
 ) -> None:  # noqa: ANN001
     from argus.api import account_deletion_runtime as runtime
     from argus.domain.apple_sign_in.config import (
         AppleSignInConfig,
         AppleSignInUnconfigured,
     )
-    from argus.domain.ingestion.plaid import config as plaid_config
 
     secret = faker.password()
 
     def fail_config(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
-        error_type = ValueError if provider == "plaid" else AppleSignInUnconfigured
-        raise error_type(secret)
+        raise AppleSignInUnconfigured(secret)
 
-    if provider == "plaid":
-        monkeypatch.setattr(runtime, "_revokers", {})
-        monkeypatch.setattr(plaid_config, "plaid_config_from_env", fail_config)
-        runtime.standalone_revoker()
-    else:
-        monkeypatch.setattr(runtime, "_apple", {})
-        monkeypatch.setattr(AppleSignInConfig, "from_env", fail_config)
-        assert runtime.standalone_apple(MagicMock()) is None
+    monkeypatch.setattr(runtime, "_apple", {})
+    monkeypatch.setattr(AppleSignInConfig, "from_env", fail_config)
+    assert runtime.standalone_apple(MagicMock()) is None
     logged = "\n".join(failure_logs)
     assert secret not in logged
     assert re.search(r"test_account_deletion_api\.fail_config:[1-9][0-9]*", logged)
@@ -425,40 +416,14 @@ def test_a_pending_third_party_is_in_progress_not_done(enabled, error, pending) 
     assert response.json() == {"status": "in_progress", "pending": pending}
 
 
-def test_deletion_does_not_need_the_households_surface(enabled, monkeypatch) -> None:  # noqa: ANN001
-    """Households (and accounts, ingestion, Apple capture) off, deletion on:
-    the command is still built, from deletion's own pool."""
-    from argus.api import account_deletion_runtime as runtime
-    from argus.api import households as households_api
-    from argus.api import state as api_state
-
-    monkeypatch.delenv("CUADRAO_HOUSEHOLDS_ENABLED", raising=False)
-    monkeypatch.setattr(households_api, "_service", None)
-    monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
-    monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://deletion@db/argus")
-    monkeypatch.setattr(api_state, "supabase_gateway", MagicMock())
-    built = {}
-
-    def fake_build(**kwargs):  # noqa: ANN003, ANN202
-        built.update(kwargs)
-        service = MagicMock()
-        service.delete_account.return_value = DeletionOutcome(status="done")
-        return service
-
-    monkeypatch.setattr(runtime, "build_service", fake_build)
-    with patch.object(account_route, "deletion_requester", _registered):
-        response = client.post(URL, json={"confirm": True})
-    assert households_api.households_service() is None
-    assert response.status_code == 200, response.text
-    assert built["database_url"] == "postgresql://deletion@db/argus"
-
-
 def test_the_deletion_repository_is_built_without_any_feature_service() -> None:
-    from argus.api.account_deletion_runtime import household_repository
-    from argus.domain.household.postgres import PostgresHouseholdRepository
+    from argus.domain.account_deletion.connections import DeletionConnections
 
-    repository = household_repository(MagicMock())
-    assert isinstance(repository, PostgresHouseholdRepository)
+    pool = MagicMock()
+    connections = DeletionConnections(pool)
+    with connections.connection() as outer, connections.connection() as inner:
+        assert inner is outer
+    pool.connection.assert_called_once_with()
 
 
 def test_fresh_apple_code_uses_current_session(enabled):
@@ -518,11 +483,11 @@ def test_admission_refusal_is_distinct_from_started_failure(enabled, code, statu
 def test_unreadable_admission_state_is_unavailable_not_accepted(enabled, code):
     from argus.domain.account_deletion.service import AccountDeletionService
 
-    households = MagicMock()
-    households.connection.side_effect = RuntimeError("database unavailable")
+    connections = MagicMock()
+    connections.connection.side_effect = RuntimeError("database unavailable")
     admin = MagicMock()
     service = AccountDeletionService(
-        households=households, auth_admin=admin, revoker=None, analytics=MagicMock()
+        connections=connections, auth_admin=admin, revoker=None, analytics=MagicMock()
     )
     body = {"confirm": True}
     if code is not None:

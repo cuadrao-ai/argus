@@ -1,23 +1,28 @@
-"""The first-slice scenarios of the proposed recording contract, over production.
-
-PR #724 commits these scenarios and their literal outcomes against an in-memory
-reference model. Its ``Scene`` reaches into the model's ``store.book``, so the
-functions cannot take a different driver; the steps are re-expressed here over
-the real routes and checked against the same literals. Rows that need
-activity, totals or positions (none exist in this slice) are named and skipped.
-"""
+"""Reference recording scenarios against the shared ledger, without archived HTTP."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
-from fastapi.testclient import TestClient
-
-from tests.financial_accounts.conftest import ALICE, AccountsApi
+from argus.domain.owner_scope import PERSONAL
+from argus.domain.recording.errors import (
+    IdempotencyConflict,
+    RecordingInputError,
+    StaleVersion,
+)
+from argus.domain.recording.repository import InMemoryFinancialAccountRepository
+from argus.domain.recording.schemas import (
+    CreateFinancialAccountRequest,
+    EditFinancialAccountRequest,
+    WriteOpeningRequest,
+    account_response,
+)
+from argus.domain.recording.service import FinancialAccountService
 
 SANTO_DOMINGO = ZoneInfo("America/Santo_Domingo")
 CLOCK = datetime(2026, 9, 1, 9, 0, tzinfo=SANTO_DOMINGO)
@@ -27,36 +32,27 @@ def local(day: int, hour: int = 9) -> str:
     return datetime(2026, 9, day, hour, 0, tzinfo=SANTO_DOMINGO).isoformat()
 
 
-class Refused(Exception):
-    def __init__(self, problem: dict[str, Any]) -> None:
-        super().__init__(problem["code"])
-        self.problem = problem
-
-
 def outcome(action: Callable[[], object]) -> str:
-    """The reference's outcome grammar, derived from the problem the route returns."""
-
+    """The reference model's outcome grammar, mapped from domain exceptions."""
     try:
         action()
-    except Refused as error:
-        code = error.problem["code"]
-        if code == "stale_version":
-            return "StaleVersion"
-        if code == "idempotency_conflict":
-            return "IdempotencyConflict"
-        return f"InvalidInput:{code}"
+    except StaleVersion:
+        return "StaleVersion"
+    except IdempotencyConflict:
+        return "IdempotencyConflict"
+    except RecordingInputError as error:
+        return f"InvalidInput:{error.code}"
     return "ok"
 
 
 class ProductionScene:
-    """The reference ``Scene`` surface, over the routes.
+    def __init__(self, service: FinancialAccountService) -> None:
+        self.service = service
+        self.owner = str(uuid4())
 
-    The reference clock is injected as the explicit balance date, because a
-    production request has no scene clock; every other step is the same call.
-    """
-
-    def __init__(self, api: AccountsApi) -> None:
-        self.api = api
+    @property
+    def scope(self) -> dict:
+        return {"user_id": self.owner, "scope": PERSONAL}
 
     def account(
         self,
@@ -69,36 +65,46 @@ class ProductionScene:
         if entered is not None:
             body["amount"] = entered
             body["as_of"] = CLOCK.isoformat()
-        # The reference key may contain spaces; the wire grammar is visible ASCII.
         key = f"create:{name}:{type}:{currency}".replace(" ", "_")
-        return self._ok(self.api.create(body, key=key))
+        result = self.service.create(
+            **self.scope,
+            request=CreateFinancialAccountRequest(**body),
+            idempotency_key=key,
+        )
+        return account_response(result.stored).model_dump(mode="json")
 
     def reopen(self, account: dict[str, Any]) -> dict[str, Any]:
-        return self._ok(self.api.get(account["id"]))
+        return account_response(
+            self.service.get(**self.scope, account_id=account["id"])
+        ).model_dump(mode="json")
 
     def edit_account(
         self, account_id: str, expected_version: int, **fields
     ) -> dict[str, Any]:
-        return self._ok(
-            self.api.edit(account_id, {"expected_version": expected_version, **fields})
+        edited = self.service.edit(
+            **self.scope,
+            account_id=account_id,
+            request=EditFinancialAccountRequest(
+                expected_version=expected_version, **fields
+            ),
         )
+        return account_response(edited).model_dump(mode="json")
 
     def correct(
         self, account_id: str, expected_revision: int, reason: str, **fields
     ) -> dict[str, Any]:
-        # Reopen for the caller-visible account version the opening write binds.
         expected_version = self.reopen({"id": account_id})["version"]
-        return self._ok(
-            self.api.opening(
-                account_id,
-                {
-                    "expected_version": expected_version,
-                    "expected_revision": expected_revision,
-                    "reason": reason,
-                    **fields,
-                },
-            )
+        corrected = self.service.write_opening(
+            **self.scope,
+            account_id=account_id,
+            request=WriteOpeningRequest(
+                expected_version=expected_version,
+                expected_revision=expected_revision,
+                reason=reason,
+                **fields,
+            ),
         )
+        return account_response(corrected).model_dump(mode="json")
 
     def balance(self, account: dict[str, Any]) -> dict[str, Any]:
         current = self.reopen(account)["balance"]
@@ -117,15 +123,11 @@ class ProductionScene:
     def revisions(self, account: dict[str, Any]) -> int:
         return len(self.reopen(account)["opening"]["revisions"])
 
-    def _ok(self, response) -> dict[str, Any]:  # noqa: ANN001
-        if response.status_code >= 400:
-            raise Refused(response.json())
-        return response.json()
-
 
 @pytest.fixture
-def scene(client: TestClient) -> ProductionScene:
-    return ProductionScene(AccountsApi(client, ALICE))
+def scene() -> ProductionScene:
+    ledger = FinancialAccountService(InMemoryFinancialAccountRepository())
+    return ProductionScene(ledger)
 
 
 def test_clavito_large_opening(scene: ProductionScene) -> None:
@@ -227,7 +229,7 @@ def test_duplicate_submission_create_part(scene: ProductionScene) -> None:
     again = scene.account("Efectivo", "cash", "DOP", "1000.00")
     changed = outcome(lambda: scene.account("Efectivo", "cash", "DOP", "2000.00"))
     assert {
-        "accounts": len(scene.api.list().json()["accounts"]),
+        "accounts": len(scene.service.list_accounts(**scene.scope)),
         "same_account_returned": again["id"] == cash["id"],
         "create_changed_body": changed,
     } == {
@@ -288,3 +290,22 @@ def test_account_edit_rules_account_rows(scene: ProductionScene) -> None:
     }
     # "type_after_activity", "archived_draft_*" and "archived_still_in_totals"
     # need activity and totals; outside this slice.
+
+
+def test_reads_format_a_stored_currency_after_tender_retirement(scene, monkeypatch):
+    created = scene.account("Caja", entered="12500.00")
+    monkeypatch.setattr(
+        "argus.domain.recording.currency.currency_codes",
+        lambda: frozenset({"USD", "JPY", "EUR"}),
+    )
+    reopened = scene.reopen(created)
+    assert reopened["currency"] == "DOP"
+    assert reopened["currency_fraction_digits"] == 2
+    assert reopened["balance"]["amount"] == "12500.00"
+    assert reopened["opening"]["amount"] == "12500.00"
+    [listed] = scene.service.list_accounts(**scene.scope)
+    assert account_response(listed).balance.amount == "12500.00"
+    corrected = scene.correct(created["id"], 1, "corrected opening", amount="12000.00")
+    assert corrected["balance"]["amount"] == "12000.00"
+    with pytest.raises(RecordingInputError, match="currency_unsupported"):
+        scene.edit_account(created["id"], corrected["version"], currency="DOP")

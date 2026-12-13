@@ -7,7 +7,7 @@ import type { BusinessDossier } from "@/lib/business-dossier";
 // a write keeps what was sent, and no linked or calculated value moves with it.
 
 async function sample(receiptId: string) {
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   const receipt = await source.receipt(receiptId);
   const dossier = await source.dossier!(receipt.draft_id!) as BusinessDossier;
   return { source, receipt, dossier };

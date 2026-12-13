@@ -59,7 +59,7 @@ async function mount({ read = reading() as ReceiptReading | null, email = false,
     },
     chosen: { space_id: "own", capabilities: ["read", "prepare", "approve"] },
     // The workspace answer carries the reading setting; null is a server that did not say.
-    records: { workspace: { accounts: [], currencies: [], chat_available: false, receipt_limits: limits, receipt_reading: read }, workspaceGrant: null, workspaceRevision: 0, error: false },
+    records: { workspace: { accounts: [], currencies: [], receipt_limits: limits, receipt_reading: read }, workspaceGrant: null, workspaceRevision: 0, error: false },
     receivingChannels: { email: { available: email }, whatsapp: { available: whatsapp, linked: linked !== null, last4: linked } },
     revision: 0, bridge: null, reload() {}, openPanel() {},
   }) as unknown as BusinessContextValue;

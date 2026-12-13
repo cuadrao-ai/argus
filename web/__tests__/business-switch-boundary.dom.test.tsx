@@ -58,7 +58,7 @@ async function mount(listed: GrantedSpace[] = [OWN, A, B], settlement = false) {
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
   // The fixture source, with the server's listing of three Businesses and a receipt list that names the grant it was read under.
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+  const fixture = createFixtureBusinessDataSource();
   const reads: (string | null)[] = [];
   const source = {
     ...fixture,

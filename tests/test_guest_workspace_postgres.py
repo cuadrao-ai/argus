@@ -105,15 +105,12 @@ def _visible_workspace_ids(
             return [row[0] for row in cursor.fetchall()]
 
 
-def _visible_row_ids(
+def _visible_turn_ids(
     connection,
     *,
-    table: str,
     user_id: str,
     is_anonymous: bool,
 ) -> list[str]:
-    allowed_tables = {"backtest_jobs"}
-    assert table in allowed_tables
     with connection.transaction():
         with connection.cursor() as cursor:
             cursor.execute("set local role authenticated")
@@ -129,7 +126,10 @@ def _visible_row_ids(
                     ),
                 ),
             )
-            cursor.execute(f"select id::text from public.{table} order by id")
+            cursor.execute(
+                "select turn_id::text from public.chat_turn_lifecycles"
+                " order by turn_id"
+            )
             return [row[0] for row in cursor.fetchall()]
 
 
@@ -141,7 +141,6 @@ def _assert_table_read_denied(
     is_anonymous: bool,
 ) -> None:
     denied_tables = {
-        "backtest_runs",
         "conversations",
         "feedback",
         "messages",
@@ -261,7 +260,7 @@ def test_owner_scoped_rls_separates_guest_and_registered_product_rows(
     identities,
 ) -> None:
     conversation_ids: dict[str, str] = {}
-    job_ids: dict[str, str] = {}
+    turn_ids: dict[str, str] = {}
     with _connect() as connection:
         with connection.cursor() as cursor:
             for owner in ("guest", "other_guest", "registered"):
@@ -272,28 +271,38 @@ def test_owner_scoped_rls_separates_guest_and_registered_product_rows(
                 )
                 conversation_ids[owner] = cursor.fetchone()[0]
                 cursor.execute(
-                    "insert into public.backtest_jobs"
-                    " (user_id, conversation_id, payload_hash, launch_payload)"
-                    " values (%s, %s, %s, '{}'::jsonb) returning id::text",
+                    "insert into public.messages"
+                    " (conversation_id, user_id, role, content)"
+                    " values (%s, %s, 'user', %s) returning id::text",
                     (
-                        identities[owner],
                         conversation_ids[owner],
-                        f"{owner}-payload",
+                        identities[owner],
+                        f"{owner} private message",
                     ),
                 )
-                job_ids[owner] = cursor.fetchone()[0]
+                turn_ids[owner] = cursor.fetchone()[0]
+                cursor.execute(
+                    "insert into public.chat_turn_lifecycles"
+                    " (turn_id, user_id, conversation_id, request_id)"
+                    " values (%s, %s, %s, %s)",
+                    (
+                        turn_ids[owner],
+                        identities[owner],
+                        conversation_ids[owner],
+                        f"{owner}-request",
+                    ),
+                )
 
         for owner, is_anonymous in (
             ("guest", True),
             ("other_guest", True),
             ("registered", False),
         ):
-            assert _visible_row_ids(
+            assert _visible_turn_ids(
                 connection,
-                table="backtest_jobs",
                 user_id=identities[owner],
                 is_anonymous=is_anonymous,
-            ) == [job_ids[owner]]
+            ) == [turn_ids[owner]]
             _assert_table_read_denied(
                 connection,
                 table="conversations",
@@ -344,20 +353,6 @@ def test_expired_guest_cannot_read_or_write_product_rows() -> None:
                 ),
             )
             cursor.execute(
-                "insert into public.backtest_runs"
-                " (user_id, conversation_id, status, asset_class, symbols,"
-                "  benchmark_symbol, config_snapshot)"
-                " values (%s, %s, 'completed', 'equity', array['AAPL'],"
-                "  'SPY', '{}'::jsonb)",
-                (guest_id, conversation_id),
-            )
-            cursor.execute(
-                "insert into public.backtest_jobs"
-                " (user_id, conversation_id, payload_hash, launch_payload)"
-                " values (%s, %s, 'expired-payload', '{}'::jsonb)",
-                (guest_id, conversation_id),
-            )
-            cursor.execute(
                 "insert into public.feedback (user_id, type, message)"
                 " values (%s, 'general', 'expired private feedback')",
                 (guest_id,),
@@ -381,39 +376,10 @@ def test_expired_guest_cannot_read_or_write_product_rows() -> None:
                 ),
             )
 
-        assert (
-            _visible_row_ids(
-                connection,
-                table="backtest_jobs",
-                user_id=guest_id,
-                is_anonymous=True,
-            )
-            == []
-        )
-        with connection.transaction():
-            with connection.cursor() as cursor:
-                cursor.execute("set local role authenticated")
-                cursor.execute(
-                    "select set_config('request.jwt.claims', %s, true)",
-                    (
-                        json.dumps(
-                            {
-                                "sub": guest_id,
-                                "role": "authenticated",
-                                "is_anonymous": True,
-                            }
-                        ),
-                    ),
-                )
-                cursor.execute(
-                    "select turn_id::text from public.chat_turn_lifecycles"
-                    " order by turn_id"
-                )
-                assert cursor.fetchall() == []
+        assert _visible_turn_ids(connection, user_id=guest_id, is_anonymous=True) == []
         for table in (
             "conversations",
             "messages",
-            "backtest_runs",
             "feedback",
             "usage_counters",
         ):

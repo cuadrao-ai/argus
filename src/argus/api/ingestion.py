@@ -23,10 +23,7 @@ from argus.api.financial_accounts import (
     financial_accounts_service,
     require_financial_accounts_context,
 )
-from argus.domain.ingestion.connections import (
-    ConnectionNotFound,
-    InMemoryConnectionRepository,
-)
+from argus.domain.ingestion.connections import InMemoryConnectionRepository
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.secrets import SecretBox, SecretBoxUnavailable
 from argus.settings_names import setting_value
@@ -78,15 +75,6 @@ def start_ingestion(app) -> None:  # noqa: ANN001
         if hub is None:
             return
         configure_ingestion_hub(hub)
-        from argus.api.plaid import start_plaid
-
-        start_plaid(ingestion_hub())
-        from argus.api.gmail import start_gmail
-
-        start_gmail(ingestion_hub(), getattr(app.state, "financial_accounts_pool", None))
-        from argus.api.shortcuts import start_shortcuts
-
-        start_shortcuts(app, ingestion_hub())
         from argus.api.documents import start_documents
 
         start_documents(app, ingestion_hub())
@@ -156,15 +144,6 @@ def _reconciliation(pool, connections):  # noqa: ANN001, ANN202
 
 
 def stop_ingestion(app) -> None:  # noqa: ANN001
-    from argus.api.plaid import stop_plaid
-
-    stop_plaid()
-    from argus.api.gmail import stop_gmail
-
-    stop_gmail()
-    from argus.api.shortcuts import stop_shortcuts
-
-    stop_shortcuts()
     from argus.api.whatsapp import configure_whatsapp
 
     configure_whatsapp(None)
@@ -213,15 +192,3 @@ def unavailable_problem(request: Request) -> HTTPException:
         # The answer changes with a flag, so no cache may keep it.
         headers={"Cache-Control": "no-store"},
     )
-
-
-def connection_problem(request: Request, error: Exception) -> HTTPException:
-    if isinstance(error, ConnectionNotFound):
-        return problem(
-            request,
-            status_code=404,
-            code="financial_connection_not_found",
-            title="Not Found",
-            detail="No such financial connection.",
-        )
-    raise error

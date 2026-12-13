@@ -44,7 +44,6 @@ _APPROVED_ENV_RENAMES = {
         "ARGUS_EVIDENCE_RECEIPT_SHARING_ENABLED",
         "ARGUS_GUEST_ACCESS_ENABLED",
         "ARGUS_GUEST_SESSION_DAILY_TURN_CEILING",
-        "ARGUS_HOUSEHOLDS_ENABLED",
         "ARGUS_INVITE_CODE_SECRET",
         "ARGUS_INVITE_CODE_SECRET_PREVIOUS",
         "ARGUS_INVITE_FOUNDER_USER_ID",
@@ -148,14 +147,11 @@ def measured_release_configuration(
     sha: str, *, repository_root: Path
 ) -> dict[str, str | None]:
     """Read only contract-selected keys, from the eval's process environment."""
-    from argus.llm.memory_embedding import resolve_memory_embedding_model
     from argus.llm.openrouter import _env_model_value
 
     values: dict[str, str | None] = {}
     for key in release_configuration_at_commit(sha, repository_root=repository_root):
-        if key == "ARGUS_MEMORY_EMBEDDING_MODEL":
-            values[key] = resolve_memory_embedding_model()
-        elif key.endswith("_MODEL"):
+        if key.endswith("_MODEL"):
             # The same per-key resolution used by OpenRouter's ordered candidates.
             # Keep primary/fallback slots even when they resolve to the same ID.
             values[key] = _env_model_value(key)

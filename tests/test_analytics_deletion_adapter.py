@@ -301,6 +301,9 @@ def test_transient_retries_are_bounded_and_keep_the_submission(
     submission = str(uuid4())
 
     class Adapter:
+        def check_access(self, distinct_id):
+            return "accepted"
+
         def advance(self, distinct_id, submission_id, request_id):
             calls.append((distinct_id, submission_id, request_id))
             return EventDeletionResult("failed" if len(calls) <= failures else "pending")
@@ -313,3 +316,74 @@ def test_transient_retries_are_bounded_and_keep_the_submission(
     assert len(set(calls)) == 1
     assert sleeps == delays
     assert result.outcome == ("failed" if failures == 3 else "pending")
+
+
+def _provider(respond):
+    return PostHogEventDeletion(
+        "https://analytics.example.test",
+        "1",
+        "synthetic",
+        transport=httpx.MockTransport(respond),
+    )
+
+
+def test_access_check_asks_for_a_count_of_the_same_events_and_submits_nothing():
+    import json
+
+    seen = []
+    distinct_id, submission = actor_hash_for_user(str(uuid4())), str(uuid4())
+
+    def respond(request):
+        seen.append(request)
+        if request.url.path.endswith("/preview/"):
+            return httpx.Response(200, json={"count": 4})
+        raise httpx.ReadTimeout("synthetic", request=request)
+
+    adapter = _provider(respond)
+    assert adapter.check_access(distinct_id) == "accepted"
+    adapter.advance(distinct_id, submission, None)
+    check, submit = seen
+    assert check.method == "POST"
+    assert check.url.path == "/api/projects/1/data_deletion_requests/preview/"
+    assert check.headers["Authorization"] == submit.headers["Authorization"]
+    asked = json.loads(check.content)
+    assert asked == {"query": json.loads(submit.content)["query"], "variables": {}}
+
+
+@pytest.mark.parametrize("code", [401, 403, 404, 409, 429, 500, 302, 201])
+def test_access_is_refused_exactly_where_a_submission_needs_an_operator(code):
+    distinct_id = actor_hash_for_user(str(uuid4()))
+    adapter = _provider(lambda _: httpx.Response(code, json={"detail": "synthetic"}))
+    refused = adapter.check_access(distinct_id) == "refused"
+    operator = adapter.advance(distinct_id, str(uuid4()), None).outcome
+    assert refused == (operator == "operator_needed")
+    assert refused == (code in {401, 403, 404})
+
+
+def _timeout(request):
+    raise httpx.ReadTimeout("synthetic", request=request)
+
+
+@pytest.mark.parametrize(
+    "respond",
+    [
+        _timeout,
+        lambda _: httpx.Response(500),
+        lambda _: httpx.Response(429),
+        lambda _: httpx.Response(201, json={"count": 0}),
+        lambda _: httpx.Response(200, text="<html>synthetic</html>"),
+        lambda _: httpx.Response(200, json=[]),
+        lambda _: httpx.Response(200, json={"count": None}),
+        lambda _: httpx.Response(200, json={"count": True}),
+    ],
+)
+def test_access_is_unavailable_without_a_clear_answer(respond):
+    adapter = _provider(respond)
+    assert adapter.check_access(actor_hash_for_user(str(uuid4()))) == "unavailable"
+
+
+def test_access_check_sends_nothing_for_an_invalid_distinct_id():
+    calls = []
+    adapter = _provider(calls.append)
+    assert adapter.check_access("' OR true") == "refused"
+    assert calls == []

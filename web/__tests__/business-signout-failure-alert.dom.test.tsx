@@ -64,7 +64,7 @@ test("a failed sign-out tells the returning Business owner what happened", async
     }) : Response.json({}, {status:404});
     await act(async () => root.render(<I18nextProvider i18n={i18n}>
       <BusinessConsentTestProvider accepted><SessionRecoveryContext.Provider value={recovery}>
-        <BusinessWorkspaceProvider userId={id} source={createFixtureBusinessDataSource({chatAvailable:false})}>
+        <BusinessWorkspaceProvider userId={id} source={createFixtureBusinessDataSource()}>
           <BusinessNamingProvider><Workspace /></BusinessNamingProvider>
         </BusinessWorkspaceProvider>
       </SessionRecoveryContext.Provider></BusinessConsentTestProvider>

@@ -1,5 +1,5 @@
 #!/bin/bash
-# QA Mode: production-parity browser QA.
+# QA Mode: browser QA on a disposable local database.
 # Usage: .github/qa.sh
 #
 # This script is authoritative for backend QA runtime flags. It intentionally
@@ -19,15 +19,11 @@ fi
 bash "$SCRIPT_DIR/../scripts/qa/assert-nonprod-target.sh"
 argus_require_qa_env
 argus_export_qa_mode
-# SUPABASE_POSTGRES_DIRECT_URL and SUPABASE_POSTGRES_TRANSACTION_POOLER_URL may
-# be present in .env. Local QA uses the session pooler; the hosted services use
-# the transaction pooler, and the app is correct on either.
-
 echo "🟢 QA Mode activated:"
 echo "   - Persistence: Supabase (durable)"
 echo "   - Market Data: Live provider catalog (production-like asset resolution)"
 echo "   - Fallback: Strict (errors exposed for debugging)"
-echo "   - Database URL: Session Pooler -> internal DATABASE_URL"
+echo "   - Database: Disposable local stack (DATABASE_URL)"
 echo "   - Receipt reads: python -m workflows.document_worker (the only reader)"
 echo ""
 echo "Frontend QA reminder:"

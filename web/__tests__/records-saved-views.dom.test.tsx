@@ -84,6 +84,59 @@ test("the toolbar button shows the applied view's name, and loses it when the vi
   assert.equal(trigger()!.getAttribute("aria-label"), null);
 });
 
+test("a newly saved relative period uses the server's recipe without saying Con cambios", async () => {
+  const page = await mount();
+  const saved = await saveView(page, "Mi vista");
+  const sent = viewWrites(page, "POST")[0].body as { recipe: { filters: { period: unknown } } };
+  assert.deepEqual(sent.recipe.filters.period, { kind: "latest_month" });
+  assert.deepEqual((saved.recipe as Recipe).filters.period, { kind: "latest_month", from_date: null, to_date: null });
+  await appliedIs(page, "Mi vista", []);
+});
+
+test("a reload keeps the saved view applied and its search in use", async () => {
+  const page = await mount();
+  await search(page, "pena");
+  await saveView(page, "Vista Peña");
+  await cleanup();
+  const priorCalls = page.fixture.calls.length;
+  const reloaded = await mount({ reportFixture: page.fixture });
+  const searchField = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  assert.equal(searchField.value, "pena");
+  assert.ok(reloaded.fixture.calls.slice(priorCalls).some((call) => call.path.endsWith("/reports/query")
+    && (call.body as Recipe).filters.q === "pena"), "the reloaded table asks for the applied search");
+  await appliedIs(reloaded, "Vista Peña", []);
+});
+
+test("a deleted view at the address falls back to the default without a notice", async () => {
+  const page = await mount();
+  await search(page, "pena");
+  await saveView(page, "Vista Peña");
+  await cleanup();
+  page.fixture.views.length = 0;
+  const reloaded = await mount({ reportFixture: page.fixture });
+  const searchField = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  assert.equal(searchField.value, "");
+  assert.equal(new URL(window.location.href).searchParams.has("report_view"), false);
+  await openMenu(reloaded);
+  assert.equal(trigger()!.textContent, "Vistas");
+  assert.equal(menu()!.querySelector('[role="alert"]')?.textContent, undefined);
+});
+
+test("browser history restores the view that belongs to that report", async () => {
+  const page = await mount();
+  await saveView(page, "Primera");
+  const first = window.location.href;
+  await search(page, "pena");
+  await saveView(page, "Segunda");
+
+  await act(async () => {
+    window.history.replaceState(null, "", first);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')!.value, "");
+  await appliedIs(page, "Primera", ["Segunda"]);
+});
+
 test("each row keeps rename and delete reachable: shown on hover, keyboard focus, or a device without hover", async () => {
   const page = await mount();
   await saveView(page, "Mi vista");
@@ -109,7 +162,8 @@ test("each row keeps rename and delete reachable: shown on hover, keyboard focus
 
 test("rename happens in the row: Enter saves the name only, Escape cancels to the row, a duplicate says so under it", async () => {
   const page = await mount();
-  const saved = await saveView(page, "Mi vista");
+  await saveView(page, "Mi vista");
+  const original = (viewWrites(page, "POST")[0].body as { recipe: Recipe }).recipe;
   await saveView(page, "Otra vista");
   await search(page, "pena");
   await openMenu(page);
@@ -139,7 +193,7 @@ test("rename happens in the row: Enter saves the name only, Escape cancels to th
   await pressEnter(field);
   await page.settle(() => page.fixture.views.some((view) => view.name === "Mi vista nueva"));
   const [write] = viewWrites(page, "PATCH");
-  assert.deepEqual(write.body, { name: "Mi vista nueva", recipe: saved.recipe, expected_version: 1 }, "rename keeps the saved recipe, not the search typed since");
+  assert.deepEqual(write.body, { name: "Mi vista nueva", recipe: original, expected_version: 1 }, "rename keeps the saved recipe, not the search typed since");
   assert.ok(menu());
   assert.ok(nameField() === null);
   assert.ok(document.activeElement === inMenu("Mi vista nueva"));
@@ -424,8 +478,8 @@ test("Con cambios shows only while the current recipe differs from the applied v
 
 test("Guardar cambios updates the applied view with the current recipe", async () => {
   const page = await mount();
-  const saved = await saveView(page, "Mi vista");
-  const original = structuredClone(saved.recipe) as Recipe;
+  await saveView(page, "Mi vista");
+  const original = (viewWrites(page, "POST")[0].body as { recipe: Recipe }).recipe;
   await search(page, "pena");
   await openMenu(page);
   await page.click(inMenu("Guardar cambios en «Mi vista»"));

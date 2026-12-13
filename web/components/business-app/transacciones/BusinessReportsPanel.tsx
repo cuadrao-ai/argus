@@ -9,7 +9,7 @@ import { usePanelShell } from "@/components/chat/ChatWorkspace";
 import { isProgrammaticPop } from "@/lib/overlay-history";
 import { keepPreviousSearchAnswer, searchAfterPause } from "@/lib/search-request";
 import { businessReportRow, liveReportingTransport, recipeFromRequest, recordsPresentationToReport, recordsSortToReport, reportFailure, reportPresentationToRecords, restoreReportLocation, writeReportLocation, type ReportFailure, type ReportingTransport, type ViewWriteResult } from "@/lib/business-reporting-wire";
-import { queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRecipe, type ReportRequest, type ReportScope, type ReportViewCommand } from "@/lib/business-reports-api";
+import { queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRecipe, type ReportRequest, type ReportScope, type ReportViewCommand, type SavedReportView } from "@/lib/business-reports-api";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { useBusiness } from "../BusinessWorkspace";
 import BusinessAddMenu from "../BusinessAddMenu";
@@ -72,12 +72,14 @@ export function reportFiltersFromUi(current: ReportFilters, filters: PreviewFilt
   return { ...current, record_families: [kind === "venta" ? "sale" : "purchase"], ready: filters.ready, fiscal_data: filters.fiscal_data, review_stages: [], has_document: filters.attachment === "any" ? null : filters.attachment === "with", currencies: [filters.amount.currency], amount_min: filters.amount.min || null, amount_max: filters.amount.max || null, counterparties: filters.counterparty, categories: [], expense_types: kind === "venta" ? [] : filters.expense_type };
 }
 
+const defaultRecordsReport = () => reportRequestSchema.parse({ filters: { period: { kind: "latest_month" } } });
+
 /** The list Registros opens on: a focus another screen opened, else this scope's saved address, else the latest month. A scope not known yet reads the address as it stands. */
 function startingReport(scopeKey: string | null, initial?: ReportRequest) {
   const params = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const other = scopeKey !== null && params.has("report_scope") && params.get("report_scope") !== scopeKey;
   const saved = restoreReportLocation(other ? new URLSearchParams() : params);
-  return { ...saved, request: initial ?? (params.has("report") && !other ? saved.request : reportRequestSchema.parse({ filters: { period: { kind: "latest_month" } } })) };
+  return { ...saved, viewId: initial ? null : saved.viewId ?? null, request: initial ?? (params.has("report") && !other ? saved.request : defaultRecordsReport()) };
 }
 
 /** A phone's heading and Agregar; from the tablet stop up the top bar holds both, also beside an open record. */
@@ -207,45 +209,54 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const rowNodes = useRef(new Map<string, HTMLElement>());
   const focused = useRef<string | null>(null);
   const screen = useRef<HTMLElement>(null);
-  const previousRevision = useRef(revision);
   const filter: RecordsFilter = { query: state.request.filters.q, kind: state.request.filters.record_families[0] === "sale" ? "venta" : "gasto" };
   const filters = reportFiltersForUi(state.request.filters);
   const selectedPeriod = periodForUi(state.request.filters.period, periodAnswer);
-  const updateUrl = (request: ReportRequest, anchor = state.anchor, push = false) => writeReportLocation(request, anchor, scopeKey, push);
-  const load = (request: ReportRequest, push = true) => { updateUrl(request, state.anchor, push); void controller.load(request); };
+  // The address owns the selection; this is its render snapshot, restored with the rest of the report.
+  const [appliedViewId, setAppliedViewId] = useState(restored.viewId);
+  // A late write applies its view only if no view was chosen since it started.
+  const viewChoices = useRef(0);
+  const chooseView = useCallback((id: string | null) => { viewChoices.current += 1; setAppliedViewId(id); }, []);
+  const updateUrl = (request: ReportRequest, anchor = state.anchor, push = false, viewId = appliedViewId) => writeReportLocation(request, anchor, scopeKey, push, viewId);
+  const load = (request: ReportRequest, push = true, viewId = appliedViewId) => { updateUrl(request, state.anchor, push, viewId); void controller.load(request); };
   const { toggle: toggleFiscal, clear: clearFiscal } = useFiscalStageToggle(filters, (selection) => load(reportRequestSchema.parse({ ...state.request, filters: { ...state.request.filters, ready: selection.ready, review_stages: [] }, page: 1 })));
-  useEffect(() => { updateUrl(state.request); }, [state.request, state.anchor]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { updateUrl(state.request); }, [state.request, state.anchor, appliedViewId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const restore = (event: PopStateEvent) => { if (isProgrammaticPop(event)) return; const url = new URL(window.location.href); if (url.searchParams.get("report_scope") !== scopeKey) return; const next = restoreReportLocation(url.searchParams); clearFiscal(); controller.rememberAnchor(next.anchor); void controller.load(singleCurrency(next.request)); };
+    const restore = (event: PopStateEvent) => {
+      if (isProgrammaticPop(event)) return;
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("report_scope") !== scopeKey) return;
+      const next = restoreReportLocation(url.searchParams);
+      clearFiscal();
+      chooseView(next.viewId ?? null);
+      controller.rememberAnchor(next.anchor);
+      void controller.load(singleCurrency(next.request));
+    };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [controller, scopeKey, clearFiscal, singleCurrency]);
+  }, [controller, scopeKey, clearFiscal, singleCurrency, chooseView]);
   useEffect(() => { controller.rememberAnchor(restored.anchor); }, [controller, restored.anchor]);
   const deletedDraftId = panel.kind === "transactions" ? panel.deletedDraftId : undefined;
   const clearedByDelete = deletedDraftId !== undefined && state.anchor !== null
     && [answer, scopeData?.answer].some((report) => report?.items.some((row) => row.draft_id === deletedDraftId && row.row_id === state.anchor));
   useEffect(() => {
     if (clearedByDelete) controller.rememberAnchor(null);
-    if (previousRevision.current !== revision) { previousRevision.current = revision; void controller.refresh(); }
-  }, [revision, controller, clearedByDelete]);
-  // The Business's one change check says when something changed; the table reads itself again without leaving the screen.
+  }, [controller, clearedByDelete]);
+  // Local revisions and the existing change check use the same background read.
   const arrivals = useListArrivals(screen, "data-record-key");
   const { hold, arrived } = arrivals;
-  // The table owes a read until one that began after the latest change lands. A read that did not land is asked again on the next answered check.
-  const listChanges = records.listChanges ?? 0;
-  const { begin, owed } = useListFollow(records);
-  const asked = useRef<number | null>(null);
-  useEffect(() => { const stop = controller.subscribe(() => { if (asked.current !== null) hold(); }); return () => { stop(); }; }, [controller, hold]);
+  const { begin, owed } = useListFollow(records, revision);
+  const reading = useRef(false);
+  useEffect(() => { const stop = controller.subscribe(() => { if (reading.current) hold(); }); return () => { stop(); }; }, [controller, hold]);
   useEffect(() => {
-    if (!owed() || asked.current === listChanges) return;
-    asked.current = listChanges;
-    const shown = begin();
+    if (reading.current || !owed() || controller.getSnapshot().load.kind !== "ready") return;
+    reading.current = true;
+    const read = begin();
     void controller.refreshQuietly().then((landed) => {
-      if (!landed) return;
-      shown.lands();
-      arrived(landed);
-    }).finally(() => { if (asked.current === listChanges) asked.current = null; });
-  }, [listChanges, records.listVersion, records.listChecks, controller, arrived, begin, owed]);
+      if (landed === null) read.waitForNextCheck();
+      else if (read.lands()) arrived(landed);
+    }).finally(() => { reading.current = false; });
+  }, [revision, records.listChanges, records.listVersion, records.listChecks, controller, arrived, begin, owed]);
   // A first-version answer from a server that has the current format is asked again in it, so it is not the answer yet.
   const upgrading = state.load.kind === "ready" && state.request.schema_version === 1 && Boolean(state.load.answer.overview && state.load.answer.effective_sort);
   useEffect(() => {
@@ -277,12 +288,22 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const viewProblem = state.viewOperation.kind === "failed" ? state.viewOperation.problem : state.views.kind === "failed" ? state.views.problem : null;
   const uncertain = state.viewOperation.kind === "failed" && state.viewOperation.problem.kind === "uncertain";
   const problem = (failure: ReportFailure, retry: () => void): ReactNode => <p role="alert" className="mb-3 text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">{t(`${REPORTING}${failure.kind === "access" ? "access_unavailable" : failure.kind === "version" ? "view_changed" : failure.kind === "uncertain" ? "uncertain_view" : "unavailable"}`)}{failure.kind !== "access" && failure.kind !== "conflict" ? <button type="button" className={quietButtonClass} onClick={retry}>{t(`${REPORTING}${failure.kind === "version" ? "refresh" : "retry"}`)}</button> : null}{failure.requestId ? <ReferenceCode reference={failure.requestId} /> : null}</p>;
-  const [appliedViewId, setAppliedViewId] = useState<string | null>(null);
-  // A write that resolves late applies its view only if no view was chosen since it started.
-  const viewChoices = useRef(0);
-  const applyView = (id: string | null) => { viewChoices.current += 1; setAppliedViewId(id); };
   const appliedView = views.find((view) => view.id === appliedViewId);
+  // A cached list, or a failed read of it, cannot tell us a view is gone.
+  const missingView = appliedViewId !== null && state.views.kind === "ready" && state.views.confirmed && !appliedView;
+  useEffect(() => {
+    if (!missingView) return;
+    clearFiscal();
+    setAppliedViewId(null);
+    controller.rememberAnchor(null);
+    void controller.load(singleCurrency(defaultRecordsReport()));
+  }, [missingView, controller, clearFiscal, singleCurrency]);
   const shownRecipe = preferences ? recipeFromRequest(state.request, recordsPresentationToReport(preferences)) : null;
+  const openView = (view: SavedReportView) => {
+    clearFiscal();
+    chooseView(view.id);
+    load(singleCurrency(reportRequestSchema.parse({ ...view.recipe, page: 1, page_size: view.recipe.schema_version === 2 ? view.recipe.page_size : controller.getSnapshot().request.page_size })), true, view.id);
+  };
   // A write the server did not confirm finishes when Reintentar gets its answer, the way a first answer would have.
   const outcome = async (write: Promise<ViewWriteResult>) => { const result = await write; return result.kind === "failed" && result.confirmed ? result.confirmed : result; };
   const updateView = async (id: string, name: string | undefined, viewRecipe: ReportRecipe | null) => {
@@ -292,15 +313,21 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     return result.kind === "done";
   };
   // The created view is the one the server returned. It is applied only if no view was chosen since the write started, also when Reintentar confirms it later.
-  const createView = async (command: CreateViewCommand, applyIfNoChoiceSince: number | null): Promise<ViewWriteResult> => {
-    const apply = (result: ViewWriteResult) => { if (result.kind === "done" && result.view && applyIfNoChoiceSince === viewChoices.current) applyView(result.view.id); return result; };
+  const createView = async (command: CreateViewCommand, applyIfNoChoiceSince: number | null, undo = false): Promise<ViewWriteResult> => {
+    const apply = (result: ViewWriteResult) => {
+      if (result.kind === "done" && result.view && applyIfNoChoiceSince === viewChoices.current) {
+        if (undo) openView(result.view);
+        else chooseView(result.view.id);
+      }
+      return result;
+    };
     const result = await controller.mutateView(command);
     return result.kind === "failed" && result.confirmed ? { ...result, confirmed: result.confirmed.then(apply) } : apply(result);
   };
   const savedViews: RecordsViews = {
     items: views,
     applied: appliedView && shownRecipe ? { id: appliedView.id, changed: !sameRecipe(appliedView.recipe, shownRecipe) } : null,
-    select: (id) => { const view = views.find((view) => view.id === id); if (view) { clearFiscal(); applyView(id); recipe({ ...view.recipe, page_size: view.recipe.schema_version === 2 ? view.recipe.page_size : state.request.page_size }); } },
+    select: (id) => { const view = views.find((view) => view.id === id); if (view) openView(view); },
     save: async (name) => shownRecipe ? (await outcome(createView({ kind: "create", key: crypto.randomUUID(), body: { name, recipe: shownRecipe } }, viewChoices.current))).kind === "done" : false,
     rename: (id, name) => updateView(id, name, views.find((view) => view.id === id)?.recipe ?? null),
     saveChanges: (id) => updateView(id, undefined, shownRecipe),
@@ -313,7 +340,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
       // A retry after an unconfirmed restore sends the same key, so the server makes the view once.
       let restore: CreateViewCommand = { kind: "create", key: crypto.randomUUID(), body: { name: view.name, recipe: view.recipe } };
       return async (landed) => {
-        const result = await createView(restore, choiceAtDelete);
+        const result = await createView(restore, choiceAtDelete, true);
         if (result.kind === "failed" && result.confirmed) void result.confirmed.then((confirmed) => { if (confirmed.kind === "done") landed(); });
         if (result.kind === "failed" && result.problem.kind !== "uncertain") restore = { ...restore, key: crypto.randomUUID() };
         return result.kind === "done";
@@ -377,9 +404,10 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const probeAccessFailure = emptyProbe && "request" in emptyProbe && emptyProbe.request === state.request ? emptyProbe.accessFailure : undefined;
   const probePending = Boolean(probeAnswer && !probeResult);
   const probeFailure = typeof probeResult === "object" ? probeResult : undefined;
-  const answerPending = state.load.kind === "idle" || state.load.kind === "loading" || upgrading;
+  const viewPending = appliedViewId !== null && (missingView || state.views.kind === "idle" || state.views.kind === "loading" || state.views.kind === "ready" && !state.views.confirmed);
+  const answerPending = state.load.kind === "idle" || state.load.kind === "loading" || upgrading || viewPending;
   // The table draws once the answer, its columns and any empty-list check are all in.
-  const table = shownAnswer && !upgrading && preferences && !probePending ? { answer: shownAnswer, preferences } : null;
+  const table = shownAnswer && !upgrading && preferences && !probePending && !viewPending ? { answer: shownAnswer, preferences } : null;
   const tablePending = state.load.kind !== "failed" && !table;
   const [drawn, setDrawn] = useState(false);
   if (!tablePending && !drawn) setDrawn(true);

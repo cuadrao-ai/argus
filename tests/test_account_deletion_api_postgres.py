@@ -26,19 +26,16 @@ from argus.observability.posthog_deletion import EventDeletionResult
 from fastapi.testclient import TestClient
 
 from tests.access_token_support import KeySetServer, SigningKey, verifier_for
+from tests.account_deletion_fixtures import DSN, NOW
+from tests.account_deletion_fixtures import lane as lane  # - fixture
 from tests.business_cleanup import delete_spaces
 from tests.document_sources_support import LOCAL_STORAGE, source_objects, stored_paths
-from tests.household.financial_fixtures import DSN, NOW
-from tests.household.financial_fixtures import lane as lane  # - fixture
 from tests.profile_images.pictures import png
 from tests.profile_images_support import (
     logo_address,
     photo_address,
     photo_paths,
     profile_images,
-)
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
 )
 from tests.test_account_deletion_postgres import (  # noqa: F401 - fixtures
     SqlAuthAdmin,
@@ -71,10 +68,10 @@ def _token(sub: str | None, session: str | None, *, exp: bool = True) -> str:
 
 def sign_in_locally(gateway: MagicMock) -> MagicMock:
     """Point the gateway's token check at KEY and its account read at DSN."""
-    from argus.domain.postgres_history_reader import history_reader_for_database_url
+    from argus.domain.identity_pool import identity_pool_for_database_url
 
     gateway.token_verifier = verifier_for(KeySetServer([KEY.public_jwk()]))
-    gateway.history_reader = history_reader_for_database_url(DSN)
+    gateway.identity_pool = identity_pool_for_database_url(DSN)
     return gateway
 
 
@@ -309,7 +306,7 @@ def test_storage_failure_answers_202_until_a_retry_erases_the_sources(
     for who in (a, b):
         photos.replace(person(who), png(), "image/png")
         photos.replace(business(spaces[who]), png(), "image/png")
-    closed = close_owned_business(lane[0]._repository._pool, a)
+    closed = close_owned_business(lane[0].pool, a)
     session = _session(a)
     route["sessions"].append(session)
     token = _token(a, session)
@@ -611,6 +608,9 @@ def test_forcing_the_analytics_step_without_the_token_keeps_it_pending(
 class _SubmittedAtPostHog:
     """The deletion adapter after PostHog accepted the request."""
 
+    def check_access(self, distinct_id):
+        return "accepted"
+
     def advance(self, distinct_id, submission_id, request_id):
         return EventDeletionResult(
             outcome="pending",
@@ -692,6 +692,9 @@ def test_sweep_with_adapter_records_origin_and_bounded_attempts(
     calls = []
 
     class Adapter:
+        def check_access(self, distinct_id):
+            return "accepted"
+
         def advance(self, distinct_id, submission_id, request_id):
             calls.append((distinct_id, submission_id, request_id))
             return EventDeletionResult(outcome=outcome)
@@ -751,7 +754,7 @@ def test_open_business_owner_is_refused_before_run_or_external_effects(
     from tests.test_account_deletion_postgres import FakeRevoker
 
     user = world["a"]
-    pool = lane[0]._repository._pool
+    pool = lane[0].pool
     space, _ = PostgresSpaceStore(pool).create(user, "Synthetic owner Business")
     admin, revoker, analytics = (
         SqlAuthAdmin(),

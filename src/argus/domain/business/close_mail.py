@@ -12,7 +12,7 @@ import os
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -215,17 +215,22 @@ def enqueue_reopen_mail(
     )
 
 
+def purge_reminder_candidates(db: Any) -> list[tuple]:
+    """Closed Businesses whose reminder window has opened."""
+    return db.execute(
+        "select id::text,name,current_owner_id::text,closed_at from public.spaces"
+        " where kind='business' and current_owner_id is not null"
+        " and closed_at<=clock_timestamp()-%s and closed_at>clock_timestamp()-%s"
+        " order by closed_at,id",
+        (REMINDER_AFTER, REOPEN_WINDOW),
+    ).fetchall()
+
+
 def enqueue_purge_reminders(pool) -> tuple[str, ...]:
     """Queue the current owner's day-23 reminder for each closed Business
     still inside its reopen window; returns the Businesses reminded now."""
     with pool.connection() as db, db.transaction():
-        rows = db.execute(
-            "select id::text,name,current_owner_id::text,closed_at from public.spaces"
-            " where kind='business' and current_owner_id is not null"
-            " and closed_at<=clock_timestamp()-%s and closed_at>clock_timestamp()-%s"
-            " order by closed_at,id",
-            (REMINDER_AFTER, REOPEN_WINDOW),
-        ).fetchall()
+        rows = purge_reminder_candidates(db)
         for space_id, name, owner_id, closed_at in rows:
             _queue(
                 db,

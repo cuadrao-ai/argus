@@ -40,7 +40,7 @@ async function mount(overrides: Partial<BusinessDataSource> = {}, grant: string 
   setChosenGrant(grant);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const source = { ...fixture, captures: async () => ({ items: [] }), emailDeliveries: async () => [], ...overrides };
   let panel = "";
   function Probe() {

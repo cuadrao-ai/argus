@@ -53,7 +53,7 @@ async function mountInbox(overrides: Partial<BusinessDataSource> = {}, { bar = f
   }
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const source = { ...createFixtureBusinessDataSource({ chatAvailable: false }), ...overrides };
+  const source = { ...createFixtureBusinessDataSource(), ...overrides };
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);

@@ -33,9 +33,6 @@ KEPT = (
     "public.business_customers",
     "public.business_invoices",
     "public.financial_accounts",
-    "public.context_packets",
-    "public.run_context_packets",
-    "public.collection_strategies",
 )
 
 

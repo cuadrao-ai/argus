@@ -40,7 +40,7 @@ async function mount({ width = 1280 }: { width?: number } = {}) {
   setChosenGrant(null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const source = createFixtureBusinessDataSource({ chatAvailable: true });
+  const source = createFixtureBusinessDataSource();
   let api: ReturnType<typeof useBusiness> | null = null;
   const shell = { currentView: "workspace" as const, conversationId: null, isBelowTablet: false, sidebarCollapsed: false, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined };
   function Probe() {

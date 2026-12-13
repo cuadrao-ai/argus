@@ -5,8 +5,8 @@ environment, processes on the old key and the new key seal credentials side by
 side. A credential that does not open under one of them may be live for the
 other, so account deletion gives it up only when its stored key fingerprint is
 the running key's. Nothing about anyone else's credentials counts. Covers
-Plaid, Gmail (through the real IngestionHub and GmailAdapter) and Apple, plus
-note 1: an already-gone grant records ``already_revoked``.
+a saved bank grant, a mailbox grant (through deletion's real revoker) and
+Apple, plus note 1: an already-gone grant records ``already_revoked``.
 """
 
 from __future__ import annotations
@@ -15,19 +15,15 @@ import secrets
 
 import psycopg
 import pytest
+from argus.domain.account_deletion.provider_revocation import (
+    MailGrantError,
+    ProviderRevocation,
+)
 from argus.domain.account_deletion.service import AccountDeletionIncomplete
-from argus.domain.ingestion.gmail.adapter import GmailAdapter
-from argus.domain.ingestion.gmail.client import GmailError
-from argus.domain.ingestion.hub import IngestionHub
-from argus.domain.ingestion.plaid.adapter import PlaidAdapter
-from argus.domain.ingestion.plaid.client import PlaidError
 from argus.domain.ingestion.secrets import SecretBox, SecretUnreadable
 
-from tests.household.financial_fixtures import DSN, NOW
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
-)
+from tests.account_deletion_fixtures import DSN, NOW
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_postgres import (
     FakeRevoker,
     SqlAuthAdmin,
@@ -70,36 +66,31 @@ class _Google:
     def revoke(self, token: str) -> None:
         self.revoked.append(token)
         if self.error:
-            raise GmailError(status=400, reason=self.error)
+            raise MailGrantError(status=400, reason=self.error)
 
 
-class _Plaid:
-    """Plaid's /item/remove: success, or the given error code."""
+class _Revoker(FakeRevoker):
+    """Deletion's real revoker for the mailbox grant. The world's saved bank
+    grant has no revoke call any more, so the fake settles it."""
 
-    def __init__(self, code: str | None = None) -> None:
-        self.code = code
-        self.removed: list[str] = []
+    def __init__(self, box: SecretBox, google: _Google) -> None:
+        super().__init__()
+        self._mail = ProviderRevocation(box, google)
 
-    def item_remove(self, token: str) -> None:
-        self.removed.append(token)
-        if self.code:
-            raise PlaidError(error_type="ITEM_ERROR", error_code=self.code, status=400)
-
-
-def _hub(lane, box: SecretBox, google: _Google, plaid: _Plaid) -> IngestionHub:  # noqa: ANN001, F811
-    from argus.domain.ingestion.connections_postgres import (
-        PostgresConnectionRepository,
-    )
-
-    hub = IngestionHub(
-        PostgresConnectionRepository(lane[0]._repository._pool),  # noqa: SLF001
-        box=box,
-        sink=None,
-        clock=lambda: NOW,
-    )
-    hub.register(GmailAdapter(google, senders=None))  # type: ignore[arg-type]
-    hub.register(PlaidAdapter(plaid, sleep=lambda _s: None))  # type: ignore[arg-type]
-    return hub
+    def revoke_for_deletion(self, *, source, connection_id, external_ref, envelope):  # noqa: ANN001, ANN201
+        if source != "gmail":
+            return super().revoke_for_deletion(
+                source=source,
+                connection_id=connection_id,
+                external_ref=external_ref,
+                envelope=envelope,
+            )
+        return self._mail.revoke_for_deletion(
+            source=source,
+            connection_id=connection_id,
+            external_ref=external_ref,
+            envelope=envelope,
+        )
 
 
 @pytest.mark.parametrize("fingerprint", ["new_key", "none_pre_migration"])
@@ -153,27 +144,24 @@ def test_mixed_writers_during_a_rolling_rotation_keep_the_live_token(
 
 
 def test_a_gmail_token_from_another_key_waits_for_that_key(lane, world):  # noqa: F811
-    """Gmail through the real hub and adapter: A's Gmail token sealed by a K2
+    """Gmail through deletion's real revoker: A's Gmail token sealed by a K2
     process, the deletion run by a K1 process. Held (key_unproven) with the
     ciphertext kept; Google is never called with anything; a K2 process
     revokes the live token at Google."""
     a = world["a"]
     k1, k2 = _box(), _box()
-    _seal(a, "plaid", k1, token="access-k1")
-    gmail, sealed = _seal(a, "gmail", k2, token="r.gmail-live")
-    google, plaid = _Google(), _Plaid()
+    _seal(a, "gmail", k2, token="r.gmail-live")
+    google = _Google()
     admin = SqlAuthAdmin()
     with pytest.raises(AccountDeletionIncomplete) as raised:
-        _service(lane, admin, _hub(lane, k1, google, plaid), box=k1).delete_account(
-            user_id=a
-        )
+        _service(lane, admin, _Revoker(k1, google), box=k1).delete_account(user_id=a)
     world["placeholders"] += admin.created
     assert raised.value.pending == ["gmail"]
-    assert google.revoked == [] and plaid.removed == ["access-k1"]
+    assert google.revoked == []
     assert ("gmail", "pending", True, "key_unproven") in _revocations(a)
     run_id = _run_id(a)
     outcome = _service(
-        lane, SqlAuthAdmin(), _hub(lane, k2, google, plaid), box=k2
+        lane, SqlAuthAdmin(), _Revoker(k2, google), box=k2
     ).delete_account(user_id=a)
     assert outcome.status == "done"
     assert google.revoked == ["r.gmail-live"]
@@ -188,49 +176,38 @@ def test_a_damaged_gmail_token_under_its_own_key_is_unrecoverable(lane, world): 
     recorded unrecoverable and the run finishes."""
     a = world["a"]
     key = _box()
-    _seal(a, "plaid", key)
     _seal(a, "gmail", _box(), key_id=key.key_id)  # damaged: this key's fingerprint
     google = _Google()
     admin = SqlAuthAdmin()
-    outcome = _service(
-        lane, admin, _hub(lane, key, google, _Plaid()), box=key
-    ).delete_account(user_id=a)
+    outcome = _service(lane, admin, _Revoker(key, google), box=key).delete_account(
+        user_id=a
+    )
     world["placeholders"] += admin.created
     assert outcome.status == "done"
     assert google.revoked == []
     assert _run(outcome.run_id)[4]["revocations"]["gmail"] == {"unrecoverable": 1}
 
 
-@pytest.mark.parametrize(
-    ("provider", "answer"),
-    [
-        ("plaid", "ITEM_NOT_FOUND"),
-        ("plaid", "INVALID_ACCESS_TOKEN"),
-        ("gmail", "invalid_grant"),
-        ("gmail", "invalid_token"),
-    ],
-)
-def test_an_already_gone_grant_records_already_revoked(lane, world, provider, answer):  # noqa: F811
-    """Note 1: Plaid ITEM_NOT_FOUND / INVALID_ACCESS_TOKEN and Google 400
-    invalid_grant / invalid_token are recorded already_revoked, counted for
-    the spike alert, and the run finishes."""
+@pytest.mark.parametrize("answer", ["invalid_grant", "invalid_token"])
+def test_an_already_gone_grant_records_already_revoked(lane, world, answer):  # noqa: F811
+    """Note 1: a 400 invalid_grant / invalid_token from the mailbox provider is
+    recorded already_revoked, counted for the spike alert, and the run
+    finishes."""
     a = world["a"]
     key = _box()
-    _seal(a, "plaid", key)
     _seal(a, "gmail", key)
-    google = _Google(answer if provider == "gmail" else None)
-    plaid = _Plaid(answer if provider == "plaid" else None)
     admin = SqlAuthAdmin()
     outcome = _service(
-        lane, admin, _hub(lane, key, google, plaid), box=key
+        lane, admin, _Revoker(key, _Google(answer)), box=key
     ).delete_account(user_id=a)
     world["placeholders"] += admin.created
     assert outcome.status == "done"
     steps = _run(outcome.run_id)[4]
-    assert steps["revocations"][provider] == {"already_revoked": 1}
-    assert steps["already_revoked"] == {provider: 1}
-    other = "gmail" if provider == "plaid" else "plaid"
-    assert steps["revocations"][other] == {"revoked": 1}
+    assert steps["revocations"] == {
+        "gmail": {"already_revoked": 1},
+        "plaid": {"revoked": 1},
+    }
+    assert steps["already_revoked"] == {"gmail": 1}
 
 
 @pytest.mark.parametrize("fingerprint", ["new_key", "none_pre_migration"])
@@ -309,7 +286,6 @@ def test_the_already_revoked_spike_alerts_at_five_runs_in_24_hours(
     assert (ALREADY_REVOKED_SPIKE, ALREADY_REVOKED_WINDOW) == (5, timedelta(hours=24))
     a = world["a"]
     key = _box()
-    _seal(a, "plaid", key)
     _seal(a, "gmail", key)
     seen = '{"already_revoked": {"plaid": 1}}'
     with psycopg.connect(DSN, autocommit=True) as c:
@@ -344,7 +320,7 @@ def test_the_already_revoked_spike_alerts_at_five_runs_in_24_hours(
     try:
         admin = SqlAuthAdmin()
         outcome = _service(
-            lane, admin, _hub(lane, key, _Google(), _Plaid("ITEM_NOT_FOUND")), box=key
+            lane, admin, _Revoker(key, _Google("invalid_token")), box=key
         ).delete_account(user_id=a)
         world["placeholders"] += admin.created
     finally:

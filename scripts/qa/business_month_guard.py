@@ -35,34 +35,6 @@ def refuse_unless_staging(environ: Mapping[str, str]) -> str:
     return STAGING_REF
 
 
-def refuse_unless_plaid_sandbox(environ: Mapping[str, str]) -> None:
-    """Sandbox only. Checked from the environment before any product import."""
-
-    environment = (environ.get("PLAID_ENV") or "").strip().lower() or "sandbox"
-    if environment != "sandbox":
-        raise StagingRefused("refusing to write: Plaid is not sandbox")
-    injected = (environ.get("PLAID_CREDENTIALS_INJECTED") or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-    has_keys = bool((environ.get("PLAID_CLIENT_ID") or "").strip()) and bool(
-        (environ.get("PLAID_SECRET") or "").strip()
-    )
-    if not has_keys and not injected:
-        raise StagingRefused(
-            "refusing to write: Plaid sandbox credentials are not configured"
-        )
-    secret = (
-        environ.get("CUADRAO_INGESTION_SECRET_KEY")
-        or environ.get("ARGUS_INGESTION_SECRET_KEY")
-        or ""
-    ).strip()
-    if not secret:
-        raise StagingRefused("refusing to write: ingestion secret is not configured")
-
-
 def _supabase_ref(environ: Mapping[str, str]) -> str:
     raw = (
         environ.get("SUPABASE_URL") or environ.get("SUPABASE_PROJECT_URL") or ""

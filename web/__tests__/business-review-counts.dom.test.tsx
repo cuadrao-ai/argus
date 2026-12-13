@@ -38,7 +38,7 @@ async function mount(overrides: { activity?: (counts: ReceiptActivityCounts) => 
   setChosenGrant(overrides.grant ?? null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+  const fixture = createFixtureBusinessDataSource();
   const source = {
     ...fixture,
     receiptPage: async (view: "inbox" | "all") => {

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from argus.domain.recording.service import FinancialAccountService
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -81,6 +81,10 @@ def _answers(
             )
         answers[identity] = value.included
     return answers
+
+
+def local_recording_date(now: datetime, time_zone: str) -> date:
+    return now.astimezone(ZoneInfo(time_zone)).date()
 
 
 def _stamp(stamp: datetime, zone: str, now: datetime) -> datetime:

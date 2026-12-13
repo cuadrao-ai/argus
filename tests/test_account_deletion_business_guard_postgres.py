@@ -17,11 +17,8 @@ import psycopg
 import pytest
 from argus.domain.account_deletion.auth_admin import placeholder_email
 
-from tests.household.financial_fixtures import DSN
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
-)
+from tests.account_deletion_fixtures import DSN
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_postgres import (
     gotrue_admin_create,
     world,  # noqa: F401 - fixture

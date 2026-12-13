@@ -402,6 +402,36 @@
           }
         },
         {
+          "name": "CUADRAO_MIGRATION_LEDGER_SIGNING_KEY",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production ledger job signing key",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production project database CA certificate in PEM format for the approved migration job",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_PRODUCTION_LEDGER_READ_URL",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production operator job restricted ledger reader connection",
+            "optional": true
+          }
+        },
+        {
           "name": "DATABASE_URL",
           "kind": "secret",
           "keep_current": true,
@@ -409,7 +439,7 @@
             "enter": "the production database project (lgdhvepyrzbnscqssgqq) settings: the transaction pooler connection string (port 6543)"
           },
           "local": {
-            "copy_from": "SUPABASE_POSTGRES_SESSION_POOLER_URL"
+            "enter": "the disposable local database URL"
           }
         },
         {
@@ -426,14 +456,6 @@
         {
           "name": "SUPABASE_ANON_PUBLIC_KEY",
           "kind": "plain",
-          "local_only": true,
-          "local": {
-            "enter": "the selected local store"
-          }
-        },
-        {
-          "name": "SUPABASE_POSTGRES_SESSION_POOLER_URL",
-          "kind": "secret",
           "local_only": true,
           "local": {
             "enter": "the selected local store"
@@ -516,44 +538,11 @@
           }
         },
         {
-          "name": "CUADRAO_HOUSEHOLDS_ENABLED",
-          "kind": "plain",
-          "value": "true",
-          "requires": [
-            "CUADRAO_INVITE_CODE_SECRET"
-          ],
-          "production": {
-            "value": "false"
-          }
-        },
-        {
-          "name": "CUADRAO_BETA_INVITES_ENABLED",
-          "kind": "plain",
-          "value": "true",
-          "requires": [
-            "CUADRAO_INVITE_CODE_SECRET"
-          ],
-          "production": {
-            "value": "false"
-          }
-        },
-        {
           "name": "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED",
           "kind": "plain",
           "value": "false",
           "production": {
             "value": "false"
-          }
-        },
-        {
-          "name": "CUADRAO_INVITE_CODE_SECRET",
-          "kind": "generated",
-          "production": {
-            "not_set": true
-          },
-          "local": {
-            "enter": "the selected local store",
-            "optional": true
           }
         },
         {
@@ -567,14 +556,6 @@
           "local": {
             "enter": "the selected local store",
             "optional": true
-          }
-        },
-        {
-          "name": "CUADRAO_INVITE_FOUNDER_USER_ID",
-          "kind": "secret",
-          "optional": true,
-          "production": {
-            "not_set": true
           }
         },
         {
@@ -645,14 +626,6 @@
           }
         },
         {
-          "name": "CUADRAO_BETA_INVITE_GATE_ENABLED",
-          "kind": "plain",
-          "production_only": true,
-          "production": {
-            "value": "false"
-          }
-        },
-        {
           "name": "CUADRAO_CHAT_FALLBACK_MODEL",
           "kind": "plain",
           "production_only": true,
@@ -714,14 +687,6 @@
           "production_only": true,
           "production": {
             "value": "false"
-          }
-        },
-        {
-          "name": "CUADRAO_INVITE_CODE_SECRET_PREVIOUS",
-          "kind": "secret",
-          "production_only": true,
-          "production": {
-            "not_set": true
           }
         },
         {
@@ -791,14 +756,6 @@
             "enter": "the selected local store"
           },
           "local_stack_value": "local-qa-disabled"
-        },
-        {
-          "name": "CUADRAO_REGISTERED_DAILY_TURN_CEILING",
-          "kind": "plain",
-          "production_only": true,
-          "production": {
-            "value": "200"
-          }
         },
         {
           "name": "CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS",

@@ -91,7 +91,7 @@ async function mount({role="owner",locale="es-419",live=true,cache=NO_READ_CACHE
   const {ReadCacheContext}=await import("../components/business-app/read-cache-context");
   const {createFixtureBusinessDataSource}=await import("../components/business-app/fixture-data");
   const i18n=i18next.createInstance();await i18n.init({lng:locale,resources:{[locale]:{translation:locale==="en"?english:spanish}},interpolation:{escapeValue:false}});
-  const fixture=createFixtureBusinessDataSource({chatAvailable:true});
+  const fixture=createFixtureBusinessDataSource();
   const dirty:boolean[]=[];
   const reloads:number[]=[];
   const context={invoicing:"sample" as const,source:live?{...fixture,mode:"live"}:fixture,chosen:{space_id:live?SPACE:"profile-test",name:"La Palma",role:role==="owner"?"owner":"accountant",business_role:role,permissions:[...ROLES[role]]},records:{workspace:{country:"DO"}},reload:()=>{reloads.push(1);},chooseBusiness:()=>{},openPanel:()=>{},actions:{create:[]}} as unknown as BusinessContextValue;

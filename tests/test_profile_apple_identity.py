@@ -31,8 +31,8 @@ class _IdentityPool:
 
 def _identity_pool(monkeypatch):
     pool = _IdentityPool()
-    readers = MagicMock(return_value=MagicMock(pool=pool))
-    monkeypatch.setattr(profile, "history_reader_for_database_url", readers)
+    readers = MagicMock(return_value=pool)
+    monkeypatch.setattr(profile, "identity_pool_for_database_url", readers)
     return pool, readers
 
 

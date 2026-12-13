@@ -87,7 +87,7 @@ async function open({ spaces = [], notices = [], link, reload = false, listFails
     }
     return Response.json([]);
   };
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const counted = <T extends unknown[], R>(name: string, call: (...args: T) => R) => (...args: T) => { businessLoads.push(name); return call(...args); };
   const source = {
     ...fixture,

@@ -144,7 +144,7 @@ def test_currencies_destinations_and_activity_types_remain_separate(
         {**valid_row, "amount": "500.00", "kind": "income"},
         {**valid_row, "amount": "70.00", "kind": "transfer"},
         {**valid_row, "amount": "10.00", "currency": "USD"},
-        {**valid_row, "amount": "30.00", "destination": "household"},
+        {**valid_row, "amount": "30.00", "destination": "business"},
     ]
     harness = Harness(tmp_path / "state.json")
     loaded = harness.ingest(csv_factory(rows))
@@ -154,7 +154,7 @@ def test_currencies_destinations_and_activity_types_remain_separate(
     assert Decimal(totals["DOP"]["personal"]["income"]) == Decimal("500.00")
     assert Decimal(totals["DOP"]["personal"]["transfer"]) == Decimal("70.00")
     assert Decimal(totals["USD"]["personal"]["expense"]) == Decimal("10.00")
-    assert Decimal(totals["DOP"]["household"]["expense"]) == Decimal("30.00")
+    assert Decimal(totals["DOP"]["business"]["expense"]) == Decimal("30.00")
 
 
 def test_failed_persistence_leaves_no_confirmed_totals_and_retry_saves_once(

@@ -53,6 +53,17 @@ def delete_money_rows(db: Any, space: str) -> None:
         )
 
 
+def purge_candidates(db: Any, *, limit: int) -> list[tuple[str]]:
+    """The same bounded set for a plan and the real purge."""
+    return db.execute(
+        "select space_id::text from ("
+        "select id as space_id,closed_at as since from public.spaces where kind='business' and closed_at<=clock_timestamp()-%s "
+        "union select space_id,started_at from argus_private.business_purge_runs where status<>'done'"
+        ") q group by space_id order by min(since),space_id limit %s",
+        (lifecycle.REOPEN_WINDOW, limit),
+    ).fetchall()
+
+
 class PostgresBusinessPurge:
     def __init__(
         self,
@@ -75,13 +86,7 @@ class PostgresBusinessPurge:
         for reminded in enqueue_purge_reminders(self.connections):
             deliver_close_mail(self.connections, reminded)
         with self.connections.connection() as db:
-            candidates = db.execute(
-                "select space_id::text from ("
-                "select id as space_id,closed_at as since from public.spaces where kind='business' and closed_at<=clock_timestamp()-%s "
-                "union select space_id,started_at from argus_private.business_purge_runs where status<>'done'"
-                ") q group by space_id order by min(since),space_id limit %s",
-                (lifecycle.REOPEN_WINDOW, limit),
-            ).fetchall()
+            candidates = purge_candidates(db, limit=limit)
         result = dict(resumed=0, done=0, pending=0, failed=0, busy=0)
         for (space,) in candidates:
             try:

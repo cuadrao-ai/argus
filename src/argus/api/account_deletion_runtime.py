@@ -1,11 +1,11 @@
 """Builds the account deletion command from durable dependencies only.
 
-Deletion borrows the process business pool regardless of which features
-are switched on: households, financial accounts, ingestion and Apple capture
-all being off doesn't stop a person from deleting their account. The running
-surfaces are reused when they're up (the ingestion hub, #793's Apple service);
-when they're off, revoke-only stand-ins are built from the same environment, so
-a token stored while a feature was on is still revoked rather than stranded.
+Deletion borrows the process Business pool independently of product flags.
+Account erasure still removes references from retained storage. #793's Apple
+service is reused when it's up; when it's off, a revoke-only stand-in is built
+from the same environment, so a token stored while a feature was on is still
+revoked rather than stranded. Saved grants of retired sources are revoked by
+deletion's own revoker.
 """
 
 from __future__ import annotations
@@ -50,59 +50,27 @@ def deletion_pool(database_url: str) -> Any:
     return business_pool(database_url)
 
 
-def household_repository(pool: Any) -> Any:
-    """The household repository deletion runs its transaction through; it
-    needs the accounts repository for archive copies, nothing gated."""
-
-    from argus.domain.household.postgres import PostgresHouseholdRepository
-    from argus.domain.household.repository import FinancialAccountLookup
-    from argus.domain.recording.postgres_repository import (
-        PostgresFinancialAccountRepository,
-    )
-
-    return PostgresHouseholdRepository(
-        pool, FinancialAccountLookup(PostgresFinancialAccountRepository(pool))
-    )
-
-
 def standalone_revoker() -> Any:
-    """Revoke-only Plaid and Gmail adapters over a hub with no connections.
+    """Deletion's own revoker for the saved grants a retired source left behind.
 
     Deletion revokes from the ciphertext it captured, so it needs only the
-    sealing key and each provider's revoke call. A provider that isn't
-    configured has no adapter, and its revocation stays pending."""
+    sealing key and the provider's revoke call."""
 
-    from argus.domain.ingestion.gmail.adapter import GmailAdapter
-    from argus.domain.ingestion.gmail.client import GmailClient
-    from argus.domain.ingestion.gmail.config import GmailConfig
-    from argus.domain.ingestion.hub import IngestionHub
-    from argus.domain.ingestion.plaid.adapter import PlaidAdapter
-    from argus.domain.ingestion.plaid.client import PlaidClient
-    from argus.domain.ingestion.plaid.config import plaid_config_from_env
+    from argus.domain.account_deletion.provider_revocation import (
+        MailGrantClient,
+        ProviderRevocation,
+    )
     from argus.domain.ingestion.secrets import SecretBox, SecretBoxUnavailable
 
     with _lock:
-        if "hub" in _revokers:
-            return _revokers["hub"]
+        if "revoker" in _revokers:
+            return _revokers["revoker"]
         try:
             box: SecretBox | None = SecretBox.from_env()
         except SecretBoxUnavailable:
             box = None
-        hub = IngestionHub(None, box=box, sink=None, clock=_clock)  # type: ignore[arg-type]
-        # Google's revoke endpoint needs no client credentials.
-        hub.register(GmailAdapter(GmailClient(GmailConfig()), None))  # type: ignore[arg-type]
-        try:
-            plaid = plaid_config_from_env()
-            if plaid.configured:
-                hub.register(PlaidAdapter(PlaidClient(plaid)))
-        except ValueError as exc:
-            logger.warning(
-                "Plaid revoke for deletion unavailable: {} {}",
-                type(exc).__name__,
-                failure_reason(exc),
-            )
-        _revokers["hub"] = hub
-        return hub
+        _revokers["revoker"] = ProviderRevocation(box, MailGrantClient())
+        return _revokers["revoker"]
 
 
 def standalone_apple(pool: Any) -> Any | None:
@@ -152,10 +120,10 @@ def build_service(
     *,
     database_url: str,
     supabase_client: Any,
-    revoker: Any | None = None,
     apple: Any | None = None,
 ) -> Any:
     from argus.domain.account_deletion.auth_admin import SupabaseAuthAdmin
+    from argus.domain.account_deletion.connections import DeletionConnections
     from argus.domain.account_deletion.service import AccountDeletionService
     from argus.domain.ingestion.documents.objects import SupabaseSourceObjects
     from argus.domain.ingestion.secrets import SecretBox, SecretBoxUnavailable
@@ -175,9 +143,9 @@ def build_service(
     except SecretBoxUnavailable:
         box = None
     return AccountDeletionService(
-        households=household_repository(pool),
+        connections=DeletionConnections(pool),
         auth_admin=SupabaseAuthAdmin(supabase_client),
-        revoker=revoker or standalone_revoker(),
+        revoker=standalone_revoker(),
         analytics=analytics_deletion_from_env(),
         apple=apple or standalone_apple(pool),
         secret_box=box,

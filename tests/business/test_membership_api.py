@@ -127,7 +127,7 @@ def test_batch_partial_send_retries_only_unsent(alice, monkeypatch):
     assert len(sent) == 3
 
 
-def test_viewer_reads_receipt_metadata_but_cannot_read_original_or_use_personal_route(
+def test_viewer_reads_receipt_metadata_but_cannot_download_original(
     alice, bob, monkeypatch
 ):
     from argus.api.documents import documents_service
@@ -148,10 +148,6 @@ def test_viewer_reads_receipt_metadata_but_cannot_read_original_or_use_personal_
         f"/api/v1/business/receipts/{receipt}/source", headers=selected
     )
     assert original.status_code == 403
-    personal = bob.client.get(
-        f"/api/v1/financial-documents/{receipt}/source", headers=bob.auth
-    )
-    assert personal.status_code == 404
 
 
 @pytest.mark.parametrize(

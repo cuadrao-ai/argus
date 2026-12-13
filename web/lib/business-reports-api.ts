@@ -37,10 +37,11 @@ export const reportPresentationSchema = z.strictObject({
 /** One column the table offers. `label_key` is a locale path. */
 export const reportColumnSchema = z.object({ key: z.enum(REPORT_PRESENTATION_KEYS), label_key: z.string(), shown: z.boolean(), families: z.array(family) });
 const pageSize = z.union([z.literal(25), z.literal(50), z.literal(100)]);
+// Only custom periods have bounds. Absent bounds and the server's nulls have the same wire meaning.
 export const reportPeriodSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("custom"), from_date: day, to_date: day }).refine((value) => value.from_date <= value.to_date),
   z.strictObject({ kind: z.enum(["all", "this_month", "last_month", "this_year", "latest_month"]), from_date: z.null().optional(), to_date: z.null().optional() }),
-]);
+]).transform((period) => period.kind === "custom" ? period : { kind: period.kind });
 export const reportFiltersSchema = z.preprocess((value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   // Old links and tabs can still name these retired filters.

@@ -156,7 +156,7 @@ describe("Inicio when the Business itself does not load", () => {
     setChosenGrant(null);
     const i18n = i18next.createInstance();
     await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-    const source = { ...createFixtureBusinessDataSource({ chatAvailable: true }), captures: async () => ({ items: [] }), ...overrides };
+    const source = { ...createFixtureBusinessDataSource(), captures: async () => ({ items: [] }), ...overrides };
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);

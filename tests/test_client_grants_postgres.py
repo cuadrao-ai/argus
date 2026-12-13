@@ -56,7 +56,6 @@ CLIENT_SCHEMA_PRIVILEGES: dict[str, dict[str, frozenset[str]]] = {
 }
 
 CLIENT_RELATION_PRIVILEGES: dict[str, dict[str, frozenset[str]]] = {
-    "public.backtest_jobs": {"authenticated": frozenset({"SELECT"})},
     "public.business_consent_acceptances": {"authenticated": frozenset({"SELECT"})},
     "public.business_guide_dismissals": {"authenticated": frozenset({"SELECT"})},
     "public.chat_turn_lifecycles": {"authenticated": frozenset({"SELECT"})},
@@ -161,7 +160,6 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "argus_private.invite_code_digests",
         "public.apple_sign_in_credentials",
         "public.argus_memory_vectors",
-        "public.backtest_runs",
         "public.beta_admissions",
         "public.beta_invitations",
         "public.beta_invite_quota_grants",
@@ -217,17 +215,11 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "public.checkpoint_migrations",
         "public.checkpoint_writes",
         "public.checkpoints",
-        "public.collection_strategies",
-        "public.collections",
-        "public.context_packets",
         "public.conversations",
-        "public.cost_ledger_entries",
-        "public.decision_notes",
         "public.dgii_rnc",
         "public.dgii_rnc_load",
         "public.document_read_breaker",
         "public.dominican_locations",
-        "public.evidence_artifacts",
         "public.feedback",
         "public.financial_account_idempotency",
         "public.financial_activity_receipts",
@@ -254,30 +246,15 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "public.household_plan_participants",
         "public.household_plan_receipts",
         "public.households",
-        "public.idea_versions",
-        "public.ideas",
         "public.invite_referrals",
         "public.invite_sender_refs",
-        "public.memory_candidates",
-        "public.memory_consent_actions",
-        "public.memory_prompt_history",
-        "public.memory_provenance",
-        "public.memory_provider_cleanup",
-        "public.memory_provider_projections",
-        "public.memory_reconciliations",
-        "public.memory_records",
-        "public.memory_settings",
         "public.messages",
         "public.private_alpha_access_welcome_claims",
         "public.private_alpha_access_welcome_deliveries",
         "public.private_alpha_allowlist",
         "public.profile_photos",
         "public.profiles",
-        "public.public_excerpt_snapshots",
-        "public.route_receipts",
-        "public.run_context_packets",
         "public.spaces",
-        "public.strategies",
         "public.usage_counters",
         "public.visitor_usage_counters",
         "public.whatsapp_held_notice_reads",
@@ -564,19 +541,6 @@ REFUSED_CLIENT_WRITES = {
         "update public.conversations set title = 'client renamed'"
         " where id = %(conversation_id)s"
     ),
-    "simulation result insert": (
-        "insert into public.backtest_runs"
-        " (user_id, conversation_id, status, asset_class, symbols,"
-        "  benchmark_symbol, config_snapshot)"
-        " values (%(user_id)s, %(conversation_id)s, 'completed', 'equity',"
-        "  array['AAPL'], 'SPY', '{}'::jsonb)"
-    ),
-    "simulation result edit": (
-        "update public.backtest_runs set status = 'failed'" " where id = %(run_id)s"
-    ),
-    "simulation job edit": (
-        "update public.backtest_jobs set status = 'succeeded'" " where id = %(job_id)s"
-    ),
 }
 
 
@@ -622,30 +586,7 @@ def owned_rows() -> Iterator[tuple]:
                     (user_id,),
                 )
                 (conversation_id,) = cursor.fetchone()
-                cursor.execute(
-                    "insert into public.backtest_runs"
-                    " (user_id, conversation_id, status, asset_class, symbols,"
-                    "  benchmark_symbol, config_snapshot)"
-                    " values (%s, %s, 'completed', 'equity', array['AAPL'],"
-                    "  'SPY', '{}'::jsonb) returning id",
-                    (user_id, conversation_id),
-                )
-                (run_id,) = cursor.fetchone()
-                cursor.execute(
-                    "insert into public.backtest_jobs"
-                    " (user_id, conversation_id, operation_scope,"
-                    "  idempotency_key, payload_hash, launch_payload, status)"
-                    " values (%s, %s, 'chat.run_backtest', %s, 'hash',"
-                    "  '{}'::jsonb, 'queued') returning id",
-                    (user_id, conversation_id, str(uuid4())),
-                )
-                (job_id,) = cursor.fetchone()
-            ids = {
-                "user_id": user_id,
-                "conversation_id": conversation_id,
-                "run_id": run_id,
-                "job_id": job_id,
-            }
+            ids = {"user_id": user_id, "conversation_id": conversation_id}
             yield connection, ids
         finally:
             connection.rollback()
@@ -666,7 +607,7 @@ def test_client_roles_cannot_write_backend_owned_rows(
                 cursor.execute(statement, ids)
 
 
-def test_signed_in_owner_keeps_preferences_and_job_reads(owned_rows) -> None:
+def test_signed_in_owner_keeps_preferences(owned_rows) -> None:
     connection, ids = owned_rows
     with connection.cursor() as cursor:
         with connection.transaction():
@@ -680,11 +621,6 @@ def test_signed_in_owner_keeps_preferences_and_job_reads(owned_rows) -> None:
                 ids,
             )
             assert cursor.fetchone() == ("plum", "Ana", "DO", "USD")
-            cursor.execute(
-                "select id, status from public.backtest_jobs where id = %(job_id)s",
-                ids,
-            )
-            assert cursor.fetchone() == (ids["job_id"], "queued")
 
 
 def test_service_role_still_writes_backend_owned_rows(owned_rows) -> None:
@@ -703,10 +639,6 @@ def test_service_role_still_writes_backend_owned_rows(owned_rows) -> None:
                 ids,
             )
             assert cursor.fetchone() == (0,)
-            cursor.execute(
-                "select status from public.backtest_jobs where id = %(job_id)s", ids
-            )
-            assert cursor.fetchone() == ("succeeded",)
 
 
 @pytest.fixture
