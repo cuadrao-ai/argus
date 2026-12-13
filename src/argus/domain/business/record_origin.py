@@ -18,6 +18,7 @@ from argus.domain.business.contracts.dossier import (
     ComparedDocument,
     ComparedFile,
     MessageSource,
+    ReceiptPart,
     ReceiptPartDisplayField,
     RecordOrigin,
     WebActionSource,
@@ -26,6 +27,7 @@ from argus.domain.business.sent_by import receipt_senders
 from argus.domain.request_reads import once
 
 if TYPE_CHECKING:
+    from argus.domain.business.bandeja_group import BandejaReason
     from argus.domain.business.transactions import ActionTransaction
     from argus.domain.ingestion.email_intake.store import EmailRelation
 
@@ -287,7 +289,6 @@ def dossier_parts(
     asked only for a read that can be asked again."""
     from argus.domain.business.actions.mutations import read_refusal
     from argus.domain.business.bandeja_group import READ_HELD
-    from argus.domain.business.contracts.dossier import ReceiptPart
     from argus.domain.business.receipts import failure_attention
     from argus.domain.ingestion.documents.failures import repeats
     from argus.domain.ingestion.documents.models import ExtractionBatch
@@ -335,3 +336,14 @@ def dossier_parts(
         ReceiptPart(**part, display_fields=fields)
         for part, fields in zip(ordered, displayed, strict=True)
     )
+
+
+def part_read_gap(parts: Sequence[ReceiptPart]) -> BandejaReason | None:
+    """What keeps a joined record from any accept while the one read of both
+    files is not its reading: a read running or held by the read limit, or
+    one that ended and holds the record until it is read again."""
+
+    waiting = next((part.read_state for part in parts if part.read_state != "read"), None)
+    if waiting is None:
+        return None
+    return "reading" if waiting in ("reading", "held_day", "held_month") else "blocked"

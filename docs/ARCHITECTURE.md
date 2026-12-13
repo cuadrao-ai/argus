@@ -557,6 +557,12 @@ The first file or message sets the arrival shown in Bandeja, the dossier and Ini
     `read_state` and `retry_available`. `ReceiptPartNotice.tsx` words the
     state, and `ReceiptDossierReview.tsx` shows the read-again button in place
     of the accept buttons while the reading is not the record's.
+  - **No accept before the reading lands.** `part_read_gap` in
+    `record_origin.py` reads those states, and `_reviewed_facts` in
+    `src/argus/domain/business/actions/approval.py`, the rule every single and
+    Listos accept passes, refuses the record with `not_listo` until it is
+    `None`. `_read_state` in `actions/listos.py` keeps the record out of
+    Listos until `pair_read` is `landed`.
 
 ### How a receipt becomes a record
 

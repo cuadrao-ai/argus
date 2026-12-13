@@ -2633,6 +2633,11 @@ the record's), `cant_read`, `held_day` and `held_month` (the read limit), and
 `not_read` (saved without a read). `retry_available` is true when this person
 may ask for that read again, with `POST /business/receipts/{receipt_id}/prepare`
 on that part's `receipt_id`. A reading the reader refused offers no retry.
+While any part's `read_state` is not `read`, every accept of the record (single,
+`approve-listos`, any `accept_gaps`) is refused with 422 `not_listo`, whose
+`gaps` is `["reading"]` for `reading`, `held_day` and `held_month` and
+`["blocked"]` otherwise. Neither gap is confirmable. Until that read lands the
+Bandeja does not list the record as `listo`.
 Supporting files are not parts. Revisions carry `part_change` with the action
 (`added`, `joined` or `separated`), the other receipt and whether separation
 discarded manual edits. `part_other_filename` reads that file's existing name

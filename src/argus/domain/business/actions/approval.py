@@ -57,6 +57,7 @@ from argus.domain.business.contracts.listos import (
     ListosApproved,
 )
 from argus.domain.business.document_type import require_type_kind
+from argus.domain.business.record_origin import part_read_gap
 from argus.domain.business.transactions import ActionTransaction, transaction
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
 from argus.domain.ingestion.reconcile.recording import _NOT_WRITTEN
@@ -89,6 +90,10 @@ def _reviewed_facts(
             "not_found" if first.code == "business_record_not_found" else "invalid_input",
             first.code,
         )
+    # Two joined files have one read; until it is the record's, nothing accepts it.
+    waiting = part_read_gap(view.parts)
+    if waiting is not None:
+        raise ActionError("invalid_input", "not_listo", gaps=(waiting,))
     if not isinstance(view.facts.kind, Known) or view.facts.kind.value != kind:
         raise ActionError("invalid_input", "activity_kind_unsupported")
     require_type_kind(

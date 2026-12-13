@@ -6,6 +6,7 @@ from io import BytesIO
 from uuid import uuid4
 
 import pytest
+from argus.domain.business.bandeja_group import CONFIRMABLE
 from PIL import Image
 
 from tests import test_business_listos_postgres as inbox
@@ -218,6 +219,30 @@ def test_a_failed_read_of_the_pair_keeps_the_record_and_is_asked_again(rig):
     ]
     assert _fiscal(read, "ncf") == "B0100000080"
     assert rig.stub.calls[-2:] == [receipts[1], receipts[1]]
+
+
+def test_no_accept_takes_a_joined_record_until_its_one_read_lands(rig):
+    receipts, drafts = _pair(rig)
+    kept = drafts[0]
+    rig.stub.failure = "document_extraction_failed"
+    assert _join(rig, list(drafts)).status_code == 200
+    item = inbox._named(rig, receipts[0])
+    # Every gap the dossier lists is one a person may accept over.
+    gaps = _dossier(rig, kept)["listo_gaps"]
+    assert "check_details" in gaps and set(gaps) <= set(CONFIRMABLE), gaps
+
+    # Alone, naming every gap the dossier shows, and in a Listos list.
+    alone = inbox._approve_alone(rig, item)
+    _refused(alone, 422, "not_listo")
+    assert alone.json()["context"]["gaps"] == ["blocked"]
+    assert inbox._results(inbox._approve_many(rig, [item])) == [("refused", "not_listo")]
+    assert inbox._money(rig) == 0
+
+    rig.stub.failure = None
+    inbox._set_read(rig, 88, {})
+    assert _read_again(rig, receipts[1]).status_code == 200
+    assert inbox._approve_alone(rig, inbox._named(rig, receipts[0])).status_code == 200
+    assert inbox._money(rig) == 1
 
 
 def test_a_reading_that_is_refused_keeps_the_record_and_offers_no_other_read(rig):
