@@ -118,7 +118,7 @@ def fixture(tmp_path, monkeypatch):
     monkeypatch.setattr(
         workflow.gate,
         "load_gate_contract",
-        lambda *_args, **_kwargs: gate.MigrationGateContract("d" * 20, "cuadrao-api"),
+        lambda *_args, **_kwargs: gate.MigrationGateContract("d" * 20, "srv-fixtureproduction0"),
     )
     monkeypatch.setattr(workflow.gate, "read_candidate_migrations", tree)
     monkeypatch.setattr(workflow, "_artifact_token", lambda *_args: state.challenge)
@@ -154,7 +154,7 @@ def prepare_and_sign(fixture, *, missing=False):
         ]
     )
     receipt = fixture.protocol.sign_receipt(
-        expected, "cuadrao-api", rows, fixture.key, read_at=fixture.now
+        expected, expected.service_id, rows, fixture.key, read_at=fixture.now
     )
     fixture.settings.update(
         {
@@ -367,16 +367,16 @@ def test_staging_challenge_uses_staging_identity_and_is_report_only(
     assert fixture.posts == []
     assert expected.project_ref == staging_ref
     assert expected.build_sha == "e" * 40
-    assert expected.service_name == "fixture-stage-api"
+    assert expected.service_id == "srv-fixturestage0"
     assert expected.target == "staging"
-    assert expected.service_name in fixture.settings["GITHUB_STEP_SUMMARY"].read_text()
+    assert expected.service_id in fixture.settings["GITHUB_STEP_SUMMARY"].read_text()
     if case == "wrong_project":
         expected = expected.model_copy(update={"project_ref": "f" * 20})
         fixture.challenge = expected.encode()
     row = fixture.candidate[0]
     receipt = fixture.protocol.sign_receipt(
         expected,
-        expected.service_name,
+        expected.service_id,
         []
         if case == "missing"
         else [gate.AppliedMigration(row.version, row.name, row.statements).snapshot()],
@@ -437,7 +437,7 @@ def test_production_never_authenticates_a_receipt_signed_with_staging_key(fixtur
     fixture.settings["CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY"] = stage_verifier
     expected = fixture.protocol.Challenge.decode(fixture.challenge)
     fixture.settings["LEDGER_RECEIPT"] = fixture.protocol.sign_receipt(
-        expected, expected.service_name, [], stage_signer, read_at=fixture.now
+        expected, expected.service_id, [], stage_signer, read_at=fixture.now
     )
     assert run(fixture) == 1
     assert all(state != "success" for _, state, _ in fixture.posts)

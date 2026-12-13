@@ -1238,12 +1238,18 @@ write mode, SQL argument, or user-supplied command.
    actually deployed to staging. The expected production project comes from
    the trusted Render blueprint. The staging project comes from the
    environment manifest's existing `CUADRAO_AUTH_EMAIL_PROJECT_REF` staging
-   value. Both service names come from that manifest. The job checks its own
-   service and `SUPABASE_URL` against the challenge before connecting.
+   value. The gate binds each target to its Render service id, not its name.
+   A service keeps its id when someone renames it, and `RENDER_SERVICE_NAME`
+   keeps the name the service was created with. The staging id is
+   `services.api.service_id` in that manifest. The production id is
+   `ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID` in `.github/argus-env.sh`. The job
+   checks its own `RENDER_SERVICE_ID` and `SUPABASE_URL` against the challenge
+   before connecting. A build from before this binding refuses the new
+   challenge, so pin a build SHA that has it.
 3. Dispatch **Production migration gate** on `main` with the PR number,
    `gate_target=production`, `gate_action=prepare`, and `gate_mode=promotion`
    (or `landed` for readback). Rehearse first with `gate_target=staging`.
-   The summary shows the service name and fixed command. Start it there:
+   The summary shows the Render service id and fixed command. Start it there:
 
    ```sh
    render jobs create <target-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <reviewed-build-sha> read-production-migration-ledger --challenge <challenge-from-run-summary>'
