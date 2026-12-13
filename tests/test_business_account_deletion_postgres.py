@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
-from argus.api.account_deletion_runtime import household_repository
+from argus.domain.account_deletion.connections import DeletionConnections
 from argus.domain.account_deletion.service import (
     AccountDeletionRejected,
     AccountDeletionService,
@@ -18,9 +18,9 @@ from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 
 from tests import test_account_deletion_postgres as deletion
 from tests import test_business_custody_graph_postgres as graph
+from tests.account_deletion_fixtures import database_now
 from tests.business_accept_support import legacy_promotion_invite
 from tests.business_cleanup import delete_spaces
-from tests.household.financial_fixtures import database_now
 
 lane = deletion.lane
 users = graph.users
@@ -37,7 +37,7 @@ class Auth(graph.FakeAuth):
 
 def command(w, *, auth=None, images=None, apple=None):
     return AccountDeletionService(
-        households=household_repository(w["pool"]),
+        connections=DeletionConnections(w["pool"]),
         auth_admin=auth if auth is not None else Auth(),
         revoker=None,
         apple=apple,
@@ -633,7 +633,7 @@ def test_owner_admission_query_failure_never_reports_progress(custody, monkeypat
     w = custody
     auth = MagicMock()
     service = command(w, auth=auth)
-    connection = service._households.connection
+    connection = service._connections.connection
 
     class UnavailableOwnership:
         def __init__(self, db):
@@ -652,7 +652,7 @@ def test_owner_admission_query_failure_never_reports_progress(custody, monkeypat
         with connection() as db:
             yield UnavailableOwnership(db)
 
-    monkeypatch.setattr(service._households, "connection", unavailable)
+    monkeypatch.setattr(service._connections, "connection", unavailable)
     with pytest.raises(
         AccountDeletionAdmissionError, match="account_deletion_unavailable"
     ):

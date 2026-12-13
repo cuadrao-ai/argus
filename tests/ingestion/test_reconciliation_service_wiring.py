@@ -82,7 +82,6 @@ def test_saved_import_is_reviewed_then_recorded_once(saved_source, identities):
         **event_args, version=event["version"], changes={"account_id": account}
     )
     assert resolved["unresolved"] == []
-    assert resolved["account_shared_with_household"] is False
     preview = sink.preview(**event_args)["preview"]
     assert preview["ready"] is True
     command = dict(

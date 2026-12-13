@@ -21,7 +21,7 @@
       "seed": 71,
       "extraction_mode": "actual",
       "expected_behavior": "Six reliable rows; five exceptions. Preserve both identical purchases.",
-      "sha256": "ba7c8753f79438fd5a083661de781a12e9743a3a4c00c1781d4f98b1666d9366",
+      "sha256": "b73e381def5707f8a44537a88ea4e29ab9168a146f10abd31e4446a4f595c0b8",
       "limitations": "Synthetic only; authored stubs are separate from this expected-answer manifest."
     },
     {
@@ -77,10 +77,10 @@
     {
       "file": "voice-transcript-es.txt",
       "format": "Spanish transcript",
-      "scenario": "disfluency, correction and household ambiguity",
+      "scenario": "disfluency, correction and business ambiguity",
       "seed": 71,
       "extraction_mode": "stub",
-      "expected_behavior": "Self-corrected amount is DOP 250; household destination remains unresolved.",
+      "expected_behavior": "Self-corrected amount is DOP 250; business destination remains unresolved.",
       "sha256": "d470ec119f4b5d4159e11df62fe6c2b222a32bd77be73c3db520416e60ab0593",
       "limitations": "Synthetic only; authored stubs are separate from this expected-answer manifest."
     },
@@ -119,7 +119,7 @@
     "ambiguous_date": "tx-date",
     "ambiguous_number": "tx-number",
     "missing_fields": "tx-missing",
-    "household_resolution": "tx-household",
+    "business_resolution": "tx-business",
     "post_confirmation_correction": {
       "source_id": "manual-expense",
       "original": "150.00",
@@ -129,7 +129,7 @@
   },
   "limitations": [
     "OCR and STT are untested. Local macOS say yielded zero audio bytes in the sandbox; voice fixtures remain transcripts only.",
-    "No household permissions, canonical schema, FX conversion or real-bank support is modeled.",
+    "No business permissions, canonical schema, FX conversion or real-bank support is modeled.",
     "Source IDs deliberately represent source provenance; similar merchant/amount values are not identity.",
     "Generated PDF format is intentionally simple; parsing it proves only this synthetic text path."
   ]

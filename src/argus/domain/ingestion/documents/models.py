@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Annotated, Final, Literal
+from uuid import UUID
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
@@ -9,7 +10,6 @@ from argus.domain.business.contracts.checks import DgiiQr, EcfVerification
 from argus.domain.business.contracts.dgii import ExpenseType, PaymentForm
 from argus.domain.business.dgii_codes import EXPENSE_TYPES, PAYMENT_FORMS
 from argus.domain.business.document_type import DocumentType
-from argus.domain.household.planning_schemas import PlanRef
 from argus.domain.ingestion.contract import (
     AccountHint,
     Direction,
@@ -279,6 +279,12 @@ ParticipantRef = Annotated[str, Field(min_length=1, max_length=100)]
 class ItemAssignment(_Frozen):
     item_id: str = Field(min_length=1, max_length=80)
     participant_ids: tuple[ParticipantRef, ...] = Field(max_length=100)
+
+
+class PlanRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["budget", "bill", "goal", "debt"]
+    id: UUID
 
 
 class DraftProposal(_Frozen):

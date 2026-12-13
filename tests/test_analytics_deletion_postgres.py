@@ -9,8 +9,8 @@ from argus.domain.account_deletion.service import (
 )
 from argus.observability.posthog_deletion import PostHogEventDeletion
 
-from tests.household.financial_fixtures import DSN
-from tests.household.financial_fixtures import lane as lane
+from tests.account_deletion_fixtures import DSN
+from tests.account_deletion_fixtures import lane as lane
 from tests.test_account_deletion_apple_admission_postgres import (
     apple as apple,  # noqa: F401
 )

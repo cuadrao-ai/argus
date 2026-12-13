@@ -17,8 +17,9 @@ from argus.domain.supabase_gateway import SupabaseGateway
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from tests.household.financial_fixtures import TEST_CODE_SECRET as TEST_CODE_SECRET
 from tests.signed_in_support import SignedInAccounts
+
+TEST_CODE_SECRET = "beta-tests-invite-code-secret-0123456789"
 
 ALICE = "registered-alice"
 BOB = "registered-bob"
@@ -43,7 +44,7 @@ def _profile(user_id: str, email: str | None) -> User:
 
 @pytest.fixture(autouse=True)
 def invite_code_secret(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Codes fail closed without a secret (#789); every household test has one.
+    """Codes fail closed without a secret (#789); every beta invite test has one.
 
     The invite lookup limiter is process-local, so each test starts empty.
     """

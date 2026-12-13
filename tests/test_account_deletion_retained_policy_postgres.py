@@ -8,6 +8,14 @@ from uuid import UUID, uuid4
 import pytest
 from faker import Faker
 
+from tests.account_deletion_fixtures import account  # noqa: F401
+from tests.account_deletion_fixtures import lane as lane
+from tests.account_deletion_retained_rows import (
+    add_retained_member,
+    seed_grant,
+    seed_retained_group,
+)
+
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "").strip()
 
 pytestmark = pytest.mark.skipif(
@@ -124,3 +132,25 @@ def test_row_security_denies_household_rows_even_with_a_table_grant(
     db.execute(f"grant select on {table} to authenticated")
     _as_client(db, outsider)
     assert db.execute(f"select count(*) from {table}").fetchone()[0] == 0
+
+
+def test_retained_grant_does_not_allow_client_to_read_the_account(lane):  # noqa: F811
+    _, records, (owner, member, _) = lane
+    aid = account(records, owner)
+    with records._pool.connection() as db:
+        scope, owner_member = seed_retained_group(db, owner)
+        member_id = add_retained_member(db, scope, member)
+        seed_grant(db, scope, aid, owner, owner_member, member_id)
+    with records._pool.connection() as db, db.transaction(force_rollback=True):
+        db.execute("set local role authenticated")
+        db.execute(
+            "select set_config('request.jwt.claims',%s,true)",
+            (
+                json.dumps(
+                    {"sub": member, "role": "authenticated", "is_anonymous": False}
+                ),
+            ),
+        )
+        assert db.execute(
+            "select count(*) from public.financial_accounts where id=%s", (aid,)
+        ).fetchone() == (0,)

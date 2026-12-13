@@ -90,7 +90,10 @@ async def run_readiness_checks(request: Request, *, force: bool) -> dict[str, An
 
 def _invite_code_check() -> dict[str, Any] | None:
     """With a code surface on, a missing or short secret makes readiness fail."""
-    from argus.domain.household.invite_codes import code_secret_problem, code_surface_on
+    from argus.domain.business.beta_invites.invite_codes import (
+        code_secret_problem,
+        code_surface_on,
+    )
 
     if not code_surface_on():
         return None

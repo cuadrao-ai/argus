@@ -23,7 +23,7 @@ SQL_FIELD = re.compile(
     r"(?:\s*(?:=|<>|!=|is\s+not|is)\s*(?:%s|[\w.]+))?",
     re.I,
 )
-# These receivers belong to the Personal memory and household models, whose
+# These receivers belong to the Personal memory and ledger models, whose
 # owner_id is a different field. A Business context in those files is scanned.
 OTHER_OWNERS = {
     "memory/contracts.py": {"self.consent_receipt", "self"},
@@ -32,7 +32,6 @@ OTHER_OWNERS = {
     "memory/postgres_store.py": {"candidate", "owner"},
     "memory/service.py": {"record", "owner"},
     "memory/store.py": {"candidate", "owner"},
-    "domain/household/projection.py": {"access"},
     "domain/recording/canonical_groups.py": {"member", "group"},
 }
 
@@ -115,17 +114,12 @@ domain/business/purge.py:_erase_objects SQL where created_by=%s with (placeholde
     + [
         "domain/ingestion/whatsapp/ai_consent.py:_valid_grant authorize(connection, TrustedActor(actor_id=row['owner_id'], space_id=row['space_id'], actor_kind='member'), row['grant_id'])"
     ]
-    # Household and beta invitation rows have their own unrelated created_by.
+    # Beta invitation rows have their own unrelated created_by.
     + """
-domain/household/invites.py:_insert SQL insert created_by with (iid, kind, hash_token(token), user_id, source_label, max_uses, now, expires_at, key, request_hash)
-domain/household/invites.py:_quota SQL where created_by=%s with (user_id, user_id, self._clock())
-domain/household/invites.py:_replay SQL where created_by=%s with (user_id, key)
-domain/household/invites.py:revoke SQL where created_by=%s with (invitation_id, user_id)
-domain/household/planning.py:project store.definition(c, b['kind'], b['definition_id'], b['owner_id'], b['retained_revision'])
-domain/household/postgres.py:_require_member_row SQL select created_by with (household_id,)
-domain/household/postgres.py:close SQL select created_by with (household_id,)
-domain/household/postgres.py:create_household SQL insert created_by with (hid, trimmed, user_id, user_id, now)
-domain/household/postgres.py:create_invitation SQL insert created_by with (invite_id, household_id, hash_token(token), user_id, now, expires)
+domain/business/beta_invites/invites.py:_insert SQL insert created_by with (iid, kind, hash_token(token), user_id, source_label, max_uses, now, expires_at, key, request_hash)
+domain/business/beta_invites/invites.py:_quota SQL where created_by=%s with (user_id, user_id, self._clock())
+domain/business/beta_invites/invites.py:_replay SQL where created_by=%s with (user_id, key)
+domain/business/beta_invites/invites.py:revoke SQL where created_by=%s with (invitation_id, user_id)
 """.strip().splitlines()
 )
 

@@ -30,9 +30,9 @@ from argus.domain.business.purge import PostgresBusinessPurge
 from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
+from tests.account_deletion_fixtures import DSN, NOW
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.business_cleanup import delete_spaces
-from tests.household.financial_fixtures import DSN, NOW
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_api_postgres import (
     URL,
     _bearer,
@@ -169,7 +169,7 @@ def owner(lane):  # noqa: ANN001, ANN201, F811
     with psycopg.connect(DSN) as db, db.transaction():
         db.execute(
             "insert into public.profiles (id, email) values (%s, %s)",
-            (user_id, f"household-{user_id}@example.test"),
+            (user_id, f"erasure-{user_id}@example.test"),
         )
         space_id, account_id = _bank_rows(db, user_id)
     try:

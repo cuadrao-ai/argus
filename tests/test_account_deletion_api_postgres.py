@@ -26,10 +26,10 @@ from argus.observability.posthog_deletion import EventDeletionResult
 from fastapi.testclient import TestClient
 
 from tests.access_token_support import KeySetServer, SigningKey, verifier_for
+from tests.account_deletion_fixtures import DSN, NOW
+from tests.account_deletion_fixtures import lane as lane  # - fixture
 from tests.business_cleanup import delete_spaces
 from tests.document_sources_support import LOCAL_STORAGE, source_objects, stored_paths
-from tests.household.financial_fixtures import DSN, NOW
-from tests.household.financial_fixtures import lane as lane  # - fixture
 from tests.profile_images.pictures import png
 from tests.profile_images_support import (
     logo_address,
@@ -309,7 +309,7 @@ def test_storage_failure_answers_202_until_a_retry_erases_the_sources(
     for who in (a, b):
         photos.replace(person(who), png(), "image/png")
         photos.replace(business(spaces[who]), png(), "image/png")
-    closed = close_owned_business(lane[0]._repository._pool, a)
+    closed = close_owned_business(lane[0].pool, a)
     session = _session(a)
     route["sessions"].append(session)
     token = _token(a, session)
@@ -757,7 +757,7 @@ def test_open_business_owner_is_refused_before_run_or_external_effects(
     from tests.test_account_deletion_postgres import FakeRevoker
 
     user = world["a"]
-    pool = lane[0]._repository._pool
+    pool = lane[0].pool
     space, _ = PostgresSpaceStore(pool).create(user, "Synthetic owner Business")
     admin, revoker, analytics = (
         SqlAuthAdmin(),

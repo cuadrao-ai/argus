@@ -22,13 +22,16 @@ pytestmark = pytest.mark.skipif(
 psycopg = pytest.importorskip("psycopg")
 pytest.importorskip("psycopg_pool")
 
-from argus.domain.household.errors import (  # noqa: E402
+from argus.domain.business.beta_invites.errors import (  # noqa: E402
     InvitationConsumed,
     InvitationNotFound,
     InviteCodesUnavailable,
 )
-from argus.domain.household.invite_codes import CodeHasher, normalize_code  # noqa: E402
-from argus.domain.household.invites import PostgresInviteStore  # noqa: E402
+from argus.domain.business.beta_invites.invite_codes import (  # noqa: E402
+    CodeHasher,
+    normalize_code,
+)
+from argus.domain.business.beta_invites.invites import PostgresInviteStore  # noqa: E402
 
 from tests.test_beta_invites_postgres import (  # noqa: E402
     TEST_CODE_SECRET,
@@ -314,7 +317,7 @@ def test_revoke_in_flight_on_a_full_link_is_not_counted_as_overflow(lane, monkey
     """
     import time
 
-    from argus.domain.household.errors import GroupLinkFull, InvitationRevoked
+    from argus.domain.business.beta_invites.errors import GroupLinkFull, InvitationRevoked
 
     link = lane.group_link(1, label="Revoke in flight")
     first, second = lane.users[1:3]

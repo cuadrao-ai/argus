@@ -372,12 +372,12 @@ def test_staging_web_flags_match_the_20261029_decision(
     )["value"] == expected
 
 
-def test_staging_cleanup_lists_retired_household_switch() -> None:
+def test_staging_cleanup_lists_retired_switch() -> None:
     now, later = names_to_delete(
         load_manifest(),
         "staging",
         "api",
-        {"CUADRAO_HOUSEHOLDS_ENABLED", "CUADRAO_BETA_INVITES_ENABLED"},
+        {"CUADRAO_RETIRED_TEST_SURFACE_ENABLED", "CUADRAO_BETA_INVITES_ENABLED"},
     )
-    assert now == ["CUADRAO_HOUSEHOLDS_ENABLED"]
+    assert now == ["CUADRAO_RETIRED_TEST_SURFACE_ENABLED"]
     assert later == []

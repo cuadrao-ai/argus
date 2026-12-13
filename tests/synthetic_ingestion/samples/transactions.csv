@@ -9,4 +9,4 @@ tx-currency,2026-09-10,Compra sintética,30.00,$,expense,cash-dop,personal
 tx-date,03/04/2026,Compra sintética,80.00,DOP,expense,cash-dop,personal
 tx-number,2026-09-10,Compra sintética,"1.234,56",DOP,expense,cash-dop,personal
 tx-missing,,Compra sintética,,DOP,expense,,personal
-tx-household,2026-09-10,Compra sintética,700.00,DOP,expense,cash-dop,personal or household
+tx-business,2026-09-10,Compra sintética,700.00,DOP,expense,cash-dop,personal or business

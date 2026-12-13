@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from argus.domain.household.invite_codes import InviteCodeSecretSettings
+from argus.domain.business.beta_invites.invite_codes import InviteCodeSecretSettings
 from argus.domain.recording.money_transfers import TransferSettings
 from argus.llm import openrouter, openrouter_model_env
 

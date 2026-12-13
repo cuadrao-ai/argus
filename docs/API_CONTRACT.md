@@ -5043,9 +5043,6 @@ If no, it likely should wait.
 
 # 17.4 Beta invites, founder group link and code gate
 
-The Household membership, invitation and planning routes are retired and return 404.
-Stored history and account-erasure behavior are unchanged.
-
 Registered-only, default-off `CUADRAO_BETA_INVITES_ENABLED`, durable PostgreSQL
 only. While disabled, or in memory mode, every `/api/v1/invites` route returns
 `404 invites_unavailable` before authentication. Responses are
@@ -5058,12 +5055,12 @@ only. While disabled, or in memory mode, every `/api/v1/invites` route returns
 | `POST /api/v1/invites` | any registered | `Idempotency-Key`; `{}`. Returns `{invitation:{id,kind,expires_at,token,code,link},quota}`. Secrets appear once; a replay returns `replayed:true` and none |
 | `POST /api/v1/invites/{id}/revoke` | sender | `204`; an accepted invite answers `409 invitation_consumed` |
 | `POST /api/v1/invites/preview` | any registered | exactly one of `token` or `code`; `{kind,available,expires_at}` |
-| `POST /api/v1/invites/redeem` | any registered | exactly one of `token` or `code`; `{admitted,outcome,kind,replayed}`. Retired Household links and codes are not found |
+| `POST /api/v1/invites/redeem` | any registered | exactly one of `token` or `code`; `{admitted,outcome,kind,replayed}`. Codes and tokens outside beta invites and group links are not found |
 | `POST /api/v1/invites/group-links` | founder | `Idempotency-Key`; `{source_label,cap,expires_at}` with expiry inside a year |
 | `GET /api/v1/invites/group-links` | founder | `{links:[{id,source_label,cap,redeemed,overflow,expires_at,revoked_at,state}]}` |
 | `POST /api/v1/invites/group-links/{id}/revoke` | founder | `204` |
 | `POST /api/v1/invites/quota-grants` | founder | `Idempotency-Key`; `{user_id,extra}` adds beta invites |
-| `GET /api/v1/invites/network` | founder | beta and historical Household referral counts, separately, and counts per group link |
+| `GET /api/v1/invites/network` | founder | beta referral counts and counts per group link |
 
 Each user has 10 beta invites; a live or accepted invite uses one, a revoked or
 expired unaccepted invite returns it. The eleventh answers
@@ -5073,11 +5070,9 @@ is `CUADRAO_INVITE_FOUNDER_USER_ID`; anyone else gets `403 founder_required`. A
 group link is the one exception to single use: redemption increments the count
 in one guarded update, so concurrent taps cannot pass the cap. Over the cap the
 answer is `409 group_link_full`, the overflow is counted, and redeem failures
-carry `context.waitlist_url` when `CUADRAO_WAITLIST_URL` is set. A group link is
-beta-only and never creates a household membership; its record rows name the
-link, not a person, as the inviter. With `CUADRAO_BETA_INVITE_GATE_ENABLED` on, a
-caller who has no stored admission from a beta code, a historical Household invitation or a group link
-gets `admitted:false` from access and `403 beta_invite_required` when sending a
+carry `context.waitlist_url` when `CUADRAO_WAITLIST_URL` is set. A group link only admits people to beta; its record rows name the link, not a person,
+as the inviter. With `CUADRAO_BETA_INVITE_GATE_ENABLED` on, a caller with no stored
+admission gets `admitted:false` from access and `403 beta_invite_required` when sending a
 beta invite. The gate is read by the native app; it does not change
 `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` or web sign-up. Accounts that existed when
 the migration ran are admitted. The caller is always the verified JWT subject;

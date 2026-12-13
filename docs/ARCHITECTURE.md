@@ -4,7 +4,7 @@
 
 **Status:** Active | **Alpha Architecture v1 Locked**
 **Audience:** Engineers, AI agents, founders
-**Purpose:** Define the existing runtime's technical boundaries and intended contracts. The [MVEE](specs/argus-minimum-viable-ecosystem-experience.md) owns product experience. New financial-record, ingestion, household, and native-client architecture remains to be designed through explicit scoped work.
+**Purpose:** Define the existing runtime's technical boundaries and intended contracts. The [MVEE](specs/argus-minimum-viable-ecosystem-experience.md) owns product experience. New financial-record, ingestion and native-client architecture remains to be designed through explicit scoped work.
 
 > [!IMPORTANT]
 > **Locked Status**: No structural architecture shifts (service ownership changes or protocol swaps) are allowed without explicit approval. Additive refinements and implementation detail documentation are permitted.
@@ -108,7 +108,7 @@ bounded runtime contract and its migration plan.
 | On-demand context injection | Retrieve the permitted records and memories needed for the current request. | Resolve retrieved IDs through current authorization and canonical records before model dispatch. Define bounded context selection and stale/deleted/revoked-result handling; similarity is not authority or financial truth. |
 | Supabase and financial services | Keep identity, storage and canonical financial operations under existing owners. | Complete the approved space contract and share the same actions across manual and conversational entry points. |
 | OpenRouter, Perplexity and Grok voice | Retain the [selected provider direction](specs/argus-decision-log.md#ai-providers). | Connect only assigned capabilities with shared consent and server-side credentials. Voice selection does not settle first-release inclusion. |
-| Resend and Apple push | Keep Resend for approved email uses; use direct APNs for iOS push. | Deliver the assigned inbox/push journey with private payloads. Email templates do not expand consumer Updates or household invitation channels. |
+| Resend and Apple push | Keep Resend for approved email uses; use direct APNs for iOS push. | Deliver the assigned inbox/push journey with private payloads. Email templates do not expand consumer Updates or retired invitation channels. |
 
 React Email and react-pdf are candidates for their assigned template and business
 PDF work, not new consumer launch dependencies. Specialist OCR needs evidence of
@@ -229,8 +229,8 @@ API Control Plane (argus-api / FastAPI / Render)
 
 The public website is built from `marketing/` and the signed-in Business web
 app from `web/`. The personal mobile apps are archived. Personal finance, source setup,
-sync and Household routes are retired. Beta invites remain separate. The API retains
-Household cleanup for account erasure and disconnect adapters for stored
+sync and shared plan routes are retired. Beta invites remain separate. The API retains
+cleanup of stored rows for account erasure and disconnect adapters for stored
 grants. Business forwarding, uploads, bank CSV matching and ledger operations
 do not use those adapters.
 
@@ -274,7 +274,7 @@ phones, rather than assuming the chosen framework guarantees performance.
 This locks the platform stacks, not a new service topology or implementation
 assignment. Client/API contracts, native authentication and guest continuity,
 local storage/offline synchronization, device integrations, supported OS/device
-ranges, financial-record and household design, ownership/task breakdown, and
+ranges, financial-record design, ownership/task breakdown, and
 rollout order still require scoped technical definition. No runtime, feature
 gate, or production deployment changes are made by this decision.
 

@@ -27,7 +27,7 @@
       "currency": "DOP",
       "kind": "expense",
       "account": "",
-      "destination": "personal or household",
+      "destination": "personal or business",
       "source_ref": {
         "char_start": 178,
         "char_end": 252,

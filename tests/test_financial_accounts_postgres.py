@@ -74,7 +74,7 @@ def _create_users(connection, *labels: tuple[str, bool]) -> dict[str, str]:  # n
 
 
 def _delete_users(connection, ids: dict[str, str]) -> None:  # noqa: ANN001
-    from tests.household.shared_cleanup import cleanup
+    from tests.account_deletion_fixtures import clear_retained_rows as cleanup
 
     user_ids = list(ids.values())
     cleanup(connection, user_ids)
