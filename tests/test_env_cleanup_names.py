@@ -54,10 +54,6 @@ def test_graveyard_settings_are_grouped_and_not_hosted():
     assert names == {
         'ARGUS_TITLE_AUTOGEN_ENABLED',
         'ARGUS_TITLE_AUTOGEN_TIMEOUT_MS',
-        'PLAID_CLIENT_ID',
-        'PLAID_CREDENTIALS_INJECTED',
-        'PLAID_ENV',
-        'PLAID_SECRET',
     }
     for name in names:
         assert example.count(f"\n{name}=") == 1
