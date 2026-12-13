@@ -9,11 +9,14 @@ from __future__ import annotations
 from urllib.parse import urlencode
 from uuid import uuid4
 
+from argus.domain.business.actions.listos import draft_standings
 from argus.domain.business.contracts.actions import ReviewDraft
-from argus.domain.business.contracts.dgii import FiscalReview
+from argus.domain.business.contracts.dgii import FiscalReview, PurchaseReview
 from argus.domain.business.dgii_columns import COLUMNS
+from argus.domain.business.purchase_review import ANSWERS_606, apply_purchase
 from argus.domain.business.reporting_query import ReportRequest
 from argus.domain.business.reporting_store import read_report
+from argus.domain.business.transactions import transaction
 from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 
 from tests.test_business_approval_fiscal_postgres import (
@@ -48,7 +51,7 @@ def read_e_cf(service, context, *, with_qr: bool):
     return receipt_draft(service, context, receipt, "DOP", dgii_qr=qr(READ) if with_qr else None)
 
 
-def edit_number(service, context, draft, version, number):
+def edit_number(service, context, draft, version, number, **answers):
     """A person keys the number in place of the read one."""
 
     return reviewed(
@@ -59,7 +62,12 @@ def edit_number(service, context, draft, version, number):
         dgii={
             "fiscal": {"rnc": SUPPLIER, "ncf": number, "itbis": "180.00"},
             "declaration": saved_declaration(
-                category="09", services_amount="0.00", goods_amount="1000.00"
+                **{
+                    "category": "09",
+                    "services_amount": "0.00",
+                    "goods_amount": "1000.00",
+                    **answers,
+                }
             ),
         },
     )
@@ -67,6 +75,21 @@ def edit_number(service, context, draft, version, number):
 
 def flags(view):
     return [(flag.code, flag.confirm) for flag in view.review_flags]
+
+
+def shown_606_answers(service, context, draft):
+    """The 606 answers the review shows: a write that gives none sends them back."""
+
+    shown = service.dossier(context, draft).dgii or apply_purchase(None, PurchaseReview())
+    return {name: getattr(shown, name) for name in ANSWERS_606}
+
+
+def listed_flags(service, context, draft):
+    """The flags the Bandeja list judges the draft by."""
+
+    with transaction(service.authority, context) as tx:
+        [standing] = draft_standings(tx, [tx.imports.event(str(draft))]).values()
+    return [(flag.code, flag.confirm) for flag in standing.flags]
 
 
 def test_a_read_receipt_agrees_with_its_document(actions):  # noqa: F811
@@ -116,6 +139,7 @@ def test_another_type_than_the_read_is_a_gap_the_accept_clears(actions):  # noqa
     version = edit_number(service, context, draft, version, OTHER_TYPE)
     view = service.dossier(context, draft)
     assert ("ncf_type_differs", False) in flags(view)
+    assert ("ncf_type_differs", False) in listed_flags(service, context, draft)
     assert "review_flag" in view.listo_gaps
 
     assert approve(service, context, draft, version).outcome == "applied"
@@ -170,8 +194,15 @@ def test_a_consumer_number_its_qr_calls_a_credit_is_held_until_fixed(actions):  
     service, context = actions
     receipt = colmado(ncf=None, ecf=CONSUMER)
     draft, version = receipt_draft(service, context, receipt, "DOP", dgii_qr=qr(READ))
+    view = service.dossier(context, draft)
+    assert view.facts.fiscal.ecf.value == READ
+    assert "ncf_type_differs" not in dict(flags(view))
+
+    # A consumer number takes no 606 answer, so the person's edit gives none.
+    answers = shown_606_answers(service, context, draft)
+    version = edit_number(service, context, draft, version, CONSUMER, **answers)
     assert ("ncf_type_differs", True) in flags(service.dossier(context, draft))
-    version = reviewed(service, context, draft, version)
+    assert ("ncf_type_differs", True) in listed_flags(service, context, draft)
 
     assert approve(service, context, draft, version).outcome == "applied"
     row = registros_row(service, context, draft)

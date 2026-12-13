@@ -811,7 +811,11 @@ def dossier(
     )
     arrival = draft_arrivals(tx, [draft_id], intake).get(draft_id)
     uploaded = upload_year(arrival.received_at if arrival else None)
-    from argus.domain.business.actions.listos import attachment_reads, draft_standing
+    from argus.domain.business.actions.listos import (
+        AttachmentRead,
+        attachment_reads,
+        draft_standing,
+    )
 
     witness = NumberWitness(
         qr=resolution.dgii_qr,
@@ -827,7 +831,7 @@ def dossier(
             tx, event, resolution,
             blocked=blocked,
             flags=flags,
-            read=attachment_reads(tx, [draft_id]).get(draft_id, "none"),
+            read=attachment_reads(tx, [draft_id]).get(draft_id, AttachmentRead()).state,
             repeated=bool(repeated),
             uploaded=uploaded,
             every_gap=True,

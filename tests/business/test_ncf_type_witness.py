@@ -313,10 +313,9 @@ class TestTheBandejaList:
             stubs = {
                 "review_questions": lambda tx, ids: {},
                 "attachment_reads": lambda tx, ids, *, live_siblings=False: dict.fromkeys(
-                    ids, "finished"
+                    ids, listos.AttachmentRead("finished", read)
                 ),
                 "_upload_years": lambda tx, ids: {},
-                "read_numbers": lambda tx, ids: {event.id: read},
                 "repeated_comprobantes": lambda tx, events: {},
                 "record_context": lambda tx: SimpleNamespace(accounts=()),
                 "rnc_registry": lambda tx: None,

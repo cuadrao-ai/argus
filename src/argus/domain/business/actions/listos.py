@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from argus.domain.business.actions.document_deletion import reading_uploads
@@ -35,20 +35,32 @@ from argus.domain.ingestion.email_intake.store import email_draft_standings
 from argus.domain.ingestion.reconcile.model import ImportEvent
 
 
+class AttachmentRead(NamedTuple):
+    state: ReadState = "none"
+    #: The reader's original number (``review_flags.read_number``).
+    number: str | None = None
+
+
 def attachment_reads(
     tx: ActionTransaction,
     draft_ids: Sequence[UUID],
     *,
     live_siblings: bool = False,
-) -> dict[UUID, ReadState]:
+) -> dict[UUID, AttachmentRead]:
     """A listed draft waits for every original receipt. The worker stamping
-    the completed read still holds its lease and needs the settled standing."""
+    the completed read still holds its lease and needs the settled standing.
+    The reader's revisions come in the same statement: only a read attachment
+    writes one."""
 
     rows = tx.rows(
         "select l.draft_id,s.connection_id,d.draft->>'status' as status,"
         " exists (select 1 from public.business_draft_sources o"
         "   where o.space_id=l.space_id and o.source_id=l.source_id"
-        "   and o.draft_id<>l.draft_id) as shared"
+        "   and o.draft_id<>l.draft_id) as shared,"
+        " (select jsonb_agg(jsonb_build_array(r.actor->>'actor_kind',r.after_facts->'fiscal')"
+        "   order by r.version) from public.business_draft_revisions r"
+        "   where r.space_id=l.space_id and r.draft_id=l.draft_id"
+        "   and r.actor->>'actor_kind'='extractor') as revisions"
         " from public.business_draft_sources l"
         " join public.business_sources s on s.id=l.source_id and s.space_id=l.space_id"
         " left join public.financial_document_extractions d on d.connection_id=s.connection_id"
@@ -59,7 +71,13 @@ def attachment_reads(
     found: dict[UUID, list[dict[str, Any]]] = {}
     for row in rows:
         found.setdefault(row["draft_id"], []).append(row)
-    reads = {draft_id: _read_state(rows) for draft_id, rows in found.items()}
+    reads = {
+        draft_id: AttachmentRead(
+            _read_state(rows),
+            read_number(tuple(pair) for pair in rows[0]["revisions"] or ()),
+        )
+        for draft_id, rows in found.items()
+    }
     if not live_siblings:
         return reads
     siblings = {
@@ -82,24 +100,8 @@ def attachment_reads(
     pending = reading_uploads(tx, uploads)
     for draft_id, ids in siblings.items():
         if ids & pending:
-            reads[draft_id] = "reading"
+            reads[draft_id] = reads[draft_id]._replace(state="reading")
     return reads
-
-
-def read_numbers(tx: ActionTransaction, draft_ids: Sequence[UUID]) -> dict[str, str | None]:
-    """Each draft's reader's original number (``review_flags.read_number``)."""
-
-    rows = tx.rows(
-        "select draft_id,actor->>'actor_kind' as actor_kind,after_facts->'fiscal' as fiscal"
-        " from public.business_draft_revisions"
-        " where space_id=%s and draft_id=any(%s) and actor->>'actor_kind'='extractor'"
-        " order by draft_id,version",
-        (tx.context.actor.space_id, list(draft_ids)),
-    )
-    found: dict[str, list[tuple[str, Any]]] = {}
-    for row in rows:
-        found.setdefault(str(row["draft_id"]), []).append((row["actor_kind"], row["fiscal"]))
-    return {draft_id: read_number(history) for draft_id, history in found.items()}
 
 
 def _upload_years(
@@ -236,11 +238,11 @@ def draft_standings(
     repeated = repeated_comprobantes(tx, drafts.values())
     accounts = record_context(tx).accounts
     registry = rnc_registry(tx)
-    read = read_numbers(tx, ids)
     found = {}
     for draft_id, event in drafts.items():
         resolution = BusinessResolution.model_validate(event.resolution["business"])
         facts = resolution.facts
+        read = reads.get(draft_id, AttachmentRead())
         blocked, _ = workflow_blockers(
             tx, event, facts, accounts, questions.get(event.id, ())
         )
@@ -251,9 +253,9 @@ def draft_standings(
                 facts,
                 registry,
                 declaration=resolution.dgii,
-                witness=NumberWitness(qr=resolution.dgii_qr, read=read.get(event.id)),
+                witness=NumberWitness(qr=resolution.dgii_qr, read=read.number),
             ),
-            read=reads.get(draft_id, "none"),
+            read=read.state,
             repeated=draft_id in repeated,
             uploaded=uploaded.get(draft_id),
         )
