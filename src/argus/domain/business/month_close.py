@@ -32,7 +32,7 @@ from argus.domain.business.document_type import (
     direction,
     money_document_type,
 )
-from argus.domain.business.fiscal_identity import normalized_ncf
+from argus.domain.business.fiscal_identity import kept_off_606, normalized_ncf
 from argus.domain.business.ledger import occurred_on
 from argus.domain.business.purchase_review import net_after_discount, net_amount
 from argus.domain.recording.currency import (
@@ -130,11 +130,21 @@ def document_net(document: MonthDocument) -> int:
     return before_itbis(document.total_minor, document.itbis_minor)
 
 
-def expense_base(document: MonthDocument) -> int:
-    """A purchase's cost before creditable ITBIS. ITBIS without a comprobante
-    cannot be credited, so a sin comprobante purchase costs its whole total."""
+def off_the_files(document: MonthDocument) -> bool:
+    """A business document the month counts though no 606 or 607 line carries
+    it: one marked sin comprobante, or a purchase on a comprobante the 606
+    never lists (``kept_off_606``)."""
 
-    if document.sin_comprobante:
+    return document.sin_comprobante or (
+        document.role == "receipt" and kept_off_606(document.ecf or document.ncf)
+    )
+
+
+def expense_base(document: MonthDocument) -> int:
+    """A purchase's cost before creditable ITBIS. ITBIS off the 606 cannot be
+    credited, so a purchase ``off_the_files`` costs its whole total."""
+
+    if off_the_files(document):
         return document.total_minor
     return document_net(document)
 
@@ -161,6 +171,7 @@ def in_606(document: MonthDocument) -> bool:
     return (
         document.role == "receipt"
         and normalized_ncf(document.ecf or document.ncf) is not None
+        and not kept_off_606(document.ecf or document.ncf)
         and in_close(document)
     )
 
@@ -206,12 +217,12 @@ def _charge(bucket: list[int], document: MonthDocument, tax: int) -> None:
 
 def in_figures(document: MonthDocument) -> bool:
     """Whether the month's figures count this document: a 607 or 606 line, or
-    a business document marked sin comprobante."""
+    a business document ``off_the_files``."""
 
     return (
         in_607(document)
         or in_606(document)
-        or (document.sin_comprobante and in_close(document))
+        or (off_the_files(document) and in_close(document))
     )
 
 
@@ -219,7 +230,7 @@ def formato_totals(
     documents: Sequence[MonthDocument], start: date, end: date
 ) -> dict[str, FormatoCurrency]:
     """Income and expense from the documents ``in_figures`` counts. ITBIS
-    stated on a sin comprobante sale is charged; a sin comprobante purchase
+    stated on a sin comprobante sale is charged; a purchase off the files
     pays no creditable ITBIS. ITBIS collected is the charged part of the sales
     already marked cobrado."""
 

@@ -29,6 +29,7 @@
     "src/argus/memory/postgres_store.py": 2984,
     "src/argus/memory/service.py": 1636,
     "src/argus/memory/store.py": 1267,
+    "tests/business/test_month_close.py": 1061,
     "tests/domain/test_dca_capital_semantics.py": 1001,
     "tests/domain/test_engine_launch.py": 2474,
     "tests/domain/test_market_data_coverage.py": 1395,

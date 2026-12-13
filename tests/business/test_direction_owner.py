@@ -26,7 +26,7 @@ from argus.domain.business.contracts.dgii import (
     SalePaymentSplit,
 )
 from argus.domain.business.contracts.facts import BusinessFacts, BusinessResolution, Known
-from argus.domain.business.dgii_export import fiscal_manifest
+from argus.domain.business.dgii_export import CONSUMER_PURCHASE, fiscal_manifest
 from argus.domain.business.dgii_validation import FiscalRecord
 from argus.domain.business.month_close import project_documents
 from argus.domain.business.purchase_review import (
@@ -304,8 +304,8 @@ def _draft_state(saved: dict, record: FiscalRecord) -> DraftState:
 
 
 def _export_form(record: FiscalRecord) -> str | None:
-    """The one form the export puts the record on: as a line, or as the form
-    whose issues hold it."""
+    """The one form the export puts the record on: as a line, as the form
+    whose issues hold it, or as the 606 that leaves a consumer purchase off."""
 
     manifest, _rows = fiscal_manifest(
         (record,), rnc=OWN, business_name="PRÁCTICA Taller", **PERIOD
@@ -313,6 +313,8 @@ def _export_form(record: FiscalRecord) -> str | None:
     [item] = manifest["reconciliation"]
     if item["disposition"] in ("606", "607"):
         return item["disposition"]
+    if item["reason"] == CONSUMER_PURCHASE:
+        return "606"
     holding = [
         form
         for form in ("606", "607")

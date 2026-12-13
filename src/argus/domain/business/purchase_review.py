@@ -30,7 +30,11 @@ from argus.domain.business.contracts.facts import (
 )
 from argus.domain.business.dgii_codes import PAYMENT_FORM_BY_ACCOUNT_TYPE
 from argus.domain.business.document_type import PURCHASE, SALE, DocumentType, direction
-from argus.domain.business.fiscal_identity import counterparty_id_type, normalized_ncf
+from argus.domain.business.fiscal_identity import (
+    counterparty_id_type,
+    kept_off_606,
+    normalized_ncf,
+)
 
 AMOUNT_SIDES = ("services_amount", "goods_amount")
 
@@ -543,7 +547,7 @@ def declaration_from_facts(
 
     rnc = _fiscal(facts, "rnc")
     number = normalized_ncf(_fiscal(facts, "ecf") or _fiscal(facts, "ncf"))
-    if rnc is None or number is None or number[1:3] in {"02", "32"}:
+    if rnc is None or number is None or kept_off_606(number):
         return None
     review = PurchaseReview(payment_method=PAYMENT_FORM_BY_ACCOUNT_TYPE.get(account_type))
     return apply_purchase(None, review).model_copy(update={"id_type": id_type_of(facts)})

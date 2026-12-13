@@ -3,8 +3,10 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from argus.domain.business.contracts.facts import Unknown
 from argus.domain.business.dgii_columns import COLUMNS, PAYMENT_BUCKETS
 from argus.domain.business.fiscal_profile import FiscalProfileChange
+from faker import Faker
 from pydantic import ValidationError
 from test_packet import packet, practice_records
 
@@ -378,8 +380,27 @@ def test_sales_credit_reference_cannot_change_known_buyer():
     )
 
 
-def test_flagged_b02_purchase_stays_excluded_without_erasing_book_gross():
-    result = packet((practice_records()[2],))
+@pytest.mark.parametrize("series", ["B", "E"])
+def test_a_consumer_purchase_stays_excluded_without_erasing_book_gross(series):
+    consumer = practice_records()[2]
+    if series == "E":
+        fiscal = consumer.facts.fiscal
+        consumer = replace(
+            consumer,
+            facts=consumer.facts.model_copy(
+                update={
+                    "fiscal": fiscal.model_copy(
+                        update={
+                            "ecf": fiscal.ncf.model_copy(
+                                update={"value": "E32" + Faker().numerify("#" * 10)}
+                            ),
+                            "ncf": Unknown(),
+                        }
+                    )
+                }
+            ),
+        )
+    result = packet((consumer,))
     assert result.manifest["forms"]["606"]["record_count"] == 0
     assert (
         result.manifest["reconciliation"][0]["reason"]

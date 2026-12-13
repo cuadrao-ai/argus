@@ -30,6 +30,7 @@ from argus.domain.business.month_close import (
     Settlement,
     before_itbis,
     formato_totals,
+    in_606,
     month_period,
     net_result,
     open_items,
@@ -40,6 +41,7 @@ from argus.domain.business.month_close import (
     to_minor,
 )
 from argus.domain.business.month_close_store import settle_document
+from faker import Faker
 from psycopg.errors import UniqueViolation
 
 DAY = date(2026, 10, 5)
@@ -946,3 +948,114 @@ def test_a_tab_split_by_currency_only_when_its_held_documents_span_two():
         {"family": "sale", "currency": "USD", "count": 1, "by_currency": False},
     ]
     assert sum(row["count"] for row in rows) == 3, "every held document is in one row"
+
+
+@pytest.mark.parametrize("prefix", ["B02", "E32"])
+def test_a_consumer_purchase_counts_its_whole_total_and_no_itbis_paid(prefix):
+    fake = Faker()
+    start, end = month_period("2026-10")
+    electronic = prefix.startswith("E")
+    number = prefix + fake.numerify("#" * (10 if electronic else 8))
+    paper_credit = document(
+        activity_id="b01-purchase",
+        role="receipt",
+        status="pagado",
+        ncf="B01" + fake.numerify("#" * 8),
+        total_minor=11800,
+        itbis_minor=1800,
+    )
+    electronic_credit = document(
+        activity_id="e31-purchase",
+        role="receipt",
+        status="pagado",
+        ncf=None,
+        ecf="E31" + fake.numerify("#" * 10),
+        total_minor=5900,
+        itbis_minor=900,
+    )
+    sale = document(
+        activity_id="consumer-sale",
+        ncf="B02" + fake.numerify("#" * 8),
+        total_minor=5900,
+        itbis_minor=900,
+    )
+    consumer_total = fake.random_int(1000, 99999)
+    consumer = document(
+        activity_id="consumer-purchase",
+        role="receipt",
+        status="pagado",
+        total_minor=consumer_total,
+        itbis_minor=fake.random_int(1, 999),
+        ncf=None if electronic else number,
+        ecf=number if electronic else None,
+    )
+    others = [paper_credit, electronic_credit, sale]
+    [without] = summarize(others, start, end)["currencies"]
+    [dop] = summarize([*others, consumer], start, end)["currencies"]
+
+    assert not in_606(consumer), "a consumer purchase is not a 606 line"
+    assert in_606(paper_credit) and in_606(electronic_credit)
+    assert (without["expense_before_itbis_minor"], without["itbis_paid_minor"]) == (
+        15000,
+        2700,
+    ), "B01 and E31 purchases still count total minus ITBIS"
+    assert (without["income_before_itbis_minor"], without["itbis_charged_minor"]) == (
+        5000,
+        900,
+    ), "a B02 sale stays 607 income"
+    assert (
+        dop["expense_before_itbis_minor"]
+        == without["expense_before_itbis_minor"] + consumer_total
+    )
+    assert dop["net_result_minor"] == without["net_result_minor"] - consumer_total
+    assert dop["itbis_paid_minor"] == without["itbis_paid_minor"]
+    assert dop["income_before_itbis_minor"] == without["income_before_itbis_minor"]
+    assert dop["itbis_charged_minor"] == without["itbis_charged_minor"]
+    assert dop["documents_counted"] == without["documents_counted"] + 1 == 4
+
+
+def test_inicio_expense_is_the_606_base_plus_consumer_purchases_whole():
+    from tests.dgii.test_packet import practice_records
+
+    practice = practice_records()
+    paper = practice[2]
+    electronic = replace(
+        paper,
+        activity_id="e32-purchase",
+        facts=paper.facts.model_copy(
+            update={
+                "fiscal": paper.facts.fiscal.model_copy(
+                    update={
+                        "ncf": paper.facts.fiscal.ncf.model_copy(
+                            update={"value": "E32" + Faker().numerify("#" * 10)}
+                        )
+                    }
+                )
+            }
+        ),
+    )
+    purchases = (*(r for r in practice if r.kind == "expense"), electronic)
+    manifest, _rows = fiscal_manifest(
+        purchases,
+        rnc="199990013",
+        business_name="Taller Ensayo",
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 30),
+        captured_on=date(2026, 10, 18),
+    )
+    assert manifest["issues"] == []
+    excluded = {
+        item["activity_id"]
+        for item in manifest["reconciliation"]
+        if item["reason"] == "b02_purchase_not_reportable_in_606"
+    }
+    assert excluded == {paper.activity_id, electronic.activity_id}
+    start, end = month_period("2026-09")
+    totals = formato_totals(_project(purchases), start, end)["DOP"]
+    consumers_whole = to_minor(paper.amount, "DOP") + to_minor(electronic.amount, "DOP")
+    assert totals.expense_before_itbis == (
+        to_minor(manifest["totals_dop"]["606_net_base"], "DOP") + consumers_whole
+    )
+    assert totals.itbis_paid == to_minor(
+        manifest["totals_dop"]["606_unsigned_itbis"], "DOP"
+    )
