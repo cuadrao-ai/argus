@@ -1771,9 +1771,9 @@ Business invitations or grants admit registered accounts, not the retired guest
 switch. The [API contract](API_CONTRACT.md#7-authentication-endpoints) owns the
 admission behavior.
 
-Stored guest data is retained for bounded expiry and account erasure. The
-[operator-run maintenance procedure](PRIVATE_LAUNCH_RUNBOOK.md#operator-run-maintenance)
-and [data model](DATA_MODEL.md#51-guest_workspaces) describe the retention path.
+No job expires stored guest data. The guest retention pass was removed in #2815,
+and the [data model](DATA_MODEL.md#51-guest_workspaces) describes the tables that
+remain until the separate database retirement.
 
 # 19. Failure Handling Standards
 

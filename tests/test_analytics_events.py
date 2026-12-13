@@ -19,7 +19,6 @@ from argus.domain.business.analytics_events import (
     business_hash_for_id,
 )
 from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts
-from argus.domain.guest_cleanup import cleanup_expired_guest_workspaces
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.observability.analytics_events import (
     ANALYTICS_EVENT_MODELS,
@@ -513,26 +512,6 @@ def _drive_retired_registries() -> None:
         capture_product_event(kind, user_id="account-raw-id", status="completed")
 
 
-def _drive_guest_cleanup() -> None:
-    class _Gateway:
-        def claim_expired_guest_workspaces(self, *, limit: int, dry_run: bool):
-            return [
-                {
-                    "user_id": "guest-raw-id",
-                    "auth_deleted": True,
-                    "cleanup_reason": "expired_workspace",
-                }
-            ]
-
-        def purge_expired_visitor_usage(self, *, before=None) -> int:
-            return 0
-
-        def purge_expired_guest_funnel_milestones(self, *, before=None) -> int:
-            return 0
-
-    cleanup_expired_guest_workspaces(_Gateway(), limit=10, dry_run=False)
-
-
 def _drive_http_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setattr(api_state, "supabase_gateway", None)
@@ -569,7 +548,6 @@ def _drive_http_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
     "drive",
     [
         _drive_retired_registries,
-        _drive_guest_cleanup,
         _drive_http_surfaces,
     ],
     ids=lambda drive: drive.__name__.removeprefix("_drive_"),

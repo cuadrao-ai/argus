@@ -558,8 +558,8 @@ queue, scheduler, or general mail system.
 - `release_expired_private_alpha_access_welcome_claims()` is the
   service-role-executable release: it deletes claims older than 48 hours (a
   full provider idempotency window plus one scheduled-maintenance day of
-  margin). `scripts/ops/scheduled_maintenance.py` runs it daily, and an
-  operator can call it directly to unstick an approval immediately. A release
+  margin). Nothing runs it on a schedule; an operator calls it directly to
+  unstick an approval. A release
   can produce one duplicate welcome if the original send succeeded and only
   its completion was lost; that trade replaces a permanent lockout.
 - Completion revalidates role, language, and disabled state under the row
@@ -2321,12 +2321,9 @@ subject on `research_searches`.
   `purge_expired_visitor_usage`.
 - Expired rows are disposable operational data, but `period_end` is not a timer
   and nothing in the database acts on it. The row has no owner to cascade from,
-  so it is deleted only when a successful non-dry-run of the guest cleanup job
-  reaches the purge: `purge_expired_visitor_usage` is registered in
-  `argus.domain.guest_cleanup.EXPIRING_DATA_PURGES` and runs on every non-dry-run
-  `scripts/ops/cleanup_expired_guest_workspaces.py`. Retention therefore holds
-  exactly as often as an operator runs that job. It is not a deployed release
-  surface. See the runbook's Operator-Run Maintenance section.
+  and no job calls `purge_expired_visitor_usage`: the guest cleanup job was
+  removed in #2815. The app no longer writes this table, and its rows stay
+  until the separate database retirement drops it.
 
 ### Discovery policy
 - A guest receives two grounded searches per visitor per day. Renewing the
@@ -2409,12 +2406,10 @@ user-keyed milestone would re-fire on every renewal. Like
   seven-day guest workspace with headroom. A visitor-keyed table with no expiry
   would become a durable visitor log.
 - `expires_at` is not a timer, and nothing in the database acts on it. The row
-  has no owner to cascade from, so the guest cleanup job is the only thing that
-  deletes it: `purge_expired_guest_funnel_milestones` is registered
-  in `argus.domain.guest_cleanup.EXPIRING_DATA_PURGES` and runs on every
-  non-dry-run `scripts/ops/cleanup_expired_guest_workspaces.py`. A visitor who
-  never returns is deleted by that job, not by the takeover path. Retention
-  therefore holds exactly as often as an operator runs that job.
+  has no owner to cascade from, and no job calls
+  `purge_expired_guest_funnel_milestones`: the guest cleanup job was removed in
+  #2815. The app no longer writes this table, and its rows stay until the
+  separate database retirement drops it.
 - `claim_guest_funnel_milestone` also takes over an already-expired claim in the
   same statement, so a returning visitor is correct even between purge runs.
 
