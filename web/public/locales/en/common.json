@@ -39,7 +39,6 @@
     "error_occurred": "An error occurred",
     "expand": "Expand",
     "form_summary": "Check these fields to continue:",
-    "learn_more": "Learn more",
     "loading": "Loading...",
     "more": "More",
     "navigation": "Navigation",
@@ -112,7 +111,6 @@
     },
     "error": "Failed to send feedback. Please try again.",
     "error_too_many_requests": "Too many attempts. Wait a moment and try again.",
-    "footer_note": "No conversation transcript or contact information is attached.",
     "tags": {
       "positive": {
         "accurate": "Accurate and complete",
