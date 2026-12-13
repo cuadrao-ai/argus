@@ -1,6 +1,6 @@
 """An approved record exports what was saved. Each line and file row below is
 the one the export gave before the 606 line was shown at upload (#2307), but
-for a saved Tipo Id left blank: it takes the one the supplier's RNC states."""
+for the Tipo Id: it is always the one the supplier's RNC states (#2862)."""
 
 from dataclasses import replace
 from datetime import date
@@ -94,9 +94,9 @@ CASES = [
     ),
     pytest.param(
         PURCHASE, {**SAVED, "payment_method": "04", "id_type": "2"}, (), None,
-        "199990021|2|09|B0100000001||20260903|||1000.00|1000.00|180.00|0.00|||180.00|||0.00|||||04",
-        f"199990021,2,{COSTO},B0100000001,,202609,03,,,,1000.00,1000.00,180.00,0.00,,,180.00,,,0.00,,,,,{CREDITO}",
-        id="tipo id chosen against the rnc",
+        "199990021|1|09|B0100000001||20260903|||1000.00|1000.00|180.00|0.00|||180.00|||0.00|||||04",
+        f"199990021,1,{COSTO},B0100000001,,202609,03,,,,1000.00,1000.00,180.00,0.00,,,180.00,,,0.00,,,,,{CREDITO}",
+        id="tipo id saved against the rnc",
     ),
     pytest.param(
         PURCHASE, {**SAVED, "payment_method": "04", "id_type": None}, (), None,
@@ -161,7 +161,7 @@ def test_an_approved_record_exports_the_line_it_always_did(
 
 def test_a_saved_declaration_with_recorded_overrides_is_exported_untouched():
     stored = PURCHASE.declaration.model_copy(
-        update={**SAVED, "id_type": "2", "goods_amount": None, "itbis": None}
+        update={**SAVED, "goods_amount": None, "itbis": None}
     )
     assert saved_declaration(PURCHASE.facts, stored, (), PAID) is stored
 

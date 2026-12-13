@@ -24,6 +24,7 @@ from argus.domain.business.purchase_review import (
     remaining_amount,
     saved_side,
     side_amounts,
+    stated_id_type,
     stated_tip,
     take_suggestions,
 )
@@ -76,8 +77,9 @@ class LinkedSources:
 NO_SOURCES = LinkedSources()
 #: A draft whose approval is being written: it saves what its open review showed.
 ACCEPTING = LinkedSources(side_saved=True)
-#: An approved record. Tipo Id, Fecha pago and NCF modificado follow their
-#: source only while an open draft is reviewed; approval saves what was shown.
+#: An approved record. Fecha pago and NCF modificado follow their source only
+#: while an open draft is reviewed; approval saves what was shown. Tipo Id
+#: follows the RNC on every record (``stated_id_type``).
 APPROVED = LinkedSources(amounts_only=True, side_saved=True)
 
 
@@ -280,24 +282,21 @@ def saved_declaration(
     *,
     approved_type: DocumentType | None = None,
 ) -> DgiiDeclaration | None:
-    """The declaration an approved record reports: the saved one, as saved.
-    One saved before overrides were recorded keeps the fill its export has
-    always had: a blank ITBIS or Propina legal from the approved facts, and
-    the Fecha pago of a bill read as paid from its date. A blank Servicios or
-    Bienes stays blank: no saved side, no amount.
+    """The declaration an approved record reports: the saved one, as saved,
+    but for a purchase's Tipo Id, the one its RNC states now. One saved
+    before overrides were recorded keeps the fill its export has always had:
+    a blank ITBIS or Propina legal from the approved facts, and the Fecha
+    pago of a bill read as paid from its date. A blank Servicios or Bienes
+    stays blank: no saved side, no amount.
 
-    A purchase saved with no Tipo Id takes the one its RNC states: no person
-    can give it. With no saved line, a purchase uses ``built`` and a sale
-    starts with an empty 607. Both inherit the amounts their facts state."""
+    With no saved line, a purchase uses ``built`` and a sale starts with an
+    empty 607. Both inherit the amounts their facts state."""
 
     if declaration is None:
         if direction(approved_type) is SALE:
             return inherit_amounts(facts, apply_payment_split(None, SalePaymentSplit()), overrides)
         return inherit_amounts(facts, built, overrides)
-    if isinstance(declaration, PurchaseDeclaration) and declaration.id_type is None:
-        kind = id_type_of(facts)
-        if kind is not None:
-            declaration = declaration.model_copy(update={"id_type": kind})
+    declaration = stated_id_type(facts, declaration)
     if overrides is not None:
         return declaration
     filled = inherit_amounts(facts, declaration, None, APPROVED)
@@ -327,13 +326,14 @@ def written_from(
     this order: what a person answered or overrode, a blank they left
     included; a blank Forma de pago as the suggestion beside it, or with none
     as the account's; then each linked field at the value it follows, Fecha
-    pago from that Forma de pago."""
+    pago from that Forma de pago, and a purchase's Tipo Id from its RNC
+    whatever a save before the links held."""
 
     if linked.amounts_only:
         return saved_declaration(
             facts, declaration, overrides, bill_mark, linked.built, approved_type=linked.approved_type
         )
-    return inherit_amounts(facts, _answered(declaration, linked), overrides, linked)
+    return stated_id_type(facts, inherit_amounts(facts, _answered(declaration, linked), overrides, linked))
 
 
 def _answered(

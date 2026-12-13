@@ -27,6 +27,7 @@ from argus.domain.business.missing_reasons import (
     registered,
     words,
 )
+from argus.domain.business.purchase_review import stated_id_type
 from argus.domain.business.rnc_registry import RncRecord, RncRegistry
 
 # Missing values in these 606 fields are valid and export as zero.
@@ -40,10 +41,6 @@ COPY = {
     "fiscal_identity_check_digit": {
         "es": "No se puede exportar hasta corregir el RNC.",
         "en": "The check digit does not match.",
-    },
-    "fiscal_identity_type_mismatch": {
-        "es": "El tipo de identificación no coincide con el número.",
-        "en": "The ID type does not match the number.",
     },
     "fiscal_ncf_malformed": {
         "es": "El NCF no tiene el formato de la serie B o E.",
@@ -74,7 +71,6 @@ ISSUE_REASON = {
     ("fiscal_identity_length", "rnc"): "invalid_rnc",
     ("fiscal_b01_rnc_required", "rnc"): "missing_rnc",
     ("fiscal_identity_check_digit", "rnc"): "invalid_rnc",
-    ("fiscal_identity_type_mismatch", "id_type"): "invalid_rnc",
     ("fiscal_ncf_malformed", "ncf"): "invalid_ncf",
     ("fiscal_ncf_unsupported", "ncf"): "invalid_ncf",
     ("fiscal_ncf_unsupported", "modified_ncf"): "modified_ncf_invalid",
@@ -156,13 +152,15 @@ def _dated(record: RncRecord, locale: str) -> str:
 
 def confirmed_declaration(record: FiscalRecord):
     """The declaration the record's form reads. Data saved for the other form
-    is no declaration of this record, and a suggested tipo de gasto nobody
-    confirmed counts as missing."""
+    is no declaration of this record, a suggested tipo de gasto nobody
+    confirmed counts as missing, and a purchase's Tipo Id is the one its RNC
+    states now."""
 
     declaration = record.declaration
     found = direction(record.document_type)
     if declaration is None or found is None or declaration.form != found.form:
         return None
+    declaration = stated_id_type(record.facts, declaration)
     if isinstance(declaration, PurchaseDeclaration) and declaration.category_suggested:
         return declaration.model_copy(update={"category": None})
     return declaration
@@ -241,10 +239,6 @@ def hard_rejects(record: FiscalRecord, registry: RncRegistry) -> list[dict]:
         issues.append(_reject(record, "fiscal_identity_length", "rnc"))
     elif verdict == "check_digit":
         issues.append(_reject(record, "fiscal_identity_check_digit", "rnc"))
-    if (declaration.id_type == "1" and (digits is None or len(digits) != 9)) or (
-        declaration.id_type == "2" and (digits is None or len(digits) != 11)
-    ):
-        issues.append(_reject(record, "fiscal_identity_type_mismatch", "id_type"))
     if presented and number is None:
         issues.append(_reject(record, "fiscal_ncf_malformed", "ncf"))
     withheld = amount_or_zero(declaration.itbis_withheld) + amount_or_zero(

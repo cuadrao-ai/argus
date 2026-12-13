@@ -18575,6 +18575,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        counterparty_id:
+          anyOf:
+          - type: string
+          - type: 'null'
         category_key:
           type: string
           default: uncategorized

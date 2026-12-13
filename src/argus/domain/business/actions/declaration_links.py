@@ -18,9 +18,9 @@ from argus.domain.business.contracts.dgii import DgiiDeclaration, SalePaymentSpl
 from argus.domain.business.contracts.facts import BusinessFacts
 from argus.domain.business.purchase_review import (
     apply_payment_split,
-    id_type_of,
     kept_sources,
     payment_following_total,
+    stated_id_type,
 )
 
 
@@ -94,8 +94,6 @@ def saved_declaration_links(
         changed = set()
         if before.occurred_on.value != after.occurred_on.value:
             changed.add("occurred_on")
-        if id_type_of(before) != id_type_of(after):
-            changed.add("rnc")
         linked = replace(linked, corrected_sources=frozenset(changed))
         if previous is None and changed:
             # Older declarations tracked a manual value by its difference from
@@ -106,4 +104,4 @@ def saved_declaration_links(
             }
             overrides = tuple(sorted(set(overrides) | manual))
     overrides = held_apart(after, getattr(declaration, "form", None), overrides)
-    return inherit_amounts(after, declaration, overrides, linked), overrides
+    return stated_id_type(after, inherit_amounts(after, declaration, overrides, linked)), overrides
