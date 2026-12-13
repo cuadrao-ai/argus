@@ -708,15 +708,11 @@ class BusinessActions:
         actor = context.actor.model_copy(update={"actor_kind": "extractor"})
         original = self.resolve_actor(actor, grant_id=context.grant_id)
         with transaction(self.authority, original, "prepare") as tx:
-            row = self._attachment_row(tx, connection_id, with_part=True)
+            row = self._attachment_row(tx, connection_id)
             draft = DocumentDraft.model_validate(row["draft"])
             self._require_email_read(tx, connection_id)
             if not draft.consent or not draft.source_available:
                 raise ActionError("invalid_input", "document_extraction_consent_required")
-            # Part custody was recorded at add time, possibly before any
-            # read was allowed. Keep that owner in its immutable revision,
-            # not in an explicit preparation target (which is version-pinned).
-            added_part = target is None and row["is_added_part"]
             if row["preparation_binding"] is not None:
                 binding = AttachmentPreparationBinding.model_validate(
                     row["preparation_binding"]
@@ -742,7 +738,6 @@ class BusinessActions:
                 source_sha256=draft.sha256,
                 actor=tx.authorization.provenance,
                 target=target,
-                receipt_part=True if added_part else None,
                 consent=True,
                 captured_at=datetime.now(timezone.utc),
             )
@@ -834,16 +829,9 @@ class BusinessActions:
         return rebound
 
     @staticmethod
-    def _attachment_row(tx: ActionTransaction, connection_id: UUID, *, with_part: bool = False) -> dict:
-        # Resolve the original part owner in the capture read, not once per worker check.
-        part = (
-            ",exists(select 1 from public.business_draft_revisions r"
-            " where r.space_id=c.owner_space_id and r.part_change->>'action'='added'"
-            " and r.part_change->>'other_receipt_id'=c.id::text) as is_added_part"
-            if with_part else ""
-        )
+    def _attachment_row(tx: ActionTransaction, connection_id: UUID) -> dict:
         rows = tx.rows(
-            f"select d.*,c.lease_holder,c.lease_until,clock_timestamp() as checked_at{part} from public.financial_source_connections c"
+            "select d.*,c.lease_holder,c.lease_until,clock_timestamp() as checked_at from public.financial_source_connections c"
             " join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id"
             " where c.id=%s and c.user_id=%s and c.owner_space_id=%s"
             " and c.source='statement' and c.status<>'disconnected' for update of c,d",
@@ -993,9 +981,10 @@ class BusinessActions:
         binding, context = self._attachment_context(user_id, connection_id, scope)
         with transaction(self.authority, context, "prepare") as tx:
             row, draft = self._checked_attachment(tx, binding, holder, attempt_id)
-            if row["batch"] is None:
+            pair = row["pair_read"]
+            batch = self._reading(row)
+            if batch is None:
                 raise ActionError("invalid_input", "draft_not_prepared")
-            batch = ExtractionBatch.model_validate(row["batch"])
             if batch.metadata.get("sha256") != binding.source_sha256 or any(
                 candidate.source.connection_id != str(binding.connection_id)
                 or candidate.source.source != "statement"
@@ -1013,42 +1002,61 @@ class BusinessActions:
                     "idempotency_conflict", "business_preparation_batch_changed"
                 )
             command = PrepareAttachmentCommand(binding=binding, batch_sha256=saved_digest)
-            key = str(binding.binding_id)
+            # A file's own read lands once under its binding. Each joining of
+            # two files lands its one reading once more, under its own id.
+            key = str(binding.binding_id) if pair is None else pair["id"]
             saved = plans.receipt(tx, key, command)
             if saved is not None:
                 result = plans.replay(saved)
                 if result.outcome not in {"applied", "replayed"}:
                     raise ActionError("invalid_input", "business_preparation_unsettled")
                 return result
-            from argus.domain.business.actions import part_upload
+            if binding.target is not None:
+                mutations.event_at(tx, binding.target)
+            plans.start_receipt(tx, key, command)
+            if pair is None:
+                result = mutations.prepare_attachment(
+                    tx, binding.target, batch, draft, binding.actor
+                )
+            else:
+                from argus.domain.business.actions import part_upload
+
+                result = part_upload.land(tx, binding, batch, draft)
+            # The read is saved; a repeat of another receipt is marked on this
+            # draft's event before the command settles.
             from argus.domain.business.actions.duplicate_resolution import (
                 attachment_signature,
             )
 
-            plans.start_receipt(tx, key, command)
-            if binding.receipt_part:
-                result = part_upload.finish(tx, binding)
-            else:
-                result = mutations.prepare_attachment(tx,binding.target,batch,draft,binding.actor)
-            if result.draft_id is not None:
-                flag_receipt_duplicates(
-                    tx.imports,str(result.draft_id),lambda event_id: attachment_signature(tx,event_id),
-                )
+            flag_receipt_duplicates(
+                tx.imports,
+                str(result.draft_id),
+                lambda event_id: attachment_signature(tx, event_id),
+            )
             live = authorize(tx.connection, context.actor, binding.actor.grant_id)
             live.require("prepare")
             final_tx = ActionTransaction(tx.connection, live, tx.imports)
             final_row, _ = self._checked_attachment(final_tx, binding, holder, attempt_id)
+            final = self._reading(final_row)
             if (
-                final_row["batch"] is None
-                or canonical_input_hash(
-                    ExtractionBatch.model_validate(final_row["batch"])
-                )
-                != command.batch_sha256
+                (final_row["pair_read"] or {}).get("id") != (pair or {}).get("id")
+                or final is None
+                or canonical_input_hash(final) != command.batch_sha256
             ):
                 raise ActionError(
                     "idempotency_conflict", "business_preparation_batch_changed"
                 )
             return plans.finish_receipt(tx, key, result)
+
+    @staticmethod
+    def _reading(row: dict) -> ExtractionBatch | None:
+        """The reading the file's current read saved: the one made with the
+        other file while the file is joined to it, its own otherwise. The
+        document store owns that choice (``reading_sql``)."""
+
+        pair = row["pair_read"]
+        saved = row["batch"] if pair is None else pair.get("batch")
+        return ExtractionBatch.model_validate(saved) if saved is not None else None
 
     def complete_attachment_read(
         self,

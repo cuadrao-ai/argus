@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -272,11 +272,24 @@ def part_display_fields(
     return tuple(result)
 
 
-def dossier_parts(source_rows: list[dict], origins: Mapping[str, RecordOrigin]):
-    """Files of a single receipt in their actual arrival order, using its normal sender visibility."""
+def dossier_parts(
+    source_rows: list[dict],
+    origins: Mapping[str, RecordOrigin],
+    *,
+    reading: Collection[UUID],
+    may_read_again: bool,
+):
+    """The files of one receipt in the order they arrived, each as its own
+    sender shows. Two joined files have one read, of both, and the second
+    file's draft holds how it ended: that file says so until the read lands
+    on the record. ``reading``: the files a read is running or waiting for.
+    ``may_read_again``: this person may ask for the read again."""
+    from argus.domain.business.actions.mutations import read_refusal
     from argus.domain.business.bandeja_group import READ_HELD
     from argus.domain.business.contracts.dossier import ReceiptPart
     from argus.domain.business.receipts import failure_attention
+    from argus.domain.ingestion.documents.failures import repeats
+    from argus.domain.ingestion.documents.models import ExtractionBatch
 
     rows = [r for r in source_rows if r["own"] and r["kind"] == "attachment" and r["draft"]]
     if len(rows) > 1 and not any(r["receipt_part"] for r in rows):
@@ -284,24 +297,37 @@ def dossier_parts(source_rows: list[dict], origins: Mapping[str, RecordOrigin]):
         return ()
     parts = []
     for row in rows:
-        draft = row["draft"]
+        draft, pair = row["draft"], row["pair_read"]
         origin = origins[str(row["connection_id"])]
-        if failure_attention(draft.get("error_code", "")) in READ_HELD:
-            state = "held"
-        elif draft["status"] == "review_ready":
-            state = "read"
-        elif draft["status"] in {"queued", "preparing"}:
-            state = "reading"
-        elif draft["status"] == "needs_attention":
-            state = "cant_read"
-        elif draft["status"] == "saved":
-            state = "not_read"
-        else:
-            continue
+        state, again = "read", False
+        if pair is not None and not pair.get("landed"):
+            code = draft.get("error_code")
+            held = failure_attention(code or "")
+            if row["connection_id"] in reading:
+                state = "reading"
+            elif held in READ_HELD:
+                state = "held_day" if held == "read_budget_day" else "held_month"
+            elif draft["status"] == "needs_attention":
+                state = "cant_read"
+            else:
+                state = "not_read"
+            saved = pair.get("batch")
+            # ``Receipt.preparable``'s rule, for the read of both files.
+            again = (
+                may_read_again
+                and state in ("cant_read", "not_read")
+                and bool(draft.get("source_available"))
+                and not repeats(code)
+                and (
+                    saved is None
+                    or read_refusal(ExtractionBatch.model_validate(saved)) is None
+                )
+            )
         parts.append(dict(
             receipt_id=row["connection_id"], filename=draft["filename"], media_type=draft["media_type"],
             size_bytes=draft["size_bytes"],
-            channel=origin.channel, sent_by=origin.sent_by, received_at=origin.received_at, read_state=state,
+            channel=origin.channel, sent_by=origin.sent_by, received_at=origin.received_at,
+            read_state=state, retry_available=again,
         ))
     ordered = sorted(parts, key=lambda p: (p["received_at"], p["receipt_id"]))
     displayed = part_display_fields(ordered, ("channel", "sent_by", "filename", "size_bytes"))

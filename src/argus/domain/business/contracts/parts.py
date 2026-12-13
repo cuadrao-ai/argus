@@ -26,10 +26,8 @@ class SeparatePartsCommand(Contract):
 
 
 class PartChange(Contract):
-    action: Literal["added", "joined", "filled", "separated"]
+    action: Literal["added", "joined", "separated"]
     other_receipt_id: UUID
-    filled: tuple[str, ...] = ()
-    mismatched: tuple[str, ...] = ()
     hand_edits_lost: bool = False
 
 

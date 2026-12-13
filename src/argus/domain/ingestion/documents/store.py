@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -37,6 +37,18 @@ from argus.domain.ingestion.documents.objects import (
 CaptureHook = Callable[[Any, str], None]
 
 
+@dataclass(frozen=True)
+class PairRead:
+    """A file read together with another file as one receipt. ``id`` names
+    this joining of the two, ``other`` is the other file, and ``leads`` says
+    this file's pages come first. While it stands, the file's reading is the
+    one made of both files; its own reading is kept beside it, untouched."""
+
+    id: str
+    other: str
+    leads: bool
+
+
 class DocumentTypeConflict(Exception):
     """A capture named the other type for bytes already saved."""
 
@@ -51,7 +63,12 @@ def keep_named_type(stored: str | None, named: str | None) -> None:
 
 
 class DocumentStore(Protocol):
-    def get(self, *, user_id: str, connection_id: str) -> ExtractionBatch | None: ...
+    def get(self, *, user_id: str, connection_id: str) -> ExtractionBatch | None:
+        """The file's reading: the one made with the other file while a
+        ``PairRead`` stands, its own otherwise."""
+        ...
+
+    def pair(self, *, user_id: str, connection_id: str) -> PairRead | None: ...
     def draft(self, *, user_id: str, connection_id: str) -> DocumentDraft | None: ...
     def drafts_and_batches(
         self, *, user_id: str, connection_ids: Sequence[str]
@@ -98,7 +115,14 @@ class DocumentStore(Protocol):
         holder: str,
         now: datetime,
         batch: ExtractionBatch,
-    ) -> bool: ...
+        pair: str | None = None,
+    ) -> bool:
+        """Keep the first reading saved. ``pair`` is the ``PairRead`` the
+        reading was made under, None for the file read alone. False when the
+        lease is lost, or when the file was joined or separated since: that
+        reading belongs to no read the file still has."""
+        ...
+
     def forget(self, *, user_id: str, connection_id: str) -> None: ...
     def owner(self, *, connection_id: str) -> str | None: ...
     def job(self, *, user_id: str, connection_id: str) -> PreparationJob | None: ...
@@ -182,6 +206,9 @@ class InMemoryDocumentStore:
         self._sources: dict[tuple[str, str], str] = {}
         self._rebuilt: dict[tuple[str, str], tuple[str, str, str]] = {}
         self._jobs: dict[tuple[str, str], str] = {}
+        #: The files read together with another, set by whoever joins them.
+        self.pairs: dict[tuple[str, str], PairRead] = {}
+        self._pair_rows: dict[tuple[str, str], tuple[str, str]] = {}
         self._lock = threading.RLock()
 
     def _live(
@@ -213,12 +240,22 @@ class InMemoryDocumentStore:
 
     def get(self, *, user_id: str, connection_id: str) -> ExtractionBatch | None:
         with self.connections._lock, self._lock:
-            raw = (
-                self._rows.get((user_id, connection_id))
-                if self._live(user_id, connection_id)
-                else None
-            )
+            if not self._live(user_id, connection_id):
+                return None
+            key = (user_id, connection_id)
+            pair = self.pairs.get(key)
+            if pair is None:
+                raw = self._rows.get(key)
+            else:
+                saved = self._pair_rows.get(key)
+                raw = saved[1] if saved is not None and saved[0] == pair.id else None
             return ExtractionBatch.model_validate_json(raw) if raw is not None else None
+
+    def pair(self, *, user_id: str, connection_id: str) -> PairRead | None:
+        with self.connections._lock, self._lock:
+            if not self._live(user_id, connection_id):
+                return None
+            return self.pairs.get((user_id, connection_id))
 
     def draft(self, *, user_id: str, connection_id: str) -> DocumentDraft | None:
         with self.connections._lock, self._lock:
@@ -399,11 +436,19 @@ class InMemoryDocumentStore:
         holder: str,
         now: datetime,
         batch: ExtractionBatch,
+        pair: str | None = None,
     ) -> bool:
         with self.connections._lock, self._lock:
             if not self._live(user_id, connection_id, holder, now):
                 return False
-            self._rows.setdefault((user_id, connection_id), batch.model_dump_json())
+            key = (user_id, connection_id)
+            current = self.pairs.get(key)
+            if (current.id if current is not None else None) != pair:
+                return False
+            if pair is None:
+                self._rows.setdefault(key, batch.model_dump_json())
+            elif self._pair_rows.get(key, ("",))[0] != pair:
+                self._pair_rows[key] = (pair, batch.model_dump_json())
             return True
 
     def forget(self, *, user_id: str, connection_id: str) -> None:

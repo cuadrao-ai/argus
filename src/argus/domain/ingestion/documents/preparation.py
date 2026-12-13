@@ -235,6 +235,35 @@ def _email(
     )
 
 
+def join_documents(
+    first: PreparedDocument,
+    second: PreparedDocument,
+    settings: DocumentExtractionSettings | None = None,
+) -> PreparedDocument:
+    """Two files of one receipt as one document, the way an email with
+    attachments is one: the first file's pages, then the second's, under the
+    one page limit. Text pages are labelled so the model can number what it read."""
+
+    pages = first.pages + second.pages
+    require_page_limit(pages, settings or load_document_extraction_settings())
+    text = "\n\n".join(
+        f"Pages {start} to {start + part.pages - 1} (file text):\n{part.text}"
+        for start, part in ((1, first), (first.pages + 1, second))
+        if part.text and part.text.strip()
+    )
+    if len(text.encode("utf-8")) > MAX_TEXT_BYTES:
+        raise DocumentExtractionError("document_text_limit")
+    images = first.images + second.images
+    return PreparedDocument(
+        pages,
+        images,
+        text or None,
+        first.document_currency or second.document_currency,
+        first.ecf or second.ecf,
+        read_dgii_qr(images),
+    )
+
+
 def validate_source(content: bytes, media_type: str) -> None:
     """Validate bounded capture without requiring extraction tools or credentials.
 

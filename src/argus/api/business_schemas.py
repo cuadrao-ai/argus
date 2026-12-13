@@ -182,6 +182,8 @@ class BusinessWorkspace(_Wire):
     settlement_available: bool
     #: The server's one answer on starting a draft from a typed note; the client offers no entry while false.
     typed_notes_available: bool
+    #: The server's one answer on joining two files as one receipt; the client shows none of it while false.
+    receipt_parts_available: bool
     receiving_channels: ReceivingChannels
     receipt_limits: ReceiptLimits
     receipt_reading: ReceiptReading | None
@@ -416,7 +418,7 @@ class ReceiptSummary(ReceiptPreview, _Wire):
     # The whole message of an email whose attachment is already a receipt. It
     # cannot be prepared or approved; its attachment is the receipt.
     email_original: bool = False
-    document_type: DocumentType | None = "recibo"
+    document_type: DocumentType = "recibo"
     # The read set the type because the upload named none.
     document_type_detected: bool = Field(
         default=False, exclude_if=lambda value: value is False

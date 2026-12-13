@@ -35,7 +35,6 @@ from .facts import (
     FactField,
     InheritedValue,
     NetAmount,
-    PartsField,
     ReadPurchase,
 )
 from .parts import PartChange
@@ -178,8 +177,8 @@ class ReviewFlag(Contract):
     """A read value to check again. Each is a Listos gap an accept names to go
     over it; the 606 export still refuses the ``confirm`` ones."""
 
-    code: Literal["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch", "parts_mismatch"]
-    field: PartsField
+    code: Literal["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch"]
+    field: Literal["rnc", "ncf", "itbis", "amount"]
     confirm: bool
     difference: str | None = Field(default=None, exclude_if=lambda value: value is None)
     computed_sum: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -359,18 +358,14 @@ class DetailReadiness(Contract):
 
     @classmethod
     def from_codes(
-        cls, missing: tuple[str, ...], gaps: tuple[BandejaReason, ...] = (),
-        *, blocked_field: str | None = None,
+        cls, missing: tuple[str, ...], gaps: tuple[BandejaReason, ...] = ()
     ) -> DetailReadiness:
         from argus.domain.business.missing_reasons import REASONS
 
         return cls(
             missing=missing,
             reasons={
-                code: ReasonDetails(
-                    field=blocked_field if code == "blocked" else REASONS[code].field,
-                    words=REASONS[code].words,
-                )
+                code: ReasonDetails(field=REASONS[code].field, words=REASONS[code].words)
                 for code in dict.fromkeys((*missing, *gaps))
             },
         )
@@ -400,7 +395,13 @@ class ReceiptPart(ReceiptPartOrigin):
     media_type: str
     size_bytes: int
     received_at: datetime
-    read_state: Literal["reading", "read", "cant_read", "held", "not_read"]
+    #: How the one read of two joined files stands, on the file that carries
+    #: it; ``read`` on the other file and once the read is the record's.
+    read_state: Literal[
+        "reading", "read", "cant_read", "held_day", "held_month", "not_read"
+    ]
+    #: The caller may ask for that read again (``POST /business/receipts/{id}/prepare``).
+    retry_available: bool = False
 
 
 class BusinessDossier(RecordContext, DetailReadiness):
@@ -490,7 +491,7 @@ class BusinessDossier(RecordContext, DetailReadiness):
     sin_comprobante: bool = False
     #: The document type: a receipt (recibo) or an invoice the business issued
     #: (venta). Detected when no person named it.
-    document_type: DocumentType | None = "recibo"
+    document_type: DocumentType = "recibo"
     document_type_detected: bool = False
     document_type_editable: bool = False
     facts_editable: bool = False

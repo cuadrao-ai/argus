@@ -399,9 +399,14 @@ def require_legacy_receipt_write(context: BusinessContext, receipt_id: str) -> N
                 raise ActionError("invalid_input", "business_document_deleted")
             draft_id, ambiguous = draft_for_receipt(tx, UUID(receipt_id), None)
             if draft_id is not None and not ambiguous:
+                from argus.domain.business.actions import parts
                 from argus.domain.business.actions.part_upload import current_target
 
-                if current_target(tx, receipt_id) is not None:
+                # The second file of an open record carries the read of both
+                # files: a person may ask for that read again.
+                if current_target(tx, receipt_id) is not None and parts.may_read_again(
+                    tx, "open"
+                ):
                     return
             if draft_id is not None or ambiguous:
                 raise ActionError("invalid_input", "business_action_required")

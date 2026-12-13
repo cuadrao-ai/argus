@@ -127,6 +127,7 @@ from argus.domain.business.rnc_registry import (
 )
 from argus.domain.business.sent_by import member_sender
 from argus.domain.business.transactions import ActionTransaction
+from argus.domain.ingestion.documents.store_postgres import reading_sql
 from argus.domain.ingestion.receipt_review import duplicate_warning
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
 from argus.domain.request_reads import once
@@ -361,10 +362,9 @@ def workflow_blockers(
 ) -> tuple[list[Blocker], tuple[str, ...]]:
     """Shared fact, question and duplicate readiness, independent of reader role."""
     blocked = blockers(facts, accounts)
-    document_type = (event.resolution.get("business") or {}).get("document_type", "recibo")
-    if event.state == "open" and document_type is None:
-        blocked.insert(0, Blocker(code="business_parts_direction_required"))
-    if event.state == "open" and kind_disagrees(document_type, facts):
+    if event.state == "open" and kind_disagrees(
+        (event.resolution.get("business") or {}).get("document_type", "recibo"), facts
+    ):
         blocked.append(Blocker(code="activity_kind_unsupported", field="kind"))
     if any(
         q.state in {"open", "owner_does_not_know", "waiting_for_window"}
@@ -431,7 +431,7 @@ def review_sources(
     state: str,
     facts: BusinessFacts,
     stored: DgiiDeclaration | None,
-    document_type: DocumentType | None,
+    document_type: DocumentType,
     shown: DeclarationSuggestions | None = None,
 ) -> LinkedSources:
     """What ``written_from`` reads beyond the draft to show its declaration:
@@ -522,14 +522,20 @@ def best_suggestion(
     return None
 
 
-def own_reads(
+def newest_read(
     tx: ActionTransaction, draft_id: UUID | str, *, with_receipt: bool
-) -> tuple[tuple[UUID, dict], ...]:
-    """For parts, both printed readings; for older multi-source drafts, the
-    most recent original reading, just as before."""
-    kept = "d.batch->'receipt'" if with_receipt else "d.batch"
+) -> tuple[UUID, dict] | None:
+    """The draft's newest stored read, its whole batch as saved, and the
+    source it came from. With ``with_receipt`` only a read that kept receipt
+    details counts; without it, the newest read of all, the one the draft's
+    last preparation used. None for a draft no such read reaches. The read of
+    two joined files is the record's once it landed, and until then the read
+    the record had."""
+
+    reading = reading_sql("d")
+    kept = f"{reading}->'receipt'" if with_receipt else reading
     rows = tx.rows(
-        "select l.receipt_part,s.id as source_id,d.batch"
+        f"select s.id as source_id,{reading} as batch"
         " from public.business_draft_sources l join public.business_sources s"
         " on s.id=l.source_id and s.space_id=l.space_id"
         " join public.financial_document_extractions d on d.connection_id=s.connection_id"
@@ -538,25 +544,21 @@ def own_reads(
         " where l.space_id=%s and l.draft_id=%s and s.kind='attachment' and c.user_id=%s"
         f" and {OWN_SOURCE_SQL}"
         f" and jsonb_typeof({kept})='object'"
-        " order by s.received_at desc,s.id desc",
+        " and (d.pair_read is null or d.pair_read ? 'landed')"
+        " order by l.receipt_part desc,s.received_at desc,s.id desc limit 1",
         (tx.context.actor.space_id, draft_id, tx.context.owner_id),
     )
-    originals = rows if any(row["receipt_part"] for row in rows) else rows[:1]
-    return tuple((row["source_id"], row["batch"]) for row in originals)
+    return (rows[0]["source_id"], rows[0]["batch"]) if rows else None
 
 
 def _read_answers(tx: ActionTransaction, draft_id: UUID) -> Mapping[str, str | None]:
-    """One unambiguous printed answer for each declaration suggestion."""
-    from argus.domain.business.receipt_parts import agreed
+    """What the reader read for each answer on the draft's newest receipt."""
 
-    readings = own_reads(tx, draft_id, with_receipt=True)
-    answers = {}
-    for field, name in _READ_FIELD.items():
-        values = tuple(batch["receipt"].get(name) for _, batch in readings)
-        if field == "amount_side":
-            values = tuple(read_side(value) for value in values)
-        answers[field], _ = agreed(tuple(v for v in values if v is not None))
-    return answers
+    read = newest_read(tx, draft_id, with_receipt=True)
+    if read is None:
+        return {}
+    answers = {field: read[1]["receipt"].get(name) for field, name in _READ_FIELD.items()}
+    return {**answers, "amount_side": read_side(answers["amount_side"])}
 
 
 def offered_suggestions(
@@ -679,6 +681,7 @@ def dossier(
     source_rows = tx.rows(
         "select s.id,s.kind,s.channel,s.received_at,s.text_content,s.connection_id,d.draft,c.lease_until,"
         f" {OWN_SOURCE_SQL} as own,l.receipt_part,"
+        " case when l.receipt_part then d.pair_read end as pair_read,"
         " exists (select 1 from public.business_draft_sources l2"
         " join public.business_sources s2 on s2.id=l2.source_id and s2.space_id=l2.space_id"
         " where l2.space_id=l.space_id and s2.connection_id=s.connection_id and l2.draft_id<>l.draft_id"
@@ -781,12 +784,13 @@ def dossier(
         if facts_editable and tx.context.actor.actor_kind == "member"
         else ()
     )
-    in_flight = event.state in ("open", "accepted") and bool(reading_uploads(tx, source_rows))
+    pending = reading_uploads(tx, source_rows)
+    in_flight = event.state in ("open", "accepted") and bool(pending)
     reading = event.state == "open" and in_flight
     delete_available = (
         "approve" in tx.authorization.capabilities
         and not any(row["shared"] for row in source_rows)
-        and (not in_flight or any(row["receipt_part"] for row in source_rows))
+        and not in_flight
         and (
             event.state == "open"
             or (
@@ -810,7 +814,7 @@ def dossier(
     uploaded = upload_year(arrival.received_at if arrival else None)
     from argus.domain.business.actions.listos import attachment_reads, draft_standing
 
-    flags = review_flags(facts, registry, declaration=resolution.dgii, parts=resolution.part_mismatches)
+    flags = review_flags(facts, registry, declaration=resolution.dgii)
     standing = None
     if event.state == "open" and not reading:
         standing = draft_standing(
@@ -871,19 +875,24 @@ def dossier(
         origin = origins[key].model_copy(update={"received_at": arrival.received_at})
     from argus.domain.business.actions import parts
 
-    shape = parts.shapes(tx, [draft_id]).get(draft_id, ())
-    add_part_available = parts.available(tx, event.state, lambda: parts.require_one(shape))
-    separate_available = parts.available(tx, event.state, lambda: parts.require_pair(shape))
-    fiscal_direction = direction(resolution.document_type)
+    add_part_available = event.state == "open" and event.id in parts.joinable(
+        tx, {event.id: facts}
+    )
+    separate_available = parts.separable(
+        tx, event.state, parts.shapes(tx, [draft_id]).get(draft_id, ())
+    )
     dossier = BusinessDossier(
         add_part_available=add_part_available,
         separate_available=separate_available,
         hand_edits=separate_available and parts.hand_edits_since_link(tx, draft_id),
-        **DetailReadiness.from_codes(
-            row.missing if row else (), gaps, blocked_field=standing.blocked_field if standing else None
-        ).model_dump(),
+        **DetailReadiness.from_codes(row.missing if row else (), gaps).model_dump(),
         origin=origin,
-        parts=dossier_parts(source_rows, origins),
+        parts=dossier_parts(
+            source_rows,
+            origins,
+            reading=pending,
+            may_read_again=parts.may_read_again(tx, event.state),
+        ),
         title=record_title(facts.counterparty.value, origin.filename if origin else None),
         original_connection_id=(primary["connection_id"] if primary and str(primary["id"]) in retained else None),
         retained_source_ids=tuple(item.id for item in evidence if str(item.id) in retained),
@@ -913,7 +922,7 @@ def dossier(
         amounts_check=amounts_check(facts, resolution.dgii),
         note_kind=record_note(facts, declaration),
         source_owned_fields=tuple(
-            sorted(source_owned(facts, fiscal_direction.form if fiscal_direction else None))
+            sorted(source_owned(facts, direction(resolution.document_type).form))
         ),
         approval_available=approvable,
         duplicate_candidates=duplicate_candidates(

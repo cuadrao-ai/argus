@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from functools import partial
 from typing import Callable, Mapping, Sequence, TypeVar
 from uuid import UUID
 
@@ -70,7 +69,6 @@ def project(
                 "select established_at from public.business_receipt_activity_baseline where singleton=true"
             )[0]["established_at"]
             standings = linked_standings(tx, drafts)
-            shapes = parts.shapes(tx, list({UUID(key) for key in standings}))
             result = _project(
                 views,
                 states,
@@ -78,12 +76,9 @@ def project(
                 drafts,
                 standings,
                 part_origins=part_origins,
-                joinable={
-                    key for key, standing in standings.items()
-                    if parts.available(
-                        tx, "open", partial(parts.require_joinable, shapes.get(UUID(key), ()), standing)
-                    )
-                },
+                joinable=parts.joinable(
+                    tx, {key: standing.facts for key, standing in standings.items()}
+                ),
             )
             if acknowledge_id:
                 chosen = next(view for view in result if view["id"] == acknowledge_id)

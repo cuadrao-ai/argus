@@ -28,12 +28,14 @@ from argus.domain.business.duplicates import (
     pending_duplicates,
 )
 from argus.domain.business.transactions import ActionTransaction, transaction
+from argus.domain.ingestion.documents.store_postgres import reading_sql
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
 
 
 def attachment_signature(tx: ActionTransaction, draft_id: str) -> str:
     evidence = tx.rows(
-        "select s.id,s.connection_id,coalesce(d.source_sha256,d.draft->>'sha256') as source_sha256,d.batch"
+        "select s.id,s.connection_id,coalesce(d.source_sha256,d.draft->>'sha256') as source_sha256,"
+        f"{reading_sql('d')} as batch"
         " from public.business_draft_sources l join public.business_sources s"
         " on s.id=l.source_id and s.space_id=l.space_id"
         " join public.financial_document_extractions d on d.connection_id=s.connection_id"

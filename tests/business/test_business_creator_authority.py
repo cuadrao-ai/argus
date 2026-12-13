@@ -46,6 +46,7 @@ domain/business/access.py:_spaces_for SQL order by s.current_owner_id=%s
 domain/business/actions/accepted_edit.py:_lock_account tx.rows('select id from public.financial_accounts where user_id=%s and owner_space_id=%s and id=%s for update', (tx.context.owner_id, tx.context.actor.space_id, account_id))
 domain/business/actions/document_ledger.py:set_reversed tx.rows('update public.financial_activity_groups set reversed_at=%s where id=%s and user_id=%s and (reversed_at is null)=%s returning id', (at, activity, tx.context.owner_id, at is not None))
 domain/business/actions/document_purge.py:erase SQL select s.created_by with (space_id,)
+domain/business/actions/parts.py:reading_on BusinessReceiptConsentStore().status_on_connection(tx.connection, str(tx.context.actor.space_id), tx.context.owner_id)['enabled']
 domain/business/actions/receipts.py:draft_for_receipt tx.rows("select id from public.financial_source_connections where id=%s and user_id=%s and owner_space_id=%s and status<>'disconnected'", (connection_id, tx.context.owner_id, tx.context.actor.space_id))
 domain/business/actions/service.py:_attachment_context str(binding.owner_id) != user_id
 domain/business/actions/service.py:_checked_attachment BusinessReceiptConsentStore().enabled(str(tx.context.actor.space_id), tx.context.owner_id, draft.business_reading_consent_id, db=tx.connection)

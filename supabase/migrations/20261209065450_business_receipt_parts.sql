@@ -1,21 +1,56 @@
 -- A secondary receipt part belongs to a draft through its existing source link.
+-- The link also keeps the record as it was before the join, so separating the
+-- two files puts it back exactly.
 alter table public.business_draft_sources
-    add column receipt_part boolean not null default false;
+    add column receipt_part boolean not null default false,
+    add column part_restore jsonb check (
+        part_restore is null
+        or (receipt_part and jsonb_typeof(part_restore) = 'object' and part_restore ? 'resolution')
+    );
 create unique index business_one_secondary_receipt_part
     on public.business_draft_sources (draft_id) where receipt_part;
 create unique index business_one_owner_of_secondary_part
     on public.business_draft_sources (source_id) where receipt_part;
 
--- One immutable history entry records the part operation with its field evidence.
+-- Two joined files are read once, together. The second file's row holds that
+-- one reading beside the file's own, which no join ever touches: `batch` and
+-- `preparation_binding` stay as its own read left them. `own` is the standing
+-- of the file's own read, restored when the files are separated.
+alter table public.financial_document_extractions
+    add column pair_read jsonb check (
+        pair_read is null or (
+            jsonb_typeof(pair_read) = 'object'
+            and pair_read ? 'id' and pair_read ? 'other' and pair_read ? 'leads'
+        )
+    );
+
+-- The reading of two joined files lands on the record under the second file's
+-- own preparation binding, from its `pair_read` slot.
+create or replace function argus_private.business_attachment_receipt_binding() returns trigger
+    language plpgsql
+    set search_path to ''
+    as $$
+begin
+    if new.command->>'action' = 'prepare_attachment' and not exists (
+        select 1 from public.financial_document_extractions d
+        where d.connection_id=(new.command->'binding'->>'connection_id')::uuid
+            and d.user_id=(new.command->'binding'->>'owner_id')::uuid
+            and d.preparation_binding=new.command->'binding'
+            and (case when d.pair_read is null then d.batch else d.pair_read->'batch' end) is not null
+        for share of d
+    ) then
+        raise exception 'business_preparation_receipt_binding_missing' using errcode = '23514';
+    end if;
+    return new;
+end;
+$$;
+
+-- One immutable history entry records each part operation.
 alter table public.business_draft_revisions
     add column part_change jsonb check (part_change is null or (
         jsonb_typeof(part_change) = 'object' and part_change ? 'action'
-        and part_change->>'action' in ('added', 'joined', 'filled', 'separated')
+        and part_change->>'action' in ('added', 'joined', 'separated')
     ));
-
-create unique index business_part_capture_binding_idx
-    on public.business_draft_revisions (space_id, (part_change->>'other_receipt_id'))
-    where part_change->>'action'='added';
 
 -- The surviving document keeps both filenames in the same search row.
 -- Keep the view's OID, permissions and dependencies, and reuse its projection

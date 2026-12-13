@@ -323,6 +323,7 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
         "invoicing_available": False,
         "settlement_available": False,
         "typed_notes_available": False,
+        "receipt_parts_available": False,
         "receiving_channels": {
             "email": {"available": False},
             "whatsapp": {"available": False, "linked": False, "last4": None},
