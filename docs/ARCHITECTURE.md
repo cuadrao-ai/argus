@@ -778,6 +778,8 @@ The payload fields that the dossier screen reads:
 | `review_flags`, `rnc_registry_status` | The checks on the amounts and numbers, and what the DGII register says of the RNC. | `review_flags.py`; `supplier_registry_read` in `actions/dossier.py` |
 | `amounts_check` | Whether Montos adds up: `adds_up`, `difference` with the amount left over, or `unchecked`. | `amounts_check` in `review_flags.py`, which the `amounts_mismatch` flag also reads |
 | `note_kind` | The note the record is: `credit`, `debit` or null. | `record_note` in `fact_blockers.py`, on `NCF_TYPES`, the type table in `fiscal_identity.py` that the 606 and 607 checks read |
+| `comprobante_type` | The type code the record's own number names, such as `E32`, shown as code and label in the Comprobante card; null with no number, a malformed one or a code `NCF_TYPES` does not list. Derived on every read, never stored. | `comprobante_type` in `fact_blockers.py`, on `ncf_code` and `ncf_kind` in `fiscal_identity.py` |
+| `kept_off_606` | A purchase on a consumer comprobante (B02, E32): it has no 606 answers, so no Reporte 606 card shows on General or Datos fiscales, and its Registros `dgii_606` is null. | `kept_off_606_purchase` in `purchase_review.py`, on `kept_off_606` in `fiscal_identity.py`; `purchase_606` in `reporting_projection.py` reads the same function |
 | `source_owned_fields` | The declaration fields that always follow their source, so their row is read-only: a purchase's Tipo de ID, and Propina legal. | `source_owned` in `amount_inheritance.py` |
 | `history` | Every saved revision with its before and after. | `business_draft_revisions` |
 | `approval_available`, `approval_action`, `delete_available`, `restore_available` | The actions the caller may take now. | `dossier` |

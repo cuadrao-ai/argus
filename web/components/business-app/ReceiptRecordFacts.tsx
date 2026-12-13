@@ -146,6 +146,10 @@ export default function ReceiptRecordFacts({ dossier, accounts, problems = [], f
     match={matchAttribute([fiscal?.[fiscalKey].value])}
   />;
 
+  // The type the server reads from the record's number: read-only, and absent when the number names no type DGII defines.
+  const type = dossier.comprobante_type;
+  const typeOfNumber = type ? <DossierRow row="comprobante_type" testId="receipt-comprobante-type" label={t("business.comprobante_type.title")} value={t(`business.comprobante_type.${type}`)} /> : null;
+
   const kind = dossier.facts.kind;
   const waits = (key: BusinessFactField) => blocked.has(key) || asked.has(key);
   // A clean purchase says its kind nowhere: the kind row and Compra/Venta show only while the kind needs a person.
@@ -161,6 +165,7 @@ export default function ReceiptRecordFacts({ dossier, accounts, problems = [], f
           {showsFiscal ? rncRow : null}
           {recordRow("counterparty")}
           {showsFiscal ? numberRow : null}
+          {typeOfNumber}
           {recordRow("occurred_on")}
           {kindWaits ? typeRow : null}
           {kindShown ? recordRow("kind") : null}

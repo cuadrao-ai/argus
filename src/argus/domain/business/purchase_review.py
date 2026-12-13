@@ -47,6 +47,15 @@ def takes_purchase_declaration(document_type: DocumentType, facts: BusinessFacts
     return direction(document_type) is PURCHASE and not is_sin_comprobante(facts)
 
 
+def kept_off_606_purchase(document_type: DocumentType, facts: BusinessFacts) -> bool:
+    """A purchase on a comprobante the 606 never lists (``kept_off_606``): it
+    has no 606 answers. The dossier's ``kept_off_606`` and Registros'
+    ``purchase_606`` read this."""
+
+    number = _fiscal(facts, "ecf") or _fiscal(facts, "ncf")
+    return direction(document_type) is PURCHASE and kept_off_606(number)
+
+
 def takes_payment_split(document_type: DocumentType) -> bool:
     """Whether a 607 payment split belongs on this record: a sale. The one
     rule behind the dossier's payment_split_editable and the review's write."""

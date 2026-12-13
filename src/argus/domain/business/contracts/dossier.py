@@ -417,6 +417,14 @@ class BusinessDossier(RecordContext, DetailReadiness):
     #: The note this record is, credit (04, 34) or debit (03, 33); null for a
     #: regular purchase or sale. See ``fact_blockers.record_note``.
     note_kind: NoteKind | None = None
+    #: The comprobante type the record's own number names, B02 or E31, when
+    #: DGII defines it; null with no number, a malformed one or an unlisted
+    #: code. Derived on every read, never stored. See ``fact_blockers.comprobante_type``.
+    comprobante_type: str | None = None
+    #: A purchase on a consumer comprobante (B02, E32) the 606 never lists: it
+    #: has no 606 answers, so the dossier shows no Reporte 606 card. See
+    #: ``purchase_review.kept_off_606_purchase``.
+    kept_off_606: bool = False
     #: The declaration fields of this record that always follow their source
     #: (see ``amount_inheritance.source_owned``): the server drops a write or
     #: an override of one, so a review shows it read-only.
@@ -538,6 +546,8 @@ _UNMEASURED_DOSSIER_FIELDS = {
     "dgii_calculated": True,
     "amounts_check": True,
     "note_kind": True,
+    "comprobante_type": True,
+    "kept_off_606": True,
     "source_owned_fields": True,
     "deleted": True,
     "delete_available": True,

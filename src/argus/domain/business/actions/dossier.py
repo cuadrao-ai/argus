@@ -88,7 +88,7 @@ from argus.domain.business.dgii_snapshot import account_types
 from argus.domain.business.dgii_validation import purchase_calculated
 from argus.domain.business.document_type import DocumentType, direction, kind_disagrees
 from argus.domain.business.duplicates import pending_duplicates
-from argus.domain.business.fact_blockers import blockers, record_note
+from argus.domain.business.fact_blockers import blockers, comprobante_type, record_note
 from argus.domain.business.fiscal_identity import identity_digits
 from argus.domain.business.people import (
     actor_ids,
@@ -101,6 +101,7 @@ from argus.domain.business.purchase_review import (
     AMOUNT_SIDES,
     blank_answer,
     declaration_from_facts,
+    kept_off_606_purchase,
     net_amount,
     paying_account_type,
     read_side,
@@ -885,6 +886,8 @@ def dossier(
         review_flags=flags,
         amounts_check=amounts_check(facts, resolution.dgii),
         note_kind=record_note(facts, declaration),
+        comprobante_type=comprobante_type(facts),
+        kept_off_606=kept_off_606_purchase(resolution.document_type, facts),
         source_owned_fields=tuple(
             sorted(source_owned(facts, direction(resolution.document_type).form))
         ),

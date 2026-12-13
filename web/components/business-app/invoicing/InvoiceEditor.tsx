@@ -193,8 +193,8 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         </> : null}
         </> : null}
         {step === "terms" ? <>
-        <div className={fieldLabelClass}><span>{word("document_type")}</span>
-        <ToolbarPicker label={word("document_type")} value={word(`document_${draft.documentType}`)}>{close => (["E32", "E31"] as const).map(documentType => <button type="button" key={documentType} className={styles.option} onClick={() => { setDraft(current => ({ ...current, documentType })); close(); }}>{word(`document_${documentType}`)}</button>)}</ToolbarPicker>
+        <div className={fieldLabelClass}><span>{t("business.comprobante_type.title")}</span>
+        <ToolbarPicker label={t("business.comprobante_type.title")} value={t(`business.comprobante_type.${draft.documentType}`)}>{close => (["E32", "E31"] as const).map(documentType => <button type="button" key={documentType} className={styles.option} onClick={() => { setDraft(current => ({ ...current, documentType })); close(); }}>{t(`business.comprobante_type.${documentType}`)}</button>)}</ToolbarPicker>
         </div>
         {connection ? <InvoiceTermsFiscalFields value={draft.fiscalInput} errors={reportedErrors} onChange={fiscalInput => setDraft(current => ({ ...current, fiscalInput }))} /> : null}
         <div className={styles.dateFields}>{(["issuedOn", "dueOn"] as const).map(key => <InvoiceDateField due={key === "dueOn"} key={key} id={`invoice-${key}`} label={word(key === "issuedOn" ? "issue_date" : "due_date")} value={draft[key]} error={errorOf(key)} onBlur={() => checks.blur(key)} onChange={value => field(key, value)} />)}</div>

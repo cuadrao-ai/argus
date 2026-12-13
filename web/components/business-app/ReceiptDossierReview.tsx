@@ -514,10 +514,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     if (problem.row) setFlash((current) => ({ row: problem.row as ReviewRow, n: (current?.n ?? 0) + 1 }));
   };
 
-  // A sale answers its 607 here. Approval needs no 606 data, so a recorded purchase keeps these choices.
+  // A sale answers its 607 here. Approval needs no 606 data, so a recorded purchase keeps these choices. A purchase the 606 never lists has none.
   const sale = recordForm(dossier) === "607";
   const answersEditable = sale ? dossier.payment_split_editable === true : dossier.declaration_editable === true;
-  const showsChoices = sale || (!dossier.sin_comprobante && (answersEditable || dossier.dgii?.form === "606"));
+  const showsChoices = sale || (!dossier.sin_comprobante && !dossier.kept_off_606 && (answersEditable || dossier.dgii?.form === "606"));
   const choicesView: ChoicesView | null = showsChoices ? { dossier, fields, failed: fieldsFailed, readOnly: !answersEditable } : null;
   const approve = ({ next, acceptGaps }: ApprovalRequest) => {
     const request = { next, acceptGaps, suggestions: choicesView ? shownSuggestions(choicesView) : undefined };

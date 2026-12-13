@@ -1947,11 +1947,23 @@ calculates them and no person may enter them. Their tooltips are
 **General.** Three cards on the tint.
 
 - Comprobante: RNC or Cédula with what the DGII register says, Emisor, NCF or
-  e-CF, and Fecha. The Compra or Venta row shows on a purchase only while the
-  kind needs a person. A record with no fiscal number says "Sin comprobante
-  fiscal" and offers "Marcar sin recibo".
+  e-CF, Tipo de comprobante, and Fecha. The Compra or Venta row shows on a
+  purchase only while the kind needs a person. A record with no fiscal number
+  says "Sin comprobante fiscal" and offers "Marcar sin recibo".
+- Tipo de comprobante sits right under the NCF or e-CF row, on every record,
+  read-only, with no pencil and nothing in its status slot. It shows the code
+  of the record's own number and its label, such as «E31 · Crédito fiscal»,
+  «E32 · Consumo» or «B02 · Consumo». The server reads the type from the number
+  (`comprobante_type`), so it follows an edited number. With no number, a
+  malformed one, or a code DGII does not define, the row is hidden. The labels:
+  Crédito fiscal (E31, B01), Consumo (E32, B02), Nota de débito (E33, B03),
+  Nota de crédito (E34, B04), Compras (E41, B11), Registro único de ingresos
+  (B12), Gastos menores (E43, B13), Regímenes especiales (E44, B14),
+  Gubernamental (E45, B15), Exportaciones (E46, B16), Pagos al exterior (E47,
+  B17).
 - Reporte 606: Tipo de gasto and Forma de pago as pick rows. Neither blocks
-  Aceptar.
+  Aceptar. A purchase on a consumer comprobante (E32, B02) has no 606 answers
+  (`kept_off_606`): it shows no Reporte 606 card, here or on Datos fiscales.
 - A sale shows Cliente in place of Emisor, and Reporte 607 in place of Reporte
   606: Tipo de ingreso and Forma de pago as pick rows. Forma de pago is one
   pick of the form the sale was paid in, never an amount for each form.
@@ -1972,7 +1984,7 @@ cards, in the same row grid. `dossier/fiscal-rows.ts` owns which field goes in
 which card, the row order and the fields the tab leaves out.
 
 - Reporte 606: Tipo de ID, which follows the RNC and has no pencil, and Fecha
-  de pago.
+  de pago. Hidden on a purchase on a consumer comprobante (E32, B02).
 - Monto facturado: Servicios, Bienes and Total facturado.
 - ITBIS: ITBIS facturado, ITBIS llevado al costo, ITBIS sujeto a
   proporcionalidad and ITBIS por adelantar.
