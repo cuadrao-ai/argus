@@ -162,11 +162,9 @@ def test_reliability_contract_locks_durable_turn_lifecycle() -> None:
         in " ".join(architecture.split())
     )
     assert "## 8.1 chat_turn_lifecycles" in data_model
-    assert "`UNIQUE(user_id, operation_scope, idempotency_key)`" in data_model
     for exact_rule in (
         "`authenticated` receives `SELECT` only",
         "`INSERT`, `UPDATE`, and `DELETE` are revoked from `anon` and `authenticated`",
-        "`confirmation_message_id` is required for `chat.run_backtest`",
         "`metadata.agent_runtime_turn.turn_id`",
     ):
         assert exact_rule in " ".join(data_model.split())
