@@ -344,8 +344,6 @@ separate readback. They are not app-managed hosted declarations.
 | Name | Required operator readback |
 | --- | --- |
 | `ARGUS_TRUSTED_CLIENT_IP_HEADER` | `CF-Connecting-IP` |
-| `CUADRAO_REGISTERED_DAILY_TURN_CEILING` | `200` |
-| `ARGUS_REGISTERED_DAILY_RESEARCH_CEILING` | `15` |
 | `CUADRAO_ACCOUNT_DELETION_ENABLED` | `false` |
 | `CUADRAO_APPLE_REVOCATION_CAPTURE_ENABLED` | `false` |
 | `CUADRAO_BETA_INVITES_ENABLED` | `false` |

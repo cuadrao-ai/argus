@@ -46,17 +46,6 @@ def reads_finish_inside_the_request(monkeypatch):
     read_inside_each_dispatch(monkeypatch)
 
 
-@pytest.fixture(autouse=True)
-def reset_usage_counters():
-    """Daily claim rows are process-local in tests; leftover counts would
-    trip the signed-in ceiling in a later case."""
-    from argus.api import state as api_state
-
-    api_state.store.usage_counters.clear()
-    yield
-    api_state.store.usage_counters.clear()
-
-
 @pytest.fixture
 def freeze_new_york_clock(monkeypatch):
     """Freeze the one clock every "today" reads at an aware instant."""

@@ -804,14 +804,6 @@
           "local_stack_value": "local-qa-disabled"
         },
         {
-          "name": "CUADRAO_REGISTERED_DAILY_TURN_CEILING",
-          "kind": "plain",
-          "production_only": true,
-          "production": {
-            "value": "200"
-          }
-        },
-        {
           "name": "CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS",
           "kind": "plain",
           "production_only": true,
