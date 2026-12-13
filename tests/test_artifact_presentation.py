@@ -4,14 +4,12 @@ from copy import deepcopy
 from datetime import timezone
 
 import pytest
-from argus.api.artifact_message_reads import repair_result_message_facts
 from argus.api.artifact_presentation import reader_payload
 from argus.api.schemas import (
     BacktestJob,
     BacktestJobResponse,
     BacktestRun,
     BacktestRunResponse,
-    Message,
 )
 
 
@@ -159,73 +157,3 @@ def test_public_serializers_preserve_the_typed_run_schema() -> None:
         assert "BacktestRun" in schema["$defs"]
         assert "BacktestRun" in repr(schema["properties"]["run"])
 
-
-
-
-@pytest.mark.parametrize(
-    "legacy_metadata", [{}, {"result_fact_bank": {"symbols": ["AAPL"]}}]
-)
-def test_old_result_facts_are_repaired_once_from_canonical_run_without_mutation(
-    run: BacktestRun, faker, legacy_metadata
-) -> None:
-    message = Message(
-        id=faker.uuid4(),
-        conversation_id=run.conversation_id,
-        role="assistant",
-        content="PRIVATE ENGLISH",
-        created_at=run.created_at,
-        metadata={
-            "conversation_mode": "result_review",
-            "result_run_id": run.id,
-            **legacy_metadata,
-        },
-    )
-    original = message.model_dump()
-    calls = []
-
-    def load(ids):
-        calls.append(ids)
-        return {run.id: run}
-
-    repaired = repair_result_message_facts(
-        [message, message], conversation_id=run.conversation_id, load_runs=load
-    )
-    assert calls == [[run.id]]
-    assert repaired[0].metadata["result_fact_bank"]["metrics"] == run.metrics
-    assert message.model_dump() == original
-    assert (
-        repair_result_message_facts(
-            repaired,
-            conversation_id=run.conversation_id,
-            load_runs=lambda _ids: pytest.fail("complete facts must not query"),
-        )
-        == repaired
-    )
-
-
-def test_reader_repair_rejects_conflicting_and_cross_conversation_identity(
-    run: BacktestRun, faker
-) -> None:
-    message = Message(
-        id=faker.uuid4(),
-        conversation_id=faker.uuid4(),
-        role="assistant",
-        content="PRIVATE",
-        created_at=run.created_at,
-        metadata={"conversation_mode": "result_review", "result_run_id": run.id},
-    )
-    assert repair_result_message_facts(
-        [message],
-        conversation_id=message.conversation_id,
-        load_runs=lambda _ids: {run.id: run},
-    ) == [message]
-    conflicting = message.model_copy(
-        update={
-            "metadata": {**message.metadata, "result_card": {"run_id": faker.uuid4()}}
-        }
-    )
-    assert repair_result_message_facts(
-        [conflicting],
-        conversation_id=message.conversation_id,
-        load_runs=lambda _ids: pytest.fail("ambiguous identity must not load"),
-    ) == [conflicting]

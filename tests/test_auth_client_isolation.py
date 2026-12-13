@@ -117,8 +117,8 @@ def fake_auth() -> Iterator[tuple[FakeAuth, SupabaseGateway]]:
     finally:
         server.shutdown()
         server.server_close()
-        if gateway.history_reader is not None:
-            gateway.history_reader.pool.close()
+        if gateway.identity_pool is not None:
+            gateway.identity_pool.close()
 
 
 def _login(gateway: SupabaseGateway, email: str) -> dict[str, object]:

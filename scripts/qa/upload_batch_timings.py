@@ -27,7 +27,7 @@ from uuid import uuid4
 
 import pytest
 from argus.api import business_database
-from argus.domain import connection_budget, postgres_history_reader
+from argus.domain import connection_budget, identity_pool
 from faker import Faker
 
 from scripts.qa.hot_route_timings import _Report, distant, lock_timing
@@ -47,7 +47,7 @@ __all__ = ["distant", "listos_rig", "people", "rig"]
 def hosted_pools(monkeypatch: pytest.MonkeyPatch) -> None:
     """The local database has no transaction pooler port to choose them by."""
 
-    for module in (business_database, postgres_history_reader):
+    for module in (business_database, identity_pool):
         monkeypatch.setattr(module, "budget_for", lambda _url: connection_budget.TRANSACTION)
 
 FILE_BYTES = 400_000

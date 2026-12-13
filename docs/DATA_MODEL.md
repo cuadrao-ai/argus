@@ -1280,10 +1280,8 @@ Constraints:
   first stored computation.
 - The message metadata that declares a computation (`metadata.computation`)
   is written once by the backend. The decision beside it (`decision_note_id`,
-  `decision_state`) is not stored on the message: every transcript read derives
-  it from this table through `argus.api.decision_message_reads`, for computed
-  answers and result cards alike, so no second durable copy can disagree with
-  the row.
+  `decision_state`) is not stored on the message, so no second durable copy
+  can disagree with the row.
 - Migration `20260908120000_decision_notes_attach_to_computations.sql` relaxes
   the three lineage columns and adds the attachment columns and constraints;
   no row is rewritten and no object is removed. The promotion gate classifies
@@ -2150,9 +2148,8 @@ Job lifecycle status is separate from engine/runtime failure semantics.
   conversation: for a backtest, `result_run_id` links to the fully finalized
   run/evidence tuple; for a `chat.research` job, which has no run by design,
   `execution_metadata.research_result_message_id` names the persisted
-  assistant answer (written before the row flips). That rule has one owner,
-  `argus.domain.job_settlement`, from which the SQL settle predicate
-  `argus_private.backtest_job_result_hydrateable` is rendered; a succeeded row
+  assistant answer (written before the row flips). That rule lives in the SQL
+  settle predicate `argus_private.backtest_job_result_hydrateable`; a succeeded row
   the rule cannot hydrate projects as `checking`, which clients treat as a
   working lock. A failed research row names its persisted failure note the
   same way. A recoverable persistence-side failure uses

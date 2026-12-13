@@ -71,10 +71,10 @@ def _token(sub: str | None, session: str | None, *, exp: bool = True) -> str:
 
 def sign_in_locally(gateway: MagicMock) -> MagicMock:
     """Point the gateway's token check at KEY and its account read at DSN."""
-    from argus.domain.postgres_history_reader import history_reader_for_database_url
+    from argus.domain.identity_pool import identity_pool_for_database_url
 
     gateway.token_verifier = verifier_for(KeySetServer([KEY.public_jwk()]))
-    gateway.history_reader = history_reader_for_database_url(DSN)
+    gateway.identity_pool = identity_pool_for_database_url(DSN)
     return gateway
 
 

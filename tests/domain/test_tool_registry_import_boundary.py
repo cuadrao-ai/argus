@@ -12,8 +12,6 @@ from tests.test_shared_loop_import_boundary import _run_probe
     (
         "argus.domain.tool_contracts",
         "argus.domain.tool_declaration",
-        "argus.domain.tool_job_binding",
-        "argus.domain.pending_artifacts",
     ),
 )
 def test_tool_contract_import_refuses_backtest_and_catalog_dependencies(module: str) -> None:
