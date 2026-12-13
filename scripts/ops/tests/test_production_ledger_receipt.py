@@ -15,6 +15,9 @@ from pydantic import SecretStr
 from scripts.ops import apply_approved_migrations as applier
 from scripts.ops import production_migration_gate as gate
 from scripts.ops import render_operator_job as operator
+from scripts.ops import settings_drift
+
+MANIFEST = Path(operator.__file__).with_name("staging_env_manifest.json")
 
 
 def keys() -> tuple[str, str]:
@@ -35,7 +38,7 @@ def challenge(protocol):
         pull_request=32,
         mode="promotion",
         target="production",
-        service_name="cuadrao-api",
+        service_id="srv-fixtureproduction0",
         candidate_sha="a" * 40,
         workflow_sha="b" * 40,
         build_sha="c" * 40,
@@ -66,7 +69,7 @@ def test_missing_or_unbound_ledger_evidence_does_not_verify(defect):
     signed = expected
     key, verifier = keys()
     now = 1_025
-    service = "cuadrao-api"
+    service = "srv-fixtureproduction0"
     rows = [
         gate.AppliedMigration("20261110000000", "add_marker", ("select 1",)).snapshot()
     ]
@@ -79,7 +82,7 @@ def test_missing_or_unbound_ledger_evidence_does_not_verify(defect):
     if defect == "wrong_nonce":
         signed = signed.model_copy(update={"nonce": "f" * 64})
     if defect == "staging":
-        service = "cuadrao-api-staging"
+        service = "srv-fixturestage0"
     if defect == "stale":
         now = expected.issued_at + protocol.CHALLENGE_TTL + 1
     if defect == "duplicate":
@@ -116,7 +119,7 @@ def test_signed_summary_produces_same_report_without_sql(
     key, verifier = keys()
     raw = gate.AppliedMigration(version, name, statements)
     token = protocol.sign_receipt(
-        expected, "cuadrao-api", [raw.snapshot()], key, read_at=1_015
+        expected, expected.service_id, [raw.snapshot()], key, read_at=1_015
     )
     rows = protocol.verify_receipt(token, expected, verifier, now=1_025)
     encoded_payload = token.split(".")[0]
@@ -157,7 +160,7 @@ def _verify_round_trip(protocol, rows):
     expected = challenge(protocol)
     private, public = keys()
     token = protocol.sign_receipt(
-        expected, expected.service_name, rows, private, read_at=1_015
+        expected, expected.service_id, rows, private, read_at=1_015
     )
     return token, protocol.verify_receipt(token, expected, public, now=1_025)
 
@@ -252,12 +255,12 @@ def test_receipt_size_refusal_reports_only_count_and_length(monkeypatch):
         gate.AppliedMigration("20261110000000", "not_for_logs", ("select 1",)).snapshot()
     ]
     token = protocol.sign_receipt(
-        expected, expected.service_name, rows, private, read_at=1_015
+        expected, expected.service_id, rows, private, read_at=1_015
     )
     monkeypatch.setattr(protocol, "MAX_RECEIPT", 128)
     with pytest.raises(gate.MigrationGateError) as error:
         protocol.sign_receipt(
-            expected, expected.service_name, rows, private, read_at=1_015
+            expected, expected.service_id, rows, private, read_at=1_015
         )
     assert str(error.value) == (
         f"ledger receipt exceeds the size limit (rows=1, receipt_length={len(token)})"
@@ -293,7 +296,7 @@ def test_signed_compressed_receipt_checks_expansion_and_stream_end(monkeypatch, 
     expected = challenge(protocol)
     private, public = keys()
     token = protocol.sign_receipt(
-        expected, expected.service_name, [], private, read_at=1_015
+        expected, expected.service_id, [], private, read_at=1_015
     )
     payload = protocol._decode(token.split(".")[0])
     if defect == "truncated":
@@ -313,7 +316,7 @@ def test_signature_is_checked_before_receipt_expansion(monkeypatch):
     private, _ = keys()
     _, wrong_public = keys()
     token = protocol.sign_receipt(
-        expected, expected.service_name, [], private, read_at=1_015
+        expected, expected.service_id, [], private, read_at=1_015
     )
 
     def unexpected_inflate(_):
@@ -381,6 +384,7 @@ def test_workflow_no_longer_receives_the_database_credentials():
         ("production", "privileged"),
         ("production", "size"),
         ("production", "service"),
+        ("production", "renamed"),
         ("staging", None),
         ("staging", "service"),
         ("staging", "project"),
@@ -390,12 +394,24 @@ def test_render_command_reads_once_or_refuses_before_connecting(
     target, defect, monkeypatch, capsys
 ):
     protocol = import_module("scripts.ops.production_ledger_receipt")
-    expected = challenge(protocol)
+    api = json.loads(MANIFEST.read_text())["services"]["api"]
+    service_ids = {
+        "production": settings_drift.production_service_id("api"),
+        "staging": api["service_id"],
+    }
+    dashboard_names = {
+        "production": api["production"]["service_name"],
+        "staging": api["service_name"],
+    }
+    other = "staging" if target == "production" else "production"
+    expected = challenge(protocol).model_copy(
+        update={"service_id": service_ids["production"]}
+    )
     if target == "staging":
         expected = expected.model_copy(
             update={
                 "target": target,
-                "service_name": "cuadrao-api-staging",
+                "service_id": service_ids["staging"],
                 "project_ref": "s" * 20,
             }
         )
@@ -403,7 +419,8 @@ def test_render_command_reads_once_or_refuses_before_connecting(
     config = {
         "RENDER": "true",
         "RENDER_GIT_COMMIT": expected.build_sha,
-        "RENDER_SERVICE_NAME": expected.service_name,
+        "RENDER_SERVICE_ID": expected.service_id,
+        "RENDER_SERVICE_NAME": dashboard_names[target],
         "RENDER_GIT_REPO_SLUG": expected.repository,
         "SUPABASE_URL": f"https://{expected.project_ref}.supabase.co",
         "DATABASE_URL": "must-not-be-read",
@@ -415,9 +432,9 @@ def test_render_command_reads_once_or_refuses_before_connecting(
         "CUADRAO_MIGRATION_LEDGER_SIGNING_KEY": private,
     }
     if defect == "service":
-        config["RENDER_SERVICE_NAME"] = (
-            "cuadrao-api-staging" if target == "production" else "cuadrao-api"
-        )
+        config["RENDER_SERVICE_ID"] = service_ids[other]
+    if defect == "renamed":
+        config["RENDER_SERVICE_NAME"] = "slug-from-before-the-rename"
     if defect == "build":
         config["RENDER_GIT_COMMIT"] = "f" * 40
     if defect == "project":
@@ -472,7 +489,7 @@ def test_render_command_reads_once_or_refuses_before_connecting(
         prefix = "refused: ledger receipt exceeds the size limit (rows=1, receipt_length="
         assert captured.err.startswith(prefix) and captured.err.endswith(")\n")
         assert captured.err.removeprefix(prefix).removesuffix(")\n").isdecimal()
-    elif defect:
+    elif defect and defect != "renamed":
         assert code == 2
         assert reads == []
         assert "Signed ledger receipt" not in captured.out
