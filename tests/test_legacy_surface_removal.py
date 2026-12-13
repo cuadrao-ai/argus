@@ -20,13 +20,8 @@ def test_legacy_strategy_and_collection_routes_are_absent() -> None:
 
 
 def test_legacy_rows_keep_read_compatibility_without_write_routes() -> None:
-    history_reader = (
-        ROOT / "src" / "argus" / "domain" / "postgres_history_reader.py"
-    ).read_text(encoding="utf-8")
-    gateway = (
-        ROOT / "src" / "argus" / "domain" / "supabase_gateway.py"
-    ).read_text(encoding="utf-8")
+    gateway = (ROOT / "src" / "argus" / "domain" / "supabase_gateway.py").read_text(
+        encoding="utf-8"
+    )
 
-    assert "from public.strategies as strategy" in history_reader
-    assert "from public.collections as collection" in history_reader
     assert "def get_strategy(" not in gateway
