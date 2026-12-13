@@ -212,7 +212,7 @@ for (const [name, props] of footerForms) {
     try {
       const text = document.body.textContent ?? "";
       assert.equal(text.includes("No se adjunta la conversación ni información de contacto."), false);
-      assert.ok(![...document.querySelectorAll("button")].some((button) => button.textContent?.trim() === spanish.common.learn_more));
+      assert.ok(![...document.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Más información"));
       assert.equal(text.includes(spanish.feedback.search.attached), name === "search");
     } finally { await unmount(); }
   });
