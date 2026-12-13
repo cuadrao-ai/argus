@@ -904,6 +904,18 @@ The web keeps no rule, list or default of its own.
   the latest month with a dated record. It answers in date order when an
   amount sort meets more than one currency.
 
+**One owner for a document's money.** Registros' cards and Inicio's month
+figures count purchases and sales with the same functions. They differ only
+in the documents they pass: Inicio passes one month's documents that a 606 or
+607 line or `off_the_files` carries, Registros the rows of its current filter.
+
+| Fact | Owner |
+| --- | --- |
+| A document no 606 or 607 line carries that still counts | `off_the_files` in `src/argus/domain/business/document_money.py`, on `kept_off_606` in `fiscal_identity.py` |
+| What a purchase costs before creditable ITBIS | `purchase_cost` in `src/argus/domain/business/document_money.py`: the whole total off the 606, else the net |
+| The ITBIS a purchase lets the Business credit | `creditable_itbis` in `src/argus/domain/business/document_money.py`: none off the 606 |
+| The before-ITBIS and ITBIS totals of a set of documents | `money_totals` in `src/argus/domain/business/document_money.py`, read by `month_close.formato_totals` and by `_net_totals` and `_fiscal_totals` in `reporting_query.py` |
+
 **Each row carries two facts.** `with_export_verdicts` in
 `reporting_projection.py` sets both from the row's DGII line, and nothing else
 writes them.

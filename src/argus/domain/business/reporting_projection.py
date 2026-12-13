@@ -324,7 +324,7 @@ def project(
         fiscal_classification=ncf_code(fiscal_number)
         if fiscal_number
         else "no_comprobante"
-        if value(facts, "receipt_state") == "no_receipt"
+        if is_sin_comprobante(facts)
         else "unknown",
         fiscal_number=fact_value(approved, "ecf") or fact_value(approved, "ncf"),
         document_identifiers=(fiscal_number,) if fiscal_number else (),

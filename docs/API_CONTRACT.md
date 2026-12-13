@@ -5082,7 +5082,8 @@ accept path recorded.
   `venta` labels: generic invoice/receipt subtype is currently unknown unless an
   owner source establishes it; validated credit-number class establishes credit
   kind only, not its original link or cash effect. Fiscal class is the normalized
-  number prefix or explicit `no_comprobante`/`unknown`, not legal acceptance.
+  number prefix, `no_comprobante` for a record marked sin comprobante
+  (`facts.is_sin_comprobante`), or `unknown`, not legal acceptance.
 
   `period.kind` is `all`, `custom`, `this_month`, `last_month`, `this_year` or
   `latest_month`. Custom uses inclusive `from_date` and `to_date`. Relative presets
@@ -5223,7 +5224,14 @@ accept path recorded.
   For each metric, `applicable_count` counts records where it can have a value;
   `populated_count` counts those whose source field is present, including an
   explicit zero. Missing values are never treated as populated zeroes. ITBIS
-  applies to every admitted matching record. Goods/services apply only where
+  applies to every admitted matching record. A sale's ITBIS is the ITBIS it
+  charges. A purchase's is the ITBIS it lets the Business credit
+  (`document_money.creditable_itbis`): a known zero for a purchase marked sin
+  comprobante or on a consumer comprobante (B02, E32), whose ITBIS the 606
+  cannot credit. The same purchase adds its whole total to
+  `document_net_amount` (`document_money.purchase_cost`), so Registros and
+  the month close count one purchase the same. Each row's own `itbis_amount`
+  and `net_amount` still show what the document prints. Goods/services apply only where
   the existing `dgii_606` projection is non-null: an admitted purchase not
   explicitly sin comprobante and not on a consumer comprobante, even if its
   declaration or amount is missing.
