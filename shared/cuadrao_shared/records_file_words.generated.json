@@ -83,7 +83,6 @@
       "tip_over_limit": "The tip is over 10%"
     },
     "business.transactions.layout.workflow.not_ready": "Missing data",
-    "business.transactions.layout.workflow.ready": "Ready",
     "common.no": "No",
     "common.yes": "Yes"
   },
@@ -171,7 +170,6 @@
       "tip_over_limit": "La propina pasa del 10%"
     },
     "business.transactions.layout.workflow.not_ready": "Faltan datos",
-    "business.transactions.layout.workflow.ready": "Listo",
     "common.no": "No",
     "common.yes": "Sí"
   }

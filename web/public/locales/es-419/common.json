@@ -1389,7 +1389,6 @@
           "missing_count_one": "Falta {{count}} dato",
           "missing_count_other": "Faltan {{count}} datos",
           "not_ready": "Faltan datos",
-          "ready": "Listo",
           "unknown": "Estado no disponible",
           "missing": {
             "expense_type_missing": "Falta el tipo de gasto",
