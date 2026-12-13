@@ -7,13 +7,24 @@ it clears it. A record typed by hand has one witness and is never flagged."""
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
+from decimal import Decimal
 from urllib.parse import urlencode
 from uuid import uuid4
 
 import pytest
 from argus.domain.business.bandeja_group import CONFIRMABLE, group_of, listo_gaps
-from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts, Known
-from argus.domain.business.dgii_line import hard_rejects, missing_items
+from argus.domain.business.contracts.facts import (
+    BusinessFacts,
+    FiscalFacts,
+    Known,
+    Unknown,
+)
+from argus.domain.business.dgii_columns import COLUMNS
+from argus.domain.business.dgii_export import fiscal_manifest, line_assessments
+from argus.domain.business.dgii_validation import fact_value
+from argus.domain.business.reporting_projection import with_export_verdicts
+from argus.domain.business.reporting_query import ReportFilters
 from argus.domain.business.review_flags import (
     NumberWitness,
     ncf_type_flag,
@@ -24,7 +35,9 @@ from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 from faker import Faker
 
 from tests.business.test_bandeja_group import LISTO
-from tests.dgii.test_606_review_and_rnc import MapRegistry, codes, one, purchase
+from tests.business.test_business_reporting_query import run
+from tests.business.test_registros_export_ready import CAPTURED, SEPTEMBER, rows
+from tests.dgii.test_606_review_and_rnc import VALID, codes, one, purchase, supplier
 from tests.tax_id_support import fake_rnc
 
 fake = Faker()
@@ -171,35 +184,109 @@ class TestBandeja:
         assert group_of(row, draft)["group"] == "attention"
 
 
-def with_ecf(record, value: str, witness: str | None):
+def numbered(shown: str, document: str | None, *, declared: bool = True):
+    """An accepted purchase whose number is ``shown`` and whose receipt QR says
+    ``document``. A consumer receipt is accepted with no 606 declaration."""
+
+    record = supplier(purchase(), VALID)
+    field = "ecf" if shown.startswith("E") else "ncf"
     fiscal = record.facts.fiscal.model_copy(
-        update={"ecf": record.facts.fiscal.ncf.model_copy(update={"value": value})}
+        update={
+            "ncf": Unknown(),
+            "ecf": Unknown(),
+            field: record.facts.fiscal.ncf.model_copy(update={"value": shown}),
+        }
     )
     return replace(
         record,
         facts=record.facts.model_copy(update={"fiscal": fiscal}),
-        dgii_qr=qr(witness) if witness else None,
+        dgii_qr=qr(document) if document else None,
+        declaration=record.declaration if declared else None,
     )
 
 
-class TestThe606:
-    def test_a_number_of_another_type_than_its_qr_holds_the_606_line(self):
-        record = with_ecf(purchase(), number("E31"), number("E32"))
-        found = hard_rejects(record, MapRegistry({}))
-        assert [(issue["code"], issue["field"]) for issue in found] == [
+def registros(record):
+    [row] = with_export_verdicts(
+        rows((record,)),
+        line_assessments((record,), rnc="199990013", captured_on=CAPTURED),
+    )
+    manifest, lines = fiscal_manifest(
+        (record,),
+        rnc="199990013",
+        business_name="",
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 30),
+        captured_on=CAPTURED,
+    )
+    return row, manifest, lines["606"]
+
+
+def not_ready(row) -> int:
+    return run((row,), ReportFilters(period=SEPTEMBER)).overview.not_ready
+
+
+class TestTheQrWinsOverTheNumbersType:
+    """While the QR contradicts the number, the 606 holds the record with
+    «NCF con error» alone, whatever the number's own type says."""
+
+    @pytest.mark.parametrize("declared", [True, False], ids=["declared", "no_declaration"])
+    @pytest.mark.parametrize(
+        ("shown", "document"),
+        [("E32", "E31"), ("B02", "E31"), ("E32", "B01"), ("E31", "E32")],
+    )
+    def test_a_number_its_qr_contradicts_is_held_with_one_reason(
+        self, shown, document, declared
+    ):
+        record = numbered(number(shown), number(document), declared=declared)
+        row, manifest, lines = registros(record)
+        assert (row.ready, row.missing, row.export_line) == (False, ("invalid_ncf",), False)
+        assert not_ready(row) == 1
+        assert lines == []
+        assert [(issue["code"], issue["field"]) for issue in manifest["issues"]] == [
             ("fiscal_ncf_type_differs", "ncf")
         ]
-        assert missing_items(record, found) == ("invalid_ncf",)
-        assert "fiscal_ncf_type_differs" in codes(one(record))
 
-    def test_other_digits_of_the_qrs_type_keep_the_606_line(self):
-        record = with_ecf(purchase(), number("E31"), number("E31"))
-        assert hard_rejects(record, MapRegistry({})) == []
+    def test_a_held_purchase_in_another_currency_is_held_the_same(self):
+        record = replace(numbered(number("E32"), number("E31")), currency="USD")
+        [row] = with_export_verdicts(
+            (rows((record,))[0].model_copy(update={"currency": "USD"}),),
+            line_assessments((record,), rnc="199990013", captured_on=CAPTURED),
+        )
+        assert (row.ready, row.missing) == (False, ("invalid_ncf",))
+
+    def test_the_number_fixed_to_the_qrs_type_goes_into_the_606_with_its_itbis(self):
+        document = number("E31")
+        record = numbered(number("E31"), document)
+        row, manifest, lines = registros(record)
+        assert (row.ready, row.missing, row.export_line) == (True, (), True)
+        assert not_ready(row) == 0
+        assert manifest["issues"] == []
+        [line] = lines
+        written = dict(zip((name for name, _ in COLUMNS["606"]), line, strict=True))
+        assert Decimal(written["itbis"]) == Decimal(fact_value(record, "itbis"))
+
+    @pytest.mark.parametrize("document", ["E32", None], ids=["qr_agrees", "no_qr"])
+    def test_a_consumer_number_nothing_contradicts_stays_a_clean_row_off_the_606(
+        self, document
+    ):
+        record = numbered(number("E32"), number(document) if document else None, declared=False)
+        row, manifest, lines = registros(record)
+        assert (row.ready, row.missing, row.export_line) == (True, (), False)
+        assert not_ready(row) == 0
+        assert manifest["issues"] == []
+        assert lines == []
+        [item] = manifest["reconciliation"]
+        assert item["reason"] == "b02_purchase_not_reportable_in_606"
+
+    def test_the_read_never_holds_the_606_line(self):
+        """Only the QR witnesses the 606. A read the number contradicts is a
+        plain flag the accept clears, so the accepted line is written."""
+
+        record = numbered(number("E31"), None)
+        row, manifest, lines = registros(record)
+        assert (row.ready, row.missing, row.export_line) == (True, (), True)
         assert "fiscal_ncf_type_differs" not in codes(one(record))
-
-    def test_with_no_qr_the_606_line_is_kept(self):
-        record = with_ecf(purchase(), number("E31"), None)
-        assert hard_rejects(record, MapRegistry({})) == []
+        assert len(lines) == 1
 
 
 class TestTheBandejaList:

@@ -3224,7 +3224,10 @@ record is accepted only by an approve request that names its gaps in
 `accept_gaps` (see the Listos rule), and `confirm` no longer changes what the
 approval refuses. The 606 export still refuses the
 same check digit and NCF format, and a number of another type than its QR
-(`fiscal_ncf_type_differs`, Registros reason `invalid_ncf`). Month close lists a present but malformed NCF
+(`fiscal_ncf_type_differs`, Registros reason `invalid_ncf`). That hold comes
+before anything the number's own type decides: a consumer number (`B02`,
+`E32`) its QR contradicts is held, not kept off the 606, and while it stands
+`invalid_ncf` is the record's one reason. Month close lists a present but malformed NCF
 in `ncf_malformed` as well as in `missing_ncf`; the reason codes are unchanged.
 The web reads the Spanish for these flags from `business.dossier.review_flag`.
 `ncf_type_differs` says the `ncf_malformed` title alone, in the problem list

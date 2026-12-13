@@ -7,7 +7,13 @@ against the read nothing holds it. Other digits of the same type are a fix."""
 from __future__ import annotations
 
 from urllib.parse import urlencode
+from uuid import uuid4
 
+from argus.domain.business.contracts.actions import ReviewDraft
+from argus.domain.business.contracts.dgii import FiscalReview
+from argus.domain.business.dgii_columns import COLUMNS
+from argus.domain.business.reporting_query import ReportRequest
+from argus.domain.business.reporting_store import read_report
 from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 
 from tests.test_business_approval_fiscal_postgres import (
@@ -27,6 +33,7 @@ from tests.test_business_approval_fiscal_postgres import (
 READ = "E310000000011"
 SAME_TYPE = "E310000000012"
 OTHER_TYPE = "E450000000013"
+CONSUMER = "E320000000014"
 
 
 def qr(encf: str):
@@ -128,3 +135,74 @@ def test_a_new_edit_to_the_number_is_judged_again(actions):  # noqa: F811
     view = service.dossier(context, draft)
     assert view.facts.fiscal.ecf.value == SAME_TYPE
     assert "ncf_type_differs" not in dict(flags(view))
+
+
+def registros_row(service, context, draft, **filters):
+    """The record's Registros row, None when the filters leave it out."""
+
+    rows = read_report(service.authority, context, ReportRequest(filters=filters)).items
+    return next((row for row in rows if str(row.draft_id) == str(draft)), None)
+
+
+def correct_number(service, context, draft, number):
+    """A person fixes the accepted record's number and gives its 606 answers."""
+
+    result = service.review(
+        context,
+        draft,
+        ReviewDraft(
+            version=service.dossier(context, draft).version,
+            dgii=FiscalReview.model_validate(
+                {
+                    "fiscal": {"rnc": SUPPLIER, "ncf": number, "itbis": "180.00"},
+                    "declaration": saved_declaration(
+                        category="09", services_amount="0.00", goods_amount="1000.00"
+                    ),
+                }
+            ),
+        ),
+        str(uuid4()),
+    )
+    assert result.outcome == "applied", result
+
+
+def test_a_consumer_number_its_qr_calls_a_credit_is_held_until_fixed(actions):  # noqa: F811
+    service, context = actions
+    receipt = colmado(ncf=None, ecf=CONSUMER)
+    draft, version = receipt_draft(service, context, receipt, "DOP", dgii_qr=qr(READ))
+    assert ("ncf_type_differs", True) in flags(service.dossier(context, draft))
+    version = reviewed(service, context, draft, version)
+
+    assert approve(service, context, draft, version).outcome == "applied"
+    row = registros_row(service, context, draft)
+    assert (row.ready, row.missing) == (False, ("invalid_ncf",))
+    assert registros_row(service, context, draft, ready=False) is not None
+    assert service.dossier(context, draft).missing == ("invalid_ncf",)
+    lines, issues = lines_606(service, context)
+    assert lines == []
+    assert [issue["code"] for issue in issues] == ["fiscal_ncf_type_differs"]
+
+    correct_number(service, context, draft, READ)
+    assert "ncf_type_differs" not in dict(flags(service.dossier(context, draft)))
+    row = registros_row(service, context, draft)
+    assert (row.ready, row.missing) == (True, ())
+    lines, issues = lines_606(service, context)
+    assert issues == []
+    [line] = lines
+    written = dict(zip((name for name, _ in COLUMNS["606"]), line.split("|"), strict=True))
+    assert (written["ncf"], written["itbis"]) == (READ, "180.00")
+
+
+def test_a_consumer_number_its_qr_agrees_with_stays_off_the_606_unheld(actions):  # noqa: F811
+    service, context = actions
+    receipt = colmado(ncf=None, ecf=CONSUMER)
+    draft, version = receipt_draft(
+        service, context, receipt, "DOP", dgii_qr=qr("E320000000099")
+    )
+    assert "ncf_type_differs" not in dict(flags(service.dossier(context, draft)))
+    version = reviewed(service, context, draft, version)
+
+    assert approve(service, context, draft, version).outcome == "applied"
+    row = registros_row(service, context, draft)
+    assert (row.ready, row.missing) == (True, ())
+    assert lines_606(service, context) == ([], [])
