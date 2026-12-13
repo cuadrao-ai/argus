@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { createInstance } from "i18next";
+import type { ComponentProps } from "react";
 import { I18nextProvider } from "react-i18next";
 import { ChatWorkspaceProvider, type ChatWorkspace } from "@/components/chat/ChatWorkspace";
+import type FeedbackDialogComponent from "@/components/feedback/FeedbackDialog";
 import spanish from "@/public/locales/es-419/common.json";
 
 const originalFetch = globalThis.fetch;
@@ -149,3 +151,69 @@ test("search feedback requires a topic, posts only the approved context, then sh
     assert.equal(document.querySelector("img")?.getAttribute("width"), "168");
   } finally { await act(async () => root.unmount()); globalThis.fetch = prior; }
 });
+
+
+type FeedbackForm = Pick<ComponentProps<typeof FeedbackDialogComponent>, "type" | "rating" | "search">;
+
+async function openFeedbackForm(props: FeedbackForm) {
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { default: FeedbackDialog } = await import("@/components/feedback/FeedbackDialog");
+  const i18n = createInstance();
+  await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><FeedbackDialog isOpen onClose={() => {}} {...props} /></I18nextProvider>));
+  return { act, unmount: () => act(async () => root.unmount()) };
+}
+
+for (const entry of ["report", "error"] as const) {
+  for (const label of [spanish.feedback.bug.expected_field, spanish.feedback.bug.actual_field]) {
+    test(`${entry} feedback counts and caps ${label} at 500`, async () => {
+      const { act, unmount } = await openFeedbackForm({ type: entry === "report" ? "general" : "bug" });
+      try {
+        if (entry === "report") {
+          await act(async () => document.querySelector<HTMLButtonElement>("[data-feedback-picker]")!.click());
+          await act(async () => document.querySelector<HTMLButtonElement>('[data-feedback-option="bug"]')!.click());
+        }
+        const field = [...document.querySelectorAll("label")].find((node) => node.textContent === label)?.control;
+        assert.ok(field instanceof HTMLTextAreaElement, "the answer has a labelled textarea");
+        const counter = () => field.nextElementSibling?.textContent?.trim();
+        const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+        assert.equal(counter(), "0/500");
+        await act(async () => {
+          setValue.call(field, "café");
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        assert.equal(counter(), "4/500");
+        await act(async () => {
+          setValue.call(field, "a".repeat(501));
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        assert.equal(field.value.length, 500);
+        assert.equal(counter(), "500/500");
+      } finally { await unmount(); }
+    });
+  }
+}
+
+const footerForms: ReadonlyArray<readonly [string, FeedbackForm]> = [
+  ["general", { type: "general" }],
+  ["bug", { type: "bug" }],
+  ["feature", { type: "feature" }],
+  ["rating", { type: "rating", rating: "negative" }],
+  ["search", { type: "general", search: { business_id: "918f4ea0-7387-4800-ad84-0413005e94f1", query: "mandarina", records: [] } }],
+];
+
+for (const [name, props] of footerForms) {
+  test(`${name} feedback has no retired footer`, async () => {
+    const { unmount } = await openFeedbackForm(props);
+    try {
+      const text = document.body.textContent ?? "";
+      assert.equal(text.includes("No se adjunta la conversación ni información de contacto."), false);
+      assert.ok(![...document.querySelectorAll("button")].some((button) => button.textContent?.trim() === spanish.common.learn_more));
+      assert.equal(text.includes(spanish.feedback.search.attached), name === "search");
+    } finally { await unmount(); }
+  });
+}

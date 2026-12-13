@@ -112,7 +112,6 @@
     },
     "error": "Error al enviar comentarios. Inténtalo de nuevo.",
     "error_too_many_requests": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
-    "footer_note": "No se adjunta la conversación ni información de contacto.",
     "tags": {
       "positive": {
         "accurate": "Preciso y completo",
