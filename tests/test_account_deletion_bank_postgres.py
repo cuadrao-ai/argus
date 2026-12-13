@@ -169,7 +169,7 @@ def owner(lane):  # noqa: ANN001, ANN201, F811
     with psycopg.connect(DSN) as db, db.transaction():
         db.execute(
             "insert into public.profiles (id, email) values (%s, %s)",
-            (user_id, f"household-{user_id}@example.test"),
+            (user_id, f"erasure-{user_id}@example.test"),
         )
         space_id, account_id = _bank_rows(db, user_id)
     try:

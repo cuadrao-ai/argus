@@ -518,11 +518,11 @@ def test_admission_refusal_is_distinct_from_started_failure(enabled, code, statu
 def test_unreadable_admission_state_is_unavailable_not_accepted(enabled, code):
     from argus.domain.account_deletion.service import AccountDeletionService
 
-    households = MagicMock()
-    households.connection.side_effect = RuntimeError("database unavailable")
+    connections = MagicMock()
+    connections.connection.side_effect = RuntimeError("database unavailable")
     admin = MagicMock()
     service = AccountDeletionService(
-        connections=households, auth_admin=admin, revoker=None, analytics=MagicMock()
+        connections=connections, auth_admin=admin, revoker=None, analytics=MagicMock()
     )
     body = {"confirm": True}
     if code is not None:

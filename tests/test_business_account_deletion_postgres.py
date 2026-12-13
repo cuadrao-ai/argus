@@ -633,7 +633,7 @@ def test_owner_admission_query_failure_never_reports_progress(custody, monkeypat
     w = custody
     auth = MagicMock()
     service = command(w, auth=auth)
-    connection = service._households.connection
+    connection = service._connections.connection
 
     class UnavailableOwnership:
         def __init__(self, db):
@@ -652,7 +652,7 @@ def test_owner_admission_query_failure_never_reports_progress(custody, monkeypat
         with connection() as db:
             yield UnavailableOwnership(db)
 
-    monkeypatch.setattr(service._households, "connection", unavailable)
+    monkeypatch.setattr(service._connections, "connection", unavailable)
     with pytest.raises(
         AccountDeletionAdmissionError, match="account_deletion_unavailable"
     ):
