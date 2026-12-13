@@ -6,7 +6,8 @@ import base64
 import binascii
 import json
 import re
-from typing import Literal
+import zlib
+from typing import Annotated, Literal
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -24,7 +25,8 @@ from scripts.ops.production_migration_gate import (
 MAX_RECEIPT = 60_000
 CHALLENGE_TTL = 900
 CLOCK_SKEW = 30
-_SCHEMA = "cuadrao.migration-ledger.v1"
+_PACKED_PREFIX = b"\x02"
+_MAX_DECODED_BYTES = 1_048_576
 _SHA = r"^[0-9a-f]{40}$"
 
 
@@ -62,15 +64,63 @@ class Challenge(BaseModel):
             raise MigrationGateError("ledger challenge expired or is not yet valid")
 
 
-class Receipt(BaseModel):
+class _ReceiptHeader(BaseModel):
     model_config = ConfigDict(
         extra="forbid", frozen=True, strict=True, hide_input_in_errors=True
     )
 
-    schema_id: Literal["cuadrao.migration-ledger.v1"]
     challenge: Challenge
     read_at: int = Field(gt=0)
+
+
+class _LegacyReceipt(_ReceiptHeader):
+    schema_id: Literal["cuadrao.migration-ledger.v1"]
     rows: list[LedgerMigration] = Field(max_length=400)
+
+
+# Accept JSON arrays as tuples without relaxing validation of their values.
+_EncodedDigest = Annotated[str, Field(min_length=43, max_length=43)]
+_PackedRow = Annotated[
+    tuple[str, str, int | None, _EncodedDigest | None, _EncodedDigest | None],
+    Field(strict=False),
+]
+
+
+class _PackedReceipt(_ReceiptHeader):
+    rows: list[_PackedRow]
+
+
+def _pack_row(row: LedgerMigration) -> _PackedRow:
+    return (
+        row.version,
+        row.name,
+        row.statement_count,
+        _pack_digest(row.statements_sha256),
+        _pack_digest(row.singleton_sha256),
+    )
+
+
+def _pack_digest(digest: str | None) -> str | None:
+    return _encode(bytes.fromhex(digest)) if digest is not None else None
+
+
+def _unpack_row(row: _PackedRow) -> LedgerMigration:
+    version, name, count, statements, singleton = row
+    return LedgerMigration(
+        version=version,
+        name=name,
+        statement_count=count,
+        statements_sha256=_decode(statements).hex() if statements is not None else None,
+        singleton_sha256=_decode(singleton).hex() if singleton is not None else None,
+    )
+
+
+def _inflate(payload: bytes) -> bytes:
+    stream = zlib.decompressobj()
+    decoded = stream.decompress(payload, max_length=_MAX_DECODED_BYTES + 1)
+    if len(decoded) > _MAX_DECODED_BYTES or not stream.eof or stream.unused_data:
+        raise ValueError("invalid compressed ledger receipt")
+    return decoded
 
 
 def _encode(value: bytes) -> str:
@@ -125,18 +175,18 @@ def sign_receipt(
     challenge.require_fresh(read_at)
     _require_unique_versions(rows)
     key = signing_key(private_key) if isinstance(private_key, str) else private_key
-    receipt = Receipt.model_validate(
-        {
-            "schema_id": _SCHEMA,
-            "challenge": challenge,
-            "read_at": read_at,
-            "rows": sorted(rows, key=lambda row: row.version),
-        }
+    receipt = _PackedReceipt(
+        challenge=challenge,
+        read_at=read_at,
+        rows=[_pack_row(row) for row in sorted(rows, key=lambda row: row.version)],
     )
-    payload = receipt.model_dump_json().encode()
+    decoded = receipt.model_dump_json().encode()
+    payload = _PACKED_PREFIX + zlib.compress(decoded, level=9)
     token = f"{_encode(payload)}.{_encode(key.sign(payload))}"
-    if len(token) > MAX_RECEIPT - 128:
-        raise MigrationGateError("ledger receipt exceeds the size limit")
+    if len(token) > MAX_RECEIPT - 128 or len(decoded) > _MAX_DECODED_BYTES:
+        raise MigrationGateError(
+            f"ledger receipt exceeds the size limit (rows={len(rows)}, receipt_length={len(token)})"
+        )
     return token
 
 
@@ -152,13 +202,20 @@ def verify_receipt(
             base64.b64decode(public_key, validate=True)
         )
         verifier.verify(signature, payload)
-        receipt = Receipt.model_validate(_parse_json(payload))
-    except (InvalidSignature, ValueError, ValidationError):
+        if payload.startswith(_PACKED_PREFIX):
+            receipt = _PackedReceipt.model_validate(
+                _parse_json(_inflate(payload[len(_PACKED_PREFIX) :]))
+            )
+            rows = [_unpack_row(row) for row in receipt.rows]
+        else:
+            receipt = _LegacyReceipt.model_validate(_parse_json(payload))
+            rows = receipt.rows
+    except (InvalidSignature, ValueError, ValidationError, zlib.error):
         raise MigrationGateError("ledger receipt could not be authenticated") from None
     if receipt.challenge != challenge:
         raise MigrationGateError("ledger receipt does not match the trusted challenge")
     challenge.require_fresh(receipt.read_at)
     if receipt.read_at > now + CLOCK_SKEW:
         raise MigrationGateError("ledger receipt time is in the future")
-    _require_unique_versions(receipt.rows)
-    return receipt.rows
+    _require_unique_versions(rows)
+    return rows
