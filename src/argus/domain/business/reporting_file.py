@@ -470,8 +470,9 @@ def _table_cell(row: ReportRecord, key: FileColumn, locale: FileLocale) -> Cell:
     if key == "itbis_amount":
         return _amount(row.itbis_amount) if row.currency else None
     if key == "stage":
-        state = "ready" if row.ready else "not_ready"
-        return _WORDS[locale][f"business.transactions.layout.workflow.{state}"]
+        if row.ready:
+            return None
+        return _WORDS[locale]["business.transactions.layout.workflow.not_ready"]
     if key == "note":
         return row.note
     if key == "attachment":

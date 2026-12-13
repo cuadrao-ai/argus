@@ -30,7 +30,6 @@ PATHS = (
     "business.transactions.layout.overview.sales",
     "business.transactions.layout.workflow.missing",
     "business.transactions.layout.workflow.not_ready",
-    "business.transactions.layout.workflow.ready",
     "common.no",
     "common.yes",
 )
