@@ -29,7 +29,7 @@ from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessResolution, fiscal_value
 from argus.domain.business.receipts import read_attention
 from argus.domain.business.record_origin import DraftArrival, first_draft_sources
-from argus.domain.business.review_flags import review_flags
+from argus.domain.business.review_flags import NumberWitness, read_number, review_flags
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.email_intake.store import email_draft_standings
 from argus.domain.ingestion.reconcile.model import ImportEvent
@@ -84,6 +84,22 @@ def attachment_reads(
         if ids & pending:
             reads[draft_id] = "reading"
     return reads
+
+
+def read_numbers(tx: ActionTransaction, draft_ids: Sequence[UUID]) -> dict[str, str | None]:
+    """Each draft's reader's original number (``review_flags.read_number``)."""
+
+    rows = tx.rows(
+        "select draft_id,actor->>'actor_kind' as actor_kind,after_facts->'fiscal' as fiscal"
+        " from public.business_draft_revisions"
+        " where space_id=%s and draft_id=any(%s) and actor->>'actor_kind'='extractor'"
+        " order by draft_id,version",
+        (tx.context.actor.space_id, list(draft_ids)),
+    )
+    found: dict[str, list[tuple[str, Any]]] = {}
+    for row in rows:
+        found.setdefault(str(row["draft_id"]), []).append((row["actor_kind"], row["fiscal"]))
+    return {draft_id: read_number(history) for draft_id, history in found.items()}
 
 
 def _upload_years(
@@ -220,6 +236,7 @@ def draft_standings(
     repeated = repeated_comprobantes(tx, drafts.values())
     accounts = record_context(tx).accounts
     registry = rnc_registry(tx)
+    read = read_numbers(tx, ids)
     found = {}
     for draft_id, event in drafts.items():
         resolution = BusinessResolution.model_validate(event.resolution["business"])
@@ -230,7 +247,12 @@ def draft_standings(
         found[event.id] = _standing(
             event, resolution,
             blocked=blocked,
-            flags=review_flags(facts, registry, declaration=resolution.dgii),
+            flags=review_flags(
+                facts,
+                registry,
+                declaration=resolution.dgii,
+                witness=NumberWitness(qr=resolution.dgii_qr, read=read.get(event.id)),
+            ),
             read=reads.get(draft_id, "none"),
             repeated=draft_id in repeated,
             uploaded=uploaded.get(draft_id),

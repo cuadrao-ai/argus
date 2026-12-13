@@ -31,6 +31,7 @@ from argus.domain.business.missing_reasons import (
     words,
 )
 from argus.domain.business.purchase_review import stated_id_type
+from argus.domain.business.review_flags import NumberWitness, ncf_type_flag
 from argus.domain.business.rnc_registry import RncRecord, RncRegistry
 
 # Missing values in these 606 fields are valid and export as zero.
@@ -244,6 +245,16 @@ def hard_rejects(record: FiscalRecord, registry: RncRegistry) -> list[dict]:
         issues.append(_reject(record, "fiscal_identity_check_digit", "rnc"))
     if presented and number is None:
         issues.append(_reject(record, "fiscal_ncf_malformed", "ncf"))
+    contradicted = ncf_type_flag(presented, NumberWitness(qr=record.dgii_qr))
+    if contradicted is not None and contradicted.confirm:
+        issues.append(
+            {
+                "code": "fiscal_ncf_type_differs",
+                "activity_id": record.activity_id,
+                "field": "ncf",
+                "message_key": "invalid_ncf",
+            }
+        )
     withheld = amount_or_zero(declaration.itbis_withheld) + amount_or_zero(
         declaration.income_withheld
     )

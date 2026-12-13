@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from argus.domain.business.amount_inheritance import inherits
+from argus.domain.business.contracts.checks import DgiiQr
 from argus.domain.business.contracts.dgii import (
     MONEY_LIMIT,
     MONEY_PATTERN,
@@ -61,6 +62,9 @@ class FiscalRecord:
     personal: bool = False
     include_606: bool | None = None
     fiscal_overrides: tuple[str, ...] | None = None
+    #: The DGII QR the receipt carried: its e-NCF witnesses the record's number
+    #: (``review_flags.ncf_type_flag``).
+    dgii_qr: DgiiQr | None = None
 
 
 def reportable_607(value: str | None) -> bool:

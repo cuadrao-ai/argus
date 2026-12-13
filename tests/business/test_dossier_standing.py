@@ -182,6 +182,7 @@ def senders(monkeypatch):  # noqa: ANN001, ANN201
         "review_questions": lambda tx, ids: {},
         "attachment_reads": lambda tx, ids, *, live_siblings=False: {draft_id: "finished" for draft_id in ids},
         "_upload_years": lambda tx, ids: {},
+        "read_numbers": lambda tx, ids: {},
         "repeated_comprobantes": lambda tx, events: {},
         "record_context": lambda tx: SimpleNamespace(accounts=()),
         "rnc_registry": lambda tx: None,

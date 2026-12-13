@@ -499,6 +499,7 @@ def projected_records(
             personal=is_personal(facts),
             include_606=fiscal_inclusion(facts),
             fiscal_overrides=resolution.fiscal_overrides,
+            dgii_qr=resolution.dgii_qr,
         )
         dependency = hashlib.sha256(
             _json(
