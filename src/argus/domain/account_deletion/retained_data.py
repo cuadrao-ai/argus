@@ -19,21 +19,19 @@ class RetainedDataResult:
     events: list[tuple[str, str, str | None, str]] = field(default_factory=list)
 
 
-def _close_scope(connection: Any, repository: Any, household_id: str, now: datetime) -> None:
+def _close_scope(
+    connection: Any, repository: Any, household_id: str, now: datetime
+) -> None:
     for (member,) in connection.execute(
         "select user_id from public.household_members where household_id=%s and left_at is null order by user_id",
         (household_id,),
     ).fetchall():
-        retain_membership(
-            connection, household_id, str(member), now, repository
-        )
+        retain_membership(connection, household_id, str(member), now, repository)
     for (owner,) in connection.execute(
         "select distinct owner_user_id from public.household_plan_bindings where household_id=%s and departed_at is null and revoked_at is null order by owner_user_id",
         (household_id,),
     ).fetchall():
-        archive_owner(
-            connection, household_id, str(owner), now, repository
-        )
+        archive_owner(connection, household_id, str(owner), now, repository)
     connection.execute(
         "update public.households set status = 'closed', closed_at = %s"
         " where id = %s and status = 'active'",
@@ -56,10 +54,10 @@ def _close_scope(connection: Any, repository: Any, household_id: str, now: datet
     )
 
 
-def _end_membership(connection: Any, repository: Any, household_id: str, user_id: str, now: datetime) -> None:
-    retain_membership(
-        connection, household_id, user_id, now, repository
-    )
+def _end_membership(
+    connection: Any, repository: Any, household_id: str, user_id: str, now: datetime
+) -> None:
+    retain_membership(connection, household_id, user_id, now, repository)
     archive_owner(connection, household_id, user_id, now, repository)
     connection.execute(
         "update public.household_members set left_at = %s"

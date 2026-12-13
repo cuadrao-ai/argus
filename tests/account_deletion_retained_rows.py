@@ -174,10 +174,12 @@ def seed_retained_group(connection, owner, name="Retained fixture") -> tuple[str
 
 
 def add_retained_member(connection, group, user, name="Member") -> str:
-    return str(connection.execute(
-        "insert into public.household_members (household_id,user_id,display_name) values (%s,%s,%s) returning id",
-        (group, user, name),
-    ).fetchone()[0])
+    return str(
+        connection.execute(
+            "insert into public.household_members (household_id,user_id,display_name) values (%s,%s,%s) returning id",
+            (group, user, name),
+        ).fetchone()[0]
+    )
 
 
 def seed_retired_invite(connection, group, owner, now, *, token_hash, digest) -> str:
@@ -195,7 +197,9 @@ def seed_retired_invite(connection, group, owner, now, *, token_hash, digest) ->
     return str(iid)
 
 
-def seed_grant(db, group, account_id, owner, owner_member, receiver_member, permission="edit"):
+def seed_grant(
+    db, group, account_id, owner, owner_member, receiver_member, permission="edit"
+):
     db.execute(
         "insert into public.household_account_grants "
         "(household_id,account_id,owner_user_id,owner_membership_id,recipient_membership_id,permission) "
@@ -204,7 +208,9 @@ def seed_grant(db, group, account_id, owner, owner_member, receiver_member, perm
     )
 
 
-def seed_plan(db, records, group, owner, member, kind, fields, participants=(), responsibilities=()):
+def seed_plan(
+    db, records, group, owner, member, kind, fields, participants=(), responsibilities=()
+):
     from uuid import uuid4
 
     from argus.domain.owner_scope import PERSONAL
@@ -221,7 +227,9 @@ def seed_plan(db, records, group, owner, member, kind, fields, participants=(), 
     if kind == "budget":
         request = BudgetCreate.model_validate(fields)
         body = request.model_dump(mode="json", exclude={"limit"}) | dict(
-            id=str(uuid4()), version=1, archived=False,
+            id=str(uuid4()),
+            version=1,
+            archived=False,
             limit_minor=model.positive(request.limit, request.currency),
         )
         budgets.validate(body, accounts, state)
@@ -250,18 +258,28 @@ def seed_plan(db, records, group, owner, member, kind, fields, participants=(), 
         from psycopg import sql
 
         db.execute(
-            sql.SQL("insert into public.{} (id,user_id,body) values (%s,%s,%s)").format(sql.Identifier(table_name)),
+            sql.SQL("insert into public.{} (id,user_id,body) values (%s,%s,%s)").format(
+                sql.Identifier(table_name)
+            ),
             (body["id"], owner, Jsonb(body)),
         )
     from psycopg import sql
 
-    binding = str(db.execute(
-        sql.SQL(
-            "insert into public.household_plan_bindings (household_id,owner_membership_id,owner_user_id,kind,{},first_shared_revision) "
-            "values (%s,%s,%s,%s,%s,1) returning id"
-        ).format(sql.Identifier(ref)),
-        (group, member, owner, kind, body["id"]),
-    ).fetchone()[0])
+    binding = str(
+        db.execute(
+            sql.SQL(
+                "insert into public.household_plan_bindings (household_id,owner_membership_id,owner_user_id,kind,{},first_shared_revision) "
+                "values (%s,%s,%s,%s,%s,1) returning id"
+            ).format(sql.Identifier(ref)),
+            (group, member, owner, kind, body["id"]),
+        ).fetchone()[0]
+    )
+    db.execute(
+        "insert into public.household_plan_receipts"
+        " (actor_id,membership_id,operation,idempotency_key,identity_hash,binding_id)"
+        " values (%s,%s,'create',%s,'retained-fixture',%s)",
+        (owner, member, str(uuid4()), binding),
+    )
     for participant in participants:
         db.execute(
             "insert into public.household_plan_participants (binding_id,household_id,membership_id,permission,granted_revision) "
@@ -278,10 +296,19 @@ def seed_plan(db, records, group, owner, member, kind, fields, participants=(), 
                 " values (%s,%s,%s,1,%s,%s,%s)",
                 (kind, body["id"], owner, responsible, amount_minor, NOW.date()),
             )
-    return {"id": body["id"], "body": body, "binding": binding, "owner": owner, "ref": ref, "kind": kind}
+    return {
+        "id": body["id"],
+        "body": body,
+        "binding": binding,
+        "owner": owner,
+        "ref": ref,
+        "kind": kind,
+    }
 
 
-def seed_contribution(db, repository, plan_row, actor, member, account_id, amount, *, target=None, note=None):
+def seed_contribution(
+    db, repository, plan_row, actor, member, account_id, amount, *, target=None, note=None
+):
     from uuid import uuid4
 
     from argus.domain.owner_scope import PERSONAL
@@ -304,28 +331,59 @@ def seed_contribution(db, repository, plan_row, actor, member, account_id, amoun
         occurred_at=NOW,
         time_zone="UTC",
         note=note,
-        **({"source_account_id":account_id,"destination_account_id":target} if target else {"account_id":account_id}),
+        **(
+            {"source_account_id": account_id, "destination_account_id": target}
+            if target
+            else {"account_id": account_id}
+        ),
     )
     result = plan(canonical.records, req, None, NOW, actor_id=actor)
     account_owners = {r.account.id: r.account.user_id for r in canonical.records}
     persist(db, actor, result, account_owners)
     canonical = canonical_groups.load(repository, db, owners, scope=PERSONAL)
-    activity = render_activity(result.activity_id, canonical.history[result.activity_id], result.revision)
+    activity = render_activity(
+        result.activity_id, canonical.history[result.activity_id], result.revision
+    )
     accepted = dict(
-        kind=activity["kind"], currency=activity["currency"],
-        legs=[(leg["role"],leg["account_id"]) for leg in activity["legs"]],
-        date=NOW.date().isoformat(), counting=True, treatment="add",
+        kind=activity["kind"],
+        currency=activity["currency"],
+        legs=[(leg["role"], leg["account_id"]) for leg in activity["legs"]],
+        date=NOW.date().isoformat(),
+        counting=True,
+        treatment="add",
     )
     if target:
-        accepted.update(source_account_id=account_id, destination_account_id=target, destination_owner_id=account_owners[target])
-        accepted["reviewed_personal_minor"] = goal_projection.contribution_minor(activity, accepted, canonical.records)
+        accepted.update(
+            source_account_id=account_id,
+            destination_account_id=target,
+            destination_owner_id=account_owners[target],
+        )
+        accepted["reviewed_personal_minor"] = goal_projection.contribution_minor(
+            activity, accepted, canonical.records
+        )
     claim = str(uuid4())
-    purpose = {"budget":"spending","bill":"bill_payment","goal":"goal_saving"}[plan_row["kind"]]
+    purpose = {"budget": "spending", "bill": "bill_payment", "goal": "goal_saving"}[
+        plan_row["kind"]
+    ]
     db.execute(
-        sql.SQL("insert into public.financial_plan_links"
-        " (claim_id,user_id,binding_id,contributor_membership_id,purpose,{},snapshot,attribution,activity_owner_id,activity_id,activity_revision)"
-        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)").format(sql.Identifier(plan_row["ref"])),
-        (claim,plan_row["owner"],plan_row["binding"],member,purpose,plan_row["id"],Jsonb({}),Jsonb(accepted),actor,result.activity_id,result.revision),
+        sql.SQL(
+            "insert into public.financial_plan_links"
+            " (claim_id,user_id,binding_id,contributor_membership_id,purpose,{},snapshot,attribution,activity_owner_id,activity_id,activity_revision)"
+            " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
+        ).format(sql.Identifier(plan_row["ref"])),
+        (
+            claim,
+            plan_row["owner"],
+            plan_row["binding"],
+            member,
+            purpose,
+            plan_row["id"],
+            Jsonb({}),
+            Jsonb(accepted),
+            actor,
+            result.activity_id,
+            result.revision,
+        ),
     )
     return claim
 
@@ -335,7 +393,14 @@ def seed_allocation(db, plan_row, actor, member, account_id):
         "insert into public.financial_goal_allocations"
         " (goal_id,goal_owner_id,account_id,account_owner_id,unlinked_minor,ordinal,binding_id,contributor_membership_id)"
         " values (%s,%s,%s,%s,1500,0,%s,%s)",
-        (plan_row["id"],plan_row["owner"],account_id,actor,plan_row["binding"],member),
+        (
+            plan_row["id"],
+            plan_row["owner"],
+            account_id,
+            actor,
+            plan_row["binding"],
+            member,
+        ),
     )
 
 
@@ -346,7 +411,12 @@ def seed_invitation_history(db, group, sender, member, accepted_by, now, hasher)
     from tests.account_deletion_fixtures import key
 
     invite = seed_retired_invite(
-        db, group, sender, now, token_hash=hash_token(key()), digest=hasher.digest(new_code())
+        db,
+        group,
+        sender,
+        now,
+        token_hash=hash_token(key()),
+        digest=hasher.digest(new_code()),
     )
     db.execute(
         "update public.household_invitations set accepted_by=%s,accepted_at=%s,accepted_membership_id=%s where id=%s",
@@ -360,7 +430,9 @@ def seed_invitation_history(db, group, sender, member, accepted_by, now, hasher)
 
 
 def seed_departure(db, group, member, now, *, binding=None):
-    db.execute("update public.household_members set left_at=%s where id=%s", (now, member))
+    db.execute(
+        "update public.household_members set left_at=%s where id=%s", (now, member)
+    )
     if binding:
         db.execute(
             "update public.household_plan_bindings set departed_at=%s,retained_revision=1 where id=%s",

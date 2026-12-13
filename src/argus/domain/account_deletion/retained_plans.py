@@ -42,7 +42,9 @@ def definition(c: Any, kind: str, identifier: str, owner: str, revision=None) ->
     return row[0]
 
 
-def _active_binding(c: Any, hid: str, owner: str, mid: str, kind: str, identifier: str) -> dict:
+def _active_binding(
+    c: Any, hid: str, owner: str, mid: str, kind: str, identifier: str
+) -> dict:
     row = c.execute(
         "select id from public.household_plan_bindings where household_id=%s "
         "and owner_user_id=%s and owner_membership_id=%s and kind=%s and definition_id=%s "
@@ -62,6 +64,7 @@ def members(c: Any, hid: str) -> dict[str, dict]:
             (hid,),
         ).fetchall()
     }
+
 
 def _retained_links(connection: Any, user_id: str) -> list[dict[str, Any]]:
     """Current canonical consent supplies internal claim dependencies only."""
@@ -89,6 +92,7 @@ def _retained_links(connection: Any, user_id: str) -> list[dict[str, Any]]:
             (user_id,),
         ).fetchall()
     ]
+
 
 def _claims(c, b):
     result = {}
@@ -120,6 +124,7 @@ def _claims(c, b):
             **{table(b["kind"])[2]: b["definition_id"]},
         )
     return result
+
 
 def _activities(c, b, canonical, claimed):
     actual = {
@@ -169,12 +174,16 @@ def _activities(c, b, canonical, claimed):
         } | retained
     return actual
 
+
 def _pool_facts(c, repository, owner):
     state = storage.load(c, owner)
-    storage.attach_activity_context(c, owner, repository, state, _retained_links(c, owner))
+    storage.attach_activity_context(
+        c, owner, repository, state, _retained_links(c, owner)
+    )
     records = load_owner(repository, c, owner, scope=PERSONAL)
     amounts, _, __ = goal_projection.pool_assignments(state, records)
     return goal_projection.pool_facts(state, records, amounts)
+
 
 def _applied(c, repository, b, body, canonical, claimed, actual, pools):
     values = {}
@@ -234,6 +243,7 @@ def _applied(c, repository, b, body, canonical, claimed, actual, pools):
         values[cid] = applied
     return values
 
+
 def _allocation_values(c, b, repository, pools):
     if b["kind"] != "goal":
         return {}
@@ -251,9 +261,14 @@ def _allocation_values(c, b, repository, pools):
             pools[owner] = _pool_facts(c, repository, owner)
         facts = pools.get(owner, {})
         result[str(identifier)] = (
-            amount if amount == 0 or ended is None and facts.get(aid, {}).get("state") == "backed" else None
+            amount
+            if amount == 0
+            or ended is None
+            and facts.get(aid, {}).get("state") == "backed"
+            else None
         )
     return result
+
 
 def _selected_budget_facts(b, body, claimed, actual):
     selected = {}
@@ -278,6 +293,7 @@ def _selected_budget_facts(b, body, claimed, actual):
         if public_scope or explicit:
             selected[item["activity_id"]] = item
     return selected
+
 
 def retain_membership(c, hid, user_id, now, repository):
     people = members(c, hid)
@@ -359,6 +375,7 @@ def retain_membership(c, hid, user_id, now, repository):
                 values(%s,%s,%s,%s,%s,false) on conflict(binding_id,allocation_id,revision) do nothing""",
                 (b["id"], aid, revision, now, support[str(aid)]),
             )
+
 
 def archive_owner(c: Any, hid: str, user_id: str, now: Any, repository: Any) -> None:
     rows = c.execute(

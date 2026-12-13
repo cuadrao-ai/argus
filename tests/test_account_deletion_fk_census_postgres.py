@@ -48,10 +48,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required"
 
 @pytest.fixture(autouse=True)
 def _invite_code_secret(monkeypatch):  # noqa: ANN001, ANN202
-    """The world makes household invitations, whose codes need the secret (#794).
-
-    Synthetic signer secret for the retained invite fixture.
-    """
+    """Use a synthetic signer for the retained invite fixture."""
     monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", TEST_CODE_SECRET)
     monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET_PREVIOUS", raising=False)
 
