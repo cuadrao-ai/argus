@@ -197,7 +197,7 @@ def test_access_request_constraints_and_rls_are_service_role_only() -> None:
     assert "'es-419'::text" in constraints
 
 
-def test_direct_requested_user_activation_without_delivery_is_rejected() -> None:
+def test_requested_row_is_approved_without_a_welcome_delivery() -> None:
     email = _random_email()
     try:
         with psycopg.connect(DSN, autocommit=True) as connection:
@@ -211,20 +211,20 @@ def test_direct_requested_user_activation_without_delivery_is_rejected() -> None
                 )
 
                 cursor.execute("set role service_role")
-                with pytest.raises(psycopg.errors.CheckViolation):
-                    cursor.execute(
-                        """
-                        update public.private_alpha_allowlist
-                        set role = 'user'
-                        where email = %s
-                        """,
-                        (email,),
-                    )
+                cursor.execute(
+                    """
+                    update public.private_alpha_allowlist
+                    set role = 'user'
+                    where email = %s
+                    """,
+                    (email,),
+                )
                 cursor.execute("reset role")
 
                 cursor.execute(
                     """
                     select role,
+                           disabled_at,
                            (
                              select count(*)
                              from public.private_alpha_access_welcome_deliveries
@@ -235,7 +235,7 @@ def test_direct_requested_user_activation_without_delivery_is_rejected() -> None
                     """,
                     (email, email),
                 )
-                assert cursor.fetchone() == ("requested", 0)
+                assert cursor.fetchone() == ("user", None, 0)
     finally:
         _cleanup_access_rows(email)
 

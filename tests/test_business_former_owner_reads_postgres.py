@@ -28,7 +28,6 @@ pytestmark = pytest.mark.skipif(not shared.DSN, reason="Disposable database requ
 fake = Faker("es_MX")
 
 KEY_COLUMN = {
-    "backtest_jobs": "id",
     "chat_turn_lifecycles": "turn_id",
     "conversation_read_states": "conversation_id",
     "financial_accounts": "id",
@@ -166,7 +165,7 @@ def _seed(db, person: str, space: str | None) -> dict[str, set[str]]:  # noqa: A
         (claim, person, activity, person, goal, Jsonb({"counting": True})),
     )
 
-    conversation, turn, job = (str(uuid4()) for _ in range(3))
+    conversation, turn = (str(uuid4()) for _ in range(2))
     db.execute(
         "insert into public.conversations(id,user_id,owner_space_id,title) values(%s,%s,%s,%s)",
         (conversation, person, space, fake.sentence()),
@@ -185,14 +184,8 @@ def _seed(db, person: str, space: str | None) -> dict[str, set[str]]:  # noqa: A
         "insert into public.conversation_read_states(conversation_id,user_id) values(%s,%s)",
         (conversation, person),
     )
-    db.execute(
-        "insert into public.backtest_jobs(id,user_id,conversation_id,payload_hash,launch_payload)"
-        " values(%s,%s,%s,%s,'{}')",
-        (job, person, conversation, fake.sha256()),
-    )
 
     rows = {
-        "backtest_jobs": {job},
         "chat_turn_lifecycles": {turn},
         "conversation_read_states": {conversation},
         "financial_accounts": {account, asset, debt},

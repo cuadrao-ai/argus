@@ -21,13 +21,16 @@ ARTIFACT = ROOT / "docs" / "api" / "openapi.yaml"
 _ARTIFACT_NOISE_KEYS = ("summary", "operationId", "title")
 
 _TOP_LEVEL_TAGS = [
-    {"name": "backtest_runs", "description": "Immutable Alpha simulation results."},
+    {
+        "name": "backtest_runs",
+        "description": "Retired. The backtest_runs table is dropped and no operation uses this tag.",
+    },
 ]
 
 _DESCRIPTION = (
-    "Contract-first Alpha API for chat-first investing idea validation. "
-    "Declared tool answers persist as conversation artifacts; completed "
-    "backtests also own immutable backtest_runs."
+    "Contract-first Alpha API for the Cuadrao Business web app. The investing "
+    "chat and backtest products are retired. The backtest tables are dropped and "
+    "no operation runs a chat turn or a backtest."
 )
 
 _METHOD_ORDER = ("get", "post", "put", "patch", "delete", "head", "options", "trace")

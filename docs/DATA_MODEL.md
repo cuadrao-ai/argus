@@ -30,9 +30,8 @@ Supabase owns:
 - private-alpha access-welcome claims and delivery evidence
 - user profiles
 - preferences
-- stored rows of the retired chat and backtest products (conversations,
-  messages, strategies, collections, backtest jobs and runs), until their drop
-  migration
+- stored rows of the retired chat product (conversations, messages), until
+  their drop migration
 - feedback
 - telemetry-ready product state
 
@@ -94,29 +93,6 @@ writes them:
 conversations
 messages
 chat_turn_lifecycles
-strategies
-collections
-collection_strategies
-backtest_jobs
-backtest_runs
-ideas
-idea_versions
-evidence_artifacts
-decision_notes
-cost_ledger_entries
-```
-
-Incubation-only, with no API/runtime/UI consumer:
-```text
-memory_settings
-memory_candidates
-memory_consent_actions
-memory_records
-memory_provenance
-memory_prompt_history
-memory_reconciliations
-memory_provider_projections
-memory_provider_cleanup
 ```
 
 Default-off, registered-only (`ARGUS_FINANCIAL_ACCOUNTS_ENABLED`):
@@ -226,24 +202,7 @@ private_alpha_allowlist
 profiles
    ├── conversations
    │      ├── messages
-   │      │      └── decision_notes             # decisions on computed answers
-   │      ├── chat_turn_lifecycles
-   │      ├── backtest_jobs
-   │      └── backtest_runs
-   │
-   ├── ideas
-   │      ├── idea_versions
-   │      │      └── evidence_artifacts
-   │      └── decision_notes
-   │
-   ├── strategies
-   │      ├── backtest_runs
-   │      └── collection_strategies
-   │
-   ├── collections
-   │      └── collection_strategies
-   │
-   ├── cost_ledger_entries
+   │      └── chat_turn_lifecycles
    │
    ├── usage_counters
    └── feedback
@@ -449,15 +408,14 @@ and login; it should not be exposed as a frontend product surface.
 - `requested` and unknown roles never grant an elevated role. While public
   account access is open they do not block signup either, because denial needs
   `disabled_at`; when it is closed, neither role admits the email.
-- The ops approval action uses `claim_private_alpha_access_welcome` to lock and
-  revalidate the active requested row before SMTP. It then sends the localized
-  welcome and uses `complete_private_alpha_access_welcome` to record the
-  accepted delivery, delete the claim, and promote `requested` to `user`
-  atomically while `disabled_at` remains null.
-- A before-update guard rejects only the direct `requested` to enabled `user`
-  promotion when no matching welcome-delivery row exists. Revoking with
-  `disabled_at`, re-enabling an existing `user`, language edits, inserts,
-  deletes, and admin/developer roles never touch it.
+- No welcome email exists since #2612, and no code calls
+  `claim_private_alpha_access_welcome` or
+  `complete_private_alpha_access_welcome`.
+- An operator approves a request with a direct update of `role` from
+  `requested` to `user`. No welcome-delivery row is needed: the before-update
+  guard that asked for one was dropped by
+  `20261213061937_drop_retired_chat_tables.sql` (#2815), because the welcome
+  mail code is gone and nothing writes that row.
 - There is no invite dashboard, referral system, public invite-code flow,
   pre-created Auth user, or password-setup flow.
 - Add a new private-alpha user with only an `email`; set `role` only for
@@ -518,11 +476,10 @@ marketing-email ledger.
   transaction. A replay with a null token returns success only for an active
   `user` with no open claim and a matching delivery row; conflicting language,
   content version, or subject is rejected.
-- `require_private_alpha_access_welcome_delivery` is a before-update trigger
-  on `private_alpha_allowlist` scoped to the promotion edge: only a
-  `requested` row becoming an enabled `user` must already have a matching
-  delivery record. No other lifecycle transition can fire it, so it needs no
-  backfill for rows that predate it.
+- The `require_private_alpha_access_welcome_delivery` trigger on
+  `private_alpha_allowlist` and its function were dropped by
+  `20261213061937_drop_retired_chat_tables.sql` (#2815). Approving a request
+  no longer needs a delivery record.
 - `delete_private_alpha_access_welcome_artifacts(email)` was dropped by
   `20261110160100_drop_unowned_objects.sql` (#1890); no code called it.
 
@@ -959,420 +916,70 @@ Migration `20261205170327_retire_conversation_activity_reader.sql` drops only `p
 
 ---
 
-# 9. strategies
+# 9. Retired research, backtest and memory tables (dropped)
 
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
+Historical. Migration `20261213061937_drop_retired_chat_tables.sql` (#2815)
+drops the stores of the retired investing chat. The code that read and wrote
+them was removed first. Nothing reads or writes these objects; do not query
+them.
 
-Legacy saved executable-idea record. The table remains owner-scoped and readable
-so historical runs and history entries do not break; no active product path
-creates, patches, restores, or deletes Strategy rows.
+Tables, with their indexes, policies, triggers and keys:
 
-### Fields
-- `id`: `uuid` (Primary Key)
-- `user_id`: `uuid` (References `profiles.id`)
-- `conversation_id`: `uuid` (Nullable, references `conversations.id`)
-- `name`: `text`
-- `name_source`: `text` (Default: `'system_default'`)
-- `template`: `text`
-- `asset_class`: `text`
-- `symbols`: `text[]`
-- `parameters`: `jsonb` (Template-specific config)
-- `metrics_preferences`: `text[]` (List of metric keys for UI priority)
-- `benchmark_symbol`: `text`
-- `pinned`: `boolean` (Default: `false`)
-- `deleted_at`: `timestamptz` (Nullable)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
+- Backtests: `backtest_jobs`, `backtest_runs`, `strategies`, `collections`,
+  `collection_strategies`.
+- Research spine: `ideas`, `idea_versions`, `evidence_artifacts`,
+  `decision_notes`, `context_packets`, `run_context_packets`, `route_receipts`,
+  `cost_ledger_entries`.
+- Public evidence receipts: `public_excerpt_snapshots`.
+- Memory: `memory_settings`, `memory_candidates`, `memory_consent_actions`,
+  `memory_records`, `memory_provenance`, `memory_prompt_history`,
+  `memory_reconciliations`, `memory_provider_projections`,
+  `memory_provider_cleanup`.
 
-### Alpha Constraints
-- **Symbols**: Min 1, Max 5.
-- **Asset Class**: All symbols must share the same asset class.
-- **Side**: Long-only (Short is deferred).
-- **Asset Classes**: `equity`, `crypto`, `currency_pair`.
-- **Note**: Strategies may target multiple symbols but only within the same `asset_class`.
+Triggers on kept tables: `revoke_public_excerpts_on_conversation_purge` and
+`revoke_public_excerpts_on_conversation_soft_delete` on `conversations`,
+`revoke_public_excerpts_on_message_delete` on `messages`, and
+`guard_guest_memory_zero_state` on `guest_workspaces`.
 
-> [!TIP]
-> **Global Rule**: Historical Collection rows may contain mixed asset classes.
-> Backtest runs may not mix asset classes operationally, and no current flow
-> creates or manages Collections.
+Functions:
 
-### Notes
-- Existing rows may still parent an owner-scoped direct backtest through
-  `backtest_runs.strategy_id` compatibility.
-- Display metrics on old rows remain readable; there is no Strategies surface.
+- Backtests: `admit_backtest_job`, `delete_withheld_backtest_result`,
+  `finalize_backtest_completion`, `finalize_direct_backtest_success`,
+  `argus_private.backtest_job_result_hydrateable`.
+- Research and receipts: `upsert_current_decision_note`,
+  `prevent_evidence_artifact_immutable_update`,
+  `prevent_idea_version_immutable_update`,
+  `enforce_public_excerpt_source_is_live`,
+  `prevent_public_excerpt_immutable_update`,
+  `revoke_public_excerpts_for_deleted_source`.
+- Memory: every `argus_private` memory guard and validator, and
+  `argus_private.guard_guest_memory_zero_state`.
+- Chat turns: `accept_chat_turn`, `finalize_chat_turn`, `transition_chat_turn`,
+  `reconcile_stale_chat_turns`, `reconcile_stale_conversation_activity_turns`,
+  `mutate_conversation_activity_read_state`, `append_conversation_message`,
+  `append_conversation_message_settling_usage`,
+  `update_conversation_message_artifact`.
+- Guest: `bind_guest_conversation`, `replace_empty_guest_conversation`,
+  `replace_guest_conversation`, `claim_expired_guest_workspaces`, and the
+  `public` and `argus_private` pairs of `prepare_guest_workspace_handoff`,
+  `claim_guest_workspace_handoff` and `claim_guest_workspace_handoff_by_email`.
+- Usage: `claim_research_usage`, `release_research_usage`,
+  `settle_visitor_usage`, `purge_expired_visitor_usage`,
+  `claim_guest_funnel_milestone`, `purge_expired_guest_funnel_milestones`,
+  `create_feedback_settling_usage`, `argus_private.validated_usage_windows`.
+
+Other sections of this document that name these functions describe history.
+
+These stay, because account deletion, Business custody or a live trigger still
+reads them: `conversations`, `messages`, `chat_turn_lifecycles`,
+`conversation_read_states`, the `checkpoint*` tables, `argus_memory_vectors`,
+`guest_workspaces`, `guest_workspace_handoffs`, `visitor_usage_counters`,
+`guest_funnel_milestones`, and the two `private_alpha_access_welcome_*` tables
+with their three functions. `argus_search_symbol_casefold(text)` also stays:
+Business search uses it. `usage_counters_resource_check` still lists
+`backtest_runs` and `backtest_jobs` as resource names.
+
 ---
-
-# 10. collections
-
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
-
-Legacy groupings retained only for owner-scoped historical reads.
-
-### Fields
-- `id`: `uuid` (Primary Key)
-- `user_id`: `uuid` (References `profiles.id`)
-- `name`: `text`
-- `name_source`: `text` (Default: `'system_default'`)
-- `description`: `text` (Nullable)
-- `pinned`: `boolean` (Default: `false`)
-- `deleted_at`: `timestamptz` (Nullable)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-### Notes
-- No active product path creates, patches, restores, deletes, attaches, or
-  detaches Collection records.
-- Collections do **not** perform aggregate portfolio simulations.
-- **Historical asset mixing**: Existing rows may contain Equity, Crypto, and
-  Currency Pair strategies, but they cannot be executed as a mixed-asset batch.
----
-
-# 11. collection_strategies
-
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
-
-Join table mapping strategies to collections.
-
-### Fields
-- `id`: `uuid` (Primary Key)
-- `collection_id`: `uuid` (References `collections.id` ON DELETE CASCADE)
-- `strategy_id`: `uuid` (References `strategies.id` ON DELETE CASCADE)
-- `user_id`: `uuid` (References `profiles.id` ON DELETE CASCADE)
-- `created_at`: `timestamptz`
-
-### Constraints
-- `UNIQUE(collection_id, strategy_id)`
----
-
-# 12. backtest_runs
-
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
-
-Retained simulation results. No application job creates or finalizes runs.
-
-### Fields
-- `id`: `uuid` (Primary Key)
-- `user_id`: `uuid` (References `profiles.id`)
-- `conversation_id`: `uuid` (Nullable)
-- `strategy_id`: `uuid` (Nullable)
-- `status`: `text` (Default: `'queued'`)
-- `asset_class`: `text`
-- `symbols`: `text[]`
-- `allocation_method`: `text` (Default: `'equal_weight'`)
-- `benchmark_symbol`: `text`
-- `config_snapshot`: `jsonb` (The exact parameters used for the run)
-- `metrics`: `jsonb` (Canonical machine-readable results)
-- `conversation_result_card`: `jsonb` (UI-friendly presentation object)
-- `chart`: `jsonb` (Historical equity curve, detail-only)
-- `trades`: `jsonb` (List of individual trades, detail-only)
-- `error`: `jsonb` (Error details if status is `failed`)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-### Enums
-- **status**: `queued`, `running`, `completed`, `failed`
-- **allocation_method**: `equal_weight`
-
-### Notes
-- Runs are immutable after completion.
-- `benchmark_symbol` is derived from `asset_class` defaults in Alpha (`SPY` for equities, `BTC` for crypto, tested pair for currency pairs).
-- `metrics.aggregate.performance.portfolio_value_range` stores aggregate strategy portfolio equity close peak/lowest values for the run period.
-- Every `metrics` `efficiency` block, aggregate and per symbol, stores `buy_fills` and `sell_fills` beside `total_trades`. When costs were modeled, `metrics.aggregate.performance.execution_realism` also stores `modeled_fee_cost`, `modeled_slippage_cost`, and `modeled_cost_total` in dollars. Older rows omit these keys, and readers treat a missing key as unknown, never zero. No migration is required.
-- `chart` stores the aggregate portfolio equity curve, its matching `value_summary`, and capped executed-fill markers used by the result card. Multi-symbol runs store the portfolio curve, not separate comparison series.
-- New chart writers also persist two optional additive objects inside the same
-  immutable `chart` JSON: `exploration_policy` (generic range-eligibility hints
-  resolved from the strategy capability: `minimum_visible_observations`,
-  optional `minimum_meaningful_duration`) and `marker_summary` (exact
-  `total_groups`/`included_groups`/`sampled` marker-cap evidence). Legacy rows
-  omit both fields and remain valid; readers degrade to observation-only range
-  behavior and make no marker-completeness claim. No migration is required, and
-  these fields never change execution, metrics, or the effective window.
-- Direct run rows store the normalized engine config directly in
-  `config_snapshot`; chat-launched rows may include
-  `config_snapshot.engine_config` with the exact normalized engine config
-  executed by the launch adapter. This replay payload is canonical when present.
-- Benchmark comparisons are persisted only when benchmark observations cover the
-  selected window sufficiently; late, early-ending, or sparse benchmark data
-  should fail as data unavailable rather than being silently backfilled.
-- Legacy persisted chart payloads may include `value_extrema`; readers may use it
-  as a fallback, but new run writers should persist `value_summary`.
-- `trades` may mirror chart event markers for lightweight UI hydration. Detailed execution ledgers can preserve signals, order intents, fills, ignored signals, and position snapshots, but list endpoints must expose only lightweight result metadata.
-- When execution realism is enabled and the engine models nonzero fees/slippage,
-  `conversation_result_card.execution_costs` stores structured result evidence:
-  `fee_bps`, `slippage_bps`, gross/net total return, return drag, and benchmark
-  cost treatment. Idealized runs omit this object.
-- Historical `strategy_id` linkage must be read from canonical stored records,
-  never reconstructed from frontend display text.
-- Follow-up refinements from a result card must be seeded from
-  `config_snapshot` or equivalent canonical run metadata. A user's partial
-  change request may update the relevant field, but omitted run fields such as
-  symbols, contribution amount, cadence, timeframe, benchmark, and strategy
-  template must carry forward unless explicitly changed or invalidated by
-  deterministic guardrails.
-- P1 completed chat backtests also attach sidecar evidence metadata to
-  `conversation_result_card`:
-  - `idea_id`
-  - `idea_version_id`
-  - `evidence_artifact_id`
-  - `evidence_lifecycle`
-  - `artifact_type = "backtest"`
-  - `decision_note_id` and `decision_state` after explicit decision capture.
-  These fields are stable codes/ids, not localized display prose.
-- Local/in-process and Render Workflow writers pass a stable, preallocated run
-  id into the same typed finalizer. Finalization commits the completed run,
-  Idea, IdeaVersion, EvidenceArtifact, and result-card identity as one logical
-  transaction. Readers must not observe a run as completed before that tuple is
-  finalized, and retries must reuse the same run id.
-- Reload reconciliation projects a succeeded job from that canonical finalized
-  tuple. Its result-card evidence identity and any decision note/state remain
-  attached to the same owner-scoped run, rather than being rebuilt from display
-  copy or a stale queued-job projection.
----
-
-## 12.1 P1 Idea / Evidence / Decision Spine
-
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
-
-P1 adds a light evidence ledger around completed backtests. Persistence is
-automatic; user commitment is explicit.
-
-### ideas
-
-Represents a durable investing idea container.
-
-Fields:
-- `id`: `uuid` (Primary Key)
-- `user_id`: `uuid` (References `profiles.id` ON DELETE CASCADE)
-- `source_conversation_id`: `uuid` (Nullable, references `conversations.id`)
-- `title`: `text`
-- `summary`: `text`
-- `lifecycle`: `text` (`captured`, `reviewed`, `saved`, `decided`, `archived`, `discarded`)
-- `active_version_id`: `uuid` (Nullable, references `idea_versions.id`)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-Creation order:
-- Insert the idea with `active_version_id = null`.
-- Insert the corresponding `idea_versions` row.
-- Update `ideas.active_version_id` to the inserted version id.
-
-This ordering keeps the circular idea/version relationship compatible with
-Supabase FK enforcement. If artifact creation fails after either sidecar is
-created, the gateway discards the transient idea/version sidecars and re-checks
-`UNIQUE(user_id, source_run_id)` before surfacing an error, so worker retries do
-not leave orphaned evidence records.
-
-### idea_versions
-
-Immutable material experiment definition that evidence can reference.
-
-Version boundary:
-- One `IdeaVersion` represents one material experiment definition.
-- Material changes to the traded assets, date range, benchmark, strategy or
-  executable rules, cadence, capital, or modeled fees/slippage create a new
-  version linked to the same `Idea`.
-- Multiple edits before one confirmed run collapse into one new version.
-- Wording changes, explanations, retries, and abandoned edits do not create
-  versions.
-- An updated date range is a material change. Its new run/evidence belongs to a
-  new version so Argus can compare performance and assumptions with the prior
-  version.
-
-Fields:
-- `id`: `uuid` (Primary Key)
-- `idea_id`: `uuid` (References `ideas.id` ON DELETE CASCADE)
-- `user_id`: `uuid` (References `profiles.id` ON DELETE CASCADE)
-- `source_conversation_id`: `uuid` (Nullable, references `conversations.id`)
-- `source_run_id`: `uuid` (Nullable, references `backtest_runs.id`)
-- `version_number`: `integer`
-- `canonical_spec`: `jsonb`
-- `strategy_snapshot`: `jsonb`
-- `title`: `text`
-- `summary`: `text`
-- `lifecycle`: `text`
-- `created_at`: `timestamptz`
-
-DB immutability:
-- After insert, immutable fields are enforced by a database trigger:
-  `id`, `user_id`, `idea_id`, `source_conversation_id`, `source_run_id`,
-  `version_number`, `canonical_spec`, `strategy_snapshot`, `title`, `summary`,
-  and `created_at`.
-- `lifecycle` may change for review, save, archive/discard, and decision
-  transitions without creating a new version row.
-
-### evidence_artifacts
-
-Immutable proof package. P1 writes `artifact_type = "backtest"` from completed
-backtests.
-
-Fields:
-- `id`: `uuid` (Primary Key)
-- `idea_id`: `uuid` (References `ideas.id` ON DELETE CASCADE)
-- `idea_version_id`: `uuid` (References `idea_versions.id` ON DELETE CASCADE)
-- `user_id`: `uuid` (References `profiles.id` ON DELETE CASCADE)
-- `source_conversation_id`: `uuid` (Nullable, references `conversations.id`)
-- `source_run_id`: `uuid` (Nullable, references `backtest_runs.id`)
-- `artifact_type`: `text` (`backtest`)
-- `lifecycle`: `text`
-- `title`: `text`
-- `digest`: `text`
-- `payload`: `jsonb`
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-DB immutability:
-- After insert, immutable fields are enforced by a database trigger:
-  `id`, `user_id`, `idea_id`, `idea_version_id`, `source_conversation_id`,
-  `source_run_id`, `artifact_type`, `title`, `digest`, `payload`, and
-  `created_at`.
-- `lifecycle` and `updated_at` may change for lifecycle transitions and
-  timestamp bookkeeping.
-
-Payload rules:
-- `payload.result_card` is sanitized for recall and must not expose context
-  packets, provider/model metadata, route receipts, retry payloads, or raw
-  conversation transcripts.
-- `payload.assumptions`, `payload.metrics`, `payload.provenance`,
-  `payload.digest`, and when available `payload.quick_take` and
-  `payload.breakdown` are first-class evidence context, not frontend-only copy.
-- Search previews derive from this sanitized evidence payload and may expose
-  digest, symbols, benchmark, assumptions, compact metric summaries, quick take,
-  and breakdown context. Search previews must not expose internal ids inside
-  `preview`; object identity remains on the top-level search result fields.
-- `UNIQUE(user_id, source_run_id)` keeps completed-run capture idempotent.
-  Replays or worker restarts must reuse the existing sidecar instead of
-  creating another evidence artifact for the same completed run.
-- Evidence search and recall require the source run's finalized identity. An
-  incomplete finalization is not eligible for conversation reload, history, or
-  Omnisearch, even if metric computation already finished.
-- A rerun on fresher provider data may create a new immutable
-  `EvidenceArtifact` on the same `IdeaVersion` only when the canonical experiment
-  definition is unchanged. The artifact must retain its own run identity,
-  data-through/freshness provenance, metrics, and timestamps.
-- Freshness comparison may use multiple evidence artifacts from the same
-  version or evidence from successive material versions. It must not overwrite
-  historical evidence.
-- Research/news context is not part of the implemented P1 table contract.
-  A later freshness/research slice may attach sanitized, source-backed context
-  only after its artifact type, source, timestamp, and ownership contract are
-  explicitly specified.
-
-### decision_notes
-
-Explicit user judgment on a computation. A decision attaches to exactly one
-computation owner and stores the current decision, not an append-only history:
-
-- A backtest decision attaches to its evidence artifact. `evidence_artifact_id`,
-  `idea_id`, and `idea_version_id` are set; `source_message_id` and
-  `computation` are null. The run behind the artifact owns the inputs, so
-  readers derive the computation (`backtest` with the run id) instead of
-  storing a copy.
-- A computed-answer decision attaches to the assistant message that carried
-  the answer. `source_message_id` and `computation` are set; the three lineage
-  columns are null. The computation is stored so the decision survives the
-  message and can be re-run when opened. An answer that weighs options still
-  takes one decision, which stores every calculation and re-runs each when
-  opened; the column has no shape check, so this needed no migration, and
-  `UNIQUE(user_id, source_message_id)` still holds.
-
-Fields:
-- `id`: `uuid` (Primary Key)
-- `idea_id`: `uuid` (Nullable, references `ideas.id` ON DELETE CASCADE)
-- `idea_version_id`: `uuid` (Nullable, references `idea_versions.id` ON DELETE CASCADE)
-- `evidence_artifact_id`: `uuid` (Nullable, references `evidence_artifacts.id` ON DELETE CASCADE)
-- `user_id`: `uuid` (References `profiles.id` ON DELETE CASCADE)
-- `source_conversation_id`: `uuid` (Nullable, references `conversations.id`)
-- `source_message_id`: `uuid` (Nullable, references `messages.id` ON DELETE SET NULL)
-- `computation`: `jsonb` (Nullable; `{"kind": <slug>, "inputs": <object>}`, or
-  `{"calculations": [{"kind", "inputs"}, ...]}` for an answer that weighs options)
-- `decision_state`: `text` (`watching`, `promising`, `rejected`, `revisit_later`)
-- `note`: `text` (Nullable)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-Constraints:
-- `decision_notes_attachment_check`: `(evidence_artifact_id is not null) <>
-  (computation is not null)`, one owner per row.
-- `decision_notes_evidence_lineage_check`: `idea_id` and `idea_version_id` are
-  null exactly when `evidence_artifact_id` is null.
-- `UNIQUE(user_id, evidence_artifact_id)` enforces one current decision per
-  user-owned evidence artifact.
-- `UNIQUE(user_id, source_message_id)` enforces one current decision per
-  user-owned answer message. Nulls do not collide.
-- Duplicate POST/retry semantics update the existing decision row and return the
-  canonical current decision; a repeated write on a computed answer keeps the
-  first stored computation.
-- The message metadata that declares a computation (`metadata.computation`)
-  is written once by the backend. The decision beside it (`decision_note_id`,
-  `decision_state`) is not stored on the message, so no second durable copy
-  can disagree with the row.
-- Migration `20260908120000_decision_notes_attach_to_computations.sql` relaxes
-  the three lineage columns and adds the attachment columns and constraints;
-  no row is rewritten and no object is removed. The promotion gate classifies
-  it destructive only because `alter column ... drop not null` carries the
-  word the classifier reads as destructive.
-- The public decision write contract accepts at most 500 note characters. The
-  durable column remains nullable `text` so previously accepted longer notes
-  stay readable; no migration or destructive truncation is introduced.
-- Historical `metadata.computation` may include up to five asset identities
-  in `symbols`. The calculator fixture and marker writer are retired. Stored
-  message metadata and share snapshots are not rewritten.
-
-### Run dossier read projection
-
-Run dossier history is not a table or durable summary. The
-`GET /api/v1/conversations/{conversation_id}/run-dossiers` endpoint projects
-existing owner-scoped records in this order:
-
-`Conversation -> completed BacktestRun -> EvidenceArtifact -> current
-DecisionNote (optional) -> assistant result message anchor (optional)`.
-
-Only completed evidence-backed runs are eligible. Ordering and pagination use
-the run's effective completion activity, `coalesce(updated_at, created_at)`,
-then run id, newest first. `total_runs` and `decided_runs` are scalar
-server-owned counts over the complete eligible set; clients never accumulate
-them from pages. This projection creates no record, migration, revision log,
-embedding, or generated recap.
-
-Durable decision capture:
-- The API uses the service-role-only `upsert_current_decision_note` RPC so the
-  decision row, evidence artifact lifecycle, idea lifecycle, and active
-  idea-version lifecycle move to `decided` together.
-- The RPC is not a public/client surface. Frontend code only calls
-  `POST /evidence-artifacts/{id}/decision`.
-- Omnisearch recall uses the same bounded normalized-text pattern over the
-  existing canonical `decision_state` and `note` fields. The
-  `idx_decision_notes_recall_norm_trgm` GIN index adds no new durable memory
-  record, function, view, grant, or RLS change; owner and conversation checks
-  remain in the recall query before ranking and limits.
-- Asset rollups use the existing maximum-five-symbol BacktestRun contract as
-  an index boundary. `argus_search_symbol_casefold(text)` is a pure immutable
-  SQL helper with Python 3.10 raw-casefold parity, and
-  `idx_backtest_runs_owner_symbol_{1..5}_prefix` are owner-first partial
-  B-tree expression indexes for completed non-null symbol slots. They add no
-  table, recall record, view, grant, or RLS change. The reader resolves an
-  exact or unique indexed prefix before evidence/decision lineage hydration.
-
-### RLS
-
-All four P1 tables are owner-scoped by `user_id`. Select, insert, update, and
-delete policies require `auth.uid() = user_id`. Backend P1 persistence uses the
-service role server-side; service-role grants do not relax frontend/client RLS.
 
 ## 12.1.1 P1 Observability Envelope
 
@@ -1490,473 +1097,6 @@ table's row in `argus_private.retention_policies` (itself dropped by
 `20261103010000_remove_waitlist.sql`, which refuses to run while the table holds
 any row. The marketing site has no waitlist and no database. Nothing reads or
 writes these objects; do not query them.
-
-### cost_ledger_entries
-
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
-
-Append-only operational spend records. This table is the first-party source for
-provider/runtime cost attribution; PostHog is not the spend ledger.
-
-Fields:
-- `id`: `uuid` (Primary Key)
-- `source`: `text` (`api_turn`, `render_workflow`, `eval_harness`,
-  `manual_reconciliation`, `runtime_compute`, `storage`, `market_data`, `stt`,
-  `research`)
-- `service`: `text` (billing service, e.g. `openrouter`, `render`, `supabase`)
-- `provider`: `text` (provider inside the service, e.g. `openrouter`, `alpaca`,
-  `kraken`, `openai`, `elevenlabs`)
-- `model`: `text` (Nullable; LLM/STT model when applicable)
-- `feature_area`: `text` (e.g. `chat_runtime`, `result_readout`,
-  `eval_readiness`)
-- `task`: `text` (Nullable; OpenRouter task or future runtime task)
-- `user_id`: `uuid` (Nullable, references `profiles.id` ON DELETE SET NULL)
-- `conversation_id`: `uuid` (Nullable, references `conversations.id` ON DELETE SET NULL)
-- `message_id`: `uuid` (Nullable, references `messages.id` ON DELETE SET NULL)
-- `backtest_run_id`: `uuid` (Nullable, references `backtest_runs.id` ON DELETE SET NULL)
-- `backtest_job_id`: `uuid` (Nullable, references `backtest_jobs.id` ON DELETE SET NULL)
-- `route_receipt_id`: `uuid` (Nullable, references `route_receipts.id` ON DELETE SET NULL)
-- `request_id`: `text` (Nullable)
-- `correlation_id`: `text` (Required; joins cost records to a turn, run, or eval)
-- `provider_request_id`: `text` (Nullable; for providers that return request ids)
-- `upstream_id`: `text` (Nullable; future reconciliation id)
-- `usage_metadata`: `jsonb` (Default: `{}`)
-- `input_tokens`, `output_tokens`, `total_tokens`: `integer` (Nullable)
-- `billable_unit`: `text` (`token`, `request`, `compute_second`,
-  `audio_second`, `storage_byte`, `row`, `unknown`)
-- `billable_quantity`: `numeric` (Nullable)
-- `cost_amount`: `numeric` (Nullable)
-- `cost_currency`: `text` (Default: `USD`)
-- `cost_source`: `text` (`provider_reported`, `estimated`, `derived`,
-  `reconciled`, `unavailable`)
-- `latency_ms`: `integer` (Nullable)
-- `status`: `text` (`succeeded`, `failed`, `skipped`, `estimated`,
-  `reconciled`); nullable only for `source = "research"` and
-  `feature_area = "research_rail"`, whose new rows always carry SQL NULL.
-  Legacy discovery rows and other sources still require status.
-- `metadata`: `jsonb` (Default: `{}`)
-- `occurred_at`: `timestamptz`
-- `created_at`: `timestamptz`
-
-Append-only rules:
-- Product code may insert rows only. There are no update, upsert, delete, or
-  frontend read paths in the private-alpha slice.
-- The migration grants service-role `insert` and `select` only. RLS is enabled,
-  and no `anon` or `authenticated` policies are added.
-- Writer rollbacks retain the ledger table and its permanent rows.
-
-Current write hooks:
-- The shared insert normalizer owns the research-rail status retirement:
-  capability-class turns and invoice anomalies carry null status and
-  `metadata.research_ledger_contract = "argus_research_ledger/v2"`.
-  Detailed outcome/cache/pricing fields are unchanged. Legacy discovery
-  retains its `fallback_code`-derived status and receives no new marker.
-  Existing unversioned rows are left untouched, not reinterpreted or backfilled.
-  Migration `20260909225701` follows the sharing migration `20260909183646`.
-  Its `DROP NOT NULL` is classified destructive by the promotion gate, despite
-  deleting no object and rewriting no row; the founder applies it at promotion
-  before deploying the new writer. The database default remains for legacy
-  writers. Roll back application code only; retain the nullable schema and
-  existing versioned rows instead of rewriting history to restore NOT NULL.
-- Unreconciled Perplexity Agent responses append an anomaly row at the response
-  boundary, correlated for invoice reconciliation by provider response id. They have
-  `cost_amount = null`, `cost_source = "unavailable"`, and
-  `usage_metadata.pricing_status = "unpriced"`; reported components and the
-  failed comparison's expected range remain in `usage_metadata`. The answer's
-  success is independent of invoice reconciliation. Anomaly rows have unknown
-  billable quantity and no cost amount; existing capability-class turn metering
-  remains unchanged. Both records retain null cost for an unpriced call.
-  An attempt the provider may have billed without answering, after a read
-  timeout or a connection dropped mid-request, appends the same anomaly row
-  with `usage_metadata.reason = "unanswered_attempt"`, null usage counts and a
-  null provider response id.
-  Tool invocation counts inside `usage_metadata` are null when the invoice did
-  not establish them; a null count is unknown, not zero.
-- API chat turns append OpenRouter cost rows from persisted route receipts.
-- Grounded-discovery turns append one `source = "research"` row per attempted
-  Search call with `feature_area = "discovery"`, provider identity, latency,
-  and provider-reported or documented cost.
-- Render workflow result-readout LLM calls append rows correlated to
-  `backtest_job_id` and `backtest_run_id`.
-- Eval harness judge calls can append rows with `source = "eval_harness"` and a
-  stable eval correlation id.
-
-Cost model notes:
-- OpenRouter rows store provider-reported `usage.cost` when available and token
-  counts in both dedicated columns and `usage_metadata`.
-- Render, Supabase, market-data providers, STT providers, research/freshness
-  providers, and future broker/export services may bill by request, compute
-  time, storage, rows, audio duration, or provider reconciliation ids. The
-  `billable_unit`, `billable_quantity`, `cost_source`, `provider_request_id`,
-  and `upstream_id` fields are intentionally generic so those services can be
-  added without changing the private-alpha chat runtime.
-- Cost rows never store raw prompts, transcripts, credentials, balances,
-  holdings, full audio, or frontend-only payloads.
-
-## 12.1.3 public_excerpt_snapshots
-
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
-
-A public evidence receipt: an immutable, sanitized snapshot of one or more
-eligible answers selected from one conversation, created by a registered owner
-and revocable by that owner. This extends the existing receipt table behind the
-default-off `CUADRAO_EVIDENCE_RECEIPT_SHARING_ENABLED` flag.
-
-The pipeline is `owned assistant messages -> PublicExcerptSnapshot ->
-PublicExcerptView`. Backtest messages resolve their canonical EvidenceArtifact
-and run through this same boundary. The artifact endpoint is a compatibility
-adapter to that same selection service and singleton identity. The header opens
-the sole user-facing selection flow. Existing live version 1 receipts are reused
-unchanged.
-
-The snapshot is frozen at creation and the public read never queries the source
-conversation, message, run or provider. Asking again or rerunning produces new
-source material and leaves the earlier receipt unchanged.
-
-### Receiver copies (founder-locked 2026-09-14)
-
-A first follow-up creates a receiver-owned conversation and ordinary message rows
-from the frozen public payload, inside one transaction. No new table, column or
-migration is needed. Receipt rows and their source deletion/revocation lifecycle
-are unchanged. The transaction serializes fork admission with revocation and uses
-receiver/request retry identity to create exactly one copy. A receiver copy has
-no source-conversation foreign key, so later revoke/delete keeps its copied text.
-Replay matches the imported request id within current message and conversation
-ownership. It does not derive replay identity from the current owner's user id:
-the existing guest handoff transfers ownership without changing message IDs or
-the imported request metadata, so the permanent account reuses the same copy.
-
-Imported message metadata uses `shared_conversation` with `snapshot_at`, public
-receipt id, request id, turn index, and the assistant's frozen public `card` where
-present. These fields are provenance and retry identity, never analytics viewer
-identity or live run/confirmation/calculation handles. All owner notes are removed,
-including notes on individual turns. Normal history readers include the carried
-user/assistant content; naming excludes imported messages. No runs, interests,
-memory records, usage records, or owner activity are imported. Cards render only
-frozen public fields and cannot be edited or recomputed in place.
-Runtime history derives internal carried-context provenance from this metadata.
-One selection rule retains that bounded context alongside the normal recent
-receiver turns; provider messages still contain ordinary roles and content only.
-
-Total ordinary history text is bounded at 64 KiB UTF-8, and total carried text and
-card metadata at 512 KiB. Oversized public facts fail before any write or guest
-replacement. Guest copies use the existing workspace, explicit nonempty-chat
-replacement choice, unchanged counters/expiry and existing signup transfer.
-Count-only followed-up and signed-up stages add no viewer identifier.
-
-Fields:
-- `id`: `uuid` (Primary Key)
-- `public_id`: `text` (Unique, `^[A-Za-z0-9_-]{22,64}$`, 24 bytes of urlsafe
-  entropy; this is the url token)
-- `owner_id`: `uuid` (References `profiles.id` ON DELETE CASCADE)
-- `evidence_artifact_id`: `uuid` (Nullable, references `evidence_artifacts.id`
-  ON DELETE SET NULL)
-- `source_conversation_id`: `uuid` (Nullable, references `conversations.id`
-  ON DELETE SET NULL)
-- `source_run_id`: `uuid` (Nullable, references `backtest_runs.id`
-  ON DELETE SET NULL)
-- `kind`: `text` (`backtest`, `research_answer`, `calculation`, `answer`, or `mixed`;
-  existing rows default to `backtest`; migration
-  `20260912190000_share_calculation_receipts.sql` added `calculation` to the
-  check additively; `20260914120000_share_plain_answer_receipts.sql` adds
-  `answer` using the same check and must be applied at promotion)
-- `source_message_ids`: `uuid[]` (Private selected assistant messages; one or more
-  for new receipts, empty for legacy rows)
-- `source_run_ids`, `source_artifact_ids`: `uuid[]` (Private selected backtest
-  sources)
-- `selection_key`: `text` (Nullable for legacy rows; canonical sha256 selection
-  identity, independent of note and payload content)
-- `title`: `text`
-- `payload`: `jsonb` (the closed public payload; see below)
-- `payload_digest`: `text` (`^[0-9a-f]{64}$`, sha256 over the canonical payload)
-- `created_at`: `timestamptz`
-- `revoked_at`: `timestamptz` (Nullable)
-- `revocation_reason`: `text` (Nullable, `owner_revoked`, `source_deleted`, or
-  `removed_by_argus`)
-
-The legacy scalar source references are `ON DELETE SET NULL` rather than cascade
-so a tombstone outlives whatever it pointed at. The new private source arrays are
-immutable provenance; insert and deletion triggers enforce their ownership and
-liveness. These source identifiers never enter the public read or public payload.
-
-### Closed payload
-
-Version 1 `payload` carries exactly these keys and no others: `schema_version`,
-`idea_title`, `asset_class`, `symbols`, `strategy_facts`, `assumptions`,
-`date_range`, `metrics`, `benchmark_symbol`, `visual`, `owner_note`,
-`content_language`, `framing`, `provenance_mark`.
-
-Version 2 is a closed outer `{schema_version: 2, kind: "turns", turns: [...]}`
-wrapper. It contains one or more per-turn payloads in conversation order. Each
-turn has a closed `kind` discriminator. The active frozen-field policy is in
-`docs/specs/conversation-sharing.md` section 4.2. Plain final answers use `answer`;
-research keeps any available typed sources and dates without requiring them. New
-backtest leaves also freeze question and final answer text; optional fields keep
-older version 2 rows readable. The backtest leaf freezes the card's closed typed
-fact bank, title, visual, note,
-content language, framing and provenance. The public renderer reads the
-same result fact and display owners as the result card.
-
-The calculation leaf is `{kind: "calculation", question, title, answer, rows,
-inputs, notes, computed_at, owner_note, content_language, framing:
-"calculation_not_advice", provenance_mark}` for one calculation. For an answer
-that weighs options it carries `calculations: [{title, answer, rows, inputs,
-notes}, ...]` in place of those five fields, one per card in order; every card
-uses the closed public presentation, and a leaf frozen in the first shape
-still renders. New leaves additionally retain the selected final answer text. The title and every label, unit,
-`value_text` and note is `{locale_key, interpolation_args}`. A fact is `{label,
-value, value_text, unit, source}`, where `source` is `{title, url, date}` and
-exists only for a page. `inputs` holds explicitly public/page-sourced inputs and user-written inputs
-selected through the owner preview. Hidden account or memory inputs are not
-added. Raw card `arguments` and its visual never enter the payload. The receipt freezes those facts at creation
-and never recomputes.
-
-Every selected final answer independently passes the shared completion,
-ownership and exact private Argus identifier audit at preview and creation.
-Credential shape, missing sources, unlisted links, question/answer length,
-degraded output and memory use are not refusal reasons. Confirmations and
-clarifications are not sharing units. A refusal refuses the entire selection. The owner sees
-the exact public rendering before creation; its digest must still match when
-creation rechecks the sources. The preview bounds the accepted cross-turn
-inference risk; it does not eliminate it.
-
-Source conversation ids, route receipts, provider or model metadata, retry
-payloads, unselected transcript content, broker or account data, and user-private
-memory are never present.
-
-### Version 1 display values remain unchanged
-
-The version 1 backtest payload freezes typed facts rather than rendered labels.
-`strategy_facts`, `assumptions`, and `metrics` are each a list of `{key, value}`
-under a closed key enum (`StrategyFactKey`, `AssumptionKey`, `MetricKey`), where
-`value` is the bare scalar the run reported, and `date_range` is `{start, end}` as
-ISO dates. Labels, sentences, thousands separators, and date formats are all
-composed by the client in the reader's language. There is deliberately no label
-field, no rendered `display` string, and no free-text passthrough anywhere in the
-list models.
-
-`assumptions` keys are `long_only`, `equal_weight`, `no_costs`, `modeled_fee_bps`,
-`modeled_slippage_bps`, `benchmark`, `benchmark_same_modeled_costs`,
-`recurring_contribution`, `contribution_cadence`, `starting_principal`, and
-`fractional_shares`. The four recurring keys are read together from the run's
-declared capital plan, so the receipt states the same two money roles and the
-same fill model the engine executed; `starting_principal` keeps its frozen
-public name while the plan owns what that number is. Costs are read from the
-frozen run config rather than through the live execution-realism flag, so a flag
-flipped after the run cannot rewrite what the receipt says the run assumed.
-
-`MetricKey` is `cash_value`, `total_return_pct`, `max_drawdown_pct`, `win_rate`,
-`benchmark_return_pct`, and `delta_vs_benchmark_pct`. The first four are the result
-card's own row keys. The card's `benchmark_delta` row is deliberately not carried
-under its own key, because its value is a rendered sentence rather than a number;
-the last two are read from the run's `metrics.aggregate.performance` instead, so
-the comparison survives as figures the page can speak in either language. Values
-are the run's own display strings, except `delta_vs_benchmark_pct`, which is a bare
-signed number because its unit is percentage points and every way of writing that
-unit is a word.
-
-A metric key the projection does not know is refused, not dropped, and a payload
-that names a `benchmark_symbol` must carry a benchmark figure. Dropping is how the
-comparison could disappear from a receipt while the page went on naming a
-benchmark. Likewise a run whose assumptions or tested window will not project is
-refused rather than published with the prose the run happened to freeze.
-
-### Reading a stored payload
-
-The public read validates stored JSON against this model, and `extra="forbid"`
-means a row written by a different shape raises rather than degrades. That path
-answers `503` with `Retry-After`, which the viewer's page reads as temporarily
-unavailable. It deliberately does not answer with the tombstone: the row is
-intact, so saying the receipt is gone for good would be a permanent-sounding lie
-about a live link. Owner-side reads are not wrapped this way; an owner's list is
-the only place a receipt can be revoked, so a row it cannot parse should surface
-loudly rather than vanish from that list.
-
-Version 1 author text remains `idea_title` and `owner_note`. A research leaf also
-carries its whitespace-normalized question (at most 500 characters) and answer
-markdown (at most 4,000). A note is bounded at 280. Each field is audited and
-refused with a named field if it contains an identifier, credential shape, private
-id or never-expose marker. Answers with prose URLs absent verbatim from typed
-sources are refused. No redaction or truncation repairs an ineligible answer.
-`content_language` names the author's language; reader chrome remains live.
-
-`visual` freezes the run's equity series, downsampled to at most 500 points with
-the endpoints preserved. The public view renders it client side; nothing is
-fetched at view time.
-
-### Immutability and revocation
-
-`prevent_public_excerpt_immutable_update` rejects any change to `id`,
-`public_id`, `owner_id`, `title`, `payload`, `payload_digest`, or `created_at`,
-and also freezes `kind`, `selection_key` and the private source arrays. It
-rejects any change to the revocation columns once `revoked_at` is set.
-Revocation is one way.
-
-`enforce_public_excerpt_source_is_live` refuses an insert whose source conversation
-is soft-deleted or gone. Revocation-on-delete only revokes snapshots that exist when
-`deleted_at` changes, so without this a stale result card, or a create racing behind
-the delete, could publish a page for a conversation the owner had already removed.
-The trigger takes `FOR SHARE` on the conversation row, which is the part an
-application check cannot do: a check-then-insert could pass and have the delete
-commit before the insert lands, whereas the lock makes a concurrent soft delete block
-the insert, which then reads the delete's result and refuses.
-
-For selected turns, the same insert trigger locks and verifies every named
-assistant message, run and artifact against the same owner and conversation.
-It acquires source locks in deterministic order. No selected source can disappear
-between an application check and publication without either refusing creation or
-revoking the snapshot.
-
-`revoke_public_excerpts_for_deleted_source` revokes a receipt when its source
-goes away, so deleting a chat cannot leave a live public page behind:
-- `conversations` soft delete (`deleted_at` null to not null)
-- `conversations`, `messages`, `backtest_runs`, or `evidence_artifacts` hard delete;
-  every selected source participates, not only the first turn
-
-Every branch skips rows whose owner profile is already gone. Account deletion
-cascades to conversations and fires the purge trigger while the profile no longer
-exists; revoking there would fail the owner foreign key and take account deletion
-with it. Those rows are cascade-deleted moments later, reaching the same outcome.
-
-A partial unique index on `(owner_id, evidence_artifact_id) where revoked_at is
-null` allows at most one live receipt per result, so re-sharing returns the
-existing link instead of minting a second page the owner must revoke twice.
-Revoked rows are excluded, so revoking does not forbid sharing that result again.
-A second partial unique index on `(owner_id, selection_key)` gives all new
-selections the same insert-race recovery. A new singleton backtest retains its
-artifact identity too, so the compatibility endpoint and message selection return
-the same live record. A different multi-turn selection is a different receipt.
-
-Note a pre-existing constraint: a conversation with a captured idea spine cannot
-be hard deleted at all, because `idea_versions.source_conversation_id` is
-`ON DELETE SET NULL` while `prevent_idea_version_immutable_update` forbids
-changing that column. Argus only soft deletes conversations, so this never
-surfaces in the product; the purge triggers are a backstop, not the live path.
-
-### RLS
-
-Row level security is enabled and there is deliberately **no** policy and **no**
-grant for `anon` or `authenticated`. Neither the public read nor the owner's list
-goes through the browser: both are served by the backend, which is where the
-audience split is enforced. The public read selects only
-`public_id, payload, created_at, revoked_at`. A select policy without a matching
-grant would be dead code that reads like protection, and adding the grant would
-put the owner and source columns one PostgREST call away from the browser.
-
-## 12.1.2 Retired Memory storage
-
-Personalization Memory no longer exposes application routes or writes. The
-following database objects and stored rows remain until the separately approved
-database retirement. Existing account-erasure behavior remains in place.
-
-Memory is registered-account-only and off by absence. Supabase Auth and
-`guest_workspaces` are the database-canonical eligibility boundary:
-
-- `auth.users.is_anonymous` must be false;
-- no same-identity Guest workspace may be `active` or `claiming`;
-- browser/Data API roles (`PUBLIC`, `anon`, `authenticated`, and
-  `service_role`) have no direct table or sequence privileges;
-- a fixed-search-path private predicate is called by every memory-table insert
-  and update trigger;
-- owner identity is immutable; forged JWT claims cannot replace Auth/workspace
-  truth.
-
-All memory tables have RLS enabled and forced, with no client policies. The
-private backend Postgres adapter is the only intended access path and must
-still derive a registered owner from a verified request before entering the
-store.
-
-### Canonical and derivative tables
-
-- `memory_settings`: one enabled category row per owner. No rows means memory is
-  disabled. Categories are closed to personalization preference, workflow
-  preference, explicit decision note, and past-session anchor.
-- `memory_candidates`: bounded pending proposal content, trigger/context,
-  exact opt-in scope, and sensitivity-policy digest. A candidate is not a
-  durable memory.
-- `memory_consent_actions`: immutable direct-enable or
-  candidate-confirmation evidence with exact requested, granted, and effective
-  scopes plus schema/policy versions and idempotency identity. Direct enable
-  has no candidate and grants a non-empty scope. Confirmation requires an
-  existing same-owner candidate whose category appears in the requested scope.
-- `memory_records`: confirmed canonical label/value state. The owner, candidate,
-  consent action, category, and creation identity are immutable. An edit may
-  change only label/value with the next positive revision and a later
-  `updated_at`.
-- `memory_provenance`: immutable, ordered owner-scoped pointers attached to
-  exactly one candidate or record. Source kinds are closed to Argus-owned
-  EvidenceArtifact, DecisionNote, Idea, IdeaVersion, Conversation, and Message
-  identities.
-- `memory_prompt_history`: category-scoped proactive-prompt and decline
-  timestamps used for durable cooldown/suppression decisions.
-- `memory_reconciliations`: positive, ordered provider-projection work
-  generations. Rows start pending, then move through an exact leased claim to
-  running before reaching immutable succeeded/failed terminal state. The claim
-  token, expiry, and attempt count make restart recovery inspectable: a live
-  lease cannot be stolen, an expired lease may be reclaimed with a new token,
-  and only the exact, unexpired current claim may commit a provider pointer or
-  terminal outcome. Terminal rows erase the bearer token and lease. Lower
-  unfinished generations cause a bounded, lock-free wait before later work for
-  the same record, while other owners remain independent. Unfinished work
-  restricts record deletion so derivative cleanup cannot disappear silently.
-  Owner-wide reset uses the reserved `operation = reset`, `record_id = ''`
-  sentinel. Record operations require a non-empty record id. Reset first
-  removes canonical and user-visible memory, snapshots every provider pointer
-  into cleanup, and retains one retryable reset generation. Failed attempts
-  remain terminal evidence; a retry appends the next generation, while a crash
-  before a terminal outcome reuses or reclaims the unfinished generation.
-  While reset metadata remains unresolved, fresh canonical memory may be
-  confirmed after a new opt-in but record-specific provider work cannot claim
-  a lease. A later reset recognizes the existing owner-reset history and
-  atomically supersedes that post-reset canonical work instead of waiting on
-  its intentionally blocked provider reconciliation. The first reset still
-  performs a bounded wait for genuine pre-reset provider work.
-- `memory_provider_projections`: the current derivative provider pointer and
-  positive generation for a canonical record. A provider pointer is unique per
-  owner but may be reused independently by another owner. Replacements are
-  atomic with a durable cleanup snapshot of the prior pointer.
-- `memory_provider_cleanup`: durable, owner-scoped cleanup targets that survive
-  canonical record deletion and process restarts. Rows begin pending, may move
-  only once to resolved, and never reopen; a successful resolution also removes
-  the matching same-record projection when it still exists. Bounded reads
-  return at most 100 unique pending targets in deterministic newest-first
-  order. Cleanup scheduling refuses a pointer currently projected by another
-  record for the same owner, preventing deletion of live reused provider state.
-  While any cleanup row remains pending, its `(owner_id, provider_ref)` is a
-  fail-closed reservation: neither application code nor direct SQL may assign
-  that pointer to a live projection. The reservation ends only when cleanup is
-  resolved.
-  Provider pointers are derivative identifiers, never canonical memory content.
-
-An owner reset calls any derivative provider only after the canonical
-transaction commits and only when cleanup exists. A synchronized provider
-result may clear cleanup, projections, and reset metadata only with the exact
-unexpired reset claim. Provider failure, malformed output, or
-`not_applicable` retains cleanup for retry. Completion never deletes canonical
-records created after the earlier reset.
-
-Composite foreign keys include `owner_id` at every live relationship so a
-candidate, consent action, record, provenance row, reconciliation, or provider
-projection cannot cross owners. Candidate-confirmation receipts survive
-candidate consumption; records link to the immutable receipt by owner,
-candidate identity, and receipt identity. Account deletion cascades the full
-owner state, including durable cleanup targets.
-
-### Guest conversion zero state
-
-Memory never enters the Guest transfer graph. A `BEFORE UPDATE` trigger on
-`guest_workspaces` counts all nine memory tables when an `active`/`claiming`
-workspace moves to `claimed`. Any row blocks both same-identity link and
-existing-account handoff, and the surrounding conversion transaction rolls
-back without transferring memory. A clean conversion carries zero memory,
-performs no retrospective extraction, and leaves personalization disabled until
-the registered user later completes a fresh scoped opt-in.
 
 ## 12.1.4 Financial accounts (first slice)
 
@@ -2103,195 +1243,6 @@ Migration `20261209011151_retire_household_member_helper.sql` removed the old
 membership SQL helper and its three read policies. This code retirement does
 not change any database object, privilege or stored row.
 
-## 12.2 backtest_jobs
-
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
-
-Represents durable lifecycle state for a backtest execution job. Jobs bridge
-the chat/API control plane to asynchronous Render Workflow execution and also
-own the admitted synchronous direct compatibility path.
-
-`backtest_jobs` is not the canonical result record. Successful jobs write a
-canonical immutable `backtest_runs` row and reference it through
-`result_run_id`.
-
-### Fields
-- `id`: `uuid` (Primary Key)
-- `user_id`: `uuid` (References `profiles.id`)
-- `conversation_id`: `uuid` (Null for direct `backtests.run` admission and for
-  every `workflows.proof` row; otherwise references `conversations.id`)
-- `request_message_id`: `uuid` (Nullable, references `messages.id`)
-- `confirmation_message_id`: `uuid` (Required for `chat.run_backtest`, null for
-  `backtests.run`; references the retained immutable confirmation `messages.id`)
-- `operation_scope`: `text` (`chat.run_backtest`, `backtests.run`,
-  `chat.research`, or `workflows.proof`)
-- `idempotency_key`: `text` (Required for every current writer. Accepted jobs
-  use the caller's 1-128 visible ASCII reservation key; terminal pre-start
-  receipts use a distinct derived `rejection:<hash>` key. Legacy rows may be
-  null.)
-- `identity_hash`: `text` (`sha256:` plus 64 lowercase hex characters for the
-  operation's canonical identity object)
-- `payload_hash`: `text` (`sha256:` plus 64 lowercase hex characters for the
-  full normalized `LaunchBacktestRequest` payload)
-- `launch_payload`: `jsonb`
-- `status`: `text`
-- `priority`: `text` (Default: `'normal'`)
-- `attempts`: `integer` (Default: `0`)
-- `max_attempts`: `integer` (Default: `1`)
-- `queued_at`: `timestamptz` (Required for chat jobs; null for conforming direct
-  jobs that never enter `queued`)
-- `started_at`: `timestamptz` (Nullable)
-- `finished_at`: `timestamptz` (Nullable)
-- `result_run_id`: `uuid` (Nullable, references `backtest_runs.id`)
-- `failure_code`: `text` (Nullable)
-- `failure_detail`: `text` (Nullable)
-- `retryable`: `boolean` (Default: `false`)
-- `execution_metadata`: `jsonb` (Default: `{}`)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-### Enums
-- **status**: `queued`, `running`, `succeeded`, `failed`, `canceled`, `expired`
-- **operation_scope**: `chat.run_backtest`, `backtests.run`, `chat.research`,
-  `workflows.proof` (thorough research runs ride this same lifecycle; a
-  succeeded research job keeps `result_run_id` null and references its answer
-  message through `execution_metadata.research_result_message_id`. A
-  `workflows.proof` row identifies a historical proof, not conversation work. It carries no
-  conversation, no request or confirmation message, and no run, and is never
-  admitted through the API. Because every conversation activity reader joins
-  jobs to a conversation, a proof row cannot project as activity; before this
-  scope existed the seeder inherited the `chat.run_backtest` column default
-  and each proof projected a conversation as `checking` forever.)
-- **priority**: `normal` initially; future values may support admin or canary
-  jobs.
-- A new `chat.run_backtest` row starts `queued` with `queued_at` set and
-  `started_at` null. Its `confirmation_message_id` is non-null and the linked
-  message owns the confirmed `confirmation_id` and full `launch_payload_hash`
-  for the job record's lifetime. A new `backtests.run` row starts `running` with
-  `queued_at` and `confirmation_message_id` null and `started_at` set to the
-  admission transaction timestamp.
-- A refused chat attempt is inserted directly as `failed`, with
-  a distinct `rejection:<hash>` idempotency key, `started_at` null, and
-  `finished_at` set. Its
-  `identity_hash`, `payload_hash`, and `launch_payload` describe the attempted
-  run; `execution_metadata` records the rejected key and admission decision.
-  It never owns the rejected confirmation's reservation, consumes allowance,
-  or occupies capacity.
-
-### Failure Semantics
-Job lifecycle status is separate from engine/runtime failure semantics.
-
-- `status` answers where the job is in its lifecycle.
-- `failure_code` is a stable machine code such as `market_data_unavailable`,
-  `invalid_date_range`, `unsupported_indicator`, `workflow_timeout`, or
-  `idempotency_conflict`.
-- `failure_detail` is a user-safe grouping such as `market_data_issue`,
-  `invalid_date_window`, `unsupported_rule`, or `execution_failed`.
-- `retryable` is computed from the failure category, failure code, attempts, and
-  whether an intent-preserving corrected payload exists.
-- `execution_metadata` may store private operational evidence such as workflow
-  run id, cache hit/miss, provider fetch duration, compute duration, attempt
-  count, and source error kind.
-- `succeeded` is valid only after the job's result is readable in its
-  conversation: for a backtest, `result_run_id` links to the fully finalized
-  run/evidence tuple; for a `chat.research` job, which has no run by design,
-  `execution_metadata.research_result_message_id` names the persisted
-  assistant answer (written before the row flips). That rule lives in the SQL
-  settle predicate `argus_private.backtest_job_result_hydrateable`; a succeeded row
-  the rule cannot hydrate projects as `checking`, which clients treat as a
-  working lock. A failed research row names its persisted failure note the
-  same way. A recoverable persistence-side failure uses
-  `status = failed`, `failure_code = finalization_failed`, and
-  `retryable = true`; `result_run_id` remains null until retry finalizes the
-  stable run identity. `finalization_failed` is a failure code, not a new job
-  status.
-
-Unknown failures default to `failed`, `failed_internal` semantics,
-`retryable=false`, and a safe generic user message until a new stable
-`failure_code` is intentionally added.
-
-A direct `backtests.run` row becomes stale when it remains `running` through
-`started_at + interval '15 minutes'`. Before new direct admission and before an
-owner-scoped direct-job read, the database-owned recovery path checks the stable
-job-derived identity for a fully finalized Run/evidence tuple. A complete tuple
-reconciles the job to `succeeded`. With no complete tuple, the same transaction
-sets `status = failed`, `failure_code = direct_execution_abandoned`,
-`failure_detail = execution_interrupted`, and `retryable = true`. Both terminal
-transitions release running capacity immediately. The finalizer and stale
-reconciler serialize on the same locked job row; after the stale failure wins,
-late finalization cannot create or attach a public Run or replace the terminal
-outcome.
-
-### Notes
-- Jobs are idempotent at
-  `UNIQUE(user_id, operation_scope, idempotency_key)`. Exact retries return the
-  current row before capacity/usage checks; a different `identity_hash` is a
-  collision and never returns the old row. All current jobs and pre-start
-  failure receipts participate in this boundary; the SQL partial predicate
-  excludes only legacy rows whose key is null.
-- The reservation lasts for the durable job record's lifetime. A caller does
-  not reuse the same key for a new execution after an elapsed retention window.
-- Chat Run actions use `confirmation_id` as `idempotency_key`. Direct jobs may
-  omit `conversation_id` so the existing direct request shape remains
-  compatible, but they remain owner-scoped by `user_id`.
-- Before a newly appended confirmation card is published, the server reads
-  this reservation owner. A proposed `confirmation_id` that already owns a job
-  is replaced across the payload, card, and artifact reference. The durable
-  reservation is therefore the single owner of whether a confirmation identity
-  is spent.
-- `confirmation_message_id` is required for `chat.run_backtest` and the linked
-  immutable confirmation artifact is retained for the job record's lifetime;
-  direct `backtests.run` jobs keep this field null.
-- For chat jobs, the confirmation artifact's `launch_payload_hash` is exactly
-  the persisted `payload_hash`, not a shortened confirmation fingerprint.
-- Direct admissions atomically start in `running` after both queued and running
-  ceilings pass; new conforming direct jobs never enter `queued`.
-- The UI must hydrate queued/running/succeeded/failed/canceled/expired state
-  from durable rows, not frontend-invented state.
-- The current private-alpha UI hydrates status through the API polling endpoint;
-  Supabase Realtime remains the selected target transport once the workflow path
-  is stable enough to add subscriptions.
-- API SSE remains request-scoped and should not be used as a long-lived stream
-  for workflow-duration jobs.
-
----
-
-# 13. Backtest Metrics Shape
-
-**Retired (#2815).** This is the stored shape of `backtest_runs.metrics`. No
-code writes or reads it.
-
-Backtest results use a standardized nested shape.
-
-```json
-{
-  "aggregate": {
-    "performance": {},
-    "risk": {},
-    "efficiency": {}
-  },
-  "by_symbol": {
-    "AAPL": {
-      "performance": {},
-      "risk": {},
-      "efficiency": {}
-    }
-  }
-}
-```
-
-### Notes
-- Multi-symbol aggregate metrics use equal weighting.
-- `by_symbol` allows AI follow-ups like *"Why did the Tesla strategy underperform in 2023?"*
-- Aggregate metrics for grouped symbols compare against the class benchmark:
-  - Equity groups vs **SPY**
-  - Crypto groups vs **BTC** (excluding stablecoins)
-  - Currency-pair groups vs the tested pair itself
----
-
 # 14. usage_counters
 
 Tracks resource consumption for quotas and limits.
@@ -2363,12 +1314,13 @@ subject on `research_searches`.
   `(visitor_key, resource, period, period_start)`
 - **Window lookup index**:
   `(visitor_key, resource, period_end)`
-- RLS is enabled with no policies. Only `service_role` has table access and may
-  execute `settle_visitor_usage`, `claim_research_usage`, or
-  `purge_expired_visitor_usage`.
+- RLS is enabled with no policies. Only `service_role` has table access. The
+  functions `settle_visitor_usage`, `claim_research_usage` and
+  `purge_expired_visitor_usage` were dropped by
+  `20261213061937_drop_retired_chat_tables.sql` (#2815).
 - Expired rows are disposable operational data, but `period_end` is not a timer
   and nothing in the database acts on it. The row has no owner to cascade from,
-  and no job calls `purge_expired_visitor_usage`: the guest cleanup job was
+  and no job purges it: the guest cleanup job was
   removed in #2815. The app no longer writes this table, and its rows stay
   until the separate database retirement drops it.
 
@@ -2404,19 +1356,19 @@ user-keyed milestone would re-fire on every renewal. Like
   idempotency guarantee. It holds across retries, restarts, concurrent
   requests, and multiple workers in a way application logic cannot.
 - **Expiry index**: `(expires_at)`
-- RLS is enabled with no policies. Only `service_role` has table access and may
-  execute `claim_guest_funnel_milestone` or
-  `purge_expired_guest_funnel_milestones`.
+- RLS is enabled with no policies. Only `service_role` has table access. The
+  functions `claim_guest_funnel_milestone` and
+  `purge_expired_guest_funnel_milestones` were dropped by
+  `20261213061937_drop_retired_chat_tables.sql` (#2815).
 - Claims are marked expired 30 days after they are recorded, outliving the
   seven-day guest workspace with headroom. A visitor-keyed table with no expiry
   would become a durable visitor log.
 - `expires_at` is not a timer, and nothing in the database acts on it. The row
-  has no owner to cascade from, and no job calls
-  `purge_expired_guest_funnel_milestones`: the guest cleanup job was removed in
-  #2815. The app no longer writes this table, and its rows stay until the
+  has no owner to cascade from, and no job purges it: the guest cleanup job was
+  removed in #2815. The app no longer writes this table, and its rows stay until the
   separate database retirement drops it.
-- `claim_guest_funnel_milestone` also takes over an already-expired claim in the
-  same statement, so a returning visitor is correct even between purge runs.
+- Before its drop, `claim_guest_funnel_milestone` also took over an
+  already-expired claim in the same statement.
 
 
 ---
@@ -2451,8 +1403,8 @@ per-account transaction lock and writes only when none exists.
 # 16. Soft Delete & Archive Rules
 
 ### Soft Delete
-The retired **conversations**, **strategies** and **collections** rows keep
-their soft-delete columns. No current surface reads or recovers them.
+The retired **conversations** rows keep their soft-delete columns. The
+**strategies** and **collections** tables are dropped. No current surface reads or recovers them.
 
 ### Archive
 The retired **conversations** rows keep their archive column. No current
@@ -2511,26 +1463,17 @@ Every user-owned table must enforce strict Row Level Security (RLS).
   grants a client write that a table-specific rule forbids.
 - RLS policies are not the only guard: client table, column and function
   privileges in `public` and `argus_private` are owned by
-  `tests/test_client_grants_postgres.py`. The early tables `backtest_jobs`,
-  `backtest_runs`, `collection_strategies`, `collections`, `context_packets`,
-  `conversations`, `decision_notes`, `evidence_artifacts`, `feedback`,
-  `idea_versions`, `ideas`, `messages`, `profiles`, `route_receipts`,
-  `run_context_packets`, `strategies` and `usage_counters` carry no `anon` or
-  `authenticated` privilege except `authenticated` `SELECT` on `backtest_jobs`
-  and `SELECT (id, avatar_theme, country, currency_override, preferred_name)`
+  `tests/test_client_grants_postgres.py`. The early tables `conversations`,
+  `feedback`, `messages`, `profiles` and `usage_counters` carry no `anon` or
+  `authenticated` privilege except
+  `SELECT (id, avatar_theme, country, currency_override, preferred_name)`
   plus `UPDATE (avatar_theme, country, currency_override, preferred_name)` on
   `profiles` (`20261005090000_explicit_client_grants.sql`). The backend writes
   these tables with the service role.
 
-### Retired investing context packets (#2001)
-
-`context_packets` and `run_context_packets` are retained legacy investing storage.
-No code reads these packets or attaches them to a run. This
-retirement changes no tables, rows, grants or migrations.
-
-The conversation, message, lifecycle, read-state and saved-result tables have
-no reader since #2815. Their row security stays in force until their drop
-migration.
+No route or worker reads or writes the conversation, message, lifecycle and
+read-state tables since #2815. Only account deletion and Business purge touch
+them. Their row security stays in force until their drop migration.
 
 ### Chat-turn lifecycle
 - `chat_turn_lifecycles` grants authenticated owners `SELECT` only. No client
@@ -2565,9 +1508,8 @@ migration.
   `financial_record_revisions` and the `financial_activity_*` tables follow
   `financial_records` through their `*_account_read` policies.
   `financial_plan_links` asks `argus_private.financial_activity_is_personal`.
-  `chat_turn_lifecycles`, `conversation_read_states` and `backtest_jobs` ask
-  `argus_private.conversation_is_personal`. A `backtest_jobs` row with no
-  conversation is Personal.
+  `chat_turn_lifecycles` and `conversation_read_states` ask
+  `argus_private.conversation_is_personal`.
 - `financial_import_events` and `financial_import_observations` had this limit
   before. `financial_goals`, `financial_budgets`, `financial_expectations`,
   `financial_plan_selections`, `profiles` and `guest_workspaces` have no Business
@@ -2580,12 +1522,8 @@ migration.
 - `private_alpha_allowlist`, `private_alpha_access_welcome_claims`,
   `private_alpha_access_welcome_deliveries`,
   `profiles`, `conversations`, `messages`,
-  `chat_turn_lifecycles`, `conversation_read_states`, `strategies`, `collections`,
-  `collection_strategies`, `backtest_jobs`, `backtest_runs`, `feedback`,
-  `usage_counters`, `guest_workspaces`, `memory_settings`,
-  `memory_candidates`, `memory_consent_actions`, `memory_records`,
-  `memory_provenance`, `memory_prompt_history`, `memory_reconciliations`,
-  `memory_provider_projections`, `memory_provider_cleanup`,
+  `chat_turn_lifecycles`, `conversation_read_states`, `feedback`,
+  `usage_counters`, `guest_workspaces`,
   `financial_accounts`, `financial_records`, `financial_record_revisions`,
   `financial_account_idempotency`.
 
@@ -2595,8 +1533,6 @@ migration.
   authorization.
 - Expired guest identities cannot read or write product rows.
 - Another guest and a permanent user see zero guest workspace rows.
-- Guest memory state must be zero before either same-identity claim or
-  existing-account handoff. Memory rows are rejected rather than transferred.
 - `profiles.avatar_theme` is a registered-account preference. The database
   default keeps every row valid, but restrictive profile RLS policies use the
   trusted `is_anonymous` JWT claim so a guest cannot read or write it through
@@ -2627,38 +1563,10 @@ migration.
   `(user_id, conversation_id, status, updated_at DESC, turn_id DESC)` for active
   rows and `(user_id, conversation_id, status, terminal_at DESC, turn_id DESC)`
   for terminal rows
-- **strategies**: `(user_id, updated_at DESC)`, `(user_id, pinned)`, `(user_id, deleted_at)`
-- **strategies (gin)**: `USING gin(symbols)`
-- **collections**: `(user_id, updated_at DESC)`, `(user_id, pinned)`, `(user_id, deleted_at)`
-- **collection_strategies**: `(collection_id)`, `(strategy_id)`
-- **backtest_jobs**: `(user_id, status, queued_at DESC)`, `(conversation_id, created_at DESC)`, `(result_run_id)`
-- **backtest_jobs activity reads**:
-  `(user_id, conversation_id, status, updated_at DESC, id DESC)` for active or
-  checking rows and `(user_id, conversation_id, status, finished_at DESC, id DESC)`
-  for terminal rows
-- **backtest_jobs unique/idempotency**:
-  `UNIQUE(user_id, operation_scope, idempotency_key)`
-- **backtest_jobs payload lookup**: `(user_id, payload_hash, created_at DESC)`
-- **backtest_jobs identity lookup**:
-  `(user_id, operation_scope, identity_hash, created_at DESC)`
-- **backtest_runs**: `(user_id, created_at DESC)`, `(conversation_id)`, `(strategy_id)`
-- **backtest_runs (gin)**: `USING gin(symbols)`
 - **feedback**: `(user_id, created_at DESC)`
 - **usage_counters**: `(user_id, resource, period_start DESC)`
 - **usage_counters**: `(period_end)`
 - **usage_counters unique**: `(user_id, resource, period, period_start)`
-- **memory_candidates**: `(owner_id, created_at, id)`
-- **memory_consent_actions**: `(owner_id, recorded_at, id)`, unique confirmed
-  `(owner_id, candidate_id)`
-- **memory_records**: `(owner_id, created_at, id)`, covering
-  `(owner_id, consent_action_id, candidate_id)`, unique
-  `(owner_id, candidate_id)`
-- **memory_provenance**: unique ordered candidate and record indexes on
-  `(owner_id, parent_id, ordinal)`
-- **memory_reconciliations**: partial pending/running index on
-  `(owner_id, status, record_id, generation)`
-- **memory_provider_cleanup**: partial pending index on
-  `(owner_id, status, created_at, record_id)`
 ---
 
 # 22. Usage Controls, Quotas, and Limits

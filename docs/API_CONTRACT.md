@@ -1465,10 +1465,10 @@ PostHog any more: the earlier product events (`evidence_capture`,
 event, and the research settlement event. Their call sites left with the
 chat, research and share-link code (#2815).
 
-Retained storage:
-- The append-only `cost_ledger_entries` table keeps its historical rows. No
-  code writes it. There is no frontend write/read API and no update, upsert,
-  or delete product path.
+Retired storage:
+- Migration `20261213061937_drop_retired_chat_tables.sql` (#2815) drops the
+  `cost_ledger_entries` table with its rows. No code read or wrote it. There
+  is no cost ledger API.
 
 Deferred surfaces:
 - Durable eval run/case result persistence.
@@ -1561,7 +1561,7 @@ hour and 50 per day, so feedback never blocks it. Exceeding a limit returns
 Every accepted submission is emailed to
 the support address (`shared/cuadrao_shared/support_contact.json`) after
 the response is sent, through the Resend SMTP
-credential the access welcome email already uses
+credential
 (`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`). The email carries the type, account kind,
 profile language, message, and the saved context. A search email lists each
 record as its kind and id. The email adds no contact details the submission did

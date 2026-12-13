@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
@@ -37,10 +39,8 @@ from tests.account_deletion_retained_rows import (
     seed_invitation_history,
     seed_plan,
     seed_retained_group,
-    seed_retired_memory_state,
 )
 from tests.financial_accounts.test_assets import create as create_asset
-from tests.test_guest_cleanup_postgres import _seed_complete_expired_guest_graph
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
 
@@ -183,12 +183,9 @@ def build_world(services, pool):  # noqa: ANN001
             "insert into public.feedback(user_id,type,message,context) values (%s,'account_deletion_request','Borrar',%s)",
             (a, json.dumps({"account_email": f"erasure-{a}@example.test"})),
         )
-    with psycopg.connect(DSN, autocommit=True) as conn:
-        seed_retired_memory_state(conn, a)
 
     # Same-owner keys that RESTRICT or NO ACTION inside A's own cascade: an
-    # asset linked to one debt and then re-linked to another, and a full
-    # memory graph with a reconciliation still pending.
+    # asset linked to one debt and then re-linked to another.
     accounts = FinancialAccountService(records, lambda: NOW)
     assets = AssetService(accounts)
     house = create_asset(accounts, a)
@@ -627,29 +624,83 @@ def test_deleting_a_sharing_user_reports_every_blocker_and_cascade(lane):  # noq
             )
 
 
-def test_deleting_a_guest_with_a_full_chat_and_research_graph():
-    """Guests use the same command. Their tree includes same-owner RESTRICT keys."""
+def _seed_expired_guest_chat(conn) -> dict[str, str]:  # noqa: ANN001
+    guest, conversation = str(uuid.uuid4()), str(uuid.uuid4())
+    created_at = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=8)
+    expires_at = created_at + timedelta(days=7)
+    conn.execute(
+        "insert into auth.users (id, email, is_anonymous) values (%s, null, true)",
+        (guest,),
+    )
+    conn.execute("insert into public.profiles (id, email) values (%s, null)", (guest,))
+    conn.execute(
+        "insert into public.conversations (id, user_id, title)"
+        " values (%s, %s, 'expired guest')",
+        (conversation, guest),
+    )
+    conn.execute(
+        "insert into public.messages (conversation_id, user_id, role, content)"
+        " values (%s, %s, 'user', 'private content'),"
+        "        (%s, %s, 'assistant', 'private reply')",
+        (conversation, guest, conversation, guest),
+    )
+    conn.execute(
+        "insert into public.guest_workspaces"
+        " (user_id, conversation_id, created_at, expires_at) values (%s, %s, %s, %s)",
+        (guest, conversation, created_at, expires_at),
+    )
+    conn.execute(
+        "insert into public.feedback (user_id, type, message)"
+        " values (%s, 'general', 'private cleanup proof')",
+        (guest,),
+    )
+    conn.execute(
+        "insert into public.usage_counters"
+        " (user_id, resource, period, period_start, period_end, used_count, limit_count)"
+        " values (%s, 'chat_messages', 'guest_session', %s, %s, 4, 10),"
+        "        (%s, 'backtest_runs', 'guest_session', %s, %s, 1, 1)",
+        (guest, created_at, expires_at, guest, created_at, expires_at),
+    )
+    conn.execute(
+        "insert into public.checkpoints"
+        " (thread_id, checkpoint_ns, checkpoint_id, checkpoint)"
+        " values (%s, '', 'cleanup-checkpoint', '{}'::jsonb)",
+        (conversation,),
+    )
+    conn.execute(
+        "insert into public.checkpoint_blobs"
+        " (thread_id, checkpoint_ns, channel, version, type, blob)"
+        " values (%s, '', 'messages', '1', 'msgpack', null)",
+        (conversation,),
+    )
+    conn.execute(
+        "insert into public.checkpoint_writes"
+        " (thread_id, checkpoint_ns, checkpoint_id, task_id, idx, channel, type, blob)"
+        " values (%s, '', 'cleanup-checkpoint', 'cleanup-task', 0, 'messages',"
+        "  'msgpack', %s)",
+        (conversation, b"cleanup-checkpoint"),
+    )
+    return {"user_id": guest, "conversation_id": conversation}
+
+
+def test_deleting_a_guest_with_a_chat_graph():
+    """Guests use the same command, and nothing in their tree blocks it."""
     with psycopg.connect(DSN, autocommit=True) as conn:
-        graph = _seed_complete_expired_guest_graph(conn)
+        graph = _seed_expired_guest_chat(conn)
     guest = graph["user_id"]
     try:
         with psycopg.connect(DSN) as conn:
             keys = sweep(conn)
             plain_error, blockers, before, after = probe(conn, guest, keys)
         per_key, _ = outcomes(keys, before, after, set(), guest)
-        exercised = {k.name: o for k, o in per_key.items() if o["referencing"]}
-        # run_context_packets -> context_packets RESTRICT sits inside the
-        # guest's own cascade and does not block; nor does anything else.
         assert plain_error is None and not blockers, blockers
-        restrict = next(
-            k
-            for k in keys
-            if k.table == "public.run_context_packets"
-            and k.columns == ("context_packet_id",)
-        )
-        assert (
-            exercised[restrict.name]["removed"] == exercised[restrict.name]["referencing"]
-        )
+        exercised = {
+            (k.table, k.columns): o for k, o in per_key.items() if o["referencing"]
+        }
+        workspace = exercised[("public.guest_workspaces", ("user_id",))]
+        assert workspace["removed"] == workspace["referencing"] == 1
+        counters = exercised[("public.usage_counters", ("user_id",))]
+        assert counters["removed"] == counters["referencing"] == 2
         # Nothing keyed to the guest by foreign key is left, but the agent
         # checkpoints, keyed by conversation id as text, are not reached.
         with psycopg.connect(DSN) as conn:
@@ -667,9 +718,5 @@ def test_deleting_a_guest_with_a_full_chat_and_research_graph():
                     f"delete from public.{table} where thread_id=%s",
                     (graph["conversation_id"],),
                 )
-            conn.execute(
-                "delete from public.cost_ledger_entries where user_id=%s", (guest,)
-            )
-            conn.execute("delete from public.route_receipts where user_id=%s", (guest,))
             conn.execute("delete from public.feedback where user_id=%s", (guest,))
             conn.execute("delete from auth.users where id=%s", (guest,))
