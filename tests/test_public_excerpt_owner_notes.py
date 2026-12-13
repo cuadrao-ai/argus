@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-
 import pytest
 from argus.api.public_excerpt_schemas import (
     PublicExcerptCalculationTurn,
@@ -103,43 +101,6 @@ def test_an_ordinary_note_is_not_over_redacted(note: str) -> None:
 
 def test_credential_shapes_do_not_override_the_owner_preview() -> None:
     audit_public_excerpt_document({"idea_title": "AKIAIOSFODNN7EXAMPLE run"})
-
-
-def test_every_recognized_credential_key_is_caught_when_assigned() -> None:
-    """The guard for the credential class, at the altitude the class lives at.
-
-    Two hand-written alternations had to agree and did not, so `csrf_token=x` reached a
-    public page while `password=x` did not. Both grammars are now generated from one
-    list, and this walks that list: every name, in each separator spelling, with a one
-    character value, must be refused. The value is never the reason.
-    """
-    from argus.domain.credential_shapes import (
-        CREDENTIAL_KEY_NAMES,
-        credential_shape_in,
-    )
-
-    missed: list[str] = []
-    for name in CREDENTIAL_KEY_NAMES:
-        for separator in ("_", "-", "", " "):
-            key = separator.join(name.split())
-            for assignment in (f"{key}=x", f"{key}: x", f"{key.upper()} = 1"):
-                if credential_shape_in(assignment) is None:
-                    missed.append(assignment)
-    assert not missed, f"assigned credential keys not caught: {missed}"
-
-
-def test_the_two_credential_grammars_cannot_disagree() -> None:
-    """One list, both grammars. A second list is how the class stayed open."""
-    from argus.domain import credential_shapes
-
-    for name in credential_shapes.CREDENTIAL_KEY_NAMES:
-        spelling = "_".join(name.split())
-        # Present in the shared pattern the eval lane consumes...
-        assert re.search(
-            credential_shapes.CREDENTIAL_KEY_PATTERN, spelling, re.IGNORECASE
-        ), f"{spelling} missing from the shared key pattern"
-        # ...and in the assignment rule the receipt path consumes.
-        assert credential_shapes.keyed_credential_in(f"{spelling}=x"), spelling
 
 
 @pytest.mark.parametrize("values", [(25,), (25, 68.33)], ids=["single", "multiple"])

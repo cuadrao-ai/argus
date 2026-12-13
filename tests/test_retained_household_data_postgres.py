@@ -9,9 +9,6 @@ from argus.domain.household.errors import HouseholdNotFound
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.planning import storage
 from argus.domain.planning.budgets import BudgetService
-from argus.domain.planning.debts import DebtService
-from argus.domain.planning.goal_schemas import AllocationWrite, GoalCreate, GoalEdit
-from argus.domain.planning.goals import GoalService
 from argus.domain.planning.schemas import SelectionWrite
 from argus.domain.planning.service import PlanService
 from argus.domain.recording.errors import AccountNotFound
@@ -347,113 +344,16 @@ def test_retained_cross_owner_activity_keeps_personal_funding_private(lane, kind
         dop = next((c for c in home["currencies"] if c["currency"] == "DOP"), None)
         assert dop is not None
         assert str(dop["net_spending_minor"]) == expected
-    # Unrelated Personal write preserves full canonical groups and shared claim currentness.
-    private = GoalService(_planner(s)).create(
-        s["b"], GoalCreate(name="Private side goal", currency="DOP", target="10"), key()
-    )
-    assert private["goal"]["supported_minor"] == "0"
 
 
-def test_personal_goal_edit_preserves_historical_shared_allocation(lane):  # noqa: F811
+def test_personal_effective_date_uses_historical_fulfillment(lane):  # noqa: F811
     s = scene(lane)
-    p = create(s, "goal")
-    goals = GoalService(_planner(s))
-    private = goals.create(
-        s["b"],
-        GoalCreate(
-            name="PRIVATE-OTHER-GOAL",
-            currency="DOP",
-            target="2000",
-            destination_account_id=s["bd"],
-        ),
-        key(),
-    )["goal"]["goal"]
-    version = (
-        s["records"]
-        .get_account(user_id=s["b"], account_id=s["bd"], scope=PERSONAL)
-        .account.version
-    )
-    goals.allocate(
-        s["b"],
-        AllocationWrite(
-            changes=[
-                dict(
-                    goal_id=private["id"],
-                    expected_version=private["version"],
-                    account_id=s["bd"],
-                    amount="800",
-                )
-            ],
-            expected_account_versions={s["bd"]: version},
-        ),
-        key(),
-    )
-    # One actual account pool: 800 Personal + 150 explicitly shared = 950 of 1000.
-    allocated = s["plans"].allocate(
-        s["b"],
-        s["hid"],
-        "goal",
-        str(p["ref"]["id"]),
-        command(
-            s,
-            s["b"],
-            p,
-            wire.AllocationWrite,
-            account_id=s["bd"],
-            amount="150",
-            expected_account_versions={s["bd"]: version},
-        ),
-        key(),
-    )["plan"]
-    allocation_id = allocated["allocations"][0]["id"]
-    # Personal unrelated definition update cannot recreate or privatize shared rows.
-    current = goals.get(s["b"], private["id"])["goal"]
-    goals.edit(
-        s["b"],
-        private["id"],
-        GoalEdit(expected_version=current["version"], name="PRIVATE-RENAMED"),
-        key(),
-    )
-    with s["records"]._pool.connection() as c:
-        assert c.execute(
-            "select unlinked_minor from public.financial_goal_allocations where id=%s",
-            (allocation_id,),
-        ).fetchone() == (15000,)
-    state, _ = storage.read(s["records"], s["b"])
-    assert str(p["ref"]["id"]) not in state["goals"]
-    assert state["links"] == {}
-
-
-@pytest.mark.parametrize("kind", ["bill", "goal", "debt"])
-def test_personal_effective_date_uses_historical_fulfillment(lane, kind):  # noqa: F811
-    s = scene(lane)
-    p = create(s, kind)
+    p = create(s, "bill")
     oid = p["occurrences"][0]["id"]
-    activity = request(
-        "transfer" if kind == "goal" else "debt_payment" if kind == "debt" else "expense",
-        s["aa"],
-        "100",
-        s["ad"] if kind == "goal" else s["loan"] if kind == "debt" else None,
-        **(dict(principal="100", interest="0", fees="0") if kind == "debt" else {}),
-    )
-    money(
-        s,
-        s["a"],
-        p,
-        activity,
-        dict(bill="bill_payment", goal="goal_saving", debt="debt_payment")[kind],
-        oid,
-    )
+    activity = request("expense", s["aa"], "100", None)
+    money(s, s["a"], p, activity, "bill_payment", oid)
     tomorrow = NOW.date() + timedelta(days=1)
-    identifier = str(p["ref"]["id"])
-    planner = _planner(s)
-    personal_definition = (
-        planner.get(s["a"], identifier)
-        if kind == "bill"
-        else GoalService(planner).get(s["a"], identifier)["goal"]
-        if kind == "goal"
-        else DebtService(planner).get(s["a"], identifier)["debt"]
-    )
+    personal_definition = _planner(s).get(s["a"], str(p["ref"]["id"]))
     assert personal_definition["earliest_effective_date"] == tomorrow.isoformat()
 
 

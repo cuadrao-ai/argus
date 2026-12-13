@@ -1,13 +1,9 @@
-"""One scenario table for the job-settlement rule, drawn by both twins.
+"""The scenario table for the job-settlement rule.
 
-`backtest_job_result_hydrateable` (SQL) and `_memory_result_hydrateable`
-(memory store) are two implementations of one rule: a succeeded job is
-settled when its result is readable in its conversation. Nothing structural
-makes them agree, so the memory test (`tests/test_conversation_activity.py`)
-and the Postgres test (`tests/test_conversation_activity_postgres.py`, a
-required CI gate on the disposable database) both parametrize over this
-table. A scenario added here runs against both; a change to only one
-implementation fails on that side.
+`backtest_job_result_hydrateable` (SQL) settles a succeeded job when its
+result is readable in its conversation. The Postgres test
+(`tests/test_conversation_activity_postgres.py`, a required CI gate on the
+disposable database) parametrizes over this table.
 """
 
 from __future__ import annotations
