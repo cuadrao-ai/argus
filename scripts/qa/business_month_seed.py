@@ -5,8 +5,7 @@ path. Bank lines are written to a CSV for local review. Nothing here talks to a 
 
 ``--email`` must be ``qa-seed@...`` or ``qa-seed+...@...``. The account may
 own no Business, or only the Business this seed created (named ``QA Seed``).
-``--reset`` disconnects seed documents. Add ``--revoke-old-seed-grants`` only
-to revoke an existing marked sandbox grant. It cannot
+``--reset`` disconnects seed documents. It cannot
 clear approved expenses and incomes. The product has no void, delete, or
 reversal for those books.
 
@@ -14,7 +13,6 @@ A dry run needs the dev dependency group (``faker``).
 
     python scripts/qa/business_month_seed.py --dry-run
     python scripts/qa/business_month_seed.py --email qa-seed+october@example.com --reset
-    python scripts/qa/business_month_seed.py --email qa-seed+october@example.com --reset --revoke-old-seed-grants
 """
 
 from __future__ import annotations
@@ -36,7 +34,6 @@ if str(QA_DIR) not in sys.path:
 from business_month_guard import (  # noqa: E402
     SEED_SPACE_NAME,
     StagingRefused,
-    refuse_unless_plaid_sandbox,
     refuse_unless_staging,
     require_qa_owner,
     require_seed_space,
@@ -78,19 +75,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Disconnect seed documents.",
     )
     parser.add_argument(
-        "--revoke-old-seed-grants",
-        action="store_true",
-        help="With --reset, revoke existing sandbox seed grants; never create or sync them.",
-    )
-    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Write the CSV, manifest, and practice files only.",
     )
-    args = parser.parse_args(argv)
-    if args.revoke_old_seed_grants and not args.reset:
-        parser.error("--revoke-old-seed-grants needs --reset")
-    return args
+    return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -135,8 +124,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         refuse_unless_staging(os.environ)
-        if args.revoke_old_seed_grants:
-            refuse_unless_plaid_sandbox(os.environ)
     except StagingRefused as error:
         print(str(error), file=sys.stderr)
         return 2
@@ -151,8 +138,6 @@ def _ingest(args: argparse.Namespace, plan, manifest_path: Path) -> int:  # noqa
     """Import product code only after the staging guard has already refused."""
 
     refuse_unless_staging(os.environ)
-    if args.revoke_old_seed_grants:
-        _sandbox_config()
 
     from datetime import datetime, time, timezone
     from uuid import UUID
@@ -193,12 +178,7 @@ def _ingest(args: argparse.Namespace, plan, manifest_path: Path) -> int:  # noqa
             clock,
             connections=connections,
         )
-        box = None
-        if args.revoke_old_seed_grants:
-            from argus.domain.ingestion.secrets import SecretBox
-
-            box = SecretBox.from_env()
-        hub = IngestionHub(connections, box=box, sink=sink, clock=clock)
+        hub = IngestionHub(connections, box=None, sink=sink, clock=clock)
         store = PostgresDocumentStore(
             pool,
             SupabaseSourceObjects(
@@ -224,7 +204,7 @@ def _ingest(args: argparse.Namespace, plan, manifest_path: Path) -> int:  # noqa
         space, _created = spaces.create(user_id, SEED_SPACE_NAME)
         scope = BusinessSpace(space.id)
         if args.reset:
-            _reset(hub, store, sink, user_id, scope, args.revoke_old_seed_grants)
+            _reset(hub, store, user_id, scope)
         account_id = accounts.create(
             user_id=user_id,
             idempotency_key="qa-seed-checking-dop",
@@ -378,19 +358,6 @@ class _SeedExtractor:
         )
 
 
-def _sandbox_config():  # noqa: ANN202
-    from argus.domain.ingestion.plaid.config import plaid_config_from_env
-
-    config = plaid_config_from_env()
-    if config.environment != "sandbox" or config.base_url != "https://sandbox.plaid.com":
-        raise StagingRefused("refusing to write: Plaid is not sandbox")
-    if not config.configured:
-        raise StagingRefused(
-            "refusing to write: Plaid sandbox credentials are not configured"
-        )
-    return config
-
-
 def _owner_id(pool, email: str) -> str:  # noqa: ANN001
     with pool.connection() as connection:
         row = connection.execute(
@@ -425,9 +392,7 @@ def _enable_consent(store, space_id: str, user_id: str) -> None:  # noqa: ANN001
     )
 
 
-def _reset(hub, store, sink, user_id: str, scope, revoke_old: bool) -> None:  # noqa: ANN001
-    from argus.domain.owner_scope import PERSONAL
-
+def _reset(hub, store, user_id: str, scope) -> None:  # noqa: ANN001
     removed = 0
     for connection in hub.list(user_id=user_id, scope=scope):
         if connection.source != "statement" or connection.status == "disconnected":
@@ -437,47 +402,8 @@ def _reset(hub, store, sink, user_id: str, scope, revoke_old: bool) -> None:  # 
             continue
         hub.disconnect(user_id=user_id, connection_id=connection.id, scope=scope)
         removed += 1
-    plaid_removed = 0
-    for connection in hub.list(user_id=user_id, scope=PERSONAL) if revoke_old else ():
-        if connection.source != "plaid" or connection.status == "disconnected":
-            continue
-        if not _marked(sink, user_id, connection.id):
-            continue
-        from argus.domain.ingestion.plaid.adapter import PlaidAdapter
-        from argus.domain.ingestion.plaid.client import PlaidClient
-
-        client = PlaidClient(_sandbox_config())
-        try:
-            hub.register(PlaidAdapter(client))
-            outcome = hub.disconnect(
-                user_id=user_id,
-                connection_id=connection.id,
-                scope=PERSONAL,
-                require_revocation=True,
-            )
-            if outcome.provider_revocation != "revoked":
-                raise StagingRefused("Legacy seed grant revocation failed.")
-        finally:
-            client.close()
-        plaid_removed += 1
     print(f"reset-documents: {removed}")
-    print(f"reset-plaid: {plaid_removed}")
     print(APPROVED_BOOKS)
-
-
-def _marked(sink, user_id: str, connection_id: str) -> bool:  # noqa: ANN001
-    from argus.domain.owner_scope import PERSONAL
-
-    with sink.store.transaction(user_id, scope=PERSONAL) as tx:
-        observations = tx.connection_observations(connection_id)
-    for observation in observations:
-        text = " ".join(
-            str(observation.candidate.get(name) or "")
-            for name in ("description", "merchant")
-        )
-        if "QA-SEED" in text:
-            return True
-    return False
 
 
 async def _capture(service, actions, context, user_id, scope, document):  # noqa: ANN001

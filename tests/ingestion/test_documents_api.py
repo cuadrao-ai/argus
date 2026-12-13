@@ -8,7 +8,7 @@ from argus.api.documents import documents_service
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording.money_schemas import MoneyRequest
 
-from tests.ingestion.conftest import ALICE, BOB, bearer
+from tests.ingestion.conftest import ALICE, BOB
 from tests.personal_documents_support import personal_checking_account, save_personal
 
 BUSINESS_RECEIPTS = "/api/v1/business/receipts"
@@ -177,16 +177,10 @@ def test_bad_document_settings_fail_closed_without_darkening_connectors(
             patch.object(api_state, "supabase_gateway", gateway),
             TestClient(app) as client,
         ):
-            missing = client.post(
-                f"/api/v1/financial-connections/{uuid4()}/disconnect",
-                headers=bearer(ALICE),
-            )
             documents = client.post(BUSINESS_RECEIPTS, content=b"%PDF-1.4")
             assert ingestion_hub() is not None
     finally:
         logger.remove(sink)
-    assert missing.status_code == 404
-    assert missing.json()["code"] == "financial_connection_not_found"
     assert documents.status_code == 404
     assert documents.json()["code"] == "financial_connections_unavailable"
     assert documents.headers["cache-control"] == "no-store"
