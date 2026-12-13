@@ -456,7 +456,7 @@ def _table_cell(row: ReportRecord, key: FileColumn, locale: FileLocale) -> Cell:
     if key == "counterparty":
         return row.title
     if key == "counterparty_id":
-        return row.counterparty_key
+        return row.counterparty_id
     if key == "fiscal_number":
         return row.fiscal_number
     if key == "date":

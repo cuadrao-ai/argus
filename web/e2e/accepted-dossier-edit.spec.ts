@@ -54,7 +54,7 @@ test("a correction saved on an accepted record opened from Registros shows in it
   if (!draftId) throw new Error("The report fixture must name a draft.");
   record.gross_amount = record.recorded_amount = "123.45";
   // With an RNC the row names its counterparty beside it, so a saved name is on the row.
-  record.counterparty_key = "101123456";
+  record.counterparty_key = record.counterparty_id = "101123456";
   record.attachment_sources = [{ source_id: draftId, receipt_id: receiptId, filename: "factura.pdf", media_type: "application/pdf", source_available: true, download_available: true }];
   reports.records.splice(0, reports.records.length, record, reports.records[5]);
   const source = await installReceiptBusiness(page, (parts, route, data) => {

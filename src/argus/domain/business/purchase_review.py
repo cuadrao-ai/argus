@@ -31,7 +31,7 @@ from argus.domain.business.contracts.facts import (
 from argus.domain.business.dgii_codes import PAYMENT_FORM_BY_ACCOUNT_TYPE
 from argus.domain.business.document_type import PURCHASE, SALE, DocumentType, direction
 from argus.domain.business.fiscal_identity import (
-    identity_digits,
+    counterparty_id_type,
     kept_off_606,
     normalized_ncf,
 )
@@ -556,7 +556,18 @@ def declaration_from_facts(
 def id_type_of(facts: BusinessFacts) -> str | None:
     """The Tipo Id the supplier's RNC states: 1 for an RNC, 2 for a cédula."""
 
-    return {9: "1", 11: "2"}.get(len(identity_digits(_fiscal(facts, "rnc") or "") or ""))
+    return counterparty_id_type(_fiscal(facts, "rnc"))
+
+
+def stated_id_type(facts: BusinessFacts, declaration: DgiiDeclaration | None) -> DgiiDeclaration | None:
+    """A purchase line with the Tipo Id its RNC states now. No person gives
+    it, so a saved one is never read: a line saved while the record held
+    another number reads the current one's. A sale keeps the one a person gave."""
+
+    if not isinstance(declaration, PurchaseDeclaration):
+        return declaration
+    kind = id_type_of(facts)
+    return declaration if declaration.id_type == kind else declaration.model_copy(update={"id_type": kind})
 
 
 def _fiscal(facts: BusinessFacts, name: str) -> str | None:
