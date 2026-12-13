@@ -2144,28 +2144,40 @@ lock, and takes it off `pending_objects`.
 ### Business receipt parts (#2797)
 
 Migration `20261209065450_business_receipt_parts.sql` adds no table or client
-grant. A file's reading stays on `financial_document_extractions`; its owner
-is the existing `business_draft_sources` link. At most one secondary original
-per draft, and one owning link per secondary original, may have `receipt_part`
-set. Supporting-file links are never part links. The joined-away event keeps
-its immutable revisions and `resolution.joined_into`, but is not a separate
-list row. The indexed document projection keeps both filenames on the surviving
-document row. The part-link trigger refreshes the owning draft's existing index
-rows when a part is added, joined, separated or deleted.
+grant. The server joins files only while
+`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED` is on. It is off by default.
+
+A record has at most two original files. The second file belongs to the record
+through its `business_draft_sources` link with `receipt_part` set. At most one
+link per draft, and one link per source, may have it set. Supporting-file links
+are never part links. The same link holds `part_restore`: the kept record's
+resolution, date, attention and possible duplicates as they stood before the
+join. Separating the files writes that state back.
+
+The two files are read once, together. `financial_document_extractions.pair_read`
+on the second file's row holds that one read: its `id`, the `other` file, which
+file `leads`, the saved `batch`, `landed` once the reading is the record's, and
+`own`, the standing of the file's own read before the join. A join never
+changes a file's own `batch` or `preparation_binding`. Each file keeps its own
+first reading for life. `pair_read` is cleared when the files are separated.
+
+One reading is the record's reading. While `pair_read` has no `landed` mark, the
+record keeps the reading it had. When the read of both files lands, every value
+an earlier reading gave is replaced, and a value a person set stays. No value
+of one reading is ever combined with a value of another. A read that fails or
+is refused leaves the record as it was.
+
+The record that is not kept stays as an event with its immutable revisions and
+`resolution.joined_into`. It is not a list row. Deleting the joined record marks
+one event, so Eliminados shows one row, and the purge removes both files and
+both events. The indexed document projection keeps both filenames on the kept
+record's row. The part-link trigger refreshes that row when a part is added,
+joined, separated or deleted.
 
 A member's command outcome is recorded once in `business_action_receipts`.
-`business_draft_revisions.part_change` records added, joined, filled and
-separated evidence. The added revision owns the file's original draft ID.
-Its read uses the ordinary preparation binding without a version-pinned
-target. The worker checks the original draft ID, current source link and open
-state before writing the record. No separate queue or persisted read state is
-added: a part saved while reading is disabled stays unread in the existing
-document row and uses the ordinary backlog when reading is enabled again.
-The original file read is kept even if that write is no longer allowed.
-Business resolution may have a null document type while reads disagree;
-unresolved fields carry their conflict names, with the field's source IDs
-on its fact. Releasing two parts returns each to its own reading and its own
-history. The original single-file deletion and retention rules still apply.
+`business_draft_revisions.part_change` records `added`, `joined` and `separated`
+with the other file's ID. The landing of the pair's reading is recorded once
+under `pair_read.id`, not under the file's own preparation binding.
 
 ### Business record annotations and version-two preferences
 

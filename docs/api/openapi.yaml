@@ -1646,6 +1646,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/v1/business/captures:
     get:
+      description: Deleted notes are listed only before their purge time, regardless of when the daily erasure pass runs.
       tags:
       - financial-accounts
       - business
@@ -2189,6 +2190,7 @@ paths:
       tags:
       - financial-accounts
       - business
+      description: Two open records become one, and both files are read together once.
       parameters:
       - name: Idempotency-Key
         in: header
@@ -2223,6 +2225,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Applied'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -2722,6 +2731,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AddedPart'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '415':
           description: '`document_media_type_unsupported`: not one of the workspace receipt_limits.part_media_types.'
         '422':
@@ -3062,6 +3078,7 @@ paths:
       tags:
       - financial-accounts
       - business
+      description: Both documents come back as they were before they were joined.
       parameters:
       - name: draft_id
         in: path
@@ -3096,6 +3113,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Applied'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -4806,7 +4830,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/UnavailableLanding'
         '503':
-          description: The invitation data could not be read. No session verification is performed.
+          description: The invitation data could not be read. No session verification is
+            performed.
           content:
             application/json:
               schema:
@@ -5862,8 +5887,7 @@ paths:
         '422':
           description: '`invalid_business_details` when only detail fields failed: `context.field_errors`
             maps each refused field to `invalid_business_email`, `invalid_business_website`,
-            `string_too_long`, or `invalid_business_location` for a location (profile save
-            only), or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
+            `string_too_long`, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
             `invalid_business_phone_format` or `invalid_business_phone_region`. `validation_error`
             for any other body failure.'
         '503':
@@ -6943,6 +6967,7 @@ paths:
       - name: scope
         in: query
         required: false
+        description: Limits grouped search to Bandeja kinds when set to bandeja.
         schema:
           anyOf:
           - const: bandeja
@@ -8007,8 +8032,7 @@ paths:
         '422':
           description: '`invalid_business_details` when only detail fields failed: `context.field_errors`
             maps each refused field to `invalid_business_email`, `invalid_business_website`,
-            `string_too_long`, or `invalid_business_location` for a location (profile save
-            only), or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
+            `string_too_long`, `invalid_business_location` for location, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
             `invalid_business_phone_format` or `invalid_business_phone_region`. `validation_error`
             for any other body failure.'
         '503':
@@ -9003,10 +9027,13 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+          description: Expiring selected photo URL under the access list's live, seen-grant rule; null when not selected, unavailable or not visible.
         photo_version:
           anyOf:
           - type: string
           - type: 'null'
+          description: 'Names the photo `photo_url` downloads: it changes only when the photo
+            does, never with the signature. Null exactly when `photo_url` is.'
       additionalProperties: false
       type: object
       required:
@@ -9211,17 +9238,18 @@ components:
             type: array
           - type: 'null'
         areas:
+          description: Activity areas available to this reader, independent of the selected filters.
           items:
-            type: string
             enum:
             - documents
             - records
             - invoicing
             - business
+            type: string
           type: array
         action_groups:
+          description: Activity action groups available to this reader, independent of the selected filters.
           items:
-            type: string
             enum:
             - uploads
             - reading
@@ -9232,6 +9260,7 @@ components:
             - invoices
             - access
             - settings
+            type: string
           type: array
       additionalProperties: false
       type: object
@@ -10165,8 +10194,8 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-          description: A signed URL to the member's selected photo, valid for about an hour;
-            null when not selected or not visible under the access_seen rule.
+          description: A signed URL to the member's selected photo, valid for about an
+            hour; null when not selected or not visible under the access_seen rule.
         photo_version:
           anyOf:
           - type: string
@@ -10238,6 +10267,7 @@ components:
             - business_invite_send_cap_reached
             - business_invite_daily_cap_reached
           - type: 'null'
+          description: The current refusal for a resend, or null when allowed.
         resend_wait_seconds:
           type: integer
           default: 0
@@ -10641,12 +10671,10 @@ components:
           type: boolean
           default: false
         document_type:
-          anyOf:
-          - type: string
-            enum:
-            - recibo
-            - venta
-          - type: 'null'
+          type: string
+          enum:
+          - recibo
+          - venta
           default: recibo
         document_type_detected:
           type: boolean
@@ -11301,7 +11329,10 @@ components:
       type: object
       required:
       - groups
-      description: 'Each kind with a match, in a fixed order: its total and first rows.'
+      description: >-
+        Each kind with a match, in a fixed order: its total and first rows.
+        Only kinds returned by a list's match read offer that list's group filter.
+        Sender rules are searchable in Bandeja but are not Bandeja rows.
     BusinessSetup:
       properties:
         steps:
@@ -11471,6 +11502,8 @@ components:
           type: boolean
         typed_notes_available:
           type: boolean
+        receipt_parts_available:
+          type: boolean
         receiving_channels:
           $ref: '#/components/schemas/ReceivingChannels'
         receipt_limits:
@@ -11499,6 +11532,7 @@ components:
       - invoicing_available
       - settlement_available
       - typed_notes_available
+      - receipt_parts_available
       - receiving_channels
       - receipt_limits
       - receipt_reading
@@ -12084,11 +12118,11 @@ components:
       - expected_version
     DeletedDocument:
       properties:
+        actor:
+          $ref: '#/components/schemas/DeletingActor'
         at:
           type: string
           format: date-time
-        actor:
-          $ref: '#/components/schemas/DeletingActor'
         key:
           type: string
         previous_state:
@@ -12105,8 +12139,8 @@ components:
       additionalProperties: false
       type: object
       required:
-      - at
       - actor
+      - at
       - key
       - previous_state
       - purge_at
@@ -12694,12 +12728,10 @@ components:
           type: boolean
           default: false
         document_type:
-          anyOf:
-          - type: string
-            enum:
-            - recibo
-            - venta
-          - type: 'null'
+          type: string
+          enum:
+          - recibo
+          - venta
           default: recibo
         document_type_detected:
           type: boolean
@@ -15508,12 +15540,15 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+          title: Version
         provinces:
           items:
             $ref: '#/components/schemas/Province'
           type: array
+          title: Provinces
           default: []
       type: object
+      title: LocationDirectory
     LoginRequest:
       properties:
         email:
@@ -16113,12 +16148,15 @@ components:
       properties:
         code:
           type: string
+          title: Code
         name:
           type: string
+          title: Name
       type: object
       required:
       - code
       - name
+      title: Municipality
     NetAmount:
       properties:
         amount:
@@ -16435,21 +16473,10 @@ components:
           enum:
           - added
           - joined
-          - filled
           - separated
         other_receipt_id:
           type: string
           format: uuid
-        filled:
-          items:
-            type: string
-          type: array
-          default: []
-        mismatched:
-          items:
-            type: string
-          type: array
-          default: []
         hand_edits_lost:
           type: boolean
           default: false
@@ -16685,21 +16712,31 @@ components:
             - amplio
           - type: 'null'
       type: object
+    ProviderReconciliationStatus:
+      type: string
+      enum:
+      - synchronized
+      - not_applicable
+      - reconciliation_required
     Province:
       properties:
         code:
           type: string
+          title: Code
         name:
           type: string
+          title: Name
         municipalities:
           items:
             $ref: '#/components/schemas/Municipality'
           type: array
+          title: Municipalities
       type: object
       required:
       - code
       - name
       - municipalities
+      title: Province
     Purchase606:
       properties:
         expense_type:
@@ -17308,12 +17345,10 @@ components:
           type: boolean
           default: false
         document_type:
-          anyOf:
-          - type: string
-            enum:
-            - recibo
-            - venta
-          - type: 'null'
+          type: string
+          enum:
+          - recibo
+          - venta
           default: recibo
         document_type_detected:
           type: boolean
@@ -17603,8 +17638,12 @@ components:
           - reading
           - read
           - cant_read
-          - held
+          - held_day
+          - held_month
           - not_read
+        retry_available:
+          type: boolean
+          default: false
       additionalProperties: false
       type: object
       required:
@@ -17868,12 +17907,10 @@ components:
           type: boolean
           default: false
         document_type:
-          anyOf:
-          - type: string
-            enum:
-            - recibo
-            - venta
-          - type: 'null'
+          type: string
+          enum:
+          - recibo
+          - venta
           default: recibo
         document_type_detected:
           type: boolean
@@ -18450,6 +18487,7 @@ components:
     ReportFilters:
       properties:
         q:
+          description: Text resolved to matching activity IDs by the grouped Business search index.
           type: string
           maxLength: 512
           default: ''
@@ -18541,6 +18579,7 @@ components:
     ReportFiltersV2:
       properties:
         q:
+          description: Text resolved to matching activity IDs by the grouped Business search index.
           type: string
           maxLength: 512
           default: ''
@@ -18994,6 +19033,7 @@ components:
           type: integer
           minimum: 0.0
           default: 0
+          description: Counts only linked supporting files with retained content, not the original document or its parts.
         personal:
           type: boolean
           default: false
@@ -19250,30 +19290,13 @@ components:
           - ncf_malformed
           - itbis_high
           - amounts_mismatch
-          - parts_mismatch
         field:
-          anyOf:
-          - type: string
-            enum:
-            - kind
-            - amount
-            - currency
-            - occurred_on
-            - counterparty
-            - funding
-            - business_share
-            - receipt_state
-            - category_id
-          - type: string
-            enum:
-            - document_type
-            - rnc
-            - ncf
-            - ecf
-            - itbis
-            - net_amount
-            - legal_tip
-            - discount
+          type: string
+          enum:
+          - rnc
+          - ncf
+          - itbis
+          - amount
         confirm:
           type: boolean
         difference:
@@ -19853,6 +19876,7 @@ components:
           - $ref: '#/components/schemas/Purchase606'
           - type: 'null'
         media_type:
+          description: Stored type of the available original; null if the row has no file.
           anyOf:
           - type: string
           - type: 'null'
@@ -19913,6 +19937,12 @@ components:
       - kind
       - value
       - status
+    SensitivityStatus:
+      type: string
+      enum:
+      - unassessed
+      - clear
+      - restricted
     SentBy:
       properties:
         id:
