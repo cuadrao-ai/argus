@@ -27,7 +27,6 @@ from argus.domain.login_browser_check import (
 from argus.domain.preferred_name import first_name_typed
 from argus.domain.store import utcnow
 from argus.domain.supabase_auth import SupabaseAuthMixin
-from argus.domain.supabase_guest_retention import GuestRetentionMixin
 from argus.domain.usage_counter_reader import UsageCounterReader, align_usage_period
 from argus.domain.usage_limits import (
     USAGE_COUNTER_LOCK as _USAGE_COUNTER_LOCK,
@@ -143,7 +142,6 @@ def _auth_client_factory(url: str, key: str) -> AuthClientFactory:
 @dataclass
 class SupabaseGateway(
     SupabaseAuthMixin,
-    GuestRetentionMixin,
     UsageCounterReader,
 ):
     client: Client

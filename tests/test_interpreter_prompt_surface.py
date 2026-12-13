@@ -6,11 +6,9 @@ from pathlib import Path
 
 import pytest
 from argus.domain.business.dgii_codes import EXPENSE_TYPES, PAYMENT_FORMS
-from argus.domain.business.tools.declarations import get_business_declarations
 
 from tests.interpreter_prompt_surface import (
     BUSINESS_ACCEPTANCE_STEP_IDS,
-    BUSINESS_DECLARATION_OWNER,
     BUSINESS_MODEL_FACING_OWNERS,
     DOCUMENT_EXTRACTION_OWNERS,
     HISTORICAL_BUSINESS_OWNERS,
@@ -341,51 +339,6 @@ def test_each_readout_instruction_fragment_remains_measured(
     assert model_facing_surface(tmp_path)[owner] != first[owner]
 
 
-def _business_declaration_source() -> str:
-    root = Path(__file__).resolve().parents[1]
-    return (root / BUSINESS_DECLARATION_OWNER).read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    "description",
-    [declaration.description for declaration in get_business_declarations()],
-)
-def test_each_business_tool_description_changes_its_fingerprint(
-    tmp_path: Path, description: str
-) -> None:
-    source = _business_declaration_source()
-    literal = json.dumps(description)
-    assert source.count(literal) == 1
-    _write(tmp_path, BUSINESS_DECLARATION_OWNER, source)
-    first = model_facing_surface(tmp_path)
-    assert first[BUSINESS_DECLARATION_OWNER]["entries"] == 7
-    changed = source.replace(literal, json.dumps(description + " Changed wording."))
-    _write(tmp_path, BUSINESS_DECLARATION_OWNER, changed)
-    assert (
-        model_facing_surface(tmp_path)[BUSINESS_DECLARATION_OWNER]
-        != first[BUSINESS_DECLARATION_OWNER]
-    )
-
-
-@pytest.mark.parametrize(
-    "unmeasured", ["business_context_required", "business.action", "business_action"]
-)
-def test_business_handler_and_card_text_do_not_change_prompt_fingerprint(
-    tmp_path: Path, unmeasured: str
-) -> None:
-    source = _business_declaration_source()
-    literal = json.dumps(unmeasured)
-    assert literal in source
-    _write(tmp_path, BUSINESS_DECLARATION_OWNER, source)
-    first = model_facing_surface(tmp_path)
-    _write(
-        tmp_path,
-        BUSINESS_DECLARATION_OWNER,
-        source.replace(literal, json.dumps(unmeasured + "_changed")),
-    )
-    assert model_facing_surface(tmp_path) == first
-
-
 def _scoped_measurement_fixture() -> tuple[dict, dict]:
     digest = {"entries": 1, "chars": 1, "sha256": "a" * 64}
     surface = {owner: dict(digest) for owner in BUSINESS_MODEL_FACING_OWNERS}
@@ -512,34 +465,7 @@ def test_scoped_measurement_keeps_legacy_evidence_and_covers_every_owner() -> No
     validate_business_measurement(scope, scorecard)
 
 
-@pytest.mark.parametrize(
-    "owner",
-    ["src/argus/agent_runtime/llm_interpreter.py", BUSINESS_DECLARATION_OWNER],
-)
-def test_consumer_and_business_drift_still_fail(owner: str) -> None:
-    scope, _ = _scoped_measurement_fixture()
-    fingerprint = {
-        "surface": {"src/argus/agent_runtime/llm_interpreter.py": {"sha256": "legacy"}},
-        "scoped_measurements": {
-            "business": scope,
-            "document_extraction": _unmeasured_document_scope(),
-        },
-    }
-    recorded = fingerprint_surface(fingerprint)
-    observed = deepcopy(recorded)
-    observed[owner]["sha256"] = "changed"
-    assert surface_drift(recorded, observed) == ([owner], [], [])
-    observed = deepcopy(recorded)
-    observed[BUSINESS_DECLARATION_OWNER]["entries"] += 1
-    assert surface_drift(recorded, observed) == ([BUSINESS_DECLARATION_OWNER], [], [])
-    observed = deepcopy(recorded)
-    observed["src/argus/agent_runtime/new_owner.py"] = {"sha256": "new"}
-    assert surface_drift(recorded, observed)[1] == [
-        "src/argus/agent_runtime/new_owner.py"
-    ]
-
-
-@pytest.mark.parametrize("invalid", ["missing_scope", "unknown_owner", "overlap"])
+@pytest.mark.parametrize("invalid", ["missing_scope", "unknown_owner"])
 def test_business_scope_cannot_exempt_unmeasured_or_shared_owners(invalid: str) -> None:
     scope, _ = _scoped_measurement_fixture()
     fingerprint = {
@@ -551,10 +477,8 @@ def test_business_scope_cannot_exempt_unmeasured_or_shared_owners(invalid: str) 
     }
     if invalid == "missing_scope":
         fingerprint["scoped_measurements"] = {}
-    elif invalid == "unknown_owner":
-        scope["surface"]["src/argus/domain/shared.py"] = {"sha256": "unknown"}
     else:
-        fingerprint["surface"][BUSINESS_DECLARATION_OWNER] = {"sha256": "shared"}
+        scope["surface"]["src/argus/domain/shared.py"] = {"sha256": "unknown"}
     with pytest.raises(AssertionError):
         fingerprint_surface(fingerprint)
 
@@ -563,7 +487,6 @@ def test_business_scope_cannot_exempt_unmeasured_or_shared_owners(invalid: str) 
     "invalid",
     [
         "missing_measurement",
-        "missing_owner",
         "partial_cases",
         "duplicate_case",
         "partial_steps",
@@ -573,7 +496,6 @@ def test_business_scope_cannot_exempt_unmeasured_or_shared_owners(invalid: str) 
         "missing_model_receipt",
         "unknown_model_call",
         "wrong_candidate",
-        "wrong_surface",
         "missing_usage",
         "failed_judge",
         "uncalibrated_judge",
@@ -588,8 +510,6 @@ def test_business_measurement_rejects_incomplete_or_wrong_scope_evidence(
     case = scorecard["cases"][0]
     if invalid == "missing_measurement":
         scope["last_measured"] = None
-    elif invalid == "missing_owner":
-        scope["surface"].pop(BUSINESS_DECLARATION_OWNER)
     elif invalid == "partial_cases":
         scorecard["cases"].pop()
     elif invalid == "duplicate_case":
@@ -608,8 +528,6 @@ def test_business_measurement_rejects_incomplete_or_wrong_scope_evidence(
         case["call_receipts"][0]["outcome"] = "unknown"
     elif invalid == "wrong_candidate":
         case["adapter_provenance"]["candidate_sha"] = "3" * 40
-    elif invalid == "wrong_surface":
-        scorecard["surface"][BUSINESS_DECLARATION_OWNER]["sha256"] = "changed"
     elif invalid == "missing_usage":
         case["total_cost_usd"] = None
     elif invalid == "failed_judge":

@@ -207,8 +207,6 @@ def test_decision_recall_migration_is_private_and_index_only() -> None:
 def test_asset_symbol_prefix_migration_indexes_all_five_canonical_slots() -> None:
     from argus.domain.search_sql_text import symbol_normalizer_expression
 
-    from scripts.generate_asset_symbol_index_migration import render_migration
-
     migrations = sorted(
         (ROOT / "supabase" / "migrations_archive").glob(ASSET_SYMBOL_MIGRATION_GLOB)
     )
@@ -242,4 +240,3 @@ def test_asset_symbol_prefix_migration_indexes_all_five_canonical_slots() -> Non
     assert "create view" not in lowered
     assert "create materialized view" not in lowered
     assert "generated always as" not in lowered
-    assert migrations[0].read_text(encoding="utf-8") == render_migration()

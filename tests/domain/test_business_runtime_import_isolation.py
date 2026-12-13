@@ -3,15 +3,15 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-from tests.test_shared_loop_import_boundary import REPO_ROOT
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _BUSINESS_IMPORT_FIREWALL = (
     "import importlib,importlib.abc,sys\n"
-    "F=('argus.domain.capability_registry','argus.domain.strategy_capabilities',"
-    "'argus.domain.ingestion')\n"
+    "F=('argus.domain.ingestion',)\n"
     "class G(importlib.abc.MetaPathFinder):\n"
     " def find_spec(self,n,p=None,t=None):\n"
     "  if any(n==r or n.startswith(r+'.') for r in F): raise ImportError('firewall:'+n)\n"

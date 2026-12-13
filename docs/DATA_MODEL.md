@@ -558,8 +558,8 @@ queue, scheduler, or general mail system.
 - `release_expired_private_alpha_access_welcome_claims()` is the
   service-role-executable release: it deletes claims older than 48 hours (a
   full provider idempotency window plus one scheduled-maintenance day of
-  margin). `scripts/ops/scheduled_maintenance.py` runs it daily, and an
-  operator can call it directly to unstick an approval immediately. A release
+  margin). Nothing runs it on a schedule; an operator calls it directly to
+  unstick an approval. A release
   can produce one duplicate welcome if the original send succeeded and only
   its completion was lost; that trade replaces a permanent lockout.
 - Completion revalidates role, language, and disabled state under the row
@@ -601,8 +601,7 @@ not make either table unused.
 - `owner_space_id` null is a Personal (`/chat`) conversation; a Business
   (`/biz`) conversation stores its space. Every conversation written before
   Business existed is Personal, with no backfill. The rule lives in
-  `argus.domain.owner_scope`. Recents, History, search (one fragment on every
-  `public.conversations` read in `postgres_search_reader.py`), computed answers
+  `argus.domain.owner_scope`. Recents, History, search, computed answers
   and delete-all filter by it; reads by conversation id stay owner-scoped.
 - A continued computed answer keeps its source's space; a public receipt fork
   is Personal. Decisions, evidence decisions, shared receipts and memory never
@@ -1638,8 +1637,7 @@ liveness. These source identifiers never enter the public read or public payload
 
 ### Closed payload
 
-Version 1 `payload` carries exactly these keys and no others, enforced by `extra="forbid"`
-on every model in `argus.api.public_excerpt_schemas`: `schema_version`,
+Version 1 `payload` carries exactly these keys and no others: `schema_version`,
 `idea_title`, `asset_class`, `symbols`, `strategy_facts`, `assumptions`,
 `date_range`, `metrics`, `benchmark_symbol`, `visual`, `owner_note`,
 `content_language`, `framing`, `provenance_mark`.
@@ -1652,8 +1650,7 @@ research keeps any available typed sources and dates without requiring them. New
 backtest leaves also freeze question and final answer text; optional fields keep
 older version 2 rows readable. The backtest leaf freezes the card's closed typed
 fact bank, title, visual, note,
-content language, framing and provenance. `public_excerpt_fact_schemas.py` closes
-every nested config, rule, figure and cost field. The public renderer reads the
+content language, framing and provenance. The public renderer reads the
 same result fact and display owners as the result card.
 
 The calculation leaf is `{kind: "calculation", question, title, answer, rows,
@@ -1681,9 +1678,7 @@ inference risk; it does not eliminate it.
 
 Source conversation ids, route receipts, provider or model metadata, retry
 payloads, unselected transcript content, broker or account data, and user-private
-memory are never present. `argus.domain.public_excerpts.audit_public_excerpt_payload` audits
-keys and values before any receipt is written and fails closed, so a payload that
-cannot be proven clean is never stored.
+memory are never present.
 
 ### Version 1 display values remain unchanged
 
@@ -2326,12 +2321,9 @@ subject on `research_searches`.
   `purge_expired_visitor_usage`.
 - Expired rows are disposable operational data, but `period_end` is not a timer
   and nothing in the database acts on it. The row has no owner to cascade from,
-  so it is deleted only when a successful non-dry-run of the guest cleanup job
-  reaches the purge: `purge_expired_visitor_usage` is registered in
-  `argus.domain.guest_cleanup.EXPIRING_DATA_PURGES` and runs on every non-dry-run
-  `scripts/ops/cleanup_expired_guest_workspaces.py`. Retention therefore holds
-  exactly as often as an operator runs that job. It is not a deployed release
-  surface. See the runbook's Operator-Run Maintenance section.
+  and no job calls `purge_expired_visitor_usage`: the guest cleanup job was
+  removed in #2815. The app no longer writes this table, and its rows stay
+  until the separate database retirement drops it.
 
 ### Discovery policy
 - A guest receives two grounded searches per visitor per day. Renewing the
@@ -2414,12 +2406,10 @@ user-keyed milestone would re-fire on every renewal. Like
   seven-day guest workspace with headroom. A visitor-keyed table with no expiry
   would become a durable visitor log.
 - `expires_at` is not a timer, and nothing in the database acts on it. The row
-  has no owner to cascade from, so the guest cleanup job is the only thing that
-  deletes it: `purge_expired_guest_funnel_milestones` is registered
-  in `argus.domain.guest_cleanup.EXPIRING_DATA_PURGES` and runs on every
-  non-dry-run `scripts/ops/cleanup_expired_guest_workspaces.py`. A visitor who
-  never returns is deleted by that job, not by the takeover path. Retention
-  therefore holds exactly as often as an operator runs that job.
+  has no owner to cascade from, and no job calls
+  `purge_expired_guest_funnel_milestones`: the guest cleanup job was removed in
+  #2815. The app no longer writes this table, and its rows stay until the
+  separate database retirement drops it.
 - `claim_guest_funnel_milestone` also takes over an already-expired claim in the
   same statement, so a returning visitor is correct even between purge runs.
 

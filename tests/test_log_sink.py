@@ -21,9 +21,6 @@ from loguru import logger
 fake = Faker()
 
 _SENTINEL_SECRET = "SENTINEL_LOCAL_SECRET_VALUE_682"
-_OPS_SCRIPT_MODULES = (
-    "scripts.ops.cleanup_expired_guest_workspaces",
-)
 
 
 def _raise_with_sentinel() -> None:
@@ -166,34 +163,4 @@ def test_api_app_import_installs_safe_handler() -> None:
     from argus.api import app_setup
 
     importlib.reload(app_setup)
-    _assert_handlers_are_safe()
-
-
-@pytest.mark.parametrize("module_name", _OPS_SCRIPT_MODULES)
-def test_ops_script_entrypoint_installs_safe_handler(
-    module_name: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from scripts.ops.destructive_database_target import DestructiveDatabaseTargetError
-
-    module = importlib.import_module(module_name)
-    calls: list[bool] = []
-    real_configure = configure_logging
-
-    def _configure(*args: object, **kwargs: object) -> None:
-        calls.append(True)
-        real_configure(*args, **kwargs)
-
-    monkeypatch.setattr(
-        "argus.log_sink.configure_logging",
-        _configure,
-    )
-    monkeypatch.setattr(
-        module,
-        "resolve_destructive_database_target",
-        lambda: (_ for _ in ()).throw(DestructiveDatabaseTargetError("missing")),
-    )
-    with pytest.raises(SystemExit):
-        module.main([])
-    assert calls
     _assert_handlers_are_safe()
