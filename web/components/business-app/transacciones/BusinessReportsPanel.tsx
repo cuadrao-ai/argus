@@ -16,6 +16,7 @@ import BusinessAddMenu from "../BusinessAddMenu";
 import { RecordsExportButton } from "./RecordsExportButton";
 import RecordsExportPanel from "./RecordsExportPanel";
 import { useRecordsExportJob } from "./records-export-job";
+import { exportPreviewGeneration, exportPreviewKey } from "./records-export-preview";
 import { clearRecordsExportRequest, useRecordsExportRequested } from "./records-export-request";
 import { useRecordsPeriodLabel } from "./RecordsDatePreview";
 import { periodRange, todayIso, type Period } from "../business-format";
@@ -166,7 +167,7 @@ function reportSearchTransport(source: ReportingTransport): ReportingTransport {
 }
 
 export function ConnectedBusinessReports({ scope, transport, initial, defaultCurrency, firstLoadShown, onFirstLoad }: { defaultCurrency: RecordsCurrency; scope: ReportScope; transport?: ReportingTransport; initial?: ReportRequest; firstLoadShown?: boolean; onFirstLoad?: () => void }) {
-  const { t } = useTransaccionesWords();
+  const { t, locale } = useTransaccionesWords();
   const { chosen, panel, openPanel, revision, records } = useBusiness();
   const { isBelowDesktop } = useResponsiveLayout();
   const { userId, businessId, grantId } = scope;
@@ -283,7 +284,15 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   // The export works on the table's request as it stood when Exportar was pressed.
   const { job: exportJob, panel: exporting } = useRecordsExportJob();
   const exportRequested = useRecordsExportRequested();
-  const openExport = () => { if (presentation) exportJob.open({ scope: { userId, businessId, grantId }, request: reportRequestSchema.parse({ ...state.request, schema_version: 2, presentation }), periodLabel: periodLabel(selectedPeriod, state.request.filters.period), filterCount: activeFilterGroups(filters).length + (filter.query.trim() ? 1 : 0) }); };
+  const exportTransport = transport ?? liveReportingTransport;
+  const exportGeneration = exportPreviewGeneration(scope, locale, records.listVersion ?? null);
+  useEffect(() => { exportJob.previews.setGeneration(exportGeneration); }, [exportJob, exportGeneration]);
+  const exportPanel = answer && presentation ? { scope, request: reportRequestSchema.parse({ ...state.request, schema_version: 2, presentation }),
+    periodLabel: periodLabel(selectedPeriod, state.request.filters.period), filterCount: activeFilterGroups(filters).length + (filter.query.trim() ? 1 : 0),
+    dgiiForm: answer.dgii_export_form } : null;
+  const openExport = () => { if (exportPanel) exportJob.open(exportPanel); };
+  const warmExport = () => { if (exportPanel) exportJob.previews.warm(exportPreviewKey(exportPanel, exportGeneration), exportPanel, exportTransport.exportPreview); };
+  useEffect(() => { if (accessDenied) { exportJob.previews.clear(); exportJob.close(); } }, [exportJob, accessDenied]);
   const views = state.views.kind === "ready" ? state.views.items : [];
   const viewProblem = state.viewOperation.kind === "failed" ? state.viewOperation.problem : state.views.kind === "failed" ? state.views.problem : null;
   const uncertain = state.viewOperation.kind === "failed" && state.viewOperation.problem.kind === "uncertain";
@@ -438,7 +447,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     openExport();
   }, [exportRequested, state.load.kind, presentation]); // eslint-disable-line react-hooks/exhaustive-deps
   // Agregar lives in the top bar; the toolbar keeps Export as its own button, same gate. A phone keeps Agregar in the heading.
-  const toolbarAction = <RecordsExportButton onExport={openExport} enabled={state.load.kind === "ready"} />;
+  const toolbarAction = <RecordsExportButton onExport={openExport} onPreview={warmExport} enabled={exportPanel !== null} />;
   return <PullToRefresh onRefresh={async () => { await controller.refresh(); return controller.getSnapshot().load.kind === "ready" ? "updated" : "failed"; }}>
     <section ref={screen} tabIndex={-1} data-testid="transacciones" data-report-connected data-report-schema={state.request.schema_version} className="pb-6 outline-none" style={unseen(!firstWait || skeletonShown)}>
       <RecordsHeading />
@@ -450,6 +459,6 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
         <RecordsPagePreview records={rows} preferences={table.preferences} onSortChange={() => undefined} density={table.preferences.density} resetKey={scopeKey} rowRef={rowRef} emptyContent={emptyContent} connected={{ answer: table.answer, onPage: (page) => load({ ...state.request, page }), onPageSize: (page_size) => recipe({ page_size }), onSort: currentFormat ? (sort) => recipe({ sort: recordsSortToReport(sort) }) : undefined }} />
       </RecordGlanceContext.Provider></RecordArrivalsContext.Provider>}
     </section>
-    {exporting ? <RecordsExportPanel panel={exporting} transport={transport ?? liveReportingTransport} onReviewFiscal={(review) => recipe({ filters: review.request.filters })} onOpenBandeja={chosen?.capabilities.includes("prepare") ? () => openPanel({ kind: "inbox" }) : undefined} onClose={() => exportJob.close()} /> : null}
+    {exporting && !accessDenied && exporting.scope.userId === userId && exporting.scope.businessId === businessId && exporting.scope.grantId === grantId ? <RecordsExportPanel panel={exporting} generation={exportGeneration} transport={exportTransport} onReviewFiscal={(review) => recipe({ filters: review.request.filters })} onOpenBandeja={chosen?.capabilities.includes("prepare") ? () => openPanel({ kind: "inbox" }) : undefined} onClose={() => exportJob.close()} /> : null}
   </PullToRefresh>;
 }

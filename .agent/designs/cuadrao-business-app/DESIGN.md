@@ -2412,7 +2412,9 @@ is off and the dialog says so.
 
 Notices sit inside the chosen card, only when their count is above zero, 10px
 apart. Each action sits in its own column at the right, and the text wraps on
-the left.
+the left. Exportar fits on open and keeps that frame as preview counts arrive.
+It reserves one notice slot while loading. Additional notices scroll inside
+the body while the download action stays in the footer.
 
 - The 606 card names the suppliers whose RNC is not active or not verified,
   with Ver proveedores.
@@ -2434,8 +2436,9 @@ the [upload island](#upload-island-built-november-27-2026-2496) shows the
 export (#2517). A finished file says so in a toast: "Guardado", or "Listo.
 Revisa tus descargas" with "Descargar de nuevo". A failed file turns the
 island red, and a click reopens the dialog at its error with Reintentar.
-Without Save As on a desktop, one guide card says where downloads go. Amounts
-keep their currency and are never converted. The period ZIP has no place in
+Without Save As on a desktop, one guide card says where downloads go. Closing
+it fits the open dialog again. Amounts keep their currency and are never
+converted. The period ZIP has no place in
 Registros: only closing a Business downloads it.
 
 **Phone list.** A narrow table becomes a list. A row shows the name and the

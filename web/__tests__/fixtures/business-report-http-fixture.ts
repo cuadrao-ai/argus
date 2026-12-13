@@ -109,7 +109,7 @@ export function createBusinessReportHttpFixture() {
           has_document: attachments.some(source => source.source_available), attachment_sources: attachments };
       });
       const presentation = serverLayout(report.schema_version === 2 && report.presentation ? report.presentation : controls.presentation);
-      return Response.json(reportAnswerSchema.parse({ presentation, columns: serverColumns(presentation, report.filters.record_families[0] === "sale"), items, matching_count: matching.length, page: report.page, page_size: report.page_size, page_count: Math.ceil(matching.length / report.page_size),
+      return Response.json(reportAnswerSchema.parse({ dgii_export_form: report.filters.record_families[0] === "purchase" ? "606" : null, presentation, columns: serverColumns(presentation, report.filters.record_families[0] === "sale"), items, matching_count: matching.length, page: report.page, page_size: report.page_size, page_count: Math.ceil(matching.length / report.page_size),
         totals: documentFamilyTotals(matching),
         fingerprint: "a".repeat(64), captured_at: "2026-10-26T12:00:00Z", resolved_period: report.filters.period.kind === "latest_month" ? latestMonth(records) : { from_date: null, to_date: null, calendar: "America/Santo_Domingo" }, excluded_unknown_dates: 0,
         counterparties: [{ key: "101001577", labels: ["Proveedor autorizado"] }], categories: ["uncategorized"], expense_types: recordedReportAnswer.expense_types, coverage_notes: ["legal_cancellation_coverage_unavailable", "records_only_evidence_separate"],

@@ -4,10 +4,11 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import type { TFunction } from "i18next";
 import { reportFailure, type ReportFailure, type ReportingTransport } from "@/lib/business-reporting-wire";
 import { reportRequestSchema, type RecordsExportChoice, type RecordsExportFile, type ReportRequest, type ReportScope } from "@/lib/business-reports-api";
+import { RecordsExportPreviews } from "./records-export-preview";
 import { chooseSavePlace, saveToPlace, type SaveAsPlace } from "@/lib/save-file-as";
 
 /** What Exportar was opened on: the table's request as it stood, and how the screen names it. */
-export type ExportPanelRequest = { scope: ReportScope; request: ReportRequest; periodLabel: string; filterCount: number };
+export type ExportPanelRequest = { scope: ReportScope; request: ReportRequest; periodLabel: string; filterCount: number; dgiiForm?: "606" | null };
 
 /** Records an action inside Exportar asks the screen to show. */
 export type ExportReview = Pick<ExportPanelRequest, "scope" | "request">;
@@ -66,6 +67,7 @@ export function exportFailureText(t: TFunction, problem: ReportFailure, toPlace:
  * same run. One export runs at a time.
  */
 export class RecordsExportJob {
+  readonly previews = new RecordsExportPreviews();
   private current: Snapshot = { state: { kind: "idle" }, panel: null };
   private listeners = new Set<() => void>();
   private pending: AbortController | null = null;
@@ -106,6 +108,7 @@ export class RecordsExportJob {
 
   /** Workspace retirement releases the old Business without touching its chosen file. */
   retire() {
+    this.previews.clear();
     this.pending?.abort();
     this.pending = null;
     this.set({ panel: null, state: { kind: "idle" } });

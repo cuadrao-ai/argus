@@ -243,12 +243,17 @@ def report_columns(
     )
 
 
+def dgii_export_form(families: tuple[Family, ...]) -> Literal["606"] | None:
+    return "606" if families == ("purchase",) else None
+
+
 class ReportAnswer(Contract):
     #: The request's layout after the upgrade; the web keeps this one.
     presentation: Presentation
     columns: tuple[ReportColumn, ...]
     items: tuple[ReportRecord, ...]
     overview: ReportOverview = ReportOverview()
+    dgii_export_form: Literal["606"] | None
     effective_sort: str = "date_desc"
     sort_unavailable_reason: str | None = None
     matching_count: int
@@ -758,6 +763,7 @@ def run_query(
         request.presentation if isinstance(request, ReportRequestV2) else Presentation()
     )
     return ReportAnswer(
+        dgii_export_form=dgii_export_form(request.filters.record_families),
         presentation=presentation,
         columns=report_columns(presentation, request.filters.record_families, country),
         excluded_personal=ExcludedPersonal(

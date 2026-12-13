@@ -12,14 +12,14 @@ import loading from "./records-loading-preview.module.css";
  * permission, as the add menu's item was. While an export cannot start it stays in place and keeps its focus:
  * aria-disabled, not disabled, as the add menu's trigger does. Pending, it holds its slot with a placeholder.
  */
-export function RecordsExportButton(props: { onExport: () => void; enabled?: boolean } | { pending: true }) {
+export function RecordsExportButton(props: { onExport: () => void; onPreview?: () => void; enabled?: boolean } | { pending: true }) {
   const { t } = useTransaccionesWords();
   const { chosen } = useBusiness();
   if (chosen?.permissions?.includes("export") !== true) return null;
   if ("pending" in props) return <RecordsLoadingBar className={`${loading.control} ${loading.export} !rounded-full`} />;
-  const { onExport, enabled = true } = props;
+  const { onExport, onPreview, enabled = true } = props;
   return (
-    <button type="button" data-testid="records-export" className={`${secondaryButtonClass} aria-disabled:cursor-not-allowed aria-disabled:opacity-60`} aria-disabled={!enabled || undefined} onClick={enabled ? onExport : undefined}>
+    <button type="button" data-testid="records-export" className={`${secondaryButtonClass} aria-disabled:cursor-not-allowed aria-disabled:opacity-60`} aria-disabled={!enabled || undefined} onClick={enabled ? onExport : undefined} onMouseEnter={enabled ? onPreview : undefined} onFocus={enabled ? onPreview : undefined} onPointerDown={enabled && onPreview ? (event) => { if (event.pointerType !== "mouse") onPreview(); } : undefined}>
       <Download size={18} aria-hidden="true" />
       {t("business.overview.export_records")}
     </button>

@@ -18328,6 +18328,12 @@ components:
           items:
             $ref: '#/components/schemas/ReportColumn'
           type: array
+        dgii_export_form:
+          anyOf:
+          - type: string
+            const: "606"
+          - type: 'null'
+          description: The DGII form the export offers before preview counts, or null.
         items:
           items:
             $ref: '#/components/schemas/ReportRecord'
@@ -18404,6 +18410,7 @@ components:
       required:
       - presentation
       - columns
+      - dgii_export_form
       - items
       - matching_count
       - page
