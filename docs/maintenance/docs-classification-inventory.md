@@ -46,7 +46,7 @@ self-declared-historical top-level docs (`PRODUCTION_READINESS_AUDIT.md`,
 `ARGUS_SYSTEM_STEERING.md`). The two completed P1 superpowers plans
 (`2026-06-19-p1-evidence-decision-spine.md`,
 `2026-06-20-p1-red-audit-recovery.md`) received historical banners in place.
-`docs/CONVERSATIONAL_RUNTIME.md` is resolved as an active runtime-contract doc,
+`docs/CONVERSATIONAL_RUNTIME.md` (archived 2026-12-13, #2815) is resolved as an active runtime-contract doc,
 not a stale one. `docs/QA_CONVERSATIONAL_TRANSCRIPTS.md` is likewise resolved as
 the active manual browser-QA script (its "legacy orchestrator path?" flag was
 unfounded) and refreshed with a status banner plus Spanish and language-mismatch
@@ -93,7 +93,7 @@ roadmap links.
 | `docs/archive/research-lab-thesis.md` | archived historical evidence | Earlier Research Lab thesis draft. It is retained for context and refined by `docs/specs/evidence-aware-idea-loop.md`, which then informed the decision memo. | Keep archived for product archaeology. | Superseded by evidence-aware source thesis and current decision memo |
 | `docs/archive/private-alpha-backtest-execution-capacity.md` | archived historical evidence | Draft from 2026-06-05; later release/runtime docs own active deployment discipline and architecture truth. | Keep archived for runtime-capacity archaeology. | Historical capacity draft |
 | `docs/archive/agent-architecture.md` | archived historical evidence | Proposed architecture from 2026-04-29. Predates the conversation trust milestone. | Keep archived for architecture archaeology. | Stale date |
-| `docs/CONVERSATIONAL_RUNTIME.md` | active runtime-contract doc | Owns the conversational runtime contract (artifact spine, action events, typed-prose composition). Kept current through #178; complements, not superseded by, `docs/ARCHITECTURE.md`. | Keep active. Resolved 2026-07-07. |  |
+| `docs/archive/CONVERSATIONAL_RUNTIME.md` | archived historical evidence | The investing-chat runtime contract (artifact spine, action events, typed-prose composition). The chat was retired in #2001 and its code deleted in #2815. | Moved to `docs/archive/` (2026-12-13). |  |
 | `docs/archive/LAUNCH_GATE_FINAL_CLOSURE_PLAN.md` | archived/superseded | Explicitly marked "> Historical plan. This document records an earlier launch-closure checklist and should not be treated as the current milestone source of truth." | Archived under `docs/archive/`; use `docs/archive/private-alpha-conversation-trust.md` for the completed trust checkpoint and `docs/specs/private-alpha-ci-cd-sota.md` for release-gate discipline. | Explicitly stale. |
 | `docs/archive/ARGUS_SYSTEM_STEERING.md` | historical evidence | "Pre-private-launch steering reference... planning reference, not an implementation ticket" from 2026-05-19. | Moved to `docs/archive/` (2026-07-07); carries its historical banner. |  |
 | `docs/QA_CONVERSATIONAL_TRANSCRIPTS.md` | active QA process | Canonical manual browser-QA script for the conversational runtime; matches current runtime contracts (start command, action chips, result actions, provider/metric rules). The "legacy orchestrator path?" worry was unfounded. | Keep active. Resolved + refreshed 2026-07-07 (status banner + Spanish/language-mismatch transcripts). |  |
@@ -122,7 +122,7 @@ use the inventory table above for current classification.
 - `docs/archive/LAUNCH_GATE_FINAL_CLOSURE_PLAN.md` -> docs/archive/private-alpha-conversation-trust.md
 
 ### Files intentionally skipped (unclear/needs owner decision):
-- `docs/CONVERSATIONAL_RUNTIME.md`
+- `docs/CONVERSATIONAL_RUNTIME.md` (since archived, #2815)
 - `docs/QA_CONVERSATIONAL_TRANSCRIPTS.md`
 - `.agent/ownership/README.md`
 - 12 more files, since removed in the 2026-10-18 legacy agent-docs cleanup

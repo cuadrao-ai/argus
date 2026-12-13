@@ -49,6 +49,7 @@ The pilot spec excludes archive, the invoice cascade, USD rate handling, and ema
 | Document | Status | How to use it |
 | --- | --- | --- |
 | [Old web design guide](../.agent/designs/argus/DESIGN.md) | Historical investing-chat design | Use the Business web app guide and pilot spec for current product work. |
+| [Conversational runtime](archive/CONVERSATIONAL_RUNTIME.md) | Historical investing-chat runtime contract, archived with the chat code (#2815) | Read for history only. No code implements it. |
 | [Minimum viable ecosystem experience](specs/argus-minimum-viable-ecosystem-experience.md) | Historical personal and household direction | Preserve the rationale. Its mobile, chat and guest plans do not govern the Business pilot. |
 | [Business agent execution spec](specs/lanes/cuadrao-business-agent-execution-spec.md) | Historical agent and chat build plan | Reuse only relevant technical context under an explicit brief. It does not restore chat or assign its former work streams. |
 | [Connected Business flow](specs/cuadrao-business-connected-flow-spec.md) and [E0 plan](specs/cuadrao-business-e0-implementation-plan.md) | Earlier Business design and implementation plans | Read their technical context alongside the current pilot spec and contracts. Their old ownership and build order are not a new assignment. |

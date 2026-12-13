@@ -333,7 +333,7 @@ The web app no longer has receipt sharing (#2369). It also no longer reads `NEXT
 
 #### Keys the integration profile adds
 
-Confirm these settings before the service deploys. The research ceiling and trusted header require separate operator readback. The trusted-header default in code is `CF-Connecting-IP` when the name is absent. The business app is `cuadrao-app` ([item 5](#render-services-and-promotion-day-items)). Do not copy the business-web contract onto dashboard `cuadrao-marketing`.
+Confirm these settings before the service deploys. The trusted header requires separate operator readback. The trusted-header default in code is `CF-Connecting-IP` when the name is absent. The business app is `cuadrao-app` ([item 5](#render-services-and-promotion-day-items)). Do not copy the business-web contract onto dashboard `cuadrao-marketing`.
 
 On `cuadrao-api`, before the API deploy, confirm these
 operator requirements. Active controls removed from the profile require a
@@ -448,8 +448,7 @@ The `cuadrao-api` commit matches `ARGUS_RELEASE_SHA`. Read the `cuadrao-document
 1. Health. `GET https://api.arguschat.ai/health` returns HTTP 200. The app origin `https://arguschat.ai` loads. After the subdomain proof, `GET https://argus-ohr5.onrender.com/health` returns HTTP 404.
 2. Smoke. Walk [Smoke Test](#smoke-test) on the deployed SHA with an allowlisted account. Then run both canary surfaces in [Before Tester Sessions](#before-tester-sessions): release coherence and the authenticated browser journey. Both must pass on that SHA.
 3. Forged `CF-Connecting-IP`, issue #694, still open. The test is unchanged. Requests to `api.arguschat.ai` with forged `CF-Connecting-IP`, `True-Client-IP`, and `X-Forwarded-For` values must resolve to the tester's real egress IP (IPv6 to the /64), not to the forged value. Issue #694's ops-gated `GET /internal/client-ip` is not in this tree, and the issue says to build it only for the promotion window and remove it afterward. Do not send the forged-header probe until that endpoint exists. Building it is [open question 6](#open-questions-for-the-founder). A Cloudflare Worker in front of `cuadrao-api` remains forbidden, because Worker subrequests rewrite `CF-Connecting-IP` to one Cloudflare IPv6.
-4. Log watch on `cuadrao-api` through the smoke and both canaries. Stop on a burst of claim failures. The lines are `Registered compute claim failed; returning claim unavailable` and `Research allowance claim failed; treating capacity as exhausted`. A claim failure is HTTP 503 with `Argus could not start this turn. Please try again.` An ordinary ceiling is HTTP 429 with `Too many conversation turns today.` The canary should not trip the ceiling. One deliberate 429 is recorded; a 429 during the canary stops the promotion.
-5. Vision model. After `CUADRAO_VISION_MODEL` is set and the audit is green, read back that the name is present on dashboard `cuadrao-api` and record the model id in the manifest the same way the other model ids are recorded. A live extraction proof needs Lucas to turn extraction on. `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` defaults off, is not in the release profile, and `ARGUS_INGESTION_ENABLED` is `false`. Until both the allow-list and an approved extraction call exist, the readback is the name and the model id only. That limit is [open question 2](#open-questions-for-the-founder) and [open question 3](#open-questions-for-the-founder).
+4. Vision model. After `CUADRAO_VISION_MODEL` is set and the audit is green, read back that the name is present on dashboard `cuadrao-api` and record the model id in the manifest the same way the other model ids are recorded. A live extraction proof needs Lucas to turn extraction on. `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` defaults off, is not in the release profile, and `ARGUS_INGESTION_ENABLED` is `false`. Until both the allow-list and an approved extraction call exist, the readback is the name and the model id only. That limit is [open question 2](#open-questions-for-the-founder) and [open question 3](#open-questions-for-the-founder).
 
 ### 7. Rollback, in order
 
@@ -487,7 +486,6 @@ renderSubdomainPolicy on cuadrao-api: still enabled / disabled readback / 404 re
 Staging auth From (item 6, A or B, outside this PR):
 Dashboard checks (Auth site URL, redirects, captcha, hook, SMTP; Render env names):
 ARGUS_TRUSTED_CLIENT_IP_HEADER on cuadrao-api and cuadrao-app:
-Ceilings (registered turn / registered research):
 CUADRAO_VISION_MODEL set on cuadrao-api: yes / blocked, model id:
 MARKETING_POSTAL_ADDRESS: set and matched approved string / not set
 Auth hook: off
@@ -555,9 +553,6 @@ Local preflight doctrine:
 - Do local candidate work from sibling worktrees only, never nested inside
   another Argus checkout, so dotenv cannot inherit a parent `.env` and turn a
   mocked run into a live-provider run.
-- For deterministic agent-runtime sweeps, blank live provider keys and set
-  `ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture`. A clean mocked sweep
-  is seconds-scale; minutes means stop and investigate live-call leakage.
 
 1. Confirm the local checkout is the candidate commit you intend to promote:
 
@@ -1396,9 +1391,6 @@ private-alpha launch; record any override in the release manifest.
 - Prompt caching is automatic: structured-artifact calls
   (interpretation/repair/field-fidelity/capability-conflict) send a stable
   prefix so OpenRouter can cache it. No env toggle; it activates for those tasks.
-- `ARGUS_RUN_LIVE_EVALS=1` — runs the live eval suite under `tests/evals/` (real
-  model spend). Unset/`0` keeps evals mocked. Set it for the pre-merge
-  landing-gate run and every `main` promotion candidate.
 
 ### Live eval is a comparison, not a scoreboard
 
@@ -1468,7 +1460,6 @@ them.
   retain their original scorecards unchanged. New promotions require schema-v3
   measurement scorecards and configuration-bearing baseline/A/B evidence.
   This catches configuration mistakes, not deliberate evidence tampering.
-  `tests/evals/README.md` still requires a live run after a model/provider change.
 - **The manifest names both commits.** Beside the candidate or rollback SHA,
   name the SHA each piece of evidence measured whenever the two differ.
 
@@ -1542,27 +1533,6 @@ maintain a cheaper subset, so there are no coverage gaps to reason about.
 **Two runs of the same commit produced identical failure sets**, 17 of 60, with
 no case differing in either direction. Treat a single flipped case as signal
 and re-run to confirm rather than assuming variance.
-
-### Model-facing text is frozen against a scorecard
-
-`tests/test_interpreter_prompt_freeze.py` fingerprints every piece of text the
-interpretation model reads: prompt builders and Pydantic
-`Field(description=...)` across the eval-reachable tree. It costs nothing and
-runs in about a second, so it is the cheap layer that decides when the paid one
-has to run.
-
-Changing that text requires a live eval on the branch, its scorecard committed
-under `docs/reports/evidence/`, a case-by-case comparison against the scorecard
-named in `.agent/interpreter_prompt_fingerprint.json`, and a regenerated
-fingerprint. Because the fingerprint is a single file recording one measured
-state, **only one lane may hold this surface at a time**; two concurrent prompt
-lanes conflict on it and neither measures the combined result.
-
-Why this exists: PR #491 rewrote the shared prompt for a DCA change on
-2026-08-14. Its own tests passed, CI went 6/6 green, and it regressed asset
-extraction, start-date preservation, and discovery routing in three unrelated
-places. No unit test sends a message through a model, so nothing but the paid
-eval could have caught it, and that ran after the merge.
 
 ## Registered Auth CAPTCHA
 
@@ -1646,62 +1616,18 @@ verification.
 Use an allowlisted account and verify:
 
 - Login succeeds.
-- A new conversation can be created.
-- Cold-start starter chips are visible, feel current, and do not reference 2024
-  by default.
-- Clicking a cold-start starter chip submits a natural-language prompt into the
-  normal chat runtime.
-- A Spanish prompt reaches confirmation without coaching or manual translation.
-- The confirmation card shows exactly three card-scoped, structured actions:
-  - `Run backtest` starts the supported job path.
-  - `Change assumptions` is the single editing entry point. Single-field and
-    compound edits preserve every explicit assumption the user did not change.
-  - `Cancel` marks the draft canceled and removes the executable action.
-- `Change dates` and `Change asset` do not render as separate actions.
-- With `ARGUS_IN_PLACE_CARD_EDITS_ENABLED=false`, the capital and dates drawers
-  do not render. Capital and date changes continue through the conversational
-  `Change assumptions` path.
-- A supported backtest completes and shows a result card.
-- The result includes a readable Quick take.
-- Explain result opens a deeper card-scoped explanation without replacing the
-  Quick take.
-- Retry preserves the failed setup and recovers through a structured action, not
-  duplicated user text.
-- Reloading the page preserves the conversation, job state, and result.
 - Feedback can be submitted.
 
 ## Founder-Facing Tester Notes
 
 Before sending the URL, make sure tester instructions say:
 
-- Argus Alpha provides educational historical simulations only, not investment,
-  tax, legal, brokerage, or execution advice.
-- Alpha backtests are intentionally narrow: same-asset runs only, long-only,
-  equal-weight multi-symbol logic, max 5 symbols, and daily bars.
-- Market or benchmark data can be unavailable. If that happens, retry the same
-  setup, change the dates, or choose a different supported asset/benchmark.
 - Feedback buttons and the feedback dialog are the primary first-session
   listening channel. PostHog is limited to the approved server-side product
   events and must not receive raw prompts, credentials, balances, holdings,
   audio, route receipts, provider/model metadata, or frontend session data.
 - Terms, Privacy Policy, and explicit alpha consent remain a founder-owned gate
   before inviting users outside the private circle.
-
-## Supabase Persistence Check
-
-Before the smoke test, capture current counts:
-
-```sql
-select
-  (select count(*) from public.conversations) as conversations_total,
-  (select count(*) from public.messages) as messages_total,
-  (select count(*) from public.backtest_runs) as backtest_runs_total,
-  (select count(*) from public.route_receipts where run_id is not null) as run_receipts_total,
-  (select count(*) from public.feedback) as feedback_total;
-```
-
-After the smoke test, run the same query. A completed backtest should increase
-`backtest_runs_total`, and the related route receipts should include a `run_id`.
 
 ## Data Cleanup Boundary
 
