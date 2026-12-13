@@ -32,7 +32,7 @@ from argus.domain.business.document_type import (
     direction,
     money_document_type,
 )
-from argus.domain.business.fiscal_identity import normalized_ncf
+from argus.domain.business.fiscal_identity import kept_off_606, normalized_ncf
 from argus.domain.business.ledger import occurred_on
 from argus.domain.business.purchase_review import net_after_discount, net_amount
 from argus.domain.recording.currency import (
@@ -161,6 +161,7 @@ def in_606(document: MonthDocument) -> bool:
     return (
         document.role == "receipt"
         and normalized_ncf(document.ecf or document.ncf) is not None
+        and not kept_off_606(document.ecf or document.ncf)
         and in_close(document)
     )
 

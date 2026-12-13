@@ -3584,8 +3584,10 @@ Bienes y Servicios Comprados, 01 to 11) and `payment_method` (Forma de Pago,
 01 to 07). Every other field's `labels` is empty. Codes are unchanged.
 
 The summary keeps positive credit-note magnitudes separate from signed
-economic reductions. B02 purchases stay in recorded money and are excluded from
-606. Small B02 sales go to a separate consumption summary; reportable B02 detail
+economic reductions. Consumer-final purchases (B02 and E32,
+`fiscal_identity.kept_off_606`) stay in recorded money and are excluded from
+606, in any currency, so they never wait for a rate. Small B02 sales go to a
+separate consumption summary; reportable B02 detail
 also stays in that summary. Tax allocations, exact Decimal totals, exclusions,
 validation issues, approval revisions and source links remain machine-readable.
 Unknown facts are never replaced by zero or inferred tax rates. Cross-period or

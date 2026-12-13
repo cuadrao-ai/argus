@@ -56,8 +56,9 @@ def test_the_built_line_takes_forma_de_pago_from_the_account_that_paid(account, 
     assert (line.payment_method, line.paid_on) == (form, paid_on)
 
 
-def test_an_approved_record_the_606_does_not_take_reports_no_line():
-    consumer = read(ncf="B0200000001")
+@pytest.mark.parametrize("number", ["B0200000001", "E320000000001"])
+def test_an_approved_record_the_606_does_not_take_reports_no_line(number):
+    consumer = read(ncf=number)
     linked = unsaved(facts=consumer)
 
     assert linked.built is None

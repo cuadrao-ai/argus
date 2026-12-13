@@ -47,10 +47,13 @@ def test_each_form_counts_its_own_dollar_lines():
     assert one["607"]["foreign_currency_pending_rate_count"] == 1
     assert one["607"]["foreign_currency_note"] == NOTE
     assert one["606"]["foreign_currency_pending_rate_count"] == 0
-    several = fiscal_manifest(_dollars(0, 1, 2), **SEPTEMBER)[0]["forms"]
+    several = fiscal_manifest(_dollars(0, 1, 3), **SEPTEMBER)[0]["forms"]
     assert several["606"]["foreign_currency_pending_rate_count"] == 3
     assert several["607"]["foreign_currency_pending_rate_count"] == 0
     assert foreign_currency(several)["606"] == {"pending_rate_count": 3, "reason": NOTE}
+    # A consumer purchase (B02) is never a 606 line, so it waits for no rate.
+    consumer = fiscal_manifest(_dollars(2), **SEPTEMBER)[0]["forms"]
+    assert consumer["606"]["foreign_currency_pending_rate_count"] == 0
 
 
 def test_counting_leaves_lines_totals_and_status_alone():

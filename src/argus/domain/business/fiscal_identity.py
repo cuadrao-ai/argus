@@ -222,6 +222,13 @@ def consumer_final(value: str | None) -> bool:
     return number is not None and number[:3] in CONSUMER_FINAL
 
 
+def kept_off_606(value: str | None) -> bool:
+    """A purchase comprobante the 606 never lists: a consumer-final one. The
+    606 export, the purchase declaration and the month's figures read this."""
+
+    return consumer_final(value)
+
+
 #: The total from which the DGII wants the client of a consumer-final sale.
 CONSUMER_FINAL_LIMIT = Decimal(250000)
 

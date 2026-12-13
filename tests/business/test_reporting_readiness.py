@@ -519,3 +519,67 @@ def test_rows_left_out_by_rule_are_ready(approved_rows, excluded):
         )
     [row] = judge((subject,))
     assert (row.ready, row.missing, row.export_line) == (True, (), False)
+
+
+@pytest.mark.parametrize(
+    ("prefix", "line"), [("B01", True), ("E31", True), ("B02", False), ("E32", False)]
+)
+def test_a_consumer_purchase_in_either_series_is_a_clean_row_off_the_606(
+    approved_rows, prefix, line
+):
+    fake = Faker()
+    number = prefix + fake.numerify("#" * (8 if prefix.startswith("B") else 10))
+    subject = with_ncf(approved_rows[0], number)
+    # The projection leaves fiscal data unset; only a verdict fills it.
+    projected = (rows((subject,))[0].model_copy(update={"fiscal_data": None}),)
+    [row] = judge((subject,), projected)
+    assert (row.ready, row.missing, row.export_line) == (True, (), line)
+    assert row.fiscal_data == ("complete" if line else None)
+    manifest, lines = fiscal_manifest(
+        (subject,),
+        rnc="199990013",
+        business_name="",
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 30),
+        captured_on=CAPTURED,
+    )
+    assert manifest["issues"] == []
+    assert len(lines["606"]) == int(line)
+    [item] = manifest["reconciliation"]
+    assert item["reason"] == ("included" if line else "b02_purchase_not_reportable_in_606")
+    dataset = source(row, approved={subject.activity_id: subject})
+    preview = summarize_export(dataset, report())
+    assert (preview.dgii.record_count, preview.dgii.pending_fiscal_count) == (int(line), 0)
+    lo_que_ves = RecordsExport(
+        report=report(), mode="table", columns=("counterparty",), format="csv"
+    )
+    assert build_file(dataset, lo_que_ves).row_count == 1
+
+
+@pytest.mark.parametrize("prefix", ["B02", "E32"])
+def test_a_consumer_purchase_in_another_currency_waits_for_no_rate(approved_rows, prefix):
+    fake = Faker()
+    number = prefix + fake.numerify("#" * (8 if prefix.startswith("B") else 10))
+    subject = replace(with_ncf(approved_rows[0], number), currency="USD")
+    projected = (
+        rows((subject,))[0].model_copy(update={"currency": "USD", "fiscal_data": None}),
+    )
+    [row] = judge((subject,), projected)
+    assert (row.ready, row.missing, row.export_line, row.fiscal_data) == (
+        True,
+        (),
+        False,
+        None,
+    )
+    manifest, _lines = fiscal_manifest(
+        (subject,),
+        rnc="199990013",
+        business_name="",
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 30),
+        captured_on=CAPTURED,
+    )
+    assert manifest["issues"] == []
+    assert manifest["forms"]["606"]["foreign_currency_pending_rate_count"] == 0
+    [item] = manifest["reconciliation"]
+    assert item["reason"] == "b02_purchase_not_reportable_in_606"
