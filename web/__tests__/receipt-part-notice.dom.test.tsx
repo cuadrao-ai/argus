@@ -10,7 +10,9 @@ beforeAll(() => {
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const words = [
-  ["held", "Se lee mañana · Hoy se alcanzó el límite de lecturas."],
+  ["reading", "Leyendo…"],
+  ["held_day", "Se lee mañana · Hoy se alcanzó el límite de lecturas."],
+  ["held_month", "Se lee el próximo mes: se alcanzó el límite de lecturas"],
   ["cant_read", "No pudimos leer la parte nueva · Nada cambió."],
   ["not_read", "Sin leer"],
 ] as const;

@@ -95,7 +95,7 @@ export type BusinessReviewQuestion = {
 export type EditableDossierField = BusinessFactField | "rnc" | "fiscal_number" | "itbis" | "document_type" | "due_on" | "modified_ncf" | "actual_refund";
 
 export type BusinessDraftRevision = {
-  part_change?: { action: "added" | "joined" | "filled" | "separated"; other_receipt_id: string; filled: readonly string[]; mismatched: readonly string[]; hand_edits_lost: boolean } | null;
+  part_change?: { action: "added" | "joined" | "separated"; other_receipt_id: string; hand_edits_lost: boolean } | null;
   part_other_filename?: string | null;
   before_document_type?: NonNullable<BusinessDossier["document_type"]> | null;
   after_document_type?: NonNullable<BusinessDossier["document_type"]> | null;
@@ -131,7 +131,10 @@ export type ReceiptPart = Pick<RecordOrigin, "filename" | "received_at"> & impor
   receipt_id: string;
   media_type: string;
   size_bytes: number;
-  read_state: "reading" | "read" | "cant_read" | "held" | "not_read";
+  /** How the one read of two joined files stands, on the file that carries it. */
+  read_state: "reading" | "read" | "cant_read" | "held_day" | "held_month" | "not_read";
+  /** The server lets this person ask for that read again. */
+  retry_available?: boolean;
 };
 
 export type BusinessRecordContext = {
@@ -176,10 +179,10 @@ export const INHERITED_SOURCES = ["net_amount", "itbis", "legal_tip", "occurred_
 export const inheritedValueSchema = z.object({ field: z.enum(INHERITED_SOURCES), value: z.string().nullable(), inherited: z.boolean(), paired_with: z.array(z.string()).readonly() });
 export type InheritedValue = z.infer<typeof inheritedValueSchema>;
 
-export const REVIEW_FLAG_CODES = ["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch", "parts_mismatch"] as const;
+export const REVIEW_FLAG_CODES = ["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch"] as const;
 export type ReviewFlagCode = (typeof REVIEW_FLAG_CODES)[number];
 /** A read value to check again. The Listo rule decides whether the owner may accept over it. */
-export type ReviewFlag = { code: ReviewFlagCode; field: string; confirm: boolean; difference?: string | null; computed_sum?: string | null; includes_extra_charges?: boolean | null };
+export type ReviewFlag = { code: ReviewFlagCode; field: "rnc" | "ncf" | "itbis" | "amount"; confirm: boolean; difference?: string | null; computed_sum?: string | null; includes_extra_charges?: boolean | null };
 
 export type BusinessApprovalAction = "record_expense" | "record_income" | "record_refund";
 /** An approved purchase a refund or credit note may name; `id` is the activity `purchase_activity_id` takes. */
@@ -292,7 +295,7 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   read_total?: string | null;
   unrecorded_purchases?: number;
   /** Compra (`recibo`) or Venta: the draft's current type. */
-  document_type?: "recibo" | "venta" | null;
+  document_type?: "recibo" | "venta";
   parts?: readonly ReceiptPart[];
   add_part_available?: boolean;
   separate_available?: boolean;

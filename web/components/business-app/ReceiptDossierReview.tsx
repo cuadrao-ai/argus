@@ -57,7 +57,7 @@ import ReceiptRowSave from "./ReceiptRowSave";
 import ReceiptReviewDone from "./ReceiptReviewDone";
 import { isMontosRow, READ_FACT_ROWS, type ReviewRow } from "./receipt-fact-rows";
 import { changesRecord, useReviewAutosave, useReviewRows, type SaveRow } from "./receipt-review-save";
-import { dossierProblems, dossierRowLabel, rowProblems, problemWords, type DossierProblem } from "./dossier-attention";
+import { dossierProblems, dossierRowLabel, type DossierProblem } from "./dossier-attention";
 import ReceiptReviewQuestions from "./ReceiptReviewQuestions";
 import ReceiptHistory from "./ReceiptHistory";
 import ReceiptDocumentType from "./ReceiptDocumentType";
@@ -331,6 +331,22 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     }
   };
 
+  const [readingAgain, setReadingAgain] = useState(false);
+  const readAgain = async (receiptId: string) => {
+    const asked = draftId;
+    setReadingAgain(true);
+    setProblem(null);
+    try {
+      await source.prepareReceipt(receiptId);
+      changed(RECORD_SAVED);
+      const next = await source.dossier(asked);
+      if (shown(asked)) setDossier(next);
+    } catch (error) {
+      if (shown(asked)) setProblem({ text: t("business.review.prepare_failed"), reference: referenceCode(error) });
+    } finally {
+      setReadingAgain(false);
+    }
+  };
   const refresh = async ({ keepEdits = false } = {}) => {
     const asked = draftId;
     setChecking(keepEdits ? "keep_edits" : "refresh");
@@ -512,7 +528,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const approvable = supportedKind && dossier.approval_available;
   const canRequestApproval = canReviewApproval && (approvable || Boolean(dossier.listo_gaps?.length));
   const problems = dossierProblems(dossier, t);
-  const typeProblem = problemWords(rowProblems(problems, "document_type"));
   /** A problem's way to its fix: Parece repetido opens Comparar; any other switches to its tab and washes its row. */
   const goProblem = (problem: Pick<DossierProblem, "tab" | "row" | "compare">) => {
     // Comparar waits while the form holds an edit: the compare view could neither save nor drop it.
@@ -667,7 +682,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   // An unsettled action keeps its way out in view, not only behind Más.
   const unsettled = !approval && (dossier.approval_result?.status === "failed" || operation.kind === "uncertain" || dossier.approval_result?.status === "outcome_unknown" || dossier.review_state === "accepting");
   // What an action or a refetch answered is the record's, not General's: the footer acts from every tab.
-  const newPart = dossier.parts?.[1];
+  // Two joined files have one read. The file that carries it says how it stands until it is the record's.
+  const newPart = dossier.parts?.find(part => part.read_state !== "read");
   const notices = newPart || notice || acceptFailures || problem || duplicate || unsettled ? <>
     {notice}
     <ReceiptPartNotice part={newPart} />
@@ -723,7 +739,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
             onMouseLeave={() => setHighlight([])}
             onBlur={() => setHighlight([])}
           >
-            <ReceiptRecordFacts dossier={dossier} accounts={accounts} problems={problems} flash={flash} choices={dossier.document_type !== null && choicesView ? <ReceiptOwnerChoices {...choicesView} pick={choicePick} note={choiceNote} onReload={() => setFieldsAttempt((value) => value + 1)} /> : undefined} typeRow={dossier.document_type !== undefined ? <ReceiptDocumentType dossier={dossier} problem={typeProblem} edit={rowEdit("document_type")} note={rowNote("document_type")} /> : undefined} review={{
+            <ReceiptRecordFacts dossier={dossier} accounts={accounts} problems={problems} flash={flash} choices={choicesView ? <ReceiptOwnerChoices {...choicesView} pick={choicePick} note={choiceNote} onReload={() => setFieldsAttempt((value) => value + 1)} /> : undefined} typeRow={dossier.document_type ? <ReceiptDocumentType dossier={dossier} edit={rowEdit("document_type")} note={rowNote("document_type")} /> : undefined} review={{
               amountsPreview,
               restoreSubtotal: mayEdit("net_amount") && mutable ? () => void autosave.save("net_amount", { write: "montos", montos: { net_amount: { state: "unknown", value: null } } }) : undefined,
               edit: rowEdit,
@@ -742,7 +758,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
           <ReceiptReviewQuestions questions={dossier.questions} />
           <ReceiptReadPurchases dossier={dossier} busy={settling || busy} onSettle={canApprove ? settle : undefined} />
         </> },
-        { key: "fiscal", content: dossier.document_type === null ? <p className="text-[14px]">{t("business.dossier.row.no_data")}</p> : <FiscalDeclarationEditor key={`${dossier.draft_id}-${dossier.version}`} dossier={dossier} fields={fields} disabled={busy || dirty || capturePending || captureOpen || markBusy || settling || deletion.busy} reviewFiscal={source.reviewFiscal} previewLinks={source.previewAmounts} montosCalculated={amountsPreview?.dgii_calculated} onBusy={setFiscalBusy} onDirty={trackFiscalEdits} onChanged={(value) => { setDossier(value); changed(RECORD_SAVED); }} /> },
+        { key: "fiscal", content: <FiscalDeclarationEditor key={`${dossier.draft_id}-${dossier.version}`} dossier={dossier} fields={fields} disabled={busy || dirty || capturePending || captureOpen || markBusy || settling || deletion.busy} reviewFiscal={source.reviewFiscal} previewLinks={source.previewAmounts} montosCalculated={amountsPreview?.dgii_calculated} onBusy={setFiscalBusy} onDirty={trackFiscalEdits} onChanged={(value) => { setDossier(value); changed(RECORD_SAVED); }} /> },
         { key: "detalles", content: <DossierDetails entryVisit={entry.visit} dossier={dossier} detailsCard={detailsCard} selectedSupportingSourceId={viewed?.source_id} receiptLimits={records.workspace?.receipt_limits} busy={annotations.busy || annotationBlocked}
           onSaveNote={annotations.onSaveNote} onNoteDirty={setNoteDirty} onAppend={annotations.onAppend} onUnlink={removeFile} onRestore={annotations.onRestore}
           viewableFiles={viewableFiles} onViewFile={sourceId => { pickFile(sourceId); if (!tray || tray.narrow) setTab("documento"); }} /> },
@@ -785,7 +801,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
           ]} />}
         actions={<>
           {dossier.restore_available ? <RestoreDocumentButton id={draftId} onRestored={() => void refresh()} target={receipt ? { kind: "receipt", receiptId: receipt.id, list: "inbox" } : { kind: "draft", draftId, list: "inbox" }} /> : null}
-          {!recorded && !dossier.deleted && canApprove ? hasNext ? <>
+          {newPart?.retry_available ? <button type="button" data-testid="receipt-part-retry" data-review-primary="" aria-busy={readingAgain} className={`${primaryButtonClass} whitespace-nowrap`} disabled={busy || readingAgain || holdsEdits || fiscalBusy || deletion.busy} onClick={() => void readAgain(newPart.receipt_id)}><RotateCcw className="h-4 w-4" aria-hidden="true" />{t("business.review.retry")}</button> : null}
+          {!recorded && !dossier.deleted && canApprove && !newPart ? hasNext ? <>
             <button type="button" ref={acceptButton} aria-busy={operation.kind === "approving" && !advancing} className={`${secondaryButtonClass} whitespace-nowrap`} aria-describedby={acceptAria} disabled={!canRequestApproval} onClick={(event) => acceptClick(event, () => requestApproval())}>{operation.kind === "approving" && !advancing ? accepting : approvalLabel}</button>
             <button type="button" data-review-primary="" aria-busy={operation.kind === "approving" && advancing} className={`${primaryButtonClass} ${KEY_HINT_CLASS} whitespace-nowrap`} data-keys={primaryKeys} aria-describedby={acceptAria} aria-keyshortcuts="Meta+Enter Control+Enter" disabled={!canRequestApproval} onClick={(event) => acceptClick(event, () => requestApproval(true))}>{operation.kind === "approving" && advancing ? accepting : t("business.dossier.approve_next", "Approve and next")}</button>
           </> : (

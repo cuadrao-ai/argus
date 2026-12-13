@@ -183,6 +183,7 @@ test("two receipts join and separate; adding a file only confirms the part was s
   await atMidMonth(page);
   await installReceiptBusiness(page, (path, route, source) => {
     const request = route.request();
+    if (path[0] === "workspace") return source.workspace().then(workspace => ({ ...workspace, receipt_parts_available: true }));
     if (path[0] === "receipts" && path.length === 1) return source.receiptPage!("inbox").then(({ items, activity }) => {
       const base = items[0];
       const primary = { ...base, id: first, filename: "primera.png", title: "Factura primera", merchant: "Factura primera", join_available: !joined && !added, part_count: joined || added ? 2 : 1, bandeja_group: group(draftId) };

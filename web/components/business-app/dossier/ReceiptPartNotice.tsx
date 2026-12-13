@@ -11,7 +11,8 @@ export default function ReceiptPartNotice({ part }: { part?: ReceiptPart }) {
   const Icon = kind === "cant_read" ? CircleAlert : kind === "reading" ? ScanText : Clock3;
   const key = {
     cant_read: "business.dossier.parts.failed",
-    held: "business.file_read.held_day",
+    held_day: "business.file_read.held_day",
+    held_month: "business.attention_short.read_budget_month",
     not_read: "business.dossier.placeholder.gap.not_read.title",
     reading: "business.bandeja.label.reading",
   }[kind];

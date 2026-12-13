@@ -146,7 +146,7 @@ export type ReceiptSummary = ReceiptReviewFields & DocumentDeleteAccess & {
   /** The caller may mark or unmark it: anyone holding prepare, on a receipt that has a draft. */
   personal_editable?: boolean;
   /** `venta` is an invoice this business already issued. Absent means a receipt. */
-  document_type?: "recibo" | "venta" | null;
+  document_type?: "recibo" | "venta";
   join_available?: boolean;
   part_count?: 1 | 2;
   part_origins?: readonly ReceiptPartOrigin[];
@@ -389,6 +389,8 @@ export type BusinessWorkspaceInfo = {
   settlement_available?: boolean;
   /** Whether the server lets a typed note start a draft; the one switch. Absent in older payloads. */
   typed_notes_available?: boolean;
+  /** Whether the server joins two files as one receipt; the one switch. Absent in older payloads. */
+  receipt_parts_available?: boolean;
   /** Server-owned channel availability, independent of address or linking state. */
   receiving_channels?: ReceivingChannels;
   /** What a receipt upload accepts. The backend's document settings own it. */
@@ -410,6 +412,11 @@ export function businessInvoicingAvailable(workspace: BusinessWorkspaceInfo): bo
 /** The one reader of `settlement_available`: an older payload, or none yet, offers no Por cobrar or Por pagar. */
 export function businessSettlementAvailable(workspace: Pick<BusinessWorkspaceInfo, "settlement_available"> | null | undefined): boolean {
   return workspace?.settlement_available === true;
+}
+
+/** The one reader of `receipt_parts_available`: an older payload, or none yet, joins no files. */
+export function businessReceiptPartsAvailable(workspace: Pick<BusinessWorkspaceInfo, "receipt_parts_available"> | null | undefined): boolean {
+  return workspace?.receipt_parts_available === true;
 }
 
 /** The one reader of `typed_notes_available`: an older payload, or none yet, offers no "Escríbelo". */

@@ -14,7 +14,7 @@ import { STALE_PART_WORD, receiptPartFailure } from "@/lib/receipt-part-errors";
 import { randomId } from "@/lib/random-id";
 import { resolveLanguage } from "@/lib/language-features";
 import { supportEmail } from "@/lib/support-email";
-import type { ReceiptSummary } from "@/lib/business-api";
+import { businessReceiptPartsAvailable, type ReceiptSummary } from "@/lib/business-api";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
@@ -217,7 +217,8 @@ function ReceptionWorkspace() {
   const shown = matched.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const amountSize = previewAmountColumnSize(matched.flatMap(row => row.kind === "receipt" && row.receipt.amount != null && row.receipt.currency ? [{ amount: row.receipt.amount, currency: row.receipt.currency }] : []), locale);
   const choosingListos = view === "listos" && chosen?.capabilities.includes("approve") === true;
-  const choosingParts = view === "attention";
+  // The column is the server's: it exists while the server joins files, and each row's box is the server's answer for that row.
+  const choosingParts = view === "attention" && businessReceiptPartsAvailable(records.workspace);
   const selectable = choosingListos || choosingParts;
   const columns = shownReceptionColumns(preferences);
   // Receipts opened from the Bandeja follow the list as the server last answered it.

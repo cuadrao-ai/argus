@@ -1713,7 +1713,7 @@
         "save_error": "We couldn't save the note. Try again.",
         "title": "Note"
       },
-      "parts": {"failed": "We couldn't read the new part · Nothing changed.", "label": "Part {{n}} · {{channel}}", "mismatch": "{{field}} doesn't match between the parts", "separate": "Separate", "separate_title": "Separate the parts?", "separate_warning": "Changes made by hand will be lost."},
+      "parts": {"failed": "We couldn't read the new part · Nothing changed.", "label": "Part {{n}} · {{channel}}", "separate": "Separate", "separate_title": "Separate the parts?", "separate_warning": "Changes made by hand will be lost."},
       "problems": {
         "count_one": "{{count}} to resolve",
         "count_other": "{{count}} to resolve",
@@ -2126,7 +2126,7 @@
       "fiscal_saved": "{{form}} data saved",
       "more_changes_one": "See {{count}} more change",
       "more_changes_other": "See {{count}} more changes",
-      "parts": {"added": "Part added", "filled": "{{field}} filled in from the other part", "hand_edits_lost": "Changes made by hand were lost", "joined": "Joined with {{document}}", "mismatched": "{{field}} didn't match between the parts", "separated": "Separated from {{document}}"},
+      "parts": {"added": "Part added", "hand_edits_lost": "Changes made by hand were lost", "joined": "Joined with {{document}}", "separated": "Separated from {{document}}"},
       "read": "Read",
       "reason": { "business_rnc_set": "Your business issued it" },
       "rnc_verified": "RNC verified",

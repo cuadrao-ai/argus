@@ -101,11 +101,14 @@ for (const count of [1, 2]) test(`the document viewer uses the original well for
     count === 1 ? [] : ["Parte 1 · Carga web", "Parte 2 · WhatsApp"]);
 });
 
-test("every parts conflict asks for the current record rather than exposing its code", () => {
-  for (const code of ["direction_required", "file_already_linked", "one_file_required", "read_attention_required", "record_not_open", "two_distinct_required", "two_files_required"]) {
-    assert.equal(receiptPartFailure({ code: `business_parts_${code}` }), "business.dossier.stale");
+test("a refused part command asks for the current record, and a file the Business already holds says so", async () => {
+  const i18n = await translate("es-419");
+  const words = (code: string) => i18n.t(receiptPartFailure({ code }) ?? "");
+  for (const code of ["parts_record_not_open", "parts_two_distinct_required", "parts_two_files_required", "parts_unavailable", "receipt_parts_unavailable"]) {
+    assert.equal(words(`business_${code}`), "Este registro cambió. Abre la revisión actual y revísala antes de realizar otra acción.");
   }
-  assert.equal(receiptPartFailure({ code: "document_page_limit" }), "business.email.no_receipt_reason.document_page_limit");
+  assert.equal(words("business_parts_file_already_linked"), "Ya estaba guardado.");
+  assert.equal(words("document_page_limit"), "El documento tiene demasiadas páginas");
 });
 
 test("Detalles keeps both channel icons, with each value the server marks shown only once", async () => {

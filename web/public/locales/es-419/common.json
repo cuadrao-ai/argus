@@ -1713,7 +1713,7 @@
         "save_error": "No pudimos guardar la nota. Inténtalo de nuevo.",
         "title": "Nota"
       },
-      "parts": {"failed": "No pudimos leer la parte nueva · Nada cambió.", "label": "Parte {{n}} · {{channel}}", "mismatch": "{{field}} no coincide entre las partes", "separate": "Separar", "separate_title": "¿Separar las partes?", "separate_warning": "Se perderán los cambios hechos a mano."},
+      "parts": {"failed": "No pudimos leer la parte nueva · Nada cambió.", "label": "Parte {{n}} · {{channel}}", "separate": "Separar", "separate_title": "¿Separar las partes?", "separate_warning": "Se perderán los cambios hechos a mano."},
       "problems": {
         "count_one": "{{count}} por resolver",
         "count_other": "{{count}} por resolver",
@@ -2153,7 +2153,7 @@
       "fiscal_saved": "Datos del {{form}} guardados",
       "more_changes_one": "Ver {{count}} cambio más",
       "more_changes_other": "Ver {{count}} cambios más",
-      "parts": {"added": "Parte agregada", "filled": "Se completó {{field}} con la otra parte", "hand_edits_lost": "Se perdieron los cambios hechos a mano", "joined": "Unido con {{document}}", "mismatched": "{{field}} no coincidía entre las partes", "separated": "Separado de {{document}}"},
+      "parts": {"added": "Parte agregada", "hand_edits_lost": "Se perdieron los cambios hechos a mano", "joined": "Unido con {{document}}", "separated": "Separado de {{document}}"},
       "read": "Leído",
       "reason": { "business_rnc_set": "Lo emitió tu negocio" },
       "rnc_verified": "RNC verificado",
