@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from scripts.ops.production_migration_gate import (
+    SERVICE_ID_PATTERN,
     GateTarget,
     LedgerMigration,
     MigrationGateError,
@@ -39,7 +40,7 @@ class Challenge(BaseModel):
     pull_request: int = Field(gt=0, le=2**53 - 1)
     mode: Literal["promotion", "landed"]
     target: GateTarget
-    service_name: str = Field(pattern=r"^[a-z0-9-]+$", max_length=100)
+    service_id: str = Field(pattern=SERVICE_ID_PATTERN, max_length=100)
     candidate_sha: str = Field(pattern=_SHA)
     workflow_sha: str = Field(pattern=_SHA)
     build_sha: str = Field(pattern=_SHA)
@@ -164,13 +165,13 @@ def signing_key(encoded: str) -> Ed25519PrivateKey:
 
 def sign_receipt(
     challenge: Challenge,
-    service: str,
+    service_id: str,
     rows: list[LedgerMigration],
     private_key: Ed25519PrivateKey | str,
     *,
     read_at: int,
 ) -> str:
-    if service != challenge.service_name:
+    if service_id != challenge.service_id:
         raise MigrationGateError("ledger receipt cannot be signed by a different service")
     challenge.require_fresh(read_at)
     _require_unique_versions(rows)

@@ -162,5 +162,4 @@ class GroupLinkNumbers(BaseModel):
 
 class NetworkNumbers(BaseModel):
     beta: KindNumbers
-    household: KindNumbers
     group_links: list[GroupLinkNumbers]

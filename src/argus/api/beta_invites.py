@@ -11,7 +11,7 @@ from loguru import logger
 from argus.api import state as api_state
 from argus.api.dependencies import current_user, problem
 from argus.api.schemas import User
-from argus.domain.household.errors import HouseholdError
+from argus.domain.business.beta_invites.errors import InviteError
 
 INVITES_FLAG = "CUADRAO_BETA_INVITES_ENABLED"
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
@@ -46,7 +46,7 @@ def start_invites() -> None:
         return
     try:
         from argus.api.business_database import business_pool
-        from argus.domain.household.invites import PostgresInviteStore
+        from argus.domain.business.beta_invites.invites import PostgresInviteStore
 
         pool = business_pool(api_state.DATABASE_URL)
         configure_invites_store(PostgresInviteStore(pool))
@@ -57,7 +57,7 @@ def start_invites() -> None:
 
 def _code_secret_ready(surface: str) -> bool:
     """Fail closed: a surface that makes or looks up codes needs the secret."""
-    from argus.domain.household.invite_codes import code_secret_problem
+    from argus.domain.business.beta_invites.invite_codes import code_secret_problem
 
     reason = code_secret_problem()
     if reason is None:
@@ -129,7 +129,7 @@ def waitlist_context(request: Request, code: str) -> dict | None:
 
 
 def domain_problem(request: Request, error: Exception) -> HTTPException:
-    if isinstance(error, HouseholdError):
+    if isinstance(error, InviteError):
         status = 404 if error.code.endswith("not_found") else 409
         status = _STATUS.get(error.code, status)
         return problem(

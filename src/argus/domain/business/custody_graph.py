@@ -375,12 +375,9 @@ class PostgresBusinessCustodyGraph:
         if not lock:
             return scope
         for table, column, values in (
-            ("household_account_grants", "account_id", scope["accounts"]),
             ("financial_goal_allocations", "account_id", scope["accounts"]),
             ("financial_goal_allocation_revisions", "account_id", scope["accounts"]),
             ("financial_plan_links", "activity_id", scope["activities"]),
-            ("household_plan_archived_activities", "activity_id", scope["activities"]),
-            ("household_plan_archived_claims", "activity_id", scope["activities"]),
         ):
             if db.execute(
                 sql.SQL(

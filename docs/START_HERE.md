@@ -46,7 +46,7 @@ Cuadrao is Spanish-first finance software for the Dominican Republic. Business
 connects **customer → invoice → payment → remaining balance** with **incoming
 document → extraction/review → owner approval → connected records/export**.
 Reliable evidence and one consistent financial truth matter more than a polished
-mock. Consumer and household remain part of the wider approved ecosystem; this
+mock. The archived Consumer app is not part of the current pilot; this
 Business checkpoint neither restarts their lanes nor claims current phone proof.
 
 The goal is a commercial business. Potential revenue layers are paid hands-on

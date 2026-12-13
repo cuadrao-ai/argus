@@ -74,7 +74,7 @@ def build_corpus(seed: int = 71) -> dict:
         row("tx-date", Decimal("80"), date="03/04/2026"),
         row("tx-number", "1.234,56"),
         row("tx-missing", "", date="", account=""),
-        row("tx-household", Decimal("700"), destination="personal or household"),
+        row("tx-business", Decimal("700"), destination="personal or business"),
     ]
     manual = [
         row("manual-expense", Decimal("150"), description="Efectivo: almuerzo"),
@@ -145,7 +145,7 @@ def build_corpus(seed: int = 71) -> dict:
                 Decimal("700"),
                 date="",
                 account="",
-                destination="personal or household",
+                destination="personal or business",
             ),
         ],
         "receipt.png": [

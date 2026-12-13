@@ -25,7 +25,6 @@ from argus.domain import financial_search
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
 from argus.domain.business.service import BusinessService
 from argus.domain.business.spaces import PostgresSpaceStore
-from argus.domain.household.repository import FinancialAccountLookup
 from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.ingestion.contract import ImportCandidate
@@ -584,19 +583,14 @@ def test_a_job_for_a_business_receipt_keeps_its_space(world: World) -> None:
     }
 
 
-def test_a_business_account_never_reaches_a_household(world: World) -> None:
-    """create_grant refuses an account owned_account cannot find; M8 backs it up."""
-
-    lookup = FinancialAccountLookup(world.repository)
+def test_a_business_account_cannot_be_resolved_in_personal_scope(world: World) -> None:
     person = world.people["a"]
-    assert (
-        lookup.owned_account(user_id=person, account_id=world.account[("a", "business")])
-        is None
-    )
-    assert (
-        lookup.owned_account(user_id=person, account_id=world.account[("a", "personal")])
-        is not None
-    )
+    assert world.repository.get_account(
+        user_id=person, account_id=world.account[("a", "business")], scope=PERSONAL
+    ) is None
+    assert world.repository.get_account(
+        user_id=person, account_id=world.account[("a", "personal")], scope=PERSONAL
+    ) is not None
 
 
 def test_an_account_key_replayed_from_the_other_side_conflicts(world: World) -> None:

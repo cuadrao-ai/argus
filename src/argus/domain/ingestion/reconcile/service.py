@@ -9,7 +9,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from functools import cache
 from typing import Any, get_args
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -125,7 +124,7 @@ class ReconciliationService(Recording):
         )
         with self.store.transaction(user_id, scope=scope) as tx:
             context = _ViewContext(
-                tx.links(), tx.activity_links(), activities, cache(tx.account_shared)
+                tx.links(), tx.activity_links(), activities
             )
             events = tx.events(states)
             observed = tx.observations_of([event.id for event in events])
@@ -143,7 +142,7 @@ class ReconciliationService(Recording):
         documents', with no money context, which no receipt reads."""
 
         with self.store.reading(user_id, scope=scope) as tx:
-            context = _ViewContext(tx.links(), {}, [], lambda _account_id: False)
+            context = _ViewContext(tx.links(), {}, [])
             events = (
                 tx.events(states)
                 if connection_ids is None
@@ -158,7 +157,7 @@ class ReconciliationService(Recording):
         )
         with self.store.transaction(user_id, scope=scope) as tx:
             context = _ViewContext(
-                tx.links(), tx.activity_links(), activities, tx.account_shared
+                tx.links(), tx.activity_links(), activities
             )
             event = tx.event(event_id)
             return self._view(event, tx.observations(event.id), context)
@@ -372,14 +371,12 @@ class ReconciliationService(Recording):
                     unlinked.append(activity_id)
                 elif owner != event.id:
                     recorded.append(owner)
-        shared = context.account_shared(facts.account_id) if facts.account_id else None
         return event_view(
             event,
             observations,
             facts,
             existing_activity_matches=unlinked,
             recorded_duplicates=recorded,
-            account_shared=shared,
         )
 
     @staticmethod
@@ -485,7 +482,6 @@ class _ViewContext:
     links: dict[tuple[str, str], str]
     activity_links: dict[str, str]
     activities: list[dict[str, Any]]
-    account_shared: Callable[[str], bool]
 
 
 def _bump(event: ImportEvent, now: datetime) -> ImportEvent:

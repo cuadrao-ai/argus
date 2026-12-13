@@ -103,7 +103,7 @@ def _personal_record() -> str:
 
     item = Conversation(
         id=api_state.store.new_id(),
-        title="Household ledger",
+        title="Personal ledger",
         created_at=NOW,
         updated_at=NOW,
         surface="personal",
@@ -153,7 +153,7 @@ def test_personal_id_cannot_bypass_retirement(client, method, suffix, body):
         headers=_as(ALICE),
     )
     assert response.status_code == 404, response.text
-    assert api_state.store.conversations[personal].title == "Household ledger"
+    assert api_state.store.conversations[personal].title == "Personal ledger"
     assert api_state.store.conversations[personal].deleted_at is None
 
 

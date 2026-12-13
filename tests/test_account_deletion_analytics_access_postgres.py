@@ -15,8 +15,8 @@ from argus.api.routers import account as account_route
 from argus.domain.account_deletion.service import AccountDeletionIncomplete
 from argus.observability.posthog_deletion import PostHogEventDeletion
 
-from tests.household.financial_fixtures import DSN
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
+from tests.account_deletion_fixtures import DSN
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_api_postgres import (  # noqa: F401 - fixtures
     URL,
     _bearer,

@@ -29,7 +29,10 @@ from datetime import timedelta
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from argus.domain.household.errors import InvitationNotFound, InviteCodesUnavailable
+from argus.domain.business.beta_invites.errors import (
+    InvitationNotFound,
+    InviteCodesUnavailable,
+)
 
 CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 CODE_LENGTH = 12

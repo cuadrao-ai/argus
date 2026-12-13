@@ -16537,8 +16537,6 @@ components:
       properties:
         beta:
           $ref: '#/components/schemas/KindNumbers'
-        household:
-          $ref: '#/components/schemas/KindNumbers'
         group_links:
           items:
             $ref: '#/components/schemas/GroupLinkNumbers'
@@ -16546,7 +16544,6 @@ components:
       type: object
       required:
       - beta
-      - household
       - group_links
     NotAllowedBlocker:
       properties:

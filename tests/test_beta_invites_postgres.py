@@ -4,7 +4,7 @@ Set ``ARGUS_DISPOSABLE_DATABASE_URL`` only to an isolated Supabase Postgres
 database with every checked-in migration applied. Proves what the in-memory
 twin cannot: link token and code for one invitation, single use, the who-
 invited-whom record and its anonymity after account deletion, the 10-invite
-quota and founder grants, the beta/household split, the founder group link cap
+quota and founder grants, rejection of retired invite codes, the founder group link cap
 under concurrent redemption, the code gate, the network numbers, and the
 absence of any client read or write path on the new tables.
 """
@@ -29,7 +29,7 @@ psycopg = pytest.importorskip("psycopg")
 psycopg_pool = pytest.importorskip("psycopg_pool")
 pydantic = pytest.importorskip("pydantic")
 
-from argus.domain.household.errors import (  # noqa: E402
+from argus.domain.business.beta_invites.errors import (  # noqa: E402
     BetaInviteRequired,
     BetaQuotaExhausted,
     FounderRequired,
@@ -41,21 +41,21 @@ from argus.domain.household.errors import (  # noqa: E402
     InviteRuleViolation,
     VerifiedUserRequired,
 )
-from argus.domain.household.invite_codes import CodeHasher, InviteSettings  # noqa: E402
-from argus.domain.household.invite_schemas import (  # noqa: E402
+from argus.domain.business.beta_invites.invite_codes import (  # noqa: E402
+    CodeHasher,
+    InviteSettings,
+)
+from argus.domain.business.beta_invites.invite_schemas import (  # noqa: E402
     CreateGroupLinkRequest,
     QuotaGrantRequest,
 )
-from argus.domain.household.invites import PostgresInviteStore  # noqa: E402
-from argus.domain.household.repository import FinancialAccountLookup  # noqa: E402
+from argus.domain.business.beta_invites.invites import PostgresInviteStore  # noqa: E402
 from argus.domain.recording.errors import IdempotencyConflict  # noqa: E402
-from argus.domain.recording.postgres_repository import (  # noqa: E402
-    PostgresFinancialAccountRepository,
-)
 
-from tests.household.legacy_rows import LegacyHouseholdRows  # noqa: E402
-from tests.household.legacy_service import HouseholdService  # noqa: E402
-from tests.household.schemas import CreateHouseholdRequest  # noqa: E402
+from tests.account_deletion_retained_rows import (  # noqa: E402
+    seed_retained_group,
+    seed_retired_invite,
+)
 
 NEW_TABLES = (
     "beta_invitations",
@@ -88,13 +88,6 @@ class Lane:
         self.store = PostgresInviteStore(
             pool, settings=settings, clock=clock, code_hasher=hasher
         )
-        self.households = HouseholdService(
-            LegacyHouseholdRows(
-                pool,
-                FinancialAccountLookup(PostgresFinancialAccountRepository(pool)),
-                clock=clock,
-            ),
-        )
         self.invitation_ids: set[str] = set()
         self.referral_ids: set[str] = set()
 
@@ -122,11 +115,6 @@ class Lane:
         )
         self.invitation_ids.add(created.invitation.id)
         return created.invitation
-
-    def household(self, admin: str) -> str:
-        return self.households.create(
-            user_id=admin, request=CreateHouseholdRequest(name="Casa")
-        ).id
 
     def row(self, sql: str, *args):  # noqa: ANN002, ANN201
         with self.pool.connection() as c:
@@ -234,7 +222,7 @@ def gated(monkeypatch):
 
 
 def test_beta_link_uses_fragment_only_when_universal_links_are_enabled(gated):
-    from argus.domain.household.invite_codes import invite_link
+    from argus.domain.business.beta_invites.invite_codes import invite_link
 
     token = "synthetic-token"
     assert invite_link(token, settings=InviteSettings()) is None
@@ -525,24 +513,33 @@ def test_gate_off_keeps_todays_behavior(lane):
 # -- Network numbers and the anonymous record after deletion ------------------
 
 
-def test_numbers_split_kinds_and_survive_account_deletion(lane):
-    a, b, c, d, admin = lane.users[1:6]
+def test_retired_invite_secrets_do_not_admit_beta_users(lane):
+    from argus.domain.business.beta_invites.invite_codes import hash_token, new_code
+
+    owner, joiner = lane.users[1:3]
+    token, code = str(uuid4()), new_code()
+    with lane.pool.connection() as db:
+        group, _ = seed_retained_group(db, owner)
+        seed_retired_invite(
+            db, group, owner, lane.clock.now,
+            token_hash=hash_token(token), digest=lane.hasher.digest(code),
+        )
+    for link, digits in ((token, None), (None, code)):
+        with pytest.raises(InvitationNotFound):
+            lane.store.preview(token=link, code=digits)
+        with pytest.raises(InvitationNotFound):
+            lane.store.redeem(user_id=joiner, token=link, code=digits)
+    assert lane.store.sent(user_id=owner).invitations == []
+
+
+def test_numbers_survive_account_deletion(lane):
+    a, b, c = lane.users[1:4]
     before = lane.numbers()
     # Chain: A invites B, B invites C, C never accepts. One unused invite from A.
     b_code = lane.beta(a).invitation.code
     lane.store.redeem(user_id=b, token=None, code=b_code)
     lane.beta(b)
     lane.beta(a)
-    # Household invite, counted apart from beta.
-    hid = lane.household(admin)
-    hinv = lane.households.invite(user_id=admin, household_id=hid)
-    for token, code in ((hinv.token, None), (None, hinv.code)):
-        with pytest.raises(InvitationNotFound):
-            lane.store.preview(token=token, code=code)
-        with pytest.raises(InvitationNotFound):
-            lane.store.redeem(user_id=d, token=token, code=code)
-    assert lane.store.sent(user_id=admin).invitations == []
-    lane.households.accept(user_id=d, token=hinv.token)
     link = lane.group_link(3, label="Primos")
     lane.store.redeem(user_id=c, token=link.token, code=None)
 
@@ -550,8 +547,6 @@ def test_numbers_split_kinds_and_survive_account_deletion(lane):
     assert after.beta.sent - before.beta.sent == 3
     assert after.beta.accepted - before.beta.accepted == 1
     assert after.beta.invitees_who_invited - before.beta.invitees_who_invited == 1
-    assert after.household.sent - before.household.sent == 1
-    assert after.household.accepted - before.household.accepted == 1
     mine = next(g for g in after.group_links if g.id == link.id)
     assert (mine.source_label, mine.redeemed, mine.cap) == ("Primos", 1, 3)
 
@@ -569,16 +564,9 @@ def test_numbers_split_kinds_and_survive_account_deletion(lane):
         conn.execute("delete from auth.users where id=%s", (b,))
         conn.execute("delete from auth.users where id=%s", (a,))
     final = lane.numbers()
-    for kind in ("beta", "household"):
-        old, new = getattr(after, kind), getattr(final, kind)
-        assert (old.sent, old.senders, old.accepted, old.invitees_who_invited) == (
-            new.sent,
-            new.senders,
-            new.accepted,
-            new.invitees_who_invited,
-        )
+    assert after.beta == final.beta
     with lane.pool.connection() as conn:
-        for table in (*NEW_TABLES, "household_invitations"):
+        for table in NEW_TABLES:
             for uid in (a, b):
                 hit = conn.execute(
                     f"select count(*) from public.{table} t where t::text like %s",  # noqa: S608

@@ -11,7 +11,7 @@ from time import monotonic, sleep
 
 import psycopg
 import pytest
-from argus.api.account_deletion_runtime import household_repository
+from argus.domain.account_deletion.connections import DeletionConnections
 from argus.domain.account_deletion.service import (
     AccountDeletionIncomplete,
     AccountDeletionService,
@@ -30,8 +30,8 @@ from argus.domain.apple_sign_in.name import (
 from argus.domain.ingestion.secrets import SecretBox
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 
+from tests.account_deletion_fixtures import database_now
 from tests.apple_sign_in_support import BUNDLE_ID, FakeApple, config, generated_key
-from tests.household.financial_fixtures import database_now
 from tests.test_account_deletion_postgres import SqlAuthAdmin
 from tests.test_apple_name_postgres import DSN, apple_profile, fake, pool  # noqa: F401
 
@@ -85,7 +85,7 @@ def build_apple_service(user_id, pool):
 
 def deletion_service(pool, apple):
     return AccountDeletionService(
-        households=household_repository(pool),
+        connections=DeletionConnections(pool),
         auth_admin=SqlAuthAdmin(),
         revoker=None,
         analytics=RecordingAnalyticsDeletion(),

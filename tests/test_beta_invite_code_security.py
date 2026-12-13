@@ -5,6 +5,8 @@ No database here, so these run in backend-checks. The real-Postgres side
 tests/test_invite_code_security_postgres.py.
 """
 
+# Ruff sees imported pytest fixtures shadowed by fixture parameters.
+# ruff: noqa: F811
 from __future__ import annotations
 
 import hashlib
@@ -22,13 +24,13 @@ from argus.api import state as api_state
 from argus.api.main import app
 from argus.api.routers.ops import _invite_code_check
 from argus.api.shortcuts_limits import WeightedWindow
-from argus.domain.household.errors import (
+from argus.domain.business.beta_invites.errors import (
     InvitationConsumed,
     InvitationNotFound,
     InviteCodesUnavailable,
     VerifiedUserRequired,
 )
-from argus.domain.household.invite_codes import (
+from argus.domain.business.beta_invites.invite_codes import (
     CODE_ALPHABET,
     CODE_LENGTH,
     CodeHasher,
@@ -37,12 +39,36 @@ from argus.domain.household.invite_codes import (
     new_code,
     normalize_code,
 )
-from argus.domain.household.invite_schemas import InvitePreview, RedeemResult
-from argus.domain.household.invites import verified_user
+from argus.domain.business.beta_invites.invite_schemas import InvitePreview, RedeemResult
+from argus.domain.business.beta_invites.invites import verified_user
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from tests.household.conftest import ALICE, TEST_CODE_SECRET
+from tests.beta_invite_fixtures import (  # noqa: F401 - shared fixtures
+    ALICE,
+    TEST_CODE_SECRET,
+)
+from tests.beta_invite_fixtures import (
+    alice as alice,
+)
+from tests.beta_invite_fixtures import (
+    bob as bob,
+)
+from tests.beta_invite_fixtures import (
+    client as client,
+)
+from tests.beta_invite_fixtures import (
+    gateway as gateway,
+)
+from tests.beta_invite_fixtures import (
+    identities as identities,
+)
+from tests.beta_invite_fixtures import (
+    invite_code_secret as invite_code_secret,
+)
+from tests.beta_invite_fixtures import (
+    surface_env as surface_env,
+)
 
 SECRET_A = "test-secret-a-7Qm2Vx9Lp4Rt8Wz3Ny6Kb1Hd5"
 SECRET_B = "test-secret-b-3Fj8Ns2Gc7Yq5Ue9Ta4Lw6Mx1"
@@ -128,7 +154,7 @@ def test_placeholder_secrets_are_refused(placeholder, monkeypatch):
     with pytest.raises(InviteCodesUnavailable, match="placeholder"):
         CodeHasher.from_secrets(SECRET_A, placeholder)
     monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", placeholder)
-    from argus.domain.household.invite_codes import code_secret_problem
+    from argus.domain.business.beta_invites.invite_codes import code_secret_problem
 
     assert "placeholder" in (code_secret_problem() or "")
 
@@ -521,7 +547,7 @@ def test_weighted_window_refund_gives_back_the_newest_matching_spend():
 
 def test_secrets_load_through_pydantic_settings_and_never_show(monkeypatch):
     """Codex P1 on #794: the secrets come from one validated settings model."""
-    from argus.domain.household.invite_codes import (
+    from argus.domain.business.beta_invites.invite_codes import (
         CODE_SECRET_ENV,
         CODE_SECRET_PREVIOUS_ENV,
         InviteCodeSecretSettings,
@@ -546,7 +572,7 @@ def test_secrets_load_through_pydantic_settings_and_never_show(monkeypatch):
 
 def test_hasher_reads_only_the_settings_model(monkeypatch):
     """No raw environment read: from_env uses whatever the settings model loads."""
-    from argus.domain.household import invite_codes
+    from argus.domain.business.beta_invites import invite_codes
     from pydantic import SecretStr
 
     loaded = "settings-model-invite-code-secret-0123456789"

@@ -6,11 +6,12 @@ from uuid import uuid4
 
 import pytest
 from argus.api import beta_invites as surface
-from argus.domain.household.invite_codes import InviteSettings
-from argus.domain.household.invites import PostgresInviteStore
+from argus.api.main import app
+from argus.domain.business.beta_invites.invite_codes import InviteSettings
+from argus.domain.business.beta_invites.invites import PostgresInviteStore
 from psycopg_pool import ConnectionPool
 
-from tests.household.conftest import (  # noqa: F401 - shared pytest fixtures
+from tests.beta_invite_fixtures import (  # noqa: F401 - shared pytest fixtures
     ALICE,
     BOB,
     alice,
@@ -22,6 +23,11 @@ from tests.household.conftest import (  # noqa: F401 - shared pytest fixtures
     surface_env,
 )
 from tests.test_beta_invites_postgres import DSN
+
+
+def test_invite_network_contract_only_reports_current_invite_kinds():
+    schema = app.openapi()["components"]["schemas"]["NetworkNumbers"]
+    assert set(schema["properties"]) == set(schema["required"]) == {"beta", "group_links"}
 
 
 def test_invites_surface_is_off_by_default_before_auth(client, monkeypatch):  # noqa: F811
@@ -79,6 +85,9 @@ def beta_http_store(client, identities, monkeypatch) -> Iterator[ConnectionPool]
 
 def test_beta_invite_routes_over_postgres(client, alice, bob, beta_http_store):  # noqa: F811
     assert bob.write("/invites", {}).status_code == 201
+    network = alice.get("/invites/network")
+    assert network.status_code == 200
+    assert set(network.json()) == {"beta", "group_links"}
     missing_key = client.post(
         "/api/v1/invites", json={}, headers={"Authorization": f"Bearer {BOB}"}
     )
