@@ -271,31 +271,23 @@ def test_an_unknown_build_failure_logs_its_origin_without_exception_text(
     assert response.json()["detail"] == "Account deletion is not available right now."
 
 
-@pytest.mark.parametrize("provider", ["plaid", "apple"])
 def test_optional_builder_warnings_do_not_log_exception_text(
-    monkeypatch, faker, failure_logs, provider
+    monkeypatch, faker, failure_logs
 ) -> None:  # noqa: ANN001
     from argus.api import account_deletion_runtime as runtime
     from argus.domain.apple_sign_in.config import (
         AppleSignInConfig,
         AppleSignInUnconfigured,
     )
-    from argus.domain.ingestion.plaid import config as plaid_config
 
     secret = faker.password()
 
     def fail_config(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
-        error_type = ValueError if provider == "plaid" else AppleSignInUnconfigured
-        raise error_type(secret)
+        raise AppleSignInUnconfigured(secret)
 
-    if provider == "plaid":
-        monkeypatch.setattr(runtime, "_revokers", {})
-        monkeypatch.setattr(plaid_config, "plaid_config_from_env", fail_config)
-        runtime.standalone_revoker()
-    else:
-        monkeypatch.setattr(runtime, "_apple", {})
-        monkeypatch.setattr(AppleSignInConfig, "from_env", fail_config)
-        assert runtime.standalone_apple(MagicMock()) is None
+    monkeypatch.setattr(runtime, "_apple", {})
+    monkeypatch.setattr(AppleSignInConfig, "from_env", fail_config)
+    assert runtime.standalone_apple(MagicMock()) is None
     logged = "\n".join(failure_logs)
     assert secret not in logged
     assert re.search(r"test_account_deletion_api\.fail_config:[1-9][0-9]*", logged)

@@ -3021,8 +3021,9 @@ party hasn't confirmed yet, so the auth delete waits. `pending` names it
 (`apple`, `gmail`, `plaid`, `analytics`, `storage` for retained document
 sources, which is ours to fix and never operator-forced); it is empty when the data step
 itself is being retried. Every third-party step (Sign in with Apple through
-#793, Google/Gmail and Plaid tokens, PostHog personless event deletion) runs before the
-auth delete. A repeat request resumes the run, and so does the operator-run
+#793, a saved mailbox token, PostHog personless event deletion) runs before the
+auth delete. A saved bank token has no revoke call any more, so `plaid` stays
+pending until an operator settles it. A repeat request resumes the run, and so does the operator-run
 sweep (Render `resume-account-deletions`; nothing runs it on a schedule, see
 PRIVATE_LAUNCH_RUNBOOK.md for the cadence). `pending` is also empty when
 another request holds the run at that moment. Clients sign out as soon as
@@ -5152,10 +5153,6 @@ limiter at all, 1,000 guesses a second for a year expects about 0.003 hits. So
 the limiter is defense in depth, and per-process counting is enough. The shape
 stays in the `XXXX-XXXX` family as three groups of four.
 
-## Saved source removal
-
-POST `/api/v1/financial-connections/{id}/disconnect` removes a caller-owned saved source. It returns the connection, provider revocation result and number of unreviewed events removed. It never returns a credential. A repeat does not repeat remote revocation. When ingestion is off, only a saved document can be disconnected. The route requires financial accounts. Personal connection setup, discovery, sync and device intake are no longer mounted.
-
 ## Document ingestion
 
 ### Document capture, preparation and review
@@ -5208,10 +5205,8 @@ negative, or above the 10 MiB cap), also leaves it off, with one warning per
 process. While the document surface is off, intake stops: upload and `prepare`
 answer 404 `financial_connections_unavailable`
 with `Cache-Control: no-store` and no extraction runs; with preparation jobs on,
-a queued draft waits, unchanged, until extraction is back. Disconnect still
-erases the owner's saved document. This also works while `ARGUS_INGESTION_ENABLED`
-is off, as long as financial accounts are on; no preparation job starts and
-no model can be called. Without financial accounts the upload and disconnect
+a queued draft waits, unchanged, until extraction is back. No preparation job
+starts and no model can be called. Without financial accounts the upload
 routes answer 404 `financial_connections_unavailable`.
 
 Capture validation and source persistence run in a worker thread. One process

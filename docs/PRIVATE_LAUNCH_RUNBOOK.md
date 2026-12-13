@@ -353,9 +353,6 @@ separate readback. They are not app-managed hosted declarations.
 | `CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED` | `false` |
 | `ARGUS_FINANCIAL_ACCOUNTS_ENABLED` | `false` |
 | `ARGUS_INGESTION_ENABLED` | `false` |
-| `PLAID_ENV` | `sandbox` |
-| `PLAID_CREDENTIALS_INJECTED` | `false` |
-| `PLAID_COUNTRY_CODES` | `US` |
 
 The business-web contract on `cuadrao-app` still requires `ARGUS_TRUSTED_CLIENT_IP_HEADER=CF-Connecting-IP` before that service's build. Do not set the business-web contract on the marketing site.
 
@@ -1117,9 +1114,8 @@ What the logs and run record tell you:
   revoke). `apple_unconfigured` means this process has no `ARGUS_APPLE_*`
   config: the step stays pending, never silently done. `already_revoked` means
   Apple says the token was already dead (the person removed the app).
-- **The already_revoked spike.** Apple `invalid_grant`, Google
-  `invalid_grant`/`invalid_token` and Plaid `ITEM_NOT_FOUND`/
-  `INVALID_ACCESS_TOKEN` are recorded `already_revoked` and counted per run,
+- **The already_revoked spike.** Apple `invalid_grant` and Google
+  `invalid_grant`/`invalid_token` are recorded `already_revoked` and counted per run,
   with an `account_deletion.already_revoked` metric each. When 5 or more runs
   updated in the last 24 hours have seen one (any provider), the run logs
   `account_deletion.already_revoked_spike` (with the count): worth a look, a

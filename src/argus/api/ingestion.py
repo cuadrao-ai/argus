@@ -23,10 +23,7 @@ from argus.api.financial_accounts import (
     financial_accounts_service,
     require_financial_accounts_context,
 )
-from argus.domain.ingestion.connections import (
-    ConnectionNotFound,
-    InMemoryConnectionRepository,
-)
+from argus.domain.ingestion.connections import InMemoryConnectionRepository
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.secrets import SecretBox, SecretBoxUnavailable
 from argus.settings_names import setting_value
@@ -77,11 +74,6 @@ def start_ingestion(app) -> None:  # noqa: ANN001
         hub = _build_hub(app, box)
         if hub is None:
             return
-        from argus.api.connection_cleanup import register_cleanup
-
-        app.state.source_cleanup = register_cleanup(
-            hub, pool=getattr(app.state, "financial_accounts_pool", None)
-        )
         configure_ingestion_hub(hub)
         from argus.api.documents import start_documents
 
@@ -152,10 +144,6 @@ def _reconciliation(pool, connections):  # noqa: ANN001, ANN202
 
 
 def stop_ingestion(app) -> None:  # noqa: ANN001
-    cleanup = getattr(app.state, "source_cleanup", None)
-    if cleanup is not None:
-        cleanup.close()
-        app.state.source_cleanup = None
     from argus.api.whatsapp import configure_whatsapp
 
     configure_whatsapp(None)
@@ -204,15 +192,3 @@ def unavailable_problem(request: Request) -> HTTPException:
         # The answer changes with a flag, so no cache may keep it.
         headers={"Cache-Control": "no-store"},
     )
-
-
-def connection_problem(request: Request, error: Exception) -> HTTPException:
-    if isinstance(error, ConnectionNotFound):
-        return problem(
-            request,
-            status_code=404,
-            code="financial_connection_not_found",
-            title="Not Found",
-            detail="No such financial connection.",
-        )
-    raise error

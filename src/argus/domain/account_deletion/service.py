@@ -25,11 +25,13 @@ Order, matching ``docs/specs/lanes/account-deletion-fk-census.md``:
    (5.1, 5.2), the person's own plans deleted (5.3), feedback stripped (6),
    then a check that nothing still holds the id.
 4. Every third-party step runs before the account delete, inside the run:
-   Sign in with Apple (#793), then the captured Plaid access tokens and Gmail
-   (Google) refresh tokens, then PostHog person deletion (8). Revoked counts as
+   Sign in with Apple (#793), then the captured Gmail (Google) refresh tokens,
+   then PostHog person deletion (8). Revoked counts as
    done; a provider that no longer held the grant (``invalid_grant``, Google
-   ``invalid_token``, Plaid's item gone; #802 for Apple) is recorded
-   ``already_revoked`` and counted for the spike alert. The person's retained
+   ``invalid_token``; #802 for Apple) is recorded
+   ``already_revoked`` and counted for the spike alert. A captured Plaid access
+   token has no revoke call any more (``provider_revocation``): its step stays
+   pending for the operator. The person's retained
    document sources (#778) are deleted from Storage by their owner prefix,
    which also takes any object a crashed capture left unreferenced. A transient failure
    leaves that step pending: the run stays ``data_deleted``, the account stays

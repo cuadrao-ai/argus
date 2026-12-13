@@ -1,4 +1,4 @@
-"""Clients cannot access retained device tokens; removal still erases them."""
+"""Clients cannot access retained device tokens; they go with their connection."""
 
 import json
 from datetime import datetime, timezone
@@ -7,10 +7,6 @@ from hashlib import sha256
 import psycopg
 import pytest
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
-from argus.domain.ingestion.shortcuts.store import (
-    PostgresDeviceTokenStore,
-    ShortcutsAdapter,
-)
 from argus.domain.owner_scope import PERSONAL
 from psycopg_pool import ConnectionPool
 
@@ -20,10 +16,7 @@ users = shared.users
 pytestmark = pytest.mark.skipif(not shared.DSN, reason="disposable database required")
 
 
-@pytest.mark.parametrize("remove_parent", [False, True])
-def test_clients_have_no_access_and_digests_follow_their_connection(
-    users, faker, remove_parent
-):
+def test_clients_have_no_access_and_digests_follow_their_connection(users, faker):
     now = datetime.now(timezone.utc)
     with ConnectionPool(shared.DSN, min_size=0, max_size=2) as pool:
         row = PostgresConnectionRepository(pool).create(
@@ -60,14 +53,10 @@ def test_clients_have_no_access_and_digests_follow_their_connection(
                     )
                     cursor.execute(statement)
         with connection.transaction(), connection.cursor() as cursor:
-            if remove_parent:
-                cursor.execute(
-                    "delete from public.financial_source_connections where id=%s",
-                    (connection_id,),
-                )
-            else:
-                with ConnectionPool(shared.DSN, min_size=0, max_size=1) as pool:
-                    ShortcutsAdapter(PostgresDeviceTokenStore(pool)).revoke(row, None)
+            cursor.execute(
+                "delete from public.financial_source_connections where id=%s",
+                (connection_id,),
+            )
             cursor.execute(
                 "select count(*) from public.financial_shortcut_device_tokens where connection_id = %s",
                 (connection_id,),

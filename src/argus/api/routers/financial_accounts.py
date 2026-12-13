@@ -1,4 +1,4 @@
-"""Versioned Business and saved-source cleanup routes."""
+"""Versioned Business routes."""
 
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ from argus.api.routers.business_receipt_preview import router as receipt_preview
 from argus.api.routers.business_transfer import router as business_transfer_router
 from argus.api.routers.email_intake import router as business_email_router
 from argus.api.routers.email_intake import webhook_router as resend_webhook_router
-from argus.api.routers.financial_connections import router as connections_router
 from argus.api.routers.whatsapp import link_router as whatsapp_link_router
 from argus.api.routers.whatsapp import webhook_router as whatsapp_webhook_router
 from argus.domain.idempotency import validate_idempotency_key
@@ -53,8 +52,6 @@ def _required_idempotency_key(request: Request, raw: str | None) -> str:
         detail="This request requires an Idempotency-Key header.",
     )
 
-
-router.include_router(connections_router)
 
 router.include_router(whatsapp_webhook_router)
 router.include_router(whatsapp_link_router)

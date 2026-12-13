@@ -3081,7 +3081,7 @@ existing activity tables written only through `MoneyService`.
 
 ### Retained personal source data
 
-`financial_source_gmail_senders` retains sender rules under their original connection and owner. Clients can read only their own rows; they cannot write them. Disconnect clears the sender rules. `financial_shortcut_device_tokens` retains per-device token digests. Clients have no access. Disconnect revokes the digest. Both tables still have their existing cascading foreign keys, RLS and grants. See `tests/test_ingestion_gmail_postgres.py` and `tests/test_ingestion_shortcuts_postgres.py`.
+`financial_source_gmail_senders` retains sender rules under their original connection and owner. Clients can read only their own rows; they cannot write them. `financial_shortcut_device_tokens` retains per-device token digests. Clients have no access. Nothing writes either table any more, and their rows go with their connection. Both tables still have their existing cascading foreign keys, RLS and grants. See `tests/test_ingestion_gmail_postgres.py` and `tests/test_ingestion_shortcuts_postgres.py`.
 
 Held WhatsApp files (migration `20261125001000_whatsapp_held_files.sql`) are
 Personal uploads with `financial_source_connections.owner_space_id` null:

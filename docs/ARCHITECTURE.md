@@ -230,9 +230,8 @@ API Control Plane (argus-api / FastAPI / Render)
 The public website is built from `marketing/` and the signed-in Business web
 app from `web/`. The personal mobile apps are archived. Personal finance, source setup,
 sync and shared plan routes are retired. Beta invites remain separate. The API retains
-cleanup of stored rows for account erasure and disconnect adapters for stored
-grants. Business forwarding, uploads, bank CSV matching and ledger operations
-do not use those adapters.
+cleanup of stored rows for account erasure, which also revokes a stored mailbox
+grant.
 
 **Chosen because:**
 

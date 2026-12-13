@@ -8053,42 +8053,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/v1/financial-connections/{connection_id}/disconnect:
-    post:
-      tags:
-      - financial-accounts
-      - financial-connections
-      description: 'Idempotent: disconnecting an ended connection returns it unchanged.
-
-
-        With ingestion off only a saved document can be disconnected.'
-      parameters:
-      - name: connection_id
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DisconnectResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/v1/invites:
     get:
       tags:
@@ -12479,24 +12443,6 @@ components:
         by Cuadrao. The link is checked again every time the model is validated,
 
         so a persisted value read back is held to the same rule.'
-    DisconnectResponse:
-      properties:
-        connection:
-          $ref: '#/components/schemas/FinancialConnectionResponse'
-        provider_revocation:
-          type: string
-          enum:
-          - revoked
-          - failed
-          - not_applicable
-        unreviewed_removed:
-          type: integer
-      additionalProperties: false
-      type: object
-      required:
-      - connection
-      - provider_revocation
-      - unreviewed_removed
     DispositionRequest:
       properties:
         reason:
@@ -13879,73 +13825,6 @@ components:
       required:
       - key
       - labels
-    FinancialConnectionResponse:
-      properties:
-        id:
-          type: string
-        source:
-          type: string
-          enum:
-          - plaid
-          - gmail
-          - shortcuts
-          - statement
-        status:
-          type: string
-          enum:
-          - active
-          - needs_reauth
-          - error
-          - disconnected
-        label:
-          anyOf:
-          - type: string
-          - type: 'null'
-        last_success_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        last_attempt_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        last_error_code:
-          anyOf:
-          - type: string
-          - type: 'null'
-        attention_code:
-          anyOf:
-          - type: string
-          - type: 'null'
-        attention_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        created_at:
-          type: string
-          format: date-time
-        disconnected_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-      additionalProperties: false
-      type: object
-      required:
-      - id
-      - source
-      - status
-      - label
-      - last_success_at
-      - last_attempt_at
-      - last_error_code
-      - attention_code
-      - attention_at
-      - created_at
-      - disconnected_at
     FiscalDataRow:
       properties:
         family:
