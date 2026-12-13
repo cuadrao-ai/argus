@@ -460,8 +460,13 @@ def review_sources(
         return APPROVED
     purchase = stored if isinstance(stored, PurchaseDeclaration) else None
     # A suggestion shows only where the approval saves it: on a declaration
-    # the person saved, or on the one built from the facts.
-    offers = reviewing and (purchase is not None or built is not None)
+    # the person saved, or on the one built from the facts, and never on a
+    # purchase the 606 never lists, which has no 606 answers.
+    offers = (
+        reviewing
+        and (purchase is not None or built is not None)
+        and not kept_off_606_purchase(document_type, facts)
+    )
     if shown is None:
         shown = offered_suggestions(tx, draft_id, stored) if offers else DeclarationSuggestions()
     elif any(
@@ -903,7 +908,9 @@ def dossier(
         ),
         approval_action=APPROVAL_ACTION[facts.kind.value] if approvable else None,
         approval_result=approval,
-        fiscal_inclusion_available=fiscal_inclusion_available(tx, facts, event.state),
+        fiscal_inclusion_available=fiscal_inclusion_available(
+            tx, resolution.document_type, facts, event.state
+        ),
         refund_candidates=refund_candidates(
             facts, lambda: _fiscal_records(tx, ledger() if ledger else [])
         ),
@@ -937,6 +944,6 @@ def dossier(
         listo_gaps=gaps,
         confirmable=confirmable_gaps(gaps),
         rnc_registry_status=registry_status,
-        **draft_marks(tx, draft_id, facts),
+        **draft_marks(tx, draft_id, resolution.document_type, facts),
     )
     return with_source_channels(dossier, intake)

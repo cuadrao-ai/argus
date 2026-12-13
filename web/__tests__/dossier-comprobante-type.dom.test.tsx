@@ -65,3 +65,36 @@ describe("Tipo de comprobante in the Comprobante card", () => {
     } finally { await page.close(); }
   });
 });
+
+describe("the sample states the type and the 606 hold as the server does", () => {
+  test("the sample purchase reads «B01 · Crédito fiscal» from its own data and keeps both Reporte 606 cards", async () => {
+    const page = await setup("fiscal");
+    try {
+      assert.ok(valueOf(typeRow(page)) === "B01 · Crédito fiscal", `value: ${valueOf(typeRow(page))}`);
+      assert.ok(generalCard(page) !== null, "General keeps the Reporte 606 card");
+      assert.ok(fiscalCard(page) !== null, "Datos fiscales keeps the Reporte 606 card");
+    } finally { await page.close(); }
+  });
+
+  test("a Personal purchase the 606 lists offers «Incluir en el 606» in Más", async () => {
+    const page = await setup("fiscal", (dossier) => { dossier.personal = true; dossier.fiscal_question_applies = true; });
+    try {
+      const item = page.host.querySelector('[data-testid="receipt-606"]');
+      assert.ok(item !== null, "Más offers the 606 answer");
+      assert.ok((item?.textContent ?? "").startsWith("Incluir en el 606"), `item: ${item?.textContent}`);
+    } finally { await page.close(); }
+  });
+
+  test("the sample consumer purchase reads «B02 · Consumo», hides both Reporte 606 cards, and Más offers no 606 answer or question", async () => {
+    const page = await setup("consumer");
+    try {
+      assert.ok(valueOf(typeRow(page)) === "B02 · Consumo", `value: ${valueOf(typeRow(page))}`);
+      assert.ok(generalCard(page) === null, "General hides the Reporte 606 card");
+      assert.ok(fiscalCard(page) === null, "Datos fiscales hides the Reporte 606 card");
+      assert.ok(page.host.querySelector('[data-testid="receipt-mark-personal"]') !== null, "Más is there, with Personal");
+      assert.ok(page.host.querySelector('[data-testid="receipt-606"]') === null, "Más has no «Incluir en el 606»");
+      assert.ok(page.host.querySelector('[data-testid="receipt-606-yes"]') === null, "no Sí to the 606 question");
+      assert.ok(!(page.host.textContent ?? "").includes("¿Incluir en 606?"), "no 606 question anywhere");
+    } finally { await page.close(); }
+  });
+});

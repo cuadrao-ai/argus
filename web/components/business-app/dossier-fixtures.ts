@@ -46,12 +46,15 @@ const STAND_IN_STANDING: Partial<Record<string, Standing>> = {
 
 /**
  * What the server states for a regular purchase whose amounts it has not
- * checked: no note, and Tipo de ID follows the RNC. Each sample record states
- * these fields as the server would for it. No write here works one out.
+ * checked: no note, no comprobante type, a 606 that lists it, and Tipo de ID
+ * follows the RNC. Each sample record states these fields as the server would
+ * for it. No write here works one out.
  */
-const STATED_PURCHASE: Required<Pick<BusinessDossier, "amounts_check" | "note_kind" | "source_owned_fields">> = { amounts_check: { state: "unchecked" }, note_kind: null, source_owned_fields: ["id_type"] };
+const STATED_PURCHASE: Required<Pick<BusinessDossier, "amounts_check" | "note_kind" | "comprobante_type" | "kept_off_606" | "source_owned_fields">> = { amounts_check: { state: "unchecked" }, note_kind: null, comprobante_type: null, kept_off_606: false, source_owned_fields: ["id_type"] };
+/** The comprobante type of every sample NCF, and so of the number each one starts with. */
+export const SAMPLE_NCF_TYPE = "B01";
 /** What the server states for a sample receipt's draft, given whole by the sample's data. */
-export type StatedDraft = Partial<Pick<BusinessDossier, "net_amount" | "amounts_check" | "dgii" | "inheritance" | "dgii_calculated" | "declaration_suggestions" | "review_flags">>;
+export type StatedDraft = Partial<Pick<BusinessDossier, "net_amount" | "amounts_check" | "dgii" | "inheritance" | "dgii_calculated" | "declaration_suggestions" | "review_flags" | "comprobante_type">>;
 
 export const dossierFixtureIds = {
   unknown: "10000000-0000-4000-8000-000000000001",
@@ -83,6 +86,8 @@ export const dossierFixtureIds = {
   noNumber: "10000000-0000-4000-8000-000000000021",
   /** The fiscal record with no currency: its amount cannot be shown as money and approval waits for it. */
   noCurrency: "10000000-0000-4000-8000-000000000022",
+  /** A Personal purchase on a consumer comprobante (B02): the 606 never lists it, so it has no 606 answers and no 606 question. */
+  consumer: "10000000-0000-4000-8000-000000000023",
 } as const;
 
 export const EXPENSE_TYPES: Record<string, string> = { "01": "Gastos de personal", "02": "Gastos por trabajos, suministros y servicios", "03": "Arrendamientos", "04": "Gastos de activos fijo", "05": "Gastos de representación", "06": "Otras deducciones admitidas", "07": "Gastos financieros", "08": "Gastos extraordinarios", "09": "Compras y gastos que formarán parte del costo de venta", "10": "Adquisiciones de activos", "11": "Gastos de seguros" };
@@ -189,7 +194,7 @@ export function createDossierFixtures(accounts: BusinessAccount[]) {
     { name: "qr_matches_read", state: "verified", code: null, detail: {}, read_vs_qr: { rnc: { read: "131999888", qr: "131999888" }, ecf: { read: "E310000000777", qr: "E310000000777" } } },
   ] };
   const fiscalQr: BusinessDossier["dgii_qr"] = { url: "https://ecf.dgii.gov.do/ecf/consultatimbre?RncEmisor=131999888&ENCF=E310000000777&MontoTotal=3450.00&CodigoSeguridad=AbC123", host: "ecf.dgii.gov.do", rnc_emisor: "131999888", encf: "E310000000777", monto_total: "3450.00", codigo_seguridad: "AbC123", fecha_emision: "2026-10-09", fecha_firma: null, rnc_comprador: null };
-  dossiers.set(fiscalDossier.draft_id, { ...fiscalDossier, net_amount: { amount: "2923.73", source: "calculated" }, amounts_check: { state: "adds_up" }, declaration_suggestions: { category: { value: "02", source: "last_choice" }, payment_method: { value: "03", source: "last_choice" } }, fiscal_value: "ncf", ecf_checks: fiscalChecks, ecf_checks_panel_available: true, dgii_qr: fiscalQr, facts: fiscalAfter, sources: [{ id: sourceId, kind: "message", channel: "whatsapp", received_at: "2026-10-10T14:20:00Z", text: "El RNC es 131999888, el NCF es B0100000099 y el ITBIS es 526.27. No sé el e-CF." }], history: [{ draft_id: fiscalDossier.draft_id, version: 2, actor: { ...actor, actor_kind: "owner_via_agent", display_name: "Lucía Mateo vía Cuadrao" }, before: fiscalBefore, after: fiscalAfter, source_ids: [sourceId], turn_key: null, created_at: "2026-10-10T14:25:00Z" }] });
+  dossiers.set(fiscalDossier.draft_id, { ...fiscalDossier, comprobante_type: SAMPLE_NCF_TYPE, net_amount: { amount: "2923.73", source: "calculated" }, amounts_check: { state: "adds_up" }, declaration_suggestions: { category: { value: "02", source: "last_choice" }, payment_method: { value: "03", source: "last_choice" } }, fiscal_value: "ncf", ecf_checks: fiscalChecks, ecf_checks_panel_available: true, dgii_qr: fiscalQr, facts: fiscalAfter, sources: [{ id: sourceId, kind: "message", channel: "whatsapp", received_at: "2026-10-10T14:20:00Z", text: "El RNC es 131999888, el NCF es B0100000099 y el ITBIS es 526.27. No sé el e-CF." }], history: [{ draft_id: fiscalDossier.draft_id, version: 2, actor: { ...actor, actor_kind: "owner_via_agent", display_name: "Lucía Mateo vía Cuadrao" }, before: fiscalBefore, after: fiscalAfter, source_ids: [sourceId], turn_key: null, created_at: "2026-10-10T14:25:00Z" }] });
   const fiscalSample = dossiers.get(fiscalDossier.draft_id)!;
   dossiers.set(dossierFixtureIds.saveRefused, { ...fiscalSample, draft_id: dossierFixtureIds.saveRefused });
   dossiers.set(dossierFixtureIds.fiscalBlocked, { ...fiscalSample, draft_id: dossierFixtureIds.fiscalBlocked, facts: { ...fiscalAfter, occurred_on: unknown() }, blockers: [{ code: "fact_required", field: "occurred_on" }], approval_available: false, ...attention(["missing_date"], { missing_date: { field: "occurred_on", words: "business.transactions.layout.workflow.missing.missing_date" } }) });
@@ -199,6 +204,9 @@ export function createDossierFixtures(accounts: BusinessAccount[]) {
   const declaredSourceId = "20000000-0000-4000-8000-000000000020";
   const declaration: DgiiDeclaration = { form: "606", category: "02", payment_method: "03", id_type: "1", goods_amount: null, services_amount: "2923.73", paid_on: null };
   dossiers.set(dossierFixtureIds.fiscalDeclared, { ...fiscalSample, draft_id: dossierFixtureIds.fiscalDeclared, version: 3, dgii: declaration, history: [...fiscalSample.history, { draft_id: dossierFixtureIds.fiscalDeclared, version: 3, actor, before: fiscalAfter, after: fiscalAfter, before_dgii: null, after_dgii: declaration, source_ids: [declaredSourceId], turn_key: null, created_at: "2026-10-10T14:28:00Z" }] });
+  // The server states a consumer purchase's type, keeps it off the 606, offers no 606 answer and asks no 606 question.
+  const consumerFacts: BusinessFacts = { ...fiscalAfter, business_share: { state: "known", value: { kind: "none" }, origin: "member_set", verified: true, source_ids: [reviewSourceId] }, fiscal: { ...fiscalAfter.fiscal!, ncf: { ...known("B0200000412"), origin: "extracted" } } };
+  dossiers.set(dossierFixtureIds.consumer, { ...fiscalSample, draft_id: dossierFixtureIds.consumer, facts: consumerFacts, sources: [{ id: sourceId, kind: "message", channel: "whatsapp", received_at: "2026-10-10T14:20:00Z", text: "El RNC es 131999888, el NCF es B0200000412 y el ITBIS es 526.27." }], history: [{ ...fiscalSample.history[0], draft_id: dossierFixtureIds.consumer, before: { ...fiscalBefore, fiscal: { ...fiscalBefore.fiscal!, ncf: known("B0200000411") } }, after: consumerFacts }], ecf_checks: null, ecf_checks_panel_available: false, dgii_qr: null, declaration_suggestions: {}, personal: true, fiscal_value: "ncf", fiscal_question_applies: false, comprobante_type: "B02", kept_off_606: true });
   const noNumberSample = dossiers.get(dossierFixtureIds.noNumber)!;
   const unanswered = (side: BusinessFacts): BusinessFacts => ({ ...side, receipt_state: unknown() });
   dossiers.set(noNumberSample.draft_id, { ...noNumberSample, facts: unanswered(noNumberSample.facts), history: noNumberSample.history.map((revision) => ({ ...revision, before: revision.before && unanswered(revision.before), after: unanswered(revision.after) })) });
@@ -479,7 +487,7 @@ export function createDossierFixtures(accounts: BusinessAccount[]) {
         business_share: receipt ? unknown() : stated({ kind: record.personal ? "none" : "all" }),
         receipt_state: receipt ? unknown() : stated("no_receipt"),
         category_id: receipt ? unknown() : stated(record.category_id),
-        fiscal: record.fiscal_value ? { rnc: unknown(), ncf: found(`B01${String(receiptDraftCount).padStart(8, "0")}`), ecf: unknown(), itbis: unknown() } : null,
+        fiscal: record.fiscal_value ? { rnc: unknown(), ncf: found(`${SAMPLE_NCF_TYPE}${String(receiptDraftCount).padStart(8, "0")}`), ecf: unknown(), itbis: unknown() } : null,
       };
       const facts: BusinessFacts = { ...first, funding };
       const action = { id: reviewSourceId, kind: "web_action" as const, channel: "web" as const, received_at: at(20), text: JSON.stringify(receipt ? { version: 1, facts: { funding: { state: "known", value: funding.value } } } : { version: 0, fields: { merchant: record.merchant, amount: record.amount, currency: record.currency, occurred_on: record.occurred_on, account_id: record.account_id, category_id: record.category_id } }) };
@@ -493,7 +501,7 @@ export function createDossierFixtures(accounts: BusinessAccount[]) {
         blockers: [], approval_available: false,
         approval_result: { status: "recorded", activity_id: record.id, reviewed_version: history.length, approved_revision: history.length, approved_at: at(60), actor },
         personal: record.personal, personal_marked_by: record.personal_marked_by,
-        ...STATED_PURCHASE, ...ACCEPTED,
+        ...STATED_PURCHASE, ...ACCEPTED, comprobante_type: record.fiscal_value ? SAMPLE_NCF_TYPE : null,
       });
       return id;
     },

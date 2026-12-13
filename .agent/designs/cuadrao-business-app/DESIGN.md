@@ -2032,8 +2032,11 @@ full timestamp and, when the server names one, who did it.
 the actions sit on the right.
 
 - Más holds the less frequent actions: Agregar nota when typed notes are on,
-  the Personal switch, the Venta switch when the server lets the type change,
-  and "Eliminar documento" last, in red. The Venta switch is drawn as the
+  the Personal switch, "Incluir en el 606" under it on a Personal record the
+  606 question applies to (`fiscal_question_applies`, from the server), the
+  Venta switch when the server lets the type change, and "Eliminar documento"
+  last, in red. A purchase on a consumer comprobante (E32, B02) has no 606
+  question: it never shows "Incluir en el 606" or "¿Incluir en 606?". The Venta switch is drawn as the
   Personal row. Turning it on makes the record a sale and shows the toast
   "Ahora es una venta. Va al Reporte 607." with Deshacer. When the change
   would clear answers the record holds, a confirm names them first. Historial

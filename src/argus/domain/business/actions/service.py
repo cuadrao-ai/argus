@@ -506,7 +506,7 @@ class BusinessActions:
 
         command = MarkPersonalCommand(draft_id=draft_id, request=request)
 
-        def change(facts, source_id, acting_owner):  # noqa: ANN001, ANN202
+        def change(facts, source_id, acting_owner, document_type):  # noqa: ANN001, ANN202
             return facts.model_copy(
                 update={
                     "business_share": Known[BusinessShare](
@@ -540,18 +540,16 @@ class BusinessActions:
     ) -> ActionOutcome:
         """A prepare-holder other than the owner answers whether a personal
         receipt that carries a fiscal number goes into the 606. The app never
-        decides; the owner reads the answer."""
+        decides; the owner reads the answer. A record the question does not
+        apply to (``question_606_applies``) is refused."""
 
-        from argus.domain.business.contracts.facts import (
-            FiscalFacts,
-            Known,
-            fiscal_question_applies,
-        )
+        from argus.domain.business.actions.marks import question_606_applies
+        from argus.domain.business.contracts.facts import FiscalFacts, Known
 
         command = DecideFiscalInclusionCommand(draft_id=draft_id, request=request)
 
-        def change(facts, source_id, acting_owner):  # noqa: ANN001, ANN202
-            if not fiscal_question_applies(facts):
+        def change(facts, source_id, acting_owner, document_type):  # noqa: ANN001, ANN202
+            if not question_606_applies(document_type, facts):
                 raise ActionError("invalid_input", "business_606_not_applicable")
             fiscal = facts.fiscal or FiscalFacts()
             return facts.model_copy(
@@ -637,7 +635,10 @@ class BusinessActions:
                             tx, f"web:{context.actor.actor_id}:{key}", evidence
                         )
                         before = facts_of(event)
-                        after = change(before, source_id, acting_owner)
+                        document_type = (event.resolution.get("business") or {}).get(
+                            "document_type", "recibo"
+                        )
+                        after = change(before, source_id, acting_owner, document_type)
                         event = replace(
                             event,
                             version=event.version + 1,
