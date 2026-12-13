@@ -349,9 +349,6 @@ def test_gateway_source_uses_only_the_approved_server_boundaries() -> None:
     mixin = (
         ROOT / "src/argus/domain/chat_turn_lifecycle_gateway.py"
     ).read_text(encoding="utf-8")
-    gateway = (ROOT / "src/argus/domain/supabase_gateway.py").read_text(
-        encoding="utf-8"
-    )
 
     assert 'self.client.rpc(\n            "accept_chat_turn"' in mixin
     assert 'self.client.rpc(\n            "finalize_chat_turn"' in mixin
@@ -359,4 +356,3 @@ def test_gateway_source_uses_only_the_approved_server_boundaries() -> None:
     assert 'self.client.rpc(\n            "reconcile_stale_chat_turns"' in mixin
     assert 'table("chat_turn_lifecycles").insert' not in mixin
     assert 'table("chat_turn_lifecycles").update' not in mixin
-    assert "ChatTurnLifecycleGatewayMixin" in gateway

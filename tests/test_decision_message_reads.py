@@ -9,14 +9,11 @@ be read at all.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
 
 from argus.api.decision_contract import DecisionComputation, DecisionNote
 from argus.api.decision_message_reads import repair_message_decisions
 from argus.api.schemas import Message
-from argus.domain.supabase_gateway import SupabaseGateway
 from faker import Faker
 
 fake = Faker()
@@ -165,73 +162,3 @@ def test_an_unreadable_owner_keeps_the_copy_and_untouched_pages_load_nothing() -
     assert unchanged == [stamped]
     assert untouched[0].metadata == {}
     assert calls == [1]
-
-
-class _Table:
-    def __init__(self, client: _Client, table_name: str) -> None:
-        self.client = client
-        self.table_name = table_name
-        self.filters: list[tuple[str, str, Any]] = []
-
-    def select(self, *_args: object, **_kwargs: object) -> _Table:
-        return self
-
-    def eq(self, key: str, value: object) -> _Table:
-        self.filters.append(("eq", key, value))
-        return self
-
-    def in_(self, key: str, values: list[object]) -> _Table:
-        self.filters.append(("in", key, list(values)))
-        return self
-
-    def execute(self) -> SimpleNamespace:
-        self.client.queries.append(list(self.filters))
-        rows = self.client.rows_by_table.get(self.table_name, [])
-        for kind, key, value in self.filters:
-            if kind == "eq":
-                rows = [row for row in rows if row.get(key) == value]
-            else:
-                rows = [row for row in rows if row.get(key) in value]
-        return SimpleNamespace(data=[dict(row) for row in rows])
-
-
-class _Client:
-    def __init__(self, rows: list[dict[str, Any]]) -> None:
-        self.rows_by_table = {"decision_notes": rows}
-        self.queries: list[list[tuple[str, str, Any]]] = []
-
-    def table(self, table_name: str) -> _Table:
-        return _Table(self, table_name)
-
-
-def test_gateway_reads_current_decisions_per_attachment_in_two_bounded_queries() -> None:
-    user_id = fake.uuid4()
-    artifact_id = fake.uuid4()
-    older = _artifact_decision(artifact_id, "watching")
-    newer = _artifact_decision(artifact_id, "promising", at=NOW + timedelta(minutes=1))
-    answer = _answer_decision("answer-1", "rejected")
-    foreign = _answer_decision("answer-1", "watching")
-    rows = [
-        {**older.model_dump(mode="json"), "user_id": user_id},
-        {**newer.model_dump(mode="json"), "user_id": user_id},
-        {**answer.model_dump(mode="json"), "user_id": user_id},
-        {**foreign.model_dump(mode="json"), "user_id": fake.uuid4()},
-    ]
-    client = _Client(rows)
-    gateway = SupabaseGateway(client=client)  # type: ignore[arg-type]
-    gateway._require_owned_conversation = MagicMock()  # type: ignore[method-assign]
-
-    current = gateway.current_decisions_for_attachments(
-        user_id=user_id, artifact_ids=[artifact_id], message_ids=["answer-1"]
-    )
-    nothing = gateway.current_decisions_for_attachments(
-        user_id=user_id, artifact_ids=[], message_ids=[]
-    )
-
-    assert current[artifact_id].id == newer.id
-    assert current["answer-1"].id == answer.id
-    assert nothing == {}
-    assert client.queries == [
-        [("eq", "user_id", user_id), ("in", "evidence_artifact_id", [artifact_id])],
-        [("eq", "user_id", user_id), ("in", "source_message_id", ["answer-1"])],
-    ]

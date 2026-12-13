@@ -241,7 +241,7 @@ def wired(monkeypatch: pytest.MonkeyPatch, faker: Faker) -> SimpleNamespace:
     profiles = _Profiles(faker)
     gateway = SimpleNamespace(
         token_verifier=verifier_for(server),
-        history_reader=SimpleNamespace(pool=None),
+        identity_pool=None,
         get_or_create_profile_for_auth_user=profiles,
         update_user=profiles.update_user,
     )
@@ -466,7 +466,7 @@ def test_unreadable_account_facts_ask_for_a_retry(
     pool: type,
 ) -> None:
     monkeypatch.setattr("argus.api.request_identity.read_account_facts", read_account_facts)
-    wired.gateway.history_reader.pool = held = pool()
+    wired.gateway.identity_pool = held = pool()
 
     response = wired.client.get("/cuenta", headers=wired.sign_in(facts))
 
