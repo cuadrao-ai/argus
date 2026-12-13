@@ -56,10 +56,10 @@ test("a taxpayer id reads with the DGII's hyphens", () => {
   assert.equal(taxpayerIdText("12345"), "12345");
 });
 
-const row = (id: string, name: string | null, taxpayer: string | null): RecordRow => ({
+const row = (id: string, name: string | null, taxpayer: string | null, saved = taxpayer, fiscalNumber: string | null = null): RecordRow => ({
   id, kind: "gasto", occurredOn: "2026-10-25", counterparty: name, money: { amount: "-1250000.00", currency: "DOP" }, categoryId: null, account: null, hasProof: false,
   marks: { personal: false, markedBy: null, fiscal: null }, opens: { kind: "expense", expenseId: id },
-  report: { family: "purchase", ready: true, missing: [], stage: "ready_for_export", currency: "DOP", gross_amount: "1250000.00", net_amount: "1059322.03", itbis_amount: "190677.97", counterparty: name, counterparty_key: taxpayer, fiscal_number: null, dgii_606: null, workflow_blockers: [] } as unknown as RecordRow["report"],
+  report: { family: "purchase", ready: true, missing: [], stage: "ready_for_export", currency: "DOP", gross_amount: "1250000.00", net_amount: "1059322.03", itbis_amount: "190677.97", counterparty: name, counterparty_key: taxpayer, counterparty_id: saved, fiscal_number: fiscalNumber, dgii_606: null, workflow_blockers: [] } as unknown as RecordRow["report"],
 });
 
 async function mount(preferences: RecordsViewPreferences) {
@@ -71,13 +71,19 @@ async function mount(preferences: RecordsViewPreferences) {
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const { RecordsTable } = await import("@/components/business-app/transacciones/TransaccionesRecords");
   const value = { chosen: { space_id: "fixture-space", capabilities: ["read"] }, records: { workspace: { receipt_limits: { max_bytes: 100, media_types: ["application/pdf"] } } }, panel: { kind: "transactions" }, openPanel: () => {} } as unknown as BusinessContextValue;
-  const records = [row("known", "Ferretería Ozama", "101001577"), row("person", "Ana Pérez", "00100000001"), row("none", "Colmado Sin RNC", null)];
+  const records = [row("known", "Ferretería Ozama", "101001577"), row("person", "Ana Pérez", "00100000001"), row("none", "Colmado Sin RNC", null), row("wrong", "Colmado RNC Corto", null, "9535437", "B0123189")];
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={value}><RecordsTable records={records} preferences={preferences} density="normal" rowRef={() => {}} /></BusinessContext.Provider></I18nextProvider>));
   cleanup = async () => { await act(async () => root.unmount()); };
   return { act, host };
 }
 const cell = (host: HTMLElement, id: string, column: string) => host.querySelector<HTMLElement>(`tr[data-record-id="${id}"] td[data-col="${column}"]`)!;
+
+test("a saved RNC or NCF that fails its check shows as saved, not a dash", async () => {
+  const { host } = await mount({ ...forFamily("purchase"), hidden: [] });
+  assert.equal(cell(host, "wrong", "counterparty_id").querySelector("[data-taxpayer-id]")?.firstChild?.textContent, "9535437");
+  assert.equal(cell(host, "wrong", "fiscal_number").textContent, "B0123189");
+});
 
 test("every column title is bold in one style", async () => {
   const { host } = await mount(forFamily("purchase"));

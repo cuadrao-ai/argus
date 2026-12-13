@@ -123,7 +123,12 @@ class ReportRecord(DetailReadiness):
     adjustment_effect: Literal["known", "unknown", "unsupported"] | None = None
     title: str | None = None
     counterparty: str | None = None
+    #: The normalized RNC or cédula Registros groups and filters by: None for
+    #: a number of neither length.
     counterparty_key: str | None = None
+    #: The RNC or cédula as saved, its digits, a wrong one included: the
+    #: table and the file show it, and the status column names the problem.
+    counterparty_id: str | None = None
     category_key: str = "uncategorized"
     funding_key: str | None = None
     funding_label: str | None = None
@@ -137,6 +142,7 @@ class ReportRecord(DetailReadiness):
     dgii_606: Purchase606 | None = None
     document_kind: DocumentKind = "unknown"
     fiscal_classification: str = "unknown"
+    #: The NCF or e-CF as saved, a malformed one included.
     fiscal_number: str | None = None
     note: str | None = None
     attachment_filenames: tuple[str, ...] = ()

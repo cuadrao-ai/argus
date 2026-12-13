@@ -100,6 +100,7 @@ def row(fake: Faker, **changes) -> ReportRecord:
     )
     values.update(changes)
     values.setdefault("title", values["counterparty"])
+    values.setdefault("counterparty_id", values["counterparty_key"])
     return ReportRecord(**values)
 
 

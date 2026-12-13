@@ -38,6 +38,7 @@ from argus.domain.business.dgii_validation import (
 from argus.domain.business.document_type import SALE, direction
 from argus.domain.business.fiscal_identity import (
     client_required,
+    identity_digits,
     normalized_ncf,
     normalized_taxpayer_id,
     valid_foreign_id,
@@ -228,10 +229,11 @@ def project(
         (account for account in accounts if funding_key == "account:" + str(account.id)),
         None,
     )
-    identity = normalized_taxpayer_id(fact_value(approved, "rnc"))
+    saved_identity = fact_value(approved, "rnc")
+    identity = normalized_taxpayer_id(saved_identity)
     # A sale's fiscal identity is the buyer; an issuer is never a customer.
     if found is SALE and identity == normalized_taxpayer_id(filer_identity):
-        identity = None
+        identity = saved_identity = None
     payload = {
         "recorded": recorded,
         "draft": draft.dependency_fingerprint if draft else None,
@@ -294,6 +296,7 @@ def project(
         ),
         counterparty=counterparty,
         counterparty_key=identity,
+        counterparty_id=identity_digits(saved_identity) or saved_identity,
         category_key=activity.get("category_id") or "uncategorized",
         funding_key=funding_key,
         funding_label=account.nickname if account else None,
@@ -311,7 +314,7 @@ def project(
         else "no_comprobante"
         if value(facts, "receipt_state") == "no_receipt"
         else "unknown",
-        fiscal_number=fiscal_number,
+        fiscal_number=fact_value(approved, "ecf") or fact_value(approved, "ncf"),
         document_identifiers=(fiscal_number,) if fiscal_number else (),
         # Only a saved note: the draft's and the activity's `note` hold the merchant.
         note=draft.event.resolution.get("current_note") if draft else None,
