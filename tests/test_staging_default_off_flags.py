@@ -33,10 +33,6 @@ _EMAIL_OFF_IN_PRODUCTION = (
 )
 
 APPROVED_STAGING_OVERRIDES: dict[str, str] = {
-    "CUADRAO_BETA_INVITES_ENABLED": (
-        "Staging tests the invite flow end to end (7-day invite expiry from "
-        "#1228; invite email under #1226/#1267). Prod stays false."
-    ),
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
@@ -377,7 +373,7 @@ def test_staging_cleanup_lists_retired_switch() -> None:
         load_manifest(),
         "staging",
         "api",
-        {"CUADRAO_RETIRED_TEST_SURFACE_ENABLED", "CUADRAO_BETA_INVITES_ENABLED"},
+        {"CUADRAO_RETIRED_TEST_SURFACE_ENABLED", "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED"},
     )
     assert now == ["CUADRAO_RETIRED_TEST_SURFACE_ENABLED"]
     assert later == []

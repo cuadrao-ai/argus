@@ -37,9 +37,6 @@ from tests.profile_images_support import (
     photo_paths,
     profile_images,
 )
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
-)
 from tests.test_account_deletion_postgres import (  # noqa: F401 - fixtures
     SqlAuthAdmin,
     _age,

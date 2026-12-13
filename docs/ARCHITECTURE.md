@@ -229,7 +229,7 @@ API Control Plane (argus-api / FastAPI / Render)
 
 The public website is built from `marketing/` and the signed-in Business web
 app from `web/`. The personal mobile apps are archived. Personal finance, source setup,
-sync and shared plan routes are retired. Beta invites remain separate. The API retains
+sync and shared plan routes and beta invites are retired. The API retains
 cleanup of stored rows for account erasure, which also revokes a stored mailbox
 grant.
 

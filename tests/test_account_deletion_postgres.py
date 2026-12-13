@@ -41,11 +41,9 @@ from tests.account_deletion_retained_rows import (
     seed_plan,
     seed_retained_group,
 )
-from tests.beta_invite_fixtures import TEST_CODE_SECRET
 from tests.test_account_deletion_fk_census_postgres import (
     HANDOFF_BLOCKERS,
     _bill,
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
     build_world,
     probe,
 )
@@ -235,24 +233,21 @@ def _run(run_id: str) -> tuple:
 
 def _extras(lane, world):  # noqa: ANN001, F811
     """Seed a handed-over archive, a plan with no successor, and provider data."""
-    from argus.domain.business.beta_invites.invite_codes import CodeHasher
-
     connections, records, _ = lane
     a, b, c = world["a"], world["b"], world["c"]
     h1, amid, bmid = world["households"][0], world["amid"], world["bmid"]
     aa, ba, ca = world["aa"], world["ba"], account(records, c)
-    hasher = CodeHasher.from_secrets(TEST_CODE_SECRET)
     with connections.connection() as db, db.transaction():
         solo = seed_plan(db, records, h1, a, amid, "bill", _bill(aa), [], [(amid, 10000)])
         cmid = add_retained_member(db, h1, c)
-        seed_invitation_history(db, h1, a, cmid, c, NOW, hasher)
+        seed_invitation_history(db, h1, a, cmid, c, NOW)
         pair = seed_plan(db, records, h1, b, bmid, "bill", _bill(ba), [amid, cmid], [(bmid,4000),(amid,3000),(cmid,3000)])
         seed_contribution(db, records, pair, a, amid, aa, "3")
         seed_contribution(db, records, pair, c, cmid, ca, "4")
 
         h3, a3 = seed_retained_group(db, a, "Third")
         b3 = add_retained_member(db, h3, b)
-        seed_invitation_history(db, h3, a, b3, b, NOW, hasher)
+        seed_invitation_history(db, h3, a, b3, b, NOW)
         departed = seed_plan(db, records, h3, a, a3, "bill", _bill(aa), [b3], [(a3,5000),(b3,5000)])
         seed_contribution(db, records, departed, a, a3, aa, "7", note="regalo secreto")
         db.execute("update public.households set admin_user_id=%s where id=%s", (b,h3))

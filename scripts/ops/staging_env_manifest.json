@@ -538,33 +538,11 @@
           }
         },
         {
-          "name": "CUADRAO_BETA_INVITES_ENABLED",
-          "kind": "plain",
-          "value": "true",
-          "requires": [
-            "CUADRAO_INVITE_CODE_SECRET"
-          ],
-          "production": {
-            "value": "false"
-          }
-        },
-        {
           "name": "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED",
           "kind": "plain",
           "value": "false",
           "production": {
             "value": "false"
-          }
-        },
-        {
-          "name": "CUADRAO_INVITE_CODE_SECRET",
-          "kind": "generated",
-          "production": {
-            "not_set": true
-          },
-          "local": {
-            "enter": "the selected local store",
-            "optional": true
           }
         },
         {
@@ -578,14 +556,6 @@
           "local": {
             "enter": "the selected local store",
             "optional": true
-          }
-        },
-        {
-          "name": "CUADRAO_INVITE_FOUNDER_USER_ID",
-          "kind": "secret",
-          "optional": true,
-          "production": {
-            "not_set": true
           }
         },
         {
@@ -656,14 +626,6 @@
           }
         },
         {
-          "name": "CUADRAO_BETA_INVITE_GATE_ENABLED",
-          "kind": "plain",
-          "production_only": true,
-          "production": {
-            "value": "false"
-          }
-        },
-        {
           "name": "CUADRAO_CHAT_FALLBACK_MODEL",
           "kind": "plain",
           "production_only": true,
@@ -725,14 +687,6 @@
           "production_only": true,
           "production": {
             "value": "false"
-          }
-        },
-        {
-          "name": "CUADRAO_INVITE_CODE_SECRET_PREVIOUS",
-          "kind": "secret",
-          "production_only": true,
-          "production": {
-            "not_set": true
           }
         },
         {

@@ -18,9 +18,6 @@ from tests.test_account_deletion_apple_admission_postgres import (
     capture,
     link,
 )
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401
-)
 from tests.test_account_deletion_postgres import (
     SqlAuthAdmin,
     _locked,

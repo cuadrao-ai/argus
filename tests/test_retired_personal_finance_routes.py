@@ -30,12 +30,11 @@ def test_personal_finance_is_not_mounted(monkeypatch, enabled, method, path):
     assert response.json() == {"detail": "Not Found"}
 
 
-def test_account_deletion_beta_invites_and_business_stay_mounted():
+def test_account_deletion_and_business_stay_mounted():
     paths = app.openapi()["paths"]
     assert not [
         p for p in paths if p.startswith(("/api/v1/financial-", "/api/v1/ingestion/"))
     ]
     assert "post" in paths["/api/v1/account/delete"]
-    assert "post" in paths["/api/v1/invites/redeem"]
     assert "get" in paths["/api/v1/business/workspace"]
     assert "post" in paths["/api/v1/business/receipts"]
