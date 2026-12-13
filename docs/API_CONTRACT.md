@@ -4974,6 +4974,8 @@ accept path recorded.
   The strict body is `{schema_version:1, filters, sort:"date_desc",
   page:1, page_size:25}`. A `columns` list from the first table, in an old
   link or saved view, is accepted and dropped; nothing reads it. Pages are positive integers; sizes are 25, 50 or 100.
+  `dgii_export_form` is `"606"` when the export offers Formato DGII and
+  null when it does not. This answer does not depend on preview counts.
   `matching_count`, `page_count` and totals cover all matches before slicing.
   A page above the last is empty with unchanged counts. Sorting is report date
   descending, then stable row ID ascending, with unknown dates last. No query

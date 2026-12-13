@@ -1,0 +1,4 @@
+/* The shared modal keeps its own viewport cap and phone drag height. */
+:global([role="dialog"]):has(.exportBody) {
+  height: var(--records-export-height, auto);
+}

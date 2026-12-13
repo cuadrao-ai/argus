@@ -44,6 +44,25 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({ path: join(process.env.EVIDENCE_DIR, `${name}.png`) });
 }
 
+test("closing the desktop Save As guide fits the still-open export", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { fixture } = await openRegistros(page, "light");
+  const exportButton = page.getByTestId("records-export");
+  await exportButton.click();
+  const dialog = page.getByTestId("records-export-dialog");
+  const download = dialog.getByTestId("records-export-download");
+  const guide = dialog.locator('[data-surface-block="guide"]');
+  await expect(download).toBeEnabled();
+  await expect(guide).toBeVisible();
+  const height = () => dialog.evaluate((element) => element.clientHeight);
+  const before = await height();
+  await guide.getByRole("button").click();
+  await expect(guide).toHaveCount(0);
+  await expect.poll(height).toBeLessThan(before);
+  await expect(download).toBeEnabled();
+  expect(fixture.calls.filter((call) => call.path.endsWith("/reports/export/preview"))).toHaveLength(1);
+});
+
 for (const theme of ["light", "dark"] as const) {
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const phone = viewport.width < 768;

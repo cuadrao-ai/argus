@@ -306,9 +306,12 @@ the screens. No screen keeps its own copy of server data between visits.
   were read, and the list version it holds is still theirs, it is not read
   again. A write that names `lists` runs that check at once and drops a check
   that began before it; the check runs every 5 s while files upload, as while
-  a read runs (`useReceiptInboxRefresh.ts`). A write made on kept data wins
-  over a read that was already out. Kept money and statuses are never final: the backend's answer replaces them,
-  and a failed answer shows the screen's usual failure.
+  a read runs (`useReceiptInboxRefresh.ts`). Publishing a new DGII registry
+  moves that same version using the live table's storage identity, without
+  scanning registry rows. That invalidates kept 606 supplier warnings at the
+  next change check. A write made on kept data wins over a read that was
+  already out. Kept money and statuses are never final: the server answer
+  replaces them, or the screen shows its usual failure.
 - **Off features.** A switched-off feature reads nothing and draws nothing it
   kept.
 - **The dossier works from the rows it holds (#2676).** A prepared Bandeja row
