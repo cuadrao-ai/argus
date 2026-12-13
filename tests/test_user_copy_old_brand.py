@@ -18,7 +18,6 @@ OLD_NAME = re.compile(r"\bArgus\b")
 KEPT_FILES = {
     "argus/domain/calculations/discounted_cash_flow.py": "model-facing tool rule",
     "argus/domain/calculations/expense_ratio.py": "model-facing tool rule",
-    "argus/domain/public_excerpts.py": "retired investing share refusal",
     "argus/domain/strategy_capabilities.py": "retired investing strategy registry",
 }
 

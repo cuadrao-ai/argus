@@ -71,12 +71,6 @@ def root_prose_reader_paths() -> list[Path]:
         {
             *ROOT.glob("src/argus/api/artifact_*.py"),
             *ROOT.glob("src/argus/domain/artifact_*.py"),
-            *(
-                ROOT / name
-                for name in (
-                    "src/argus/domain/conversation_previews.py",
-                )
-            ),
         }
     )
 
@@ -91,17 +85,8 @@ def root_reader_inventory(overrides: dict[Path, str] | None = None) -> Counter:
     )
 
 
-def test_root_prose_has_only_exact_generic_transcript_readers() -> None:
-    assert root_reader_inventory() == Counter(
-        {
-            # Reached only after typed artifacts/degraded compatibility return.
-            (
-                "src/argus/domain/conversation_previews.py",
-                "project_conversation_preview",
-                "message.get('content')",
-            ): 1,
-        }
-    )
+def test_root_prose_has_no_generic_transcript_reader() -> None:
+    assert root_reader_inventory() == Counter()
 
 
 def test_single_reader_boundary_blanks_the_shared_root_registry() -> None:
@@ -142,22 +127,10 @@ def test_new_template_and_compatibility_fallback_reads_are_rejected(
     assert private_reads(f"def new_template(row):\n    return {expression}")
 
 
-def test_private_prose_has_only_explicit_storage_and_model_context_readers() -> None:
-    # Private storage/index/model owners, not presentation templates. Job
-    # compatibility is null at serialization; message projection is scrubbed at
-    # the public reader. Pin occurrences too: ownership is not a blanket waiver.
-    allowed = Counter(
-        {
-            (
-                "src/argus/domain/backtest_message_projection.py",
-                "_result_readout",
-                "result_readout",
-            ): 1,
-        }
-    )
+def test_private_prose_has_no_reader() -> None:
     observed: Counter[tuple[str, str, str]] = Counter()
     for path in sorted((ROOT / "src" / "argus").rglob("*.py")):
         relative = path.relative_to(ROOT).as_posix()
         for owner, field in private_reads(path.read_text()):
             observed[(relative, owner, field)] += 1
-    assert observed == allowed
+    assert observed == Counter()

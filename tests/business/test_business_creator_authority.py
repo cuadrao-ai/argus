@@ -73,8 +73,6 @@ domain/business/transfer.py:_resolve SQL set current_owner_id=%s with (actor_id,
 domain/business/transfer.py:eligibility SQL where s.current_owner_id=g.grantee_id with (grant_id, space_id, owner_id)
 domain/business/workspace_postgres.py:create_additional SQL where current_owner_id=%s with (actor_id,)
 domain/recording/owner_funds_postgres.py:transact SQL where created_by=%s with (row.owner_space_id, row.user_id)
-domain/supabase_public_excerpts.py:create_public_excerpt_snapshot self.get_live_public_excerpt_for_artifact(owner_id=snapshot.owner_id, evidence_artifact_id=snapshot.evidence_artifact_id)
-domain/supabase_public_excerpts.py:create_public_excerpt_snapshot self.get_live_public_excerpt_for_selection(owner_id=snapshot.owner_id, selection_key=snapshot.selection_key)
 """.strip().splitlines()
     # Recheck the storage/ownership snapshot inside the transaction after authorization.
     + """
