@@ -1172,8 +1172,7 @@ A confirmation card composes no prose. Cards carry no `summary` field, and a
 card turn's message `content` is empty. Rows persisted before that carry the
 retired English `summary` sentence in both places; the reader boundary blanks
 the content and drops the field, so no reader receives it in any language.
-Every other consumer derives from the card's typed facts through
-`argus.domain.confirmation_turn_facts`, each fact from one owner with no
+Every other consumer derives from the card's typed facts, each fact from one owner with no
 fallback: `strategy_type` and the `date_range` start and end from the card, and
 `symbols` from `confirmation_payload.strategy.asset_universe`, since the card
 holds no symbol list. A legacy card missing a fact yields `null` for that fact,
@@ -3260,12 +3259,6 @@ What remains is inert compatibility state only:
   rows). No product behavior reads it, and no API path can write it.
 - `GET /me` keeps returning the deprecated `onboarding` object so deployed
   clients retain a stable shape during rollouts.
-- Legacy persisted `__ONBOARDING_SKIP__` / `__ONBOARDING_GOAL__:<goal>` user
-  messages must remain hidden from conversation history, previews, retry
-  projections, and search. Read surfaces share one legacy filter
-  (`argus.api.chat.legacy_onboarding_markers`); it cannot create, accept,
-  route, or persist an onboarding turn. Marker-shaped text typed today is an
-  ordinary chat message.
 
 ## Product & Architecture Notes
 - **Frictionless**: Collect only the approved 18+ checkbox attestation; never a birthday, numeric age, phone number, or complex risk tolerance profile in Alpha.

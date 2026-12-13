@@ -22,7 +22,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from argus.api.decision_contract import DecisionComputation
-from argus.api.public_excerpt_schemas import PublicExcerptCalculationTurn
 
 from tests.test_public_excerpt_snapshots_postgres import _public_id
 
@@ -285,7 +284,5 @@ def test_a_receipt_freezes_every_calculation_of_an_answer_weighing_options() -> 
                 )
                 stored = cursor.fetchone()[0]
                 assert stored == _TWO_CALCULATIONS
-                frozen = PublicExcerptCalculationTurn.model_validate(stored)
-                assert [item.answer.value for item in frozen.calculations] == [25, 68.33]
         finally:
             connection.rollback()

@@ -601,8 +601,7 @@ not make either table unused.
 - `owner_space_id` null is a Personal (`/chat`) conversation; a Business
   (`/biz`) conversation stores its space. Every conversation written before
   Business existed is Personal, with no backfill. The rule lives in
-  `argus.domain.owner_scope`. Recents, History, search (one fragment on every
-  `public.conversations` read in `postgres_search_reader.py`), computed answers
+  `argus.domain.owner_scope`. Recents, History, search, computed answers
   and delete-all filter by it; reads by conversation id stay owner-scoped.
 - A continued computed answer keeps its source's space; a public receipt fork
   is Personal. Decisions, evidence decisions, shared receipts and memory never
@@ -1638,8 +1637,7 @@ liveness. These source identifiers never enter the public read or public payload
 
 ### Closed payload
 
-Version 1 `payload` carries exactly these keys and no others, enforced by `extra="forbid"`
-on every model in `argus.api.public_excerpt_schemas`: `schema_version`,
+Version 1 `payload` carries exactly these keys and no others: `schema_version`,
 `idea_title`, `asset_class`, `symbols`, `strategy_facts`, `assumptions`,
 `date_range`, `metrics`, `benchmark_symbol`, `visual`, `owner_note`,
 `content_language`, `framing`, `provenance_mark`.
@@ -1652,8 +1650,7 @@ research keeps any available typed sources and dates without requiring them. New
 backtest leaves also freeze question and final answer text; optional fields keep
 older version 2 rows readable. The backtest leaf freezes the card's closed typed
 fact bank, title, visual, note,
-content language, framing and provenance. `public_excerpt_fact_schemas.py` closes
-every nested config, rule, figure and cost field. The public renderer reads the
+content language, framing and provenance. The public renderer reads the
 same result fact and display owners as the result card.
 
 The calculation leaf is `{kind: "calculation", question, title, answer, rows,
@@ -1681,9 +1678,7 @@ inference risk; it does not eliminate it.
 
 Source conversation ids, route receipts, provider or model metadata, retry
 payloads, unselected transcript content, broker or account data, and user-private
-memory are never present. `argus.domain.public_excerpts.audit_public_excerpt_payload` audits
-keys and values before any receipt is written and fails closed, so a payload that
-cannot be proven clean is never stored.
+memory are never present.
 
 ### Version 1 display values remain unchanged
 

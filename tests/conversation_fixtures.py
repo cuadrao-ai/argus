@@ -6,7 +6,6 @@ from datetime import timedelta
 from typing import Any
 
 from argus.api import state as api_state
-from argus.api.chat.previews import stored_message_preview
 from argus.api.schemas import Message, MessageRole
 from argus.domain.store import utcnow
 
@@ -40,9 +39,7 @@ def seed_message(
     if conversation:
         store.conversations[conversation_id] = conversation.model_copy(
             update={
-                "last_message_preview": stored_message_preview(
-                    content, role=role, metadata=message.metadata
-                ),
+                "last_message_preview": content[:180],
                 "updated_at": created_at,
             }
         )
