@@ -12,6 +12,8 @@ drop trigger if exists revoke_public_excerpts_on_conversation_purge on public.co
 drop trigger if exists revoke_public_excerpts_on_conversation_soft_delete on public.conversations;
 drop trigger if exists revoke_public_excerpts_on_message_delete on public.messages;
 drop trigger if exists guard_guest_memory_zero_state on public.guest_workspaces;
+-- The welcome mail is gone, so nothing writes the delivery row this gate asks for.
+drop trigger if exists require_private_alpha_access_welcome_delivery on public.private_alpha_allowlist;
 
 -- Its argument is a backtest_jobs row, so it goes before the table.
 drop function if exists argus_private.backtest_job_result_hydrateable;
@@ -105,6 +107,9 @@ drop function if exists public.settle_visitor_usage;
 drop function if exists public.purge_expired_visitor_usage;
 drop function if exists public.claim_guest_funnel_milestone;
 drop function if exists public.purge_expired_guest_funnel_milestones;
+
+-- Access approval gate. Its trigger is dropped above.
+drop function if exists public.require_private_alpha_access_welcome_delivery;
 
 -- Allowance settlement.
 drop function if exists public.create_feedback_settling_usage;

@@ -411,10 +411,11 @@ and login; it should not be exposed as a frontend product surface.
   welcome and uses `complete_private_alpha_access_welcome` to record the
   accepted delivery, delete the claim, and promote `requested` to `user`
   atomically while `disabled_at` remains null.
-- A before-update guard rejects only the direct `requested` to enabled `user`
-  promotion when no matching welcome-delivery row exists. Revoking with
-  `disabled_at`, re-enabling an existing `user`, language edits, inserts,
-  deletes, and admin/developer roles never touch it.
+- An operator approves a request with a direct update of `role` from
+  `requested` to `user`. No welcome-delivery row is needed: the before-update
+  guard that asked for one was dropped by
+  `20261213061937_drop_retired_chat_tables.sql` (#2815), because the welcome
+  mail code is gone and nothing writes that row.
 - There is no invite dashboard, referral system, public invite-code flow,
   pre-created Auth user, or password-setup flow.
 - Add a new private-alpha user with only an `email`; set `role` only for
@@ -475,11 +476,10 @@ marketing-email ledger.
   transaction. A replay with a null token returns success only for an active
   `user` with no open claim and a matching delivery row; conflicting language,
   content version, or subject is rejected.
-- `require_private_alpha_access_welcome_delivery` is a before-update trigger
-  on `private_alpha_allowlist` scoped to the promotion edge: only a
-  `requested` row becoming an enabled `user` must already have a matching
-  delivery record. No other lifecycle transition can fire it, so it needs no
-  backfill for rows that predate it.
+- The `require_private_alpha_access_welcome_delivery` trigger on
+  `private_alpha_allowlist` and its function were dropped by
+  `20261213061937_drop_retired_chat_tables.sql` (#2815). Approving a request
+  no longer needs a delivery record.
 - `delete_private_alpha_access_welcome_artifacts(email)` was dropped by
   `20261110160100_drop_unowned_objects.sql` (#1890); no code called it.
 

@@ -98,6 +98,7 @@ DROPPED_FUNCTIONS = (
     "public.release_research_usage",
     "public.replace_empty_guest_conversation",
     "public.replace_guest_conversation",
+    "public.require_private_alpha_access_welcome_delivery",
     "public.revoke_public_excerpts_for_deleted_source",
     "public.settle_visitor_usage",
     "public.transition_chat_turn",
@@ -110,6 +111,7 @@ DROPPED_TRIGGERS = (
     ("revoke_public_excerpts_on_conversation_soft_delete", "public.conversations"),
     ("revoke_public_excerpts_on_message_delete", "public.messages"),
     ("guard_guest_memory_zero_state", "public.guest_workspaces"),
+    ("require_private_alpha_access_welcome_delivery", "public.private_alpha_allowlist"),
 )
 
 # Account deletion, Business custody or a live trigger still reads these.
@@ -146,7 +148,6 @@ KEPT_FUNCTIONS = (
     "public.complete_private_alpha_access_welcome",
     "public.protect_guest_workspace_policy_fields",
     "public.release_expired_private_alpha_access_welcome_claims",
-    "public.require_private_alpha_access_welcome_delivery",
 )
 
 
