@@ -142,7 +142,7 @@ class ReconciliationService(Recording):
         documents', with no money context, which no receipt reads."""
 
         with self.store.reading(user_id, scope=scope) as tx:
-            context = _ViewContext(tx.links(), {}, [], lambda _account_id: False)
+            context = _ViewContext(tx.links(), {}, [])
             events = (
                 tx.events(states)
                 if connection_ids is None

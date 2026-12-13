@@ -223,6 +223,8 @@ def seed_plan(
     from psycopg.types.json import Jsonb
 
     accounts = load_owner(records, db, owner, scope=PERSONAL)
+    if kind != "bill":
+        fields = {key: value for key, value in fields.items() if key != "kind"}
     state = storage.empty()
     if kind == "budget":
         request = BudgetCreate.model_validate(fields)
