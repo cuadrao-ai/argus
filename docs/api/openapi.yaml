@@ -1646,7 +1646,6 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/v1/business/captures:
     get:
-      description: Deleted notes are listed only before their purge time, regardless of when the daily erasure pass runs.
       tags:
       - financial-accounts
       - business
@@ -2185,6 +2184,59 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/join:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinParts'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Applied'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/amounts-preview:
     post:
       tags:
@@ -2625,6 +2677,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/parts:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_add_part_api_v1_business_drafts__draft_id__parts_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddedPart'
+        '415':
+          description: '`document_media_type_unsupported`: not one of the workspace receipt_limits.part_media_types.'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/personal:
     post:
       tags:
@@ -2930,6 +3043,59 @@ paths:
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
             409 with its existing outcome code.'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/separate:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Applied'
         '422':
           description: Validation Error
           content:
@@ -4640,8 +4806,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UnavailableLanding'
         '503':
-          description: The invitation data could not be read. No session verification is
-            performed.
+          description: The invitation data could not be read. No session verification is performed.
           content:
             application/json:
               schema:
@@ -5697,7 +5862,8 @@ paths:
         '422':
           description: '`invalid_business_details` when only detail fields failed: `context.field_errors`
             maps each refused field to `invalid_business_email`, `invalid_business_website`,
-            `string_too_long`, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
+            `string_too_long`, or `invalid_business_location` for a location (profile save
+            only), or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
             `invalid_business_phone_format` or `invalid_business_phone_region`. `validation_error`
             for any other body failure.'
         '503':
@@ -6777,7 +6943,6 @@ paths:
       - name: scope
         in: query
         required: false
-        description: Limits grouped search to Bandeja kinds when set to bandeja.
         schema:
           anyOf:
           - const: bandeja
@@ -7842,7 +8007,8 @@ paths:
         '422':
           description: '`invalid_business_details` when only detail fields failed: `context.field_errors`
             maps each refused field to `invalid_business_email`, `invalid_business_website`,
-            `string_too_long`, `invalid_business_location` for location, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
+            `string_too_long`, or `invalid_business_location` for a location (profile save
+            only), or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
             `invalid_business_phone_format` or `invalid_business_phone_region`. `validation_error`
             for any other body failure.'
         '503':
@@ -8837,13 +9003,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-          description: Expiring selected photo URL under the access list's live, seen-grant rule; null when not selected, unavailable or not visible.
         photo_version:
           anyOf:
           - type: string
           - type: 'null'
-          description: 'Names the photo `photo_url` downloads: it changes only when the photo
-            does, never with the signature. Null exactly when `photo_url` is.'
       additionalProperties: false
       type: object
       required:
@@ -8914,6 +9077,9 @@ components:
           - purge_document
           - capture_note
           - prepare_attachment
+          - add_part
+          - join_parts
+          - separate_parts
           - rebind_attachment
           - settle_remainder
           - mark_personal
@@ -9045,18 +9211,17 @@ components:
             type: array
           - type: 'null'
         areas:
-          description: Activity areas available to this reader, independent of the selected filters.
           items:
+            type: string
             enum:
             - documents
             - records
             - invoicing
             - business
-            type: string
           type: array
         action_groups:
-          description: Activity action groups available to this reader, independent of the selected filters.
           items:
+            type: string
             enum:
             - uploads
             - reading
@@ -9067,7 +9232,6 @@ components:
             - invoices
             - access
             - settings
-            type: string
           type: array
       additionalProperties: false
       type: object
@@ -9134,6 +9298,22 @@ components:
       - issuer_display_name
       - issuer_shown_as
       description: Who acted and who granted their access, each named live for the viewer.
+    AddedPart:
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        receipt_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+      type: object
+      required:
+      - draft_id
+      - version
+      - receipt_id
     AliasBody:
       properties:
         alias:
@@ -9281,6 +9461,37 @@ components:
       type: object
       required:
       - subject
+    Applied:
+      properties:
+        outcome:
+          type: string
+          enum:
+          - applied
+          - replayed
+        draft_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        version:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+        question_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        activity_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - outcome
     ApproveExpense:
       properties:
         version:
@@ -9840,6 +10051,14 @@ components:
       type: object
       required:
       - code
+    Body_add_part_api_v1_business_drafts__draft_id__parts_post:
+      properties:
+        file:
+          type: string
+          format: binary
+      type: object
+      required:
+      - file
     Body_import_statement_api_v1_business_bank_imports_post:
       properties:
         statement:
@@ -9946,8 +10165,8 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-          description: A signed URL to the member's selected photo, valid for about an
-            hour; null when not selected or not visible under the access_seen rule.
+          description: A signed URL to the member's selected photo, valid for about an hour;
+            null when not selected or not visible under the access_seen rule.
         photo_version:
           anyOf:
           - type: string
@@ -10019,7 +10238,6 @@ components:
             - business_invite_send_cap_reached
             - business_invite_daily_cap_reached
           - type: 'null'
-          description: The current refusal for a resend, or null when allowed.
         resend_wait_seconds:
           type: integer
           default: 0
@@ -10177,6 +10395,20 @@ components:
             - approve
           type: array
           uniqueItems: true
+        add_part_available:
+          type: boolean
+          default: false
+        separate_available:
+          type: boolean
+          default: false
+        hand_edits:
+          type: boolean
+          default: false
+        parts:
+          items:
+            $ref: '#/components/schemas/ReceiptPart'
+          type: array
+          default: []
         retained_source_ids:
           items:
             type: string
@@ -10409,10 +10641,12 @@ components:
           type: boolean
           default: false
         document_type:
-          type: string
-          enum:
-          - recibo
-          - venta
+          anyOf:
+          - type: string
+            enum:
+            - recibo
+            - venta
+          - type: 'null'
           default: recibo
         document_type_detected:
           type: boolean
@@ -11067,10 +11301,7 @@ components:
       type: object
       required:
       - groups
-      description: >-
-        Each kind with a match, in a fixed order: its total and first rows.
-        Only kinds returned by a list's match read offer that list's group filter.
-        Sender rules are searchable in Bandeja but are not Bandeja rows.
+      description: 'Each kind with a match, in a fixed order: its total and first rows.'
     BusinessSetup:
       properties:
         steps:
@@ -11853,11 +12084,11 @@ components:
       - expected_version
     DeletedDocument:
       properties:
-        actor:
-          $ref: '#/components/schemas/DeletingActor'
         at:
           type: string
           format: date-time
+        actor:
+          $ref: '#/components/schemas/DeletingActor'
         key:
           type: string
         previous_state:
@@ -11874,8 +12105,8 @@ components:
       additionalProperties: false
       type: object
       required:
-      - actor
       - at
+      - actor
       - key
       - previous_state
       - purge_at
@@ -12217,6 +12448,20 @@ components:
             - approve
           type: array
           uniqueItems: true
+        add_part_available:
+          type: boolean
+          default: false
+        separate_available:
+          type: boolean
+          default: false
+        hand_edits:
+          type: boolean
+          default: false
+        parts:
+          items:
+            $ref: '#/components/schemas/ReceiptPart'
+          type: array
+          default: []
         retained_source_ids:
           items:
             type: string
@@ -12449,10 +12694,12 @@ components:
           type: boolean
           default: false
         document_type:
-          type: string
-          enum:
-          - recibo
-          - venta
+          anyOf:
+          - type: string
+            enum:
+            - recibo
+            - venta
+          - type: 'null'
           default: recibo
         document_type_detected:
           type: boolean
@@ -12719,6 +12966,14 @@ components:
         duplicate:
           anyOf:
           - $ref: '#/components/schemas/DuplicateRevision'
+          - type: 'null'
+        part_change:
+          anyOf:
+          - $ref: '#/components/schemas/PartChange'
+          - type: 'null'
+        part_other_filename:
+          anyOf:
+          - type: string
           - type: 'null'
         supporting_change:
           anyOf:
@@ -14535,6 +14790,17 @@ components:
       type: object
       required:
       - data
+    JoinParts:
+      properties:
+        draft_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - draft_ids
     ? KnownInput_Annotated_Union_BusinessAccountFunding__OwnerFunding___FieldInfo_annotation_NoneType__required_True__discriminator__kind____
     : properties:
         state:
@@ -15242,15 +15508,12 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-          title: Version
         provinces:
           items:
             $ref: '#/components/schemas/Province'
           type: array
-          title: Provinces
           default: []
       type: object
-      title: LocationDirectory
     LoginRequest:
       properties:
         email:
@@ -15850,15 +16113,12 @@ components:
       properties:
         code:
           type: string
-          title: Code
         name:
           type: string
-          title: Name
       type: object
       required:
       - code
       - name
-      title: Municipality
     NetAmount:
       properties:
         amount:
@@ -16168,6 +16428,36 @@ components:
           default: owner_funds
       additionalProperties: false
       type: object
+    PartChange:
+      properties:
+        action:
+          type: string
+          enum:
+          - added
+          - joined
+          - filled
+          - separated
+        other_receipt_id:
+          type: string
+          format: uuid
+        filled:
+          items:
+            type: string
+          type: array
+          default: []
+        mismatched:
+          items:
+            type: string
+          type: array
+          default: []
+        hand_edits_lost:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - action
+      - other_receipt_id
     PartialBusinessShare:
       properties:
         kind:
@@ -16395,31 +16685,21 @@ components:
             - amplio
           - type: 'null'
       type: object
-    ProviderReconciliationStatus:
-      type: string
-      enum:
-      - synchronized
-      - not_applicable
-      - reconciliation_required
     Province:
       properties:
         code:
           type: string
-          title: Code
         name:
           type: string
-          title: Name
         municipalities:
           items:
             $ref: '#/components/schemas/Municipality'
           type: array
-          title: Municipalities
       type: object
       required:
       - code
       - name
       - municipalities
-      title: Province
     Purchase606:
       properties:
         expense_type:
@@ -16901,6 +17181,20 @@ components:
       - por_igualar_count
     ReceiptDetail:
       properties:
+        join_available:
+          type: boolean
+          default: false
+        part_count:
+          type: integer
+          enum:
+          - 1
+          - 2
+          default: 1
+        part_origins:
+          items:
+            $ref: '#/components/schemas/ReceiptPartOrigin'
+          type: array
+          default: []
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -17014,10 +17308,12 @@ components:
           type: boolean
           default: false
         document_type:
-          type: string
-          enum:
-          - recibo
-          - venta
+          anyOf:
+          - type: string
+            enum:
+            - recibo
+            - venta
+          - type: 'null'
           default: recibo
         document_type_detected:
           type: boolean
@@ -17212,11 +17508,16 @@ components:
           items:
             type: string
           type: array
+        part_media_types:
+          items:
+            type: string
+          type: array
       additionalProperties: false
       type: object
       required:
       - max_bytes
       - media_types
+      - part_media_types
     ReceiptLine:
       properties:
         kind:
@@ -17261,6 +17562,88 @@ components:
       type: object
       required:
       - items
+    ReceiptPart:
+      properties:
+        channel:
+          type: string
+          enum:
+          - web
+          - whatsapp
+          - email
+        sent_by:
+          anyOf:
+          - $ref: '#/components/schemas/SentBy'
+          - type: 'null'
+        display_fields:
+          items:
+            type: string
+            enum:
+            - channel
+            - sent_by
+            - filename
+            - size_bytes
+          type: array
+        receipt_id:
+          type: string
+          format: uuid
+        filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+        media_type:
+          type: string
+        size_bytes:
+          type: integer
+        received_at:
+          type: string
+          format: date-time
+        read_state:
+          type: string
+          enum:
+          - reading
+          - read
+          - cant_read
+          - held
+          - not_read
+      additionalProperties: false
+      type: object
+      required:
+      - channel
+      - sent_by
+      - display_fields
+      - receipt_id
+      - filename
+      - media_type
+      - size_bytes
+      - received_at
+      - read_state
+    ReceiptPartOrigin:
+      properties:
+        channel:
+          type: string
+          enum:
+          - web
+          - whatsapp
+          - email
+        sent_by:
+          anyOf:
+          - $ref: '#/components/schemas/SentBy'
+          - type: 'null'
+        display_fields:
+          items:
+            type: string
+            enum:
+            - channel
+            - sent_by
+            - filename
+            - size_bytes
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - channel
+      - sent_by
+      - display_fields
     ReceiptReadBody:
       properties:
         completion_cursor:
@@ -17358,6 +17741,20 @@ components:
       - pagado
     ReceiptSummary:
       properties:
+        join_available:
+          type: boolean
+          default: false
+        part_count:
+          type: integer
+          enum:
+          - 1
+          - 2
+          default: 1
+        part_origins:
+          items:
+            $ref: '#/components/schemas/ReceiptPartOrigin'
+          type: array
+          default: []
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -17471,10 +17868,12 @@ components:
           type: boolean
           default: false
         document_type:
-          type: string
-          enum:
-          - recibo
-          - venta
+          anyOf:
+          - type: string
+            enum:
+            - recibo
+            - venta
+          - type: 'null'
           default: recibo
         document_type_detected:
           type: boolean
@@ -18051,7 +18450,6 @@ components:
     ReportFilters:
       properties:
         q:
-          description: Text resolved to matching activity IDs by the grouped Business search index.
           type: string
           maxLength: 512
           default: ''
@@ -18143,7 +18541,6 @@ components:
     ReportFiltersV2:
       properties:
         q:
-          description: Text resolved to matching activity IDs by the grouped Business search index.
           type: string
           maxLength: 512
           default: ''
@@ -18597,7 +18994,6 @@ components:
           type: integer
           minimum: 0.0
           default: 0
-          description: Counts only linked supporting files with retained content, not the original document or its parts.
         personal:
           type: boolean
           default: false
@@ -18854,13 +19250,30 @@ components:
           - ncf_malformed
           - itbis_high
           - amounts_mismatch
+          - parts_mismatch
         field:
-          type: string
-          enum:
-          - rnc
-          - ncf
-          - itbis
-          - amount
+          anyOf:
+          - type: string
+            enum:
+            - kind
+            - amount
+            - currency
+            - occurred_on
+            - counterparty
+            - funding
+            - business_share
+            - receipt_state
+            - category_id
+          - type: string
+            enum:
+            - document_type
+            - rnc
+            - ncf
+            - ecf
+            - itbis
+            - net_amount
+            - legal_tip
+            - discount
         confirm:
           type: boolean
         difference:
@@ -19440,7 +19853,6 @@ components:
           - $ref: '#/components/schemas/Purchase606'
           - type: 'null'
         media_type:
-          description: Stored type of the available original; null if the row has no file.
           anyOf:
           - type: string
           - type: 'null'
@@ -19501,12 +19913,6 @@ components:
       - kind
       - value
       - status
-    SensitivityStatus:
-      type: string
-      enum:
-      - unassessed
-      - clear
-      - restricted
     SentBy:
       properties:
         id:
