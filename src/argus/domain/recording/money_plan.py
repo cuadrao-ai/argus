@@ -27,7 +27,7 @@ from argus.domain.recording.loop import (
     validate_monotonic,
 )
 from argus.domain.recording.loop_schemas import CATEGORY_IDS
-from argus.domain.recording.loop_service import _stamp, _view
+from argus.domain.recording.loop_service import _stamp, _view, local_recording_date
 from argus.domain.recording.loop_storage import Mutation, apply
 from argus.domain.recording.money_reads import activity, current_activities
 from argus.domain.recording.money_schemas import (
@@ -128,7 +128,7 @@ def plan(
         )
     reason = _normalize_reason(request.reason, required=old is not None)
     stamp = _stamp(request.occurred_at, request.time_zone, now)
-    today = now.astimezone(ZoneInfo(request.time_zone)).date()
+    today = local_recording_date(now, request.time_zone)
     # The entry day is always the server's; a client value is never trusted.
     entered_on = today
     targets = selected(request)
