@@ -910,6 +910,104 @@ fiscal field its one name, which Datos fiscales and Historial both read.
 rules for them. A sample write keeps what was sent and moves no linked,
 calculated or standing value. A test that needs one sets the field.
 
+### Registros
+
+Registros lists the accepted records of a Business. What the person sees lives
+in
+[the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#registros).
+Request and response shapes are in `docs/API_CONTRACT.md`.
+
+**The server owns every fact. The web renders.** The web sends the whole table
+request to `POST /business/reports/query`: tab, period, currency, filters,
+search, sort, columns, row height and page. The answer holds the page's rows,
+the totals and cards, the filter options, the columns and the sort it used.
+The web keeps no rule, list or default of its own.
+
+- `read_report` in `src/argus/domain/business/reporting_store.py` reads the
+  Business's accepted records. `projected_records` in the same file projects
+  each one with `project` in
+  `src/argus/domain/business/reporting_projection.py`, adds the note, file and
+  permission fields, and judges each row against its DGII line
+  (`line_assessments` in `src/argus/domain/business/dgii_export.py`).
+- `run_query` in `src/argus/domain/business/reporting_query.py` filters the
+  rows, sorts the whole filtered list, cuts the page, and counts the totals,
+  the cards and the filter options. It resolves the `latest_month` period to
+  the latest month with a dated record. It answers in date order when an
+  amount sort meets more than one currency.
+
+**Each row carries two facts.** `with_export_verdicts` in
+`reporting_projection.py` sets both from the row's DGII line, and nothing else
+writes them.
+
+- The status: `ready`, `missing` and `missing_fields`. `readiness()` owns it.
+  A purchase needs the answers its form asks (`dgii_line.unanswered`), the
+  fiscal fields that `missing_items` lists, and no workflow blocker. A sale
+  needs Fecha, NCF, its Tipo de ingreso and Forma de pago, and a client when
+  `client_required` in `src/argus/domain/business/fiscal_identity.py` asks for
+  one. The Estado cell, the Faltan datos card (`overview.not_ready`) and the
+  `ready: false` filter read it.
+- The 606 hold: `stage`, `fiscal_data`, `export_line` and `export_missing`.
+  It says whether the DGII file takes the row. The 606 file's lines, the
+  export dialog's counts and the `fiscal_data` filter that Revisar opens read
+  it.
+
+The [field dictionary](specs/field-dictionary.md#score-cards) says what each
+one means and how they differ.
+
+**One missing vocabulary.** `REASONS` in
+`src/argus/domain/business/missing_reasons.py` holds each reason's code, the
+field a person fixes and the locale path of its words. `readiness()` and the
+Bandeja's `listo_gaps` name their gaps with these codes, and `registered()`
+refuses a table that names a code outside it. Each row's `reasons` carries the
+field and the words of its codes, and the web's `useMissingWords` turns them
+into words. `missing_columns` in `reporting_columns.py` turns the row's
+reasons into `missing_fields`, the columns whose field they name; the web does
+not draw it yet. The dossier reads the same projected row through
+`read_record_detail`, so its missing list and the Registros row agree.
+
+**Columns.** `COLUMNS` in `src/argus/domain/business/reporting_columns.py` is
+the one registry of table columns, as the
+[field dictionary](specs/field-dictionary.md#registros-columns) says.
+`Presentation` in `src/argus/domain/business/reporting_preferences.py` holds a
+layout's order, hidden columns and row height. It upgrades old layouts and
+refuses one that leaves a table with no column. The web keeps only how a
+column draws.
+
+**Files.** The Adjunto cell reads `attachment_count`, the supporting files
+only. The Adjunto filter and the file's Adjunto column read `has_document`,
+any kept file, the original included. Both come from `projected_records`.
+
+**The address and saved views.** The request lives in the page address,
+scoped to the person and the Business, with the applied view's id
+(`writeReportLocation` and `restoreReportLocation` in
+`web/lib/business-reporting-wire.ts`). Saved views are private recipes of one
+person in one Business, in `src/argus/domain/business/reporting_views.py`,
+through `GET`, `POST`, `PATCH` and `DELETE` on `/business/report-views`. A
+write carries an `Idempotency-Key`, and a change or delete carries the view's
+`expected_version`.
+
+**The export file.** `src/argus/domain/business/reporting_file.py` builds both
+files. `preview_export` answers `POST /business/reports/export/preview`: the
+table's columns, counts and file names for each currency choice, the 606
+counts, and `bandeja_count`, the documents of the period still in the Bandeja
+(`bandeja_days` in `src/argus/api/business_receipt_activity.py`). `build_file`
+answers `POST /business/reports/export`. Its `table` mode writes the rows and
+columns the screen shows. Its `dgii` mode writes the 606 lines
+(`line_values` in `dgii_export.py`) and refuses sales with
+`business_export_dgii_sales_unavailable`. The file's words come from
+`shared/cuadrao_shared/records_file_words.generated.json`, which
+`scripts/generate_records_file_words.py` builds.
+
+**The web.** `BusinessReportsPanel.tsx` in
+`web/components/business-app/transacciones/` holds the request, sends it and
+draws the answer. `web/lib/business-reports-api.ts` holds the schemas.
+`RecordStatusCell.tsx` draws the status from `ready` and `missing`.
+`RecordDetailsLinks.tsx` draws Notas and Adjunto from the row and its
+permissions. `RecordsExportPanel.tsx` draws the dialog from the preview, and
+`records-export-job.ts` owns the running export that the upload island shows.
+With `businessBankMatchingEnabled` on, `TransaccionesPanel.tsx` draws the bank
+ledger instead.
+
 ### Negocio
 
 Negocio is the settings page of the selected Business. What the person sees

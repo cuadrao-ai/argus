@@ -132,7 +132,7 @@ When the sidebar collapses, the canvas's left edge follows it and the canvas
 widens. Its right edge stays at the same gutter. The top bar spans the same
 box, so search starts at the canvas's left edge and the actions end at its
 right edge on every screen. There is no fixed maximum width on this outer
-canvas. Inside it, Inicio and Transacciones fill the canvas, the Bandeja keeps
+canvas. Inside it, Inicio and Registros fill the canvas, the Bandeja keeps
 its 48rem list beside the record tray, and Negocio and other forms keep a
 40rem column at its left. No screen moves the outer canvas. Owner:
 `web/components/chat/workspace-canvas.ts`. Phones keep their 16px gutters.
@@ -682,12 +682,10 @@ Sheet rules:
 
 Which container, screen by screen (Lucas, October 20, 2026):
 
-- **Pages:** Inicio, Bandeja, Transacciones, Novedades, Acceso.
+- **Pages:** Inicio, Bandeja, Registros, Novedades, Acceso.
 - **Record tray:** a receipt, draft, email or expense opens beside its list on
   desktop, without a scrim, so another row can be opened straight away. On a
-  phone it is a full page with a way back, except a Registros record glance:
-  that opens in the shared modal bottom sheet and returns to the same list
-  position when closed (October 25, 2026). The desktop record tray remains
+  phone it is a full page with a way back. The desktop record tray remains
   non-modal.
 - **Sheets:** Agregar, forms and lists.
 - **Window:** Ajustes, the person's own settings (Lucas, November 2, 2026).
@@ -1084,7 +1082,7 @@ top right is who you are.
   | Right dossier | Inspect or edit an item while keeping its source visible, such as a receipt beside its list. |
   | Business settings | Ongoing management of collaborators, access and invoicing configuration. |
 
-- **Then:** the screens: Inicio, Bandeja, Transacciones. Negocio is reached from the
+- **Then:** the screens: Inicio, Bandeja, Registros. Negocio is reached from the
   business menu (Configurar negocio), the one door.
 - **Foot of the rail:** the Cuadrao mark, small and quiet.
 - **Docked sidebar, locked October 23, 2026:** Business desktop has two modes,
@@ -1137,7 +1135,7 @@ top right is who you are.
   that fixed edge within the viewport. Without the field, it uses the same header
   region as its anchor. Personal search and phone search keep their own layouts.
   **Agregar** belongs beside each content heading on desktop. On Inicio it sits
-  in the top bar; in Transacciones it keeps Igualar sugerencias beside it.
+  in the top bar; with bank matching on, Registros keeps Igualar sugerencias beside it.
   Phones keep Agregar at the top of each screen instead. Its dropdown segment
   exists only when it has an available secondary action. Copiar dirección de
   reenvío requires the owner's address and the server-owned
@@ -1186,8 +1184,8 @@ a 44px target.
 - A sheet's X is its only way to leave. Do not add Listo or Hecho to a sheet
   just to close it. A footer button names the next step (Guardar, Aprobar).
 - Agregar stays green beside the content heading on desktop (Lucas, October 25,
-  2026). Transacciones also keeps its existing Igualar sugerencias action beside
-  it. This placement replaces the earlier global top-bar action rule.
+  2026). With bank matching on, Registros also keeps its Igualar sugerencias
+  action beside it. This placement replaces the earlier global top-bar action rule.
 - `components/business-app/business-ui.tsx` owns the classes
   (`primaryButtonClass`, `secondaryButtonClass`, `quietButtonClass`,
   `dangerButtonClass`, `dangerConfirmButtonClass`). Compose a width or a margin
@@ -1472,7 +1470,7 @@ Rules for any list that grows past one screen, Bandeja first:
 ### Dense tables
 
 Lucas set these on October 21, 2026, for working surfaces such as
-Transacciones. They win over the 16px body and the golden spacing inside the
+Registros. They win over the 16px body and the golden spacing inside the
 table only.
 
 - Text sits left, numbers right, in tabular figures. Nothing is centred.
@@ -1492,11 +1490,9 @@ table only.
 - Density: Compacto 40px, Normal 48px (the default), Amplio 56px. Type stays
   14px in every mode; inputs stay 16px. The choice sits in a quiet view
   options button and is kept per person on the account (`table_density` on
-  `/me`; owner `table-density.ts`). Phones ignore it: rows become two-line
-  list items of at least 64px.
-- Records mode (no bank data) lists the period's gastos and ventas, each in
-  its own currency. Entradas shows "-" until the server sends a total of the
-  period's ventas; the web never adds rows to make one.
+  `/me`; owner `table-density.ts`). Registros keeps its row height in its
+  table layout instead, as [Registros](#registros) says. Phones ignore it:
+  rows become two-line list items of at least 64px.
 - Single-letter keys work only while focus is in the table and not in a field.
 
 ## 4. Accessibility
@@ -2253,48 +2249,208 @@ A month without receipts shows as empty, never as a closed month at RD$0.00.
 
 **Behavior rules (pending from Product).**
 
-### 606/607 export
+### Registros
 
-This guide sets the screen's presentation only, not the file formats. The
-screen shows amounts in RD$ and never converts currency.
+Registros lists the accepted records of the selected Business, one row per
+record: purchases on Compras and sales on Ventas. A document still in the
+Bandeja is not in Registros. The server answers every row, count, total,
+status, option and column, and the web draws them, as
+[the Registros architecture](../../../docs/ARCHITECTURE.md#registros) says.
+The field dictionary owns each column's name, default place and rule
+([Registros columns](../../../docs/specs/field-dictionary.md#registros-columns))
+and what each summary card counts
+([Score cards](../../../docs/specs/field-dictionary.md#score-cards)).
 
-Registros keeps its Exportar registros toolbar button, and the search command
-of that name opens Registros with the same dialog (Lucas, November 8, 2026).
-The dialog holds only the title, one summary line, the two option cards (Lo que
-ves; Formato DGII 606 or 607), the Columnas line, Monedas and Formato as
-segmented controls, the DGII line "La DGII define las columnas. Solo en pesos.",
-notices only when their count is above zero, and the green action with its
-count. Editar opens the column choice inside the same dialog with a back arrow. Revisar on
-the DGII notice opens the tab and period in the form’s currency, with
-`fiscal_data: missing` and the other filters and the search cleared. This fiscal
-selection appears as the clearable chip "Datos fiscales: Faltan", outside the
-filter picker. Its x or Limpiar clears it; other filter changes preserve it.
-The notice counts records held for missing fiscal data with the server’s
-`dgii.pending_fiscal_count`. Records held for a rate have their own notice; the
-summary alone uses `dgii.pending_count` (fiscal plus rate). Table filters do not
-change these counts.
-A finished download closes the dialog and says so in a toast with "Descargar de
-nuevo". The period ZIP has no sheet in Registros. Only the close-a-Business
-dialog downloads it, as the handover of the original receipts.
+**Screen.** From top to bottom: the Registros guide card until the person
+dismisses it, the Compras and Ventas tabs, six summary cards, the toolbar and
+its chips, then the table and its page footer. Compras is the default tab. The
+tabs reuse the Bandeja's tab component, and the cards and the table follow the
+selected tab. On a phone the heading and Agregar sit at the top of the screen.
+From the tablet stop up, the top bar holds Agregar. Until the first answer
+arrives, each part keeps its place and size under the shared delayed shimmer,
+and the pending table keeps the visible columns, row height and footer.
 
-**Behavior rules (pending from Product).**
+**Summary cards.** Two rows of three: the amount before ITBIS, ITBIS and
+Cantidad, then Bienes, Servicios and Faltan datos. The first card names the
+tab: "Compras sin ITBIS" or "Ventas sin ITBIS". Each card puts its icon and
+label at the top, the large value below and a helper at the bottom. Money
+shows its fractional digits smaller and raised, and screen readers hear the
+full amount. A value the server does not know is a dash. A sum that leaves out
+unknown amounts says "Parcial".
 
-### Transacciones
+Faltan datos is the only card that acts. A click, Enter or Space selects the
+records with missing data (`ready: false`), and a second press clears that
+selection. The card shows a filter icon at the bottom right, filled while
+active, with hover and focus states. It is disabled at zero unless it is
+active. The other five cards have no click, cue or tab stop.
 
-Transacciones answers "does every peso that moved have its proof?" It replaced
-Gastos for everyone on October 21, 2026: its name, place and shortcut, and old
-Gastos links. Only the igualar parts (movements, suggestions, the run,
-Desigualar, sin comprobante, the segments and their counts, "Banco al día
-hasta") wait behind `businessBankMatchingEnabled`, default off. With it off,
-or while the server has the bank routes off, the screen lists the period's
-saved gastos and ventas in the same columns with no Por igualar flags:
-Entradas and Salidas exact per currency, the receipt icon in Comprobante when
-a file backs the record, each row opening its record in the record tray.
-Lucas decided these on October 21, 2026:
+**Toolbar.** Vistas, search, the period, Moneda and Filtros, then Exportar
+registros and the view options. From the tablet stop up, search lives in the
+top bar, scoped to Registros, as
+[Top bar, canvas and search](#top-bar-canvas-and-search-approved-october-28-2026)
+says. A phone keeps its own search field, and Cmd K focuses it unless an
+overlay is open. Vistas and the view options show
+only from the desktop stop up. The period opens on the latest month that has a
+dated record, named by its month and year. Moneda offers DOP, USD and EUR,
+without search. Registros always shows one currency: the one the address or a
+view names, else the Business's `records_default_currency`, DOP today. A new
+currency clears both amount limits and never converts.
 
-- The screen is **Transacciones**, the verb **Igualar**, the segments **Por
-  igualar**, **Igualadas** and **Todas**. Por igualar groups Sugerencias,
-  Falta comprobante and Comprobantes sin movimiento.
+**Filters.** Filtros holds the optional groups (#2459). Compras offers Adjunto,
+Monto, Emisor and Tipo de gasto. Ventas offers Adjunto, Monto and Cliente.
+Adjunto is Cualquiera, Con documento or Sin documento. Con documento means the
+record keeps at least one file, the original included. It says nothing about
+review, the DGII or payment. Monto takes Desde and
+Hasta in the selected currency. Emisor or Cliente lists the names the server
+offers for the tab. Tipo de gasto lists the DGII's fixed set of expense types
+and Falta. Filtros has no status group: the Faltan datos card is the one status
+control.
+
+Registros, Bandeja and Actividad share one Filtros frame (#2672): `FilterPanel`
+and `FilterFrame` in `web/components/business-app/foundation/FilterPanel.tsx`
+own the trigger, the desktop popover, the phone sheet, the section rail with
+icons and active dots, the section heading, the phone back button, and the
+footer with Limpiar filtros and Aplicar. Each screen gives only its sections,
+their content, its clear rule and its apply. No section has its own Limpiar,
+and Limpiar filtros is disabled when nothing is selected, on all three screens.
+On a phone, Filtros is a full-height sheet: the section list opens one
+section, Aplicar commits, and closing discards the draft.
+
+Each active choice shows a chip under the toolbar, with Limpiar filtros beside
+the chips. A chip's x clears its choice. The count on Filtros counts every
+chip. Limpiar filtros clears every chip and keeps the tab, period, Moneda and
+search. Two chips come from outside the menu: "Estado · Faltan datos" from the
+Faltan datos card, and "Datos fiscales: Faltan" from Revisar in the export
+dialog.
+
+**Table.** The desktop table follows [Dense tables](#dense-tables). The first
+shown column stays pinned when the table scrolls sideways.
+
+- RNC o Cédula draws in monospace with tabular figures.
+- Estado is the one status column. A row with nothing missing shows nothing,
+  and no row says Listo. A row with gaps shows one amber chip, "Falta 1 dato"
+  or "Faltan N datos" (#2465). Its tooltip lists every reason in the server's
+  order, and the row's accessible description carries the same list. A row
+  whose status the server did not send shows a dash read as "Estado no
+  disponible".
+- Every other empty cell is a dash (#2453), also a Tipo de gasto or Forma de
+  pago the person has not answered. Estado is the one cell that names a gap.
+- Notas shows the note on one line, cut short, with the whole note on hover.
+  A click opens the record on Detalles at its note card. An empty Notas cell
+  is a dash that turns into a pencil on row hover when the person can add a
+  note.
+- Adjunto counts supporting files only (#2811): a file icon and how many.
+  The original document does not count. Its hover says "Detalles · Archivos de
+  respaldo", and a click opens that card. With no supporting file the cell is
+  a dash that turns into a "+" on row hover when the person can add one.
+  Adjunto adds evidence to the record. It never makes a new record; a new
+  document comes in through Agregar.
+- Amounts show in the row's currency. A missing amount is a dash, and a known
+  zero stays a number.
+- Fecha shows the day with its year in the selected language, such as "25 oct
+  2026", and never moves with the device's time zone.
+
+A row opens its record in the same dossier the Bandeja opens. Back on the
+list, focus returns to that row. A record that is no longer in the list says
+so once, in a toast.
+
+**View options.** The sliders button has two tabs, Columnas and Altura de
+filas. Columnas lists every column the tab offers. The person can show, hide
+and move any of them, and the box of a column whose hiding would leave a table
+empty is off. A column moves by drag, by its arrows or by keyboard: Space grabs
+and drops, the arrow keys move and Esc cancels. A grabbed column has an outline
+and a tint, and a drop marker shows where it lands. Altura de filas offers
+Compacto, Normal and Amplio. "Restaurar valores iniciales" returns to the
+server's default layout. The layout is part of the table's request, so the
+address and saved views keep it; Registros does not read the account's
+`table_density`. A layout change keeps the current page. Column choices do
+not change the phone list.
+
+**Sorting.** Fecha, Total and the Emisor or Cliente column sort from their
+headers. Only the sorted column shows an arrow and `aria-sort`. Fecha starts
+newest first, Total largest first and the name from A to Z, and a second click
+reverses it. A narrow table offers the same six orders in an Ordenar picker.
+The server sorts the whole filtered list before it cuts a page, keeps missing
+values last in both directions and breaks ties by row. Sorting by Total needs
+every row in one known currency; otherwise the list stays in date order and
+says so. A new sort returns to page one.
+
+**Pages.** The footer shows the range, such as "1–25 de 80 registros", the
+page buttons and 25, 50 or 100 rows per page.
+
+**Saved views.** Vistas keeps the person's named views for this Business on
+the server. A view holds the tab, period, Moneda, filters, search, sort,
+columns, row height and page size. The applied view shows a check, and the
+Vistas bookmark fills green. When the table no longer matches the applied
+view, the view says "Con cambios", and the menu offers to save the changes
+into it or save a new view. Two views cannot share a name. Each view has
+rename and delete on hover, and delete offers Deshacer in a toast. Reload and
+Back keep the applied view and its table (#2847). A view that no longer exists
+quietly returns Registros to its default list.
+
+**Empty lists.** A selection with no records shows the first-run empty state
+for the tab. Filters with no match offer to clear them. A search with no match
+offers to clear the search.
+
+**Export.** Exportar registros sits in the toolbar at every width, and the
+search command of the same name opens Registros with the same dialog (Lucas,
+November 8, 2026). The dialog is centered on a desktop and a sheet on a phone.
+Its title names the tab: "Exportar compras" or "Exportar ventas". It holds one
+summary line, the option cards, the settings of the chosen card, Formato
+(Excel or CSV) and the green action with its count. With no records the action
+is off and the dialog says so.
+
+- "Lo que ves" exports the table as the person sees it: its filters, search
+  and columns. It is the only option on Ventas (#2447). The Columnas line
+  counts the table's columns, and Editar opens the column choice inside the
+  same dialog with a back arrow. A column the file always holds stays checked.
+  Monedas offers every currency or only the screen's. An amount range ties it
+  to the screen's currency.
+- "Formato DGII 606", on Compras only, exports the period's 606 lines. Its
+  line says "La DGII define las columnas. Solo en pesos."
+
+Notices sit inside the chosen card, only when their count is above zero, 10px
+apart. Each action sits in its own column at the right, and the text wraps on
+the left.
+
+- The 606 card names the suppliers whose RNC is not active or not verified,
+  with Ver proveedores.
+- The 606 card counts the purchases it leaves out for missing fiscal data
+  (`dgii.pending_fiscal_count`), with Revisar. Revisar closes the dialog and
+  shows that tab and period in pesos with `fiscal_data: missing`, the other
+  filters and the search cleared. That selection is the chip "Datos fiscales:
+  Faltan".
+- The 606 card counts the foreign-currency purchases it leaves out until they
+  have a rate. The summary counts both kinds (`dgii.pending_count`). Table
+  filters do not change these counts.
+- Both cards say how many documents of the period are still in the Bandeja:
+  "N comprobantes de este período siguen en la Bandeja." (#2417). A person who
+  can prepare gets "Ver en Bandeja". The count covers purchases and sales, and
+  it never blocks the export.
+
+The action asks where to save when the browser can. Then the dialog closes and
+the [upload island](#upload-island-built-november-27-2026-2496) shows the
+export (#2517). A finished file says so in a toast: "Guardado", or "Listo.
+Revisa tus descargas" with "Descargar de nuevo". A failed file turns the
+island red, and a click reopens the dialog at its error with Reintentar.
+Without Save As on a desktop, one guide card says where downloads go. Amounts
+keep their currency and are never converted. The period ZIP has no place in
+Registros: only closing a Business downloads it.
+
+**Phone list.** A narrow table becomes a list. A row shows the name and the
+amount on its first line, and Compra or Venta, the status chip and the date on
+its second. Notas and Adjunto stay at the right of the row as icon buttons,
+apart from the button that opens the record. Ordenar sits above the list.
+
+**Bank matching, off by default.** The igualar parts wait behind
+`businessBankMatchingEnabled`, default off. With it on, the screen shows the
+bank's movements to igualar. The routes and their words live in
+`docs/contracts/business-bank-matching.md`. Lucas decided these on October 21,
+2026:
+
+- The verb is **Igualar**, and the segments are **Por igualar**,
+  **Igualadas** and **Todas**. Por igualar groups Sugerencias, Falta
+  comprobante and Comprobantes sin movimiento.
 - Version one is one movement to one document, plus "no lleva comprobante"
   with a reason (Cargo del banco, Entre mis cuentas, Compra informal,
   Personal). Splits, abonos and partial matches come later.
@@ -2303,16 +2459,14 @@ Lucas decided these on October 21, 2026:
   itself.
 - A row's state is a gray shape icon, its word on hover and for screen
   readers; the tray shows the full word. Red is for errors only.
-- The table follows [Dense tables](#dense-tables). The last column is the
-  igualar slot: "¿Este?" on a suggestion, the proof's icon once igualada, a
-  round "+" when proof is missing.
+- The last column is the igualar slot: "¿Este?" on a suggestion, the proof's
+  icon once igualada, a round "+" when proof is missing.
 - Igualar sugerencias is the screen's primary and walks the suggestions in the
   tray, most confident first. Igualadas in a row share one toast with one
   Deshacer, offered only when the server can take a decision back. A failed
   decision says so in the tray with Reintentar and its reference.
 - The totals (Entradas, Salidas, Por igualar, Igualadas) are the server's,
   exact, one per currency. A total the server does not serve reads "-".
-- The ledger fills the one canvas, as in [Widths](#widths).
 
 ## 7. Voice
 
@@ -2322,117 +2476,6 @@ approved copy:
 
 - PLACEHOLDER: "Te faltan 3 documentos de octubre."
 - PLACEHOLDER: "No pudimos confirmar el proveedor. Revísalo antes de exportar."
-
-### Registros local preview: filters and table preferences
-
-In the development mock preview, phone Filters uses the full-height sheet: a group list opens one group editor, Back keeps the draft, Apply commits, and close/Escape discards. Navigation rows are buttons with chevrons; the desktop rail keeps tabs. Date format belongs in the input placeholder, with the message slot reserved for validation.
-
-Registros, Bandeja and Actividad share one Filtros frame (#2672): `FilterPanel` and `FilterFrame` in `web/components/business-app/foundation/FilterPanel.tsx` own the trigger, the desktop popover, the phone sheet, the section rail with icons and active dots, the section heading, the phone back button, and the footer with Limpiar filtros and Aplicar. Each screen gives only its sections, their content, its clear rule and its apply. No section has its own Limpiar, and Limpiar filtros is disabled when nothing is selected, on all three screens.
-
-Desktop preview table preferences are local memory only, including saved views. They do not invoke the production `/me` density persistence described above. The fixed Contraparte, Monto and Moneda columns are historical. The first shown column stays pinned. Columns can hide or move as long as each tab keeps one shown, as the [field dictionary](../../../docs/specs/field-dictionary.md#registros-columns) describes. Column movement preserves focus; Space grabs/drops, arrows move, and Escape cancels the grabbed order. A picked-up column has a full-row outline and tint plus a filled handle, in both themes. The instruction area keeps its height while showing pickup feedback. A visible drop marker shows the actual insertion edge. Changing columns or row height preserves the current page. Phone list composition does not change with desktop column preferences.
-
-### Registros local preview: record cells and annotations
-
-Activity dates in the Registros preview show the year in the selected language, for example `25 oct 2026` or `Oct 25, 2026`. A calendar day does not shift with the device time zone. Missing or invalid dates show a dash. This rule applies to the table, narrow list and loaded-record glance; other recent-time displays keep their existing wording.
-
-The always-visible Listo or Faltan datos chip and the separate Motivo column are historical. Estado is empty for a ready record. For a record with missing data, it shows the count of reasons with the ordered reasons in a tooltip. A row with unknown readiness shows a dash. The Faltan datos overview card still reads `not_ready` and selects `ready: false`.
-
-Separate Monto and Moneda columns are historical. The desktop table groups amounts under the selected currency. Narrow rows keep the amount with its currency at the upper right.
-
-The preview's in-memory annotation map, note editor and file picker are historical. Notas shows the current note. When the record allows a note or supporting document action, its cell opens the matching card in Detalles. Narrow rows keep these actions separate from the row-open button. `RecordDetailsLinks.tsx` uses the permissions in the record to offer each action.
-
-### Registros preview sorting
-
-Fecha, Monto and Contraparte are sortable through full header buttons. Only the active column shows an arrow and aria-sort. Fecha starts newest first, Monto starts largest magnitude first, and Contraparte starts locale-aware A–Z. Clicking the active header reverses it. The phone sort picker offers the same six orders and shares the selected sort. Local named views keep that sort with their column and summary preferences.
-
-Sort the whole filtered loaded set before slicing a page. Changing sort returns to page one, without changing result counts or financial totals. Missing or invalid sort values remain last in both directions. Equal values use stable record kind and ID. Monto compares exact original-currency magnitudes and is available only when the entire filtered set has one known currency. With mixed currencies, the header and phone options explain that sorting by amount needs one currency. If filters make an active amount sort unavailable, show an explicit date-order fallback notice and the date arrow. Retain the intended amount order so it resumes when the results again have one currency. No conversion or mixed-currency numeric comparison is implied.
-
-### Registros evidence and payment relationships, 26 October 2026
-
-Keep three intents separate: add a new document through the existing intake; add supporting evidence to an existing activity through Adjunto; and Igualar an imported bank movement with an existing activity. Linking evidence never creates another purchase, changes the amount or marks the activity paid. A cash purchase can remain valid without a bank movement. Por revisar does not make every unmatched document incomplete.
-
-The approved evidence design allows several attachments per activity. Add appends; it never replaces an existing attachment. Preserve the original file and its Business. A document already linked elsewhere needs an explicit conflict explanation; never move it automatically. No unlink action is available until its contract, permissions and any payment effects are defined. Existing evidence stays linked when a download is temporarily unavailable.
-
-Con documento means linked evidence only, not verified, approved, fiscally accepted or paid. Sin documento and Sin movimiento vinculado are separate conditions. The local attachment filter reads only the loaded record's known evidence state: Con documento includes true, Sin documento includes false, and neither includes unknown. The former local file preview was temporary and did not change that filter or fiscal completeness.
-
-Reuse of an already received document is a backend-dependent design path. Keep its selector unavailable until a complete authorized candidate list and link eligibility are supplied; the current inbox omits confirmed and dismissed documents. Device selection does not bypass that missing link contract or start a second ingestion flow. Editing follows the existing prepare capability; read-only access offers only authorized reads. Matching remains behind its existing default-off gate and needs the shared partial-payment contract before release. Future checkpoint notes and acceptance cases live in the Registros report; this rule records design intent, not a backend handoff or activation.
-
-
-### Registros attachment form and loading alignment, 26 October 2026
-
-Historical local annotation form. Its footer followed the collaborator invitation form: one full-width
-primary action with the item radius (8px), separated by one hairline. The X closes;
-no duplicate Cancel button. This full-width form action is an exception to the pill
-shape used for toolbar and file-picker buttons. On phone the sheet owns the footer
-divider and safe-area padding, without a second inner divider.
-
-The former local file picker used the receipt intake's dashed inset, file-upload icon,
-format/size guidance, pill file-picker action, and desktop drag/paste affordances.
-Phone wording offers file selection. Supporting evidence selection must not start
-new-document intake or claim a durable upload/link while it remains local-only.
-
-Registros loading retains its overview and toolbar. Pending rows follow the same
-visible columns/order, pinned identity, density, container breakpoint, phone
-identity/value/state layout and pagination footprint as loaded records. Use the
-shared delayed shimmer and reduced-motion behavior, not generic list placeholders.
-Command-K focuses the mounted Records search and must not steal focus from an open
-overlay; Home retains its existing global search.
-
-### Registros metric shelf, 2026-11-06
-
-Approved by Lucas, reviewed with Iris. This replaces the 26 October 2026 metric
-shelf layout and presentation. The [field dictionary, Score cards](../../../docs/specs/field-dictionary.md#score-cards)
-owns card meanings and number rules; this section owns their visual presentation
-and interaction.
-
-Keep the existing compact content width. Show six separate, equal summary cards
-in two rows of three: Total, ITBIS and Cantidad in the first row; Bienes,
-Servicios and Faltan datos in the second. Below them, keep the existing
-filters, active filter chips and column picker, then the table. Total and payment
-subcards do not show.
-
-Every card places its icon at the top left, metric label at the top right, large
-value below left and footer or helper at the bottom left. Make the cards shallower
-while keeping the same readability. Use Cuadrao's own typography, soft fills,
-rounded corners and colors, with the corresponding dark-theme treatment.
-
-Faltan datos is the only action card. Clicking it or pressing Enter or
-Space applies Estado: Faltan datos (`ready: false`). A second activation restores
-the prior readiness selection. The active filter remains visible and clearable.
-The card is active only for `ready: false`. An inactive card with zero matches
-is disabled; an active card remains clearable at zero. Editing Estado directly,
-clearing its chip, choosing a saved view or navigating history discards the
-previous readiness selection saved by the card. Changing other filters keeps it.
-The Faltan datos card shows a directional cue at the bottom right, hover feedback, a
-visible focus state, and an active state. Do not add a "Ver..." label or make the
-arrow a separate target.
-
-Total, ITBIS, Cantidad, Bienes, and Servicios are static: no card click, directional
-cue, hover action, pointer cursor, or card-level tab stop. Compras and Ventas are
-tabs above the cards, reusing Bandeja's tab component and style. Exactly one is active, Compras by default.
-Optional filters are shared across tabs, as in Bandeja. A compact, always-visible
-Moneda selector beside the period offers DOP, USD and EUR without search.
-Registro and Moneda are absent from Filtros. Its count and group dots represent
-only optional filters; no active optional filters means no count or dots.
-Limpiar filtros clears only those optional filters, preserves the tab, currency,
-period and search, and is disabled in the editor when none are active. The table
-and all six cards follow the selected type. Ventas uses the existing server values;
-its cards have not had their design round yet. Missing sales Bienes or Servicios
-stay unknown.
-Switching currency clears both amount limits and their validation state.
-
-For money, make fractional digits smaller and raised. Preserve the decimal
-separator, precision, rounding and currency identity, and keep the full amount
-readable by screen readers. Retain the existing card layout, colors, copy, return focus and privacy masking.
-Registros opens with the workspace server default, currently DOP, unless a valid
-single-currency URL or view supplies DOP, USD or EUR. The first request already
-carries exactly one currency. The table, six cards and export use that request.
-
-Actual fit is still unverified. Before build sign-off, render at the real compact
-content width and actual size with filters, headers and first table rows visible.
-Check long amounts, ES/EN labels, zero, empty and partial values, and the action
-card's default, hover, keyboard-focus and active-filter states. This decision
-does not establish that those checks have passed.
 
 ### Invoicing: customers, schedules and empty states
 

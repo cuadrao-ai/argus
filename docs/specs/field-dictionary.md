@@ -130,24 +130,24 @@ The names in the table are today's words; the locale files own them. A column wi
 
 Home card renames are deferred. Keep Ingresos / Gastos. No Home Ingresos-to-Ventas rename is included.
 
-Registros has six summary cards. Lucas approved the purchase-side meanings on 2026-11-07, following the 2026-11-06 review with Iris. Exactly one record type is selected, Compras by default or Ventas. The table and all six cards follow that selection. Ventas uses the existing server values; its cards have not had their design round yet. Missing sales Bienes or Servicios stay unknown.
+Registros has six summary cards. Lucas approved the purchase-side meanings on 2026-11-07, following the 2026-11-06 review with Iris. Ventas uses the existing server values; its cards have not had their design round yet. Missing sales Bienes or Servicios stay unknown.
 
 | Card | Meaning |
 |---|---|
-| Total | Selected record type gross amount from the server, using the existing source and fallback rules. Static, like ITBIS, with no click, directional cue, hover action or subcard. |
-| ITBIS | Selected record type tax amount only. Static. |
-| Cantidad | The server's `matching_count` for the current table filters, as a whole number. Static. |
-| Bienes | Populated net (pre-tax) goods amounts, including values entered by hand. Its own coverage helper reports populated purchases, for example "12 de 25 compras". Static. |
-| Servicios | Populated net (pre-tax) services amounts, including values entered by hand. Its own coverage helper reports populated purchases, for example "12 de 25 compras". Static. |
-| Faltan datos | The server’s `overview.not_ready`: records whose projected `ready` verdict is false within all current table filters, across all pages. It is the only action card. Its action selects Estado, Faltan datos (`ready: false`). A second click restores the previous readiness selection and preserves the other current filters. The active filter stays visible and clearable. |
+| Total | The selected record type's amount before ITBIS, from the server's `document_net_family_amount` total. |
+| ITBIS | Selected record type tax amount only. |
+| Cantidad | The server's `matching_count` for the current table filters, as a whole number. |
+| Bienes | Populated net (pre-tax) goods amounts, including values entered by hand. Its own coverage helper reports populated purchases, for example "12 de 25 compras". |
+| Servicios | Populated net (pre-tax) services amounts, including values entered by hand. Its own coverage helper reports populated purchases, for example "12 de 25 compras". |
+| Faltan datos | The server’s `overview.not_ready`: records whose projected `ready` verdict is false within all current table filters, across all pages. |
 
-Missing Bienes or Servicios values are not zero. Total is not forced to equal Bienes + Servicios + ITBIS. Registros always selects exactly one currency, DOP, USD or EUR. Without a valid single-currency URL or view, the server workspace `records_default_currency` supplies the selection, currently DOP. Never add incompatible currencies. A fiscal amount that its currency cannot represent exactly is not summed, is counted and shown as unsupported, and is never rounded.
+Missing Bienes or Servicios values are not zero. Total is not forced to equal Bienes + Servicios + ITBIS. Never add incompatible currencies. A fiscal amount that its currency cannot represent exactly is not summed, is counted and shown as unsupported, and is never rounded.
 
-The same single-type, single-currency request scopes the table and all six cards. The Registros export starts from it: Lo que ves follows it, in the screen's currency or every currency; Formato DGII follows only its type and period. Compras / Ventas are always-visible tabs above the cards, Compras by default, using Bandeja’s tab component. Optional filters are shared across tabs except Tipo de gasto, which is Compras-only and clears on a switch to Ventas or a loaded sales recipe. Moneda is an always-visible DOP / USD / EUR selector beside the period, without search. Neither belongs in Filtros or its chips. The filter count and dots include only optional filters. Clear filters clears only optional filters, keeps the tab, currency, period and search, and is disabled in the editor when none are active. Switching currency clears both amount limits without conversion. Cards describe all matching records across all pages; changing pages does not change their totals. A new request hides the previous card values until its answer arrives. An empty answer shows zero matching records and no invented money amounts.
+The same single-type, single-currency request scopes the table and all six cards. Optional filters are shared across tabs except Tipo de gasto, which is Compras-only and clears on a switch to Ventas or a loaded sales recipe. Cards describe all matching records across all pages; changing pages does not change their totals. A new request hides the previous card values until its answer arrives. An empty answer shows zero matching records and no invented money amounts.
 
-Datos fiscales is one nullable choice. Completos means the current 606/607 carries the record with every required fiscal field, downloaded or not. Faltan datos uses the same current missing verdict as the card. Records outside the report, waiting records and technical failures appear only under Todos. Download history does not set this choice. Existing fiscal admission and required fields are unchanged. Old review-stage views still load and keep a clearable chip.
+The row status and the 606 hold are two facts. The status is `ready`, from `readiness()`: Estado, the Faltan datos card and `ready: false` read it. The hold is `fiscal_data`, from the record's DGII line: `complete` when the file takes the record with every required fiscal field, downloaded or not, and `missing` when the line holds it back. A record that is not at the export stage has no `fiscal_data`. The two can differ: a purchase in another currency can be ready while the 606 holds it. Filtros has no Datos fiscales group; Revisar in the export dialog selects `fiscal_data: missing`. Download history does not set either fact. Old views that name review stages still load, and Registros drops the stages.
 
-Contraparte options follow the selected tab across all dates. Each tax identity has one name from the latest report date with a nonempty name, stable row ID ascending on ties, undated last. The tax identity is the fallback when no name exists. Its chip shows only the count, for example Contraparte · 3. Selecting all options clears the filter.
+Emisor or Cliente options follow the selected tab across all dates. Each tax identity has one name from the latest report date with a nonempty name, stable row ID ascending on ties, undated last. The tax identity is the fallback when no name exists. Its chip shows only the count, for example Emisor · 3. Selecting all options clears the filter.
 
 Known limitations:
 
