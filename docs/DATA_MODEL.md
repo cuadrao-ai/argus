@@ -2143,7 +2143,7 @@ lock, and takes it off `pending_objects`.
 
 ### Business receipt parts (#2797)
 
-Migration `20261209065450_business_receipt_parts.sql` adds no table or client
+Migration `20261213160947_business_receipt_parts.sql` adds no table or client
 grant. The server joins files only while
 `CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED` is on. It is off by default.
 
