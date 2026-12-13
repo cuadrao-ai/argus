@@ -6,8 +6,8 @@ import i18next from "i18next";
 import spanish from "@/public/locales/es-419/common.json";
 import english from "@/public/locales/en/common.json";
 import { createDossierFixtures, dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
-import { dossierProblems } from "@/components/business-app/dossier-attention";
-import { LISTO_GAPS, RNC_REGISTRY_STATUSES, type BusinessDossier, type ListoGap } from "@/lib/business-dossier";
+import { dossierProblems, problemWords, rowProblems } from "@/components/business-app/dossier-attention";
+import { LISTO_GAPS, REVIEW_FLAG_CODES, RNC_REGISTRY_STATUSES, type BusinessDossier, type ListoGap } from "@/lib/business-dossier";
 
 /** The enum values the checked API document lists under one field of one schema, up to the first line that is not a value. */
 function contractEnum(schema: string, field: string): string[] {
@@ -35,6 +35,27 @@ describe("why a record is not Listos", () => {
     assert.ok(sent.length, "the API document lists the dossier's gaps");
     assert.deepEqual(LISTO_GAPS.filter((gap) => !sent.includes(gap)), []);
   });
+
+  test("the web's review flag codes are the API's", () => {
+    const sent = contractEnum("ReviewFlag", "        code:");
+    assert.ok(sent.length, "the API document lists the flag codes");
+    assert.deepEqual([...REVIEW_FLAG_CODES].sort(), [...sent].sort());
+  });
+
+  for (const locale of ["es-419", "en"]) {
+    test(`a number of another type than its document says only the NCF title, on its row too, in ${locale}`, async () => {
+      const { fixtures, problems, t } = await setup(locale);
+      const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+      for (const confirm of [true, false]) {
+        const [problem, ...others] = problems({ ...dossier, listo_gaps: ["review_flag"], review_flags: [{ code: "ncf_type_differs", field: "ncf", confirm }], duplicate_candidates: [] });
+        const title = t("business.dossier.review_flag.ncf_malformed.title");
+        assert.equal(others.length, 0);
+        assert.equal(problem.title, title);
+        assert.equal(problem.row, "fiscal_number");
+        assert.equal(problemWords(rowProblems([problem], "fiscal_number")), title, "the status slot says the title, with no text line");
+      }
+    });
+  }
 
   test("the web's register statuses are the API's", () => {
     const statuses = contractEnum("RegistryStatus", "      enum:");
