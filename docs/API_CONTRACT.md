@@ -2159,7 +2159,7 @@ The upload year is the year, on the Business calendar (America/Santo_Domingo), w
 
 The dossier's `missing` lists the accepted record's Registros reason codes in the order returned by `readiness()`. A draft or a complete record has an empty list. For each code in `missing` or `listo_gaps`, `reasons[code]` gives the registry's `field` (null when there is no single field to fix) and `words` (the locale key).
 
-`BusinessDossier.rnc_registry_status` is what the DGII register says of the supplier RNC or cédula the record holds. The dossier uses one answer from `DgiiRncRegistry.read` for both the status and the check-digit flag. A listed number clears the flag. SQL verification gives an active number the status `verificado`. For other listed numbers, `RncRecord.mapped` returns `suspendido`, `dado_de_baja`, `cese_temporal`, `anulado`, `rechazado`, or `desconocido` when the publisher text has no matching status. `not_found` is a number the loaded register does not list; it is never `desconocido`. The field is null when the record holds no RNC or no register is loaded, so the web then shows no register status. The read is not behind `CUADRAO_BUSINESS_SUPPLIER_FAST_PATH_ENABLED`. The three fields are excluded from the model-facing dossier.
+`BusinessDossier.rnc_registry_status` is what the DGII register says of the supplier RNC or cédula the record holds. The dossier uses one answer from `DgiiRncRegistry.read` for both the status and the check-digit flag. A listed number clears the flag. SQL verification gives an active number the status `verificado`. For other listed numbers, `RncRecord.mapped` returns `suspendido`, `dado_de_baja`, `cese_temporal`, `anulado`, `rechazado`, or `desconocido` when the publisher text has no matching status. `not_found` is a number the loaded register does not list; it is never `desconocido`. The field is null when the record holds no RNC or no register is loaded, so the web then shows no register status. The three fields are excluded from the model-facing dossier.
 
 A Venta, a receipt marked Personal and one in a foreign currency are `listo` when nothing above fails, and a list approval records a Venta with its own approval (`record_income`). Every other open receipt is `attention`, except one in `reading`, which is in neither tab until its read settles. A group decides nothing by itself: no read, worker, model or schedule approves.
 
@@ -3170,7 +3170,7 @@ it again.
 The dossier carries `note_kind`: `credit`, `debit` or null.
 `fact_blockers.record_note` owns it. The comprobante number says it first,
 the e-CF, else the NCF: types 04 and 34 are a credit note and types 03 and 33
-a debit note, from `fiscal_identity.NOTE_KINDS`, the table the 606 and 607
+a debit note, from `fiscal_identity.NCF_TYPES`, the type table the 606 and 607
 checks read through `dgii_validation.is_credit` and `is_debit`. A record with
 no note number is `credit` when its kind is `refund`, or when its declaration
 holds `actual_refund` or a `modified_ncf`. Any other record is null. A review

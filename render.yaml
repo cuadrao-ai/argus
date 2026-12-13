@@ -36,8 +36,6 @@ services:
         value: "false"
       - key: CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED
         value: "true"
-      - key: CUADRAO_BUSINESS_SUPPLIER_FAST_PATH_ENABLED
-        value: "false"
       - key: CUADRAO_APPLE_REVOCATION_CAPTURE_ENABLED
         value: "false"
       - key: CUADRAO_OPS_TOKEN
@@ -338,8 +336,6 @@ services:
         value: "300"
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
         value: "2000"
-      - key: CUADRAO_BUSINESS_SUPPLIER_FAST_PATH_ENABLED
-        value: "false"
       - key: CUADRAO_DOCUMENT_EXTRACTION_ENABLED
         value: "true"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED

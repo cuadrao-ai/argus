@@ -17,10 +17,13 @@ from argus.domain.business.dgii_validation import (
     FiscalRecord,
     fact_value,
     is_credit,
-    ncf_type,
 )
 from argus.domain.business.document_type import direction
-from argus.domain.business.fiscal_identity import identity_digits, normalized_ncf
+from argus.domain.business.fiscal_identity import (
+    identity_digits,
+    ncf_kind,
+    normalized_ncf,
+)
 from argus.domain.business.missing_reasons import (
     DETAIL_MISSING,
     REASONS,
@@ -248,12 +251,8 @@ def hard_rejects(record: FiscalRecord, registry: RncRegistry) -> list[dict]:
         issues.append(
             _reject(record, "fiscal_withholding_payment_date_required", "paid_on")
         )
-    if (
-        ncf_type(number or "") == "01"
-        and number
-        and number.startswith("B")
-        and not digits
-    ):
+    allows = ncf_kind(number)
+    if allows is not None and allows.rnc_required and not digits:
         issues.append(_reject(record, "fiscal_b01_rnc_required", "rnc"))
     return issues
 
