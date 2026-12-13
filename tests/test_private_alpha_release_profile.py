@@ -63,14 +63,6 @@ def _settings_tool(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_invite_code_surfaces_are_declared_off_by_default() -> None:
-    from argus.domain.business.beta_invites.invite_codes import CODE_FLAGS
-
-    production = _production("api")
-    for flag in CODE_FLAGS:
-        assert production[flag] == {"value": "false"}
-
-
 def test_release_profile_is_non_secret_and_holds_no_environment() -> None:
     profile = _profile()
     serialized = json.dumps(profile).lower()

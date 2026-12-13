@@ -13,10 +13,10 @@ from fastapi import FastAPI
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("accounts_enabled", [True, False])
-async def test_lifespan_shares_pool_with_invites_apple_and_deletion(
+async def test_lifespan_shares_pool_with_apple_and_deletion(
     monkeypatch: pytest.MonkeyPatch, accounts_enabled: bool
 ) -> None:
-    from argus.api import account_deletion_runtime, apple_sign_in, beta_invites
+    from argus.api import account_deletion_runtime, apple_sign_in
 
     pools = []
 
@@ -30,10 +30,6 @@ async def test_lifespan_shares_pool_with_invites_apple_and_deletion(
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
     monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://localhost/pool-test")
     monkeypatch.setenv("CUADRAO_FINANCIAL_ACCOUNTS_ENABLED", str(accounts_enabled))
-    monkeypatch.setenv("CUADRAO_BETA_INVITES_ENABLED", "true")
-    monkeypatch.setenv(
-        "CUADRAO_INVITE_CODE_SECRET", "pool-tests-invite-secret-0123456789"
-    )
     for module_name, suffix in (
         ("fiscal_operations", "fiscal"),
         ("profile_images", "profile_images"),
@@ -52,7 +48,6 @@ async def test_lifespan_shares_pool_with_invites_apple_and_deletion(
     app = FastAPI()
     async with app_setup.lifespan(app):
         pool = app.state.financial_accounts_pool
-        assert beta_invites.invites_store()._pool is pool
         assert apple_sign_in.apple_credentials_service().repository._pool is pool
         assert account_deletion_runtime.deletion_pool(api_state.DATABASE_URL) is pool
         assert len(pools) == 1

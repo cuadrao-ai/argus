@@ -41,7 +41,6 @@ def startup(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[FastAPI, Mock, li
     for module, stem in (
         ("financial_accounts", "financial_accounts"),
         ("ingestion", "ingestion"),
-        ("beta_invites", "invites"),
         ("apple_sign_in", "apple_sign_in"),
     ):
         for prefix in ("start", "stop"):

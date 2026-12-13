@@ -406,20 +406,23 @@ def seed_allocation(db, plan_row, actor, member, account_id):
     )
 
 
-def seed_invitation_history(db, group, sender, member, accepted_by, now, hasher):
-    from argus.domain.business.beta_invites.invite_codes import hash_token, new_code
-    from argus.domain.business.beta_invites.invite_record import sender_ref
-
-    from tests.account_deletion_fixtures import key
-
+def seed_invitation_history(db, group, sender, member, accepted_by, now):
     invite = seed_retired_invite(
         db,
         group,
         sender,
         now,
-        token_hash=hash_token(key()),
-        digest=hasher.digest(new_code()),
+        token_hash=uuid.uuid4().hex,
+        digest=f"v2.{uuid.uuid4().hex[:8]}.{uuid.uuid4().hex}{uuid.uuid4().hex}",
     )
+    db.execute(
+        "insert into public.invite_sender_refs(user_id) values(%s)"
+        " on conflict (user_id) do nothing",
+        (sender,),
+    )
+    sender_ref = db.execute(
+        "select ref from public.invite_sender_refs where user_id=%s", (sender,)
+    ).fetchone()[0]
     db.execute(
         "update public.household_invitations set accepted_by=%s,accepted_at=%s,accepted_membership_id=%s where id=%s",
         (accepted_by, now, member, invite),
@@ -427,7 +430,7 @@ def seed_invitation_history(db, group, sender, member, accepted_by, now, hasher)
     db.execute(
         "insert into public.invite_referrals (kind,household_invitation_id,sender_ref,sender_user_id,sent_at,accepted_at,acceptor_user_id)"
         " values ('household',%s,%s,%s,%s,%s,%s)",
-        (invite, sender_ref(db, sender), sender, now, now, accepted_by),
+        (invite, sender_ref, sender, now, now, accepted_by),
     )
 
 

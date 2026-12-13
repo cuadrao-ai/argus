@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from argus.domain.business.beta_invites.invite_codes import InviteCodeSecretSettings
 from argus.domain.recording.money_transfers import TransferSettings
 from argus.llm import openrouter, openrouter_model_env
 
@@ -31,17 +30,6 @@ def test_transfer_setting_ignores_the_removed_prefix(monkeypatch):
     assert TransferSettings().cross_currency_transfers_enabled is False
     monkeypatch.setenv(f"CUADRAO_{suffix}", "true")
     assert TransferSettings().cross_currency_transfers_enabled is True
-
-
-@pytest.mark.parametrize("field", ["secret", "secret_previous"])
-def test_invite_secret_ignores_the_removed_prefix(field, monkeypatch, faker):
-    suffix = f"INVITE_CODE_{field.upper()}"
-    value = faker.password(length=40)
-    monkeypatch.delenv(f"CUADRAO_{suffix}", raising=False)
-    monkeypatch.setenv(f"ARGUS_{suffix}", value)
-    assert getattr(InviteCodeSecretSettings(), field) is None
-    monkeypatch.setenv(f"CUADRAO_{suffix}", value)
-    assert getattr(InviteCodeSecretSettings(), field).get_secret_value() == value
 
 
 def test_graveyard_settings_are_grouped_and_not_hosted():

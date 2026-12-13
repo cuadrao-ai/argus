@@ -112,13 +112,6 @@ domain/business/purge.py:_erase_objects SQL where created_by=%s with (placeholde
     + [
         "domain/ingestion/whatsapp/ai_consent.py:_valid_grant authorize(connection, TrustedActor(actor_id=row['owner_id'], space_id=row['space_id'], actor_kind='member'), row['grant_id'])"
     ]
-    # Beta invitation rows have their own unrelated created_by.
-    + """
-domain/business/beta_invites/invites.py:_insert SQL insert created_by with (iid, kind, hash_token(token), user_id, source_label, max_uses, now, expires_at, key, request_hash)
-domain/business/beta_invites/invites.py:_quota SQL where created_by=%s with (user_id, user_id, self._clock())
-domain/business/beta_invites/invites.py:_replay SQL where created_by=%s with (user_id, key)
-domain/business/beta_invites/invites.py:revoke SQL where created_by=%s with (invitation_id, user_id)
-""".strip().splitlines()
 )
 
 

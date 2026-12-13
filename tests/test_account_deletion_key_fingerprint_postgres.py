@@ -24,9 +24,6 @@ from argus.domain.ingestion.secrets import SecretBox, SecretUnreadable
 
 from tests.account_deletion_fixtures import DSN, NOW
 from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
-)
 from tests.test_account_deletion_postgres import (
     FakeRevoker,
     SqlAuthAdmin,

@@ -21,9 +21,6 @@ from argus.observability.product_events import actor_hash_for_user
 from tests.account_deletion_fixtures import DSN
 from tests.account_deletion_fixtures import lane as lane  # noqa: F401
 from tests.apple_sign_in_support import SUBJECT
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401
-)
 from tests.test_account_deletion_postgres import (  # noqa: F401
     SqlAuthAdmin,
     _service,

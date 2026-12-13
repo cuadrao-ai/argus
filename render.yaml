@@ -30,10 +30,6 @@ services:
         value: "false"
       - key: CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED
         value: "false"
-      - key: CUADRAO_BETA_INVITES_ENABLED
-        value: "false"
-      - key: CUADRAO_BETA_INVITE_GATE_ENABLED
-        value: "false"
       - key: CUADRAO_ACCOUNT_DELETION_ENABLED
         value: "true"
       - key: CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
@@ -422,16 +418,9 @@ services:
         sync: false
       - key: RESEND_BUSINESS_API_KEY
         sync: false
-      # Live staging turns these on. The manifest records that. The blueprint stays false.
-      - key: CUADRAO_BETA_INVITES_ENABLED
-        value: "false"
       - key: CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED
         value: "false"
-      - key: CUADRAO_INVITE_CODE_SECRET
-        sync: false
       - key: CUADRAO_INGESTION_SECRET_KEY
-        sync: false
-      - key: CUADRAO_INVITE_FOUNDER_USER_ID
         sync: false
       - key: CUADRAO_CORS_ALLOW_ORIGINS
         value: https://cuadrao-web-staging.onrender.com

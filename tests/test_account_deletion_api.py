@@ -416,33 +416,6 @@ def test_a_pending_third_party_is_in_progress_not_done(enabled, error, pending) 
     assert response.json() == {"status": "in_progress", "pending": pending}
 
 
-def test_deletion_does_not_need_an_invite_store(enabled, monkeypatch) -> None:  # noqa: ANN001
-    """Deletion builds from its own pool even with beta invitations off."""
-    from argus.api import account_deletion_runtime as runtime
-    from argus.api import beta_invites
-    from argus.api import state as api_state
-
-    monkeypatch.delenv("CUADRAO_BETA_INVITES_ENABLED", raising=False)
-    monkeypatch.setattr(beta_invites, "_invites", None)
-    monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
-    monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://deletion@db/argus")
-    monkeypatch.setattr(api_state, "supabase_gateway", MagicMock())
-    built = {}
-
-    def fake_build(**kwargs):  # noqa: ANN003, ANN202
-        built.update(kwargs)
-        service = MagicMock()
-        service.delete_account.return_value = DeletionOutcome(status="done")
-        return service
-
-    monkeypatch.setattr(runtime, "build_service", fake_build)
-    with patch.object(account_route, "deletion_requester", _registered):
-        response = client.post(URL, json={"confirm": True})
-    assert beta_invites.invites_store() is None
-    assert response.status_code == 200, response.text
-    assert built["database_url"] == "postgresql://deletion@db/argus"
-
-
 def test_the_deletion_repository_is_built_without_any_feature_service() -> None:
     from argus.domain.account_deletion.connections import DeletionConnections
 

@@ -24,9 +24,6 @@ from tests.test_account_deletion_api_postgres import (  # noqa: F401 - fixtures
     _token,
     route,
 )
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture
-)
 from tests.test_account_deletion_postgres import (  # noqa: F401 - fixtures
     SqlAuthAdmin,
     _age,

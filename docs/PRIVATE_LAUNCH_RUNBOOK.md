@@ -131,7 +131,7 @@ pass (workspace `cuadrao`, `tea-d5rdkfk9c44c73e7a1ig`). No secret values.
 `render.yaml` is the service list. This section names only what the file
 cannot settle.
 
-1. **`cuadrao-api-staging` is in the blueprint with the onrender subdomain enabled.** Dashboard service `srv-db4mrrvlk1mc73d733j0`. `render.yaml` records Python, plan `0.5c-512mb`, branch `codex/private-alpha-next`, `autoDeployTrigger: checksPass`, `renderSubdomainPolicy: enabled`, and build `poetry install`, which is the recorded dashboard command. The start command in yaml is the production uvicorn command. That live start is still unconfirmed and is a must-check before any Blueprint sync. The subdomain stays enabled because `cuadrao-app-staging` sets `NEXT_PUBLIC_CUADRAO_API_URL` to `https://cuadrao-api-staging.onrender.com/api/v1`. Its env names come from `services.api.entries` in `scripts/ops/staging_env_manifest.json`. A literal is in yaml only where the manifest records a non-secret value, except `CUADRAO_HOUSEHOLDS_ENABLED` and `CUADRAO_BETA_INVITES_ENABLED`. Those two stay `"false"` in yaml. The manifest keeps them `"true"` for the live staging dashboard. Do not copy that true value into `render.yaml`. Everything else is `sync: false` with no value. The API manifest has no `remove` names. The hold key `CUADRAO-DEV-KEY-PILOT` is not in yaml. Do not copy the staging-true flags onto production.
+1. **`cuadrao-api-staging` is in the blueprint with the onrender subdomain enabled.** Dashboard service `srv-db4mrrvlk1mc73d733j0`. `render.yaml` records Python, plan `0.5c-512mb`, branch `codex/private-alpha-next`, `autoDeployTrigger: checksPass`, `renderSubdomainPolicy: enabled`, and build `poetry install`, which is the recorded dashboard command. The start command in yaml is the production uvicorn command. That live start is still unconfirmed and is a must-check before any Blueprint sync. The subdomain stays enabled because `cuadrao-app-staging` sets `NEXT_PUBLIC_CUADRAO_API_URL` to `https://cuadrao-api-staging.onrender.com/api/v1`. Its env names come from `services.api.entries` in `scripts/ops/staging_env_manifest.json`. A literal is in yaml only where the manifest records a non-secret value. Everything else is `sync: false` with no value. The API manifest has no `remove` names. The hold key `CUADRAO-DEV-KEY-PILOT` is not in yaml. Do not copy the staging-true flags onto production.
 
 2. **`cuadrao-app-staging` autoDeploy is `checksPass`, matching the dashboard.** Service `srv-db5ihr7lot8c73f3b3h0`, slug `cuadrao-web-staging`. `NEXT_PUBLIC_MOCK_AUTH=false` is in `render.yaml` and is not managed by the staging manifest. The manifest preserves the current `NEXT_PUBLIC_CUADRAO_API_URL` and `NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY` values. Its `remove` list contains only `CUADRAO_RESEND_WEBHOOK_SECRET`, which is absent from this service's yaml block and may still be on the dashboard. Runtime compatibility inputs are outside the app-managed hosted declarations. `CUADRAO_AUTH_EMAIL_HOOK_SECRET` and `CUADRAO_AUTH_EMAIL_RESEND_API_KEY` are `sync: false` in yaml and `hold` in the manifest. Inject them only for a reviewed activation.
 
@@ -200,8 +200,6 @@ Live requirement from the classifier:
 - `additive`: human review and a live readback.
 - `contract-replacing`: an expand/contract plan or a maintenance window.
 - `destructive`: a maintenance window, a backup and readback plan, and Lucas's approval for that file.
-
-`20261003150100_invite_code_digests_private` is destructive. Set `CUADRAO_INVITE_CODE_SECRET` on dashboard `cuadrao-api` before the API deploy that follows it, using `openssl rand -base64 48` as in the [beta invite hosted gate](#beta-invite-hosted-gate). Keep `CUADRAO_BETA_INVITES_ENABLED` and `CUADRAO_BETA_INVITE_GATE_ENABLED` false until that secret is installed and readiness has passed. Do not put the secret in the manifest.
 
 These three files are on `main`. Apply one only when the landed gate lists it as missing, and apply it in version order with the 63:
 
@@ -346,8 +344,6 @@ separate readback. They are not app-managed hosted declarations.
 | `ARGUS_TRUSTED_CLIENT_IP_HEADER` | `CF-Connecting-IP` |
 | `CUADRAO_ACCOUNT_DELETION_ENABLED` | `false` |
 | `CUADRAO_APPLE_REVOCATION_CAPTURE_ENABLED` | `false` |
-| `CUADRAO_BETA_INVITES_ENABLED` | `false` |
-| `CUADRAO_BETA_INVITE_GATE_ENABLED` | `false` |
 | `CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED` | `false` |
 | `ARGUS_FINANCIAL_ACCOUNTS_ENABLED` | `false` |
 | `ARGUS_INGESTION_ENABLED` | `false` |
@@ -356,7 +352,7 @@ The business-web contract on `cuadrao-app` still requires `ARGUS_TRUSTED_CLIENT_
 
 The business-web env lives in the settings manifest's `web` surface, not in `render.yaml`. `render.yaml` declares no env for `cuadrao-marketing` or `cuadrao-app`. The manifest's `documents_worker` surface describes 15 settings per hosted environment. Its staging idle-poll ceiling is 60 seconds; production keeps 5 seconds. `staging_env.py apply all --confirm` now includes the staging worker. The tool still refuses `--live-names` on the worker until the founder's names-only live readback is done; production readback and delete-list work remain separate. The audited marketing env is the release profile `marketing` surface, taken from the marketing launch runbook and the keys `marketing/` reads.
 
-These profile `optional` names are secrets. Set one only when Lucas is turning that surface on, and never record the value. Absence is allowed by the audit. `CUADRAO_INVITE_CODE_SECRET` is the exception timed above. The others are `CUADRAO_INVITE_CODE_SECRET_PREVIOUS`, `ARGUS_INGESTION_SECRET_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `CUADRAO_APPLE_TEAM_ID`, `CUADRAO_APPLE_SIGN_IN_KEY_ID`, `CUADRAO_APPLE_SIGN_IN_PRIVATE_KEY`, and `CUADRAO_APPLE_BUNDLE_ID`.
+These profile `optional` names are secrets. Set one only when Lucas is turning that surface on, and never record the value. Absence is allowed by the audit. They are `ARGUS_INGESTION_SECRET_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `CUADRAO_APPLE_TEAM_ID`, `CUADRAO_APPLE_SIGN_IN_KEY_ID`, `CUADRAO_APPLE_SIGN_IN_PRIVATE_KEY`, and `CUADRAO_APPLE_BUNDLE_ID`.
 
 Leave these unset on `cuadrao-api`. They are not in the production profile, staging sets several of them true, and a live value would fail the audit as unexpected under the `cuadrao-api` label: `CUADRAO_WHATSAPP_*`, `CUADRAO_DOCUMENT_EXTRACTION_ENABLED`, `CUADRAO_FINANCIAL_ACCOUNTS_ENABLED`, `CUADRAO_INGESTION_ENABLED`, `NEXT_PUBLIC_CUADRAO_API_URL`, and `NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY`. Those two public names belong on `cuadrao-app`, not on `cuadrao-api`. Do not copy the staging-true flags onto `cuadrao-marketing`.
 
@@ -1567,29 +1563,6 @@ Why this exists: PR #491 rewrote the shared prompt for a DCA change on
 extraction, start-date preservation, and discovery routing in three unrelated
 places. No unit test sends a message through a model, so nothing but the paid
 eval could have caught it, and that ran after the merge.
-
-## Beta invite hosted gate
-
-Before any hosted activation, generate a separate secret for that environment
-with `openssl rand -base64 48`, as defined in
-[Invite code security](API_CONTRACT.md#invite-code-security). Set
-`CUADRAO_INVITE_CODE_SECRET` on the API service in Render before the deploy that
-applies destructive migration `20261003150100`. Keep the secret out of release
-evidence and logs. That migration discards old unkeyed codes; existing links
-remain valid. Follow the destructive-migration gate above, including the
-maintenance window, backup/readback plan, and explicit founder approval.
-
-Keep `CUADRAO_BETA_INVITES_ENABLED` and
-`CUADRAO_BETA_INVITE_GATE_ENABLED` false until the secret is installed and the
-approved migration deployment has passed readiness. Enable a flag only through
-an explicit, reviewed hosted change.
-
-Before enabling any of these flags, the operator must verify one API instance
-and `WEB_CONCURRENCY=1` in the deployed Render configuration and record the
-non-secret readback in the release manifest. The invite lookup counters live
-in each API process; multiple instances or workers multiply the budgets.
-If the worker or instance count cannot be confirmed, keep the flags off.
-This local checklist does not authorize hosted configuration or migration work.
 
 ## Registered Auth CAPTCHA
 

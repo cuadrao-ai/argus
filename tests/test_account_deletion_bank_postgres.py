@@ -40,9 +40,6 @@ from tests.test_account_deletion_api_postgres import (
     _token,
     sign_in_locally,
 )
-from tests.test_account_deletion_fk_census_postgres import (
-    _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
-)
 from tests.test_business_account_deletion_postgres import (
     Auth,
     close_owned_business,

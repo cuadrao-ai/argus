@@ -39,18 +39,10 @@ from tests.account_deletion_retained_rows import (
     seed_retained_group,
     seed_retired_memory_state,
 )
-from tests.beta_invite_fixtures import TEST_CODE_SECRET
 from tests.financial_accounts.test_assets import create as create_asset
 from tests.test_guest_cleanup_postgres import _seed_complete_expired_guest_graph
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
-
-
-@pytest.fixture(autouse=True)
-def _invite_code_secret(monkeypatch):  # noqa: ANN001, ANN202
-    """Use a synthetic signer for the retained invite fixture."""
-    monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", TEST_CODE_SECRET)
-    monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET_PREVIOUS", raising=False)
 
 
 CENSUS_DOC = (
@@ -118,8 +110,6 @@ def _goal(source, destination):
 
 
 def build_world(services, pool):  # noqa: ANN001
-    from argus.domain.business.beta_invites.invite_codes import CodeHasher
-
     _, records, (a, b, c) = services
     aa, ad, ba, bd = [account(records, owner) for owner in (a, a, b, b)]
     loan = account(records, a, kind="other_debt")
@@ -129,9 +119,8 @@ def build_world(services, pool):  # noqa: ANN001
         cmid = add_retained_member(db, h1, c, "Charlie")
         h2, b2 = seed_retained_group(db, b, "Second")
         a2 = add_retained_member(db, h2, a, "Alice")
-        hasher = CodeHasher.from_secrets(TEST_CODE_SECRET)
         for group, sender, member, receiver in ((h1,a,bmid,b),(h1,a,cmid,c),(h2,b,a2,a)):
-            seed_invitation_history(db, group, sender, member, receiver, NOW, hasher)
+            seed_invitation_history(db, group, sender, member, receiver, NOW)
 
         for aid, owner, sender, receiver in ((aa,a,amid,bmid),(ba,b,bmid,amid),(ad,a,amid,bmid),(bd,b,bmid,amid)):
             seed_grant(db, h1, aid, owner, sender, receiver)

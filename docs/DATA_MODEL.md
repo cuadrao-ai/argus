@@ -142,7 +142,7 @@ household_invitations
 household_account_grants
 ```
 
-Default-off, registered-only (`CUADRAO_BETA_INVITES_ENABLED`):
+Retained rows of the removed beta invites; no route reads or writes them:
 ```text
 beta_invitations
 invite_referrals
@@ -2010,19 +2010,20 @@ Unknown positions remain absent from known subtotals and explicitly counted.
 Archived accounts retain their money in this projection.
 
 
-## 12.1.5 Retained Household data and beta invites
+## 12.1.5 Retained Household and beta invite data
 
 The retired Household routes no longer create or expose memberships, grants,
 invitations or shared plans. Existing Household rows, plan history, command
 receipts, and digest rows remain. The account-erasure transaction still closes
 or transfers Household ownership, ends memberships and revokes grants, retains
-authorized financial history, and removes identifying invite data. It does not
-depend on beta invites being enabled.
+authorized financial history, and removes identifying invite data. The beta
+invite routes and code are removed; the tables below stay until a later
+migration drops them.
 
 `argus_private.invite_code_digests` (migration
 `20261003150100_invite_code_digests_private.sql`, #789) holds one row per typed
-code: `digest` (primary key, `v2.<key id>.<HMAC-SHA-256 hex>` under
-`CUADRAO_INVITE_CODE_SECRET`, enforced by a check), exactly one of
+code: `digest` (primary key, `v2.<key id>.<HMAC-SHA-256 hex>`, enforced by a
+check), exactly one of
 `household_invitation_id` or `beta_invitation_id` (unique, cascading), `created_at`
 and `rehashed_at` (set when a code found under the previous secret moves to the
 current one for a beta code). The schema is unreachable for anon and authenticated; the table has
@@ -2044,8 +2045,8 @@ and the chain survive. `beta_admissions` has one row per admitted person
 existed when the migration ran) and cascades with the account.
 `beta_invite_quota_grants` records founder grants above the 10 beta invites.
 All five tables have RLS on, explicit per-command policies (owner-scoped
-select, no client insert, update or delete) and every client privilege revoked;
-only the API service reads and writes them.
+select, no client insert, update or delete) and every client privilege revoked.
+Only account erasure still touches them.
 
 All retained Household authorization tables and receipts have RLS enabled.
 Migration `20261209011151_retire_household_member_helper.sql` removed the old
