@@ -155,6 +155,9 @@ test("a joined record whose one read failed offers Leer de nuevo in place of Ace
   assert.equal(notice(), "No pudimos leer la parte nueva · Nada cambió.");
   assert.equal(accept().length, 0, "the record is not accepted on a reading that is not its own");
   const { act } = await import("react");
+  const shortcut = document.querySelector<HTMLButtonElement>('[data-testid="test-approve-shortcut"]')!;
+  await act(async () => shortcut.click());
+  assert.equal(shortcut.dataset.ran, "false", "nor by the approval shortcut");
   await act(async () => retry()!.click());
   for (let i = 0; i < 40 && retry(); i += 1) await page.settle();
   assert.deepEqual(asked, ["second"]);

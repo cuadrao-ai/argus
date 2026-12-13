@@ -31,10 +31,13 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
   const uploads: Upload[] = [];
   const { useToasts } = await import("../../components/business-app/foundation/toasts");
   const ReceiptDossierReview = dossier ? (await import("../../components/business-app/ReceiptDossierReview")).default : null;
+  const { useRunReviewShortcut } = await import("../../components/business-app/BusinessReviewShortcuts");
   function TestPartDoor() {
     const { openReceiptPart } = useBusiness();
     const toast = useToasts()[0];
+    const shortcut = useRunReviewShortcut();
     return <><button type="button" data-testid="test-part-door" onClick={() => openReceiptPart?.("draft-parts")} />
+      <button type="button" data-testid="test-approve-shortcut" onClick={event => { event.currentTarget.dataset.ran = String(shortcut("approve")); }} />
       {toast ? <p data-testid="part-test-toast">{toast.text}{toast.action?.label}</p> : null}
       {ReceiptDossierReview ? <ReceiptDossierReview draftId="draft-parts" /> : null}</>;
   }

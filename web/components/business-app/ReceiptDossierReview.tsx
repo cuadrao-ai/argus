@@ -526,7 +526,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const reviewing = dossier.review_state === "open" && !dossier.deleted;
   const canReviewApproval = reviewing && mutable && !saveHolds && checking === null;
   const approvable = supportedKind && dossier.approval_available;
-  const canRequestApproval = canReviewApproval && (approvable || Boolean(dossier.listo_gaps?.length));
+  // Two joined files have one read. The file that carries it says how it stands until it is the record's,
+  // and until then nothing accepts the record: no button and no shortcut.
+  const newPart = dossier.parts?.find(part => part.read_state !== "read");
+  const canRequestApproval = canReviewApproval && !newPart && (approvable || Boolean(dossier.listo_gaps?.length));
   const problems = dossierProblems(dossier, t);
   /** A problem's way to its fix: Parece repetido opens Comparar; any other switches to its tab and washes its row. */
   const goProblem = (problem: Pick<DossierProblem, "tab" | "row" | "compare">) => {
@@ -682,8 +685,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   // An unsettled action keeps its way out in view, not only behind Más.
   const unsettled = !approval && (dossier.approval_result?.status === "failed" || operation.kind === "uncertain" || dossier.approval_result?.status === "outcome_unknown" || dossier.review_state === "accepting");
   // What an action or a refetch answered is the record's, not General's: the footer acts from every tab.
-  // Two joined files have one read. The file that carries it says how it stands until it is the record's.
-  const newPart = dossier.parts?.find(part => part.read_state !== "read");
   const notices = newPart || notice || acceptFailures || problem || duplicate || unsettled ? <>
     {notice}
     <ReceiptPartNotice part={newPart} />

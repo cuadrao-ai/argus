@@ -1855,7 +1855,8 @@ says "Leyendo…". When the read limit holds it, the record says
 "Se lee mañana · Hoy se alcanzó el límite de lecturas.". When it fails, the
 record says "No pudimos leer la parte nueva · Nada cambió." and the footer shows
 "Leer de nuevo" in place of the accept buttons, when the server offers the read
-again. A value a person typed stays. No notice compares one file with the
+again. Until that read lands, the record view accepts nothing, by button or by
+shortcut. A value a person typed stays. No notice compares one file with the
 other.
 
 Every receipt that Cuadrao sorted automatically shows why it was sorted that way.
