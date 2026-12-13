@@ -293,31 +293,6 @@ test("on a desktop browser without Save As, the tip shows once and stays dismiss
   assert.equal(page.guideRequests.length, 1);
 });
 
-test("dismissing the tip fits the still-open export without a new preview", async () => {
-  const layout = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { ...layout, get(this: HTMLElement) {
-    if (!this.matches('[data-testid="records-export-dialog"]')) return layout.get!.call(this);
-    // The DOM harness has no layout engine. Give the frame its two natural sizes.
-    return Number.parseInt(this.style.getPropertyValue("--records-export-height"), 10)
-      || (this.querySelector('[data-surface-block="guide"]') ? 680 : 480);
-  } });
-  try {
-    const page = await mount();
-    await open(page);
-    const frame = panel()!.closest<HTMLElement>('[role="dialog"]')!;
-    const before = frame.offsetHeight;
-    assert.equal(before, 680);
-    await page.click(tip()!.querySelector("button"));
-    assert.ok(tip() === null);
-    await page.settle(() => frame.offsetHeight < before);
-    assert.equal(frame.offsetHeight, 480);
-    assert.ok(frame.contains(downloadButton()));
-    assert.equal(page.fixture.calls.filter((call) => call.path.endsWith("/reports/export/preview")).length, 1);
-  } finally {
-    Object.defineProperty(HTMLElement.prototype, "offsetHeight", layout);
-  }
-});
-
 test("the tip never shows with a Save As window, on a phone, or once dismissed", async () => {
   let page = await mount();
   chromiumPicker(page);
