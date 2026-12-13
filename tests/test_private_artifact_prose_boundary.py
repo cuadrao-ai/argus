@@ -74,7 +74,6 @@ def root_prose_reader_paths() -> list[Path]:
             *(
                 ROOT / name
                 for name in (
-                    "src/argus/api/conversation_previews.py",
                     "src/argus/domain/conversation_previews.py",
                 )
             ),
@@ -95,11 +94,6 @@ def root_reader_inventory(overrides: dict[Path, str] | None = None) -> Counter:
 def test_root_prose_has_only_exact_generic_transcript_readers() -> None:
     assert root_reader_inventory() == Counter(
         {
-            (
-                "src/argus/api/conversation_previews.py",
-                "latest_conversation_messages",
-                "message.content",
-            ): 1,
             # Reached only after typed artifacts/degraded compatibility return.
             (
                 "src/argus/domain/conversation_previews.py",
@@ -159,19 +153,6 @@ def test_private_prose_has_only_explicit_storage_and_model_context_readers() -> 
                 "_result_readout",
                 "result_readout",
             ): 1,
-            ("src/argus/domain/evidence.py", "evidence_digest_from_run", "quick_take"): 1,
-            (
-                "src/argus/domain/evidence.py",
-                "evidence_preview_from_payload",
-                "quick_take",
-            ): 2,
-            (
-                "src/argus/domain/evidence.py",
-                "evidence_preview_from_payload",
-                "breakdown",
-            ): 2,
-            ("src/argus/domain/evidence.py", "_payload_from_run", "quick_take"): 1,
-            ("src/argus/domain/evidence.py", "_payload_from_run", "breakdown"): 1,
         }
     )
     observed: Counter[tuple[str, str, str]] = Counter()
