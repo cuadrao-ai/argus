@@ -10,12 +10,9 @@
 
 # 1. Data Model Philosophy
 
-The existing model supports conversational finance and historical simulations.
-It must preserve:
+The model must preserve:
 
-- multi-chat conversations
 - persistent user preferences
-- AI-generated titles/names
 - soft deletion and archive behavior
 - future expansion without schema churn
 
@@ -33,8 +30,8 @@ Supabase owns:
 - private-alpha access-welcome claims and delivery evidence
 - user profiles
 - preferences
-- conversations
-- messages
+- stored rows of the retired chat product (conversations, messages), until
+  their drop migration
 - feedback
 - telemetry-ready product state
 
@@ -86,11 +83,16 @@ private_alpha_allowlist
 private_alpha_access_welcome_claims
 private_alpha_access_welcome_deliveries
 profiles
+feedback
+usage_counters
+```
+
+Retired (#2815), waiting for their drop migration; no route or worker reads or
+writes them:
+```text
 conversations
 messages
 chat_turn_lifecycles
-feedback
-usage_counters
 ```
 
 Default-off, registered-only (`ARGUS_FINANCIAL_ACCOUNTS_ENABLED`):
@@ -523,10 +525,14 @@ queue, scheduler, or general mail system.
 
 # 7. conversations
 
-Stores conversation history. Personal conversation API access is retired under
-#2001; existing Personal rows are retained, not migrated or deleted. Business
-conversation routes still read this table and `messages`. This retirement does
-not make either table unused.
+Stores conversation history. The conversation routes were retired in #2001
+and #2701, and their code was deleted in #2815.
+
+**Retired (#2815).** No route reads or writes this table. Business custody
+movement (`src/argus/domain/business/custody_graph.py`) still moves or clears a
+Business's stored rows. The table stays in the database until its drop
+migration. The text below records the stored shape and the removed code's
+behavior. It is not a live contract.
 
 ### Fields
 - `id`: `uuid` (Primary Key)
@@ -569,6 +575,12 @@ not make either table unused.
 ---
 
 # 8. messages
+
+**Retired (#2815).** No route reads or writes this table. Business custody
+movement (`src/argus/domain/business/custody_graph.py`) still moves or clears a
+Business's stored rows. The table stays in the database until its drop
+migration. The text below records the stored shape and the removed code's
+behavior. It is not a live contract.
 
 Represents individual messages within a conversation.
 
@@ -768,6 +780,12 @@ Represents individual messages within a conversation.
 
 ## 8.1 chat_turn_lifecycles
 
+**Retired (#2815).** No route reads or writes this table. Business custody
+movement (`src/argus/domain/business/custody_graph.py`) still moves or clears a
+Business's stored rows. The table stays in the database until its drop
+migration. The text below records the stored shape and the removed code's
+behavior. It is not a live contract.
+
 Represents one mutable current-state recovery record for each accepted ordinary
 chat turn: any `POST /api/v1/chat/stream` request not admitted as
 `chat.run_backtest`. Run actions use `backtest_jobs` instead. This table is not a
@@ -853,6 +871,12 @@ message for this projection.
 ---
 
 ## 8.2 conversation_read_states
+
+**Retired (#2815).** No route reads or writes this table. Business custody
+movement (`src/argus/domain/business/custody_graph.py`) still moves or clears a
+Business's stored rows. The table stays in the database until its drop
+migration. The text below records the stored shape and the removed code's
+behavior. It is not a live contract.
 
 Stores one durable read boundary and optional manual-unread flag for an owned
 conversation. It is not an event log and does not duplicate lifecycle, job,
@@ -1228,8 +1252,8 @@ Tracks resource consumption for quotas and limits.
 ### Fields
 - `id`: `uuid` (Primary Key)
 - `user_id`: `uuid` (References `profiles.id`)
-- `resource`: `text` (e.g., `backtest_runs`, `backtest_jobs`, `chat_messages`)
-- `period`: `text` (e.g., `hour`, `day`, `guest_session`)
+- `resource`: `text` (e.g., `feedback`, `account_deletion_requests`)
+- `period`: `text` (e.g., `hour`, `day`)
 - `period_start`: `timestamptz`
 - `period_end`: `timestamptz`
 - `used_count`: `integer` (Default: `0`)
@@ -1243,37 +1267,25 @@ Tracks resource consumption for quotas and limits.
 - **Cleanup Index**: `(period_end)`
 
 ### Alpha Enums
-- **Resource**: `chat_messages`, `backtest_runs`, `backtest_jobs`, `feedback`,
-  `account_deletion_requests`, `discovery_searches` (account rows);
-  `guest_compute_turns` lives only in `visitor_usage_counters`.
+- **Resource**: `feedback` and `account_deletion_requests` are written today.
+  Stored `chat_messages`, `backtest_runs`, `backtest_jobs` and
+  `discovery_searches` rows are retired history that no code writes.
   `account_deletion_requests` counts the account-deletion fallback of
   `POST /feedback` apart from `feedback`, so feedback never blocks it.
-- **Period**: `hour`, `day`, `guest_session`
-
-### Discovery Search Accounting
-- For registered accounts, `discovery_searches` counts grounded-discovery
-  Search attempts in `usage_counters` (10/hour, 25/day defaults from
-  `ARGUS_DISCOVERY_HOURLY_LIMIT` / `ARGUS_DISCOVERY_DAILY_LIMIT`).
-- Guest discovery uses `visitor_usage_counters` instead. A guest workspace
-  receives a fresh `user_id` when renewed, so an account-owned counter would
-  incorrectly reset the allowance.
-- Availability is read before the turn runs; the charge settles best-effort
-  after the terminal assistant message commits, only when a Search call was
-  actually attempted. This is an operational abuse guard with truthful attempt
-  accounting, not billing truth; failed settlement never breaks the user turn.
+- **Period**: `hour`, `day`. Stored `guest_session` rows are retired history.
 
 ### Notes
 - Usage counters are operational safety data, not monetization data in Alpha.
-- For `guest_session`, `period_start` equals `guest_workspaces.created_at` and
-  `period_end` equals its fixed seven-day `expires_at`. Limits are two unique
-  simulation admissions and five feedback submissions over the identity
-  lifetime. Conversation is compute and is not metered: `chat_messages` rows
-  are retired history that no product path writes.
-- Registered users continue to use the existing UTC hour/day accounting.
+- Accounts use UTC hour/day accounting.
 
 ---
 
 ## 14.1 visitor_usage_counters
+
+**Retired (#2815).** No route or worker reads or writes this table. The table
+and its stored rows stay in the database until its drop migration. The text
+below records the stored shape and the removed code's behavior. It is not a
+live contract.
 
 Tracks visitor-scoped and shared provider allowances without inventing a
 profile owner. This is intentionally separate from `usage_counters`, whose
@@ -1312,48 +1324,6 @@ subject on `research_searches`.
   and no job calls `purge_expired_visitor_usage`: the guest cleanup job was
   removed in #2815. The app no longer writes this table, and its rows stay
   until the separate database retirement drops it.
-
-### Discovery policy
-- A guest receives two grounded searches per visitor per day. Renewing the
-  temporary workspace does not reset that allowance.
-- The same table holds the global attempted-search bucket. Its daily ceiling is
-  configured by `ARGUS_DISCOVERY_GLOBAL_DAILY_CEILING` and defaults to `500`
-  when the value is blank or invalid.
-- If counter truth cannot be read, admission currently fails closed into the
-  existing `discovery_limit_reached` recovery. Issue #244 retains that
-  user-facing truth limitation for follow-up.
-
-### Research policy
-- A guest receives three provider-backed research questions per visitor per
-  UTC day. Renewing the temporary workspace does not reset that allowance.
-- A signed-in account receives 15 provider-backed research questions per
-  UTC day (`ARGUS_REGISTERED_DAILY_RESEARCH_CEILING`), keyed on
-  `user:<account id>` in the same table. The retired `GET /me/usage` did not project
-  that row.
-- Every signed-in or guest provider attempt also draws on the shared
-  `global:research` daily row. Its ceiling is configured by
-  `ARGUS_RESEARCH_GLOBAL_DAILY_CEILING` and defaults to `5000` when blank or
-  invalid.
-- `claim_research_usage` locks the shared row and optional per-account row in one
-  transaction, checks both limits, and increments both or neither before
-  provider work starts. This is the concurrency boundary: simultaneous turns
-  from one account cannot both consume one remaining slot. An admitted claim
-  returns the `period_start` it charged.
-- When the provider work a claim admitted fails with no usable response, and
-  the turn's charge does not already stand, the backend calls
-  `release_research_usage` (service-role only, like the claim) with that
-  `period_start`. It decrements only the account's own row for that day, never
-  below zero, and never touches the shared row, which keeps the attempt. It
-  returns `released`, and only a confirmed release lets a later provider path
-  in the same turn claim again. The charge stands for the rest of the turn once
-  provider work was served, was cancelled while it may still be billing, or
-  could not be released (the function failed or matched no charge), so one
-  turn never costs an account more than one question. Migration
-  `20260913230000_release_research_guest_claim.sql` adds the release and the
-  claim's `period_start`.
-- Cache hits, ordinary chat turns, unconfigured-provider paths, and persisted
-  thorough-job replays never call the claim. Claim failures degrade to the honest
-  research-capacity response and do not enter the provider path.
 
 ### Compute ceilings (retired)
 - Nothing claims a `guest_compute_turns` or `account_compute_turns` unit.
@@ -1434,12 +1404,12 @@ per-account transaction lock and writes only when none exists.
 # 16. Soft Delete & Archive Rules
 
 ### Soft Delete
-Used for **conversations** and retained on legacy **strategies** and
-**collections** rows. Legacy rows remain filtered/read-safe, but only
-conversation recovery is exposed in the current product.
+The retired **conversations**, **strategies** and **collections** rows keep
+their soft-delete columns. No current surface reads or recovers them.
 
 ### Archive
-Used specifically for **conversations** to hide them from the primary sidebar without deleting the data.
+The retired **conversations** rows keep their archive column. No current
+surface reads it.
 
 ### Account deletion (Lane 6)
 `POST /account/delete`, behind the default-off `CUADRAO_ACCOUNT_DELETION_ENABLED`,
@@ -1483,53 +1453,6 @@ sends no PostHog events, the step records `not_applicable` and
 
 ---
 
-# 17. Recents / History Model
-
-Recents is a mixed-type feed displaying activity across the platform.
-
-### Supported Types
-- `chat`
-- `run`
-- `strategy` (legacy read compatibility only)
-- `collection` (legacy read compatibility only)
-
-### Standard History Shape
-```json
-{
-  "type": "chat",
-  "id": "uuid",
-  "title": "Tesla dip thread",
-  "subtitle": "Last message or metric preview",
-  "pinned": false,
-  "created_at": "timestamp",
-  "activity": {
-    "operation": {"status": "idle", "kind": null, "updated_at": null},
-    "attention": {"status": "none", "cursor": null}
-  }
-}
-```
-
-`activity` is projected on `chat` rows only and omitted from all other History
-types. It is not stored on the conversation and does not affect History order.
----
-
-# 18. Search Model
-
-Alpha supports keyword-based search across core entities.
-
-### Scope
-- **Global Search**: Omni-search spanning current Conversation, Run, Idea,
-  Evidence, and Decision artifacts.
-
-### Future
-Semantic search using embeddings is deferred until post-Alpha.
-- Do not add embedding or pgvector tables for the production readiness chat/backtest branch.
-- Use structured Supabase records, run metadata, Idea/Evidence/Decision
-  artifacts, and keyword search until Argus needs semantic recall across large
-  histories.
-
----
-
 # 19. RLS Ownership Rules
 
 Every user-owned table must enforce strict Row Level Security (RLS).
@@ -1548,6 +1471,10 @@ Every user-owned table must enforce strict Row Level Security (RLS).
   plus `UPDATE (avatar_theme, country, currency_override, preferred_name)` on
   `profiles` (`20261005090000_explicit_client_grants.sql`). The backend writes
   these tables with the service role.
+
+No route or worker reads or writes the conversation, message, lifecycle and
+read-state tables since #2815. Only account deletion and Business purge touch
+them. Their row security stays in force until their drop migration.
 
 ### Chat-turn lifecycle
 - `chat_turn_lifecycles` grants authenticated owners `SELECT` only. No client
@@ -1643,119 +1570,21 @@ Every user-owned table must enforce strict Row Level Security (RLS).
 - **usage_counters unique**: `(user_id, resource, period, period_start)`
 ---
 
-# 21. Naming & Title Defaults
-
-AI-generated titles are the default for conversations. Historical Strategy and
-Collection names are read-only compatibility data.
-
-### Source Tracking
-- `system_default`: The initial placeholder before AI processing.
-- `ai_generated`: Set after the AI generates a context-aware title.
-- `user_renamed`: Set if the user manually overrides the title.
-
-*Note: AI must never overwrite a `user_renamed` entry.*
-
----
-
 # 22. Usage Controls, Quotas, and Limits
 
-Argus Alpha MVP implements three defensive layers to protect system stability and manage compute/LLM costs while maintaining a generous user experience. These are "fair use" guardrails, not monetization tiers.
-
-### Layer 1: Engine Constraints
-Hard-coded technical limits in the backtesting logic.
-- **Symbols**: Max 5 symbols per run.
-- **Timeframe**: 1h, 2h, 4h, 6h, 12h, 1D.
-- **Provider windows**: Stored run configs must reflect provider-available history for the selected asset class and timeframe. Alpaca equity history starts in 2016 for the launch path; Kraken OHLC currency-pair windows are limited to the latest 720 candles for the requested interval.
-- **Capital**: Min 10 / Max 100,000,000 (`MIN_STARTING_CAPITAL`, `MAX_STARTING_CAPITAL`). A recurring plan keeps its own seed and contribution rules.
-- **Side**: Long-only.
+These are "fair use" guardrails, not monetization tiers. The engine, chat and backtest limits left with that code (#2815).
 
 ### Layer 2: Rate Limits
 Short-window protection against abuse or runaway UI loops.
-- **Backtests**: Max 10 per hour.
-- **Chat**: Max 60 messages per hour.
-- **Feedback**: Max 20 submissions per hour.
+- **Feedback**: Max 5 submissions per hour (`FEEDBACK_ALLOWANCE` in `src/argus/api/routers/feedback.py`).
 - **Unauthenticated auth attempts**: Login max 8 attempts and signup max 5 attempts per 10 minutes, keyed by endpoint plus client IP/email. This is an alpha abuse guard before provider calls, not a replacement for Supabase Auth protections.
 - **Mechanism**: Enforced via standard `Retry-After` headers.
 
-### Layer 2.5: Backtest Concurrency
-Durable job backpressure protects the chat API from compute spikes.
-- **Per user**: 1 running backtest, 2 queued backtests.
-- **Global**: 5 running backtests, 10 queued backtests.
-- **Mechanism**: The database-owned admission operation resolves idempotency,
-  checks both scopes, charges one unique admission, and inserts the job
-  atomically. Chat admission inserts `queued`; the synchronous direct path
-  checks both queued and running ceilings and inserts `running`. Per-user
-  exhaustion is evaluated before global exhaustion and returns
-  `429 backtest_capacity_exceeded`; global exhaustion returns
-  `503 backtest_capacity_exceeded`; both include `Retry-After: 15`.
-
 ### Layer 3: Daily / Rolling Quotas
 Generous usage boundaries tracked via the `usage_counters` table.
-- **Backtest Runs**: 50 per day.
-- **Chat Messages**: 200 per day.
-- **Feedback**: 50 submissions per day.
+- **Feedback**: 20 submissions per day.
 
 ---
-
-# 23. Backend Enforcement Model
-
-### Enforcement Flow
-1. **Authenticate**: Resolve `user_id` from session.
-2. **Hard Constraints**: Validate `backtest_run` inputs against Engine Constraints.
-3. **Atomic Admission**: In one database operation, resolve exact replay versus
-   identity collision, check the applicable usage period plus per-user/global
-   queued/running capacity, charge one unique simulation, and insert the job.
-   Chat admission starts `queued`; direct admission starts `running`. The exact
-   order is replay/collision, usage allowance, per-user capacity, global
-   capacity, then insert plus charge.
-4. **Exceedance Policy**:
-   - If rate limit exceeded: Return `429 Too Many Requests`.
-   - If daily quota exhausted: Return `429` (Alpha policy).
-   - If per-user capacity is exhausted: return
-     `429 backtest_capacity_exceeded` with `Retry-After: 15`.
-   - If global capacity is exhausted: return
-     `503 backtest_capacity_exceeded` with `Retry-After: 15`.
-   - If the same reservation key carries a different identity: return
-     `409 idempotency_conflict` without returning the old job, and persist a
-     separate failed receipt under a distinct derived `rejection:<hash>` key
-     for the refused chat attempt.
-5. **Execute**: Dispatch workflow execution, or run the admitted direct
-   compatibility path synchronously, against the durable job.
-6. **Response**: Return result or job state. Include rate-limit headers only
-   when they are backed by an active limiter; do not emit placeholder quota
-   values.
-
-### Admin Bypass
-Users with `profiles.is_admin = true` may have quota and rate-limit checks bypassed by backend logic.
-- Ownership and privacy rules still apply.
-- Engine safety constraints (e.g., symbol limits) may still apply.
-
----
-
-# 24. Historical State & Reproducibility (SCD)
-
-Full Slowly Changing Dimension (SCD) systems (e.g., Type 2 historical tracking) are **NOT required for Alpha MVP**.
-
-### Historical Strategy
-- **Overwrite (SCD Type 1)**: User profiles and metadata are updated in place.
-- **Reproducibility**: Rather than tracking history in the `strategies` table, every `backtest_run` preserves the exact inputs in `config_snapshot`. This ensures a run's results are always tied to its execution-time state.
-- **Future Growth**: If strategy versioning becomes central, a `strategy_versions` table can be added without breaking the core model.
-
-### Product Philosophy
-"Protect the system without making legitimate exploration feel constrained."
-- Real users should comfortably test multiple ideas per session.
-- Abusive loops and bot activity must be blocked.
-- Limits are operational defaults, not permanent product promises.
-
----
-
-# 25. Data Model Decision Filter
-
-When adding or changing a table, ask:
-
-> *Does this store durable truth, recovery state, or useful research memory without turning context into simulation truth?*
-
-If no, it likely should wait for post-Alpha.
 
 ### Personal money activity extension (authorized September 29, 2026)
 

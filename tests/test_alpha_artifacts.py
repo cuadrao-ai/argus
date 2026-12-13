@@ -9,92 +9,11 @@ from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _markdown_section(text: str, anchor: str, next_anchor: str) -> str:
-    start = text.index(f'<a id="{anchor}"></a>')
-    end = text.index(f'<a id="{next_anchor}"></a>', start)
-    return text[start:end]
-
-
-def test_api_contract_documents_backend_owned_retest_period_truth() -> None:
-    contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
-    message_start = contract.index("\n## Message\n")
-    message_end = contract.index("\n## Legacy Strategy Record\n", message_start)
-    message_contract = " ".join(contract[message_start:message_end].split())
-
-    for exact_rule in (
-        "`retest_period`: optional backend-owned typed sidecar",
-        "`original_date_range`",
-        "`requested_date_range`",
-        "`effective_date_range`",
-        "`duration_days`",
-        "`duration = { unit, count, approximate }`",
-        "Same-period Retest never reaches confirmation",
-        "pre-click availability gate",
-        "Run action always keeps its normal localized label",
-        "There is no second action, modal, toast, or client-owned execution state",
-    ):
-        assert exact_rule in message_contract
-
-
-def test_api_contract_documents_retest_provider_coverage_admission() -> None:
-    contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
-    action_start = contract.index("\n### Structured Action Semantics\n")
-    action_end = contract.index(
-        "\n### Conversation Artifact Continuity Contract\n",
-        action_start,
-    )
-    action_contract = " ".join(contract[action_start:action_end].split())
-
-    for exact_rule in (
-        "makes no LLM, research, or discovery call",
-        "provider-backed coverage preflight",
-        "`503 market_data_unavailable`",
-        "`422 no_common_data_window`",
-        "`422 insufficient_common_data`",
-        "never executes a backtest",
-    ):
-        assert exact_rule in action_contract
-
-
-def test_reliability_contract_locks_chat_request_boundaries() -> None:
-    contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
-    bounds = _markdown_section(
-        contract,
-        "contract-request-boundaries",
-        "contract-openapi-authority",
-    )
-
-    for exact_rule in (
-        "| Entire request body | `65,536` UTF-8 bytes |",
-        "| `conversation_id` | `128` Unicode code points |",
-        "| `message` | `16,000` Unicode code points |",
-        "| `mentions` | `10` items |",
-        "| `mention.id` | `128` Unicode code points |",
-        "| `mention.label` | `120` Unicode code points |",
-        "| `mention.symbol` | `32` Unicode code points |",
-        "| `mention.description` | `256` Unicode code points |",
-        "| `mention.insert_text` | `64` Unicode code points |",
-        "| `mention.provider` | `64` Unicode code points |",
-        "| `action.label` | `120` Unicode code points |",
-        "| `action.labelKey` | `160` Unicode code points |",
-        "| `action.payload` serialized size | `16,384` UTF-8 bytes |",
-        "| `action.payload` container depth | `6` |",
-        "| Any `action.payload` object | `50` keys |",
-        "| Any `action.payload` array | `50` items |",
-        "| Any `action.payload` string | `4,096` Unicode code points |",
-        "`413 request_body_too_large`",
-        "`422 validation_error`",
-    ):
-        assert exact_rule in bounds
-
 
 def test_reliability_contract_locks_openapi_authority_and_exclusions() -> None:
     contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
-    authority = _markdown_section(
-        contract,
-        "contract-openapi-authority",
-        "contract-run-action-reconciliation",
-    )
+    start = contract.index('<a id="contract-openapi-authority"></a>')
+    authority = contract[start : contract.index("\n## Error Responses\n", start)]
 
     for exact_rule in (
         "FastAPI `app.openapi()` is the canonical machine-readable source",
@@ -120,83 +39,6 @@ def test_reliability_contract_locks_openapi_authority_and_exclusions() -> None:
     }
 
 
-def test_reliability_contract_locks_durable_turn_lifecycle() -> None:
-    contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
-    architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    data_model = (ROOT / "docs" / "DATA_MODEL.md").read_text(encoding="utf-8")
-
-    lifecycle_start = contract.index('<a id="contract-chat-turn-lifecycle"></a>')
-    lifecycle_end = contract.index("\n## Admin Bypass", lifecycle_start)
-    lifecycle = contract[lifecycle_start:lifecycle_end]
-    lifecycle_rules = " ".join(lifecycle.split())
-    for state in (
-        "`accepted`",
-        "`running`",
-        "`completed`",
-        "`recoverable_failed`",
-        "`abandoned`",
-        "`reconciled`",
-    ):
-        assert state in lifecycle_rules
-    for exact_rule in (
-        "`15 minutes`",
-        "`20` stale rows",
-        "`completed | recoverable_failed`",
-        "`stale_since = COALESCE(running_at, accepted_at)`",
-        "`stale_since ASC, turn_id ASC`",
-        "`metadata.agent_runtime_turn.turn_id = turn_id`",
-        "`created_at ASC, outcome_precedence ASC, id ASC`",
-        "`accepted -> running`",
-        "`accepted|running -> completed`",
-        "`accepted|running -> recoverable_failed`",
-        "`accepted|running -> abandoned`",
-        "`accepted|running -> reconciled`",
-        "Server reconciler",
-        "`turn_abandoned`",
-    ):
-        assert exact_rule in lifecycle_rules
-    assert "`completed | recoverable_failed | abandoned`" not in lifecycle_rules
-
-    assert (
-        "Supabase owns the current durable lifecycle of every accepted non-backtest chat turn"
-        in " ".join(architecture.split())
-    )
-    assert "## 8.1 chat_turn_lifecycles" in data_model
-    for exact_rule in (
-        "`authenticated` receives `SELECT` only",
-        "`INSERT`, `UPDATE`, and `DELETE` are revoked from `anon` and `authenticated`",
-        "`metadata.agent_runtime_turn.turn_id`",
-    ):
-        assert exact_rule in " ".join(data_model.split())
-
-
-def test_reliability_contract_locks_abandoned_turn_projection() -> None:
-    contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
-    data_model = (ROOT / "docs" / "DATA_MODEL.md").read_text(encoding="utf-8")
-
-    lifecycle_start = contract.index('<a id="contract-chat-turn-lifecycle"></a>')
-    lifecycle_end = contract.index("\n## Admin Bypass", lifecycle_start)
-    lifecycle_rules = " ".join(contract[lifecycle_start:lifecycle_end].split())
-    for exact_rule in (
-        "the accepted user message whose `id = turn_id` owns the read projection",
-        '"status": "abandoned"',
-        '"failure_code": "turn_abandoned"',
-        '"code": "turn_abandoned"',
-        '"request_message_id": "<turn_id>"',
-        "exact persisted user-message content",
-        "immediately after its owning user message and before the next persisted message",
-        "No synthetic assistant message is inserted into the API response",
-        "no placeholder assistant message is persisted",
-    ):
-        assert exact_rule in lifecycle_rules
-
-    data_model_rules = " ".join(data_model.split())
-    for exact_rule in (
-        "`abandoned` requires `assistant_message_id = null`",
-        "read-time projection belongs to the accepted user message",
-        "does not create or persist an assistant message",
-    ):
-        assert exact_rule in data_model_rules
 
 
 def test_active_openapi_uses_alpha_contract_names() -> None:
