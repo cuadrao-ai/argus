@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { reportRequestSchema, type ReportRecord } from "@/lib/business-reports-api";
 import { mountConnectedReport as mount, unmountConnectedReport as cleanup } from "./support/business-reports-connected";
+import { createBusinessReportHttpFixture } from "./fixtures/business-report-http-fixture";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
 
 await keepOwnListSearch();
@@ -69,8 +70,9 @@ for (const mode of ["table", "dgii"] as const) {
 }
 
 test("the line moves with the chosen option and is always last, after the three 606 notices", async () => {
-  const page = await openIn("table", 3, { edit: fiscalBooks });
-  page.fixture.controls.rncSuppliers = [{ name: "Suplidor registrado", rnc: "101001577", estado: "SUSPENDIDO", status: "rnc_inactive", record_count: 2 }];
+  const reportFixture = createBusinessReportHttpFixture();
+  reportFixture.controls.rncSuppliers = [{ name: "Suplidor registrado", rnc: "101001577", estado: "SUSPENDIDO", status: "rnc_inactive", record_count: 2 }];
+  const page = await openIn("table", 3, { edit: fiscalBooks, reportFixture });
   assert.ok(card("table").contains(bandeja()));
   await page.click(downloadButton()!.closest('[role="dialog"]')!.querySelector('[aria-label="Cerrar"]'));
   await page.click(document.querySelector('[data-testid="records-export"]'));

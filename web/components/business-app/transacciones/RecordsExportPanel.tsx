@@ -50,21 +50,41 @@ function sayExported(t: TFunction, result: "saved" | "downloaded", file: Records
   else showToast({ kind: "success", text: t("business.transactions.reporting.export.done"), action: { label: t("business.transactions.reporting.export.download_again"), run: () => saveBlobDownload(file.blob, file.filename) } });
 }
 
-/** Fit on opening, then keep only this export's frame steady for that visit. */
+function fitExportFrame(frame: HTMLElement) {
+  if (!frame.offsetHeight) return false;
+  frame.style.removeProperty("--records-export-height");
+  frame.style.setProperty("--records-export-height", `${frame.offsetHeight}px`);
+  return true;
+}
+
+function ExportSaveGuide({ t }: { t: TFunction }) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const guide = slot.current;
+    const frame = guide?.closest<HTMLElement>('[role="dialog"]');
+    if (!guide || !frame) return;
+    // The guide can leave or return independently of the preview. Only its slot can refit the frame.
+    const observer = new MutationObserver(() => fitExportFrame(frame));
+    observer.observe(guide, { childList: true });
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={slot} className="mt-4 empty:hidden"><GuideCard cardId="exportar-guardar" title={t(`${SAVE_TIP}title`)} points={[
+    { label: t(`${SAVE_TIP}settings.label`), body: t(`${SAVE_TIP}settings.body`) },
+    { label: t(`${SAVE_TIP}downloads.label`), body: t(`${SAVE_TIP}downloads.body`) },
+    { label: t(`${SAVE_TIP}ask.label`), body: t(`${SAVE_TIP}ask.body`) },
+  ]} /></div>;
+}
+
+/** Fit on opening, then keep the frame steady as previews change. */
 function ExportBody({ phone, busy, children }: { phone: boolean; busy: boolean; children: ReactNode }) {
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const frame = body.current?.closest<HTMLElement>('[role="dialog"]');
     if (!frame) return;
-    const holdHeight = () => {
-      if (!frame.offsetHeight) return false;
-      frame.style.setProperty("--records-export-height", `${frame.offsetHeight}px`);
-      return true;
-    };
     let observer: ResizeObserver | undefined;
-    if (!holdHeight() && typeof ResizeObserver !== "undefined") {
+    if (!fitExportFrame(frame) && typeof ResizeObserver !== "undefined") {
       // The phone sheet can enter the portal hidden until the sheet stack draws it.
-      observer = new ResizeObserver(() => { if (holdHeight()) observer?.disconnect(); });
+      observer = new ResizeObserver(() => { if (fitExportFrame(frame)) observer?.disconnect(); });
       observer.observe(frame);
     }
     return () => { observer?.disconnect(); frame.style.removeProperty("--records-export-height"); };
@@ -245,11 +265,7 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
         </div> : null}
         <div className="mt-3"><SegmentedControl fill testId="records-export-format" label={t("business.transactions.reporting.export.format")} disabled={panel.dgiiForm === undefined && !preview} value={format} onChange={setFormat} segments={[{ key: "xlsx" as const, label: t("business.transactions.reporting.export.format_xlsx") }, { key: "csv" as const, label: t("business.transactions.reporting.export.format_csv") }]} /></div>
         {/* Without Save As on a desktop, one tip on letting the browser ask where to save. */}
-        {(panel.dgiiForm !== undefined || preview) && !isBelowDesktop && !canSaveAs() ? <div className="mt-4 empty:hidden"><GuideCard cardId="exportar-guardar" title={t(`${SAVE_TIP}title`)} points={[
-          { label: t(`${SAVE_TIP}settings.label`), body: t(`${SAVE_TIP}settings.body`) },
-          { label: t(`${SAVE_TIP}downloads.label`), body: t(`${SAVE_TIP}downloads.body`) },
-          { label: t(`${SAVE_TIP}ask.label`), body: t(`${SAVE_TIP}ask.body`) },
-        ]} /></div> : null}
+        {(panel.dgiiForm !== undefined || preview) && !isBelowDesktop && !canSaveAs() ? <ExportSaveGuide t={t} /> : null}
         {message}
       </>}
     </ExportBody>

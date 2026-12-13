@@ -2412,8 +2412,9 @@ the [upload island](#upload-island-built-november-27-2026-2496) shows the
 export (#2517). A finished file says so in a toast: "Guardado", or "Listo.
 Revisa tus descargas" with "Descargar de nuevo". A failed file turns the
 island red, and a click reopens the dialog at its error with Reintentar.
-Without Save As on a desktop, one guide card says where downloads go. Amounts
-keep their currency and are never converted. The period ZIP has no place in
+Without Save As on a desktop, one guide card says where downloads go. Closing
+it fits the open dialog again. Amounts keep their currency and are never
+converted. The period ZIP has no place in
 Registros: only closing a Business downloads it.
 
 **Phone list.** A narrow table becomes a list. A row shows the name and the
