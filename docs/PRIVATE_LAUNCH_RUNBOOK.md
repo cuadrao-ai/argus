@@ -1249,10 +1249,15 @@ write mode, SQL argument, or user-supplied command.
    render jobs create <target-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <reviewed-build-sha> read-production-migration-ledger --challenge <challenge-from-run-summary>'
    ```
 
-4. Check the Render job exited successfully. Copy all lines following
-   `Signed ledger receipt` into a temporary text file, without log prefixes.
-   Dispatch the same workflow with the same target, PR and mode,
-   `gate_action=verify`, the prepare run ID, and the receipt. For a promotion:
+4. Check the Render job exited successfully. The signed receipt contains a
+   compact, lossless copy of the migration versions, names, statement counts
+   and digests, not the SQL. The updated verifier also accepts the earlier
+   JSON receipts. Update the verifier before using a build that signs compact
+   receipts, then start a fresh prepare run.
+   Copy all lines following `Signed ledger receipt` into a temporary text
+   file, without log prefixes. Dispatch the same workflow with the same target,
+   PR and mode, `gate_action=verify`, the prepare run ID, and the receipt. For a
+   promotion:
 
    ```sh
    gh workflow run production-migration-gate.yml --ref main \

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import base64
+import json
+import zlib
+from datetime import datetime, timedelta
 from importlib import import_module
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -116,7 +120,9 @@ def test_signed_summary_produces_same_report_without_sql(
     )
     rows = protocol.verify_receipt(token, expected, verifier, now=1_025)
     encoded_payload = token.split(".")[0]
-    assert b"select " not in base64.urlsafe_b64decode(encoded_payload + "===")
+    payload = base64.urlsafe_b64decode(encoded_payload + "===")
+    assert payload.startswith(protocol._PACKED_PREFIX)
+    assert b"select " not in zlib.decompress(payload[len(protocol._PACKED_PREFIX) :])
     params = {
         "candidate_sha": expected.candidate_sha,
         "target": gate.ProductionDatabaseTarget(expected.project_ref, "verified"),
@@ -130,6 +136,192 @@ def test_signed_summary_produces_same_report_without_sql(
     after = gate.build_migration_report(**params, applied_migrations=rows)
     assert before == after
     assert after["status"] == status
+
+
+@pytest.fixture(scope="module")
+def repository_migrations() -> list[gate.CandidateMigration]:
+    supabase = Path(__file__).resolve().parents[3] / "supabase"
+    paths = [
+        *sorted((supabase / "migrations_archive").glob("*.sql")),
+        *sorted((supabase / "migrations").glob("*.sql")),
+    ]
+    return [
+        gate.CandidateMigration.from_source(
+            f"supabase/migrations/{path.name}", path.read_bytes().decode("utf-8")
+        )
+        for path in paths
+    ]
+
+
+def _verify_round_trip(protocol, rows):
+    expected = challenge(protocol)
+    private, public = keys()
+    token = protocol.sign_receipt(
+        expected, expected.service_name, rows, private, read_at=1_015
+    )
+    return token, protocol.verify_receipt(token, expected, public, now=1_025)
+
+
+@pytest.mark.parametrize("factor", [1, 3])
+def test_signed_receipt_fits_real_and_grown_ledger(repository_migrations, factor):
+    protocol = import_module("scripts.ops.production_ledger_receipt")
+    history = [
+        gate.AppliedMigration(row.version, row.name, row.statements)
+        for row in repository_migrations
+    ]
+    assert len(history) >= 237
+    for i in range((factor - 1) * len(repository_migrations)):
+        migration = repository_migrations[i % len(repository_migrations)]
+        version = (datetime(2091, 1, 1) + timedelta(seconds=i)).strftime("%Y%m%d%H%M%S")
+        history.append(
+            gate.AppliedMigration(
+                version,
+                f"{migration.name}_grown_{i}",
+                tuple(
+                    f"{statement}\n-- receipt fixture {version}"
+                    for statement in migration.statements
+                ),
+            )
+        )
+    rows = [migration.snapshot() for migration in history]
+    assert len(rows) == factor * len(repository_migrations)
+    token, verified = _verify_round_trip(protocol, list(reversed(rows)))
+    assert len(token) < protocol.MAX_RECEIPT * 0.85
+    assert verified == sorted(rows, key=lambda row: row.version)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "stop_reasons"),
+    [
+        ("reset", []),
+        ("reconciled", []),
+        ("historical_drift", ["historical_production_ledger_drift"]),
+        ("unknown_extra", ["unexpected_applied_migrations"]),
+    ],
+)
+def test_signed_receipt_keeps_gate_report_with_pinned_fingerprints(
+    repository_migrations, scenario, stop_reasons
+):
+    protocol = import_module("scripts.ops.production_ledger_receipt")
+    reconciliation = gate._LEDGER_RECONCILIATION_THROUGH
+    if scenario in {"reconciled", "historical_drift"}:
+        candidates = [
+            row for row in repository_migrations if row.version <= reconciliation
+        ]
+        catalog = gate._candidate_catalog_sha256(candidates)
+    else:
+        candidates = [
+            row
+            for row in repository_migrations
+            if (Path(__file__).resolve().parents[3] / row.path).is_file()
+        ]
+        catalog = gate._RECONCILED_CANDIDATE_CATALOG_SHA256
+
+    applied = [
+        gate.AppliedMigration(row.version, row.name, row.statements) for row in candidates
+    ]
+    if scenario == "historical_drift":
+        last = applied[-1]
+        applied[-1] = gate.AppliedMigration(
+            last.version, "historical_drift", last.statements
+        )
+    if scenario == "unknown_extra":
+        applied.append(
+            gate.AppliedMigration("20990101000000", "unexpected", ("select 1",))
+        )
+
+    params = {
+        "candidate_sha": "a" * 40,
+        "target": gate.ProductionDatabaseTarget("d" * 20, "not_exported"),
+        "candidate_migrations": candidates,
+        "reconciled_candidate_catalog_sha256": catalog,
+        "reconciled_production_ledger_sha256s": gate._RECONCILED_PRODUCTION_LEDGER_SHA256S,
+    }
+    _, verified = _verify_round_trip(protocol, [row.snapshot() for row in applied])
+    before = gate.build_migration_report(**params, applied_migrations=applied)
+    after = gate.build_migration_report(**params, applied_migrations=verified)
+    assert after == before
+    assert after["stop_reasons"] == stop_reasons
+
+
+def test_receipt_size_refusal_reports_only_count_and_length(monkeypatch):
+    protocol = import_module("scripts.ops.production_ledger_receipt")
+    expected = challenge(protocol)
+    private, _ = keys()
+    rows = [
+        gate.AppliedMigration("20261110000000", "not_for_logs", ("select 1",)).snapshot()
+    ]
+    token = protocol.sign_receipt(
+        expected, expected.service_name, rows, private, read_at=1_015
+    )
+    monkeypatch.setattr(protocol, "MAX_RECEIPT", 128)
+    with pytest.raises(gate.MigrationGateError) as error:
+        protocol.sign_receipt(
+            expected, expected.service_name, rows, private, read_at=1_015
+        )
+    assert str(error.value) == (
+        f"ledger receipt exceeds the size limit (rows=1, receipt_length={len(token)})"
+    )
+
+
+def _sign_payload(protocol, payload, private):
+    signature = protocol.signing_key(private).sign(payload)
+    return f"{protocol._encode(payload)}.{protocol._encode(signature)}"
+
+
+def test_updated_verifier_reads_legacy_signed_json_receipt():
+    protocol = import_module("scripts.ops.production_ledger_receipt")
+    expected = challenge(protocol)
+    private, public = keys()
+    row = gate.AppliedMigration("20261110000000", "marker", ("select 1",)).snapshot()
+    payload = json.dumps(
+        {
+            "schema_id": "cuadrao.migration-ledger.v1",
+            "challenge": expected.model_dump(),
+            "read_at": 1_015,
+            "rows": [row.model_dump()],
+        },
+        separators=(",", ":"),
+    ).encode()
+    token = _sign_payload(protocol, payload, private)
+    assert protocol.verify_receipt(token, expected, public, now=1_025) == [row]
+
+
+@pytest.mark.parametrize("defect", ["truncated", "trailing", "oversized_expansion"])
+def test_signed_compressed_receipt_checks_expansion_and_stream_end(monkeypatch, defect):
+    protocol = import_module("scripts.ops.production_ledger_receipt")
+    expected = challenge(protocol)
+    private, public = keys()
+    token = protocol.sign_receipt(
+        expected, expected.service_name, [], private, read_at=1_015
+    )
+    payload = protocol._decode(token.split(".")[0])
+    if defect == "truncated":
+        payload = payload[:-1]
+    elif defect == "trailing":
+        payload += zlib.compress(b"extra stream")
+    else:
+        monkeypatch.setattr(protocol, "_MAX_DECODED_BYTES", 64)
+    token = _sign_payload(protocol, payload, private)
+    with pytest.raises(gate.MigrationGateError, match="could not be authenticated"):
+        protocol.verify_receipt(token, expected, public, now=1_025)
+
+
+def test_signature_is_checked_before_receipt_expansion(monkeypatch):
+    protocol = import_module("scripts.ops.production_ledger_receipt")
+    expected = challenge(protocol)
+    private, _ = keys()
+    _, wrong_public = keys()
+    token = protocol.sign_receipt(
+        expected, expected.service_name, [], private, read_at=1_015
+    )
+
+    def unexpected_inflate(_):
+        pytest.fail("unverified receipt must not be expanded")
+
+    monkeypatch.setattr(protocol, "_inflate", unexpected_inflate)
+    with pytest.raises(gate.MigrationGateError, match="could not be authenticated"):
+        protocol.verify_receipt(token, expected, wrong_public, now=1_025)
 
 
 @pytest.mark.parametrize(
@@ -187,6 +379,7 @@ def test_workflow_no_longer_receives_the_database_credentials():
         ("production", "ca"),
         ("production", "pooler"),
         ("production", "privileged"),
+        ("production", "size"),
         ("production", "service"),
         ("staging", None),
         ("staging", "service"),
@@ -242,6 +435,8 @@ def test_render_command_reads_once_or_refuses_before_connecting(
     for name, value in config.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(operator, "time", lambda: 1020)
+    if defect == "size":
+        monkeypatch.setattr(protocol, "MAX_RECEIPT", 128)
     reads = []
 
     def read(url, *, ssl_root_cert, connect_factory):
@@ -252,8 +447,6 @@ def test_render_command_reads_once_or_refuses_before_connecting(
         assert connect_factory is operator._connect_job_db
         reads.append(url)
         return [gate.AppliedMigration("20261110000000", "marker", ("select 1",))]
-
-    from pathlib import Path
 
     monkeypatch.setattr(gate, "read_applied_migrations", read)
     code = operator.main(
@@ -270,7 +463,16 @@ def test_render_command_reads_once_or_refuses_before_connecting(
         value not in captured.out + captured.err
         for value in ("synthetic", "must-not-be-read", private, "select 1")
     )
-    if defect:
+    if defect == "size":
+        assert code == 2
+        assert len(reads) == 1
+        assert captured.out == (
+            f"operator job: read-production-migration-ledger; build: {expected.build_sha}\n"
+        )
+        prefix = "refused: ledger receipt exceeds the size limit (rows=1, receipt_length="
+        assert captured.err.startswith(prefix) and captured.err.endswith(")\n")
+        assert captured.err.removeprefix(prefix).removesuffix(")\n").isdecimal()
+    elif defect:
         assert code == 2
         assert reads == []
         assert "Signed ledger receipt" not in captured.out
