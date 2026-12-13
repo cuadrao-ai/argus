@@ -113,19 +113,6 @@ _SCOPED_FILES = (
 )
 
 
-def shapes(tx: ActionTransaction, ids: Sequence[UUID]) -> dict[UUID, list[bool]]:
-    """The same originals the commands load, without reads or bytes."""
-    answer: dict[UUID, list[bool]] = {}
-    if ids:
-        for row in tx.rows(
-            "select l.draft_id,l.receipt_part" + _FROM_FILES
-            + " where l.draft_id=any(%s) and" + _SCOPED_FILES,
-            (list(ids), tx.context.actor.space_id, tx.context.owner_id),
-        ):
-            answer.setdefault(row["draft_id"], []).append(row["receipt_part"])
-    return answer
-
-
 def _alone(tx: ActionTransaction, ids: Sequence[UUID]) -> set[UUID]:
     """The records whose document is one stored file of their own that can be
     read with another: a PDF or a photo, with no read running on it, whose

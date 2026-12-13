@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -273,17 +273,18 @@ def part_display_fields(
 
 
 def dossier_parts(
-    source_rows: list[dict],
+    rows: Sequence[dict],
     origins: Mapping[str, RecordOrigin],
     *,
     reading: Collection[UUID],
-    may_read_again: bool,
+    may_read_again: Callable[[], bool],
 ):
-    """The files of one receipt in the order they arrived, each as its own
-    sender shows. Two joined files have one read, of both, and the second
-    file's draft holds how it ended: that file says so until the read lands
-    on the record. ``reading``: the files a read is running or waiting for.
-    ``may_read_again``: this person may ask for the read again."""
+    """A record's original files (``rows``) in the order they arrived, each as
+    its own sender shows. Two joined files have one read, of both, and the
+    second file's draft holds how it ended: that file says so until the read
+    lands on the record. ``reading``: the files a read is running or waiting
+    for. ``may_read_again``: whether this person may ask for the read again,
+    asked only for a read that can be asked again."""
     from argus.domain.business.actions.mutations import read_refusal
     from argus.domain.business.bandeja_group import READ_HELD
     from argus.domain.business.contracts.dossier import ReceiptPart
@@ -291,7 +292,6 @@ def dossier_parts(
     from argus.domain.ingestion.documents.failures import repeats
     from argus.domain.ingestion.documents.models import ExtractionBatch
 
-    rows = [r for r in source_rows if r["own"] and r["kind"] == "attachment" and r["draft"]]
     if len(rows) > 1 and not any(r["receipt_part"] for r in rows):
         # An old multi-source draft isn't a manually joined receipt.
         return ()
@@ -314,14 +314,14 @@ def dossier_parts(
             saved = pair.get("batch")
             # ``Receipt.preparable``'s rule, for the read of both files.
             again = (
-                may_read_again
-                and state in ("cant_read", "not_read")
+                state in ("cant_read", "not_read")
                 and bool(draft.get("source_available"))
                 and not repeats(code)
                 and (
                     saved is None
                     or read_refusal(ExtractionBatch.model_validate(saved)) is None
                 )
+                and may_read_again()
             )
         parts.append(dict(
             receipt_id=row["connection_id"], filename=draft["filename"], media_type=draft["media_type"],

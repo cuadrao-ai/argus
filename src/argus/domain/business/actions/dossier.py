@@ -862,10 +862,9 @@ def dossier(
             if actor and actor["actor_kind"] == "member":
                 actor_id = actor["actor_id"]
                 message_senders[str(source.id)] = member_sender(actor_id, named(found, actor_id))
-    uploads = [
-        OriginUpload.model_validate(row["draft"]) for row in source_rows
-        if row["own"] and row["kind"] == "attachment" and row["draft"]
-    ]
+    # The record's original files, as the part commands load them.
+    originals = [row for row in source_rows if row["own"] and row["kind"] == "attachment"]
+    uploads = [OriginUpload.model_validate(row["draft"]) for row in originals]
     origins = record_origins(
         tx, [*uploads, *([source] if source and not primary else [])], intake, message_senders
     )
@@ -879,7 +878,7 @@ def dossier(
         tx, {event.id: facts}
     )
     separate_available = parts.separable(
-        tx, event.state, parts.shapes(tx, [draft_id]).get(draft_id, ())
+        tx, event.state, [row["receipt_part"] for row in originals]
     )
     dossier = BusinessDossier(
         add_part_available=add_part_available,
@@ -888,10 +887,10 @@ def dossier(
         **DetailReadiness.from_codes(row.missing if row else (), gaps).model_dump(),
         origin=origin,
         parts=dossier_parts(
-            source_rows,
+            originals,
             origins,
             reading=pending,
-            may_read_again=parts.may_read_again(tx, event.state),
+            may_read_again=lambda: parts.may_read_again(tx, event.state),
         ),
         title=record_title(facts.counterparty.value, origin.filename if origin else None),
         original_connection_id=(primary["connection_id"] if primary and str(primary["id"]) in retained else None),
