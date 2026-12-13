@@ -14535,6 +14535,45 @@ components:
       type: object
       required:
       - data
+    ? KnownInput_Annotated_Union_BusinessAccountFunding__OwnerFunding___FieldInfo_annotation_NoneType__required_True__discriminator__kind____
+    : properties:
+        state:
+          type: string
+          const: known
+          default: known
+        value:
+          oneOf:
+          - $ref: '#/components/schemas/BusinessAccountFunding'
+          - $ref: '#/components/schemas/OwnerFunding'
+          discriminator:
+            propertyName: kind
+            mapping:
+              business_account: '#/components/schemas/BusinessAccountFunding'
+              owner_funds: '#/components/schemas/OwnerFunding'
+      additionalProperties: false
+      type: object
+      required:
+      - value
+    ? KnownInput_Annotated_Union_WholeBusinessShare__PartialBusinessShare___FieldInfo_annotation_NoneType__required_True__discriminator__kind____
+    : properties:
+        state:
+          type: string
+          const: known
+          default: known
+        value:
+          oneOf:
+          - $ref: '#/components/schemas/WholeBusinessShare'
+          - $ref: '#/components/schemas/PartialBusinessShare'
+          discriminator:
+            propertyName: kind
+            mapping:
+              all: '#/components/schemas/WholeBusinessShare'
+              none: '#/components/schemas/WholeBusinessShare'
+              partial: '#/components/schemas/PartialBusinessShare'
+      additionalProperties: false
+      type: object
+      required:
+      - value
     KnownInput_Annotated_date__AfterValidator__:
       properties:
         state:
