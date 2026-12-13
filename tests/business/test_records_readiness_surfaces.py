@@ -1,16 +1,18 @@
 """Inicio, table files and overview render the report readiness verdict."""
 
+import csv
+import io
 from datetime import date
 
 import pytest
 from argus.domain.business import month_close_store
 from argus.domain.business.reporting import ReportIdentity
-from argus.domain.business.reporting_file import _table_cell
+from argus.domain.business.reporting_file import build_file
 from argus.domain.business.reporting_query import run_query
 from faker import Faker
 
 from tests.business.test_month_close import document
-from tests.business.test_records_file import NOW, report, row
+from tests.business.test_records_file import NOW, report, row, source, table, xlsx
 
 
 @pytest.fixture
@@ -20,10 +22,24 @@ def fake():
     return result
 
 
-@pytest.mark.parametrize("ready,expected", [(True, "Listo"), (False, "Faltan datos")])
-def test_table_file_state_uses_only_ready(fake, ready, expected):
-    record = row(fake, ready=ready, stage="ready_for_export", missing=("missing_ncf",))
-    assert _table_cell(record, "stage", "es-419") == expected
+@pytest.mark.parametrize("format", ("xlsx", "csv"))
+@pytest.mark.parametrize(
+    "locale,missing", [("es-419", "Faltan datos"), ("en", "Missing data")]
+)
+def test_lo_que_ves_leaves_a_clean_row_status_empty(fake, format, locale, missing):
+    clean = row(fake, ready=True, stage="ready_for_export")
+    gaps = row(fake, ready=False, stage="ready_for_export", missing=("missing_ncf",))
+    choice = table(
+        report(currencies=["DOP"]), ("stage",), currencies="current", format=format
+    )
+    built = build_file(source(clean, gaps), choice, locale=locale)
+    if format == "xlsx":
+        lines = [[value for _, value, _ in line] for line in xlsx(built.content)]
+    else:
+        lines = list(csv.reader(io.StringIO(built.content.decode("utf-8-sig"))))
+    status = {line[0]: (line[1:] or [None])[0] for line in lines[1:]}
+    empty = None if format == "xlsx" else ""
+    assert status == {clean.counterparty: empty, gaps.counterparty: missing}
 
 
 @pytest.mark.parametrize("ready,matching", [(None, 3), (False, 2), (True, 3)])

@@ -5371,8 +5371,9 @@ accept path recorded.
 
   `presentation.order` contains each supported table key once, in any order.
   The default visible order is `counterparty_id` (RNC o Cédula), date, expense
-  type, net amount, ITBIS, total and stage. `stage` shows Listo/Faltan datos
-  from `ready`. The table export uses the same localized status. The name,
+  type, net amount, ITBIS, total and stage. `stage` is empty on a clean row
+  (`ready` true) and flags a row with gaps. The table export writes Faltan
+  datos on a row with gaps and leaves a clean row's cell empty. The name,
   fiscal number, note, attachment and payment form are hidden by default.
   Expense type and payment form are offered and rendered only on Compras.
   Stored and posted layouts drop `family`, `currency`, `missing` and `funding`
