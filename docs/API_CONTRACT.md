@@ -3210,15 +3210,25 @@ a present NCF or e-CF that is not B plus 10 digits or E plus 12. Both have
 `confirm: true`. `itbis_high` (field `itbis`, `confirm: false`) is an ITBIS above
 18% of the total minus the ITBIS, rounded to cents half to even, plus 0.55 in
 the receipt's own currency (16% for a receipt dated before 2013), in decimal
-math; a lower ITBIS is never flagged. The rate and the 0.55 are the ones the 606 holds an approved row for. The RNC and NCF stay exactly as
+math; a lower ITBIS is never flagged. The rate and the 0.55 are the ones the 606 holds an approved row for.
+`ncf_type_differs` (field `ncf`) is a number whose comprobante type (`B01`,
+`E31`) differs from its document's: the e-NCF of the receipt's DGII QR
+(`dgii_qr.encf`), or with no QR the number the reader last wrote itself in the
+draft's history. Other digits of the same type raise nothing, and a record
+typed by hand with no document is never flagged. It has `confirm: true`
+against the QR and `confirm: false` against the read. A new edit to the number
+is judged on the next read. The RNC and NCF stay exactly as
 read. Every flag is one Listos gap: `rnc_check_digit` is `invalid_rnc`,
 `ncf_malformed` is `invalid_ncf`, and any other flag is `review_flag`. So a flagged
 record is accepted only by an approve request that names its gaps in
 `accept_gaps` (see the Listos rule), and `confirm` no longer changes what the
 approval refuses. The 606 export still refuses the
-same check digit and NCF format. Month close lists a present but malformed NCF
+same check digit and NCF format, and a number of another type than its QR
+(`fiscal_ncf_type_differs`, Registros reason `invalid_ncf`). Month close lists a present but malformed NCF
 in `ncf_malformed` as well as in `missing_ncf`; the reason codes are unchanged.
 The web reads the Spanish for these flags from `business.dossier.review_flag`.
+`ncf_type_differs` says the `ncf_malformed` title alone, in the problem list
+and in the number row's status slot.
 
 ### Business activity feed
 
