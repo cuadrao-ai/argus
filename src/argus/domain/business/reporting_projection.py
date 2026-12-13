@@ -232,7 +232,12 @@ def project(
     saved_identity = fact_value(approved, "rnc")
     identity = normalized_taxpayer_id(saved_identity)
     # A sale's fiscal identity is the buyer; an issuer is never a customer.
-    if found is SALE and identity == normalized_taxpayer_id(filer_identity):
+    # Two numbers with no normalized form are not the same number.
+    if (
+        found is SALE
+        and identity is not None
+        and identity == normalized_taxpayer_id(filer_identity)
+    ):
         identity = saved_identity = None
     payload = {
         "recorded": recorded,
