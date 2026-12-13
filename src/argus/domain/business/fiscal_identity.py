@@ -122,6 +122,14 @@ def valid_foreign_id(value: str | None) -> bool:
 
 
 _FILER_TAX_ID_KIND = {length: kind for kind, length in FILER_TAX_ID_LENGTH.items()}
+_COUNTERPARTY_ID_TYPE = {length: code for code, length in COUNTERPARTY_ID_LENGTH.items()}
+
+
+def counterparty_id_type(value: str | None) -> str | None:
+    """The Tipo Id an RNC or cédula states by its length: 1 for an RNC, 2
+    for a cédula. None for any other number."""
+
+    return _COUNTERPARTY_ID_TYPE.get(len(identity_digits(value) or ""))
 
 
 def filer_tax_id(value: str, kind: str | None = None) -> tuple[str, str]:

@@ -101,7 +101,7 @@ export function RecordsTable({ records, density, rowRef, order: controlledOrder,
           {rows.map((row) => {
             const opens = row.opens;
             const open = opens ? isOpenRecord(panel, opens) : false;
-            const taxpayer = row.report?.counterparty_key ?? null;
+            const taxpayer = row.report?.counterparty_id ?? null;
             const cells = {
               counterparty_id: (<td {...at("counterparty_id", "whitespace-nowrap text-left font-mono text-[13px] tabular-nums")}>{taxpayer ? row.report?.counterparty ? <Tooltip content={row.report.counterparty} side="top"><span data-taxpayer-id>{taxpayerIdText(taxpayer)}<span className="sr-only">, {row.report.counterparty}</span></span></Tooltip> : <span data-taxpayer-id>{taxpayerIdText(taxpayer)}</span> : <Unknown />}</td>),
               counterparty: (<td {...at("counterparty", "text-left")}><Truncated text={nameOf(row)} className="font-medium" /></td>),

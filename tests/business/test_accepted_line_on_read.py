@@ -93,7 +93,7 @@ def test_a_saved_line_with_no_tipo_id_takes_the_one_its_rnc_states(overrides):
     assert written_from(FACTS, saved, overrides, None, APPROVED) == line
 
 
-def test_a_saved_tipo_id_is_never_replaced():
+def test_a_saved_tipo_id_of_another_number_reads_the_rncs():
     saved = apply_purchase(None, PurchaseReview(category="09")).model_copy(update={"id_type": "2"})
 
-    assert saved_declaration(FACTS, saved, (), None) is saved
+    assert saved_declaration(FACTS, saved, (), None) == saved.model_copy(update={"id_type": "1"})

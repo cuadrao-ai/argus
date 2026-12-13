@@ -230,7 +230,7 @@ def test_optional_blanks_and_zeroes_keep_their_positions(synthetic, value):
     assert row[10] == row[14] == facts.fiscal.itbis.value
 
 
-@pytest.mark.parametrize("field", ("id_type", "category", "payment_method"))
+@pytest.mark.parametrize("field", ("category", "payment_method"))
 def test_required_codes_do_not_become_blank_fields(synthetic, field):
     record, identities, name = synthetic
     record = replace(

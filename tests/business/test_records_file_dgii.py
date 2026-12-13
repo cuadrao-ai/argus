@@ -25,6 +25,7 @@ from tests.business.test_records_file import (
     source,
     xlsx,
 )
+from tests.dgii import test_606_rule_table as rule_table
 from tests.dgii.test_packet import practice_records
 
 
@@ -180,6 +181,15 @@ def test_rnc_snapshot_copies_entries_and_preserves_misses():
         snapshot.entries["101001577"] = None
 
 
+def _tipo_id(record, code: str):  # noqa: ANN001, ANN202
+    """``record`` with a supplier whose RNC or cédula states Tipo Id ``code``."""
+
+    number = {"1": rule_table.SUPPLIER, "2": rule_table.PERSON}[code]
+    rnc = record.facts.fiscal.rnc.model_copy(update={"value": number})
+    fiscal = record.facts.fiscal.model_copy(update={"rnc": rnc})
+    return replace(record, facts=record.facts.model_copy(update={"fiscal": fiscal}))
+
+
 @pytest.mark.parametrize(
     ("form", "name", "code"),
     [
@@ -194,9 +204,9 @@ def test_dgii_file_writes_the_withholding_income_and_id_codes_without_names(
 
     month = books()
     approved = {
-        key: replace(
+        key: (_tipo_id(record, code) if name == "id_type" else replace(
             record, declaration=record.declaration.model_copy(update={name: code})
-        )
+        ))
         if record.declaration.form == form
         else record
         for key, record in month.approved.items()

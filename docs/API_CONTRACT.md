@@ -3093,9 +3093,11 @@ General is its one editor, so the 606 `id_type` always follows the length of
 `facts.fiscal.rnc`. The server drops an `id_type` named in
 `override_inherited` and a declaration `id_type` that differs from the RNC's.
 An override an older save recorded is ignored on an open draft and removed by
-the record's next save. An approved record keeps its saved `id_type` until a
-save corrects the RNC. A sale's `id_type` follows no source, and a person
-gives it.
+the record's next save. Every read takes a purchase's `id_type` from the RNC
+as it is now, open or approved: the dossier, Registros, the 606 and the file
+never read a saved one, so a line saved while the record held another number
+reads the current number's and no stored row changes. A save writes the one
+the RNC states. A sale's `id_type` follows no source, and a person gives it.
 
 The dossier lists these fields in `source_owned_fields`, for the record's own
 form: `id_type` on every purchase, and `legal_tip` once the record carries the
@@ -3206,11 +3208,11 @@ null, the fact keeps its evidence, and its date blocker stays. The existing mont
 sin-comprobante purchase cost remains the gross amount because its ITBIS is
 not creditable; all other monthly net calculations use the same net owner.
 
-`id_type`, `paid_on` and `modified_ncf` follow their source only while the
-draft is open. An approval saves what the review showed. After that the
-dossier and Registros carry an `inheritance` entry for the amounts alone, and
-the 606 and 607 export the saved declaration as saved: no export or snapshot
-recomputes a linked value. A declaration saved before `fiscal_overrides` was
+`paid_on` and `modified_ncf` follow their source only while the draft is
+open. An approval saves what the review showed. After that the dossier and
+Registros carry an `inheritance` entry for the amounts alone, and the 606 and
+607 export the saved declaration as saved: no export or snapshot recomputes a
+linked value but a purchase's `id_type`, which every read takes from the RNC. A declaration saved before `fiscal_overrides` was
 recorded (null) keeps the fill its export has always had: a blank `itbis` or
 `legal_tip`, or a 607 `billed_amount`, from the approved facts, never a 606 side, and a blank `paid_on` from `occurred_on` when the
 stored bill mark is `Factura pagada`.
@@ -3221,8 +3223,7 @@ review builds: `id_type` from the RNC, the payment form of the stated Business
 account (archived or not), each linked field at the value it follows, and every answer a person
 never gave blank. The dossier carries the `inheritance` entries of an open
 draft for it. It is built on each read and never stored; the first 606 write
-on the record starts from it and saves it. A saved 606 declaration whose
-`id_type` is null reads the Tipo Id its RNC states.
+on the record starts from it and saves it.
 
 An accepted sale with no saved declaration shows a 607 line on read. Its
 `billed_amount`, `itbis` and `legal_tip` follow their approved sources.
@@ -5475,13 +5476,18 @@ accept path recorded.
   showing only expense type or payment form, which Ventas does not offer. The
   web reads each column's `families` to keep the person from asking for such a
   layout. The first shown
-  column is the one the web freezes on the left. `counterparty_id` is the
-  row's `counterparty_key`: the web draws it with the DGII's hyphens and the
-  file writes plain digits. A saved
+  column is the one the web freezes on the left. The `counterparty_id`
+  column shows the row's `counterparty_id`: the RNC or cédula as saved, its
+  digits, a wrong one included. The web draws a 9- or 11-digit one with the
+  DGII's hyphens and the file writes the digits. `counterparty_key` is the
+  normalized identity, null for a number of neither length, that groups and
+  filters by supplier. A saved
   presentation
   from before the 606 columns is read as current: `category` becomes `expense_type`
   in place, and `payment_form` joins the order after it, hidden. `category` is no
-  longer a table column. `fiscal_number` is the NCF or e-CF. ITBIS uses the row currency;
+  longer a table column. `fiscal_number` is the NCF or e-CF as saved, a
+  malformed one included: the status column names what is wrong with either
+  number. ITBIS uses the row currency;
   missing amounts or currency remain unknown, and zero remains numeric.
   Density is 40/48/56, default 48. Reordering supports drag and up/down buttons.
   Amount uses heavier text; ITBIS uses regular text. Recipes no longer carry the

@@ -177,11 +177,10 @@ class TestHardRejects:
         assert matched["field"] == "rnc"
         assert result.manifest["forms"]["606"]["status"] == "needs_review"
 
-    def test_id_type_does_not_match_the_number(self):
+    def test_a_saved_id_type_of_another_number_reads_the_rncs(self):
         result = one(supplier(purchase(), VALID, "2"))
-        assert "fiscal_identity_type_mismatch" in codes(result)
-        assert "fiscal_identity_length" not in codes(result)
-        assert not form_prepared(result)
+        assert codes(result) == []
+        assert form_prepared(result)
 
     def test_malformed_ncf_refuses_the_file(self):
         result = one(with_ncf(purchase(), "NOT-AN-NCF"))
