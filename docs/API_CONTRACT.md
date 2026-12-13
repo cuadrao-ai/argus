@@ -5095,8 +5095,10 @@ accept path recorded.
   (`billed_amount_zero`, when both are null), a sale its Tipo de ingreso
   (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
   payment bucket; a credit note needs none). Sales otherwise require only Fecha
-  and NCF, plus Cliente RNC for B01 or E31, and for B02 or E32 from the DGII
-  limit (`fiscal_identity.client_required`), in registry order.
+  and NCF, plus Cliente RNC unless `fiscal_identity.client_required` lets the
+  sale go unnamed (a B02 or E32 under the DGII limit, or a credit note on such
+  a sale whose original is known) or the buyer has a valid foreign id, in
+  registry order.
   Approval and accepted edits already require Total. Sales ignore other 607
   assessment issues, workflow blockers and technical state for this verdict.
   Purchases retain the fiscal and blocker rules below. Every
