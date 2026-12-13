@@ -192,6 +192,7 @@ test("Formato DGII says every record is ready only when the server holds none ba
   assert.match(summary()!, /^Octubre de 2026 · todas las compras listas · 63 registros$/);
   assert.doesNotMatch(dialogText(), /no se incluyen?\./);
   assert.ok(document.querySelector('[data-testid="records-export-notices"]') === null);
+  assert.equal(noticeSlot()?.querySelectorAll("li").length, 0);
 });
 
 test("before the server counts, the button names no number and cannot start", async () => {
@@ -210,31 +211,160 @@ test("before the server counts, the button names no number and cannot start", as
   await page.settle(() => downloadButton()!.textContent!.trim() === "Exportar 63 registros");
 });
 
-test("while the server counts, the panel already holds the rows it will show, turned off and with no count", async () => {
-  const page = await mount({ width: 390 });
+function holdPreview() {
   const live = globalThis.fetch;
-  let release: () => void = () => undefined;
+  let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
+  let requests = 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).endsWith("/reports/export/preview")) await held;
+    if (String(input).endsWith("/reports/export/preview")) { requests += 1; await held; }
     return live(input, init);
   }) as typeof fetch;
-  const rows = ["records-export-mode-table", "records-export-edit-columns", "records-export-currencies", "records-export-format"];
-  const present = () => rows.filter((row) => document.querySelector(`[data-testid="${row}"]`));
-  const controls = (row: string) => [...document.querySelectorAll<HTMLButtonElement>(`[data-testid="${row}"] button, button[data-testid="${row}"]`)];
-  await page.click(document.querySelector('[data-testid="records-export"]'));
-  await page.settle(() => downloadButton() !== null);
-  assert.equal(panel()!.getAttribute("aria-busy"), "true");
-  assert.deepEqual(present(), rows);
-  for (const row of rows.slice(1)) assert.ok(controls(row).length && controls(row).every((control) => control.disabled), `${row} is off while loading`);
-  assert.doesNotMatch(dialogText(), /Columnas de tu tabla/);
-  release();
-  await page.settle(() => downloadButton()!.textContent!.trim() === "Exportar 63 registros");
-  assert.deepEqual(present(), rows);
-  assert.match(dialogText(), /Columnas de tu tabla \(\d+\)/);
-  assert.equal(controls("records-export-edit-columns")[0].disabled, false);
-  assert.ok(controls("records-export-format").every((control) => !control.disabled));
+  return { release, requests: () => requests };
+}
+
+const exportButton = () => document.querySelector<HTMLButtonElement>('[data-testid="records-export"]')!;
+const exportMode = (mode: string) => document.querySelector<HTMLInputElement>(`[data-testid="records-export-mode-${mode}"] input`);
+const barSlots = () => [...document.querySelectorAll("[data-export-loading]")].map((node) => node.getAttribute("data-export-loading")).sort();
+const noticeSlot = () => document.querySelector('[data-testid="records-export-notice-slot"]');
+const enter = () => act(async () => { exportButton().dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
+
+test("a phone press warms the preview; both modes and CSV work while only server facts wait", async () => {
+  const page = await mount({ width: 390, edit: fiscalBooks });
+  const held = holdPreview();
+  await act(async () => { exportButton().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })); });
+  assert.equal(held.requests(), 1, "the press starts the preview before the click");
+  await page.click(exportButton());
+  assert.equal(panel()?.getAttribute("aria-busy"), "true");
+  assert.match(summary()!, /Octubre de 2026/);
+  assert.deepEqual(barSlots(), ["columns", "count", "download", "notice"]);
+  assert.ok(exportMode("dgii") !== null && exportMode("table")?.checked === true);
+  await page.click(page.button("CSV"));
+  await page.click(exportMode("dgii"));
+  assert.ok(exportMode("dgii")?.checked === true);
+  assert.equal(downloadButton()?.disabled, true);
+  assert.deepEqual(barSlots(), ["count", "download", "notice"]);
+  held.release();
+  await page.settle(() => downloadButton()?.textContent?.trim() === "Exportar 4 registros");
+  assert.equal(held.requests(), 1);
+  assert.deepEqual(barSlots(), []);
+  assert.equal(downloadButton()?.disabled, false);
+  await page.click(downloadButton());
+  await page.settle(() => page.downloads.length === 1);
+  assert.equal(exports(page)[0].format, "csv");
 });
+
+test("no preview on table load; hover, focus, click, and unchanged reopen use one answer", async () => {
+  const page = await mount();
+  assert.equal(previews(page).length, 0);
+  const held = holdPreview();
+  await enter();
+  await page.settle(() => held.requests() === 1);
+  await act(async () => exportButton().focus());
+  await page.click(exportButton());
+  await page.settle(() => held.requests() > 0);
+  assert.equal(held.requests(), 1);
+  held.release();
+  await page.settle(() => downloadButton()?.textContent?.trim() === "Exportar 63 registros");
+  await page.click(page.button("Cerrar"));
+  await page.settle(() => panel() === null);
+  await page.listChecked();
+  await enter();
+  await page.click(exportButton());
+  assert.equal(downloadButton()?.textContent?.trim(), "Exportar 63 registros");
+  assert.equal(held.requests(), 1);
+});
+
+test("a new list version brings bars back without briefly showing kept numbers", async () => {
+  const page = await mount();
+  await open(page);
+  await page.click(page.button("Cerrar"));
+  await page.settle(() => panel() === null);
+  const held = holdPreview();
+  page.context.records.listVersion = "next-synthetic-version";
+  await page.listChanged();
+  await page.settle(() => exportButton().getAttribute("aria-disabled") !== "true");
+  assert.equal(held.requests(), 0, "a change check alone does not warm a closed dialog");
+  await page.click(exportButton());
+  assert.equal(downloadButton()?.disabled, true);
+  assert.deepEqual(barSlots(), ["columns", "count", "download", "notice"]);
+  assert.doesNotMatch(dialogText(), /63 registros/);
+  held.release();
+  await page.settle(() => downloadButton()?.disabled === false);
+  assert.equal(held.requests(), 1);
+});
+
+test("keyboard focus warms the preview with the dialog still closed", async () => {
+  const page = await mount();
+  await act(async () => exportButton().focus());
+  await page.settle(() => previews(page).length === 1);
+  assert.ok(panel() === null);
+});
+
+test("an old in-flight preview cannot replace the current version's answer", async () => {
+  const page = await mount();
+  const live = globalThis.fetch;
+  let firstReply!: () => void;
+  const held = new Promise<void>((resolve) => { firstReply = resolve; });
+  let requests = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).endsWith("/reports/export/preview")) return live(input, init);
+    const which = ++requests;
+    const response = await live(input, init);
+    const data = await response.json();
+    if (which === 1) await held;
+    return Response.json({ ...data, table: { ...data.table, all: { ...data.table.all, record_count: which } } });
+  }) as typeof fetch;
+  await page.click(exportButton());
+  await page.settle(() => requests === 1);
+  page.context.records.listVersion = "next-synthetic-version";
+  await page.listChanged();
+  await page.settle(() => downloadButton()?.textContent?.trim() === "Exportar 2 registros");
+  await act(async () => { firstReply(); });
+  assert.equal(downloadButton()?.textContent?.trim(), "Exportar 2 registros");
+  assert.equal(requests, 2);
+});
+
+test("the report's no-606 answer hides that option before and after the preview", async () => {
+  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_export_form: null }) });
+  const held = holdPreview();
+  await page.click(exportButton());
+  assert.ok(exportMode("dgii") === null);
+  held.release();
+  await page.settle(() => downloadButton()?.disabled === false);
+  assert.ok(exportMode("dgii") === null, "the preview is not an alternative source for the offer");
+});
+
+test("a failed preview keeps options and the existing retry, without enabling download", async () => {
+  const page = await mount();
+  const live = globalThis.fetch;
+  let fails = true;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith("/reports/export/preview") && fails ? Response.json({ code: "business_report_unavailable" }, { status: 503 }) : live(input, init)
+  ) as typeof fetch;
+  await page.click(exportButton());
+  await page.settle(() => page.button("Reintentar") !== undefined);
+  assert.ok(exportMode("dgii") !== null);
+  assert.equal(page.button("CSV")?.disabled, false);
+  assert.equal(downloadButton()?.disabled, true);
+  fails = false;
+  await page.click(page.button("Reintentar"));
+  await page.settle(() => downloadButton()?.disabled === false);
+});
+
+test("one notice replaces the reserved bar and zero or extra notices use that same spot", async () => {
+  const page = await mount({ edit: fiscalBooks });
+  page.fixture.controls.bandejaCount = 1;
+  const held = holdPreview();
+  await page.click(exportButton());
+  assert.ok(noticeSlot() !== null && barSlots().includes("notice"));
+  held.release();
+  await page.settle(() => downloadButton()?.disabled === false);
+  assert.equal(noticeSlot()?.querySelectorAll("li").length, 1);
+  await page.click(exportMode("dgii"));
+  assert.equal(noticeSlot()?.querySelectorAll("li").length, 3);
+});
+
 
 test("DGII notice ignores table filters and Revisar clears them for the form currency", async () => {
   const initial = reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["purchase"], currencies: ["DOP"], q: "Proveedor 9", has_document: false, ready: false } });
@@ -462,24 +592,6 @@ test("sales offer only Lo que ves and keep the table selected", async () => {
   await page.click(downloadButton());
   await page.settle(() => page.downloads.length === 1);
   assert.equal(exports(page)[0].mode, "table");
-});
-
-test("the preview owns file choices independently of the tab family", async () => {
-  const page = await mount();
-  const original = globalThis.fetch;
-  globalThis.fetch = (async (input, init) => {
-    const response = await original(input, init);
-    if (String(input).endsWith("/reports/export/preview")) {
-      return Response.json({ ...await response.json(), dgii: null });
-    }
-    return response;
-  }) as typeof fetch;
-  try {
-    await open(page);
-    assert.match(dialogText(), /Exportar compras/);
-    assert.ok(document.querySelector('[data-testid="records-export-mode-dgii"]') === null);
-    assert.equal(document.querySelector<HTMLInputElement>('[data-testid="records-export-mode-table"] input')!.checked, true);
-  } finally { globalThis.fetch = original; }
 });
 
 test("Registros renders distinct server net, ITBIS and Total columns and its card uses only the net total", async () => {

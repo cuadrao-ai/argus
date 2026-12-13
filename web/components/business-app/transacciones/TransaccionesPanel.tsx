@@ -42,6 +42,7 @@ import { TransaccionesTray } from "./TransaccionesTray";
 import { useTransaccionesWords } from "./transacciones-words";
 import BusinessReportsPanel, { ConnectedBusinessReports, RecordsWorkspaceUnavailable, reportFiltersFromUi, reportPeriodFromUi } from "./BusinessReportsPanel";
 import RecordsExportPanel from "./RecordsExportPanel";
+import { exportPreviewGeneration } from "./records-export-preview";
 import { useRecordsExportJob, type ExportReview } from "./records-export-job";
 import { RecordsExportButton } from "./RecordsExportButton";
 import { clearRecordsExportRequest, useRecordsExportRequested } from "./records-export-request";
@@ -249,7 +250,7 @@ function LegacyTransaccionesPanel() {
           </>
         )}
         {saved && !localPaging ? <p data-testid="records-count" aria-live="polite" className="mt-4 text-[13px] text-[#56635e] dark:text-white/65">{t("business.transactions.layout.count", { count: visibleRecords?.length ?? 0 })}</p> : null}
-        {exporting && chosen?.permissions?.includes("export") ? <RecordsExportPanel panel={exporting} transport={source.mode === "fixture" ? sampleExportTransport : liveReportingTransport} onClose={() => exportJob.close()} onReviewFiscal={setReviewing} /> : null}
+        {exporting && chosen?.permissions?.includes("export") ? <RecordsExportPanel panel={exporting} generation={exportPreviewGeneration(exporting.scope, locale, records.listVersion ?? null)} transport={source.mode === "fixture" ? sampleExportTransport : liveReportingTransport} onClose={() => exportJob.close()} onReviewFiscal={setReviewing} /> : null}
         {trayMovement ? <TransaccionesTray key={tray?.run ? "run" : trayMovement.id} controller={controller} movement={trayMovement} phone={phone} returnFocusRef={trayRow} /> : null}
       </section>
     </PullToRefresh>

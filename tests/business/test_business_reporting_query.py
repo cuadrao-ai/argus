@@ -49,6 +49,16 @@ def run(rows, filters=None, **changes):
     )
 
 
+@pytest.mark.parametrize(
+    ("families", "form"),
+    [(["purchase"], "606"), (["sale"], None), ([], None), (["purchase", "sale"], None)],
+)
+def test_export_form_is_known_from_the_report_even_with_no_matching_rows(families, form):
+    answer = run([], ReportFilters(record_families=families))
+    assert answer.matching_count == 0
+    assert answer.model_dump(mode="json")["dgii_export_form"] == form
+
+
 def test_all_matches_are_counted_before_page_and_unknown_dates_are_honest():
     rows = [record(f"draft:{i:02}") for i in range(30)] + [
         record("unknown").model_copy(update={"report_date": None})
