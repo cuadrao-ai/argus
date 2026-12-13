@@ -32,7 +32,7 @@ from argus.api.client_ip import resolve_client_ip
 from argus.api.dependencies import problem
 from argus.api.rate_limits import SlidingWindowLimiter
 from argus.api.shortcuts_limits import WeightedWindow
-from argus.domain.household.errors import InvitationNotFound
+from argus.domain.business.beta_invites.errors import InvitationNotFound
 
 HOUR = 3600
 DAY = 86400

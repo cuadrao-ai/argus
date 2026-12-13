@@ -1,12 +1,4 @@
-"""Account deletion inside the Household owner (Lane 6, steps 1 and 4).
-
-Runs inside the deletion's one database transaction, on the caller's
-connection. For each household the person is still in: the admin role passes
-to the longest-standing remaining member, or the household closes (1.1); each
-shared plan they own passes to its longest-standing participant, and plans
-nobody else is in are deleted (1.2, 5.2); then the ordinary leave runs (1.3).
-Invite ids are cleared through the one Household-owned invite function (4).
-"""
+"""Erase references in retained storage before the auth account is removed."""
 
 from __future__ import annotations
 
@@ -14,15 +6,71 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from argus.domain.account_deletion.retained_plans import archive_owner, retain_membership
+
 
 @dataclass
-class HouseholdDeletionResult:
+class RetainedDataResult:
     households_left: int = 0
     households_closed: int = 0
     admin_handoffs: int = 0
     plans_handed_over: int = 0
     archives_passed_on: int = 0
     events: list[tuple[str, str, str | None, str]] = field(default_factory=list)
+
+
+def _close_scope(connection: Any, repository: Any, household_id: str, now: datetime) -> None:
+    for (member,) in connection.execute(
+        "select user_id from public.household_members where household_id=%s and left_at is null order by user_id",
+        (household_id,),
+    ).fetchall():
+        retain_membership(
+            connection, household_id, str(member), now, repository
+        )
+    for (owner,) in connection.execute(
+        "select distinct owner_user_id from public.household_plan_bindings where household_id=%s and departed_at is null and revoked_at is null order by owner_user_id",
+        (household_id,),
+    ).fetchall():
+        archive_owner(
+            connection, household_id, str(owner), now, repository
+        )
+    connection.execute(
+        "update public.households set status = 'closed', closed_at = %s"
+        " where id = %s and status = 'active'",
+        (now, household_id),
+    )
+    connection.execute(
+        "update public.household_members set left_at = %s"
+        " where household_id = %s and left_at is null",
+        (now, household_id),
+    )
+    connection.execute(
+        "update public.household_invitations set revoked_at = %s"
+        " where household_id = %s and revoked_at is null and accepted_at is null",
+        (now, household_id),
+    )
+    connection.execute(
+        "update public.household_account_grants set revoked_at = %s"
+        " where household_id = %s and revoked_at is null",
+        (now, household_id),
+    )
+
+
+def _end_membership(connection: Any, repository: Any, household_id: str, user_id: str, now: datetime) -> None:
+    retain_membership(
+        connection, household_id, user_id, now, repository
+    )
+    archive_owner(connection, household_id, user_id, now, repository)
+    connection.execute(
+        "update public.household_members set left_at = %s"
+        " where household_id = %s and user_id = %s and left_at is null",
+        (now, household_id, user_id),
+    )
+    connection.execute(
+        "update public.household_account_grants set revoked_at = %s"
+        " where household_id = %s and revoked_at is null and (owner_user_id = %s or recipient_membership_id in (select id from public.household_members where household_id=%s and user_id=%s))",
+        (now, household_id, user_id, household_id, user_id),
+    )
 
 
 def _successor(
@@ -48,12 +96,12 @@ def _active_members(connection: Any, household_id: str, user_id: str) -> list[st
     ]
 
 
-def leave_every_household(
+def clear_memberships(
     connection: Any, repository: Any, *, user_id: str, now: datetime
-) -> HouseholdDeletionResult:
+) -> RetainedDataResult:
     """Steps 1.1 to 1.3 for every household the person is still in."""
 
-    result = HouseholdDeletionResult()
+    result = RetainedDataResult()
     households = [
         str(hid)
         for (hid,) in connection.execute(
@@ -81,7 +129,7 @@ def leave_every_household(
             )
         if not others:
             # 1.1: nobody is left, so the household closes (decision 15).
-            repository._close_locked(connection, household_id=household_id)
+            _close_scope(connection, repository, household_id, now)
             result.households_closed += 1
             continue
         if admin is not None and str(admin) == user_id:
@@ -92,7 +140,7 @@ def leave_every_household(
             )
             result.admin_handoffs += 1
         # 1.3: the ordinary leave rules (retain_membership, archive_owner, grants).
-        repository._end_membership(connection, household_id=household_id, user_id=user_id)
+        _end_membership(connection, repository, household_id, user_id, now)
         result.households_left += 1
         for mid in others:
             result.events.append((household_id, mid, None, "member_deleted"))
@@ -180,7 +228,7 @@ def return_future_responsibilities(
 
 
 def forget_invite_party(connection: Any, *, user_id: str) -> None:
-    """Step 4: the one Household-owned writer for the invite tables."""
+    """Erase personal identifiers in invitation records."""
 
     connection.execute("select argus_private.forget_invite_party(%s)", (user_id,))
 

@@ -23,8 +23,8 @@ from argus.domain.ingestion.plaid.adapter import PlaidAdapter
 from argus.domain.ingestion.plaid.client import PlaidError
 from argus.domain.ingestion.secrets import SecretBox, SecretUnreadable
 
-from tests.household.financial_fixtures import DSN, NOW
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
+from tests.account_deletion_fixtures import DSN, NOW
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_fk_census_postgres import (
     _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
 )
@@ -92,7 +92,7 @@ def _hub(lane, box: SecretBox, google: _Google, plaid: _Plaid) -> IngestionHub: 
     )
 
     hub = IngestionHub(
-        PostgresConnectionRepository(lane[0]._repository._pool),  # noqa: SLF001
+        PostgresConnectionRepository(lane[0].pool),  # noqa: SLF001
         box=box,
         sink=None,
         clock=lambda: NOW,

@@ -26,30 +26,21 @@ from argus.domain.recording.service import FinancialAccountService
 from psycopg_pool import ConnectionPool
 
 from tests.account_deletion_census import PROTECTED_HISTORY, sweep, user_columns
-from tests.account_deletion_retained_rows import seed_retired_memory_state
+from tests.account_deletion_fixtures import DSN, NOW, account, key
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
+from tests.account_deletion_retained_rows import (
+    add_retained_member,
+    seed_allocation,
+    seed_contribution,
+    seed_departure,
+    seed_grant,
+    seed_invitation_history,
+    seed_plan,
+    seed_retained_group,
+    seed_retired_memory_state,
+)
+from tests.beta_invite_fixtures import TEST_CODE_SECRET
 from tests.financial_accounts.test_assets import create as create_asset
-from tests.household import planning_schemas as wire
-from tests.household.financial_fixtures import (
-    DSN,
-    NOW,
-    TEST_CODE_SECRET,
-    account,
-    key,
-    share,
-)
-from tests.household.financial_fixtures import command as household_command
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.household.schemas import CreateHouseholdRequest
-from tests.household.shared_plan_fixtures import (
-    accept,
-    create,
-    invitation,
-    leave,
-    money,
-    request,
-    scene,
-)
-from tests.household.shared_plan_fixtures import command as plan_command
 from tests.test_guest_cleanup_postgres import _seed_complete_expired_guest_graph
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
@@ -59,7 +50,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required"
 def _invite_code_secret(monkeypatch):  # noqa: ANN001, ANN202
     """The world makes household invitations, whose codes need the secret (#794).
 
-    Same test secret as tests/household; it passes the placeholder floor.
+    Synthetic signer secret for the retained invite fixture.
     """
     monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", TEST_CODE_SECRET)
     monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET_PREVIOUS", raising=False)
@@ -106,27 +97,6 @@ CATALOG_ONLY_RESTRICT = (
 # --------------------------------------------------------------------------- #
 
 
-def _plan_as(s, actor, actor_mid, kind, participants, responsibilities, definition):
-    return s["plans"].create(
-        actor,
-        s["hid"],
-        kind,
-        wire.CreatePlan(
-            membership_id=actor_mid,
-            expected_authorization_version=s["households"]
-            .get(user_id=actor, household_id=s["hid"])
-            .version,
-            definition=definition,
-            participants=[dict(membership_id=m) for m in participants],
-            responsibilities=[
-                dict(membership_id=m, amount=amount, agreed_date=NOW.date())
-                for m, amount in responsibilities
-            ],
-        ),
-        key(),
-    )["plan"]
-
-
 def _bill(account_id):
     return dict(
         kind="bill",
@@ -150,175 +120,55 @@ def _goal(source, destination):
     )
 
 
-def _occurrence(plan):
-    return plan["occurrences"][0]["id"]
-
-
-def _allocate(s, actor, plan, account_id, amount="15"):
-    version = (
-        s["records"]
-        .get_account(user_id=actor, account_id=account_id, scope=PERSONAL)
-        .account.version
-    )
-    return s["plans"].allocate(
-        actor,
-        s["hid"],
-        "goal",
-        str(plan["ref"]["id"]),
-        plan_command(
-            s,
-            actor,
-            plan,
-            wire.AllocationWrite,
-            account_id=account_id,
-            amount=amount,
-            expected_account_versions={account_id: version},
-        ),
-        key(),
-    )
-
-
 def build_world(services, pool):  # noqa: ANN001
-    s = scene(services)  # H1: A admin, B member; A and B accounts
-    a, b, c = s["a"], s["b"], s["c"]
-    households, records = s["households"], s["records"]
+    from argus.domain.business.beta_invites.invite_codes import CodeHasher
 
-    # Groups: account grants both ways inside H1.
-    share(households, a, s["hid"], s["aa"], s["bmid"], "edit")
-    share(households, b, s["hid"], s["ba"], s["amid"])
+    _, records, (a, b, c) = services
+    aa, ad, ba, bd = [account(records, owner) for owner in (a, a, b, b)]
+    loan = account(records, a, kind="other_debt")
+    with pool.connection() as db, db.transaction():
+        h1, amid = seed_retained_group(db, a, "First")
+        bmid = add_retained_member(db, h1, b, "Bob")
+        cmid = add_retained_member(db, h1, c, "Charlie")
+        h2, b2 = seed_retained_group(db, b, "Second")
+        a2 = add_retained_member(db, h2, a, "Alice")
+        hasher = CodeHasher.from_secrets(TEST_CODE_SECRET)
+        for group, sender, member, receiver in ((h1,a,bmid,b),(h1,a,cmid,c),(h2,b,a2,a)):
+            seed_invitation_history(db, group, sender, member, receiver, NOW, hasher)
 
-    # Plans A owns, shared with B: one of each kind; B contributes money.
-    owned = {kind: create(s, kind) for kind in ("budget", "bill", "goal", "debt")}
-    money(
-        s,
-        a,
-        owned["bill"],
-        request("expense", s["aa"], "20"),
-        "bill_payment",
-        _occurrence(owned["bill"]),
-    )
-    money(s, b, owned["budget"], request("expense", s["ba"], "15"), "spending")
-    money(
-        s,
-        b,
-        owned["bill"],
-        request("expense", s["ba"], "10"),
-        "bill_payment",
-        _occurrence(owned["bill"]),
-    )
-    share(households, a, s["hid"], s["ad"], s["bmid"], "edit")
-    money(
-        s,
-        b,
-        owned["goal"],
-        request("transfer", s["ba"], "25", s["ad"]),
-        "goal_saving",
-        _occurrence(owned["goal"]),
-    )
-    _allocate(s, b, owned["goal"], s["bd"])  # B's account backs A's goal
+        for aid, owner, sender, receiver in ((aa,a,amid,bmid),(ba,b,bmid,amid),(ad,a,amid,bmid),(bd,b,bmid,amid)):
+            seed_grant(db, h1, aid, owner, sender, receiver)
+        schedule = dict(cadence="once", start_date=NOW.date().isoformat())
+        owned = {}
+        for kind, fields in {
+            "budget": dict(name="Shared groceries", limit="100", currency="DOP", month=NOW.strftime("%Y-%m"), account_ids=[aa], category_ids=[], include_uncategorized=True),
+            "bill": _bill(aa),
+            "goal": _goal(aa, ad),
+            "debt": dict(name="Shared debt", debt_account_id=loan, source_account_id=aa, amount="100", schedule=schedule),
+        }.items():
+            owned[kind] = seed_plan(db, records, h1, a, amid, kind, fields, [bmid], [(amid,7000),(bmid,3000)])
+        seed_contribution(db, records, owned["bill"], a, amid, aa, "20")
+        seed_contribution(db, records, owned["budget"], b, bmid, ba, "15")
+        seed_contribution(db, records, owned["bill"], b, bmid, ba, "10")
+        seed_contribution(db, records, owned["goal"], b, bmid, ba, "25", target=ad)
+        seed_allocation(db, owned["goal"], b, bmid, bd)
 
-    # Plans B owns in H1 where A has a part: A's amounts, A's responsibility.
-    b_bill = _plan_as(
-        s,
-        b,
-        s["bmid"],
-        "bill",
-        [s["amid"]],
-        [(s["bmid"], "50"), (s["amid"], "50")],
-        _bill(s["ba"]),
-    )
-    money(
-        s,
-        a,
-        b_bill,
-        request("expense", s["aa"], "30"),
-        "bill_payment",
-        _occurrence(b_bill),
-    )
-    b_goal = _plan_as(
-        s,
-        b,
-        s["bmid"],
-        "goal",
-        [s["amid"]],
-        [(s["bmid"], "50"), (s["amid"], "50")],
-        _goal(s["ba"], s["bd"]),
-    )
-    share(households, b, s["hid"], s["bd"], s["amid"], "edit")
-    money(
-        s,
-        a,
-        b_goal,
-        request("transfer", s["aa"], "40", s["bd"]),
-        "goal_saving",
-        _occurrence(b_goal),
-    )
-    _allocate(s, a, b_goal, s["ad"])  # A's account backs B's goal
+        b_bill = seed_plan(db, records, h1, b, bmid, "bill", _bill(ba), [amid], [(bmid,5000),(amid,5000)])
+        seed_contribution(db, records, b_bill, a, amid, aa, "30")
+        b_goal = seed_plan(db, records, h1, b, bmid, "goal", _goal(ba, bd), [amid], [(bmid,5000),(amid,5000)])
+        seed_contribution(db, records, b_goal, a, amid, aa, "40", target=bd)
+        seed_allocation(db, b_goal, a, amid, ad)
 
-    # #773 archive on a plan A owns: C joins H1, contributes, then leaves.
-    cmid = accept(s, c, invitation(s, a))
-    ca = account(records, c)
-    archived = _plan_as(
-        s,
-        a,
-        s["amid"],
-        "bill",
-        [s["bmid"], cmid],
-        [(s["amid"], "40"), (s["bmid"], "30"), (cmid, "30")],
-        _bill(s["aa"]),
-    )
-    money(
-        dict(s, c=c),
-        c,
-        archived,
-        request("expense", ca, "5"),
-        "bill_payment",
-        _occurrence(archived),
-    )
-    leave(s, c)
-
-    # H2: B is admin, A was a member who contributed to B's plan and left, so
-    # the archive pins A's own activity under B's binding.
-    h2 = household_command(
-        households,
-        b,
-        "create",
-        lambda: households.create(
-            user_id=b, request=CreateHouseholdRequest(name="Second", display_name="Bob")
-        ),
-    ).household_id
-    s2 = dict(s, hid=h2)
-    s2["bmid"] = households.get(user_id=b, household_id=h2).membership_id
-    s2["amid"] = accept(s2, a, invitation(s2, b))
-    h2_bill = _plan_as(
-        s2,
-        b,
-        s2["bmid"],
-        "bill",
-        [s2["amid"]],
-        [(s2["bmid"], "60"), (s2["amid"], "40")],
-        _bill(s["ba"]),
-    )
-    money(
-        s2,
-        a,
-        h2_bill,
-        request("expense", s["aa"], "12"),
-        "bill_payment",
-        _occurrence(h2_bill),
-    )
-    bx = account(records, b)
-    h2_goal = _plan_as(
-        s2,
-        b,
-        s2["bmid"],
-        "goal",
-        [s2["amid"]],
-        [(s2["bmid"], "60"), (s2["amid"], "40")],
-        _goal(s["ba"], bx),
-    )
-    _allocate(s2, a, h2_goal, s["aa"])
-    leave(s2, a)
+    ca, bx = account(records, c), account(records, b)
+    with pool.connection() as db, db.transaction():
+        archived = seed_plan(db, records, h1, a, amid, "bill", _bill(aa), [bmid,cmid], [(amid,4000),(bmid,3000),(cmid,3000)])
+        seed_contribution(db, records, archived, c, cmid, ca, "5")
+        seed_departure(db, h1, cmid, NOW)
+        h2_bill = seed_plan(db, records, h2, b, b2, "bill", _bill(ba), [a2], [(b2,6000),(a2,4000)])
+        seed_contribution(db, records, h2_bill, a, a2, aa, "12")
+        h2_goal = seed_plan(db, records, h2, b, b2, "goal", _goal(ba, bx), [a2], [(b2,6000),(a2,4000)])
+        seed_allocation(db, h2_goal, a, a2, aa)
+        seed_departure(db, h2, a2, NOW)
 
     # A's own private rows outside households.
     PostgresConnectionRepository(pool).create(
@@ -345,7 +195,7 @@ def build_world(services, pool):  # noqa: ANN001
         )
         conn.execute(
             "insert into public.feedback(user_id,type,message,context) values (%s,'account_deletion_request','Borrar',%s)",
-            (a, json.dumps({"account_email": f"household-{a}@example.test"})),
+            (a, json.dumps({"account_email": f"erasure-{a}@example.test"})),
         )
     with psycopg.connect(DSN, autocommit=True) as conn:
         seed_retired_memory_state(conn, a)
@@ -382,7 +232,7 @@ def build_world(services, pool):  # noqa: ANN001
             str(r[0])
             for r in conn.execute(
                 "select id from public.household_plan_bindings where household_id=any(%s::uuid[])",
-                ([s["hid"], h2],),
+                ([h1, h2],),
             ).fetchall()
         }
         a_side = {
@@ -395,9 +245,13 @@ def build_world(services, pool):  # noqa: ANN001
         a=a,
         b=b,
         c=c,
-        households=[s["hid"], h2],
+        aa=aa,
+        ba=ba,
+        amid=amid,
+        bmid=bmid,
+        households=[h1, h2],
         own=a_side,
-        b_markers={b, s["hid"], h2} | b_side | bindings,
+        b_markers={b, h1, h2} | b_side | bindings,
     )
 
 

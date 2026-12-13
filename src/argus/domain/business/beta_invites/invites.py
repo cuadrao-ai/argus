@@ -12,8 +12,8 @@ from uuid import UUID, uuid4
 
 from psycopg_pool import ConnectionPool
 
-from argus.domain.household import invite_record as record
-from argus.domain.household.errors import (
+from argus.domain.business.beta_invites import invite_record as record
+from argus.domain.business.beta_invites.errors import (
     BetaInviteRequired,
     BetaQuotaExhausted,
     FounderRequired,
@@ -25,7 +25,7 @@ from argus.domain.household.errors import (
     InviteRuleViolation,
     VerifiedUserRequired,
 )
-from argus.domain.household.invite_codes import (
+from argus.domain.business.beta_invites.invite_codes import (
     INVITE_TTL,
     CodeHasher,
     InviteSettings,
@@ -37,7 +37,7 @@ from argus.domain.household.invite_codes import (
     store_code,
     unique_code,
 )
-from argus.domain.household.invite_schemas import (
+from argus.domain.business.beta_invites.invite_schemas import (
     BetaAccess,
     BetaInviteCreated,
     BetaInviteCreatedResponse,
@@ -559,7 +559,7 @@ class PostgresInviteStore:
                     "select r.kind,count(*),count(distinct r.sender_ref),count(r.accepted_at),"
                     f" count(*) filter (where r.accepted_at is not null and {onward})"
                     " from public.invite_referrals r"
-                    " where r.kind in ('beta','household') group by r.kind"
+                    " where r.kind='beta' group by r.kind"
                 ).fetchall()
             }
             links = c.execute(
@@ -584,7 +584,6 @@ class PostgresInviteStore:
 
         return NetworkNumbers(
             beta=numbers("beta"),
-            household=numbers("household"),
             group_links=[
                 GroupLinkNumbers(
                     id=str(r[0]),

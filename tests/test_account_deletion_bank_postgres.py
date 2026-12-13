@@ -30,9 +30,9 @@ from argus.domain.business.purge import PostgresBusinessPurge
 from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
+from tests.account_deletion_fixtures import DSN, NOW
+from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.business_cleanup import delete_spaces
-from tests.household.financial_fixtures import DSN, NOW
-from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_api_postgres import (
     URL,
     _bearer,

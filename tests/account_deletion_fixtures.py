@@ -1,4 +1,4 @@
-"""Shared UUID-owned Household fixtures for disposable PostgreSQL tests."""
+"""Disposable identities and retained-data teardown for erasure tests."""
 
 import os
 from datetime import datetime, timedelta, timezone
@@ -6,21 +6,16 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from argus.domain.household.repository import FinancialAccountLookup
+from argus.domain.account_deletion.connections import DeletionConnections
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording.postgres_repository import PostgresFinancialAccountRepository
 from argus.domain.recording.records import OpeningWrite
 from argus.domain.recording.repository import NewAccount
 from psycopg_pool import ConnectionPool
 
-from .legacy_rows import LegacyHouseholdRows
-from .legacy_service import HouseholdService
-from .schemas import CreateHouseholdRequest, Recipient
-
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
 NOW = datetime.now(timezone.utc)
-TEST_CODE_SECRET = "household-tests-invite-code-secret-0123456789"
 
 
 def database_now() -> datetime:
@@ -33,25 +28,18 @@ def key():
 
 
 @pytest.fixture
-def lane(monkeypatch):
-    monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", TEST_CODE_SECRET)
-    monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET_PREVIOUS", raising=False)
+def lane():
     users = [key() for _ in range(3)]
     pool = ConnectionPool(DSN, min_size=1, max_size=5)
     records = PostgresFinancialAccountRepository(pool)
-    service = HouseholdService(
-        LegacyHouseholdRows(
-            pool, FinancialAccountLookup(records), clock=lambda: NOW
-        )
-    )
     with pool.connection() as c:
         for uid in users:
             c.execute(
                 "insert into auth.users(id,email,is_anonymous) values(%s,%s,false)",
-                (uid, f"household-{uid}@example.test"),
+                (uid, f"erasure-{uid}@example.test"),
             )
     try:
-        yield service, records, users
+        yield DeletionConnections(pool), records, users
     finally:
         with pool.connection() as c, c.transaction():
             hids = [
@@ -60,9 +48,7 @@ def lane(monkeypatch):
                     "select id from households where created_by=any(%s::uuid[])", (users,)
                 ).fetchall()
             ]
-            from tests.household.shared_cleanup import cleanup
-
-            cleanup(c, users, hids)
+            clear_retained_rows(c, users, hids)
             c.execute(
                 "delete from household_command_receipts where actor_id=any(%s::uuid[])",
                 (users,),
@@ -76,53 +62,16 @@ def lane(monkeypatch):
                 (hids,),
             )
             c.execute(
+                "delete from public.household_deletion_events where household_id=any(%s::uuid[])",
+                (hids,),
+            )
+            c.execute(
                 "delete from household_members where household_id=any(%s::uuid[])",
                 (hids,),
             )
             c.execute("delete from households where id=any(%s::uuid[])", (hids,))
             c.execute("delete from auth.users where id=any(%s::uuid[])", (users,))
         pool.close()
-
-
-def command(s, actor, operation, action, hid=None, body=None, k=None):
-    if body is None:
-        body = (
-            {"expected_version": s.get(user_id=actor, household_id=hid).version}
-            if hid
-            else {}
-        )
-    return s.execute(
-        actor=actor,
-        operation=operation,
-        key=k or key(),
-        body=body,
-        household_id=hid,
-        action=action,
-    )
-
-
-def setup(lane):
-    s, records, (a, b, other) = lane
-    h = command(
-        s,
-        a,
-        "create",
-        lambda: s.create(
-            user_id=a,
-            request=CreateHouseholdRequest(name="Fixture", display_name="Alice"),
-        ),
-    )
-    hid = h.household_id
-    invitation = command(
-        s, a, "invite", lambda: s.invite(user_id=a, household_id=hid), hid
-    ).invitation
-    accepted = command(
-        s,
-        b,
-        "accept",
-        lambda: s.accept(user_id=b, token=invitation.token, display_name="Bob"),
-    )
-    return hid, accepted.membership_id, invitation.token
 
 
 def account(records, owner, amount=1000, currency="DOP", share=10000, kind="checking"):
@@ -145,16 +94,60 @@ def account(records, owner, amount=1000, currency="DOP", share=10000, kind="chec
     ).stored.account.id
 
 
-def share(s, actor, hid, aid, mid, permission="view"):
-    return command(
-        s,
-        actor,
-        "share:" + aid,
-        lambda: s.replace_grants(
-            user_id=actor,
-            household_id=hid,
-            account_id=aid,
-            recipients=[Recipient(membership_id=mid, permission=permission)],
-        ),
-        hid,
+def clear_retained_rows(c, users, hids=()):
+    ids = list(users)
+    bindings = [
+        r[0]
+        for r in c.execute(
+            "select id from public.household_plan_bindings where owner_user_id=any(%s::uuid[]) or household_id=any(%s::uuid[])",
+            (ids, list(hids)),
+        ).fetchall()
+    ]
+    c.execute(
+        "delete from public.household_plan_receipts where actor_id=any(%s::uuid[]) or binding_id=any(%s::uuid[])",
+        (ids, bindings),
+    )
+    for table in (
+        "household_plan_archived_claims",
+        "household_plan_archived_allocations",
+        "household_plan_archived_activities",
+    ):
+        c.execute(
+            f"delete from public.{table} where binding_id=any(%s::uuid[])", (bindings,)
+        )
+    c.execute(
+        "delete from public.financial_plan_links where user_id=any(%s::uuid[]) or activity_owner_id=any(%s::uuid[]) or binding_id=any(%s::uuid[])",
+        (ids, ids, bindings),
+    )
+    c.execute(
+        "delete from public.financial_goal_allocation_revisions where goal_owner_id=any(%s::uuid[]) or account_owner_id=any(%s::uuid[])",
+        (ids, ids),
+    )
+    c.execute(
+        "delete from public.financial_goal_allocations where goal_owner_id=any(%s::uuid[]) or account_owner_id=any(%s::uuid[])",
+        (ids, ids),
+    )
+    c.execute(
+        "delete from public.financial_plan_responsibilities where owner_id=any(%s::uuid[])",
+        (ids,),
+    )
+    c.execute(
+        "delete from public.household_plan_participants where binding_id=any(%s::uuid[])",
+        (bindings,),
+    )
+    c.execute(
+        "delete from public.household_plan_bindings where id=any(%s::uuid[])", (bindings,)
+    )
+    c.execute(
+        "delete from public.financial_plan_definition_revisions where owner_id=any(%s::uuid[])",
+        (ids,),
+    )
+    unexpected = c.execute(
+        "select 1 from public.financial_activity_memberships where user_id=any(%s::uuid[]) and not(record_owner_id=any(%s::uuid[]))",
+        (ids, ids),
+    ).fetchone()
+    assert not unexpected, "Synthetic cleanup must not remove another identity's history"
+    c.execute(
+        "delete from public.financial_activity_memberships where user_id=any(%s::uuid[])",
+        (ids,),
     )

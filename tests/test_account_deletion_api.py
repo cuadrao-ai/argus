@@ -176,7 +176,6 @@ def durable_builder(monkeypatch, faker):  # noqa: ANN001, ANN201
     )
     monkeypatch.setattr(api_state, "supabase_gateway", MagicMock())
     monkeypatch.setattr(runtime, "deletion_pool", MagicMock())
-    monkeypatch.setattr(runtime, "household_repository", MagicMock())
     monkeypatch.setattr(runtime, "standalone_revoker", MagicMock())
     monkeypatch.setattr(runtime, "standalone_apple", MagicMock())
     return runtime
@@ -453,11 +452,13 @@ def test_deletion_does_not_need_an_invite_store(enabled, monkeypatch) -> None:  
 
 
 def test_the_deletion_repository_is_built_without_any_feature_service() -> None:
-    from argus.api.account_deletion_runtime import household_repository
-    from argus.domain.household.postgres import PostgresHouseholdRepository
+    from argus.domain.account_deletion.connections import DeletionConnections
 
-    repository = household_repository(MagicMock())
-    assert isinstance(repository, PostgresHouseholdRepository)
+    pool = MagicMock()
+    connections = DeletionConnections(pool)
+    with connections.connection() as outer, connections.connection() as inner:
+        assert inner is outer
+    pool.connection.assert_called_once_with()
 
 
 def test_fresh_apple_code_uses_current_session(enabled):
@@ -521,7 +522,7 @@ def test_unreadable_admission_state_is_unavailable_not_accepted(enabled, code):
     households.connection.side_effect = RuntimeError("database unavailable")
     admin = MagicMock()
     service = AccountDeletionService(
-        households=households, auth_admin=admin, revoker=None, analytics=MagicMock()
+        connections=households, auth_admin=admin, revoker=None, analytics=MagicMock()
     )
     body = {"confirm": True}
     if code is not None:

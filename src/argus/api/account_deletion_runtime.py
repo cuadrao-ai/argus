@@ -1,7 +1,7 @@
 """Builds the account deletion command from durable dependencies only.
 
 Deletion borrows the process Business pool independently of product flags.
-Stored Household data is still cleaned up by account erasure. The running
+Account erasure still removes references from retained storage. The running
 surfaces are reused when they're up (the ingestion hub, #793's Apple service);
 when they're off, revoke-only stand-ins are built from the same environment, so
 a token stored while a feature was on is still revoked rather than stranded.
@@ -47,21 +47,6 @@ def deletion_pool(database_url: str) -> Any:
     from argus.api.business_database import business_pool
 
     return business_pool(database_url)
-
-
-def household_repository(pool: Any) -> Any:
-    """The household repository deletion runs its transaction through; it
-    needs the accounts repository for archive copies, nothing gated."""
-
-    from argus.domain.household.postgres import PostgresHouseholdRepository
-    from argus.domain.household.repository import FinancialAccountLookup
-    from argus.domain.recording.postgres_repository import (
-        PostgresFinancialAccountRepository,
-    )
-
-    return PostgresHouseholdRepository(
-        pool, FinancialAccountLookup(PostgresFinancialAccountRepository(pool))
-    )
 
 
 def standalone_revoker() -> Any:
@@ -140,6 +125,7 @@ def build_service(
     apple: Any | None = None,
 ) -> Any:
     from argus.domain.account_deletion.auth_admin import SupabaseAuthAdmin
+    from argus.domain.account_deletion.connections import DeletionConnections
     from argus.domain.account_deletion.service import AccountDeletionService
     from argus.domain.ingestion.documents.objects import SupabaseSourceObjects
     from argus.domain.ingestion.secrets import SecretBox, SecretBoxUnavailable
@@ -159,7 +145,7 @@ def build_service(
     except SecretBoxUnavailable:
         box = None
     return AccountDeletionService(
-        households=household_repository(pool),
+        connections=DeletionConnections(pool),
         auth_admin=SupabaseAuthAdmin(supabase_client),
         revoker=revoker or standalone_revoker(),
         analytics=analytics_deletion_from_env(),

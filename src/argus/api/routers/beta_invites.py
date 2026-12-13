@@ -12,7 +12,7 @@ from argus.api.beta_invites import (
     require_invites_context,
 )
 from argus.api.routers.financial_accounts import _required_idempotency_key
-from argus.domain.household import invite_schemas as invites
+from argus.domain.business.beta_invites import invite_schemas as invites
 from argus.domain.idempotency import canonical_hash
 
 router = APIRouter(prefix="/api/v1", tags=["beta invites"])

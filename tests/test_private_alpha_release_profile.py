@@ -64,7 +64,7 @@ def _settings_tool(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_invite_code_surfaces_are_declared_off_by_default() -> None:
-    from argus.domain.household.invite_codes import CODE_FLAGS
+    from argus.domain.business.beta_invites.invite_codes import CODE_FLAGS
 
     production = _production("api")
     for flag in CODE_FLAGS:

@@ -22,6 +22,57 @@ from argus.domain.recording.schemas import account_response
 from argus.domain.recording.service import FinancialAccountService
 
 
+def _required_account_ids(
+    records: list[StoredAccount], request: MoneyRequest, activity_id: str | None
+) -> set[str]:
+    required = {
+        a
+        for a in (
+            request.account_id,
+            request.source_account_id,
+            request.destination_account_id,
+        )
+        if a
+    }
+    required.update(request.expected_versions)
+    required.update(a.account_id for a in request.coverage)
+    links = {
+        a
+        for a in (
+            activity_id,
+            request.purchase_activity_id,
+            request.reversal_of_activity_id,
+        )
+        if a
+    }
+    history = groups(records)
+    # Both directions and every revision matter when a correction drops old legs.
+    changed = True
+    while changed:
+        changed = False
+        for aid, revisions in history.items():
+            references = {
+                ref
+                for legs in revisions.values()
+                for _, __, rev in legs
+                for ref in (rev.purchase_activity_id, rev.reversal_of_activity_id)
+                if ref
+            }
+            if aid in links or references & links:
+                before = len(links)
+                links.add(aid)
+                links.update(references)
+                changed = changed or len(links) != before
+    if links - set(history):
+        raise AccountNotFound()
+    for aid in links:
+        required.update(
+            s.account.id for legs in history[aid].values() for s, _, __ in legs
+        )
+    return required
+
+
+
 class MoneyService:
     def __init__(self, accounts: FinancialAccountService) -> None:
         self.accounts = accounts
@@ -252,9 +303,7 @@ class MoneyService:
             )
         canonical = getattr(records, "canonical", None)
         if canonical is not None:
-            from argus.domain.household.access import dependencies
-
-            ids = dependencies(canonical.records, request, activity_id)
+            ids = _required_account_ids(canonical.records, request, activity_id)
             if not ids <= {s.account.id for s in records}:
                 raise AccountNotFound()
 

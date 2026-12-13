@@ -42,7 +42,6 @@ class ImportTx(Protocol):
     def delete_observation(self, observation_id: str) -> None: ...
     def put_link(self, link: AccountLink) -> None: ...
     def delete_links(self, connection_id: str) -> None: ...
-    def account_shared(self, account_id: str) -> bool: ...
 
 
 class ImportStore(Protocol):
@@ -181,10 +180,6 @@ class _MemoryTx:
             k for k in self._s.links if k[0] == self._user and k[1] == connection_id
         ]:
             del self._s.links[key]
-
-    def account_shared(self, account_id: str) -> bool:
-        # Household sharing exists only in durable mode.
-        return False
 
 
 class InMemoryImportStore:

@@ -118,57 +118,21 @@ def test_database_refuses_two_imports_for_one_record(world):
                 )
 
 
-def test_household_scope_is_shown_and_never_granted_by_importing(world, other_world):
-    """Connecting and importing share nothing; an explicitly shared account
-    is named as shared before the person confirms."""
-
+def test_importing_never_grants_access_to_another_user(world, other_world):
     from tests.ingestion.reconcile_cases import new_account
 
-    private, shared_card = new_account(world), new_account(world)
+    account = new_account(world)
     bank = world.connect("plaid")
     submit(world, bank, plaid(bank, "txn-1"))
-    with psycopg.connect(shared.DSN) as connection, connection.transaction():
-        household = connection.execute(
-            "insert into public.households(created_by, admin_user_id) values (%s, %s) returning id",
-            (world.user, world.user),
-        ).fetchone()[0]
-        owner_member, other_member = (
-            connection.execute(
-                "insert into public.household_members(household_id, user_id) values (%s, %s) returning id",
-                (household, user),
-            ).fetchone()[0]
-            for user in (world.user, other_world.user)
-        )
-        connection.execute(
-            "insert into public.household_account_grants(household_id, account_id, owner_user_id,"
-            " owner_membership_id, recipient_membership_id) values (%s, %s, %s, %s, %s)",
-            (household, shared_card, world.user, owner_member, other_member),
-        )
     [event] = world.recon.list(user_id=world.user, states=("open",), scope=PERSONAL)
-    assert event["account_shared_with_household"] is None
-    event = world.recon.resolve(
+    resolved = world.recon.resolve(
         user_id=world.user,
         event_id=event["id"],
         version=event["version"],
-        changes={"account_id": private},
+        changes={"account_id": account},
         scope=PERSONAL,
     )
-    assert event["account_shared_with_household"] is False
-    event = world.recon.resolve(
-        user_id=world.user,
-        event_id=event["id"],
-        version=event["version"],
-        changes={"account_id": shared_card},
-        scope=PERSONAL,
-    )
-    assert event["account_shared_with_household"] is True
-    with psycopg.connect(shared.DSN) as connection:
-        grants = connection.execute(
-            "select count(*) from public.household_account_grants where owner_user_id = %s",
-            (world.user,),
-        ).fetchone()[0]
-        connection.execute("delete from public.households where id = %s", (household,))
-    assert grants == 1  # importing created no grant
+    assert resolved["facts"]["account_id"] == account
     assert (
         other_world.recon.list(user_id=other_world.user, states=("open",), scope=PERSONAL)
         == []
