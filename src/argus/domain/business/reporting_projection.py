@@ -39,6 +39,7 @@ from argus.domain.business.document_type import SALE, direction
 from argus.domain.business.fiscal_identity import (
     client_required,
     identity_digits,
+    ncf_code,
     normalized_ncf,
     normalized_taxpayer_id,
     valid_foreign_id,
@@ -314,7 +315,7 @@ def project(
         include_606=fiscal_inclusion(marks),
         dgii_606=purchase,
         document_kind=document_kind,
-        fiscal_classification=fiscal_number[:3]
+        fiscal_classification=ncf_code(fiscal_number)
         if fiscal_number
         else "no_comprobante"
         if value(facts, "receipt_state") == "no_receipt"
