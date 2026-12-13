@@ -2388,7 +2388,9 @@ is off and the dialog says so.
 
 Notices sit inside the chosen card, only when their count is above zero, 10px
 apart. Each action sits in its own column at the right, and the text wraps on
-the left.
+the left. Exportar fits on open and keeps that frame as preview counts arrive.
+It reserves one notice slot while loading. Additional notices scroll inside
+the body while the download action stays in the footer.
 
 - The 606 card names the suppliers whose RNC is not active or not verified,
   with Ver proveedores.

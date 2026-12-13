@@ -362,6 +362,22 @@ test("a failed preview keeps options and the existing retry, without enabling do
   await page.settle(() => downloadButton()?.disabled === false);
 });
 
+test("the zero-row result stays inside the scrollable body, not the download footer", async () => {
+  const initial = reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"], q: "synthetic-no-match", currencies: ["DOP"] } });
+  const page = await mount({ initial });
+  const held = holdPreview();
+  await page.click(exportButton());
+  const slot = noticeSlot();
+  assert.ok(slot !== null);
+  const reserved = slot?.className;
+  held.release();
+  await page.settle(() => dialogText().includes("No hay registros para exportar"));
+  assert.equal(noticeSlot()?.className, reserved, "the space does not collapse when zero notices arrive");
+  assert.equal(noticeSlot()?.querySelectorAll("li").length, 0);
+  assert.ok(panel()?.textContent?.includes("No hay registros para exportar"), "the explanation stays in the body");
+  assert.ok(panel()?.contains(downloadButton()) === false, "the disabled action stays pinned outside the scrolling body");
+});
+
 test("one notice replaces the reserved bar and zero or extra notices use that same spot", async () => {
   const page = await mount({ edit: fiscalBooks });
   page.fixture.controls.bandejaCount = 1;

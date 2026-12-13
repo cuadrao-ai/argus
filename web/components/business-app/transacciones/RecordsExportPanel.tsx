@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { ChevronLeft, CircleMinus, TriangleAlert } from "lucide-react";
 import BottomSheet from "@/components/ui/BottomSheet";
@@ -22,6 +22,7 @@ import { RecordsLoadingBar } from "./RecordsLoadingPreview";
 import { exportPreviewGeneration, exportPreviewKey } from "./records-export-preview";
 import { useTransaccionesWords } from "./transacciones-words";
 import styles from "./records-filter-preview.module.css";
+import frameStyles from "./records-export-panel.module.css";
 
 type Mode = RecordsExportChoice["mode"];
 type Format = RecordsExportChoice["format"];
@@ -47,6 +48,28 @@ function sayExported(t: TFunction, result: "saved" | "downloaded", file: Records
   if (result === "saved") showToast({ kind: "success", text: t("business.transactions.reporting.export.saved") });
   // The same bytes again, never a second request.
   else showToast({ kind: "success", text: t("business.transactions.reporting.export.done"), action: { label: t("business.transactions.reporting.export.download_again"), run: () => saveBlobDownload(file.blob, file.filename) } });
+}
+
+/** Fit on opening, then keep only this export's frame steady for that visit. */
+function ExportBody({ phone, busy, children }: { phone: boolean; busy: boolean; children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = body.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!frame) return;
+    const holdHeight = () => {
+      if (!frame.offsetHeight) return false;
+      frame.style.setProperty("--records-export-height", `${frame.offsetHeight}px`);
+      return true;
+    };
+    let observer: ResizeObserver | undefined;
+    if (!holdHeight() && typeof ResizeObserver !== "undefined") {
+      // The phone sheet can enter the portal hidden until the sheet stack draws it.
+      observer = new ResizeObserver(() => { if (holdHeight()) observer?.disconnect(); });
+      observer.observe(frame);
+    }
+    return () => { observer?.disconnect(); frame.style.removeProperty("--records-export-height"); };
+  }, []);
+  return <div ref={body} className={`${frameStyles.exportBody} ${phone ? "pb-5 pt-1" : "px-6 pb-5 pt-1"}`} data-testid="records-export-panel" aria-busy={busy || undefined}>{children}</div>;
 }
 
 export type RecordsExportProps = {
@@ -155,6 +178,18 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
     </li> : null,
   ].filter(Boolean) : [];
   const notices = noticeItems.length ? <ul data-testid="records-export-notices" className="flex flex-col gap-[10px] pb-3 pl-10 pr-3 text-[14px] text-[#56635e] dark:text-white/70">{noticeItems}</ul> : null;
+  const [reserveNotice] = useState(() => waiting || noticeItems.length > 0);
+  const messageId = useId();
+  const message = problem || count === 0 ? (
+    <div id={messageId} className="mt-3 space-y-2">
+      {problem ? <p role="alert" className="text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">
+        {exportFailureText(t, problem, Boolean(failed?.place))}
+        {problem.kind !== "access" ? <> <button type="button" className={quietButtonClass} onClick={() => { if (failed) void job.start(failed.run); else previews.warm({ generation, report }, panel, transport.exportPreview, true); }}>{t("common.retry")}</button></> : null}
+        {problem.requestId ? <ReferenceCode reference={problem.requestId} /> : null}
+      </p> : null}
+      {count === 0 ? <p role="status" className="text-[13px] text-[#56635e] dark:text-white/70">{t("business.transactions.reporting.export.empty")}</p> : null}
+    </div>
+  ) : null;
 
   const footer = editing && preview ? (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -162,23 +197,15 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
       <button type="button" className={primaryButtonClass} onClick={() => setEditing(false)}>{t("business.transactions.reporting.export.columns_done")}</button>
     </div>
   ) : (
-    <div className="space-y-2">
-      {problem ? <p role="alert" className="text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">
-        {exportFailureText(t, problem, Boolean(failed?.place))}
-        {problem.kind !== "access" ? <> <button type="button" className={quietButtonClass} onClick={() => { if (failed) void job.start(failed.run); else previews.warm({ generation, report }, panel, transport.exportPreview, true); }}>{t("common.retry")}</button></> : null}
-        {problem.requestId ? <ReferenceCode reference={problem.requestId} /> : null}
-      </p> : null}
-      {count === 0 ? <p role="status" className="text-[13px] text-[#56635e] dark:text-white/70">{t("business.transactions.reporting.export.empty")}</p> : null}
-      <button type="button" data-testid="records-export-download" disabled={!count || state.kind === "preparing"} onClick={download} className={`${primaryButtonClass} w-full`}>
-        {count === null ? <>{t("business.export.action")}{waiting ? <> <PreviewBar slot="download" /></> : null}</> : t("business.transactions.reporting.export.action", { count })}
-      </button>
-    </div>
+    <button type="button" data-testid="records-export-download" aria-describedby={message ? messageId : undefined} disabled={!count || state.kind === "preparing"} onClick={download} className={`${primaryButtonClass} w-full`}>
+      {count === null ? <>{t("business.export.action")}{waiting ? <> <PreviewBar slot="download" /></> : null}</> : t("business.transactions.reporting.export.action", { count })}
+    </button>
   );
 
   const tabTitle = t(sale ? "business.transactions.reporting.export.title_sales" : "business.transactions.reporting.export.title_purchases");
   const title = editing && preview ? t("business.transactions.reporting.export.columns_title") : tabTitle;
   const body = (
-    <div className={isBelowDesktop ? "pb-5 pt-1" : "px-6 pb-5 pt-1"} data-testid="records-export-panel" aria-busy={load.kind === "loading" || undefined}>
+    <ExportBody phone={isBelowDesktop} busy={waiting}>
       {editing && preview ? <>
         {/* The column choice is a step inside this dialog; the arrow returns to it. */}
         <button type="button" data-testid="records-export-back" onClick={() => setEditing(false)} className="-ml-1 mb-1 flex min-h-11 items-center gap-1.5 rounded-full px-1 text-[14px] text-[#56635e] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] dark:text-white/70 dark:hover:text-white">
@@ -201,7 +228,7 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
                 <span className="block text-black/60 dark:text-white/60">{t(key === "table" ? "business.transactions.reporting.export.table_body" : "business.transactions.reporting.export.dgii_body")}</span>
               </span>
             </label>
-            {key === mode ? <div data-testid="records-export-notice-slot" className={waiting || noticeItems.length ? "min-h-14 max-sm:min-h-[75px]" : undefined}>
+            {key === mode ? <div data-testid="records-export-notice-slot" aria-hidden={noticeItems.length === 0 || undefined} className={reserveNotice || waiting || noticeItems.length ? "min-h-14 max-sm:min-h-[75px]" : undefined}>
               {waiting ? <div className="pb-3 pl-10 pr-3"><PreviewBar slot="notice" /></div> : notices}
             </div> : null}
           </div>)}
@@ -223,8 +250,9 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
           { label: t(`${SAVE_TIP}downloads.label`), body: t(`${SAVE_TIP}downloads.body`) },
           { label: t(`${SAVE_TIP}ask.label`), body: t(`${SAVE_TIP}ask.body`) },
         ]} /></div> : null}
+        {message}
       </>}
-    </div>
+    </ExportBody>
   );
 
   // A centered dialog on desktop, the shared bottom sheet on a phone.
