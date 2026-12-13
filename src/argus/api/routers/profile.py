@@ -40,7 +40,7 @@ from argus.api.schemas import (
 )
 from argus.api.whatsapp import whatsapp_settings_available
 from argus.domain.apple_sign_in.identity import LinkedAppleIdentity, linked_apple_identity
-from argus.domain.postgres_history_reader import history_reader_for_database_url
+from argus.domain.identity_pool import identity_pool_for_database_url
 from argus.domain.profile_images import (
     InvalidImage,
     ProfileImageStorageUnavailable,
@@ -85,7 +85,7 @@ def _apple_identity(request: Request, user_id: str) -> LinkedAppleIdentity | Non
     try:
         if not api_state.DATABASE_URL:
             raise RuntimeError("identity_storage_unconfigured")
-        pool = history_reader_for_database_url(api_state.DATABASE_URL).pool
+        pool = identity_pool_for_database_url(api_state.DATABASE_URL)
         with pool.connection() as connection:
             return linked_apple_identity(connection, user_id)
     except Exception:

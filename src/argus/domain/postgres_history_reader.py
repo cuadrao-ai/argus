@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import atexit
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -9,8 +8,6 @@ from uuid import UUID
 
 from psycopg.rows import dict_row
 
-from argus.domain.connection_budget import IDENTITY_STATEMENT_TIMEOUT_MS, budget_for
-from argus.domain.db_timing import CappedReadPool
 from argus.domain.owner_scope import (
     PERSONAL,
     SCOPE_PARAMETER,
@@ -548,16 +545,3 @@ class PostgresHistoryReader:
                 continue
             grouped[target].append(payload)
         return grouped
-
-
-@lru_cache(maxsize=2)
-def history_reader_for_database_url(database_url: str) -> PostgresHistoryReader:
-    if not database_url:
-        raise RuntimeError("Persistent History requires DATABASE_URL.")
-    pool = CappedReadPool(
-        database_url,
-        budget_for(database_url).identity,
-        statement_timeout_ms=IDENTITY_STATEMENT_TIMEOUT_MS,
-    )
-    atexit.register(pool.close)
-    return PostgresHistoryReader(pool)
