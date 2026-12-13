@@ -1093,8 +1093,6 @@ produces `unavailable`, never a saved-prose fallback.
 - `system`
 - `tool`
 
-Saved-message fields are recorded in [Saved message shapes](message-shapes.md). `Message` in `src/argus/api/schemas.py` owns the saved object. The OpenAPI component `Message` is generated from that model. The metadata keys below are not fields of the model.
-
 Message `metadata` may include structured continuity artifacts. Assistant
 messages may store `pending_strategy`, `confirmation_card`,
 `confirmation_payload`, `result_card`, `result_run_id`, `latest_run_id`,

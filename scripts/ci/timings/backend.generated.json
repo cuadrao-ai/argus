@@ -604,7 +604,6 @@
   "tests/test_log_sink.py": 0.285209,
   "tests/test_login_browser_check.py": 0.241508,
   "tests/test_login_failure_parity_postgres.py": 0.00022,
-  "tests/test_message_shapes.py": 2.183501,
   "tests/test_migration_versions_unique.py": 1.926979,
   "tests/test_modularity_budget.py": 0.674535,
   "tests/test_month_close_postgres.py": 0.000415,
