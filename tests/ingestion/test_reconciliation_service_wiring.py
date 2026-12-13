@@ -1,5 +1,6 @@
 """Ingestion wiring and review rules through the shared services."""
 
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
@@ -9,8 +10,10 @@ from argus.domain.ingestion.reconcile.model import (
     ReconcileError,
     StaleEvent,
 )
+from argus.domain.ingestion.reconcile.recording import DEFAULT_ZONE
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.owner_scope import PERSONAL
+from argus.domain.recording.loop_service import local_recording_date
 from argus.domain.recording.money_schemas import MoneyRequest
 
 from tests.ingestion.conftest import ALICE, BOB
@@ -18,10 +21,16 @@ from tests.personal_documents_support import personal_checking_account
 
 
 @pytest.fixture
-def saved_source(client, identities, faker):
+def saved_source(client, identities, faker, monkeypatch):
     from tests.ingestion.reconcile_cases import cand
 
+    def clock() -> datetime:
+        return datetime(2026, 12, 13, 1, tzinfo=timezone.utc)
+
     hub = ingestion_hub()
+    monkeypatch.setattr(hub, "clock", clock)
+    monkeypatch.setattr(hub.sink, "clock", clock)
+    monkeypatch.setattr(hub.sink.money.accounts, "_clock", clock)
     owner = identities[ALICE]["id"]
     merchant = faker.company()
     connection = hub.connections.create(
@@ -40,7 +49,7 @@ def saved_source(client, identities, faker):
         status="posted",
         amount="4.5",
         currency="USD",
-        occurred_on=hub.clock().date(),
+        occurred_on=local_recording_date(hub.clock(), DEFAULT_ZONE),
         direction="outflow",
         kind_hint="expense",
         merchant=merchant,
@@ -85,6 +94,7 @@ def test_saved_import_is_reviewed_then_recorded_once(saved_source, identities):
     )
     accepted = sink.accept(**command, idempotency_key="accept-t1")
     activity = accepted["activity"]
+    assert activity["occurred_at"] == datetime(2026, 12, 12, 4, tzinfo=timezone.utc)
     assert (activity["amount"], activity["kind"], activity["note"]) == (
         "4.50",
         "expense",

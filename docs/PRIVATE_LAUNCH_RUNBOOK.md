@@ -1207,8 +1207,21 @@ write mode, SQL argument, or user-supplied command.
    `CUADRAO_MIGRATION_LEDGER_SIGNING_KEY`. Reuse `SUPABASE_URL` and
    `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`. Do not change `DATABASE_URL`.
    Use a session-pooler login `<reader-role>.<project-ref>` for `postgres`.
-   Independently prove the role has schema USAGE and ledger SELECT, no
-   other application-table access, ownership, memberships, or write grants.
+   In the matching project's SQL editor, replace the password placeholder
+   with a fresh password and run only these statements. Keep the password
+   out of the repo. Create a separate login on staging and production.
+
+   ```sql
+   CREATE ROLE cuadrao_ledger_reader LOGIN PASSWORD '<choose-a-unique-password>';
+   GRANT USAGE ON SCHEMA supabase_migrations TO cuadrao_ledger_reader;
+   GRANT SELECT ON TABLE supabase_migrations.schema_migrations TO cuadrao_ledger_reader;
+   ```
+
+   Outside the ledger, the privilege check permits only the existing SELECT
+   grants on `extensions.pg_stat_statements` and
+   `extensions.pg_stat_statements_info`. Do not grant anything on those views.
+   The role must have no other application-table access, ownership,
+   memberships, or write grants.
    It must have no EXECUTE grant on owner-privileged functions outside
    `pg_catalog` and `information_schema`, including grants through PUBLIC.
    The job verifies the project, session role and TLS `verify-full` and
@@ -1236,10 +1249,15 @@ write mode, SQL argument, or user-supplied command.
    render jobs create <target-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <reviewed-build-sha> read-production-migration-ledger --challenge <challenge-from-run-summary>'
    ```
 
-4. Check the Render job exited successfully. Copy all lines following
-   `Signed ledger receipt` into a temporary text file, without log prefixes.
-   Dispatch the same workflow with the same target, PR and mode,
-   `gate_action=verify`, the prepare run ID, and the receipt. For a promotion:
+4. Check the Render job exited successfully. The signed receipt contains a
+   compact, lossless copy of the migration versions, names, statement counts
+   and digests, not the SQL. The updated verifier also accepts the earlier
+   JSON receipts. Update the verifier before using a build that signs compact
+   receipts, then start a fresh prepare run.
+   Copy all lines following `Signed ledger receipt` into a temporary text
+   file, without log prefixes. Dispatch the same workflow with the same target,
+   PR and mode, `gate_action=verify`, the prepare run ID, and the receipt. For a
+   promotion:
 
    ```sh
    gh workflow run production-migration-gate.yml --ref main \

@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-12-retire-household-helper",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "ffd2f3da18b822761f9aa6214b1c1120b2450928",
+  "versions_sha256": "be7c4ff9e6217eaee41b8ff35b96c2cd8ceb591b7965f7a34e6f99d7d694427d",
+  "issued_at": "2026-12-12T20:15:28Z",
+  "expires_at": "2026-12-13T20:15:28Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-12 the remaining promotion steps (\"ok im ready for all the 8 steps\"), the first being this production migration record for the ffd2f3da1 promotion, after the Grok walk of staging ffd2f3da1 passed Part 1 with no stop-ship. Applies 20261209011151 (retire_household_member_helper: drops three household SELECT policies and public.is_active_household_member; no table, row or grant change) to production lgdhvepyrzbnscqssgqq, before the production API deploy. No code calls the dropped helper at production b2ab01057 or at ffd2f3da1. Applied to staging first (record #2827). The apply itself runs only on his separate yes."
+}
