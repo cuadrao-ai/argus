@@ -91,7 +91,7 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
 
   const preview = load.kind === "ready" ? load.preview : null;
   const waiting = load.kind === "loading";
-  // Legacy Registros has no report answer. It keeps its existing preview-driven offer.
+  // Legacy Registros and older APIs supply the offer in the preview.
   const form = panel.dgiiForm === undefined ? preview?.dgii?.form : panel.dgiiForm;
   const dgii = form ? preview?.dgii : null;
   const mode: Mode = form ? selectedMode : "table";
@@ -201,7 +201,7 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
                 <span className="block text-black/60 dark:text-white/60">{t(key === "table" ? "business.transactions.reporting.export.table_body" : "business.transactions.reporting.export.dgii_body")}</span>
               </span>
             </label>
-            {key === mode ? <div data-testid="records-export-notice-slot" className={waiting || noticeItems.length ? "min-h-14" : undefined}>
+            {key === mode ? <div data-testid="records-export-notice-slot" className={waiting || noticeItems.length ? "min-h-14 max-sm:min-h-[75px]" : undefined}>
               {waiting ? <div className="pb-3 pl-10 pr-3"><PreviewBar slot="notice" /></div> : notices}
             </div> : null}
           </div>)}

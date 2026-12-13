@@ -335,6 +335,16 @@ test("the report's no-606 answer hides that option before and after the preview"
   assert.ok(exportMode("dgii") === null, "the preview is not an alternative source for the offer");
 });
 
+test("an older API without the offer field still shows its 606 after the preview", async () => {
+  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_export_form: undefined }) });
+  const held = holdPreview();
+  await page.click(exportButton());
+  assert.ok(exportMode("dgii") === null);
+  held.release();
+  await page.settle(() => downloadButton()?.disabled === false);
+  assert.ok(exportMode("dgii") !== null);
+});
+
 test("a failed preview keeps options and the existing retry, without enabling download", async () => {
   const page = await mount();
   const live = globalThis.fetch;
