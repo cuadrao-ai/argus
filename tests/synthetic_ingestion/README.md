@@ -55,7 +55,7 @@ expected-answer manifest. No confidence scores are fabricated.
 
 Known values use explicit currency codes and decimal strings. An unqualified
 `$`, ambiguous date or number, missing account/amount/date, and unresolved
-personal/household destination must remain visible for review. Transfers are
+personal/business destination must remain visible for review. Transfers are
 separate from income and expenses. Opening and closing balances describe a
 statement, not additional activity. Totals describe only confirmed harness
 records, separated by currency and destination; they are not available balances.
@@ -66,7 +66,7 @@ imports expose potential matches for a reviewer. Authored stub bytes also have a
 digest: editing a stub produces a new review proposal, preserves the confirmed
 record, and flags the same source row as a possible overlap even when its
 financial fields changed. This scaffolding does not
-solve cross-bank identity, general reconciliation or household permissions.
+solve cross-bank identity, general reconciliation or business permissions.
 
 ## Anchors to review by hand
 
@@ -90,7 +90,7 @@ artifacts rather than treating a checksum change as an extraction regression.
 Real implementation still needs contracts for transaction/account identity,
 transfer pairing, balance reconciliation, supported locale formats, currency
 resolution, source retention, secure upload limits, confirmation/undo, conflict
-handling, and household destination versus document visibility. A destination
+handling, and business destination versus document visibility. A destination
 label here grants no permission and shares nothing.
 
 ## Later evaluation with real, consented documents
