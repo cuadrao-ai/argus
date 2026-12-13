@@ -1012,13 +1012,7 @@ Set `CUADRAO_OPS_TOKEN` manually in Render for `cuadrao-api`; it is intentionall
 
 ## Operator-Run Maintenance
 
-The guest retention pass remains a separate operator-run command:
-
-```bash
-poetry run python scripts/ops/scheduled_maintenance.py
-```
-
-Account deletion and search repair use one-off jobs on the existing API build.
+Account deletion and search repair are operator-run one-off jobs on the existing API build.
 No maintenance service or schedule is added.
 
 All Render operator jobs derive a session-mode connection from the service's
@@ -1027,42 +1021,6 @@ pooler host, login and database stay the same, and the API setting is not
 changed. The job accepts only those ports, a pooler host and the
 `postgres.<ref>` user for the project in `SUPABASE_URL`. It refuses a query
 or fragment and never logs the URL.
-
-### Retained guest data
-
-The guest expiry job handles only retained data. An operator must run
-maintenance at least daily for the windows in `DATA_MODEL.md` to hold.
-
-To inspect what the next pass would select, without deleting:
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --dry-run --limit 25
-```
-
-Run the deleting form by hand only to drain a backlog faster than the daily pass,
-and only against an environment you intend to delete rows in:
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --limit 25
-```
-
-Record the selected/deleted/preserved/failed counts and oldest eligible expiry
-in the release manifest. A nonzero `auth_delete_failed` result or a failed
-cleanup transaction must alert and retry; never compensate by deleting product
-rows manually.
-
-The same run is the retention boundary for the visitor-keyed tables, which are
-deliberately not foreign-key bound and so have no owner to cascade from. It
-reports `visitor_usage_purged`, `funnel_milestones_purged`, and `purge_failed`.
-A nonzero `purge_failed` also exits nonzero and must alert: while it persists,
-IP-derived visitor digests are being retained past their stated window. A dry
-run deletes nothing and always reports zero for all three. Product deletion,
-anonymous-identity revalidation, and Auth-row deletion are one database
-transaction. Claimed
-source identities use a fifteen-minute reconciliation grace; incomplete
-bootstrap identities use five minutes.
 
 ### Account deletion runs (Lane 6)
 
