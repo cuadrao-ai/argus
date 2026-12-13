@@ -58,8 +58,6 @@ services:
         sync: false
       - key: CUADRAO_POSTHOG_DELETION_API_KEY
         sync: false
-      - key: CUADRAO_REGISTERED_DAILY_TURN_CEILING
-        value: "200"
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
         sync: false
       - key: CUADRAO_MIGRATION_LEDGER_SIGNING_KEY

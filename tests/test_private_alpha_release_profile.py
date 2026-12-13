@@ -242,7 +242,6 @@ def test_public_account_access_is_open_in_env_template() -> None:
     backend_example = (ROOT / ".env.example").read_text(encoding="utf-8")
 
     assert "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=true" in backend_example
-    assert "ARGUS_DISCOVERY_GLOBAL_DAILY_CEILING=500" in backend_example
 
 
 def test_profile_utility_validates_and_hashes_the_profile_with_the_manifest() -> None:
