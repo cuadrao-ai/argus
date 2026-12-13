@@ -2880,6 +2880,11 @@ The write flag and acceptance boundary live in the
 
 ### Connected Plan storage
 
+The Plan, budget, goal and debt services were removed in #2815, and no command or
+read for them is mounted. The tables in this section and the three sections after it
+stay until their retirement migration. The write and read behavior described is
+historical.
+
 The additive connected Plan migration stores owner-scoped expectations with versioned
 schedule segments, owner projection selection, occurrence-to-canonical-activity links,
 and idempotency receipts. It stores no actual balance or parallel ledger. Expectations
