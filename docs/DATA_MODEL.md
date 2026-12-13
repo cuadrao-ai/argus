@@ -408,11 +408,9 @@ and login; it should not be exposed as a frontend product surface.
 - `requested` and unknown roles never grant an elevated role. While public
   account access is open they do not block signup either, because denial needs
   `disabled_at`; when it is closed, neither role admits the email.
-- The ops approval action uses `claim_private_alpha_access_welcome` to lock and
-  revalidate the active requested row before SMTP. It then sends the localized
-  welcome and uses `complete_private_alpha_access_welcome` to record the
-  accepted delivery, delete the claim, and promote `requested` to `user`
-  atomically while `disabled_at` remains null.
+- No welcome email exists since #2612, and no code calls
+  `claim_private_alpha_access_welcome` or
+  `complete_private_alpha_access_welcome`.
 - An operator approves a request with a direct update of `role` from
   `requested` to `user`. No welcome-delivery row is needed: the before-update
   guard that asked for one was dropped by
@@ -1316,12 +1314,13 @@ subject on `research_searches`.
   `(visitor_key, resource, period, period_start)`
 - **Window lookup index**:
   `(visitor_key, resource, period_end)`
-- RLS is enabled with no policies. Only `service_role` has table access and may
-  execute `settle_visitor_usage`, `claim_research_usage`, or
-  `purge_expired_visitor_usage`.
+- RLS is enabled with no policies. Only `service_role` has table access. The
+  functions `settle_visitor_usage`, `claim_research_usage` and
+  `purge_expired_visitor_usage` were dropped by
+  `20261213061937_drop_retired_chat_tables.sql` (#2815).
 - Expired rows are disposable operational data, but `period_end` is not a timer
   and nothing in the database acts on it. The row has no owner to cascade from,
-  and no job calls `purge_expired_visitor_usage`: the guest cleanup job was
+  and no job purges it: the guest cleanup job was
   removed in #2815. The app no longer writes this table, and its rows stay
   until the separate database retirement drops it.
 
@@ -1357,19 +1356,19 @@ user-keyed milestone would re-fire on every renewal. Like
   idempotency guarantee. It holds across retries, restarts, concurrent
   requests, and multiple workers in a way application logic cannot.
 - **Expiry index**: `(expires_at)`
-- RLS is enabled with no policies. Only `service_role` has table access and may
-  execute `claim_guest_funnel_milestone` or
-  `purge_expired_guest_funnel_milestones`.
+- RLS is enabled with no policies. Only `service_role` has table access. The
+  functions `claim_guest_funnel_milestone` and
+  `purge_expired_guest_funnel_milestones` were dropped by
+  `20261213061937_drop_retired_chat_tables.sql` (#2815).
 - Claims are marked expired 30 days after they are recorded, outliving the
   seven-day guest workspace with headroom. A visitor-keyed table with no expiry
   would become a durable visitor log.
 - `expires_at` is not a timer, and nothing in the database acts on it. The row
-  has no owner to cascade from, and no job calls
-  `purge_expired_guest_funnel_milestones`: the guest cleanup job was removed in
-  #2815. The app no longer writes this table, and its rows stay until the
+  has no owner to cascade from, and no job purges it: the guest cleanup job was
+  removed in #2815. The app no longer writes this table, and its rows stay until the
   separate database retirement drops it.
-- `claim_guest_funnel_milestone` also takes over an already-expired claim in the
-  same statement, so a returning visitor is correct even between purge runs.
+- Before its drop, `claim_guest_funnel_milestone` also took over an
+  already-expired claim in the same statement.
 
 
 ---
@@ -1404,8 +1403,8 @@ per-account transaction lock and writes only when none exists.
 # 16. Soft Delete & Archive Rules
 
 ### Soft Delete
-The retired **conversations**, **strategies** and **collections** rows keep
-their soft-delete columns. No current surface reads or recovers them.
+The retired **conversations** rows keep their soft-delete columns. The
+**strategies** and **collections** tables are dropped. No current surface reads or recovers them.
 
 ### Archive
 The retired **conversations** rows keep their archive column. No current

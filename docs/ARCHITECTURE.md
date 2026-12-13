@@ -1081,9 +1081,9 @@ Canonical state store.
 - Profiles
 - Preferences
 - Legacy onboarding state (inert compatibility JSON on old profile rows)
-- Stored rows of the retired chat and backtest products (conversations,
-  messages, chat-turn lifecycles, strategies, collections, backtest jobs and
-  runs). No code reads or writes them; they wait for their drop migration
+- Stored rows of the retired chat product (conversations, messages, chat-turn
+  lifecycles). No route or worker reads or writes them; they wait for their
+  drop migration. The backtest, research and memory tables are dropped
   ([data model](DATA_MODEL.md)).
 - Archived / deleted records
 - Feedback records
