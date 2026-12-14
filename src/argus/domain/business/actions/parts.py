@@ -94,11 +94,7 @@ def _member(tx: ActionTransaction) -> bool:
 
 
 def reading_on(tx: ActionTransaction) -> bool:
-    return bool(
-        BusinessReceiptConsentStore().status_on_connection(
-            tx.connection, str(tx.context.actor.space_id), tx.context.owner_id
-        )["enabled"]
-    )
+    return BusinessReceiptConsentStore().enabled_under(tx.connection, tx.authorization)
 
 
 _FROM_FILES = (
