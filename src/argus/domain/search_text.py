@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import json
 import re
+from importlib.resources import files
 
 _SEARCH_SEPARATOR_RE = re.compile(r"[\W_]+", re.UNICODE)
-SEARCH_INDEXABLE_TOKEN_MIN_LENGTH = 3
-SEARCH_SYMBOL_QUERY_MIN_LENGTH = 2
+_LIMITS: dict[str, int] = json.loads(
+    files("cuadrao_shared").joinpath("search_text.json").read_text("utf-8")
+)
+SEARCH_INDEXABLE_TOKEN_MIN_LENGTH = _LIMITS["indexable_token_min_length"]
+SEARCH_SYMBOL_QUERY_MIN_LENGTH = _LIMITS["symbol_query_min_length"]
 
 
 def normalize_search_text(value: object) -> str:

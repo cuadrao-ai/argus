@@ -1,3 +1,4 @@
+import searchText from "@cuadrao/shared/search-text.json";
 import {
   PYTHON_ALPHANUMERIC_RANGES,
   PYTHON_CASEFOLD_EXPANSIONS,
@@ -97,8 +98,8 @@ export function normalizedSearchTokens(value: string): string[] {
   return normalized ? normalized.split(" ") : [];
 }
 
-export const SEARCH_INDEXABLE_TOKEN_MIN_LENGTH = 3;
-export const SEARCH_SYMBOL_QUERY_MIN_LENGTH = 2;
+export const SEARCH_INDEXABLE_TOKEN_MIN_LENGTH = searchText.indexable_token_min_length;
+export const SEARCH_SYMBOL_QUERY_MIN_LENGTH = searchText.symbol_query_min_length;
 
 function isPythonWhitespace(character: string): boolean {
   const codepoint = character.codePointAt(0);

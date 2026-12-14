@@ -15,6 +15,7 @@ from argus.api.ingestion import ingestion_hub
 from argus.domain.business.receipt_consent import SCOPE_VERSION
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
 from argus.domain.business.service import BusinessService
+from argus.domain.business.space_name import MAX_NAME_LENGTH
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording.errors import AccountNotFound
 from faker import Faker
@@ -269,7 +270,9 @@ def test_every_route_waits_for_the_space_and_starting_it_is_idempotent(
     assert alice.get("/space").json()["name"] == "Taller Gómez"
     refused = [
         alice.start({"name": "   "}),
-        biz.patch(f"{BASE}/space", json={"name": "x" * 81}, headers=alice.auth),
+        biz.patch(
+            f"{BASE}/space", json={"name": "x" * (MAX_NAME_LENGTH + 1)}, headers=alice.auth
+        ),
         alice.start({"space_id": first.json()["id"]}),
     ]
     assert [r.status_code for r in refused] == [422, 422, 422]
