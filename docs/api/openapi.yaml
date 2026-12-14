@@ -5,9 +5,9 @@ openapi: 3.1.0
 info:
   title: Argus Alpha API
   version: 1.0.0-alpha
-  description: Contract-first Alpha API for chat-first investing idea validation. Declared
-    tool answers persist as conversation artifacts; completed backtests also own immutable
-    backtest_runs.
+  description: Contract-first Alpha API for the Cuadrao Business web app. The investing chat
+    and backtest products are retired. The backtest tables are dropped and no operation runs
+    a chat turn or a backtest.
 paths:
   /api/v1/account/delete:
     post:
@@ -2185,6 +2185,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/join:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      description: Two open records become one, and both files are read together once.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinParts'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Applied'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/amounts-preview:
     post:
       tags:
@@ -2625,6 +2686,74 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/parts:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_add_part_api_v1_business_drafts__draft_id__parts_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddedPart'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: '`document_media_type_unsupported`: not one of the workspace receipt_limits.part_media_types.'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/personal:
     post:
       tags:
@@ -2930,6 +3059,67 @@ paths:
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
             409 with its existing outcome code.'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/separate:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      description: Both documents come back as they were before they were joined.
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Applied'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -8053,327 +8243,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/v1/financial-connections/{connection_id}/disconnect:
-    post:
-      tags:
-      - financial-accounts
-      - financial-connections
-      description: 'Idempotent: disconnecting an ended connection returns it unchanged.
-
-
-        With ingestion off only a saved document can be disconnected.'
-      parameters:
-      - name: connection_id
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DisconnectResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites:
-    get:
-      tags:
-      - beta invites
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SentInvitesResponse'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-    post:
-      tags:
-      - beta invites
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateBetaInviteRequest'
-        required: true
-      responses:
-        '201':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BetaInviteCreatedResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites/access:
-    get:
-      tags:
-      - beta invites
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BetaAccess'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites/group-links:
-    get:
-      tags:
-      - beta invites
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GroupLinkListResponse'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-    post:
-      tags:
-      - beta invites
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateGroupLinkRequest'
-        required: true
-      responses:
-        '201':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BetaInviteCreatedResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites/group-links/{link_id}/revoke:
-    post:
-      tags:
-      - beta invites
-      parameters:
-      - name: link_id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '204':
-          description: Successful Response
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites/network:
-    get:
-      tags:
-      - beta invites
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NetworkNumbers'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites/preview:
-    post:
-      tags:
-      - beta invites
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InviteSecretRequest'
-        required: true
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvitePreview'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites/quota-grants:
-    post:
-      tags:
-      - beta invites
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/QuotaGrantRequest'
-        required: true
-      responses:
-        '201':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/QuotaGrantResult'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites/redeem:
-    post:
-      tags:
-      - beta invites
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InviteSecretRequest'
-        required: true
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RedeemResult'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/invites/{invitation_id}/revoke:
-    post:
-      tags:
-      - beta invites
-      parameters:
-      - name: invitation_id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '204':
-          description: Successful Response
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/v1/me:
     get:
       tags:
@@ -9235,6 +9104,9 @@ components:
           - purge_document
           - capture_note
           - prepare_attachment
+          - add_part
+          - join_parts
+          - separate_parts
           - rebind_attachment
           - settle_remainder
           - mark_personal
@@ -9455,6 +9327,22 @@ components:
       - issuer_display_name
       - issuer_shown_as
       description: Who acted and who granted their access, each named live for the viewer.
+    AddedPart:
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        receipt_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+      type: object
+      required:
+      - draft_id
+      - version
+      - receipt_id
     AliasBody:
       properties:
         alias:
@@ -9602,6 +9490,37 @@ components:
       type: object
       required:
       - subject
+    Applied:
+      properties:
+        outcome:
+          type: string
+          enum:
+          - applied
+          - replayed
+        draft_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        version:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+        question_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        activity_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - outcome
     ApproveExpense:
       properties:
         version:
@@ -10131,76 +10050,6 @@ components:
       - merchant_score
       - confidence
       - actionable
-    BetaAccess:
-      properties:
-        gate_enabled:
-          type: boolean
-        admitted:
-          type: boolean
-        waitlist_url:
-          anyOf:
-          - type: string
-          - type: 'null'
-        testflight_url:
-          anyOf:
-          - type: string
-          - type: 'null'
-      type: object
-      required:
-      - gate_enabled
-      - admitted
-    BetaInviteCreated:
-      properties:
-        id:
-          type: string
-        kind:
-          type: string
-          enum:
-          - beta
-          - group_link
-        expires_at:
-          type: string
-          format: date-time
-        token:
-          anyOf:
-          - type: string
-          - type: 'null'
-        code:
-          anyOf:
-          - type: string
-          - type: 'null'
-        link:
-          anyOf:
-          - type: string
-          - type: 'null'
-        source_label:
-          anyOf:
-          - type: string
-          - type: 'null'
-        cap:
-          anyOf:
-          - type: integer
-          - type: 'null'
-        replayed:
-          type: boolean
-          default: false
-      type: object
-      required:
-      - id
-      - kind
-      - expires_at
-      description: Secrets are returned once. A replay returns the same id with no secrets.
-    BetaInviteCreatedResponse:
-      properties:
-        invitation:
-          $ref: '#/components/schemas/BetaInviteCreated'
-        quota:
-          anyOf:
-          - $ref: '#/components/schemas/InviteQuota'
-          - type: 'null'
-      type: object
-      required:
-      - invitation
     Blocker:
       properties:
         code:
@@ -10231,6 +10080,14 @@ components:
       type: object
       required:
       - code
+    Body_add_part_api_v1_business_drafts__draft_id__parts_post:
+      properties:
+        file:
+          type: string
+          format: binary
+      type: object
+      required:
+      - file
     Body_import_statement_api_v1_business_bank_imports_post:
       properties:
         statement:
@@ -10568,6 +10425,20 @@ components:
             - approve
           type: array
           uniqueItems: true
+        add_part_available:
+          type: boolean
+          default: false
+        separate_available:
+          type: boolean
+          default: false
+        hand_edits:
+          type: boolean
+          default: false
+        parts:
+          items:
+            $ref: '#/components/schemas/ReceiptPart'
+          type: array
+          default: []
         retained_source_ids:
           items:
             type: string
@@ -10705,6 +10576,13 @@ components:
             - credit
             - debit
           - type: 'null'
+        comprobante_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+        kept_off_606:
+          type: boolean
+          default: false
         source_owned_fields:
           items:
             type: string
@@ -11631,6 +11509,8 @@ components:
           type: boolean
         typed_notes_available:
           type: boolean
+        receipt_parts_available:
+          type: boolean
         receiving_channels:
           $ref: '#/components/schemas/ReceivingChannels'
         receipt_limits:
@@ -11659,6 +11539,7 @@ components:
       - invoicing_available
       - settlement_available
       - typed_notes_available
+      - receipt_parts_available
       - receiving_channels
       - receipt_limits
       - receipt_reading
@@ -11672,17 +11553,6 @@ components:
         draft:
           anyOf:
           - $ref: '#/components/schemas/ExistingDraft'
-          - type: 'null'
-        document_type:
-          anyOf:
-          - type: string
-            enum:
-            - recibo
-            - venta
-          - type: 'null'
-        purchase:
-          anyOf:
-          - $ref: '#/components/schemas/TypedPurchase'
           - type: 'null'
       additionalProperties: false
       type: object
@@ -11889,10 +11759,6 @@ components:
       required:
       - name
       - country
-    CreateBetaInviteRequest:
-      properties: {}
-      additionalProperties: false
-      type: object
     CreateBusinessAccount:
       properties:
         nickname:
@@ -11916,25 +11782,6 @@ components:
       - nickname
       - type
       - currency
-    CreateGroupLinkRequest:
-      properties:
-        source_label:
-          type: string
-          maxLength: 80
-          minLength: 1
-        cap:
-          type: integer
-          maximum: 10000.0
-          minimum: 1.0
-        expires_at:
-          type: string
-          format: date-time
-      additionalProperties: false
-      type: object
-      required:
-      - source_label
-      - cap
-      - expires_at
     CreateView:
       properties:
         name:
@@ -12479,24 +12326,6 @@ components:
         by Cuadrao. The link is checked again every time the model is validated,
 
         so a persisted value read back is held to the same rule.'
-    DisconnectResponse:
-      properties:
-        connection:
-          $ref: '#/components/schemas/FinancialConnectionResponse'
-        provider_revocation:
-          type: string
-          enum:
-          - revoked
-          - failed
-          - not_applicable
-        unreviewed_removed:
-          type: integer
-      additionalProperties: false
-      type: object
-      required:
-      - connection
-      - provider_revocation
-      - unreviewed_removed
     DispositionRequest:
       properties:
         reason:
@@ -12649,6 +12478,20 @@ components:
             - approve
           type: array
           uniqueItems: true
+        add_part_available:
+          type: boolean
+          default: false
+        separate_available:
+          type: boolean
+          default: false
+        hand_edits:
+          type: boolean
+          default: false
+        parts:
+          items:
+            $ref: '#/components/schemas/ReceiptPart'
+          type: array
+          default: []
         retained_source_ids:
           items:
             type: string
@@ -12786,6 +12629,13 @@ components:
             - credit
             - debit
           - type: 'null'
+        comprobante_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+        kept_off_606:
+          type: boolean
+          default: false
         source_owned_fields:
           items:
             type: string
@@ -13151,6 +13001,14 @@ components:
         duplicate:
           anyOf:
           - $ref: '#/components/schemas/DuplicateRevision'
+          - type: 'null'
+        part_change:
+          anyOf:
+          - $ref: '#/components/schemas/PartChange'
+          - type: 'null'
+        part_other_filename:
+          anyOf:
+          - type: string
           - type: 'null'
         supporting_change:
           anyOf:
@@ -13879,73 +13737,6 @@ components:
       required:
       - key
       - labels
-    FinancialConnectionResponse:
-      properties:
-        id:
-          type: string
-        source:
-          type: string
-          enum:
-          - plaid
-          - gmail
-          - shortcuts
-          - statement
-        status:
-          type: string
-          enum:
-          - active
-          - needs_reauth
-          - error
-          - disconnected
-        label:
-          anyOf:
-          - type: string
-          - type: 'null'
-        last_success_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        last_attempt_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        last_error_code:
-          anyOf:
-          - type: string
-          - type: 'null'
-        attention_code:
-          anyOf:
-          - type: string
-          - type: 'null'
-        attention_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        created_at:
-          type: string
-          format: date-time
-        disconnected_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-      additionalProperties: false
-      type: object
-      required:
-      - id
-      - source
-      - status
-      - label
-      - last_success_at
-      - last_attempt_at
-      - last_error_code
-      - attention_code
-      - attention_at
-      - created_at
-      - disconnected_at
     FiscalDataRow:
       properties:
         family:
@@ -14458,79 +14249,6 @@ components:
       - capabilities
       - access_seen
       description: One Business the caller may enter through one live grant of theirs.
-    GroupLinkListResponse:
-      properties:
-        links:
-          items:
-            $ref: '#/components/schemas/GroupLinkView'
-          type: array
-      type: object
-      required:
-      - links
-    GroupLinkNumbers:
-      properties:
-        id:
-          type: string
-        source_label:
-          type: string
-        cap:
-          type: integer
-        redeemed:
-          type: integer
-        overflow:
-          type: integer
-        invitees_who_invited:
-          type: integer
-        invitees_who_invited_share:
-          anyOf:
-          - type: number
-          - type: 'null'
-      type: object
-      required:
-      - id
-      - source_label
-      - cap
-      - redeemed
-      - overflow
-      - invitees_who_invited
-      - invitees_who_invited_share
-    GroupLinkView:
-      properties:
-        id:
-          type: string
-        source_label:
-          type: string
-        cap:
-          type: integer
-        redeemed:
-          type: integer
-        overflow:
-          type: integer
-        expires_at:
-          type: string
-          format: date-time
-        revoked_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        state:
-          type: string
-          enum:
-          - open
-          - full
-          - expired
-          - revoked
-      type: object
-      required:
-      - id
-      - source_label
-      - cap
-      - redeemed
-      - overflow
-      - expires_at
-      - revoked_at
-      - state
     HeldBusiness:
       properties:
         space_id:
@@ -14803,53 +14521,6 @@ components:
       required:
       - email
       - command_key
-    InvitePreview:
-      properties:
-        kind:
-          type: string
-          enum:
-          - beta
-          - group_link
-        available:
-          type: boolean
-        expires_at:
-          type: string
-          format: date-time
-      type: object
-      required:
-      - kind
-      - available
-      - expires_at
-    InviteQuota:
-      properties:
-        limit:
-          type: integer
-        used:
-          type: integer
-        remaining:
-          type: integer
-      type: object
-      required:
-      - limit
-      - used
-      - remaining
-    InviteSecretRequest:
-      properties:
-        token:
-          anyOf:
-          - type: string
-            maxLength: 200
-            minLength: 8
-          - type: 'null'
-        code:
-          anyOf:
-          - type: string
-            maxLength: 32
-            minLength: 4
-          - type: 'null'
-      additionalProperties: false
-      type: object
-      description: A code typed by hand, or the token from a link or QR. Exactly one.
     Invoice:
       properties:
         id:
@@ -15154,38 +14825,17 @@ components:
       type: object
       required:
       - data
-    KindNumbers:
+    JoinParts:
       properties:
-        sent:
-          type: integer
-        senders:
-          type: integer
-        sent_per_sender:
-          anyOf:
-          - type: number
-          - type: 'null'
-        accepted:
-          type: integer
-        accepted_share:
-          anyOf:
-          - type: number
-          - type: 'null'
-        invitees_who_invited:
-          type: integer
-        invitees_who_invited_share:
-          anyOf:
-          - type: number
-          - type: 'null'
+        draft_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
       type: object
       required:
-      - sent
-      - senders
-      - sent_per_sender
-      - accepted
-      - accepted_share
-      - invitees_who_invited
-      - invitees_who_invited_share
-      description: The three network numbers for one kind of invite.
+      - draft_ids
     ? KnownInput_Annotated_Union_BusinessAccountFunding__OwnerFunding___FieldInfo_annotation_NoneType__required_True__discriminator__kind____
     : properties:
         state:
@@ -16194,11 +15844,9 @@ components:
             $ref: '#/components/schemas/FiscalDataRow'
           type: array
         not_ready_rows:
-          anyOf:
-          - items:
-              $ref: '#/components/schemas/FiscalDataRow'
-            type: array
-          - type: 'null'
+          items:
+            $ref: '#/components/schemas/FiscalDataRow'
+          type: array
         cuentas_por_cobrar:
           anyOf:
           - items:
@@ -16533,21 +16181,6 @@ components:
       required:
       - amount
       - source
-    NetworkNumbers:
-      properties:
-        beta:
-          $ref: '#/components/schemas/KindNumbers'
-        household:
-          $ref: '#/components/schemas/KindNumbers'
-        group_links:
-          items:
-            $ref: '#/components/schemas/GroupLinkNumbers'
-          type: array
-      type: object
-      required:
-      - beta
-      - household
-      - group_links
     NotAllowedBlocker:
       properties:
         kind:
@@ -16834,6 +16467,25 @@ components:
           default: owner_funds
       additionalProperties: false
       type: object
+    PartChange:
+      properties:
+        action:
+          type: string
+          enum:
+          - added
+          - joined
+          - separated
+        other_receipt_id:
+          type: string
+          format: uuid
+        hand_edits_lost:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - action
+      - other_receipt_id
     PartialBusinessShare:
       properties:
         kind:
@@ -17427,37 +17079,6 @@ components:
         of PurchaseDeclaration but its form. Absent fields stay as they were. After
 
         approval actual_refund and purchase_activity_id keep their recorded values.'
-    QuotaGrantRequest:
-      properties:
-        user_id:
-          type: string
-          maxLength: 80
-          minLength: 1
-        extra:
-          type: integer
-          maximum: 1000.0
-          minimum: 1.0
-      additionalProperties: false
-      type: object
-      required:
-      - user_id
-      - extra
-    QuotaGrantResult:
-      properties:
-        id:
-          type: string
-        user_id:
-          type: string
-        extra:
-          type: integer
-        replayed:
-          type: boolean
-          default: false
-      type: object
-      required:
-      - id
-      - user_id
-      - extra
     ReadNotifications:
       properties:
         ids:
@@ -17598,6 +17219,20 @@ components:
       - por_igualar_count
     ReceiptDetail:
       properties:
+        join_available:
+          type: boolean
+          default: false
+        part_count:
+          type: integer
+          enum:
+          - 1
+          - 2
+          default: 1
+        part_origins:
+          items:
+            $ref: '#/components/schemas/ReceiptPartOrigin'
+          type: array
+          default: []
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -17909,11 +17544,16 @@ components:
           items:
             type: string
           type: array
+        part_media_types:
+          items:
+            type: string
+          type: array
       additionalProperties: false
       type: object
       required:
       - max_bytes
       - media_types
+      - part_media_types
     ReceiptLine:
       properties:
         kind:
@@ -17958,6 +17598,92 @@ components:
       type: object
       required:
       - items
+    ReceiptPart:
+      properties:
+        channel:
+          type: string
+          enum:
+          - web
+          - whatsapp
+          - email
+        sent_by:
+          anyOf:
+          - $ref: '#/components/schemas/SentBy'
+          - type: 'null'
+        display_fields:
+          items:
+            type: string
+            enum:
+            - channel
+            - sent_by
+            - filename
+            - size_bytes
+          type: array
+        receipt_id:
+          type: string
+          format: uuid
+        filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+        media_type:
+          type: string
+        size_bytes:
+          type: integer
+        received_at:
+          type: string
+          format: date-time
+        read_state:
+          type: string
+          enum:
+          - reading
+          - read
+          - cant_read
+          - held_day
+          - held_month
+          - not_read
+        retry_available:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - channel
+      - sent_by
+      - display_fields
+      - receipt_id
+      - filename
+      - media_type
+      - size_bytes
+      - received_at
+      - read_state
+    ReceiptPartOrigin:
+      properties:
+        channel:
+          type: string
+          enum:
+          - web
+          - whatsapp
+          - email
+        sent_by:
+          anyOf:
+          - $ref: '#/components/schemas/SentBy'
+          - type: 'null'
+        display_fields:
+          items:
+            type: string
+            enum:
+            - channel
+            - sent_by
+            - filename
+            - size_bytes
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - channel
+      - sent_by
+      - display_fields
     ReceiptReadBody:
       properties:
         completion_cursor:
@@ -18055,6 +17781,20 @@ components:
       - pagado
     ReceiptSummary:
       properties:
+        join_available:
+          type: boolean
+          default: false
+        part_count:
+          type: integer
+          enum:
+          - 1
+          - 2
+          default: 1
+        part_origins:
+          items:
+            $ref: '#/components/schemas/ReceiptPartOrigin'
+          type: array
+          default: []
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -18465,28 +18205,6 @@ components:
       required:
       - report
       - mode
-    RedeemResult:
-      properties:
-        admitted:
-          type: boolean
-        outcome:
-          type: string
-          enum:
-          - admitted
-          - already_admitted
-        kind:
-          type: string
-          enum:
-          - beta
-          - group_link
-        replayed:
-          type: boolean
-          default: false
-      type: object
-      required:
-      - admitted
-      - outcome
-      - kind
     RefundCandidate:
       properties:
         id:
@@ -18611,6 +18329,12 @@ components:
           items:
             $ref: '#/components/schemas/ReportColumn'
           type: array
+        dgii_export_form:
+          anyOf:
+          - type: string
+            const: "606"
+          - type: 'null'
+          description: The DGII form the export offers before preview counts, or null.
         items:
           items:
             $ref: '#/components/schemas/ReportRecord'
@@ -18687,6 +18411,7 @@ components:
       required:
       - presentation
       - columns
+      - dgii_export_form
       - items
       - matching_count
       - page
@@ -19294,6 +19019,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        counterparty_id:
+          anyOf:
+          - type: string
+          - type: 'null'
         category_key:
           type: string
           default: uncategorized
@@ -19571,6 +19300,7 @@ components:
           enum:
           - rnc_check_digit
           - ncf_malformed
+          - ncf_type_differs
           - itbis_high
           - amounts_mismatch
         field:
@@ -20255,59 +19985,6 @@ components:
       - kind
       description: A person's sender id is shared across channels. An unnamed WhatsApp sender
         shows only the last four digits.
-    SentInvite:
-      properties:
-        id:
-          type: string
-        kind:
-          type: string
-          const: beta
-        invitation_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-        state:
-          type: string
-          enum:
-          - pending
-          - accepted
-          - revoked
-          - expired
-        sent_at:
-          type: string
-          format: date-time
-        expires_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        accepted_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-      type: object
-      required:
-      - id
-      - kind
-      - invitation_id
-      - state
-      - sent_at
-      - expires_at
-      - accepted_at
-      description: One invite the caller sent. accepted_at drives the "accepted" notice.
-    SentInvitesResponse:
-      properties:
-        quota:
-          $ref: '#/components/schemas/InviteQuota'
-        invitations:
-          items:
-            $ref: '#/components/schemas/SentInvite'
-          type: array
-      type: object
-      required:
-      - quota
-      - invitations
     SettleRemainder:
       properties:
         version:
@@ -20845,23 +20522,6 @@ components:
       - id
       - space_id
       - status
-    TypedPurchase:
-      properties:
-        amount:
-          type: string
-          pattern: ^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$
-        occurred_on:
-          type: string
-          format: date
-      additionalProperties: false
-      type: object
-      required:
-      - amount
-      - occurred_on
-      description: 'What a person types for a purchase with no paper. The note''s text is
-        its
-
-        supplier or description.'
     UnavailableLanding:
       properties:
         state:
@@ -21282,4 +20942,4 @@ components:
             request_id: req_123
 tags:
 - name: backtest_runs
-  description: Immutable Alpha simulation results.
+  description: Retired. The backtest_runs table is dropped and no operation uses this tag.

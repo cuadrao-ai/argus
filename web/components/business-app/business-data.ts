@@ -65,6 +65,9 @@ export type BusinessDataSource = Readonly<{
   settleRemainder: (id: string, version: number, key: string) => Promise<BusinessDossier>;
   /** The owner returns an approved record to the Bandeja; the server reverses its money row. */
   deleteDocument?: typeof api.deleteBusinessDocument;
+  addPart?: typeof api.addBusinessPart;
+  joinParts?: typeof api.joinBusinessParts;
+  separateParts?: typeof api.separateBusinessParts;
   restoreDocument?: typeof api.restoreBusinessDocument;
   purgeDocument?: typeof api.purgeBusinessDocument;
   approveListos: typeof api.approveBusinessListos;
@@ -136,6 +139,9 @@ export const liveBusinessDataSource: BusinessDataSource = {
   approveDraft: api.approveBusinessDraft,
   settleRemainder: api.settleBusinessRemainder,
   deleteDocument: api.deleteBusinessDocument,
+  addPart: api.addBusinessPart,
+  joinParts: api.joinBusinessParts,
+  separateParts: api.separateBusinessParts,
   restoreDocument: api.restoreBusinessDocument,
   purgeDocument: api.purgeBusinessDocument,
   approveListos: api.approveBusinessListos,

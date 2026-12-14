@@ -177,30 +177,30 @@ def test_the_606_gate_opens_only_on_an_open_or_accepted_draft(
         fiscal=FiscalFacts(ncf=known("B0100000001")),
     )
     accountant_tx = _tx(owner, owner, BusinessRole.EDITOR)  # The creator after transfer.
-    assert fiscal_inclusion_available(accountant_tx, personal, state) is (
+    assert fiscal_inclusion_available(accountant_tx, "recibo", personal, state) is (
         open_to_the_accountant
     )
     # The owner, a non-member, a read-only grant, or a draft the question
     # does not apply to: closed whatever the state.
     assert (
         fiscal_inclusion_available(
-            _tx(accountant, owner, BusinessRole.OWNER), personal, state
+            _tx(accountant, owner, BusinessRole.OWNER), "recibo", personal, state
         )
         is False
     )
     assert (
         fiscal_inclusion_available(
-            _tx(accountant, owner, kind="extractor"), personal, state
+            _tx(accountant, owner, kind="extractor"), "recibo", personal, state
         )
         is False
     )
     assert (
         fiscal_inclusion_available(
-            _tx(accountant, owner, BusinessRole.VIEWER), personal, state
+            _tx(accountant, owner, BusinessRole.VIEWER), "recibo", personal, state
         )
         is False
     )
-    assert fiscal_inclusion_available(accountant_tx, facts(), state) is False
+    assert fiscal_inclusion_available(accountant_tx, "recibo", facts(), state) is False
 
 
 def test_the_606_question_is_for_purchases_never_for_a_personal_sale():
@@ -433,6 +433,6 @@ def test_dossier_marks_expose_canonical_606_applicability(kind: str, applies: bo
         connection=None,
         authorization=None,
     )
-    marks = draft_marks(tx, uuid4(), personal)
+    marks = draft_marks(tx, uuid4(), "recibo", personal)
     assert marks["fiscal_question_applies"] is applies
     assert "fiscal_question_applies" in BusinessDossier.model_fields

@@ -1,16 +1,19 @@
 """Inicio, table files and overview render the report readiness verdict."""
 
+import csv
+import io
 from datetime import date
 
 import pytest
 from argus.domain.business import month_close_store
 from argus.domain.business.reporting import ReportIdentity
-from argus.domain.business.reporting_file import _table_cell
+from argus.domain.business.reporting_file import build_file
 from argus.domain.business.reporting_query import run_query
 from faker import Faker
 
+from tests.business import month_rows
 from tests.business.test_month_close import document
-from tests.business.test_records_file import NOW, report, row
+from tests.business.test_records_file import NOW, report, row, source, table, xlsx
 
 
 @pytest.fixture
@@ -20,10 +23,24 @@ def fake():
     return result
 
 
-@pytest.mark.parametrize("ready,expected", [(True, "Listo"), (False, "Faltan datos")])
-def test_table_file_state_uses_only_ready(fake, ready, expected):
-    record = row(fake, ready=ready, stage="ready_for_export", missing=("missing_ncf",))
-    assert _table_cell(record, "stage", "es-419") == expected
+@pytest.mark.parametrize("format", ("xlsx", "csv"))
+@pytest.mark.parametrize(
+    "locale,missing", [("es-419", "Faltan datos"), ("en", "Missing data")]
+)
+def test_lo_que_ves_leaves_a_clean_row_status_empty(fake, format, locale, missing):
+    clean = row(fake, ready=True, stage="ready_for_export")
+    gaps = row(fake, ready=False, stage="ready_for_export", missing=("missing_ncf",))
+    choice = table(
+        report(currencies=["DOP"]), ("stage",), currencies="current", format=format
+    )
+    built = build_file(source(clean, gaps), choice, locale=locale)
+    if format == "xlsx":
+        lines = [[value for _, value, _ in line] for line in xlsx(built.content)]
+    else:
+        lines = list(csv.reader(io.StringIO(built.content.decode("utf-8-sig"))))
+    status = {line[0]: (line[1:] or [None])[0] for line in lines[1:]}
+    empty = None if format == "xlsx" else ""
+    assert status == {clean.counterparty: empty, gaps.counterparty: missing}
 
 
 @pytest.mark.parametrize("ready,matching", [(None, 3), (False, 2), (True, 3)])
@@ -63,7 +80,9 @@ def test_inicio_groups_current_month_report_readiness_by_family_and_currency(fak
         row(fake, ready=True),
         row(fake, ready=False, report_date=date(2026, 8, 1)),
     )
-    result = month_close_store.not_ready_rows(records, "2026-09", NOW)
+    result = month_close_store.not_ready_rows(
+        month_close_store.month_records(records, "2026-09", NOW)
+    )
     assert result == [
         {"family": "purchase", "currency": "DOP", "count": 2, "by_currency": True},
         {"family": "purchase", "currency": "USD", "count": 1, "by_currency": True},
@@ -87,9 +106,12 @@ def test_inicio_groups_current_month_report_readiness_by_family_and_currency(fak
 @pytest.mark.parametrize("settlement", [False, True])
 @pytest.mark.parametrize("family", ["purchase", "sale"])
 @pytest.mark.parametrize("refusal", [None, "business_report_too_large", "permission_denied"])
-def test_month_reader_uses_projected_readiness_on_its_authorized_snapshot(
-    fake, monkeypatch, family, refusal, settlement
+def test_month_reader_counts_the_projected_rows_on_its_authorized_snapshot(
+    monkeypatch, family, refusal, settlement
 ):
+    """The month reads Registros' projection alone: its figures, lines and
+    readiness all come from those rows, and a refused projection refuses it."""
+
     from contextlib import contextmanager
     from types import SimpleNamespace
 
@@ -98,7 +120,7 @@ def test_month_reader_uses_projected_readiness_on_its_authorized_snapshot(
     from argus.domain.business.authority import ActionError
 
     connection = object()
-    context = object()
+    context = SimpleNamespace(actor=SimpleNamespace(space_id="space-a"))
     authority = object()
 
     @contextmanager
@@ -111,6 +133,18 @@ def test_month_reader_uses_projected_readiness_on_its_authorized_snapshot(
         yield connection, proof
 
     proof = SimpleNamespace(context=context, expires=False)
+    sale = family == "sale"
+    held, rows = month_rows.rows(
+        [
+            document(
+                role="invoice" if sale else "receipt",
+                status="cobrado" if sale else "pagado",
+                occurred_on=date(2026, 9, 15),
+                total_minor=11800,
+                itbis_minor=1800,
+            )
+        ]
+    )
 
     def projected(received_authority, received_proof, received_connection):
         assert (received_authority, received_proof, received_connection) == (
@@ -120,21 +154,12 @@ def test_month_reader_uses_projected_readiness_on_its_authorized_snapshot(
         )
         if refusal:
             raise ActionError("invalid_input", refusal)
-        return (
-            SimpleNamespace(observed_at=NOW),
-            (row(fake, ready=False, family=family),),
-            None,
+        snapshot = SimpleNamespace(
+            observed_at=NOW, records=held, filer_rnc=None, business_name=None
         )
+        return snapshot, tuple(row.model_copy(update={"ready": False}) for row in rows), None
 
     monkeypatch.setattr(month_close_store, "_session", session)
-    documents = (
-        document(
-            occurred_on=date(2026, 9, 15),
-            total_minor=11800,
-            itbis_minor=1800,
-        ),
-    )
-    monkeypatch.setattr(month_close_store, "_collect", lambda *_args: (documents, {}))
     monkeypatch.setattr(reporting_store, "projected_records", projected)
     monkeypatch.setattr(
         month_close_store,
@@ -146,7 +171,7 @@ def test_month_reader_uses_projected_readiness_on_its_authorized_snapshot(
             {},
         ),
     )
-    if refusal == "permission_denied":
+    if refusal:
         with pytest.raises(ActionError, match=refusal):
             month_close_store.read_month(authority, context, "2026-09", settlement=settlement)
         return
@@ -159,13 +184,14 @@ def test_month_reader_uses_projected_readiness_on_its_authorized_snapshot(
         "606": "no_operations", "607": "no_operations"
     }
     assert answer.closed is True
-    assert len(answer.currencies) == 1
-    assert answer.currencies[0].income_before_itbis_minor == 10000
-    assert answer.currencies[0].itbis_charged_minor == 1800
-    assert answer.currencies[0].documents_counted == 1
-    if refusal:
-        assert answer.not_ready_rows is None
-        return
+    [block] = answer.currencies
+    figures = (
+        (block.income_before_itbis_minor, block.itbis_charged_minor)
+        if sale
+        else (block.expense_before_itbis_minor, block.itbis_paid_minor)
+    )
+    assert figures == (10000, 1800)
+    assert block.documents_counted == 1
     assert [item.model_dump() for item in answer.not_ready_rows] == [
         {"family": family, "currency": "DOP", "count": 1, "by_currency": False}
     ]

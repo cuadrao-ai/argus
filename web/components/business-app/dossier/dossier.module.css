@@ -83,7 +83,7 @@
 .slot { display:flex; align-items:center; justify-content:center; width:24px; min-height:24px; }
 .value { box-sizing:border-box; display:block; width:100%; min-height:40px; margin:0; padding:9px 10px; border:1px solid transparent; border-radius:var(--radius-item); background:transparent; font:inherit; font-size:14.5px; font-weight:500; line-height:20px; color:var(--d-ink); text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 button.value { cursor:text; }
-button.value:hover { border-color:var(--d-field-line); background:var(--d-field); }
+@media (hover:hover) { button.value:hover { border-color:var(--d-field-line); background:var(--d-field); } }
 .value[data-wrap="true"] { white-space:normal; overflow:visible; }
 .value[data-empty="true"] { color:var(--d-muted); font-weight:400; font-family:inherit; font-size:14.5px; }
 .num { text-align:right; font-variant-numeric:tabular-nums; }
@@ -222,6 +222,10 @@ button.value:hover { border-color:var(--d-field-line); background:var(--d-field)
 .docStage { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; padding:16px; gap:12px; }
 .docStage:empty { display:none; }
 .docStage[data-beside-file="true"] { flex:none; max-height:45%; border-top:1px solid var(--d-line); }
+.docParts { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:16px; padding:16px; }
+.docPart { display:flex; flex-direction:column; flex:none; min-height:260px; }
+.docPartLabel { align-self:flex-start; display:inline-flex; align-items:center; height:22px; margin:0 0 6px 2px; padding:0 8px; border:1px solid var(--d-line); background:var(--d-card); font-size:12px; font-weight:500; color:var(--d-soft); white-space:nowrap; }
+.docPart .docFill { overflow:visible; }
 .docFill { flex:1; min-height:0; overflow:auto; display:flex; align-items:center; justify-content:center; padding:16px; }
 .docFoot { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; padding:0 14px; border-top:1px solid var(--d-line); font-size:13px; color:var(--d-muted); }
 .docName { display:flex; align-items:center; gap:6px; min-width:0; }

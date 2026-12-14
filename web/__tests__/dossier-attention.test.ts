@@ -6,8 +6,8 @@ import i18next from "i18next";
 import spanish from "@/public/locales/es-419/common.json";
 import english from "@/public/locales/en/common.json";
 import { createDossierFixtures, dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
-import { dossierProblems } from "@/components/business-app/dossier-attention";
-import { LISTO_GAPS, RNC_REGISTRY_STATUSES, type BusinessDossier, type ListoGap } from "@/lib/business-dossier";
+import { dossierProblems, problemWords, rowProblems } from "@/components/business-app/dossier-attention";
+import { LISTO_GAPS, REVIEW_FLAG_CODES, RNC_REGISTRY_STATUSES, type BusinessDossier, type ListoGap } from "@/lib/business-dossier";
 
 /** The enum values the checked API document lists under one field of one schema, up to the first line that is not a value. */
 function contractEnum(schema: string, field: string): string[] {
@@ -34,6 +34,45 @@ describe("why a record is not Listos", () => {
     const sent = contractEnum("BusinessDossier", "        listo_gaps:");
     assert.ok(sent.length, "the API document lists the dossier's gaps");
     assert.deepEqual(LISTO_GAPS.filter((gap) => !sent.includes(gap)), []);
+  });
+
+  test("the web's review flag codes are the API's", () => {
+    const sent = contractEnum("ReviewFlag", "        code:");
+    assert.ok(sent.length, "the API document lists the flag codes");
+    assert.deepEqual([...REVIEW_FLAG_CODES].sort(), [...sent].sort());
+  });
+
+  for (const locale of ["es-419", "en"]) {
+    test(`a number of another type than its document says only the NCF title, on its row too, in ${locale}`, async () => {
+      const { fixtures, problems, t } = await setup(locale);
+      const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+      for (const confirm of [true, false]) {
+        const [problem, ...others] = problems({ ...dossier, listo_gaps: ["review_flag"], review_flags: [{ code: "ncf_type_differs", field: "ncf", confirm }], duplicate_candidates: [] });
+        const title = t("business.dossier.review_flag.ncf_malformed.title");
+        assert.equal(others.length, 0);
+        assert.equal(problem.title, title);
+        assert.equal(problem.row, "fiscal_number");
+        assert.equal(problemWords(rowProblems([problem], "fiscal_number")), title, "the status slot says the title, with no text line");
+      }
+    });
+  }
+
+  test("an accepted record's holds mark their rows in the open record's words, and a plain flag marks none", async () => {
+    const { fixtures, problems, t } = await setup();
+    const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+    const registros = (code: string) => ({ field: { invalid_ncf: "ncf", date_in_future: "occurred_on", expense_type_missing: "category" }[code] ?? null, words: `business.transactions.layout.workflow.missing.${code}` });
+    const accepted = (missing: string[], review_flags: BusinessDossier["review_flags"]) => problems({ ...dossier, review_state: "accepted", listo_gaps: [], missing, reasons: Object.fromEntries(missing.map((code) => [code, registros(code)])), review_flags, duplicate_candidates: [] });
+
+    const held = accepted(["invalid_ncf", "date_in_future", "expense_type_missing"], [{ code: "ncf_type_differs", field: "ncf", confirm: true }, { code: "itbis_high", field: "itbis", confirm: false }]);
+    assert.deepEqual(held.map((problem) => [problem.reason, problem.row]), [["invalid_ncf", "fiscal_number"], ["date_in_future", "occurred_on"], ["expense_type_missing", null]]);
+    assert.equal(problemWords(rowProblems(held, "fiscal_number")), t("business.dossier.review_flag.ncf_malformed.title"), "the QR hold says the title alone");
+    assert.equal(problemWords(rowProblems(held, "occurred_on")), t("business.transactions.layout.workflow.missing.date_in_future"), "a reason with no dossier words says its Registros words");
+    assert.equal(rowProblems(held, "itbis").length, 0, "a plain flag accepted over marks nothing");
+
+    const malformed = accepted(["invalid_ncf"], [{ code: "ncf_malformed", field: "ncf", confirm: true }]);
+    assert.equal(problemWords(rowProblems(malformed, "fiscal_number")), t("business.dossier.review_flag.ncf_malformed.text"), "a malformed number says what an open record says");
+
+    assert.deepEqual(accepted([], [{ code: "ncf_type_differs", field: "ncf", confirm: false }, { code: "ncf_malformed", field: "ncf", confirm: true }]), [], "flags alone name no problem: the server's reasons do");
   });
 
   test("the web's register statuses are the API's", () => {

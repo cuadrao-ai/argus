@@ -9,6 +9,7 @@ from typing import Annotated, Literal, Union, get_args, get_origin
 from uuid import UUID, uuid4
 
 import pytest
+from argus.api.business_receipt_activity import _project
 from argus.domain.business.access import AccessAction
 from argus.domain.business.activity.catalog import (
     ACTIONS,
@@ -33,6 +34,7 @@ from argus.domain.business.activity.queries import (
     holds,
 )
 from argus.domain.business.annotations import NoteCommand
+from argus.domain.business.bandeja_group import DraftStanding
 from argus.domain.business.contracts.actions import Command
 from argus.domain.business.contracts.activity import (
     ActionGroup,
@@ -40,7 +42,14 @@ from argus.domain.business.contracts.activity import (
     ActivityFilters,
     Area,
 )
+from argus.domain.business.contracts.facts import BusinessFacts
+from argus.domain.business.contracts.parts import (
+    AddPartCommand,
+    JoinPartsCommand,
+    SeparatePartsCommand,
+)
 from argus.domain.business.fiscal_profile import FiscalProfileChange, LegalNameChange
+from argus.domain.business.receipt_activity import aggregate_activity
 from argus.domain.business.roles import BusinessRole
 from argus.domain.business.search import parse
 from argus.domain.business.supporting_files import (
@@ -138,6 +147,9 @@ def test_an_area_or_group_filter_is_or_within_and_and_across():
     assert both == documents | {n for n, s in ACTIONS.items() if s.area == "business"}
     crossed = selected(ActivityFilters(areas=("documents",), groups=("files",)))
     assert crossed == {
+        "add_part",
+        "join_parts",
+        "separate_parts",
         "rebind_attachment",
         "append_supporting_file",
         "unlink_supporting_file",
@@ -176,6 +188,7 @@ def _action_names(annotation: object) -> set[str]:
 
 TYPED_LEDGER_ACTIONS = (
     _action_names(Command)
+    | _action_names(AddPartCommand | JoinPartsCommand | SeparatePartsCommand)
     | _action_names(AccessAction)
     | _action_names(FiscalProfileChange)
     | _action_names(LegalNameChange)
@@ -674,3 +687,43 @@ def test_a_cursor_issued_before_the_feed_took_a_query_still_continues():
     )
     assert fingerprint(NONE) == hashlib.sha256(before.encode()).hexdigest()[:16]
     assert fingerprint(ActivityFilters(q="Lucía")) != fingerprint(NONE)
+
+
+@pytest.mark.parametrize(
+    ("read", "leyendo"),
+    [("reading", True), ("held", False)],
+)
+def test_a_joined_record_counts_as_reading_only_while_a_part_is_read(read, leyendo):
+    record = uuid4()
+    kept = {
+        "id": "kept-file",
+        "status": "review_ready",
+        "read_pending": False,
+        "email_original": False,
+        "attention": None,
+        "received_at": AT,
+    }
+    standing = DraftStanding(
+        draft_id=str(record),
+        version=3,
+        document_type="recibo",
+        facts=BusinessFacts(),
+        read=read,
+        read_attention=None,
+        credit_note=False,
+        ecf_failed=False,
+        repeated=False,
+        blockers=(),
+        flags=(),
+    )
+    [projected] = _project(
+        [kept],
+        {"kept-file": {"draft": {"status": "review_ready", "version": 2, "updated_at": AT}}},
+        AT,
+        {"kept-file": [{"id": record, "version": 3, "updated_at": AT, "state": "open"}]},
+        {str(record): standing},
+    )
+    assert projected["bandeja_group"]["label"] == "reading"
+    assert projected["delete_available"] is False
+    assert projected["bandeja"]["leyendo"] is leyendo
+    assert aggregate_activity([projected])["reading_count"] == int(leyendo)

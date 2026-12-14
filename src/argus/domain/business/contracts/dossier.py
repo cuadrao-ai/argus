@@ -37,6 +37,7 @@ from .facts import (
     NetAmount,
     ReadPurchase,
 )
+from .parts import PartChange
 
 
 class MessageSource(Contract):
@@ -141,6 +142,8 @@ class DraftRevision(Contract):
     after_document_type: DocumentType | None = None
     reason: RevisionReason | None = None
     duplicate: DuplicateRevision | None = None
+    part_change: PartChange | None = None
+    part_other_filename: str | None = None
     #: What the revision did to the one supporting file in ``source_ids``, and
     #: the file's name then. The name stays after the file's bytes are erased.
     supporting_change: SupportingChange | None = None
@@ -174,7 +177,13 @@ class ReviewFlag(Contract):
     """A read value to check again. Each is a Listos gap an accept names to go
     over it; the 606 export still refuses the ``confirm`` ones."""
 
-    code: Literal["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch"]
+    code: Literal[
+        "rnc_check_digit",
+        "ncf_malformed",
+        "ncf_type_differs",
+        "itbis_high",
+        "amounts_mismatch",
+    ]
     field: Literal["rnc", "ncf", "itbis", "amount"]
     confirm: bool
     difference: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -376,7 +385,36 @@ class RecordOrigin(Contract):
     size_bytes: int | None
 
 
+ReceiptPartDisplayField = Literal["channel", "sent_by", "filename", "size_bytes"]
+
+
+class ReceiptPartOrigin(Contract):
+    channel: Literal["web", "whatsapp", "email"]
+    sent_by: SentBy | None
+    #: First occurrence of each value among the parts, in arrival order.
+    display_fields: tuple[ReceiptPartDisplayField, ...]
+
+
+class ReceiptPart(ReceiptPartOrigin):
+    receipt_id: UUID
+    filename: str | None
+    media_type: str
+    size_bytes: int
+    received_at: datetime
+    #: How the one read of two joined files stands, on the file that carries
+    #: it; ``read`` on the other file and once the read is the record's.
+    read_state: Literal[
+        "reading", "read", "cant_read", "held_day", "held_month", "not_read"
+    ]
+    #: The caller may ask for that read again (``POST /business/receipts/{id}/prepare``).
+    retry_available: bool = False
+
+
 class BusinessDossier(RecordContext, DetailReadiness):
+    add_part_available: bool = False
+    separate_available: bool = False
+    hand_edits: bool = False
+    parts: tuple[ReceiptPart, ...] = ()
     retained_source_ids: tuple[UUID, ...] = ()
     original_connection_id: UUID | None = None
     origin: RecordOrigin | None = None
@@ -417,6 +455,14 @@ class BusinessDossier(RecordContext, DetailReadiness):
     #: The note this record is, credit (04, 34) or debit (03, 33); null for a
     #: regular purchase or sale. See ``fact_blockers.record_note``.
     note_kind: NoteKind | None = None
+    #: The comprobante type the record's own number names, B02 or E31, when
+    #: DGII defines it; null with no number, a malformed one or an unlisted
+    #: code. Derived on every read, never stored. See ``fact_blockers.comprobante_type``.
+    comprobante_type: str | None = None
+    #: A purchase on a consumer comprobante (B02, E32) the 606 never lists: it
+    #: has no 606 answers, so the dossier shows no Reporte 606 card. See
+    #: ``purchase_review.kept_off_606_purchase``.
+    kept_off_606: bool = False
     #: The declaration fields of this record that always follow their source
     #: (see ``amount_inheritance.source_owned``): the server drops a write or
     #: an override of one, so a review shows it read-only.
@@ -538,6 +584,8 @@ _UNMEASURED_DOSSIER_FIELDS = {
     "dgii_calculated": True,
     "amounts_check": True,
     "note_kind": True,
+    "comprobante_type": True,
+    "kept_off_606": True,
     "source_owned_fields": True,
     "deleted": True,
     "delete_available": True,

@@ -50,6 +50,7 @@ type FeedbackTypeOption = {
 };
 
 const FEEDBACK_MIN_HEIGHT = 620;
+const BUG_OUTCOME_LIMIT = 500;
 const counterClass = "mt-1 text-right text-[13px] tabular-nums text-[#56635e] dark:text-white/55";
 
 export default function FeedbackDialog({
@@ -380,9 +381,12 @@ export default function FeedbackDialog({
                       <textarea
                         id={`${formId}-expected`}
                         value={expected}
-                        onChange={(event) => setExpected(event.target.value.slice(0, 500))}
+                        onChange={(event) => setExpected(event.target.value.slice(0, BUG_OUTCOME_LIMIT))}
                         className={`${fieldClass} min-h-[80px] resize-none`}
                       />
+                      <div className={counterClass}>
+                        {expected.length}/{BUG_OUTCOME_LIMIT}
+                      </div>
                     </div>
                     <div>
                       <label htmlFor={`${formId}-actual`} className={fieldLabelClass}>
@@ -391,9 +395,12 @@ export default function FeedbackDialog({
                       <textarea
                         id={`${formId}-actual`}
                         value={actual}
-                        onChange={(event) => setActual(event.target.value.slice(0, 500))}
+                        onChange={(event) => setActual(event.target.value.slice(0, BUG_OUTCOME_LIMIT))}
                         className={`${fieldClass} min-h-[80px] resize-none`}
                       />
+                      <div className={counterClass}>
+                        {actual.length}/{BUG_OUTCOME_LIMIT}
+                      </div>
                     </div>
                   </div>
                 </>
@@ -475,21 +482,7 @@ export default function FeedbackDialog({
                 </div>
               )}
 
-              {/* The note says no conversation is attached; Business has none to attach. */}
-              {search ? <p className={fieldHintClass}>{t("feedback.search.attached")}</p> : !isBusiness ? (
-                <p className={fieldHintClass}>
-                  {t(
-                    "feedback.footer_note",
-                    "No conversation transcript or contact information is attached.",
-                  )}{" "}
-                  <button
-                    type="button"
-                    className="font-medium text-[var(--cuadrao-green)] underline underline-offset-2"
-                  >
-                    {t("common.learn_more", "Learn more")}
-                  </button>
-                </p>
-              ) : null}
+              {search ? <p className={fieldHintClass}>{t("feedback.search.attached")}</p> : null}
 
             </form>
           )}

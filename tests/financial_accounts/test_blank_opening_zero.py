@@ -3,8 +3,6 @@ from uuid import uuid4
 
 import pytest
 from argus.domain.owner_scope import PERSONAL, BusinessSpace
-from argus.domain.planning.schemas import SelectionWrite
-from argus.domain.planning.service import PlanService
 from argus.domain.recording.loop_reads import home_response
 from argus.domain.recording.money_schemas import MoneyRequest
 from argus.domain.recording.money_service import MoneyService
@@ -83,25 +81,6 @@ def test_home_total_counts_blank_accounts_as_zero(scene):
     )
     assert usd["net_worth_minor"] == "10000"
     assert usd["known_accounts"] == 3 and usd["unknown_accounts"] == 0
-
-
-def test_plan_totals_read_the_recorded_zero(scene):
-    service, user, _ = scene
-    funded = create(scene, "checking", "100")
-    blank = create(scene, "cash")
-    planner = PlanService(service)
-    planner.selection(
-        user,
-        SelectionWrite(
-            expected_version=0,
-            account_ids=[funded.account.id, blank.account.id],
-            time_zone="America/Santo_Domingo",
-        ),
-        str(uuid4()),
-    )
-    dop = planner.read(user)["currencies"][0]
-    assert dop["starting_minor"] == "10000"
-    assert dop["unknown_account_ids"] == []
 
 
 def test_blank_create_retried_across_the_rule_change_replays(scene, monkeypatch):

@@ -58,7 +58,11 @@ from argus.domain.ingestion.documents.objects import (
     SourceStorageUnavailable,
     connection_prefix,
 )
-from argus.domain.ingestion.documents.preparation import PreparedDocument, validate_source
+from argus.domain.ingestion.documents.preparation import (
+    PreparedDocument,
+    join_documents,
+    validate_source,
+)
 from argus.domain.ingestion.documents.read_log import (
     ReadTimes,
     elapsed_ms,
@@ -71,6 +75,7 @@ from argus.domain.ingestion.documents.store import (
     CaptureHook,
     DocumentStore,
     DocumentTypeConflict,
+    PairRead,
     download_source,
 )
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
@@ -903,24 +908,9 @@ class DocumentsService:
                 )
                 if hashlib.sha256(content).hexdigest() != draft.sha256:
                     raise DocumentServiceError("document_source_changed")
-                rebuilt_image = None
-                if draft.media_type in IMAGE_MEDIA_TYPES:
-                    try:
-                        image = await asyncio.to_thread(
-                            self._rebuilt_copy, user_id, draft, ensure=True
-                        )
-                    except SourceStorageUnavailable:
-                        raise DocumentServiceError(
-                            "document_storage_unavailable", retryable=True
-                        ) from None
-                    if image is None:
-                        raise DocumentServiceError("document_source_unavailable")
-                    rebuilt_image = image[1]
+                pair = self.store.pair(user_id=user_id, connection_id=connection_id)
                 prepared = await asyncio.to_thread(
-                    self.extractor.prepare,
-                    content,
-                    draft.media_type,
-                    rebuilt_image=rebuilt_image,
+                    self._prepared, user_id, draft, content, pair
                 )
 
                 async def before_request() -> None:
@@ -1009,6 +999,7 @@ class DocumentsService:
                     holder=holder,
                     now=self.hub.clock(),
                     batch=batch,
+                    pair=pair.id if pair is not None else None,
                 ):
                     raise DocumentServiceError("document_lease_lost", retryable=True)
             self._validate(batch, connection_id)
@@ -1132,6 +1123,49 @@ class DocumentsService:
         finally:
             repo.release(connection_id=connection_id, holder=holder)
 
+    def _prepared(
+        self,
+        user_id: str,
+        draft: DocumentDraft,
+        content: bytes,
+        pair: PairRead | None,
+    ) -> PreparedDocument:
+        """The document one request reads: the file, or the file and the one
+        it is joined to as one receipt, in page order."""
+
+        prepared = self._prepare_file(user_id, draft, content)
+        if pair is None:
+            return prepared
+        other = self.store.draft(user_id=user_id, connection_id=pair.other)
+        if other is None:
+            raise DocumentServiceError("document_source_unavailable")
+        joined = self._prepare_file(
+            user_id, other, self._read_source(user_id, pair.other)
+        )
+        return (
+            join_documents(prepared, joined)
+            if pair.leads
+            else join_documents(joined, prepared)
+        )
+
+    def _prepare_file(
+        self, user_id: str, draft: DocumentDraft, content: bytes
+    ) -> PreparedDocument:
+        rebuilt_image = None
+        if draft.media_type in IMAGE_MEDIA_TYPES:
+            try:
+                image = self._rebuilt_copy(user_id, draft, ensure=True)
+            except SourceStorageUnavailable:
+                raise DocumentServiceError(
+                    "document_storage_unavailable", retryable=True
+                ) from None
+            if image is None:
+                raise DocumentServiceError("document_source_unavailable")
+            rebuilt_image = image[1]
+        return self.extractor.prepare(
+            content, draft.media_type, rebuilt_image=rebuilt_image
+        )
+
     def _finish_read(
         self,
         connection: SourceConnection,
@@ -1171,7 +1205,7 @@ class DocumentsService:
                 status="needs_attention" if batch.issues else "review_ready",
                 error_code=batch.issues[0].code if batch.issues else None,
             )
-        if attached is not None:
+        if attached is not None and attached.draft_id is not None:
             self.business_actions.complete_attachment_read(
                 user_id=user_id,
                 connection_id=connection_id,

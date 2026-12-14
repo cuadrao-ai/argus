@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
+from argus.domain.account_deletion.connections import DeletionConnections
 from argus.domain.account_deletion.service import (
     AccountDeletionRejected,
     AccountDeletionService,
@@ -13,7 +14,6 @@ from argus.domain.apple_sign_in.credentials import AppleCredentialService
 from argus.domain.apple_sign_in.credentials_postgres import (
     PostgresAppleCredentialRepository,
 )
-from argus.domain.household.postgres import PostgresHouseholdRepository
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.ingestion.secrets import SecretBox, SecretUnreadable
 from argus.domain.owner_scope import PERSONAL
@@ -22,7 +22,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from tests import apple_sign_in_support as apple
-from tests.household.financial_fixtures import DSN, database_now
+from tests.account_deletion_fixtures import DSN, database_now
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
 
@@ -188,7 +188,7 @@ def test_force_refusal_and_dry_run_leave_postgres_and_providers_unchanged(
         ).fetchone()
     auth, revoker, analytics = MagicMock(), MagicMock(), MagicMock()
     service = AccountDeletionService(
-        households=PostgresHouseholdRepository(pool, MagicMock()),
+        connections=DeletionConnections(pool),
         auth_admin=auth,
         revoker=revoker,
         analytics=analytics,

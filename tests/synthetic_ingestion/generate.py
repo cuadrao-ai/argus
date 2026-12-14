@@ -143,9 +143,9 @@ def generate(output: Path, seed: int = 71) -> dict:
         (
             "voice-transcript-es.txt",
             "Spanish transcript",
-            "disfluency, correction and household ambiguity",
+            "disfluency, correction and business ambiguity",
             "stub",
-            "Self-corrected amount is DOP 250; household destination remains unresolved.",
+            "Self-corrected amount is DOP 250; business destination remains unresolved.",
         ),
         (
             "receipt.png",
@@ -187,7 +187,7 @@ def generate(output: Path, seed: int = 71) -> dict:
             "ambiguous_date": "tx-date",
             "ambiguous_number": "tx-number",
             "missing_fields": "tx-missing",
-            "household_resolution": "tx-household",
+            "business_resolution": "tx-business",
             "post_confirmation_correction": {
                 "source_id": "manual-expense",
                 "original": "150.00",
@@ -197,7 +197,7 @@ def generate(output: Path, seed: int = 71) -> dict:
         },
         "limitations": [
             "OCR and STT are untested. Local macOS say yielded zero audio bytes in the sandbox; voice fixtures remain transcripts only.",
-            "No household permissions, canonical schema, FX conversion or real-bank support is modeled.",
+            "No business permissions, canonical schema, FX conversion or real-bank support is modeled.",
             "Source IDs deliberately represent source provenance; similar merchant/amount values are not identity.",
             "Generated PDF format is intentionally simple; parsing it proves only this synthetic text path.",
         ],

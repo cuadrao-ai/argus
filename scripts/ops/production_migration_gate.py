@@ -38,6 +38,7 @@ _PROJECT_REF = re.compile(r"^[a-z0-9]{20}$")
 _RENDER_PATH = "render.yaml"
 _ENV_MANIFEST_PATH = "scripts/ops/staging_env_manifest.json"
 GateTarget = Literal["production", "staging"]
+SERVICE_ID_PATTERN = r"^srv-[a-z0-9]+$"
 _MIGRATION_APPLY = "never"
 # Production history was hand-reconciled through this pre-gate migration.
 _LEDGER_RECONCILIATION_THROUGH = "20260811210000"
@@ -122,7 +123,7 @@ class MigrationGateContract:
     """Expected identity from the protected release configuration."""
 
     project_ref: str
-    service_name: str
+    service_id: str
 
 
 @dataclass(frozen=True)
@@ -231,25 +232,43 @@ class CandidateMigration:
 MigrationT = TypeVar("MigrationT", CandidateMigration, AppliedMigration, LedgerMigration)
 
 
-def ledger_service_names(manifest: bytes) -> dict[GateTarget, str]:
-    """Read the two API service names from the staging environment manifest."""
+def ledger_service_ids(manifest: bytes, production_ids: bytes) -> dict[GateTarget, str]:
+    """Read the two API service ids from their owners.
+
+    The environment manifest owns the staging id. The production ids file owns
+    the production id. A service keeps its id when someone renames it.
+    """
+
+    # Imported here so the migration classifier loads without the settings tools.
+    from scripts.ops import settings_drift
 
     try:
-        api = json.loads(manifest)["services"]["api"]
         services: dict[GateTarget, str] = {
-            "staging": api["service_name"],
-            "production": api["production"]["service_name"],
+            "staging": json.loads(manifest)["services"]["api"]["service_id"],
+            "production": settings_drift.production_service_id_in(
+                production_ids.decode("utf-8"), "api"
+            ),
         }
-    except (TypeError, KeyError, ValueError) as exc:
-        raise MigrationGateError(
-            "API services are missing from the environment manifest"
-        ) from exc
+    except (TypeError, KeyError, ValueError, settings_drift.ManifestError) as exc:
+        raise MigrationGateError("API service ids are missing from their owners") from exc
     if services["staging"] == services["production"] or any(
-        not isinstance(name, str) or not re.fullmatch(r"[a-z0-9-]+", name)
-        for name in services.values()
+        not isinstance(service_id, str) or not re.fullmatch(SERVICE_ID_PATTERN, service_id)
+        for service_id in services.values()
     ):
         raise MigrationGateError("API service identities are not distinct and valid")
     return services
+
+
+def _production_service_name(manifest: bytes) -> str:
+    try:
+        name = json.loads(manifest)["services"]["api"]["production"]["service_name"]
+    except (TypeError, KeyError, ValueError) as exc:
+        raise MigrationGateError(
+            "the production API is missing from the environment manifest"
+        ) from exc
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9-]+", name):
+        raise MigrationGateError("the production API name is not valid")
+    return name
 
 
 def load_gate_contract(
@@ -258,17 +277,27 @@ def load_gate_contract(
     *,
     target: GateTarget = "production",
 ) -> MigrationGateContract:
-    """Read canonical service and project identities from trusted Git."""
+    """Read canonical service and project identities from trusted Git.
+
+    The service name only finds the production block in the blueprint. The
+    service id is the identity the ledger job must match.
+    """
 
     _verify_candidate_sha(repo_root, trusted_sha)
     manifest = _read_git_file(repo_root, trusted_sha, _ENV_MANIFEST_PATH)
-    services = ledger_service_names(manifest)
+    from scripts.ops import settings_drift
+
+    ids_path = settings_drift.PRODUCTION_IDS_FILE.relative_to(settings_drift.REPO_ROOT)
+    services = ledger_service_ids(
+        manifest, _read_git_file(repo_root, trusted_sha, ids_path.as_posix())
+    )
+    production_name = _production_service_name(manifest)
     raw = _read_git_file(repo_root, trusted_sha, _RENDER_PATH)
     try:
         render_source = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise MigrationGateError(f"trusted {_RENDER_PATH} must be valid UTF-8") from exc
-    production_service = re.escape(services["production"])
+    production_service = re.escape(production_name)
     api_block = re.search(
         r"(?ms)^  - type:[^\n]*\n(?:(?!^  - type:).)*?"
         rf"^    name: {production_service}\s*$(?:(?!^  - type:).)*",
@@ -276,7 +305,7 @@ def load_gate_contract(
     )
     if api_block is None:
         raise MigrationGateError(
-            f"trusted render.yaml does not declare {services['production']}"
+            f"trusted render.yaml does not declare {production_name}"
         )
     supabase_url = re.search(
         r"(?m)^      - key: SUPABASE_URL\s*$\n" r"^        value:\s*([^\s#]+)\s*$",

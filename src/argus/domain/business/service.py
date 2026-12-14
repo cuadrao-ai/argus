@@ -19,6 +19,7 @@ from psycopg import Connection
 from argus.domain.business import analytics as business_analytics
 from argus.domain.business import ledger
 from argus.domain.business.authority import ActionError
+from argus.domain.business.contracts.parts import PART_MEDIA_TYPES
 from argus.domain.business.document_type import DocumentType
 from argus.domain.business.receipt_preview import RECEIPT_PREVIEW_TYPES
 from argus.domain.business.receipts import (
@@ -92,6 +93,7 @@ class BusinessService:
             "receipt_limits": {
                 "max_bytes": load_document_extraction_settings().max_bytes,
                 "media_types": list(SOURCE_MEDIA_TYPES),
+                "part_media_types": list(PART_MEDIA_TYPES),
             },
         }
 

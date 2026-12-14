@@ -64,7 +64,7 @@ def scene(request):
     yield service, user, account.account.id
     if pool:
         with pool.connection() as connection:
-            from tests.household.shared_cleanup import cleanup
+            from tests.account_deletion_fixtures import clear_retained_rows as cleanup
 
             cleanup(connection, [user])
             connection.execute("delete from auth.users where id=%s", (user,))

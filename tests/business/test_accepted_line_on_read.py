@@ -56,8 +56,9 @@ def test_the_built_line_takes_forma_de_pago_from_the_account_that_paid(account, 
     assert (line.payment_method, line.paid_on) == (form, paid_on)
 
 
-def test_an_approved_record_the_606_does_not_take_reports_no_line():
-    consumer = read(ncf="B0200000001")
+@pytest.mark.parametrize("number", ["B0200000001", "E320000000001"])
+def test_an_approved_record_the_606_does_not_take_reports_no_line(number):
+    consumer = read(ncf=number)
     linked = unsaved(facts=consumer)
 
     assert linked.built is None
@@ -93,7 +94,7 @@ def test_a_saved_line_with_no_tipo_id_takes_the_one_its_rnc_states(overrides):
     assert written_from(FACTS, saved, overrides, None, APPROVED) == line
 
 
-def test_a_saved_tipo_id_is_never_replaced():
+def test_a_saved_tipo_id_of_another_number_reads_the_rncs():
     saved = apply_purchase(None, PurchaseReview(category="09")).model_copy(update={"id_type": "2"})
 
-    assert saved_declaration(FACTS, saved, (), None) is saved
+    assert saved_declaration(FACTS, saved, (), None) == saved.model_copy(update={"id_type": "1"})

@@ -90,10 +90,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(dialog).toContain('"Share feedback about your Cuadrao experience."');
     expect(dialog).toContain('"What worked well in this response?"');
     expect(dialog).toContain('"What should be improved in this response?"');
-    expect(dialog).toContain(
-      "No conversation transcript or contact information is attached.",
-    );
-    expect(dialog).toContain("Learn more");
     expect(dialog).not.toContain("Provide positive feedback");
     expect(dialog).not.toContain("Provide negative feedback");
     expect(dialog).not.toContain(
@@ -117,6 +113,8 @@ describe("Argus Alpha frontend contract", () => {
       expect(locale.feedback).not.toHaveProperty("attach_files");
       expect(locale.feedback).not.toHaveProperty("attach_files_feature");
       expect(locale.feedback).not.toHaveProperty("max_files");
+      expect(locale.feedback).not.toHaveProperty("footer_note");
+      expect(locale.common).not.toHaveProperty("learn_more");
     }
   });
 

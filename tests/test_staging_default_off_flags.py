@@ -33,12 +33,12 @@ _EMAIL_OFF_IN_PRODUCTION = (
 )
 
 APPROVED_STAGING_OVERRIDES: dict[str, str] = {
-    "CUADRAO_BETA_INVITES_ENABLED": (
-        "Staging tests the invite flow end to end (7-day invite expiry from "
-        "#1228; invite email under #1226/#1267). Prod stays false."
-    ),
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
+    "CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED": (
+        "Lucas turned joining receipt parts on in the staging dashboard to walk "
+        "it (#2797). Prod stays false until he turns it on."
+    ),
     "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
         "Lucas turned Transferir and Cerrar on in the staging dashboard to walk "
         "them (#2734). Prod stays false."
@@ -372,12 +372,12 @@ def test_staging_web_flags_match_the_20261029_decision(
     )["value"] == expected
 
 
-def test_staging_cleanup_lists_retired_household_switch() -> None:
+def test_staging_cleanup_lists_retired_switch() -> None:
     now, later = names_to_delete(
         load_manifest(),
         "staging",
         "api",
-        {"CUADRAO_HOUSEHOLDS_ENABLED", "CUADRAO_BETA_INVITES_ENABLED"},
+        {"CUADRAO_RETIRED_TEST_SURFACE_ENABLED", "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED"},
     )
-    assert now == ["CUADRAO_HOUSEHOLDS_ENABLED"]
+    assert now == ["CUADRAO_RETIRED_TEST_SURFACE_ENABLED"]
     assert later == []

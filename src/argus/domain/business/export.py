@@ -31,6 +31,7 @@ from argus.domain.business.rnc_registry import (
     postgres_rnc_fetch,
     registry_from_config,
 )
+from argus.domain.ingestion.reconcile.store_postgres import listed_event
 from argus.domain.store import utcnow
 
 MAX_ROWS = 1000
@@ -656,7 +657,7 @@ def _export_snapshot(authority, context, period: ExportPeriod, objects) -> bytes
                 raise ExportLimit("export_record_limit")
             cursor.execute(
                 "select id,version,state,activity_id,resolution from public.financial_import_events"
-                " where user_id=%s and owner_space_id=%s order by created_at,id limit %s",
+                f" where user_id=%s and owner_space_id=%s and {listed_event()} order by created_at,id limit %s",
                 (context.owner_id, context.actor.space_id, MAX_ROWS + 1),
             )
             drafts = cursor.fetchall()

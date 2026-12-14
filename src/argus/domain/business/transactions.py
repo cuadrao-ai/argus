@@ -112,6 +112,18 @@ def transaction(
             authorize(connection, context.actor, context.grant_id).require(capability)
 
 
+@contextmanager
+def capture_transaction(connection: Connection, context: ActionContext) -> Iterator[ActionTransaction]:
+    """Reauthorize the upload before its custody callback and again before commit."""
+    lock_owner(connection, context.owner_id)
+    live = authorize(connection, context.actor, context.grant_id)
+    live.require("prepare")
+    if live.context.owner_id != context.owner_id:
+        raise ActionError("not_found", "business_record_not_found")
+    yield ActionTransaction(connection, live, _PostgresTx(connection, context.owner_id, context.scope))
+    authorize(connection, context.actor, context.grant_id).require("prepare")
+
+
 def trusted(context: ActionContext) -> Authorization | None:
     """The proof a ``reading`` of ``context`` trusts without proving it again:
     the one this request already made, unless its grant has an end time."""

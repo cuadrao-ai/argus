@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from dataclasses import dataclass
 from decimal import Decimal
 from importlib.resources import files
 from typing import TYPE_CHECKING, Literal
@@ -122,6 +123,14 @@ def valid_foreign_id(value: str | None) -> bool:
 
 
 _FILER_TAX_ID_KIND = {length: kind for kind, length in FILER_TAX_ID_LENGTH.items()}
+_COUNTERPARTY_ID_TYPE = {length: code for code, length in COUNTERPARTY_ID_LENGTH.items()}
+
+
+def counterparty_id_type(value: str | None) -> str | None:
+    """The Tipo Id an RNC or cédula states by its length: 1 for an RNC, 2
+    for a cédula. None for any other number."""
+
+    return _COUNTERPARTY_ID_TYPE.get(len(identity_digits(value) or ""))
 
 
 def filer_tax_id(value: str, kind: str | None = None) -> tuple[str, str]:
@@ -206,20 +215,89 @@ def document_identity(direction: str, taxpayer_id: str | None, ncf: str | None):
     )
 
 
-def ncf_type(value: str) -> str | None:
-    normalized = normalized_ncf(value)
-    return normalized[1:3] if normalized else None
+NoteKind = Literal["credit", "debit"]
 
 
-#: The comprobantes issued to a final consumer: B02 and its e-CF, E32.
-CONSUMER_FINAL = frozenset({"B02", "E32"})
+@dataclass(frozen=True)
+class NcfType:
+    """What a comprobante of one type allows."""
+
+    #: The note it is, for a type that modifies another comprobante.
+    note: NoteKind | None = None
+    #: Issued to a final consumer.
+    consumer_final: bool = False
+    #: A purchase on it is a 606 line.
+    purchase_606: bool = False
+    #: A sale on it is a 607 line.
+    sale_607: bool = False
+    #: The filer issues it for its own purchase, so the supplier is the filer.
+    filer_is_supplier: bool = False
+    #: A credit note on the 606 may modify it.
+    credit_original: bool = False
+    #: A purchase on it names the supplier's RNC or cédula.
+    rnc_required: bool = False
+
+
+#: Every comprobante type DGII defines, by its code: the series letter and the
+#: two type digits. The one owner of what a number's type allows.
+NCF_TYPES: dict[str, NcfType] = {
+    "B01": NcfType(
+        purchase_606=True, sale_607=True, credit_original=True, rnc_required=True
+    ),
+    "B02": NcfType(consumer_final=True, sale_607=True),
+    "B03": NcfType(note="debit", purchase_606=True),
+    "B04": NcfType(note="credit", purchase_606=True, sale_607=True),
+    "B11": NcfType(purchase_606=True),
+    "B12": NcfType(),
+    "B13": NcfType(purchase_606=True, filer_is_supplier=True),
+    "B14": NcfType(purchase_606=True, sale_607=True),
+    "B15": NcfType(purchase_606=True, sale_607=True),
+    "B16": NcfType(sale_607=True),
+    "B17": NcfType(purchase_606=True, filer_is_supplier=True),
+    "E31": NcfType(purchase_606=True, credit_original=True),
+    "E32": NcfType(consumer_final=True),
+    "E33": NcfType(note="debit", purchase_606=True),
+    "E34": NcfType(note="credit", purchase_606=True),
+    "E41": NcfType(purchase_606=True),
+    "E43": NcfType(purchase_606=True, filer_is_supplier=True),
+    "E44": NcfType(purchase_606=True),
+    "E45": NcfType(purchase_606=True),
+    "E46": NcfType(),
+    "E47": NcfType(purchase_606=True, filer_is_supplier=True),
+}
+
+
+def ncf_code(value: str | None) -> str | None:
+    """The type code of a well-formed number, B01 or E31, listed or not."""
+
+    number = normalized_ncf(value)
+    return number[:3] if number else None
+
+
+def ncf_kind(value: str | None) -> NcfType | None:
+    """What the number's type allows, or None for a malformed number or a
+    code DGII does not define."""
+
+    return NCF_TYPES.get(ncf_code(value) or "")
+
+
+def _type_digits(value: str | None) -> str | None:
+    code = ncf_code(value)
+    return code[1:] if code else None
 
 
 def consumer_final(value: str | None) -> bool:
     """A comprobante issued to a final consumer."""
 
-    number = normalized_ncf(value)
-    return number is not None and number[:3] in CONSUMER_FINAL
+    kind = ncf_kind(value)
+    return kind is not None and kind.consumer_final
+
+
+def kept_off_606(value: str | None) -> bool:
+    """A purchase comprobante the 606 never lists: a consumer-final one. The
+    606 export, the purchase declaration and the month's figures read this."""
+
+    return consumer_final(value)
 
 
 #: The total from which the DGII wants the client of a consumer-final sale.
@@ -244,15 +322,27 @@ def client_required(
     return True
 
 
-NoteKind = Literal["credit", "debit"]
-#: The comprobante types that modify another one, by what they do to it.
-NOTE_KINDS: dict[str, NoteKind] = {"03": "debit", "33": "debit", "04": "credit", "34": "credit"}
+#: The note each type is, read by its two digits alone in either series: B33
+#: is a debit note too.
+NOTE_KINDS: dict[str, NoteKind] = {
+    code[1:]: kind.note for code, kind in NCF_TYPES.items() if kind.note
+}
+#: The types a 606 credit note may modify, by their two digits alone.
+CREDIT_ORIGINALS = frozenset(
+    code[1:] for code, kind in NCF_TYPES.items() if kind.credit_original
+)
 
 
 def note_kind(value: str | None) -> NoteKind | None:
     """The note a comprobante number names, or None for any other number."""
 
-    return NOTE_KINDS.get(ncf_type(value or "") or "")
+    return NOTE_KINDS.get(_type_digits(value) or "")
+
+
+def credit_original(value: str | None) -> bool:
+    """Whether a 606 credit note may modify this comprobante."""
+
+    return _type_digits(value) in CREDIT_ORIGINALS
 
 
 def credit_note(value: str | None) -> bool:

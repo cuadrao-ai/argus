@@ -313,6 +313,41 @@ async def test_an_incomplete_receipt_that_names_a_business_lands_there_after_its
 
 
 @pytest.mark.asyncio
+async def test_a_held_top_half_that_names_its_supplier_lands_as_an_open_record(
+    actions, users, monkeypatch  # noqa: ANN001
+):
+    """The top half of a long receipt (cut off, the supplier's RNC and NCF, no
+    total) that names the Business lands there as an open record, not as a
+    refused file, with no new read."""
+    world, extractor = _rig(actions, users)
+    _second_business(world, monkeypatch)
+    content = _file()
+    supplier = "199990021"
+    assert _rnc(actions) != supplier
+    receipt = dict(
+        merchant=fake.company(), rnc=supplier, ncf="B0100000001", buyer_rnc=_rnc(actions)
+    )
+    _reader(extractor, monkeypatch, {content: dict(complete=False, receipt=receipt)})
+
+    assigned = await _held_read(world, content)
+
+    business = str(actions[1].actor.space_id)
+    assert (assigned.state, assigned.assigned_space_id) == ("assigned", business)
+    connection_id = assigned.assigned_connection_id
+    draft = world.documents.store.draft(user_id=world.alice, connection_id=connection_id)
+    assert (draft.status, draft.error_code) == ("needs_attention", "incomplete_extraction")
+    with actions[0].authority.pool.connection() as db:
+        records = db.execute(
+            "select e.owner_space_id::text, e.state from public.business_sources s"
+            " join public.business_draft_sources l on l.source_id=s.id and l.space_id=s.space_id"
+            " join public.financial_import_events e on e.id=l.draft_id where s.connection_id=%s",
+            (connection_id,),
+        ).fetchall()
+    assert records == [(business, "open")]
+    assert extractor.calls == 1
+
+
+@pytest.mark.asyncio
 async def test_a_held_invoice_still_lands_ready_for_review(
     actions, users, monkeypatch  # noqa: ANN001
 ):

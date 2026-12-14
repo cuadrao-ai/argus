@@ -4,7 +4,7 @@
 
 **Status:** Active | **Alpha Architecture v1 Locked**
 **Audience:** Engineers, AI agents, founders
-**Purpose:** Define the existing runtime's technical boundaries and intended contracts. The [MVEE](specs/argus-minimum-viable-ecosystem-experience.md) owns product experience. New financial-record, ingestion, household, and native-client architecture remains to be designed through explicit scoped work.
+**Purpose:** Define the existing runtime's technical boundaries and intended contracts. The [MVEE](specs/argus-minimum-viable-ecosystem-experience.md) owns product experience. New financial-record, ingestion and native-client architecture remains to be designed through explicit scoped work.
 
 > [!IMPORTANT]
 > **Locked Status**: No structural architecture shifts (service ownership changes or protocol swaps) are allowed without explicit approval. Additive refinements and implementation detail documentation are permitted.
@@ -18,8 +18,6 @@
 
 The investing chat and backtest engine are retired. Current services follow these principles:
 
-- Preserve conversational state, grounded responses, and artifact continuity.
-- Keep quantitative execution reproducible and separate from interpretation.
 - Simplicity and speed are favored over premature complexity.
 - Systems should be modular enough to evolve without rewrites.
 - Launch speed matters more than theoretical perfection.
@@ -108,7 +106,7 @@ bounded runtime contract and its migration plan.
 | On-demand context injection | Retrieve the permitted records and memories needed for the current request. | Resolve retrieved IDs through current authorization and canonical records before model dispatch. Define bounded context selection and stale/deleted/revoked-result handling; similarity is not authority or financial truth. |
 | Supabase and financial services | Keep identity, storage and canonical financial operations under existing owners. | Complete the approved space contract and share the same actions across manual and conversational entry points. |
 | OpenRouter, Perplexity and Grok voice | Retain the [selected provider direction](specs/argus-decision-log.md#ai-providers). | Connect only assigned capabilities with shared consent and server-side credentials. Voice selection does not settle first-release inclusion. |
-| Resend and Apple push | Keep Resend for approved email uses; use direct APNs for iOS push. | Deliver the assigned inbox/push journey with private payloads. Email templates do not expand consumer Updates or household invitation channels. |
+| Resend and Apple push | Keep Resend for approved email uses; use direct APNs for iOS push. | Deliver the assigned inbox/push journey with private payloads. Email templates do not expand consumer Updates or retired invitation channels. |
 
 React Email and react-pdf are candidates for their assigned template and business
 PDF work, not new consumer launch dependencies. Specialist OCR needs evidence of
@@ -153,37 +151,6 @@ LLMs interpret and voice; they do not own truth.
 
 # 3. Existing Client Surfaces
 
-## Conversational Surface
-
-### Chat Workspace
-
-The existing conversational workspace. The MVEE defines its role alongside the other ecosystem surfaces.
-
-Contains:
-
-- conversation thread
-- AI messages
-- user messages
-- starter prompts
-- progress states
-- result cards
-- follow-up actions
-
-## Retrieval and Account Surfaces
-
-### Recents
-
-Mixed chronological feed of:
-
-- chats
-- completed backtests
-- durable idea/evidence activity
-
-### Legacy Strategy and Collection Records
-
-Retained only for owner-scoped historical reads. No dedicated UI, API router,
-or write path remains; durable idea/evidence recall lives in Omnisearch.
-
 ### Settings
 
 Preferences (language saved to the account, theme kept in the browser),
@@ -205,23 +172,11 @@ API Control Plane (argus-api / FastAPI / Render)
         +--> Supabase (Auth + Postgres + Storage)
         |
         +--> OpenRouter (LLM)
-        |
-        +--> Render Workflow (Backtest Execution Plane)
-                |
-                +--> Supabase Market Data Cache
-                |
-                +--> Market Data Provider (Alpaca / Kraken)
-                |
-                +--> Backtest Engine (Simulation Logic)
-                |
-                +--> Supabase Result Records
 ```
 
 **Later Optional:**
 - **Static/CDN Frontend Delivery**: only after a route/auth audit proves the app
   experience and authorization model remain intact.
-- **Alternate Execution Backend**: always-on workers or external compute if
-  Render Workflows do not meet reliability or cost needs.
 ---
 # 5. Frontend Architecture
 
@@ -229,10 +184,9 @@ API Control Plane (argus-api / FastAPI / Render)
 
 The public website is built from `marketing/` and the signed-in Business web
 app from `web/`. The personal mobile apps are archived. Personal finance, source setup,
-sync and Household routes are retired. Beta invites remain separate. The API retains
-Household cleanup for account erasure and disconnect adapters for stored
-grants. Business forwarding, uploads, bank CSV matching and ledger operations
-do not use those adapters.
+sync and shared plan routes and beta invites are retired. The API retains
+cleanup of stored rows for account erasure, which also revokes a stored mailbox
+grant.
 
 **Chosen because:**
 
@@ -274,7 +228,7 @@ phones, rather than assuming the chosen framework guarantees performance.
 This locks the platform stacks, not a new service topology or implementation
 assignment. Client/API contracts, native authentication and guest continuity,
 local storage/offline synchronization, device integrations, supported OS/device
-ranges, financial-record and household design, ownership/task breakdown, and
+ranges, financial-record design, ownership/task breakdown, and
 rollout order still require scoped technical definition. No runtime, feature
 gate, or production deployment changes are made by this decision.
 
@@ -317,12 +271,9 @@ Sources checked September 28, 2026: [xAI voice APIs](https://docs.x.ai/developer
 
 ## Frontend Responsibilities
 
-- Chat UI
-- Streaming responses
 - Optimistic interactions
 - Auth flows
 - Surface navigation
-- Rendering metrics/results
 - Settings/preferences
 - Local UI state
 
@@ -355,9 +306,12 @@ the screens. No screen keeps its own copy of server data between visits.
   were read, and the list version it holds is still theirs, it is not read
   again. A write that names `lists` runs that check at once and drops a check
   that began before it; the check runs every 5 s while files upload, as while
-  a read runs (`useReceiptInboxRefresh.ts`). A write made on kept data wins
-  over a read that was already out. Kept money and statuses are never final: the backend's answer replaces them,
-  and a failed answer shows the screen's usual failure.
+  a read runs (`useReceiptInboxRefresh.ts`). Publishing a new DGII registry
+  moves that same version using the live table's storage identity, without
+  scanning registry rows. That invalidates kept 606 supplier warnings at the
+  next change check. A write made on kept data wins over a read that was
+  already out. Kept money and statuses are never final: the server answer
+  replaces them, or the screen shows its usual failure.
 - **Off features.** A switched-off feature reads nothing and draws nothing it
   kept.
 - **The dossier works from the rows it holds (#2676).** A prepared Bandeja row
@@ -388,13 +342,8 @@ The backend should coordinate systems, not become monolithic business chaos.
 - Route requests
 - Persist data
 - Call LLM provider
-- Trigger execution workflows
-- Hydrate job/result state from Supabase
-- Stream responses
 - Enforce quotas (Usage Counters)
 - Enforce rate limits
-- Enforce engine constraints
-- Enforce asset_class coherence (Same-asset runs only)
 - Expose clean APIs
 
 ## Non-Goals
@@ -402,7 +351,6 @@ The backend should coordinate systems, not become monolithic business chaos.
 - Rendering UI logic
 - Storing long-term state in memory
 - Becoming deeply stateful
-- Importing or executing the heavy backtest stack in the API startup path
 
 ## How a request is identified
 
@@ -576,6 +524,48 @@ The first file or message sets the arrival shown in Bandeja, the dossier and Ini
   `GET /business/workspace` reports the switch as `typed_notes_available`.
   `ReceiptIntakeDialog.tsx` reads it through `businessTypedNotesAvailable` in
   `web/lib/business-api.ts`. Notes saved before still list.
+- **Two files as one receipt.** `business_receipt_parts_enabled()` in
+  `src/argus/domain/business/config.py` reads
+  `CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`, which is off by default. While it is
+  off, the router `src/argus/api/routers/business_parts.py` answers every part
+  write with 404 `business_receipt_parts_unavailable`, and
+  `GET /business/workspace` reports `receipt_parts_available: false`.
+  - **Which records join.** `joinable` in
+    `src/argus/domain/business/actions/parts.py` is the one guard. The list
+    (`join_available`), the dossier (`add_part_available`) and both commands
+    call it. `separable` and `may_read_again` in the same file own the other
+    two answers. The web never decides: `ReceptionPreview.tsx` draws the Por
+    resolver column while `businessReceiptPartsAvailable` in
+    `web/lib/business-api.ts` is true, and a box only on a row whose
+    `join_available` is true.
+  - **One read of both files.** A join leaves each file's own read as it is.
+    The second file's row holds the one read of the pair in `pair_read`
+    (`store_postgres.py` and `store.py` under
+    `src/argus/domain/ingestion/documents/`). `DocumentsService._prepared`
+    builds one document from both files with `join_documents` in
+    `preparation.py`, in arrival order and under the one page limit, and makes
+    one reader request. `reading_sql` in `store_postgres.py` is the one place
+    that says which saved reading a file's current read is.
+  - **The reading becomes the record's.** `land` in
+    `src/argus/domain/business/actions/part_upload.py` projects the pair's
+    reading the way a newly read file is projected, then `keep_person_set` in
+    `src/argus/domain/business/receipt_parts.py` keeps only the values a
+    person set. Nothing else of an earlier reading stays. The landing is
+    recorded once under `pair_read.id`.
+  - **Separating.** `link` saves the kept record's state on the part link as
+    `part_restore`. `separate` writes it back, returns the other record, and
+    asks for the read of a file that was added as a part.
+  - **What the dossier shows.** `dossier_parts` in
+    `src/argus/domain/business/record_origin.py` gives each part its
+    `read_state` and `retry_available`. `ReceiptPartNotice.tsx` words the
+    state, and `ReceiptDossierReview.tsx` shows the read-again button in place
+    of the accept buttons while the reading is not the record's.
+  - **No accept before the reading lands.** `part_read_gap` in
+    `record_origin.py` reads those states, and `_reviewed_facts` in
+    `src/argus/domain/business/actions/approval.py`, the rule every single and
+    Listos accept passes, refuses the record with `not_listo` until it is
+    `None`. `_read_state` in `actions/listos.py` keeps the record out of
+    Listos until `pair_read` is `landed`.
 
 ### How a receipt becomes a record
 
@@ -826,10 +816,13 @@ The payload fields that the dossier screen reads:
 | `editable_fields` | The fields the caller may change through review in the current state. Empty for a caller that is not a person. | `_editable_fields` in `actions/dossier.py` |
 | `declaration_editable`, `document_type_editable`, `payment_split_editable` | Whether the caller may write the 606 answers, the Compra or Venta type, and the 607 payment split. | `takes_purchase_declaration` and `takes_payment_split` in `purchase_review.py` |
 | `declaration_suggestions` | One suggestion, with its source, for each 606 answer the person has not given, and `amount_side`, the side Servicios and Bienes follow. | `review_sources` in `actions/dossier.py` |
-| `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. | `bandeja_group.RULE` and `listo_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
+| `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. The row status slots read the gaps of an open record and the `missing` codes of an accepted one, so a hold marks its row in both states and a gap accepted over marks none. | `bandeja_group.RULE` and `listo_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
 | `review_flags`, `rnc_registry_status` | The checks on the amounts and numbers, and what the DGII register says of the RNC. | `review_flags.py`; `supplier_registry_read` in `actions/dossier.py` |
+| `review_flags` `ncf_type_differs` | The number names another comprobante type than its document: the receipt QR's e-NCF, or with no QR the number the reader last wrote itself in the draft's history. Judged on every read, never stored, so an edit is judged at once. `confirm` against the QR; a typed record has no document and is never flagged. | `ncf_type_flag` and `read_number` in `review_flags.py`, on `ncf_code` in `fiscal_identity.py`. The dossier, the Bandeja standings (`draft_standings` in `actions/listos.py`) and the 606 hold (`qr_hold` in `dgii_line.py`, Registros reason `invalid_ncf`) read the same function. The hold is judged before anything the number's own type decides: while it stands the record owes no 606 answer and is no consumer purchase kept off the 606, so `invalid_ncf` is its one reason |
 | `amounts_check` | Whether Montos adds up: `adds_up`, `difference` with the amount left over, or `unchecked`. | `amounts_check` in `review_flags.py`, which the `amounts_mismatch` flag also reads |
-| `note_kind` | The note the record is: `credit`, `debit` or null. | `record_note` in `fact_blockers.py`, on the type table in `fiscal_identity.py` that the 606 and 607 checks read |
+| `note_kind` | The note the record is: `credit`, `debit` or null. | `record_note` in `fact_blockers.py`, on `NCF_TYPES`, the type table in `fiscal_identity.py` that the 606 and 607 checks read |
+| `comprobante_type` | The type code the record's own number names, such as `E32`, shown as code and label in the Comprobante card; null with no number, a malformed one or a code `NCF_TYPES` does not list. Derived on every read, never stored. | `comprobante_type` in `fact_blockers.py`, on `ncf_code` and `ncf_kind` in `fiscal_identity.py` |
+| `kept_off_606` | A purchase on a consumer comprobante (B02, E32): it has no 606 answers, so no Reporte 606 card shows on General or Datos fiscales, it gets no 606 question or suggested answers, a review that changes a 606 answer is refused, and its Registros `dgii_606` is null. | `kept_off_606_purchase` in `purchase_review.py`, on `kept_off_606` in `fiscal_identity.py`; `purchase_606` in `reporting_projection.py`, `question_606_applies` in `actions/marks.py`, `review_sources` in `actions/dossier.py` and `gives_606_answer` in `purchase_review.py` read the same function |
 | `source_owned_fields` | The declaration fields that always follow their source, so their row is read-only: a purchase's Tipo de ID, and Propina legal. | `source_owned` in `amount_inheritance.py` |
 | `history` | Every saved revision with its before and after. | `business_draft_revisions` |
 | `approval_available`, `approval_action`, `delete_available`, `restore_available` | The actions the caller may take now. | `dossier` |
@@ -928,6 +921,118 @@ fiscal field its one name, which Datos fiscales and Historial both read.
 `listo_gaps` and `confirmable` as literal values. It does not copy the server's
 rules for them. A sample write keeps what was sent and moves no linked,
 calculated or standing value. A test that needs one sets the field.
+
+### Registros
+
+Registros lists the accepted records of a Business. What the person sees lives
+in
+[the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#registros).
+Request and response shapes are in `docs/API_CONTRACT.md`.
+
+**The server owns every fact. The web renders.** The web sends the whole table
+request to `POST /business/reports/query`: tab, period, currency, filters,
+search, sort, columns, row height and page. The answer holds the page's rows,
+the totals and cards, the filter options, the columns and the sort it used.
+The web keeps no rule, list or default of its own.
+
+- `read_report` in `src/argus/domain/business/reporting_store.py` reads the
+  Business's accepted records. `projected_records` in the same file projects
+  each one with `project` in
+  `src/argus/domain/business/reporting_projection.py`, adds the note, file and
+  permission fields, and judges each row against its DGII line
+  (`line_assessments` in `src/argus/domain/business/dgii_export.py`).
+- `run_query` in `src/argus/domain/business/reporting_query.py` filters the
+  rows, sorts the whole filtered list, cuts the page, and counts the totals,
+  the cards and the filter options. It resolves the `latest_month` period to
+  the latest month with a dated record. It answers in date order when an
+  amount sort meets more than one currency.
+
+**One owner for a document's money.** Registros' cards and Inicio's month
+figures read one list, the Registros rows of the Business
+(`reporting_store.projected_records`), and count it with one function. They
+differ only in the period: Inicio passes the month's rows, by comprobante
+date, and Registros the rows of its current filter.
+
+| Fact | Owner |
+| --- | --- |
+| A document no 606 or 607 line carries that still counts | `off_the_files` in `src/argus/domain/business/document_money.py`, on `kept_off_606` in `fiscal_identity.py` |
+| What a purchase costs before creditable ITBIS | `purchase_cost` in `src/argus/domain/business/document_money.py`: the whole total off the 606, else the net |
+| The ITBIS a purchase lets the Business credit | `creditable_itbis` in `src/argus/domain/business/document_money.py`: none off the 606 |
+| The before-ITBIS and ITBIS totals of a set of documents | `money_totals` in `src/argus/domain/business/document_money.py` |
+| Which rows a period's totals count, and their totals | `period_money` in `src/argus/domain/business/reporting_query.py`, read by `_net_totals` and `_fiscal_totals` there and by `month_close.month_money` |
+
+**Each row carries two facts.** `with_export_verdicts` in
+`reporting_projection.py` sets both from the row's DGII line, and nothing else
+writes them.
+
+- The status: `ready`, `missing` and `missing_fields`. `readiness()` owns it.
+  A purchase needs the answers its form asks (`dgii_line.unanswered`), the
+  fiscal fields that `missing_items` lists, and no workflow blocker. A sale
+  needs Fecha, NCF, its Tipo de ingreso and Forma de pago, and a client when
+  `client_required` in `src/argus/domain/business/fiscal_identity.py` asks for
+  one. The Estado cell, the Faltan datos card (`overview.not_ready`) and the
+  `ready: false` filter read it.
+- The 606 hold: `stage`, `fiscal_data`, `export_line` and `export_missing`.
+  It says whether the DGII file takes the row. The 606 file's lines, the
+  export dialog's counts and the `fiscal_data` filter that Revisar opens read
+  it.
+
+The [field dictionary](specs/field-dictionary.md#score-cards) says what each
+one means and how they differ.
+
+**One missing vocabulary.** `REASONS` in
+`src/argus/domain/business/missing_reasons.py` holds each reason's code, the
+field a person fixes and the locale path of its words. `readiness()` and the
+Bandeja's `listo_gaps` name their gaps with these codes, and `registered()`
+refuses a table that names a code outside it. Each row's `reasons` carries the
+field and the words of its codes, and the web's `useMissingWords` turns them
+into words. `missing_columns` in `reporting_columns.py` turns the row's
+reasons into `missing_fields`, the columns whose field they name; the web does
+not draw it yet. The dossier reads the same projected row through
+`read_record_detail`, so its missing list and the Registros row agree.
+
+**Columns.** `COLUMNS` in `src/argus/domain/business/reporting_columns.py` is
+the one registry of table columns, as the
+[field dictionary](specs/field-dictionary.md#registros-columns) says.
+`Presentation` in `src/argus/domain/business/reporting_preferences.py` holds a
+layout's order, hidden columns and row height. It upgrades old layouts and
+refuses one that leaves a table with no column. The web keeps only how a
+column draws.
+
+**Files.** The Adjunto cell reads `attachment_count`, the supporting files
+only. The Adjunto filter and the file's Adjunto column read `has_document`,
+any kept file, the original included. Both come from `projected_records`.
+
+**The address and saved views.** The request lives in the page address,
+scoped to the person and the Business, with the applied view's id
+(`writeReportLocation` and `restoreReportLocation` in
+`web/lib/business-reporting-wire.ts`). Saved views are private recipes of one
+person in one Business, in `src/argus/domain/business/reporting_views.py`,
+through `GET`, `POST`, `PATCH` and `DELETE` on `/business/report-views`. A
+write carries an `Idempotency-Key`, and a change or delete carries the view's
+`expected_version`.
+
+**The export file.** `src/argus/domain/business/reporting_file.py` builds both
+files. `preview_export` answers `POST /business/reports/export/preview`: the
+table's columns, counts and file names for each currency choice, the 606
+counts, and `bandeja_count`, the documents of the period still in the Bandeja
+(`bandeja_days` in `src/argus/api/business_receipt_activity.py`). `build_file`
+answers `POST /business/reports/export`. Its `table` mode writes the rows and
+columns the screen shows. Its `dgii` mode writes the 606 lines
+(`line_values` in `dgii_export.py`) and refuses sales with
+`business_export_dgii_sales_unavailable`. The file's words come from
+`shared/cuadrao_shared/records_file_words.generated.json`, which
+`scripts/generate_records_file_words.py` builds.
+
+**The web.** `BusinessReportsPanel.tsx` in
+`web/components/business-app/transacciones/` holds the request, sends it and
+draws the answer. `web/lib/business-reports-api.ts` holds the schemas.
+`RecordStatusCell.tsx` draws the status from `ready` and `missing`.
+`RecordDetailsLinks.tsx` draws Notas and Adjunto from the row and its
+permissions. `RecordsExportPanel.tsx` draws the dialog from the preview, and
+`records-export-job.ts` owns the running export that the upload island shows.
+With `businessBankMatchingEnabled` on, `TransaccionesPanel.tsx` draws the bank
+ledger instead.
 
 ### Negocio
 
@@ -1106,23 +1211,6 @@ while intake is off, because a Bandeja list reads them from stored rows.
 ---
 # 7. Communication Protocols
 
-## Chat Messaging
-
-**Preferred MVP Transport:** SSE (Server Sent Events)
-
-**Use for:**
-
-- AI token streaming
-- Progress updates
-- Request-scoped stage updates
-- Partial explanations
-
-**Why:**
-
-- Simpler than WebSockets
-- Ideal for one-way streaming
-- Lower implementation overhead
-
 ## Standard Request / Response (REST)
 
 **Use for:**
@@ -1130,8 +1218,6 @@ while intake is off, because a Bandeja list reads them from stored rows.
 - Auth
 - Settings
 - CRUD operations
-- History
-- Run requests
 - Detail fetches
 
 ## Deferred: WebSockets
@@ -1140,7 +1226,6 @@ Only introduce later if required for:
 
 - Collaborative sessions
 - Many concurrent background jobs
-- Persistent live market feeds
 
 # 8. Stateful vs Stateless Systems
 
@@ -1156,14 +1241,10 @@ Canonical state store.
 - Profiles
 - Preferences
 - Legacy onboarding state (inert compatibility JSON on old profile rows)
-- Conversations
-- Messages
-- Durable chat-turn lifecycle records
-- Legacy Strategy and Collection rows (read compatibility only)
-- Backtest jobs
-- Backtest history
-- Computed answers (a tool result card and its computation marker on an
-  assistant message; no run)
+- Stored rows of the retired chat product (conversations, messages, chat-turn
+  lifecycles). No route or worker reads or writes them; they wait for their
+  drop migration. The backtest, research and memory tables are dropped
+  ([data model](DATA_MODEL.md)).
 - Archived / deleted records
 - Feedback records
 
@@ -1243,31 +1324,12 @@ on another server connection.
 `tests/test_transaction_pooler_postgres.py` runs the pools through a local
 pooler in transaction mode when `CUADRAO_DISPOSABLE_POOLER_URL` names one.
 
-### Market Data Cache
-
-Temporary performance state owned by Supabase first. It accelerates repeat
-provider reads across users and workflows, but it is not the source of truth for
-portfolio results, persistence, or quotas.
-
-**Owns:**
-
-- Fresh market data snapshots keyed by provider, asset class, symbol, timeframe,
-  data window, and schema version
-- Expiry metadata based on market/timeframe clocks
-- Cache hit/miss evidence for job execution metadata
-
 ## Stateless Systems
 
 ### API Layer
 
 `src/argus/api/main.py` registers the request routers, including
 `src/argus/api/routers/auth.py`.
-
-### AI Orchestrator (Stateless Per Request)
-
-Build prompt → call LLM → parse response → validate facts → route.
-- **Rule**: The API opens no LangGraph checkpointer. The investing chat that used one was retired in #2001, and its checkpointer was removed after it. `InMemorySessionManager` is not used.
-- One LLM call per turn for intent classification. Downstream calls (explain, clarify, name suggestion) are permitted but do not reclassify intent.
 
 # 9. Third Party Systems
 
@@ -1285,23 +1347,7 @@ Build prompt → call LLM → parse response → validate facts → route.
 
 **Use for:**
 
-- Chat intelligence
-- Strategy extraction
-- Explanations
-
-### Market Data Provider
-
-**Use for:**
-
-- Historical price data
-- Supported symbols
-
-Provider ownership:
-
-- Alpaca is primary for equity and crypto availability.
-- Kraken public REST complements coverage for currency pairs and crypto fallback.
-- Provider-specific windows are execution truth. Kraken OHLC returns only the latest 720 candles per interval, so the runtime must ask the user to shorten the request or widen the timeframe when the requested window cannot be served.
-- Backtests remain single asset class per run: `equity`, `crypto`, or `currency_pair`.
+- Receipt and document reading
 
 ### PostHog (Server-Side Product Analytics)
 
@@ -1336,18 +1382,7 @@ Minimal but critical for Alpha stability.
 
 # 10. Canonical Product Objects
 
-Argus does not have one canonical object. It has multiple first-class objects.
-
 - **User**: Identity + preferences.
-- **Conversation**: A thread representing one isolated idea journey.
-- **Message**: A unit inside a conversation.
-- **Strategy definition**: A supported executable template + parameters used in
-  conversational drafts and immutable run configuration, not a saved-record
-  surface.
-- **Backtest Run**: Immutable simulation result.
-- **Legacy Strategy / Collection record**: Owner-scoped historical data kept
-  read-compatible without a current create, manage, or navigation surface.
-- **Asset**: Supported symbol/instrument metadata (includes `asset_class`).
 
 Authenticated profile language is product state, not browser state. Signup
 validates the selected language and creates the profile with its server-derived
@@ -1363,291 +1398,6 @@ other language by its own name; a press switches at once and the choice is saved
 on the account at sign-in. A key the shown language lacks is read from that
 language's own chain (`en` for English readers, `es-419` then `en` for Spanish
 readers), and both locale files carry the same keys, which a test enforces.
-
-# 11. Conversation Model
-
-## Multi-Chat Required
-
-Each conversation is isolated.
-
-**Reasons:**
-
-- Cleaner context windows
-- Lower memory leakage
-- Easier retrieval
-- Idea-oriented UX
-- Better organization
-
-## Memory Boundary (Alpha)
-
-**AI may use:**
-
-- Current thread history
-- User profile/preferences
-
-*AI should not depend on unrelated thread memory.*
-
-> [!TIP]
-> **Global Rule**: Historical Collection rows may contain mixed asset classes.
-> Backtest runs may not mix asset classes operationally, and no current flow
-> creates or manages Collections.
-
-## Conversational Runtime Architecture
-
-The agent runtime is a **LangGraph `StateGraph`** executing a pipeline of named stages. The graph is the execution contract. No routing logic exists outside the graph's conditional edge functions.
-
-This section describes the investing chat runtime retired in #2001. The API no
-longer opens its LangGraph checkpointer or reserves a database connection for
-it. The `checkpoint_migrations`, `checkpoints`, `checkpoint_blobs` and
-`checkpoint_writes` tables remain in the database with no reader until a later
-cleanup drops them.
-
-### Tool Stack
-
-| Tool | Role | Scope |
-|---|---|---|
-| **LangChain** (`langchain_openrouter`, `langchain_core`) | LLM call layer | `ChatOpenRouter`, `.with_structured_output()`, `.ainvoke()`, `SystemMessage`/`HumanMessage`/`AIMessage` types |
-| **LangGraph** (`langgraph.graph`) | Graph execution layer | `StateGraph`, `astream_events()`, thread-scoped state |
-
-These responsibilities are absolute and do not cross. Routing is not implemented inside LangChain calls.
-
-### Pipeline (Per Turn)
-
-```
-HTTP POST /api/v1/chat/stream (SSE)
-    │
-    ▼
-[Pre-flight] Auth validation, quota check (stateless, no LLM)
-    │
-    ▼
-[LangGraph: astream_events()]
-    ├── [interpret]  LLM classifies intent, extracts strategy fields, detects semantic_turn_act.
-    │                Post-LLM validation only: symbol resolution, asset parity, date limits,
-    │                missing required fields. → streams stage_start event immediately.
-    │
-    ├── [clarify]    if needs_clarification → LLM generates context-aware question.
-    │                No hardcoded prompt templates. → streams question tokens.
-    │
-    ├── [confirm]    if ready_for_confirmation → deterministic confirmation card assembly.
-    │                → streams stage_outcome event; frontend renders card.
-    │
-    ├── [execute]    declaration policy gates the actual callable before any launch payload.
-    │                Local calls return immediately; backtests retain confirmation and jobs.
-    │                → streams declaration-owned tool_progress with typed argument facts.
-    │
-    ├── [explain]    backtest success → LLM generates result narrative from metrics.
-    │                Direct tool answers use their typed result/card binding without this call.
-    │                → streams explanation tokens.
-    │
-    └── [next_step]  LLM suggests follow-up actions. → streams next-step chips.
-    │
-    ▼
-SSE stream: done event with final payload
-```
-
-### Executable tool declarations
-
-`domain/capability_registry.py:get_tool_catalog` is the catalog assembly point.
-Each declaration binds a real callable's typed argument and return models to its
-description, cross-argument rules, domain and units, failure semantics, execution
-cost, confirmation callback, progress template, and versioned card presenter.
-Its schema, catalog text, runtime dispatch and result projection derive from
-those declarations. Availability derives from the existing feature-flag owner.
-Strategy templates retain their registry and unsupported-admission checks.
-
-The interpreter's system prompt, seven intents and response schema remain
-unchanged. Catalog-driven model selection is parked for roadmap decision 9.
-The existing validated Run action calls the declared backtest with its canonical
-`StrategySummary`; the same confirmation owner checks the approved inputs.
-Unapproved direct calls return `confirmation_required`, and one approval cannot
-authorize a second backtest. Research declarations expose the typed query and
-shape supported by the existing service, preserving its routing and retrieval
-contracts. This lane adds no question-to-tool classifier or production calculator.
-
-The callable's models generate a closed nested input tree for schema and runtime
-validation. Unknown fields are rejected at their owning level; explicit maps
-retain their declared openness. Legacy models retain their read behavior.
-Neutral `domain/tool_contracts.py` transports import no catalog or backtest code;
-serializer-pinned model paths remain unchanged. Outcomes distinguish `succeeded`,
-`invalid`, `ambiguous`, `bounded`, and `unavailable`. Unsuccessful outcomes cannot
-carry an answer. Cross-argument blank rules count `None`; zero remains known.
-
-`tool_result_cards` and per-call `tool_jobs` retain each call's identity through
-streaming, publication, worker completion and reload. Existing workers, quota,
-cost ledger and persistence owners remain authoritative. The card presenter owns
-display facts while the callable owns the typed result. Local editable tools
-recompute through the guarded message-artifact writer: the original unknown
-stays blank and the input revision advances with the result. Public sharing
-freezes a computed answer's card as its own `calculation` leaf through the
-shipped selected-turn contract.
-
-Older stored shares can still contain a computed answer and its inputs. The
-snapshot reader validates that stored shape; the removed chat and calculator
-fixture paths no longer write message metadata or generate shared receipts.
-
-### Registered in-process calculations
-
-`get_calculation_declarations()` in
-`src/argus/domain/calculations/__init__.py` is the only catalog of free
-calculations. Do not restate that inventory here: names, count, and modules
-belong to that owner. Each registered calculation is local, never confirmed,
-and recomputes in process through its own compute function.
-
-Open product work that is not yet registered in that catalog, including
-candidates under PR #634, is out of scope for this architecture summary until
-it lands in `get_calculation_declarations()`.
-
-Recovery preserves the current question's ownership. When interpreter candidates
-fail, focused strategy repair requires a typed strategy read from that same turn;
-an outage, a ticker, or a pending test cannot supply that intent. An unread turn
-keeps the interpreter-unavailable recovery and retry contract. Likewise, the
-current interpretation must identify an answer to a pending need before it can
-block knowledge or arithmetic; the previous `await_user_reply` alone cannot.
-
-Inline research attempts share the active turn's remaining deadline. The lookup
-ladder reserves the normal knowledge-voicing timeout (at most half the remaining
-turn) for the existing answer-without-lookup path, and bounds both the provider
-transport and its async wait. The turn also owns a single-use call reservation
-for that recovery answer, so interpreter retries cannot consume its last attempt.
-A cancelled sync provider may still finish remotely,
-so its admission charge is retained and its late result is never published or
-cached. Interpreter-unavailable copy names failed question understanding in both
-locales without assuming the user requested a test.
-
-Progress is a declaration locale key with typed arguments, emitted when that
-call executes. Graph-stage events retain operational meaning and cannot select
-product prose. A stage without tool progress renders a neutral loader. This
-path requires no extra model call.
-
-### NLU Ownership Rule
-
-The LLM is the **only NLU layer**. Deterministic code validates facts it cannot know — it does not classify intent, detect approval signals, or generate user-facing text.
-
-Structured action chips are not natural-language NLU shortcuts. They enter LangGraph as explicit product operations attached to the current confirmation or result artifact. Normal user text still reaches the structured LLM interpreter before routing decisions.
-
-| Layer | Owns |
-|---|---|
-| LLM (interpret node) | Intent, task_relation, semantic_turn_act, strategy field extraction, social/approval/education detection, assistant_response |
-| Deterministic (post-LLM) | Asset class parity check, date range limit check, missing required fields check |
-
-No regex gate intercepts a user message before the LLM sees it. No hardcoded natural language string competes with the LLM's response in any stage file.
-
-User-facing prose is language-agnostic by construction. The runtime keeps no
-per-language copy tables: LLM-authored prose is written in the detected turn
-language, degraded/recovery copy renders from typed codes, and result chrome
-renders from typed keys the frontend localizes (B4, #154). English/Spanish parity
-is proven by the eval harness, not hardcoded. See `docs/CONVERSATIONAL_RUNTIME.md`
-— "Language-Agnostic Prose Composition".
-
-### Session State Rule
-
-`TaskSnapshot` is the authoritative in-turn state. It stores only non-derivable fields:
-- `pending_strategy_summary` — strategy under construction
-- `confirmed_strategy_summary` — strategy approved for execution
-- `last_stage_outcome` — what the runtime last did
-- `latest_backtest_result_reference` — artifact pointer to last completed run
-
-Derived state (missing fields, pending needs, field provenance) is computed fresh each turn from `pending_strategy_summary`. It is never persisted.
-
-### Durable Chat-Turn Lifecycle Ownership
-
-Supabase owns the current durable lifecycle of every accepted non-backtest chat
-turn.
-The lifecycle record answers whether accepted work is still running or reached
-a durable terminal outcome. Chat turns admitted under `chat.run_backtest` use
-the durable `backtest_jobs` lifecycle instead, so the two records do not compete
-to own one execution. The chat-turn lifecycle does not store conversation
-meaning, route the graph, queue work, or replace messages.
-
-The chat request boundary durably creates `accepted` with the user message. The
-runtime worker moves it to `running`. Terminal assistant persistence owns
-`completed`, while the existing terminal-runtime-failure guard owns
-`recoverable_failed`. A server-side reconciler, invoked on the next chat POST
-and conversation-message read, owns stale `abandoned` or `reconciled` outcomes.
-SSE delivery and the frontend never own these transitions: a lost response is
-transport ambiguity until durable state proves otherwise. Exact transition and
-read semantics live in `docs/API_CONTRACT.md` under
-`contract-chat-turn-lifecycle`; the current-state persistence shape lives in
-`docs/DATA_MODEL.md` section 8.1.
-
-### Conversation Activity and Read Projection
-
-The API combines `chat_turn_lifecycles`, conversation-scoped `backtest_jobs`,
-fully finalized Run/evidence truth, and `conversation_read_states` into one
-activity projection. Operation state and attention state are independent: a
-task can be working while an older completion is still unseen. The frontend
-renders this typed projection; it does not scan prose or infer completion from
-transport events.
-
-Conversation and History pages project activity only after pagination, in one
-owner-scoped batch of at most 100 task ids. Reads may reconcile at most 20 stale
-turns using the existing lifecycle evidence predicate, but never advance read
-state. Mark-read mutations lock and revalidate the referenced terminal source
-before advancing the monotonic boundary. Activity reads and mutations do not
-change `conversations.updated_at`, previews, ordering, or list cursors.
-
-### Conversation Artifact Continuity
-
-Conversation text is input, not state truth. Once a confirmation card, result
-card, saved strategy, or failed-action artifact exists, every subsequent turn
-must first resolve the active artifact anchor before interpreting the user
-message as a new task.
-
-Artifact anchors are resolved in this order:
-
-1. The structured action payload attached to the user turn.
-2. The latest active confirmation card in the same conversation.
-3. The latest completed backtest result referenced by the turn or conversation.
-4. The latest retryable failed-action artifact, if the user is retrying that
-   failure.
-5. No artifact anchor, which means the turn starts a new idea.
-
-After an anchor is resolved, the runtime builds the working draft from the
-artifact's canonical configuration (`confirmation_payload`, completed
-`backtest_run.config_snapshot`, saved strategy state, or failed-action launch
-payload). The LLM may interpret the user's messy text as a patch over that
-draft, but omitted artifact fields must carry forward. A date-only edit cannot
-erase assets, contribution amount, cadence, timeframe, benchmark, or strategy
-type that were already canonical in the anchored artifact.
-
-The deterministic guardrail layer applies the patch and validates the resulting
-draft. If the patched draft is executable, Argus emits a new confirmation card.
-If required information is genuinely missing, Argus asks a targeted
-clarification. Generic guidance such as "try next" must never replace an
-artifact-patch response when the user is attempting to modify or rerun a known
-setup.
-
-Failure and retry artifacts follow the same rule. A retry button represents one
-specific failed action and payload. Later turns that create a new active draft,
-new confirmation, completed result, or explicit cancellation must supersede or
-expire stale retry affordances so the user never has to guess what "Retry" will
-do after reload.
-
-# 12. Strategy Architecture (Alpha)
-
-## Controlled Template System
-
-Users speak freely. AI maps requests into supported templates.
-
-**Example:**
-
-User says: *"Buy Tesla after oversold dips."*
-
-Mapped internally to:
-```json
-{
-  "template": "rsi_mean_reversion",
-  "symbol": "TSLA",
-  "rsi_threshold": 30
-}
-```
-
-## Why This Model
-
-- Reliable execution
-- Lower hallucination risk
-- Simpler engine integration
-- Faster shipping
 
 # 13. Retired simulation execution
 
@@ -1696,10 +1446,6 @@ Use soft-delete patterns where practical.
 - Recovery UX
 - Analytics continuity
 
-## Archive Preferred for Chats
-
-Chats may be archived without loss.
-
 # 16. Security Model
 
 ## MVP Priorities
@@ -1723,8 +1469,6 @@ Design clean seams now, not heavy systems now.
 
 - Stateless APIs
 - Explicit contracts
-- Render Workflow execution boundary
-- Supabase-backed market data cache
 - Durable job status
 - Normalized data model
 
@@ -1735,7 +1479,6 @@ Design clean seams now, not heavy systems now.
 - Advanced quotas
 - Distributed tracing
 - Realtime fanout systems
-- **Mixed-Asset Support**: Deferred until custom benchmark and complex allocation systems exist.
 
 # 18. Deployment Shape
 
@@ -1746,7 +1489,6 @@ Simple, scalable, and practical Alpha hosting.
   boundary.
 - **Backend**: Render Web Service (FastAPI).
 - **Database/Auth**: Supabase (Postgres + Auth).
-- **Backtest Execution**: Render Workflows for pay-per-run execution.
 
 Private-alpha release validation is governed by the founder-approved contract in
 `docs/specs/private-alpha-release-integrity-contract.md`. One checked-in
@@ -1845,9 +1587,9 @@ Business invitations or grants admit registered accounts, not the retired guest
 switch. The [API contract](API_CONTRACT.md#7-authentication-endpoints) owns the
 admission behavior.
 
-Stored guest data is retained for bounded expiry and account erasure. The
-[operator-run maintenance procedure](PRIVATE_LAUNCH_RUNBOOK.md#operator-run-maintenance)
-and [data model](DATA_MODEL.md#51-guest_workspaces) describe the retention path.
+No job expires stored guest data. The guest retention pass was removed in #2815,
+and the [data model](DATA_MODEL.md#51-guest_workspaces) describes the tables that
+remain until the separate database retirement.
 
 # 19. Failure Handling Standards
 
@@ -1855,52 +1597,6 @@ and [data model](DATA_MODEL.md#51-guest_workspaces) describe the retention path.
 
 User must still receive graceful fallback and retry path.
 
-## Engine Failure
-
-Show honest error + preserve conversation.
-
-## Market Data Failure
-
-Retry or explain temporary issue.
-
 ## Partial Failure
 
 Never leave user confused.
-
-# 20. Implementation Dependency Order
-
-### Layer 1: Truth Layer
-- `PRODUCT.md`
-- `ARCHITECTURE.md`
-- `API_CONTRACT.md`
-- `DATA_MODEL.md`
-
-### Layer 2: Runtime Foundation
-- Auth
-- Conversations
-- Messages
-- Persistence
-
-### Layer 3: Intelligence Layer
-- Starter prompts
-- Extraction prompts
-- Response streaming
-
-### Layer 4: Engine Layer
-- Templates
-- Execution
-- Metrics
-- History
-
-### Layer 5: Polish Layer
-- Search
-- Feedback
-- Feature flags
-
-# 21. Architecture Decision Filter
-
-When choosing any technical path, ask:
-
-> *Does this preserve the separation between deterministic simulation truth, LLM-owned language, and contextual intelligence?*
-
-If not, it likely should wait.

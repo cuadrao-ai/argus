@@ -57,6 +57,7 @@ from argus.domain.business.reporting_preferences import (
 from argus.domain.business.reporting_query import (
     CALENDAR,
     ReportRecord,
+    dgii_export_form,
     matching_records,
     report_columns,
     resolve_period,
@@ -400,7 +401,9 @@ def summarize_export(
         )
 
     every = _with_currencies(request, "all")
-    dgii = _dgii_selection(source, request) if _family(request) == "purchase" else None
+    _family(request)
+    form = dgii_export_form(request.filters.record_families)
+    dgii = _dgii_selection(source, request) if form is not None else None
     period = resolve_period(request.filters.period, source.records, source.observed_at)
     waiting = unreviewed_in_month(
         ((day, "") for day, _ in bandeja),
@@ -414,7 +417,7 @@ def summarize_export(
             all=None if every is None else selection(every, True),
         ),
         dgii=DgiiExport(
-            form="606",
+            form=form,
             record_count=len(dgii.lines),
             pending_count=len(dgii.pending_fiscal) + len(dgii.pending_rate),
             pending_fiscal_count=len(dgii.pending_fiscal),
@@ -429,7 +432,7 @@ def summarize_export(
                 "dgii", [record.occurred_on for record in _dgii_records(source, dgii)]
             ),
         )
-        if dgii is not None
+        if dgii is not None and form is not None
         else None,
     )
 
@@ -456,7 +459,7 @@ def _table_cell(row: ReportRecord, key: FileColumn, locale: FileLocale) -> Cell:
     if key == "counterparty":
         return row.title
     if key == "counterparty_id":
-        return row.counterparty_key
+        return row.counterparty_id
     if key == "fiscal_number":
         return row.fiscal_number
     if key == "date":
@@ -470,8 +473,9 @@ def _table_cell(row: ReportRecord, key: FileColumn, locale: FileLocale) -> Cell:
     if key == "itbis_amount":
         return _amount(row.itbis_amount) if row.currency else None
     if key == "stage":
-        state = "ready" if row.ready else "not_ready"
-        return _WORDS[locale][f"business.transactions.layout.workflow.{state}"]
+        if row.ready:
+            return None
+        return _WORDS[locale]["business.transactions.layout.workflow.not_ready"]
     if key == "note":
         return row.note
     if key == "attachment":
@@ -619,9 +623,10 @@ def build_file(
     request = choice.report
     family = _family(request)
     if choice.mode == "dgii":
-        if family == "sale":
+        form = dgii_export_form(request.filters.record_families)
+        if form is None:
             raise ActionError("invalid_input", "business_export_dgii_sales_unavailable")
-        columns = COLUMNS["606"]
+        columns = COLUMNS[form]
         headers = _PURCHASE_HEADERS
         records = _dgii_records(source, _dgii_selection(source, request))
         rows = [

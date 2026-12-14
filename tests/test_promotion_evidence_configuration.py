@@ -226,7 +226,6 @@ def test_model_or_flag_mismatch_fails_promotion(
     ("service", "key"),
     [
         ("api", "CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS"),
-        ("api", "ARGUS_RESEARCH_GLOBAL_DAILY_CEILING"),
         ("documents_worker", "CUADRAO_DOCUMENT_JOBS_MAX_READS"),
     ],
 )

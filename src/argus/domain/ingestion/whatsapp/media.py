@@ -20,10 +20,12 @@ from urllib.parse import urlsplit
 import httpx
 from loguru import logger
 
+from argus.domain.business.contracts.parts import PART_MEDIA_TYPES
+
 GRAPH_HOST = "graph.facebook.com"
 DOWNLOAD_HOSTS = frozenset({"lookaside.fbsbx.com"})
 DOWNLOAD_HOST_SUFFIXES = (".fbcdn.net",)
-ACCEPTED_MEDIA_TYPES = frozenset({"application/pdf", "image/jpeg", "image/png"})
+ACCEPTED_MEDIA_TYPES = frozenset(PART_MEDIA_TYPES)
 _GONE = frozenset({404, 410})
 _TIMEOUT = httpx.Timeout(10.0)
 _META_HOSTS = (GRAPH_HOST, *DOWNLOAD_HOSTS, *DOWNLOAD_HOST_SUFFIXES)

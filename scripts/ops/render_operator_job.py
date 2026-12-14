@@ -26,6 +26,7 @@ from scripts.ops import apply_approved_migrations as applier
 from scripts.ops import dgii_rnc_import, dgii_rnc_load
 from scripts.ops import production_ledger_receipt as ledger
 from scripts.ops import production_migration_gate as gate
+from scripts.ops.settings_drift import PRODUCTION_IDS_FILE
 
 APPROVAL_REPO = "https://github.com/cuadrao-ai/argus.git"
 APPROVAL_BRANCH = "codex/private-alpha-next"
@@ -38,7 +39,7 @@ class RenderBuild(BaseSettings):
     RENDER: str = ""
     RENDER_GIT_COMMIT: str = ""
     RENDER_GIT_REPO_SLUG: str = ""
-    RENDER_SERVICE_NAME: str = ""
+    RENDER_SERVICE_ID: str = ""
 
 
 class _TargetSettings(BaseSettings):
@@ -324,10 +325,12 @@ def _read_production_ledger(argv: Sequence[str]) -> int:
     challenge.require_fresh(int(time()))
     build = RenderBuild()
     manifest = Path(__file__).resolve().with_name("staging_env_manifest.json")
-    service = gate.ledger_service_names(manifest.read_bytes())[challenge.target]
+    service_id = gate.ledger_service_ids(
+        manifest.read_bytes(), PRODUCTION_IDS_FILE.read_bytes()
+    )[challenge.target]
     if (
-        build.RENDER_SERVICE_NAME != service
-        or challenge.service_name != service
+        build.RENDER_SERVICE_ID != service_id
+        or challenge.service_id != service_id
         or build.RENDER_GIT_REPO_SLUG != challenge.repository
         or build.RENDER_GIT_COMMIT != challenge.build_sha
     ):
@@ -354,7 +357,7 @@ def _read_production_ledger(argv: Sequence[str]) -> int:
         )
     proof = ledger.sign_receipt(
         challenge,
-        build.RENDER_SERVICE_NAME,
+        build.RENDER_SERVICE_ID,
         [row.snapshot() for row in rows],
         signer,
         read_at=int(time()),

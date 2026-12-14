@@ -150,7 +150,7 @@ describe("a sale's General", () => {
   test("Cliente, then Reporte 607 with Tipo de ingreso and Forma de pago, and no Tipo de gasto or Tipo row", async () => {
     const page = await venta(undefined, "venta");
     try {
-      assert.deepEqual(rowLabels(page.host.querySelector('[data-testid="receipt-facts-comprobante"]')!), ["RNC", "Cliente", "NCF", "Fecha"]);
+      assert.deepEqual(rowLabels(page.host.querySelector('[data-testid="receipt-facts-comprobante"]')!), ["RNC", "Cliente", "NCF", "Tipo de comprobante", "Fecha"]);
       assert.equal(page.card()!.querySelector("h3")?.textContent, "Reporte 607");
       assert.deepEqual(rowLabels(page.card()!), ["Tipo de ingreso", "Forma de pago"]);
       const general = page.host.querySelector('[data-tab-panel="general"]')!;

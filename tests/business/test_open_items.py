@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from argus.domain.business.month_close import month_period, open_items, summarize
+from argus.domain.business.month_close import open_items
 
+from tests.business import month_rows
 from tests.business.test_month_close import DAY, document
 
 
@@ -75,7 +76,7 @@ def test_open_items_are_every_month_close_list_from_every_month_oldest_first():
     for key in ("cuentas_por_cobrar", "cuentas_por_pagar"):
         by_month = []
         for month in ("2026-08", "2026-09", "2026-10"):
-            by_month += summarize(documents, *month_period(month))[key]
+            by_month += month_rows.inicio(documents, month)[key]
         assert by_id(opened[key]["items"]) == by_id(by_month)
 
 

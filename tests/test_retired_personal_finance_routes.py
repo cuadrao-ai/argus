@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
         ("POST", "/api/v1/financial-accounts/example/asset-estimates"),
         ("POST", "/api/v1/financial-activities/preview"),
         ("GET", "/api/v1/financial-categories"),
+        ("POST", "/api/v1/financial-connections/example/disconnect"),
         ("GET", "/api/v1/financial-home"),
         ("GET", "/api/v1/financial-imports"),
         ("POST", "/api/v1/financial-plan/goals"),
@@ -29,12 +30,11 @@ def test_personal_finance_is_not_mounted(monkeypatch, enabled, method, path):
     assert response.json() == {"detail": "Not Found"}
 
 
-def test_cleanup_beta_invites_and_business_stay_mounted():
+def test_account_deletion_and_business_stay_mounted():
     paths = app.openapi()["paths"]
-    assert [p for p in paths if p.startswith("/api/v1/financial-")] == [
-        "/api/v1/financial-connections/{connection_id}/disconnect"
+    assert not [
+        p for p in paths if p.startswith(("/api/v1/financial-", "/api/v1/ingestion/"))
     ]
     assert "post" in paths["/api/v1/account/delete"]
-    assert "post" in paths["/api/v1/invites/redeem"]
     assert "get" in paths["/api/v1/business/workspace"]
     assert "post" in paths["/api/v1/business/receipts"]

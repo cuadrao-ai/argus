@@ -157,7 +157,7 @@ def run(samples: Path, state: Path, report: Path) -> dict:
             "OCR",
             "audio/STT",
             "real bank layouts",
-            "household permissions",
+            "business permissions",
             "production storage",
         ],
     }

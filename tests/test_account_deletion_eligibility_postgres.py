@@ -14,10 +14,10 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from argus.api.account_deletion_runtime import household_repository
 from argus.api.main import app
 from argus.api.routers import account as account_route
 from argus.api.schemas import User
+from argus.domain.account_deletion.connections import DeletionConnections
 from argus.domain.account_deletion.service import (
     AccountDeletionRejected,
     AccountDeletionService,
@@ -29,8 +29,8 @@ from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
+from tests.account_deletion_fixtures import database_now
 from tests.business_cleanup import delete_spaces
-from tests.household.financial_fixtures import database_now
 
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
@@ -97,7 +97,7 @@ class World:
         self.people: list[str] = []
         self.auth = SqlAuth()
         self.service = AccountDeletionService(
-            households=household_repository(pool),
+            connections=DeletionConnections(pool),
             auth_admin=self.auth,
             revoker=None,
             analytics=RecordingAnalyticsDeletion(),

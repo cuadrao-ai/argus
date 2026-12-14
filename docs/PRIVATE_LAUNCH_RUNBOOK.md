@@ -131,7 +131,7 @@ pass (workspace `cuadrao`, `tea-d5rdkfk9c44c73e7a1ig`). No secret values.
 `render.yaml` is the service list. This section names only what the file
 cannot settle.
 
-1. **`cuadrao-api-staging` is in the blueprint with the onrender subdomain enabled.** Dashboard service `srv-db4mrrvlk1mc73d733j0`. `render.yaml` records Python, plan `0.5c-512mb`, branch `codex/private-alpha-next`, `autoDeployTrigger: checksPass`, `renderSubdomainPolicy: enabled`, and build `poetry install`, which is the recorded dashboard command. The start command in yaml is the production uvicorn command. That live start is still unconfirmed and is a must-check before any Blueprint sync. The subdomain stays enabled because `cuadrao-app-staging` sets `NEXT_PUBLIC_CUADRAO_API_URL` to `https://cuadrao-api-staging.onrender.com/api/v1`. Its env names come from `services.api.entries` in `scripts/ops/staging_env_manifest.json`. A literal is in yaml only where the manifest records a non-secret value, except `CUADRAO_HOUSEHOLDS_ENABLED` and `CUADRAO_BETA_INVITES_ENABLED`. Those two stay `"false"` in yaml. The manifest keeps them `"true"` for the live staging dashboard. Do not copy that true value into `render.yaml`. Everything else is `sync: false` with no value. The API manifest has no `remove` names. The hold key `CUADRAO-DEV-KEY-PILOT` is not in yaml. Do not copy the staging-true flags onto production.
+1. **`cuadrao-api-staging` is in the blueprint with the onrender subdomain enabled.** Dashboard service `srv-db4mrrvlk1mc73d733j0`. `render.yaml` records Python, plan `0.5c-512mb`, branch `codex/private-alpha-next`, `autoDeployTrigger: checksPass`, `renderSubdomainPolicy: enabled`, and build `poetry install`, which is the recorded dashboard command. The start command in yaml is the production uvicorn command. That live start is still unconfirmed and is a must-check before any Blueprint sync. The subdomain stays enabled because `cuadrao-app-staging` sets `NEXT_PUBLIC_CUADRAO_API_URL` to `https://cuadrao-api-staging.onrender.com/api/v1`. Its env names come from `services.api.entries` in `scripts/ops/staging_env_manifest.json`. A literal is in yaml only where the manifest records a non-secret value. Everything else is `sync: false` with no value. The API manifest has no `remove` names. The hold key `CUADRAO-DEV-KEY-PILOT` is not in yaml. Do not copy the staging-true flags onto production.
 
 2. **`cuadrao-app-staging` autoDeploy is `checksPass`, matching the dashboard.** Service `srv-db5ihr7lot8c73f3b3h0`, slug `cuadrao-web-staging`. `NEXT_PUBLIC_MOCK_AUTH=false` is in `render.yaml` and is not managed by the staging manifest. The manifest preserves the current `NEXT_PUBLIC_CUADRAO_API_URL` and `NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY` values. Its `remove` list contains only `CUADRAO_RESEND_WEBHOOK_SECRET`, which is absent from this service's yaml block and may still be on the dashboard. Runtime compatibility inputs are outside the app-managed hosted declarations. `CUADRAO_AUTH_EMAIL_HOOK_SECRET` and `CUADRAO_AUTH_EMAIL_RESEND_API_KEY` are `sync: false` in yaml and `hold` in the manifest. Inject them only for a reviewed activation.
 
@@ -200,8 +200,6 @@ Live requirement from the classifier:
 - `additive`: human review and a live readback.
 - `contract-replacing`: an expand/contract plan or a maintenance window.
 - `destructive`: a maintenance window, a backup and readback plan, and Lucas's approval for that file.
-
-`20261003150100_invite_code_digests_private` is destructive. Set `CUADRAO_INVITE_CODE_SECRET` on dashboard `cuadrao-api` before the API deploy that follows it, using `openssl rand -base64 48` as in the [beta invite hosted gate](#beta-invite-hosted-gate). Keep `CUADRAO_BETA_INVITES_ENABLED` and `CUADRAO_BETA_INVITE_GATE_ENABLED` false until that secret is installed and readiness has passed. Do not put the secret in the manifest.
 
 These three files are on `main`. Apply one only when the landed gate lists it as missing, and apply it in version order with the 63:
 
@@ -335,7 +333,7 @@ The web app no longer has receipt sharing (#2369). It also no longer reads `NEXT
 
 #### Keys the integration profile adds
 
-Confirm these settings before the service deploys. The research ceiling and trusted header require separate operator readback. The trusted-header default in code is `CF-Connecting-IP` when the name is absent. The business app is `cuadrao-app` ([item 5](#render-services-and-promotion-day-items)). Do not copy the business-web contract onto dashboard `cuadrao-marketing`.
+Confirm these settings before the service deploys. The trusted header requires separate operator readback. The trusted-header default in code is `CF-Connecting-IP` when the name is absent. The business app is `cuadrao-app` ([item 5](#render-services-and-promotion-day-items)). Do not copy the business-web contract onto dashboard `cuadrao-marketing`.
 
 On `cuadrao-api`, before the API deploy, confirm these
 operator requirements. Active controls removed from the profile require a
@@ -344,24 +342,17 @@ separate readback. They are not app-managed hosted declarations.
 | Name | Required operator readback |
 | --- | --- |
 | `ARGUS_TRUSTED_CLIENT_IP_HEADER` | `CF-Connecting-IP` |
-| `CUADRAO_REGISTERED_DAILY_TURN_CEILING` | `200` |
-| `ARGUS_REGISTERED_DAILY_RESEARCH_CEILING` | `15` |
 | `CUADRAO_ACCOUNT_DELETION_ENABLED` | `false` |
 | `CUADRAO_APPLE_REVOCATION_CAPTURE_ENABLED` | `false` |
-| `CUADRAO_BETA_INVITES_ENABLED` | `false` |
-| `CUADRAO_BETA_INVITE_GATE_ENABLED` | `false` |
 | `CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED` | `false` |
 | `ARGUS_FINANCIAL_ACCOUNTS_ENABLED` | `false` |
 | `ARGUS_INGESTION_ENABLED` | `false` |
-| `PLAID_ENV` | `sandbox` |
-| `PLAID_CREDENTIALS_INJECTED` | `false` |
-| `PLAID_COUNTRY_CODES` | `US` |
 
 The business-web contract on `cuadrao-app` still requires `ARGUS_TRUSTED_CLIENT_IP_HEADER=CF-Connecting-IP` before that service's build. Do not set the business-web contract on the marketing site.
 
 The business-web env lives in the settings manifest's `web` surface, not in `render.yaml`. `render.yaml` declares no env for `cuadrao-marketing` or `cuadrao-app`. The manifest's `documents_worker` surface describes 15 settings per hosted environment. Its staging idle-poll ceiling is 60 seconds; production keeps 5 seconds. `staging_env.py apply all --confirm` now includes the staging worker. The tool still refuses `--live-names` on the worker until the founder's names-only live readback is done; production readback and delete-list work remain separate. The audited marketing env is the release profile `marketing` surface, taken from the marketing launch runbook and the keys `marketing/` reads.
 
-These profile `optional` names are secrets. Set one only when Lucas is turning that surface on, and never record the value. Absence is allowed by the audit. `CUADRAO_INVITE_CODE_SECRET` is the exception timed above. The others are `CUADRAO_INVITE_CODE_SECRET_PREVIOUS`, `ARGUS_INGESTION_SECRET_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_WEBHOOK_URL`, `CUADRAO_APPLE_TEAM_ID`, `CUADRAO_APPLE_SIGN_IN_KEY_ID`, `CUADRAO_APPLE_SIGN_IN_PRIVATE_KEY`, and `CUADRAO_APPLE_BUNDLE_ID`.
+These profile `optional` names are secrets. Set one only when Lucas is turning that surface on, and never record the value. Absence is allowed by the audit. They are `ARGUS_INGESTION_SECRET_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `CUADRAO_APPLE_TEAM_ID`, `CUADRAO_APPLE_SIGN_IN_KEY_ID`, `CUADRAO_APPLE_SIGN_IN_PRIVATE_KEY`, and `CUADRAO_APPLE_BUNDLE_ID`.
 
 Leave these unset on `cuadrao-api`. They are not in the production profile, staging sets several of them true, and a live value would fail the audit as unexpected under the `cuadrao-api` label: `CUADRAO_WHATSAPP_*`, `CUADRAO_DOCUMENT_EXTRACTION_ENABLED`, `CUADRAO_FINANCIAL_ACCOUNTS_ENABLED`, `CUADRAO_INGESTION_ENABLED`, `NEXT_PUBLIC_CUADRAO_API_URL`, and `NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY`. Those two public names belong on `cuadrao-app`, not on `cuadrao-api`. Do not copy the staging-true flags onto `cuadrao-marketing`.
 
@@ -457,8 +448,7 @@ The `cuadrao-api` commit matches `ARGUS_RELEASE_SHA`. Read the `cuadrao-document
 1. Health. `GET https://api.arguschat.ai/health` returns HTTP 200. The app origin `https://arguschat.ai` loads. After the subdomain proof, `GET https://argus-ohr5.onrender.com/health` returns HTTP 404.
 2. Smoke. Walk [Smoke Test](#smoke-test) on the deployed SHA with an allowlisted account. Then run both canary surfaces in [Before Tester Sessions](#before-tester-sessions): release coherence and the authenticated browser journey. Both must pass on that SHA.
 3. Forged `CF-Connecting-IP`, issue #694, still open. The test is unchanged. Requests to `api.arguschat.ai` with forged `CF-Connecting-IP`, `True-Client-IP`, and `X-Forwarded-For` values must resolve to the tester's real egress IP (IPv6 to the /64), not to the forged value. Issue #694's ops-gated `GET /internal/client-ip` is not in this tree, and the issue says to build it only for the promotion window and remove it afterward. Do not send the forged-header probe until that endpoint exists. Building it is [open question 6](#open-questions-for-the-founder). A Cloudflare Worker in front of `cuadrao-api` remains forbidden, because Worker subrequests rewrite `CF-Connecting-IP` to one Cloudflare IPv6.
-4. Log watch on `cuadrao-api` through the smoke and both canaries. Stop on a burst of claim failures. The lines are `Registered compute claim failed; returning claim unavailable` and `Research allowance claim failed; treating capacity as exhausted`. A claim failure is HTTP 503 with `Argus could not start this turn. Please try again.` An ordinary ceiling is HTTP 429 with `Too many conversation turns today.` The canary should not trip the ceiling. One deliberate 429 is recorded; a 429 during the canary stops the promotion.
-5. Vision model. After `CUADRAO_VISION_MODEL` is set and the audit is green, read back that the name is present on dashboard `cuadrao-api` and record the model id in the manifest the same way the other model ids are recorded. A live extraction proof needs Lucas to turn extraction on. `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` defaults off, is not in the release profile, and `ARGUS_INGESTION_ENABLED` is `false`. Until both the allow-list and an approved extraction call exist, the readback is the name and the model id only. That limit is [open question 2](#open-questions-for-the-founder) and [open question 3](#open-questions-for-the-founder).
+4. Vision model. After `CUADRAO_VISION_MODEL` is set and the audit is green, read back that the name is present on dashboard `cuadrao-api` and record the model id in the manifest the same way the other model ids are recorded. A live extraction proof needs Lucas to turn extraction on. `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` defaults off, is not in the release profile, and `ARGUS_INGESTION_ENABLED` is `false`. Until both the allow-list and an approved extraction call exist, the readback is the name and the model id only. That limit is [open question 2](#open-questions-for-the-founder) and [open question 3](#open-questions-for-the-founder).
 
 ### 7. Rollback, in order
 
@@ -496,7 +486,6 @@ renderSubdomainPolicy on cuadrao-api: still enabled / disabled readback / 404 re
 Staging auth From (item 6, A or B, outside this PR):
 Dashboard checks (Auth site URL, redirects, captcha, hook, SMTP; Render env names):
 ARGUS_TRUSTED_CLIENT_IP_HEADER on cuadrao-api and cuadrao-app:
-Ceilings (registered turn / registered research):
 CUADRAO_VISION_MODEL set on cuadrao-api: yes / blocked, model id:
 MARKETING_POSTAL_ADDRESS: set and matched approved string / not set
 Auth hook: off
@@ -564,9 +553,6 @@ Local preflight doctrine:
 - Do local candidate work from sibling worktrees only, never nested inside
   another Argus checkout, so dotenv cannot inherit a parent `.env` and turn a
   mocked run into a live-provider run.
-- For deterministic agent-runtime sweeps, blank live provider keys and set
-  `ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture`. A clean mocked sweep
-  is seconds-scale; minutes means stop and investigate live-call leakage.
 
 1. Confirm the local checkout is the candidate commit you intend to promote:
 
@@ -1012,13 +998,7 @@ Set `CUADRAO_OPS_TOKEN` manually in Render for `cuadrao-api`; it is intentionall
 
 ## Operator-Run Maintenance
 
-The guest retention pass remains a separate operator-run command:
-
-```bash
-poetry run python scripts/ops/scheduled_maintenance.py
-```
-
-Account deletion and search repair use one-off jobs on the existing API build.
+Account deletion and search repair are operator-run one-off jobs on the existing API build.
 No maintenance service or schedule is added.
 
 All Render operator jobs derive a session-mode connection from the service's
@@ -1027,42 +1007,6 @@ pooler host, login and database stay the same, and the API setting is not
 changed. The job accepts only those ports, a pooler host and the
 `postgres.<ref>` user for the project in `SUPABASE_URL`. It refuses a query
 or fragment and never logs the URL.
-
-### Retained guest data
-
-The guest expiry job handles only retained data. An operator must run
-maintenance at least daily for the windows in `DATA_MODEL.md` to hold.
-
-To inspect what the next pass would select, without deleting:
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --dry-run --limit 25
-```
-
-Run the deleting form by hand only to drain a backlog faster than the daily pass,
-and only against an environment you intend to delete rows in:
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --limit 25
-```
-
-Record the selected/deleted/preserved/failed counts and oldest eligible expiry
-in the release manifest. A nonzero `auth_delete_failed` result or a failed
-cleanup transaction must alert and retry; never compensate by deleting product
-rows manually.
-
-The same run is the retention boundary for the visitor-keyed tables, which are
-deliberately not foreign-key bound and so have no owner to cascade from. It
-reports `visitor_usage_purged`, `funnel_milestones_purged`, and `purge_failed`.
-A nonzero `purge_failed` also exits nonzero and must alert: while it persists,
-IP-derived visitor digests are being retained past their stated window. A dry
-run deletes nothing and always reports zero for all three. Product deletion,
-anonymous-identity revalidation, and Auth-row deletion are one database
-transaction. Claimed
-source identities use a fifteen-minute reconciliation grace; incomplete
-bootstrap identities use five minutes.
 
 ### Account deletion runs (Lane 6)
 
@@ -1117,9 +1061,8 @@ What the logs and run record tell you:
   revoke). `apple_unconfigured` means this process has no `ARGUS_APPLE_*`
   config: the step stays pending, never silently done. `already_revoked` means
   Apple says the token was already dead (the person removed the app).
-- **The already_revoked spike.** Apple `invalid_grant`, Google
-  `invalid_grant`/`invalid_token` and Plaid `ITEM_NOT_FOUND`/
-  `INVALID_ACCESS_TOKEN` are recorded `already_revoked` and counted per run,
+- **The already_revoked spike.** Apple `invalid_grant` and Google
+  `invalid_grant`/`invalid_token` are recorded `already_revoked` and counted per run,
   with an `account_deletion.already_revoked` metric each. When 5 or more runs
   updated in the last 24 hours have seen one (any provider), the run logs
   `account_deletion.already_revoked_spike` (with the count): worth a look, a
@@ -1238,12 +1181,18 @@ write mode, SQL argument, or user-supplied command.
    actually deployed to staging. The expected production project comes from
    the trusted Render blueprint. The staging project comes from the
    environment manifest's existing `CUADRAO_AUTH_EMAIL_PROJECT_REF` staging
-   value. Both service names come from that manifest. The job checks its own
-   service and `SUPABASE_URL` against the challenge before connecting.
+   value. The gate binds each target to its Render service id, not its name.
+   A service keeps its id when someone renames it, and `RENDER_SERVICE_NAME`
+   keeps the name the service was created with. The staging id is
+   `services.api.service_id` in that manifest. The production id is
+   `ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID` in `.github/argus-env.sh`. The job
+   checks its own `RENDER_SERVICE_ID` and `SUPABASE_URL` against the challenge
+   before connecting. A build from before this binding refuses the new
+   challenge, so pin a build SHA that has it.
 3. Dispatch **Production migration gate** on `main` with the PR number,
    `gate_target=production`, `gate_action=prepare`, and `gate_mode=promotion`
    (or `landed` for readback). Rehearse first with `gate_target=staging`.
-   The summary shows the service name and fixed command. Start it there:
+   The summary shows the Render service id and fixed command. Start it there:
 
    ```sh
    render jobs create <target-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <reviewed-build-sha> read-production-migration-ledger --challenge <challenge-from-run-summary>'
@@ -1442,9 +1391,6 @@ private-alpha launch; record any override in the release manifest.
 - Prompt caching is automatic: structured-artifact calls
   (interpretation/repair/field-fidelity/capability-conflict) send a stable
   prefix so OpenRouter can cache it. No env toggle; it activates for those tasks.
-- `ARGUS_RUN_LIVE_EVALS=1` — runs the live eval suite under `tests/evals/` (real
-  model spend). Unset/`0` keeps evals mocked. Set it for the pre-merge
-  landing-gate run and every `main` promotion candidate.
 
 ### Live eval is a comparison, not a scoreboard
 
@@ -1514,7 +1460,6 @@ them.
   retain their original scorecards unchanged. New promotions require schema-v3
   measurement scorecards and configuration-bearing baseline/A/B evidence.
   This catches configuration mistakes, not deliberate evidence tampering.
-  `tests/evals/README.md` still requires a live run after a model/provider change.
 - **The manifest names both commits.** Beside the candidate or rollback SHA,
   name the SHA each piece of evidence measured whenever the two differ.
 
@@ -1588,50 +1533,6 @@ maintain a cheaper subset, so there are no coverage gaps to reason about.
 **Two runs of the same commit produced identical failure sets**, 17 of 60, with
 no case differing in either direction. Treat a single flipped case as signal
 and re-run to confirm rather than assuming variance.
-
-### Model-facing text is frozen against a scorecard
-
-`tests/test_interpreter_prompt_freeze.py` fingerprints every piece of text the
-interpretation model reads: prompt builders and Pydantic
-`Field(description=...)` across the eval-reachable tree. It costs nothing and
-runs in about a second, so it is the cheap layer that decides when the paid one
-has to run.
-
-Changing that text requires a live eval on the branch, its scorecard committed
-under `docs/reports/evidence/`, a case-by-case comparison against the scorecard
-named in `.agent/interpreter_prompt_fingerprint.json`, and a regenerated
-fingerprint. Because the fingerprint is a single file recording one measured
-state, **only one lane may hold this surface at a time**; two concurrent prompt
-lanes conflict on it and neither measures the combined result.
-
-Why this exists: PR #491 rewrote the shared prompt for a DCA change on
-2026-08-14. Its own tests passed, CI went 6/6 green, and it regressed asset
-extraction, start-date preservation, and discovery routing in three unrelated
-places. No unit test sends a message through a model, so nothing but the paid
-eval could have caught it, and that ran after the merge.
-
-## Beta invite hosted gate
-
-Before any hosted activation, generate a separate secret for that environment
-with `openssl rand -base64 48`, as defined in
-[Invite code security](API_CONTRACT.md#invite-code-security). Set
-`CUADRAO_INVITE_CODE_SECRET` on the API service in Render before the deploy that
-applies destructive migration `20261003150100`. Keep the secret out of release
-evidence and logs. That migration discards old unkeyed codes; existing links
-remain valid. Follow the destructive-migration gate above, including the
-maintenance window, backup/readback plan, and explicit founder approval.
-
-Keep `CUADRAO_BETA_INVITES_ENABLED` and
-`CUADRAO_BETA_INVITE_GATE_ENABLED` false until the secret is installed and the
-approved migration deployment has passed readiness. Enable a flag only through
-an explicit, reviewed hosted change.
-
-Before enabling any of these flags, the operator must verify one API instance
-and `WEB_CONCURRENCY=1` in the deployed Render configuration and record the
-non-secret readback in the release manifest. The invite lookup counters live
-in each API process; multiple instances or workers multiply the budgets.
-If the worker or instance count cannot be confirmed, keep the flags off.
-This local checklist does not authorize hosted configuration or migration work.
 
 ## Registered Auth CAPTCHA
 
@@ -1715,62 +1616,18 @@ verification.
 Use an allowlisted account and verify:
 
 - Login succeeds.
-- A new conversation can be created.
-- Cold-start starter chips are visible, feel current, and do not reference 2024
-  by default.
-- Clicking a cold-start starter chip submits a natural-language prompt into the
-  normal chat runtime.
-- A Spanish prompt reaches confirmation without coaching or manual translation.
-- The confirmation card shows exactly three card-scoped, structured actions:
-  - `Run backtest` starts the supported job path.
-  - `Change assumptions` is the single editing entry point. Single-field and
-    compound edits preserve every explicit assumption the user did not change.
-  - `Cancel` marks the draft canceled and removes the executable action.
-- `Change dates` and `Change asset` do not render as separate actions.
-- With `ARGUS_IN_PLACE_CARD_EDITS_ENABLED=false`, the capital and dates drawers
-  do not render. Capital and date changes continue through the conversational
-  `Change assumptions` path.
-- A supported backtest completes and shows a result card.
-- The result includes a readable Quick take.
-- Explain result opens a deeper card-scoped explanation without replacing the
-  Quick take.
-- Retry preserves the failed setup and recovers through a structured action, not
-  duplicated user text.
-- Reloading the page preserves the conversation, job state, and result.
 - Feedback can be submitted.
 
 ## Founder-Facing Tester Notes
 
 Before sending the URL, make sure tester instructions say:
 
-- Argus Alpha provides educational historical simulations only, not investment,
-  tax, legal, brokerage, or execution advice.
-- Alpha backtests are intentionally narrow: same-asset runs only, long-only,
-  equal-weight multi-symbol logic, max 5 symbols, and daily bars.
-- Market or benchmark data can be unavailable. If that happens, retry the same
-  setup, change the dates, or choose a different supported asset/benchmark.
 - Feedback buttons and the feedback dialog are the primary first-session
   listening channel. PostHog is limited to the approved server-side product
   events and must not receive raw prompts, credentials, balances, holdings,
   audio, route receipts, provider/model metadata, or frontend session data.
 - Terms, Privacy Policy, and explicit alpha consent remain a founder-owned gate
   before inviting users outside the private circle.
-
-## Supabase Persistence Check
-
-Before the smoke test, capture current counts:
-
-```sql
-select
-  (select count(*) from public.conversations) as conversations_total,
-  (select count(*) from public.messages) as messages_total,
-  (select count(*) from public.backtest_runs) as backtest_runs_total,
-  (select count(*) from public.route_receipts where run_id is not null) as run_receipts_total,
-  (select count(*) from public.feedback) as feedback_total;
-```
-
-After the smoke test, run the same query. A completed backtest should increase
-`backtest_runs_total`, and the related route receipts should include a `run_id`.
 
 ## Data Cleanup Boundary
 

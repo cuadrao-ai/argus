@@ -70,9 +70,9 @@ def test_a_receipt_whose_own_event_is_the_draft_shows_the_draft_due_date():
         }
     ]
     detail = {"id": "receipt", "draft_id": draft_id, "due_on": None, "title": "obsolete read title", "filename": "nota.pdf"}
-    assert draft_overlay(detail, drafts) == {**detail, "title": "nota.pdf", "deleted": None, "due_on": date(2026, 11, 4)}
+    assert draft_overlay(detail, drafts) == {**detail, "title": "nota.pdf", "deleted": None, "part_count": 1, "due_on": date(2026, 11, 4)}
     summary = {"id": "receipt", "draft_id": draft_id, "status": "review_ready", "title": None}
-    assert draft_overlay(summary, drafts) == {**summary, "deleted": None}
+    assert draft_overlay(summary, drafts) == {**summary, "deleted": None, "part_count": 1}
 
 
 def test_own_draft_overlay_preserves_the_selected_receipt_fields(faker: Faker) -> None:
@@ -93,9 +93,9 @@ def test_own_draft_overlay_preserves_the_selected_receipt_fields(faker: Faker) -
     stored = {"id": draft, "state": "open", "arrival": arrival,
               "resolution": {"business": resolution.model_dump(mode="json")}}
     receipt = {"id": str(uuid4()), "draft_id": str(draft)}
-    assert draft_overlay(receipt, [stored]) == {**receipt, "deleted": None}
+    assert draft_overlay(receipt, [stored]) == {**receipt, "deleted": None, "part_count": 1}
     selected = dict.fromkeys(("merchant", "title", "received_at", "due_on"))
     assert draft_overlay({**receipt, **selected}, [stored]) == {
-        **receipt, "deleted": None, "merchant": name, "title": name,
+        **receipt, "deleted": None, "part_count": 1, "merchant": name, "title": name,
         "received_at": arrival.received_at, "due_on": None,
     }

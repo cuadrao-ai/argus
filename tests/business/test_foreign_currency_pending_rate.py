@@ -7,9 +7,9 @@ from datetime import date
 
 from argus.api.business_month_close_schemas import MonthClose
 from argus.domain.business.dgii_export import fiscal_manifest
-from argus.domain.business.month_close import PAYMENT_METHODS, summarize
 from argus.domain.business.month_close_store import foreign_currency, month_close
 
+from tests.business import month_rows
 from tests.business.test_month_close import DAY, document
 from tests.dgii.test_packet import practice_records
 
@@ -47,10 +47,13 @@ def test_each_form_counts_its_own_dollar_lines():
     assert one["607"]["foreign_currency_pending_rate_count"] == 1
     assert one["607"]["foreign_currency_note"] == NOTE
     assert one["606"]["foreign_currency_pending_rate_count"] == 0
-    several = fiscal_manifest(_dollars(0, 1, 2), **SEPTEMBER)[0]["forms"]
+    several = fiscal_manifest(_dollars(0, 1, 3), **SEPTEMBER)[0]["forms"]
     assert several["606"]["foreign_currency_pending_rate_count"] == 3
     assert several["607"]["foreign_currency_pending_rate_count"] == 0
     assert foreign_currency(several)["606"] == {"pending_rate_count": 3, "reason": NOTE}
+    # A consumer purchase (B02) is never a 606 line, so it waits for no rate.
+    consumer = fiscal_manifest(_dollars(2), **SEPTEMBER)[0]["forms"]
+    assert consumer["606"]["foreign_currency_pending_rate_count"] == 0
 
 
 def test_counting_leaves_lines_totals_and_status_alone():
@@ -73,11 +76,9 @@ def test_older_summary_without_the_count_reads_as_zero():
         "607": {"pending_rate_count": 0, "reason": None},
     }
     wire = {
-        "month": "2026-09",
-        "today": DAY,
-        "payment_methods": list(PAYMENT_METHODS),
-        "dgii_forms": {"606": "no_operations", "607": "no_operations"},
-        **summarize([], date(2026, 9, 1), date(2026, 9, 30)),
+        key: value
+        for key, value in month_rows.inicio([], "2026-09").items()
+        if key != "dgii_foreign_currency"
     }
     parsed = MonthClose.model_validate(wire).model_dump(by_alias=True)
     assert parsed["dgii_foreign_currency"]["606"] == {
@@ -89,7 +90,9 @@ def test_older_summary_without_the_count_reads_as_zero():
 def test_month_close_carries_the_count_beside_the_unchanged_status():
     manifest, _rows = fiscal_manifest(_dollars(0, 1), **SEPTEMBER)
     statuses = {form: shape["status"] for form, shape in manifest["forms"].items()}
-    body = month_close("2026-09", DAY, (), statuses, foreign_currency(manifest["forms"]))
+    body = month_close(
+        "2026-09", DAY, (), {}, statuses, foreign_currency(manifest["forms"])
+    )
     wire = MonthClose.model_validate(body).model_dump(by_alias=True, mode="json")
     assert wire["dgii_forms"]["606"] == "needs_review"
     assert wire["dgii_foreign_currency"] == {
@@ -101,7 +104,9 @@ def test_month_close_carries_the_count_beside_the_unchanged_status():
 def _wire(records):
     manifest, _rows = fiscal_manifest(records, **SEPTEMBER)
     statuses = {form: shape["status"] for form, shape in manifest["forms"].items()}
-    body = month_close("2026-09", DAY, (), statuses, foreign_currency(manifest["forms"]))
+    body = month_close(
+        "2026-09", DAY, (), {}, statuses, foreign_currency(manifest["forms"])
+    )
     return MonthClose.model_validate(body).model_dump(by_alias=True, mode="json")
 
 
@@ -178,12 +183,12 @@ def test_a_paid_dollar_bill_waits_for_a_rate_on_the_606_while_its_dollar_net_is_
     ]
     blocks = {
         block["currency"]: block
-        for block in summarize(bills, SEPTEMBER["start"], SEPTEMBER["end"])["currencies"]
+        for block in month_rows.inicio(bills, "2026-09")["currencies"]
     }
     assert blocks["USD"]["by_status"]["receipts"]["pendiente"]["count"] == 0
     assert blocks["USD"]["net_result_final"] is True
     assert blocks["DOP"]["net_result_final"] is True
-    [peso] = summarize(bills[:1], SEPTEMBER["start"], SEPTEMBER["end"])["currencies"]
+    [peso] = month_rows.inicio(bills[:1], "2026-09")["currencies"]
     assert peso == blocks["DOP"]
 
 

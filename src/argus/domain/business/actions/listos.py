@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from argus.domain.business.actions.document_deletion import reading_uploads
@@ -20,6 +20,7 @@ from argus.domain.business.actions.fiscal import repeated_comprobantes
 from argus.domain.business.actions.refunds import refund_shaped
 from argus.domain.business.annotations import OWN_SOURCE_SQL
 from argus.domain.business.bandeja_group import (
+    READ_HELD,
     DraftStanding,
     ReadState,
     listo_reason,
@@ -27,12 +28,18 @@ from argus.domain.business.bandeja_group import (
 )
 from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessResolution, fiscal_value
-from argus.domain.business.receipts import read_attention
+from argus.domain.business.receipts import failure_attention, read_attention
 from argus.domain.business.record_origin import DraftArrival, first_draft_sources
-from argus.domain.business.review_flags import review_flags
+from argus.domain.business.review_flags import NumberWitness, read_number, review_flags
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.email_intake.store import email_draft_standings
 from argus.domain.ingestion.reconcile.model import ImportEvent
+
+
+class AttachmentRead(NamedTuple):
+    state: ReadState = "none"
+    #: The reader's original number (``review_flags.read_number``).
+    number: str | None = None
 
 
 def attachment_reads(
@@ -40,15 +47,22 @@ def attachment_reads(
     draft_ids: Sequence[UUID],
     *,
     live_siblings: bool = False,
-) -> dict[UUID, ReadState]:
+) -> dict[UUID, AttachmentRead]:
     """A listed draft waits for every original receipt. The worker stamping
-    the completed read still holds its lease and needs the settled standing."""
+    the completed read still holds its lease and needs the settled standing.
+    The reader's revisions come in the same statement: only a read attachment
+    writes one."""
 
     rows = tx.rows(
-        "select l.draft_id,s.connection_id,d.draft->>'status' as status,"
+        "select l.draft_id,l.receipt_part,s.connection_id,d.draft->>'status' as status,"
+        " d.draft->>'error_code' as error_code,coalesce(d.pair_read ? 'landed',false) as landed,"
         " exists (select 1 from public.business_draft_sources o"
         "   where o.space_id=l.space_id and o.source_id=l.source_id"
-        "   and o.draft_id<>l.draft_id) as shared"
+        "   and o.draft_id<>l.draft_id) as shared,"
+        " (select jsonb_agg(jsonb_build_array(r.actor->>'actor_kind',r.after_facts->'fiscal')"
+        "   order by r.version) from public.business_draft_revisions r"
+        "   where r.space_id=l.space_id and r.draft_id=l.draft_id"
+        "   and r.actor->>'actor_kind'='extractor') as revisions"
         " from public.business_draft_sources l"
         " join public.business_sources s on s.id=l.source_id and s.space_id=l.space_id"
         " left join public.financial_document_extractions d on d.connection_id=s.connection_id"
@@ -59,7 +73,13 @@ def attachment_reads(
     found: dict[UUID, list[dict[str, Any]]] = {}
     for row in rows:
         found.setdefault(row["draft_id"], []).append(row)
-    reads = {draft_id: _read_state(rows) for draft_id, rows in found.items()}
+    reads = {
+        draft_id: AttachmentRead(
+            _read_state(rows),
+            read_number(tuple(pair) for pair in rows[0]["revisions"] or ()),
+        )
+        for draft_id, rows in found.items()
+    }
     if not live_siblings:
         return reads
     siblings = {
@@ -82,7 +102,7 @@ def attachment_reads(
     pending = reading_uploads(tx, uploads)
     for draft_id, ids in siblings.items():
         if ids & pending:
-            reads[draft_id] = "reading"
+            reads[draft_id] = reads[draft_id]._replace(state="reading")
     return reads
 
 
@@ -100,6 +120,15 @@ def _read_state(attachments: list[dict[str, Any]]) -> ReadState:
 
     if not attachments:
         return "none"
+    if len(attachments) == 2 and any(row["receipt_part"] for row in attachments):
+        # Two joined files have one read, of both, and the second file's draft holds it.
+        part = next(row for row in attachments if row["receipt_part"])
+        if any(row["shared"] for row in attachments):
+            return "unclear"
+        if failure_attention(part["error_code"] or "") in READ_HELD:
+            return "held"
+        # The read is the record's only once it landed on it.
+        return "finished" if part["status"] == "review_ready" and part["landed"] else "unclear"
     if len(attachments) > 1 or attachments[0]["shared"]:
         return "unclear"
     return "finished" if attachments[0]["status"] == "review_ready" else "unclear"
@@ -224,14 +253,20 @@ def draft_standings(
     for draft_id, event in drafts.items():
         resolution = BusinessResolution.model_validate(event.resolution["business"])
         facts = resolution.facts
+        read = reads.get(draft_id, AttachmentRead())
         blocked, _ = workflow_blockers(
             tx, event, facts, accounts, questions.get(event.id, ())
         )
         found[event.id] = _standing(
             event, resolution,
             blocked=blocked,
-            flags=review_flags(facts, registry, declaration=resolution.dgii),
-            read=reads.get(draft_id, "none"),
+            flags=review_flags(
+                facts,
+                registry,
+                declaration=resolution.dgii,
+                witness=NumberWitness(qr=resolution.dgii_qr, read=read.number),
+            ),
+            read=read.state,
             repeated=draft_id in repeated,
             uploaded=uploaded.get(draft_id),
         )

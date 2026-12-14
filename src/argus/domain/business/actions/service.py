@@ -506,7 +506,7 @@ class BusinessActions:
 
         command = MarkPersonalCommand(draft_id=draft_id, request=request)
 
-        def change(facts, source_id, acting_owner):  # noqa: ANN001, ANN202
+        def change(facts, source_id, acting_owner, document_type):  # noqa: ANN001, ANN202
             return facts.model_copy(
                 update={
                     "business_share": Known[BusinessShare](
@@ -540,18 +540,16 @@ class BusinessActions:
     ) -> ActionOutcome:
         """A prepare-holder other than the owner answers whether a personal
         receipt that carries a fiscal number goes into the 606. The app never
-        decides; the owner reads the answer."""
+        decides; the owner reads the answer. A record the question does not
+        apply to (``question_606_applies``) is refused."""
 
-        from argus.domain.business.contracts.facts import (
-            FiscalFacts,
-            Known,
-            fiscal_question_applies,
-        )
+        from argus.domain.business.actions.marks import question_606_applies
+        from argus.domain.business.contracts.facts import FiscalFacts, Known
 
         command = DecideFiscalInclusionCommand(draft_id=draft_id, request=request)
 
-        def change(facts, source_id, acting_owner):  # noqa: ANN001, ANN202
-            if not fiscal_question_applies(facts):
+        def change(facts, source_id, acting_owner, document_type):  # noqa: ANN001, ANN202
+            if not question_606_applies(document_type, facts):
                 raise ActionError("invalid_input", "business_606_not_applicable")
             fiscal = facts.fiscal or FiscalFacts()
             return facts.model_copy(
@@ -637,7 +635,10 @@ class BusinessActions:
                             tx, f"web:{context.actor.actor_id}:{key}", evidence
                         )
                         before = facts_of(event)
-                        after = change(before, source_id, acting_owner)
+                        document_type = (event.resolution.get("business") or {}).get(
+                            "document_type", "recibo"
+                        )
+                        after = change(before, source_id, acting_owner, document_type)
                         event = replace(
                             event,
                             version=event.version + 1,
@@ -981,9 +982,10 @@ class BusinessActions:
         binding, context = self._attachment_context(user_id, connection_id, scope)
         with transaction(self.authority, context, "prepare") as tx:
             row, draft = self._checked_attachment(tx, binding, holder, attempt_id)
-            if row["batch"] is None:
+            pair = row["pair_read"]
+            batch = self._reading(row)
+            if batch is None:
                 raise ActionError("invalid_input", "draft_not_prepared")
-            batch = ExtractionBatch.model_validate(row["batch"])
             if batch.metadata.get("sha256") != binding.source_sha256 or any(
                 candidate.source.connection_id != str(binding.connection_id)
                 or candidate.source.source != "statement"
@@ -1001,7 +1003,9 @@ class BusinessActions:
                     "idempotency_conflict", "business_preparation_batch_changed"
                 )
             command = PrepareAttachmentCommand(binding=binding, batch_sha256=saved_digest)
-            key = str(binding.binding_id)
+            # A file's own read lands once under its binding. Each joining of
+            # two files lands its one reading once more, under its own id.
+            key = str(binding.binding_id) if pair is None else pair["id"]
             saved = plans.receipt(tx, key, command)
             if saved is not None:
                 result = plans.replay(saved)
@@ -1011,9 +1015,14 @@ class BusinessActions:
             if binding.target is not None:
                 mutations.event_at(tx, binding.target)
             plans.start_receipt(tx, key, command)
-            result = mutations.prepare_attachment(
-                tx, binding.target, batch, draft, binding.actor
-            )
+            if pair is None:
+                result = mutations.prepare_attachment(
+                    tx, binding.target, batch, draft, binding.actor
+                )
+            else:
+                from argus.domain.business.actions import part_upload
+
+                result = part_upload.land(tx, binding, batch, draft)
             # The read is saved; a repeat of another receipt is marked on this
             # draft's event before the command settles.
             from argus.domain.business.actions.duplicate_resolution import (
@@ -1029,17 +1038,26 @@ class BusinessActions:
             live.require("prepare")
             final_tx = ActionTransaction(tx.connection, live, tx.imports)
             final_row, _ = self._checked_attachment(final_tx, binding, holder, attempt_id)
+            final = self._reading(final_row)
             if (
-                final_row["batch"] is None
-                or canonical_input_hash(
-                    ExtractionBatch.model_validate(final_row["batch"])
-                )
-                != command.batch_sha256
+                (final_row["pair_read"] or {}).get("id") != (pair or {}).get("id")
+                or final is None
+                or canonical_input_hash(final) != command.batch_sha256
             ):
                 raise ActionError(
                     "idempotency_conflict", "business_preparation_batch_changed"
                 )
             return plans.finish_receipt(tx, key, result)
+
+    @staticmethod
+    def _reading(row: dict) -> ExtractionBatch | None:
+        """The reading the file's current read saved: the one made with the
+        other file while the file is joined to it, its own otherwise. The
+        document store owns that choice (``reading_sql``)."""
+
+        pair = row["pair_read"]
+        saved = row["batch"] if pair is None else pair.get("batch")
+        return ExtractionBatch.model_validate(saved) if saved is not None else None
 
     def complete_attachment_read(
         self,

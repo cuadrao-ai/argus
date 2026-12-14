@@ -9,7 +9,6 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -87,7 +86,7 @@ class _SignInService:
         self.user = user
         self.refuses_token = refuses_token
         self.token_verifier = self
-        self.history_reader = SimpleNamespace(pool=None)
+        self.identity_pool = None
 
     def verify(self, token: str) -> VerifiedToken | TokenRefused:
         self.clock.spend(SIGN_IN_STEPS["auth-verify"])

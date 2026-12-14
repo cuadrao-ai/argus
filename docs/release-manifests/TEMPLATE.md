@@ -123,12 +123,6 @@ remain unchanged under the fixed compatibility list.
   - CAPTCHA posture:
   - provider anonymous-user rate limit:
   - Argus per-IP guest-attempt limit:
-- Guest cleanup:
-  - operator-run command:
-  - explicit target:
-  - dry-run selected:
-  - real selected/deleted/preserved/failed:
-  - cleanup lag:
 - Render config audit command:
 - Secret rotation / least-privilege owner:
 

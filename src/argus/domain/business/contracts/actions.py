@@ -15,7 +15,6 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from argus.domain.business.accepted_dates import PastBusinessDate
 from argus.domain.business.bandeja_group import BandejaReason
 from argus.domain.business.document_type import DocumentType
 
@@ -24,7 +23,6 @@ from .deletion import DocumentCommand
 from .dgii import (
     DeclarationSuggestions,
     FiscalReview,
-    Money,
     PurchaseReview,
     SalePaymentForm,
     SalePaymentSplit,
@@ -300,18 +298,6 @@ class ApprovalCommand(Contract):
     request: ApproveExpense
 
 
-#: The most of a typed purchase's text a record's supplier line holds.
-TYPED_PURCHASE_TEXT_LIMIT = 200
-
-
-class TypedPurchase(Contract):
-    """What a person types for a purchase with no paper. The note's text is its
-    supplier or description."""
-
-    amount: Money
-    occurred_on: PastBusinessDate
-
-
 #: The longest note a person writes, typed or on a record, in characters.
 NOTE_MAX_LENGTH = 500
 #: How many supporting files a record holds at once. An unlinked file does not count.
@@ -321,15 +307,6 @@ SUPPORTING_FILE_LIMIT = 3
 class CaptureNote(Contract):
     text: str = Field(min_length=1, max_length=NOTE_MAX_LENGTH)
     draft: ExistingDraft | None = None
-    #: The type of the new draft this note starts; a review changes it later.
-    document_type: DocumentType | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    #: Starts the draft as this purchase, saved sin comprobante, for a person
-    #: to review. Nothing else is filled.
-    purchase: TypedPurchase | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
 
     @field_validator("draft", mode="before")
     @classmethod
@@ -346,14 +323,6 @@ class CaptureNote(Contract):
             raise ValueError("capture text must not be blank")
         if "\x00" in self.text:
             raise ValueError("capture text must not contain NUL")
-        if self.draft is not None and self.document_type is not None:
-            raise ValueError("a document type names a new capture only")
-        if self.purchase is not None and (
-            self.draft is not None
-            or self.document_type == "venta"
-            or len(self.text) > TYPED_PURCHASE_TEXT_LIMIT
-        ):
-            raise ValueError("a typed purchase is a new, short, non-sale capture")
         return self
 
 

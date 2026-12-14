@@ -127,6 +127,8 @@ def fiscal_snapshot(cursor, context, activities, *, only_these=False):
                 no_account=no_account(activity),
                 personal=is_personal(current),
                 include_606=fiscal_inclusion(current),
+                dgii_qr=resolution.dgii_qr if resolution else None,
+                due_on=resolution.due_on if resolution else None,
             )
         )
     return tuple(records), profile["business_rnc"], profile["name"]

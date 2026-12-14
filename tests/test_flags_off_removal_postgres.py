@@ -1,8 +1,8 @@
-"""Turning intake or Business off never takes away saved data or blocks deleting it.
+"""Turning intake or Business off never takes away saved data or blocks unlinking.
 
 Each case restarts the real API on the disposable local Supabase stack, the
 way a flag change restarts a deployed service: data is written with the flags
-on, then unlinked or deleted with them off. Storage objects are counted
+on, then unlinked with them off. Storage objects are counted
 by name prefix; their content is never read. Needs the local Supabase proof
 variables and ``ARGUS_DISPOSABLE_DATABASE_URL``.
 """
@@ -42,7 +42,6 @@ pytestmark = pytest.mark.skipif(
 RECEIPT = (
     Path(__file__).parent / "document_extraction_fixtures/receipt-dop.png"
 ).read_bytes()
-CONNECTIONS = "/api/v1/financial-connections"
 ON = {
     "ARGUS_FINANCIAL_ACCOUNTS_ENABLED": "true",
     "ARGUS_INGESTION_ENABLED": "true",
@@ -118,50 +117,10 @@ def _objects(person: str) -> int:
         )
 
 
-def _extractions(person: str) -> int:
-    with psycopg.connect(DSN) as connection:
-        row = connection.execute(
-            "select count(*) from public.financial_document_extractions "
-            "where user_id = %s",
-            (person,),
-        ).fetchone()
-    assert row is not None
-    return int(row[0])
-
-
 def _upload(api: Api, client: TestClient) -> str:
     saved = save_personal(client, api.person, content=RECEIPT, consent=False)
     assert saved.status == "saved"
     return saved.connection_id
-
-
-@pytest.mark.parametrize(
-    "off",
-    [
-        {"ARGUS_DOCUMENT_EXTRACTION_ENABLED": "false"},
-        {
-            "ARGUS_INGESTION_ENABLED": "false",
-            "ARGUS_DOCUMENT_EXTRACTION_ENABLED": "false",
-        },
-    ],
-    ids=["extraction-off", "ingestion-off"],
-)
-def test_a_saved_document_is_deleted_with_intake_off(
-    api: Api, off: dict[str, str]
-) -> None:
-    with api.running() as client:
-        document = _upload(api, client)
-    assert (_objects(api.person), _extractions(api.person)) == (1, 1)
-
-    with api.running(**off) as client:
-        for _attempt in range(2):
-            removed = client.post(
-                f"{CONNECTIONS}/{document}/disconnect", headers=api.headers
-            )
-            assert removed.status_code == 200, removed.text
-            assert removed.json()["connection"]["status"] == "disconnected"
-
-    assert (_objects(api.person), _extractions(api.person)) == (0, 0)
 
 
 @pytest.mark.parametrize(
@@ -176,7 +135,7 @@ def test_unlink_with_ingestion_or_intake_off_ends_the_link_and_codes(
     api: Api, off: dict[str, str]
 ) -> None:
     with api.running() as client:
-        document = _upload(api, client)
+        _upload(api, client)
     now = datetime.now(timezone.utc)
     with ConnectionPool(DSN, min_size=0, max_size=2) as pool:
         space, _ = PostgresSpaceStore(pool).create(api.person, "Mi negocio")
@@ -224,10 +183,6 @@ def test_unlink_with_ingestion_or_intake_off_ends_the_link_and_codes(
         ).fetchone()
     assert (links, codes) == ([("revoked",)], (0,))
     assert _objects(api.person) == 1, "unlinking keeps what was saved"
-    with api.running() as client:
-        removed = client.post(f"{CONNECTIONS}/{document}/disconnect", headers=api.headers)
-        assert removed.status_code == 200
-    assert _objects(api.person) == 0
 
 
 def test_retired_conversation_routes_preserve_saved_rows(api: Api) -> None:

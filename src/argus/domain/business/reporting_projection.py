@@ -38,12 +38,18 @@ from argus.domain.business.dgii_validation import (
 from argus.domain.business.document_type import SALE, direction
 from argus.domain.business.fiscal_identity import (
     client_required,
+    identity_digits,
+    ncf_code,
     normalized_ncf,
     normalized_taxpayer_id,
     valid_foreign_id,
 )
 from argus.domain.business.missing_reasons import DETAIL_MISSING, REASONS, registered
-from argus.domain.business.purchase_review import net_after_discount, net_amount
+from argus.domain.business.purchase_review import (
+    kept_off_606_purchase,
+    net_after_discount,
+    net_amount,
+)
 from argus.domain.business.receipts import record_title
 from argus.domain.business.reporting_columns import missing_columns
 from argus.domain.business.reporting_query import DgiiChoice, Purchase606, ReportRecord
@@ -85,7 +91,8 @@ def current_marks(approved: FiscalRecord, draft: BusinessFacts | None) -> Busine
 def purchase_606(approved: FiscalRecord, marks: BusinessFacts) -> Purchase606 | None:
     """The 606 answers the export would carry for this record, from the same
     declaration and admission rules, so Registros and the DGII summary never disagree.
-    A suggested tipo de gasto nobody confirmed counts as missing, as in the export."""
+    A suggested tipo de gasto nobody confirmed counts as missing, as in the export.
+    A consumer purchase (``kept_off_606_purchase``) has none: the 606 never lists it."""
 
     found = direction(approved.document_type)
     admitted = personal_mark_admits(
@@ -96,6 +103,7 @@ def purchase_606(approved: FiscalRecord, marks: BusinessFacts) -> Purchase606 | 
         or found.family != "purchase"
         or not admitted
         or is_sin_comprobante(approved.facts)
+        or kept_off_606_purchase(approved.document_type, approved.facts)
     ):
         return None
     declaration = confirmed_declaration(approved)
@@ -228,10 +236,16 @@ def project(
         (account for account in accounts if funding_key == "account:" + str(account.id)),
         None,
     )
-    identity = normalized_taxpayer_id(fact_value(approved, "rnc"))
+    saved_identity = fact_value(approved, "rnc")
+    identity = normalized_taxpayer_id(saved_identity)
     # A sale's fiscal identity is the buyer; an issuer is never a customer.
-    if found is SALE and identity == normalized_taxpayer_id(filer_identity):
-        identity = None
+    # Two numbers with no normalized form are not the same number.
+    if (
+        found is SALE
+        and identity is not None
+        and identity == normalized_taxpayer_id(filer_identity)
+    ):
+        identity = saved_identity = None
     payload = {
         "recorded": recorded,
         "draft": draft.dependency_fingerprint if draft else None,
@@ -294,6 +308,7 @@ def project(
         ),
         counterparty=counterparty,
         counterparty_key=identity,
+        counterparty_id=identity_digits(saved_identity) or saved_identity,
         category_key=activity.get("category_id") or "uncategorized",
         funding_key=funding_key,
         funding_label=account.nickname if account else None,
@@ -306,12 +321,12 @@ def project(
         include_606=fiscal_inclusion(marks),
         dgii_606=purchase,
         document_kind=document_kind,
-        fiscal_classification=fiscal_number[:3]
+        fiscal_classification=ncf_code(fiscal_number)
         if fiscal_number
         else "no_comprobante"
-        if value(facts, "receipt_state") == "no_receipt"
+        if is_sin_comprobante(facts)
         else "unknown",
-        fiscal_number=fiscal_number,
+        fiscal_number=fact_value(approved, "ecf") or fact_value(approved, "ncf"),
         document_identifiers=(fiscal_number,) if fiscal_number else (),
         # Only a saved note: the draft's and the activity's `note` hold the merchant.
         note=draft.event.resolution.get("current_note") if draft else None,

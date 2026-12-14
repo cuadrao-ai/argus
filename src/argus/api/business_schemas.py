@@ -28,6 +28,7 @@ from argus.domain.business.contracts.deletion import (
 from argus.domain.business.contracts.dossier import (
     BusinessDossier,
     DetailReadiness,
+    ReceiptPartOrigin,
     RecordContext,
 )
 from argus.domain.business.contracts.listos import ListosApproved
@@ -139,6 +140,7 @@ class BusinessAccount(_Wire):
 class ReceiptLimits(_Wire):
     max_bytes: int
     media_types: list[str]
+    part_media_types: list[str]
 
 
 class ReceivingChannel(_Wire):
@@ -180,6 +182,8 @@ class BusinessWorkspace(_Wire):
     settlement_available: bool
     #: The server's one answer on starting a draft from a typed note; the client offers no entry while false.
     typed_notes_available: bool
+    #: The server's one answer on joining two files as one receipt; the client shows none of it while false.
+    receipt_parts_available: bool
     receiving_channels: ReceivingChannels
     receipt_limits: ReceiptLimits
     receipt_reading: ReceiptReading | None
@@ -373,6 +377,9 @@ class ReceiptReadBody(_Wire):
 
 
 class ReceiptSummary(ReceiptPreview, _Wire):
+    join_available: bool = False
+    part_count: Literal[1, 2] = 1
+    part_origins: tuple[ReceiptPartOrigin, ...] = ()
     deleted: DeletedDocument | None = None
     delete_available: bool = False
     restore_available: bool = False

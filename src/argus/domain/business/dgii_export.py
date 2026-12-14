@@ -27,6 +27,7 @@ from argus.domain.business.dgii_line import (
     hard_rejects,
     line_review,
     missing_items,
+    qr_hold,
 )
 from argus.domain.business.dgii_validation import (
     DECLARABLE_CURRENCY,
@@ -34,7 +35,6 @@ from argus.domain.business.dgii_validation import (
     declarable,
     fact_value,
     is_credit,
-    ncf_type,
     purchase_calculated,
     record_issues,
     sale_credit_original,
@@ -44,12 +44,15 @@ from argus.domain.business.fiscal_identity import (
     client_required,
     consumer_final,
     document_identity,
+    kept_off_606,
     normalized_ncf,
     normalized_taxpayer_id,
 )
 from argus.domain.business.rnc_registry import RncRegistry, UnknownRncRegistry
 
 FOREIGN_CURRENCY_NOTE = "Moneda extranjera: pendiente de tasa"
+#: The reconciliation reason of a consumer-final purchase (B02 or E32).
+CONSUMER_PURCHASE = "b02_purchase_not_reportable_in_606"
 
 
 def fiscal_form(record: FiscalRecord) -> str | None:
@@ -138,6 +141,9 @@ def _collect_issues(
     captured_on: date,
     registry: RncRegistry,
 ) -> list[dict]:
+    held = qr_hold(record)
+    if held is not None:
+        return [held]
     return (
         record_issues(record, originals, filer_identity=rnc, period_end=end)
         + hard_rejects(record, registry)
@@ -277,9 +283,14 @@ def fiscal_manifest(
             item["rnc_check_status"] = check["status"]
             warnings.extend(line_warnings)
 
+        ncf = fact_value(record, "ecf") or fact_value(record, "ncf")
+        consumer = form == "606" and kept_off_606(ncf) and qr_hold(record) is None
         if not declarable(record.currency):
             if is_sin_comprobante(record.facts):
                 item.update(disposition="excluded", reason="no_fiscal_number")
+                continue
+            if consumer:
+                item.update(disposition="excluded", reason=CONSUMER_PURCHASE)
                 continue
             item["reason"] = "fiscal_conversion_required"
             item["note"] = FOREIGN_CURRENCY_NOTE
@@ -292,7 +303,6 @@ def fiscal_manifest(
             totals["purchase_credit_gross"] += gross
         else:
             totals["purchase_invoice_gross"] += gross
-        ncf = fact_value(record, "ecf") or fact_value(record, "ncf")
         if not ncf:
             if is_sin_comprobante(record.facts):
                 item.update(disposition="excluded", reason="no_fiscal_number")
@@ -300,10 +310,8 @@ def fiscal_manifest(
                 item["reason"] = "fiscal_fact_required"
                 issues.append(_missing_ncf_issue(record))
             continue
-        if form == "606" and ncf_type(ncf) == "02":
-            item.update(
-                disposition="excluded", reason="b02_purchase_not_reportable_in_606"
-            )
+        if consumer:
+            item.update(disposition="excluded", reason=CONSUMER_PURCHASE)
             continue
         errors = collect(record)
         if record.activity_id in duplicates:

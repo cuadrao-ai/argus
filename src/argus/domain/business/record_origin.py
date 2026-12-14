@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -18,6 +18,8 @@ from argus.domain.business.contracts.dossier import (
     ComparedDocument,
     ComparedFile,
     MessageSource,
+    ReceiptPart,
+    ReceiptPartDisplayField,
     RecordOrigin,
     WebActionSource,
 )
@@ -25,6 +27,7 @@ from argus.domain.business.sent_by import receipt_senders
 from argus.domain.request_reads import once
 
 if TYPE_CHECKING:
+    from argus.domain.business.bandeja_group import BandejaReason
     from argus.domain.business.transactions import ActionTransaction
     from argus.domain.ingestion.email_intake.store import EmailRelation
 
@@ -236,3 +239,111 @@ def with_source_channels(
     return dossier.model_copy(
         update={"sources": sources, "duplicate_candidates": tuple(candidates)}
     )
+
+
+def _sender_display_value(value: object) -> object:
+    if value is None:
+        return None
+    sender = SentBy.model_validate(value)
+    if sender.kind == "email":
+        return sender.address
+    if sender.kind == "whatsapp":
+        return ("phone", sender.phone_last4)
+    person = sender.person
+    if person is None:
+        return None
+    return person.display_name or person.email or ("person", person.shown_as)
+
+
+def part_display_fields(
+    ordered: Sequence[Mapping[str, object]],
+    fields: tuple[ReceiptPartDisplayField, ...],
+) -> tuple[tuple[ReceiptPartDisplayField, ...], ...]:
+    """Only the first part with a given displayed value contributes it to a row."""
+    seen: dict[ReceiptPartDisplayField, set[object]] = {field: set() for field in fields}
+    result = []
+    for part in ordered:
+        visible = []
+        for name in fields:
+            value = part[name]
+            key = _sender_display_value(value) if name == "sent_by" else value
+            if key not in seen[name]:
+                seen[name].add(key)
+                visible.append(name)
+        result.append(tuple(visible))
+    return tuple(result)
+
+
+def dossier_parts(
+    rows: Sequence[dict],
+    origins: Mapping[str, RecordOrigin],
+    *,
+    reading: Collection[UUID],
+    may_read_again: Callable[[], bool],
+):
+    """A record's original files (``rows``) in the order they arrived, each as
+    its own sender shows. Two joined files have one read, of both, and the
+    second file's draft holds how it ended: that file says so until the read
+    lands on the record. ``reading``: the files a read is running or waiting
+    for. ``may_read_again``: whether this person may ask for the read again,
+    asked only for a read that can be asked again."""
+    from argus.domain.business.actions.mutations import read_refusal
+    from argus.domain.business.bandeja_group import READ_HELD
+    from argus.domain.business.receipts import failure_attention
+    from argus.domain.ingestion.documents.failures import repeats
+    from argus.domain.ingestion.documents.models import ExtractionBatch
+
+    if len(rows) > 1 and not any(r["receipt_part"] for r in rows):
+        # An old multi-source draft isn't a manually joined receipt.
+        return ()
+    parts = []
+    for row in rows:
+        draft, pair = row["draft"], row["pair_read"]
+        origin = origins[str(row["connection_id"])]
+        state, again = "read", False
+        if pair is not None and not pair.get("landed"):
+            code = draft.get("error_code")
+            held = failure_attention(code or "")
+            if row["connection_id"] in reading:
+                state = "reading"
+            elif held in READ_HELD:
+                state = "held_day" if held == "read_budget_day" else "held_month"
+            elif draft["status"] == "needs_attention":
+                state = "cant_read"
+            else:
+                state = "not_read"
+            saved = pair.get("batch")
+            # ``Receipt.preparable``'s rule, for the read of both files.
+            again = (
+                state in ("cant_read", "not_read")
+                and bool(draft.get("source_available"))
+                and not repeats(code)
+                and (
+                    saved is None
+                    or read_refusal(ExtractionBatch.model_validate(saved)) is None
+                )
+                and may_read_again()
+            )
+        parts.append(dict(
+            receipt_id=row["connection_id"], filename=draft["filename"], media_type=draft["media_type"],
+            size_bytes=draft["size_bytes"],
+            channel=origin.channel, sent_by=origin.sent_by, received_at=origin.received_at,
+            read_state=state, retry_available=again,
+        ))
+    ordered = sorted(parts, key=lambda p: (p["received_at"], p["receipt_id"]))
+    displayed = part_display_fields(ordered, ("channel", "sent_by", "filename", "size_bytes"))
+    return tuple(
+        ReceiptPart(**part, display_fields=fields)
+        for part, fields in zip(ordered, displayed, strict=True)
+    )
+
+
+def part_read_gap(parts: Sequence[ReceiptPart]) -> BandejaReason | None:
+    """What keeps a joined record from any accept while the one read of both
+    files is not its reading: a read running or held by the read limit, or
+    one that ended and holds the record until it is read again."""
+
+    waiting = next((part.read_state for part in parts if part.read_state != "read"), None)
+    if waiting is None:
+        return None
+    return "reading" if waiting in ("reading", "held_day", "held_month") else "blocked"

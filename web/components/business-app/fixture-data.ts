@@ -1,3 +1,4 @@
+import partMedia from "@cuadrao/shared/receipt-part-media-types.json";
 import type {
   BusinessAccount,
   BusinessExpense,
@@ -7,7 +8,7 @@ import type {
   BusinessAccessInvite,
   ReceiptReading,
 } from "@/lib/business-api";
-import { createDossierFixtures, type StatedDraft } from "./dossier-fixtures";
+import { createDossierFixtures, SAMPLE_NCF_TYPE, type StatedDraft } from "./dossier-fixtures";
 import { wholeTaxId, type DgiiDeclaration, type FiscalProfile } from "@/lib/business-dgii";
 import type { SentBy } from "@/lib/sent-by";
 import { normalizeSearchText } from "@/lib/search-text";
@@ -22,7 +23,8 @@ import { sampleSetup } from "./inicio/setup-fixture";
  * amount is invented; the preview labels itself as sample data.
  */
 
-const sampleReceiptLimits = { max_bytes: 10 * 1024 * 1024, media_types: ["application/pdf", "image/jpeg", "image/png"] };
+const sampleReceiptMedia = ["application/pdf", "image/jpeg", "image/png"];
+const sampleReceiptLimits = { max_bytes: 10 * 1024 * 1024, media_types: sampleReceiptMedia, part_media_types: partMedia };
 
 const ACCOUNTS: BusinessAccount[] = [
   { id: "acct-ops", nickname: "Cuenta corriente", type: "checking", currency: "DOP" },
@@ -486,10 +488,10 @@ export function createFixtureBusinessDataSource(
     if (!item.bandeja_group) return item;
     const fiscal = item.sin_comprobante ? undefined : {
       rnc: item.bandeja_group.reason === "missing_rnc" ? null : "199990021",
-      ncf: item.fiscal_value ? `B01${item.id.length.toString().padStart(8, "0")}` : null,
+      ncf: item.fiscal_value ? `${SAMPLE_NCF_TYPE}${item.id.length.toString().padStart(8, "0")}` : null,
       itbis: item.evidence?.tax ?? null,
     };
-    return { ...item, draft_id: createReceiptDraft(item, { fiscal, confirmable: confirmableGap, savedDeclaration, stated: { net_amount: NO_TAX_SUBTOTAL(item.amount), ...stated } }) };
+    return { ...item, draft_id: createReceiptDraft(item, { fiscal, confirmable: confirmableGap, savedDeclaration, stated: { net_amount: NO_TAX_SUBTOTAL(item.amount), ...(fiscal?.ncf ? { comprobante_type: SAMPLE_NCF_TYPE } : {}), ...stated } }) };
   });
   if (inbox !== "empty") void dossierSource.captureNote({ text: "Pagué 800 en efectivo por transporte.\nFue el viaje para recoger los materiales del negocio." }, "sample-note");
   // Each saved sample gasto has the approved draft that recorded it, as on the server, so it opens its dossier.
@@ -598,6 +600,8 @@ export function createFixtureBusinessDataSource(
         settlement_available: false,
         // The server's default: a typed note starts no draft.
         typed_notes_available: false,
+        // The server's default: no two files are joined as one receipt.
+        receipt_parts_available: false,
         receiving_channels: { email: { available: true }, whatsapp: { available: true, linked: true, last4: "4821" } },
         receipt_limits: sampleReceiptLimits,
         receipt_reading: receiptReading ? fixtureReceiptReading(receiptReading) : null,

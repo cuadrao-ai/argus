@@ -32,6 +32,7 @@ from argus.domain.ingestion.documents.objects import (
 )
 from argus.domain.ingestion.documents.store import (
     CaptureHook,
+    PairRead,
     download_source,
     keep_named_type,
 )
@@ -67,6 +68,17 @@ def lock_source(connection, user_id: str, path: str) -> None:
     )
 
 
+def reading_sql(alias: str = "d") -> str:
+    """The reading of the ``financial_document_extractions`` row under
+    ``alias``, in SQL: the one made with the other file while the file is
+    joined to it (``pair_read``), its own ``batch`` otherwise."""
+
+    return (
+        f"(case when {alias}.pair_read is not null"
+        f" then {alias}.pair_read->'batch' else {alias}.batch end)"
+    )
+
+
 class PostgresDocumentStore:
     def __init__(self, pool: ConnectionPool, objects: SourceObjects) -> None:
         self._pool = pool
@@ -89,10 +101,26 @@ class PostgresDocumentStore:
             ).fetchone()
 
     def get(self, *, user_id: str, connection_id: str) -> ExtractionBatch | None:
-        row = self._read(user_id, connection_id, "batch")
+        row = self._reading(user_id, connection_id, reading_sql())
         return (
             ExtractionBatch.model_validate(row[0]) if row and row[0] is not None else None
         )
+
+    def pair(self, *, user_id: str, connection_id: str) -> PairRead | None:
+        row = self._read(user_id, connection_id, "pair_read")
+        if not row or row[0] is None:
+            return None
+        return PairRead(row[0]["id"], row[0]["other"], row[0]["leads"])
+
+    def _reading(self, user_id: str, connection_id: str, reading: str) -> tuple | None:
+        with self._pool.connection() as connection:
+            return connection.execute(
+                f"select {reading} from public.financial_document_extractions d join "
+                "public.financial_source_connections c on c.id=d.connection_id "
+                "where d.user_id=%s and d.connection_id=%s and c.user_id=%s "
+                "and c.source='statement' and c.status <> 'disconnected'",
+                (user_id, connection_id, user_id),
+            ).fetchone()
 
     def drafts_and_batches(
         self, *, user_id: str, connection_ids: Sequence[str]
@@ -101,7 +129,7 @@ class PostgresDocumentStore:
             return {}
         with self._pool.connection() as connection:
             rows = connection.execute(
-                "select d.connection_id::text,d.draft,d.batch from public.financial_document_extractions d"
+                f"select d.connection_id::text,d.draft,{reading_sql()} from public.financial_document_extractions d"
                 " join public.financial_source_connections c on c.id=d.connection_id"
                 " where d.user_id=%s and d.connection_id=any(%s::uuid[]) and c.user_id=%s"
                 " and c.source='statement' and c.status <> 'disconnected'",
@@ -386,6 +414,7 @@ class PostgresDocumentStore:
         holder: str,
         now: datetime,
         batch: ExtractionBatch,
+        pair: str | None = None,
     ) -> bool:
         with self._pool.connection() as connection, connection.transaction():
             row = connection.execute(
@@ -396,12 +425,28 @@ class PostgresDocumentStore:
             ).fetchone()
             if row is None:
                 return False
+            standing = connection.execute(
+                "select pair_read->>'id' from public.financial_document_extractions "
+                "where connection_id=%s and user_id=%s for update",
+                (connection_id, user_id),
+            ).fetchone()
+            if (standing[0] if standing else None) != pair:
+                return False
+            reading = Jsonb(batch.model_dump(mode="json"))
+            if pair is not None:
+                connection.execute(
+                    "update public.financial_document_extractions "
+                    "set pair_read=pair_read || jsonb_build_object('batch',%s::jsonb) "
+                    "where connection_id=%s and user_id=%s and pair_read->'batch' is null",
+                    (reading, connection_id, user_id),
+                )
+                return True
             connection.execute(
                 "insert into public.financial_document_extractions "
                 "(connection_id,user_id,batch,created_at) values (%s,%s,%s,%s) "
                 "on conflict (connection_id) do update set batch=excluded.batch "
                 "where financial_document_extractions.batch is null",
-                (connection_id, user_id, Jsonb(batch.model_dump(mode="json")), now),
+                (connection_id, user_id, reading, now),
             )
         return True
 

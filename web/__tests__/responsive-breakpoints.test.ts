@@ -84,6 +84,7 @@ describe("responsive breakpoints", () => {
 });
 
 const POINTER_AFFORDANCE_PATHS = [
+  "components/business-app/dossier/dossier.module.css",
   "components/business-app/recepcion/reception.module.css",
   "components/sidebar/pointerAffordances.module.css",
   "components/business-app/transacciones/transacciones-cells.module.css",
@@ -99,7 +100,7 @@ describe("pointer capability stays an affordance concern", () => {
   test("only the cleared sidebar and document actions branch on the pointer", () => {
     /*
      * Geometry follows the DESIGN.md widths. Pointer capability answers only
-     * whether a hover-revealed control is reachable, so it stays in one CSS
+     * whether a hover affordance applies, so each one stays in its own CSS
      * module and never becomes a runtime layout branch.
      */
     const offenders: string[] = [];
@@ -134,6 +135,10 @@ describe("pointer capability stays an affordance concern", () => {
       "@media (any-pointer:coarse) { .emptyActionDash { visibility:hidden; } .emptyActionIcon { visibility:visible; } }",
     ];
     const mediaBlocks = (source: string) => source.match(/@media[^{}]*\{(?:[^{}]|\{[^{}]*\})*\}/g)?.map((block) => block.replace(/\s+/g, " ").trim()) ?? [];
+    const dossier = readFileSync(join(import.meta.dir, "../components/business-app/dossier/dossier.module.css"), "utf-8");
+    expect(mediaBlocks(dossier).filter(block => /hover:|pointer:/.test(block))).toEqual([
+      "@media (hover:hover) { button.value:hover { border-color:var(--d-field-line); background:var(--d-field); } }",
+    ]);
     const reception = readFileSync(join(import.meta.dir, "../components/business-app/recepcion/reception.module.css"), "utf-8");
     expect(mediaBlocks(reception).filter(block => /hover:|pointer:/.test(block))).toEqual([
       "@media (hover:none) { .trashAction { opacity:1; } }",

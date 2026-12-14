@@ -141,6 +141,7 @@ from argus.domain.business.access import (
 from argus.domain.business.actions import BusinessActions
 from argus.domain.business.authority import ActionError
 from argus.domain.business.config import (
+    business_receipt_parts_enabled,
     business_settlement_enabled,
     business_typed_notes_enabled,
 )
@@ -859,6 +860,7 @@ def get_workspace(
         "invoicing_available": invoicing_available(request),
         "settlement_available": business_settlement_enabled(),
         "typed_notes_available": business_typed_notes_enabled(),
+        "receipt_parts_available": business_receipt_parts_enabled(),
         "receiving_channels": {
             "email": {"available": email_receiving_available()},
             "whatsapp": whatsapp_receiving_channel(context.scope.acting_person_id, space_id),

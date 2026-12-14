@@ -46,8 +46,9 @@
 .source[data-info=false] { display:none; }
 .combinedHeading,.mobileArrival { display:none; }
 .sender { min-width:0; font-size:14px; line-height:20px; }
-.channel { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:14px; line-height:20px; white-space:nowrap; }
+.channel { display:flex; min-width:0; align-items:center; gap:6px; color:var(--muted); font-size:14px; line-height:20px; white-space:nowrap; }
 .channel svg { flex-shrink:0; }
+.channelText { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .state { display:flex; align-items:center; min-width:0; }
 .arrival { color:var(--muted); font-size:12px; line-height:18px; white-space:nowrap; }
 .rowAction { display:flex; align-items:center; justify-content:flex-end; min-height:44px; white-space:nowrap; }

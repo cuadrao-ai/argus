@@ -21,11 +21,9 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 from argus.api.whatsapp import DocumentsDestination
-from argus.domain import financial_search
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
 from argus.domain.business.service import BusinessService
 from argus.domain.business.spaces import PostgresSpaceStore
-from argus.domain.household.repository import FinancialAccountLookup
 from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.ingestion.contract import ImportCandidate
@@ -41,7 +39,6 @@ from argus.domain.ingestion.whatsapp.store import Settlement
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.domain.owner_scope import PERSONAL, OwnerScope
 from argus.domain.planning import storage
-from argus.domain.planning.service import PlanService
 from argus.domain.recording import canonical_groups
 from argus.domain.recording.errors import AccountNotFound, IdempotencyConflict
 from argus.domain.recording.money_postgres import load_owner
@@ -335,18 +332,6 @@ def test_personal_keeps_working_after_a_business_expense(world: World) -> None:
     assert accounts == original_personal
     assert [s.account.id for s in accounts] == [world.account[("a", "personal")]]
     assert set(state["_canonical_groups"].current) == {world.expense[("a", "personal")]}
-    hits = financial_search.search(world.accounts, person, q="").items
-    account_hits = {h.account.id for h in hits if h.kind == "account"}
-    activity_hits = {h.activity.activity_id for h in hits if h.kind == "activity"}
-    assert account_hits == {world.account[("a", "personal")]}
-    assert activity_hits == {world.expense[("a", "personal")]}
-    today = datetime.now(ZoneInfo(ZONE)).date()
-    overview = PlanService(world.accounts).read(person, today, today + timedelta(days=30))
-    [dop] = overview["home"]["currencies"]
-    assert dop["known_accounts"] + dop["unknown_accounts"] == 1
-    assert {a["account_id"] for a in overview["home"]["recent_activity"]} == {
-        world.account[("a", "personal")]
-    }
     second = world.money.write_entered(
         user_id=person,
         request=MoneyRequest(
@@ -584,19 +569,14 @@ def test_a_job_for_a_business_receipt_keeps_its_space(world: World) -> None:
     }
 
 
-def test_a_business_account_never_reaches_a_household(world: World) -> None:
-    """create_grant refuses an account owned_account cannot find; M8 backs it up."""
-
-    lookup = FinancialAccountLookup(world.repository)
+def test_a_business_account_cannot_be_resolved_in_personal_scope(world: World) -> None:
     person = world.people["a"]
-    assert (
-        lookup.owned_account(user_id=person, account_id=world.account[("a", "business")])
-        is None
-    )
-    assert (
-        lookup.owned_account(user_id=person, account_id=world.account[("a", "personal")])
-        is not None
-    )
+    assert world.repository.get_account(
+        user_id=person, account_id=world.account[("a", "business")], scope=PERSONAL
+    ) is None
+    assert world.repository.get_account(
+        user_id=person, account_id=world.account[("a", "personal")], scope=PERSONAL
+    ) is not None
 
 
 def test_an_account_key_replayed_from_the_other_side_conflicts(world: World) -> None:

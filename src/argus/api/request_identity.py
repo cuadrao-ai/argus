@@ -192,7 +192,7 @@ def resolve_identity(
     with timed(request, AUTH_DB):
         try:
             facts = read_account_facts(
-                gateway.history_reader.pool,
+                gateway.identity_pool,
                 verified,
                 business_can_admit=policy.business_can_admit,
             )

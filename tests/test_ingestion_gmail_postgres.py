@@ -1,4 +1,4 @@
-"""Existing sender rows remain isolated and erasable after setup is retired."""
+"""Existing sender rows remain isolated after setup is retired."""
 
 import json
 from datetime import datetime, timezone
@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 import psycopg
 import pytest
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
-from argus.domain.ingestion.gmail.senders_postgres import PostgresSenderRepository
 from argus.domain.owner_scope import PERSONAL
 from psycopg_pool import ConnectionPool
 
@@ -71,11 +70,3 @@ def test_clients_read_their_own_senders_and_never_write(users, faker):
                     "values (%s, %s, 'Has Space.test')",
                     (row.id, users["owner"]),
                 )
-
-    with ConnectionPool(shared.DSN, min_size=0, max_size=2) as pool:
-        PostgresSenderRepository(pool).delete(connection_id=row.id)
-        with pool.connection() as conn:
-            assert conn.execute(
-                "select count(*) from public.financial_source_gmail_senders where connection_id=%s",
-                (row.id,),
-            ).fetchone() == (0,)

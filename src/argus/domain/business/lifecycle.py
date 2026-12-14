@@ -14,6 +14,7 @@ from psycopg_pool import ConnectionPool
 from argus.domain.business.people import person_name
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole
 from argus.domain.business.space_name import typed_name
+from argus.domain.ingestion.reconcile.store_postgres import listed_event
 
 REOPEN_WINDOW = timedelta(days=30)
 LifecycleAction = Literal["close", "reopen"]
@@ -217,7 +218,7 @@ class PostgresBusinessLifecycle:
             drafts = cursor.execute(
                 "select id,version,state,activity_id,resolution"
                 " from public.financial_import_events"
-                " where user_id=%s and owner_space_id=%s order by created_at,id",
+                f" where user_id=%s and owner_space_id=%s and {listed_event()} order by created_at,id",
                 (custodian, space_id),
             ).fetchall()
         return activities, drafts

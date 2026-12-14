@@ -199,6 +199,57 @@ def test_a_transfer_with_no_currency_recovers_without_a_new_read(
 
 
 @_local_supabase
+def test_a_stuck_top_half_that_names_its_supplier_recovers_without_a_new_read(
+    web,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    faker,
+) -> None:
+    """The top half of a long receipt (cut off, an RNC and an NCF, no total)
+    was refused for review with no way to read it again. It now offers "Leer
+    de nuevo", which replays the stored read into an open record with the
+    supplier read and the amount left for a person."""
+
+    reads = web.stub
+    reads.complete = False
+    reads.rows = []
+    reads.details = dict(
+        merchant=faker.company(),
+        occurred_on="2026-11-10",
+        rnc="199990021",
+        ncf="B0100000001",
+    )
+    assert _reading(web, True).status_code == 200
+    with monkeypatch.context() as before_the_fix:
+        # The stuck state dates from when the hand-off refused this read.
+        before_the_fix.setattr(
+            mutations, "read_refusal", lambda _: "receipt_requires_review", raising=False
+        )
+        uploaded = _upload(web, RECEIPT + faker.binary(length=8))
+    assert uploaded.status_code == 200, uploaded.text
+    receipt_id = uploaded.json()["id"]
+    stored = web.documents.store.get(user_id=web.alice.id, connection_id=receipt_id)
+    assert (stored.complete, stored.receipt.total) == (False, None)
+    assert _connection_state(receipt_id) == ("error", "receipt_requires_review")
+    reads.calls.clear()
+    shown = _receipt(web, receipt_id)
+    assert (shown["attention"], shown["preparable"]) == ("interrupted", True)
+
+    detail = _read_again(web, monkeypatch, receipt_id)
+
+    assert reads.calls == []
+    assert (
+        web.documents.store.get(user_id=web.alice.id, connection_id=receipt_id) == stored
+    )
+    assert _connection_state(receipt_id) == ("active", None)
+    facts = _dossier_facts(web, detail["draft_id"])
+    assert (facts["amount"]["state"], facts["amount"]["value"]) == ("unknown", None)
+    assert (facts["fiscal"]["rnc"]["value"], facts["fiscal"]["ncf"]["value"]) == (
+        "199990021",
+        "B0100000001",
+    )
+
+
+@_local_supabase
 def test_a_stuck_receipt_with_no_total_asks_for_its_details_without_a_new_read(
     web,  # noqa: F811
     faker,

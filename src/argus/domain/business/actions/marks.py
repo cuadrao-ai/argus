@@ -17,7 +17,9 @@ from argus.domain.business.contracts.facts import (
     is_personal,
     is_sin_comprobante,
 )
+from argus.domain.business.document_type import DocumentType
 from argus.domain.business.people import named, people
+from argus.domain.business.purchase_review import kept_off_606_purchase
 
 # The people behind the latest revision that changed business_share (who
 # marked or unmarked Personal) and the latest that changed fiscal.include_606
@@ -83,11 +85,25 @@ def record_marks(
     }
 
 
-def fiscal_inclusion_available(tx, facts: BusinessFacts, state: str) -> bool:  # noqa: ANN001
+def question_606_applies(document_type: DocumentType, facts: BusinessFacts) -> bool:
+    """Whether "¿Incluir en 606?" is a question on this record: its facts ask
+    it (``fiscal_question_applies``) and the 606 can list it. A purchase on a
+    consumer comprobante (``kept_off_606_purchase``) has no 606 answers. The
+    dossier's ``fiscal_question_applies`` and ``fiscal_inclusion_available``,
+    and ``decide_606``, read this."""
+
+    return fiscal_question_applies(facts) and not kept_off_606_purchase(
+        document_type, facts
+    )
+
+
+def fiscal_inclusion_available(
+    tx, document_type: DocumentType, facts: BusinessFacts, state: str  # noqa: ANN001
+) -> bool:
     """Whether the caller may answer the 606 question on this draft now: the
     gate ``decide_606`` enforces, read without acting. A member holding
     prepare who is not the owner, on an open or accepted draft, when the
-    question applies to its facts."""
+    question applies to it (``question_606_applies``)."""
 
     actor = tx.context.actor
     return (
@@ -95,11 +111,13 @@ def fiscal_inclusion_available(tx, facts: BusinessFacts, state: str) -> bool:  #
         and actor.actor_kind == "member"
         and "assign_owner" not in tx.authorization.permissions
         and state in ("open", "accepted")
-        and fiscal_question_applies(facts)
+        and question_606_applies(document_type, facts)
     )
 
 
-def draft_marks(tx, draft_id: Any, facts: BusinessFacts) -> dict:  # noqa: ANN001
+def draft_marks(
+    tx, draft_id: Any, document_type: DocumentType, facts: BusinessFacts  # noqa: ANN001
+) -> dict:
     """The marks of one draft, read through the same join the lists use."""
 
     rows = tx.rows(
@@ -114,5 +132,5 @@ def draft_marks(tx, draft_id: Any, facts: BusinessFacts) -> dict:  # noqa: ANN00
         **record_marks(
             facts, rows[0] if rows else {}, marker_people(tx, rows)
         ),
-        "fiscal_question_applies": fiscal_question_applies(facts),
+        "fiscal_question_applies": question_606_applies(document_type, facts),
     }

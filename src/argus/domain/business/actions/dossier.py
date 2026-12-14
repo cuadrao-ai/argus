@@ -88,7 +88,7 @@ from argus.domain.business.dgii_snapshot import account_types
 from argus.domain.business.dgii_validation import purchase_calculated
 from argus.domain.business.document_type import DocumentType, direction, kind_disagrees
 from argus.domain.business.duplicates import pending_duplicates
-from argus.domain.business.fact_blockers import blockers, record_note
+from argus.domain.business.fact_blockers import blockers, comprobante_type, record_note
 from argus.domain.business.fiscal_identity import identity_digits
 from argus.domain.business.people import (
     actor_ids,
@@ -101,6 +101,7 @@ from argus.domain.business.purchase_review import (
     AMOUNT_SIDES,
     blank_answer,
     declaration_from_facts,
+    kept_off_606_purchase,
     net_amount,
     paying_account_type,
     read_side,
@@ -114,11 +115,17 @@ from argus.domain.business.record_attachments import retained_source_ids
 from argus.domain.business.record_origin import (
     OriginUpload,
     UploadIntake,
+    dossier_parts,
     draft_arrivals,
     record_origins,
     with_source_channels,
 )
-from argus.domain.business.review_flags import amounts_check, review_flags
+from argus.domain.business.review_flags import (
+    NumberWitness,
+    amounts_check,
+    read_number,
+    review_flags,
+)
 from argus.domain.business.rnc_registry import (
     DgiiRncRegistry,
     RncRegistrySnapshot,
@@ -126,6 +133,7 @@ from argus.domain.business.rnc_registry import (
 )
 from argus.domain.business.sent_by import member_sender
 from argus.domain.business.transactions import ActionTransaction
+from argus.domain.ingestion.documents.store_postgres import reading_sql
 from argus.domain.ingestion.receipt_review import duplicate_warning
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
 from argus.domain.request_reads import once
@@ -459,8 +467,13 @@ def review_sources(
         return APPROVED
     purchase = stored if isinstance(stored, PurchaseDeclaration) else None
     # A suggestion shows only where the approval saves it: on a declaration
-    # the person saved, or on the one built from the facts.
-    offers = reviewing and (purchase is not None or built is not None)
+    # the person saved, or on the one built from the facts, and never on a
+    # purchase the 606 never lists, which has no 606 answers.
+    offers = (
+        reviewing
+        and (purchase is not None or built is not None)
+        and not kept_off_606_purchase(document_type, facts)
+    )
     if shown is None:
         shown = offered_suggestions(tx, draft_id, stored) if offers else DeclarationSuggestions()
     elif any(
@@ -526,11 +539,14 @@ def newest_read(
     """The draft's newest stored read, its whole batch as saved, and the
     source it came from. With ``with_receipt`` only a read that kept receipt
     details counts; without it, the newest read of all, the one the draft's
-    last preparation used. None for a draft no such read reaches."""
+    last preparation used. None for a draft no such read reaches. The read of
+    two joined files is the record's once it landed, and until then the read
+    the record had."""
 
-    kept = "d.batch->'receipt'" if with_receipt else "d.batch"
+    reading = reading_sql("d")
+    kept = f"{reading}->'receipt'" if with_receipt else reading
     rows = tx.rows(
-        "select s.id as source_id,d.batch"
+        f"select s.id as source_id,{reading} as batch"
         " from public.business_draft_sources l join public.business_sources s"
         " on s.id=l.source_id and s.space_id=l.space_id"
         " join public.financial_document_extractions d on d.connection_id=s.connection_id"
@@ -539,7 +555,8 @@ def newest_read(
         " where l.space_id=%s and l.draft_id=%s and s.kind='attachment' and c.user_id=%s"
         f" and {OWN_SOURCE_SQL}"
         f" and jsonb_typeof({kept})='object'"
-        " order by s.received_at desc,s.id desc limit 1",
+        " and (d.pair_read is null or d.pair_read ? 'landed')"
+        " order by l.receipt_part desc,s.received_at desc,s.id desc limit 1",
         (tx.context.actor.space_id, draft_id, tx.context.owner_id),
     )
     return (rows[0]["source_id"], rows[0]["batch"]) if rows else None
@@ -663,14 +680,19 @@ def dossier(
     history = tx.rows(
         "select draft_id,version,actor,before_facts as before,after_facts as after,"
         " source_ids,turn_key,created_at,before_dgii,after_dgii,before_due_on,after_due_on,before_current_note,after_current_note,reason,"
-        " supporting_change,supporting_filename,before_document_type,after_document_type"
-        " from public.business_draft_revisions"
+        " supporting_change,supporting_filename,before_document_type,after_document_type,part_change,"
+        " (select d.draft->>'filename' from public.financial_document_extractions d"
+        " join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
+        " where c.owner_space_id=r.space_id and d.connection_id=(r.part_change->>'other_receipt_id')::uuid)"
+        " as part_other_filename"
+        " from public.business_draft_revisions r"
         " where space_id=%s and draft_id=%s order by version",
         (tx.context.actor.space_id, draft_id),
     )
     source_rows = tx.rows(
         "select s.id,s.kind,s.channel,s.received_at,s.text_content,s.connection_id,d.draft,c.lease_until,"
-        f" {OWN_SOURCE_SQL} as own,"
+        f" {OWN_SOURCE_SQL} as own,l.receipt_part,"
+        " case when l.receipt_part then d.pair_read end as pair_read,"
         " exists (select 1 from public.business_draft_sources l2"
         " join public.business_sources s2 on s2.id=l2.source_id and s2.space_id=l2.space_id"
         " where l2.space_id=l.space_id and s2.connection_id=s.connection_id and l2.draft_id<>l.draft_id"
@@ -773,7 +795,8 @@ def dossier(
         if facts_editable and tx.context.actor.actor_kind == "member"
         else ()
     )
-    in_flight = event.state in ("open", "accepted") and bool(reading_uploads(tx, source_rows))
+    pending = reading_uploads(tx, source_rows)
+    in_flight = event.state in ("open", "accepted") and bool(pending)
     reading = event.state == "open" and in_flight
     delete_available = (
         "approve" in tx.authorization.capabilities
@@ -800,16 +823,27 @@ def dossier(
     )
     arrival = draft_arrivals(tx, [draft_id], intake).get(draft_id)
     uploaded = upload_year(arrival.received_at if arrival else None)
-    from argus.domain.business.actions.listos import attachment_reads, draft_standing
+    from argus.domain.business.actions.listos import (
+        AttachmentRead,
+        attachment_reads,
+        draft_standing,
+    )
 
-    flags = review_flags(facts, registry, declaration=resolution.dgii)
+    witness = NumberWitness(
+        qr=resolution.dgii_qr,
+        read=read_number(
+            (row["actor"]["actor_kind"], (row["after"] or {}).get("fiscal"))
+            for row in history
+        ),
+    )
+    flags = review_flags(facts, registry, declaration=resolution.dgii, witness=witness)
     standing = None
     if event.state == "open" and not reading:
         standing = draft_standing(
             tx, event, resolution,
             blocked=blocked,
             flags=flags,
-            read=attachment_reads(tx, [draft_id]).get(draft_id, "none"),
+            read=attachment_reads(tx, [draft_id]).get(draft_id, AttachmentRead()).state,
             repeated=bool(repeated),
             uploaded=uploaded,
             every_gap=True,
@@ -850,13 +884,36 @@ def dossier(
             if actor and actor["actor_kind"] == "member":
                 actor_id = actor["actor_id"]
                 message_senders[str(source.id)] = member_sender(actor_id, named(found, actor_id))
+    # The record's original files, as the part commands load them.
+    originals = [row for row in source_rows if row["own"] and row["kind"] == "attachment"]
+    uploads = [OriginUpload.model_validate(row["draft"]) for row in originals]
+    origins = record_origins(
+        tx, [*uploads, *([source] if source and not primary else [])], intake, message_senders
+    )
     origin = None
     if source:
-        [origin] = record_origins(tx, [source], intake, message_senders).values()
-        origin = origin.model_copy(update={"received_at": arrival.received_at})
+        key = source.connection_id if isinstance(source, OriginUpload) else str(source.id)
+        origin = origins[key].model_copy(update={"received_at": arrival.received_at})
+    from argus.domain.business.actions import parts
+
+    add_part_available = event.state == "open" and event.id in parts.joinable(
+        tx, {event.id: facts}
+    )
+    separate_available = parts.separable(
+        tx, event.state, [row["receipt_part"] for row in originals]
+    )
     dossier = BusinessDossier(
+        add_part_available=add_part_available,
+        separate_available=separate_available,
+        hand_edits=separate_available and parts.hand_edits_since_link(tx, draft_id),
         **DetailReadiness.from_codes(row.missing if row else (), gaps).model_dump(),
         origin=origin,
+        parts=dossier_parts(
+            originals,
+            origins,
+            reading=pending,
+            may_read_again=lambda: parts.may_read_again(tx, event.state),
+        ),
         title=record_title(facts.counterparty.value, origin.filename if origin else None),
         original_connection_id=(primary["connection_id"] if primary and str(primary["id"]) in retained else None),
         retained_source_ids=tuple(item.id for item in evidence if str(item.id) in retained),
@@ -880,11 +937,13 @@ def dossier(
         inheritance=inheritance_state(facts, declaration, resolution.fiscal_overrides, linked),
         sources=tuple(evidence),
         questions=questions,
-        history=revisions,
+        history=tuple(sorted(revisions, key=lambda row: (row.created_at, row.version))),
         blockers=tuple(blocked),
         review_flags=flags,
         amounts_check=amounts_check(facts, resolution.dgii),
         note_kind=record_note(facts, declaration),
+        comprobante_type=comprobante_type(facts),
+        kept_off_606=kept_off_606_purchase(resolution.document_type, facts),
         source_owned_fields=tuple(
             sorted(source_owned(facts, direction(resolution.document_type).form))
         ),
@@ -900,7 +959,9 @@ def dossier(
         ),
         approval_action=APPROVAL_ACTION[facts.kind.value] if approvable else None,
         approval_result=approval,
-        fiscal_inclusion_available=fiscal_inclusion_available(tx, facts, event.state),
+        fiscal_inclusion_available=fiscal_inclusion_available(
+            tx, resolution.document_type, facts, event.state
+        ),
         refund_candidates=refund_candidates(
             facts, lambda: _fiscal_records(tx, ledger() if ledger else [])
         ),
@@ -934,6 +995,6 @@ def dossier(
         listo_gaps=gaps,
         confirmable=confirmable_gaps(gaps),
         rnc_registry_status=registry_status,
-        **draft_marks(tx, draft_id, facts),
+        **draft_marks(tx, draft_id, resolution.document_type, facts),
     )
     return with_source_channels(dossier, intake)

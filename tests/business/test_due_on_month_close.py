@@ -8,13 +8,9 @@ from argus.domain.business.contracts.facts import (
     BusinessResolution,
     Known,
 )
-from argus.domain.business.month_close import (
-    month_period,
-    open_items,
-    project_documents,
-    summarize,
-)
+from argus.domain.business.month_close import open_items, project_documents
 
+from tests.business import month_rows
 from tests.business.test_month_close import DAY
 from tests.business.test_open_items import pending
 
@@ -95,7 +91,7 @@ def test_the_due_date_comes_from_the_draft_and_an_unset_one_stays_null():
         ("bill", "2026-11-04"),
         ("undated", None),
     ]
-    month = summarize(documents, *month_period("2026-10"))
+    month = month_rows.inicio(documents)
     assert {
         item["activity_id"]: item["due_on"] for item in month["cuentas_por_pagar"]
     } == {

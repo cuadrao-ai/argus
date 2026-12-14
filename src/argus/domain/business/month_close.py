@@ -1,7 +1,9 @@
-"""Month close over the same recorded activities the export already reads.
+"""Month close over the accepted documents Registros lists.
 
-Amounts stay on the activity. ITBIS, RNC, and the fiscal number stay on the
-draft. This module only settles a document and adds those stored parts.
+The month reads the Registros rows of the Business, so its figures are the
+totals the Registros cards show for the same documents. Open items, the
+settlement and bank matching still project each recorded activity with its
+draft (``project_documents``).
 """
 
 from __future__ import annotations
@@ -10,14 +12,15 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from loguru import logger
 from pydantic import ValidationError
 
 from argus.domain.business.authority import ActionError
-from argus.domain.business.contracts.dgii import PurchaseDeclaration, SalesDeclaration
+from argus.domain.business.contracts.dgii import PurchaseDeclaration
 from argus.domain.business.contracts.facts import (
+    BusinessFacts,
     BusinessResolution,
     Known,
     fiscal_inclusion,
@@ -25,7 +28,13 @@ from argus.domain.business.contracts.facts import (
     is_sin_comprobante,
     personal_mark_admits,
 )
-from argus.domain.business.dgii_validation import credit_note, reportable_607
+from argus.domain.business.dgii_validation import credit_note
+from argus.domain.business.document_money import (
+    DocumentMoney,
+    Family,
+    purchase_cost,
+    signed_before_itbis,
+)
 from argus.domain.business.document_type import (
     SALE,
     DocumentType,
@@ -35,6 +44,8 @@ from argus.domain.business.document_type import (
 from argus.domain.business.fiscal_identity import normalized_ncf
 from argus.domain.business.ledger import occurred_on
 from argus.domain.business.purchase_review import net_after_discount, net_amount
+from argus.domain.business.reporting import FiscalTotal
+from argus.domain.business.reporting_query import ReportRecord, period_money
 from argus.domain.recording.currency import (
     currency_exponent,
     format_minor_units,
@@ -42,8 +53,13 @@ from argus.domain.recording.currency import (
 )
 from argus.domain.recording.errors import RecordingInputError
 
+if TYPE_CHECKING:
+    from argus.domain.business.reporting_store import RecordedRecord
+
 DocumentKind = Literal["invoice", "receipt"]
 PAYMENT_METHODS = ("efectivo", "transferencia", "tarjeta", "credito", "otro")
+FAMILY: dict[DocumentKind, Family] = {"receipt": "purchase", "invoice": "sale"}
+ROLE: dict[Family, DocumentKind] = {family: role for role, family in FAMILY.items()}
 _STATUS = {
     "invoice": frozenset({"pendiente", "cobrado"}),
     "receipt": frozenset({"pendiente", "pagado"}),
@@ -67,7 +83,6 @@ class MonthDocument:
     status: str
     settled_on: date | None
     payment_method: str | None
-    declared_base_minor: int | None = None
     counterparty: str | None = None
     sin_comprobante: bool = False
     due_on: date | None = None
@@ -85,6 +100,8 @@ class Settlement:
 
 
 IMPLICIT = Settlement("pendiente", None, None)
+#: The activity kinds a document settles: cobrado, pagado or pendiente.
+SETTLED_KINDS = frozenset({"income", "expense"})
 Write = Callable[[Settlement, Settlement], None]
 
 
@@ -130,13 +147,20 @@ def document_net(document: MonthDocument) -> int:
     return before_itbis(document.total_minor, document.itbis_minor)
 
 
-def expense_base(document: MonthDocument) -> int:
-    """A purchase's cost before creditable ITBIS. ITBIS without a comprobante
-    cannot be credited, so a sin comprobante purchase costs its whole total."""
+def money_of(document: MonthDocument) -> DocumentMoney:
+    """The line's money as ``document_money`` counts one document."""
 
-    if document.sin_comprobante:
-        return document.total_minor
-    return document_net(document)
+    number = document.ecf or document.ncf
+    return DocumentMoney(
+        family=FAMILY[document.role],
+        currency=document.currency,
+        number=number,
+        sin_comprobante=document.sin_comprobante,
+        credit=credit_note(number),
+        total_minor=document.total_minor,
+        net_minor=document_net(document),
+        itbis_minor=document.itbis_minor,
+    )
 
 
 def net_result(income_before: int, expense_before: int) -> int:
@@ -157,40 +181,10 @@ def in_close(document: MonthDocument) -> bool:
     )
 
 
-def in_606(document: MonthDocument) -> bool:
-    return (
-        document.role == "receipt"
-        and normalized_ncf(document.ecf or document.ncf) is not None
-        and in_close(document)
-    )
-
-
-def in_607(document: MonthDocument) -> bool:
-    return (
-        document.role == "invoice"
-        and in_close(document)
-        and reportable_607(document.ecf or document.ncf)
-    )
-
-
-def sales_base(document: MonthDocument) -> int:
-    """607 Monto Facturado when declared, otherwise the shared net amount.
-
-    A credit note is stored positive and subtracted, the same way the 607 export nets it.
-    """
-
-    base = (
-        document.declared_base_minor
-        if document.declared_base_minor is not None
-        else document_net(document)
-    )
-    if credit_note(document.ecf or document.ncf):
-        return -base
-    return base
-
-
 @dataclass(frozen=True)
-class FormatoCurrency:
+class MonthMoney:
+    """One currency's figures for the month."""
+
     income_before_itbis: int = 0
     expense_before_itbis: int = 0
     itbis_charged: int = 0
@@ -198,57 +192,84 @@ class FormatoCurrency:
     itbis_collected: int = 0
 
 
-def _charge(bucket: list[int], document: MonthDocument, tax: int) -> None:
-    bucket[2] += tax
-    if document.status == "cobrado":
-        bucket[4] += tax
+def month_money(rows: Iterable[ReportRecord]) -> dict[str, MonthMoney]:
+    """The figures of the month's Registros rows by currency, from
+    ``period_money``: the known part of each total the Registros cards show for
+    the same rows. ITBIS collected is the charged part of the sales marked
+    cobrado."""
 
-
-def in_figures(document: MonthDocument) -> bool:
-    """Whether the month's figures count this document: a 607 or 606 line, or
-    a business document marked sin comprobante."""
-
-    return (
-        in_607(document)
-        or in_606(document)
-        or (document.sin_comprobante and in_close(document))
+    rows = tuple(rows)
+    before = period_money(rows, "net_amount")
+    tax = period_money(rows, "itbis")
+    collected = period_money(
+        (row for row in rows if row.settlement_status == "cobrado"), "itbis"
     )
 
+    def known(totals: Mapping[tuple, FiscalTotal], currency: str, kind: str) -> int:
+        found = totals.get((currency, kind))
+        return found.known_amount_minor if found else 0
 
-def formato_totals(
-    documents: Sequence[MonthDocument], start: date, end: date
-) -> dict[str, FormatoCurrency]:
-    """Income and expense from the documents ``in_figures`` counts. ITBIS
-    stated on a sin comprobante sale is charged; a sin comprobante purchase
-    pays no creditable ITBIS. ITBIS collected is the charged part of the sales
-    already marked cobrado."""
+    result = {}
+    for currency in sorted({key[0] for key in (*before, *tax) if key[0] is not None}):
+        part = MonthMoney(
+            known(before, currency, "income"),
+            known(before, currency, "expense"),
+            known(tax, currency, "income"),
+            known(tax, currency, "expense"),
+            known(collected, currency, "income"),
+        )
+        if part != MonthMoney():
+            result[currency] = part
+    return result
 
-    totals: dict[str, list[int]] = {}
-    for document in documents:
-        if not (in_month(document, start, end) and in_figures(document)):
-            continue
-        bucket = totals.setdefault(document.currency, [0, 0, 0, 0, 0])
-        if in_607(document):
-            bucket[0] += sales_base(document)
-            tax = document.itbis_minor or 0
-            _charge(
-                bucket,
-                document,
-                -tax if credit_note(document.ecf or document.ncf) else tax,
-            )
-        elif in_606(document):
-            bucket[1] += document_net(document)
-            bucket[3] += document.itbis_minor or 0
-        elif document.role == "invoice":
-            bucket[0] += sales_base(document)
-            _charge(bucket, document, document.itbis_minor or 0)
-        else:
-            bucket[1] += expense_base(document)
-    return {
-        currency: FormatoCurrency(*parts)
-        for currency, parts in sorted(totals.items())
-        if any(parts)
-    }
+
+def month_document(
+    row: ReportRecord, recorded: RecordedRecord, space_id: str
+) -> MonthDocument | None:
+    """A Registros row as a month-close line: the row's date, family, marks
+    and amounts, and the approved record's RNC, numbers, due date and 606
+    Forma de Pago. None for a record no settlement holds, such as a purchase
+    refund, and for a row with no family, currency, date or total. The month's
+    money counts every row (``month_money``); its lines are the settled ones."""
+
+    currency = row.currency
+    role = ROLE.get(row.family) if row.family else None
+    total = minor_or_none(row.gross_amount, currency) if currency else None
+    if (
+        recorded.row.kind not in SETTLED_KINDS
+        or role is None
+        or currency is None
+        or row.report_date is None
+        or total is None
+    ):
+        return None
+    approved = recorded.approved
+    settled = recorded.settlement or IMPLICIT
+    declaration = approved.declaration
+    return MonthDocument(
+        activity_id=row.linked_activity_ids[0],
+        space_id=space_id,
+        role=role,
+        currency=currency,
+        total_minor=total,
+        itbis_minor=minor_or_none(row.itbis_amount, currency),
+        occurred_on=row.report_date,
+        rnc=_fiscal_text(approved.facts, "rnc"),
+        ncf=_fiscal_text(approved.facts, "ncf"),
+        ecf=_fiscal_text(approved.facts, "ecf"),
+        personal=row.personal,
+        include_606=row.include_606,
+        status=settled.status,
+        settled_on=settled.settled_on,
+        payment_method=settled.payment_method,
+        counterparty=row.counterparty,
+        sin_comprobante=row.fiscal_classification == "no_comprobante",
+        due_on=approved.due_on,
+        payment_form=declaration.payment_method
+        if isinstance(declaration, PurchaseDeclaration)
+        else None,
+        net_amount_minor=minor_or_none(row.net_amount, currency),
+    )
 
 
 def plan_settlement(
@@ -305,7 +326,9 @@ def _line(document: MonthDocument, settlement: bool = True) -> dict:
 
     currency = document.currency
     before = (
-        expense_base(document) if document.role == "receipt" else document_net(document)
+        purchase_cost(money_of(document))
+        if document.role == "receipt"
+        else document_net(document)
     )
     itbis = document.itbis_minor
     line = {
@@ -359,15 +382,18 @@ def summarize(
     missing: Mapping[str, Sequence[str]] | None = None,
     settlement: bool = True,
     bandeja: Mapping[str, int] | None = None,
+    *,
+    money: Mapping[str, MonthMoney],
 ) -> dict:
-    """The month's money and lists. ``no_payment_form`` names the activities the
-    606 holds for a missing Forma de Pago, and ``missing`` what the 606 or 607
-    still needs from each activity it holds, in the export's own words; the
-    export owns both rules. ``bandeja`` is how many of the month's documents
-    the Bandeja still holds, by currency. Each currency block counts the
-    month's documents from the same list as its figures: how many the figures
-    count, how many there are in all (the Bandeja's included) and how many
-    wait in the Bandeja. ``closed`` is month completion alone. Without
+    """The month's money and lists. ``documents`` and ``money`` come from the
+    same Registros rows (``month_document``, ``month_money``).
+    ``no_payment_form`` names the activities the 606 holds for a missing Forma
+    de Pago, and ``missing`` what the 606 or 607 still needs from each activity
+    it holds, in the export's own words; the export owns both rules.
+    ``bandeja`` is how many of the month's documents the Bandeja still holds,
+    by currency. Each currency block counts the month's documents: how many
+    the figures count, how many there are in all (the Bandeja's included) and
+    how many wait in the Bandeja. ``closed`` is month completion alone. Without
     ``settlement`` nothing here says cobrado, pagado or pendiente: no
     receivables or payables, no status on a line, no counts by status and no
     ITBIS cobrado, and the net result (income minus expenses of the approved
@@ -381,7 +407,6 @@ def summarize(
         for document in documents
         if in_month(document, start, end) and in_close(document)
     ]
-    money = formato_totals(documents, start, end)
     reasons = []
     missing_rnc = []
     missing_ncf = []
@@ -437,7 +462,7 @@ def summarize(
     )
     blocks = []
     for currency in currencies:
-        part = money.get(currency, FormatoCurrency())
+        part = money.get(currency, MonthMoney())
         status = {
             "invoices": {
                 "pendiente": {"count": 0, "before_itbis_minor": 0},
@@ -454,11 +479,7 @@ def summarize(
             group = "invoices" if document.role == "invoice" else "receipts"
             cell = status[group][document.status]
             cell["count"] += 1
-            cell["before_itbis_minor"] += (
-                sales_base(document)
-                if document.role == "invoice"
-                else expense_base(document)
-            )
+            cell["before_itbis_minor"] += signed_before_itbis(money_of(document))
         mine = [document for document in chosen if document.currency == currency]
         income = part.income_before_itbis
         expense = part.expense_before_itbis
@@ -507,7 +528,7 @@ def summarize(
             # this currency's documents still to mark, while settlement is on.
             # A rate matters only where the 606 and 607 convert to pesos.
             "net_result_final": pending_count == 0 or not settlement,
-            "documents_counted": sum(in_figures(document) for document in mine),
+            "documents_counted": len(mine),
             "documents_total": len(mine) + waiting.get(currency, 0),
             "documents_in_bandeja": waiting.get(currency, 0),
         }
@@ -541,9 +562,6 @@ def summarize(
         summary["cuentas_por_cobrar"] = receivables
         summary["cuentas_por_pagar"] = payables
     return summary
-
-
-FAMILY = {"receipt": "purchase", "invoice": "sale"}
 
 
 def fiscal_rows(held: Sequence[Mapping]) -> list[dict]:
@@ -685,7 +703,7 @@ def _open_list(documents: Sequence[MonthDocument], today: date, cap: int) -> dic
     }
 
 
-def itbis_or_none(text: str | None, currency: str) -> int | None:
+def minor_or_none(text: str | None, currency: str) -> int | None:
     if text is None:
         return None
     try:
@@ -702,7 +720,6 @@ class FiscalParts:
     itbis_minor: int | None
     personal: bool
     include_606: bool | None
-    declared_base_minor: int | None = None
     counterparty: str | None = None
     sin_comprobante: bool = False
     due_on: date | None = None
@@ -717,6 +734,10 @@ _NO_FISCAL = FiscalParts(None, None, None, None, False, None)
 
 def _known(fact: object) -> object | None:
     return fact.value if isinstance(fact, Known) else None
+
+
+def _fiscal_text(facts: BusinessFacts, name: str) -> str | None:
+    return _text(_known(getattr(facts.fiscal, name))) if facts.fiscal else None
 
 
 def read_fiscal(
@@ -737,35 +758,20 @@ def read_fiscal(
         logger.info("month_close_resolution_unreadable")
         return _NO_FISCAL
     facts = parsed.facts
-    fiscal = facts.fiscal
-    rnc = ncf = ecf = None
-    itbis_minor = None
-    if fiscal is not None:
-        rnc = _text(_known(fiscal.rnc))
-        ncf = _text(_known(fiscal.ncf))
-        ecf = _text(_known(fiscal.ecf))
-        itbis_minor = itbis_or_none(_text(_known(fiscal.itbis)), currency)
-    declared = None
-    if (
-        isinstance(parsed.dgii, SalesDeclaration)
-        and parsed.dgii.billed_amount is not None
-    ):
-        declared = itbis_or_none(parsed.dgii.billed_amount, currency)
     return FiscalParts(
-        rnc,
-        ncf,
-        ecf,
-        itbis_minor,
+        _fiscal_text(facts, "rnc"),
+        _fiscal_text(facts, "ncf"),
+        _fiscal_text(facts, "ecf"),
+        minor_or_none(_fiscal_text(facts, "itbis"), currency),
         is_personal(facts),
         fiscal_inclusion(facts),
-        declared,
         _text(_known(facts.counterparty)),
         is_sin_comprobante(facts),
         parsed.due_on,
         parsed.dgii.payment_method
         if isinstance(parsed.dgii, PurchaseDeclaration)
         else None,
-        net_amount_minor=itbis_or_none(
+        net_amount_minor=minor_or_none(
             net_after_discount(
                 facts,
                 parsed.dgii,
@@ -801,7 +807,7 @@ def document_settlement(
     """The settlement of a recorded income or expense: ``pendiente`` until a
     stored row settles it. A transfer has none."""
 
-    if activity.get("kind") not in {"income", "expense"}:
+    if activity.get("kind") not in SETTLED_KINDS:
         return None
     row = settlements.get(str(activity["activity_id"]))
     if row is None:
@@ -854,7 +860,6 @@ def project_documents(
                 ecf=parts.ecf,
                 personal=parts.personal,
                 include_606=parts.include_606,
-                declared_base_minor=parts.declared_base_minor,
                 counterparty=parts.counterparty,
                 sin_comprobante=parts.sin_comprobante,
                 due_on=parts.due_on,

@@ -13,7 +13,7 @@ from argus.domain.business.contracts.facts import (
     Known,
 )
 from argus.domain.business.dgii_validation import credit_note
-from argus.domain.business.fiscal_identity import NoteKind, note_kind
+from argus.domain.business.fiscal_identity import NoteKind, ncf_code, ncf_kind, note_kind
 from argus.domain.recording.money_schemas import ELIGIBILITY
 
 
@@ -31,6 +31,16 @@ def refund_shaped(facts: BusinessFacts) -> bool:
 
     kind = facts.kind.value if isinstance(facts.kind, Known) else None
     return kind == "refund" or credit_note(fiscal_number(facts))
+
+
+def comprobante_type(facts: BusinessFacts) -> str | None:
+    """The type a record shows, B02 or E31: the code of its own number, the
+    e-CF, else the NCF, when DGII defines it. None with no number, a malformed
+    one or a code the type table does not list. The one owner of the
+    dossier's ``comprobante_type``; nothing stores it."""
+
+    number = fiscal_number(facts)
+    return ncf_code(number) if ncf_kind(number) else None
 
 
 def record_note(facts: BusinessFacts, declaration: DgiiDeclaration | None) -> NoteKind | None:

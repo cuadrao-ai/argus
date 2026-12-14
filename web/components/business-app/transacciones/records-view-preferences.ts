@@ -18,11 +18,12 @@ export const RECORDS_COLUMN_LAYOUT: Record<ReportColumnKey, Layout> = {
   attachment: { width: 80, align: "right", endPin: true },
   payment_form: { width: 160, align: "left" },
 };
-/** The DGII's hyphens: an RNC reads 1-01-00157-7, a cédula 001-0000000-1. */
-export function taxpayerIdText(digits: string): string {
-  if (digits.length === 9) return `${digits[0]}-${digits.slice(1, 3)}-${digits.slice(3, 8)}-${digits[8]}`;
-  if (digits.length === 11) return `${digits.slice(0, 3)}-${digits.slice(3, 10)}-${digits[10]}`;
-  return digits;
+/** The DGII's hyphens: an RNC reads 1-01-00157-7, a cédula 001-0000000-1. A saved id with anything but digits reads as saved. */
+export function taxpayerIdText(saved: string): string {
+  if (!/^\d+$/.test(saved)) return saved;
+  if (saved.length === 9) return `${saved[0]}-${saved.slice(1, 3)}-${saved.slice(3, 8)}-${saved[8]}`;
+  if (saved.length === 11) return `${saved.slice(0, 3)}-${saved.slice(3, 10)}-${saved[10]}`;
+  return saved;
 }
 
 /** One column a list offers. `label_key` is a locale path; `families` are the tabs that draw it. */

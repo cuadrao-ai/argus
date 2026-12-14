@@ -19,7 +19,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from argus.api.business import BusinessContext, require_business, require_business_surface
 from argus.api.routers.business import router as business_router
-from argus.domain import financial_search
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
 from argus.domain.business.service import BusinessService
 from argus.domain.business.spaces import PostgresSpaceStore
@@ -35,6 +34,7 @@ from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.ingestion.reconcile.store_postgres import PostgresImportStore
 from argus.domain.owner_scope import PERSONAL
+from argus.domain.recording.money_reads import current_activities
 from argus.domain.recording.money_schemas import MoneyRequest
 from argus.domain.recording.money_service import MoneyService
 from argus.domain.recording.postgres_repository import (
@@ -404,7 +404,7 @@ def test_confirmed_business_receipt_can_open_its_source_and_is_never_personal(
     assert media_type == "image/jpeg" and content.startswith(b"\xff\xd8")
     assert content != RECEIPT
     assert service.documents.store.source(user_id=scope.person_id, connection_id=receipt_id) == RECEIPT
-    personal_hits = financial_search.search(
-        accounts, scope.person_id, q="ferreteria"
-    ).items
-    assert [hit.activity.activity_id for hit in personal_hits] == [personal_expense]
+    personal_activities = current_activities(
+        accounts.list_accounts(user_id=scope.person_id, scope=PERSONAL)
+    )
+    assert [a["activity_id"] for a in personal_activities] == [personal_expense]

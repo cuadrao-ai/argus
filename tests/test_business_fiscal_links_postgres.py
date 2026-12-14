@@ -297,8 +297,8 @@ def _saved_before_the_links(  # noqa: ANN202
         pytest.param(
             (),
             {"payment_method": "04", "paid_on": None, "id_type": "2"},
-            {"id_type": "2", "paid_on": "", "itbis": "180.00", "payment_method": "04"},
-            id="tipo id chosen against the rnc",
+            {"id_type": "1", "paid_on": "", "itbis": "180.00", "payment_method": "04"},
+            id="tipo id saved against the rnc",
         ),
         pytest.param(
             ("itbis", "paid_on"),
@@ -329,7 +329,8 @@ def test_an_approved_record_keeps_its_saved_606_line(actions, overrides, declare
     before = line()
     assert {name: before[name] for name in exported} == exported
     shown = service.dossier(context, draft)
-    assert shown.dgii.model_dump(mode="json") == saved
+    # The Tipo Id is always the one the supplier's RNC states (#2862).
+    assert shown.dgii.model_dump(mode="json") == {**saved, "id_type": exported["id_type"]}
     assert not {"id_type", "paid_on", "modified_ncf"} & set(shown.inheritance)
 
     # A later answer changes its own cell and no other.

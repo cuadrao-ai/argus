@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
 from typing import NoReturn
 from urllib.parse import unquote
@@ -13,15 +13,8 @@ from loguru import logger
 
 from argus.api import state as api_state
 from argus.api.dependencies import problem
-from argus.api.financial_accounts import (
-    FinancialAccountsContext,
-    require_financial_accounts_context,
-)
 from argus.api.ingestion import (
     IngestionContext,
-    connection_problem,
-    ingestion_enabled,
-    ingestion_hub,
     require_ingestion_context,
     require_ingestion_surface,
     unavailable_problem,
@@ -44,7 +37,7 @@ from argus.domain.ingestion.documents.service import (
 )
 from argus.domain.ingestion.documents.store import InMemoryDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
-from argus.domain.owner_scope import PERSONAL, OwnerScope
+from argus.domain.owner_scope import OwnerScope
 
 NO_STORE = {"Cache-Control": "no-store"}
 _service: DocumentsService | None = None
@@ -180,35 +173,6 @@ class DocumentContext:
     user_id: str
 
 
-def require_removal_surface(request: Request) -> tuple[IngestionHub, bool]:
-    """The hub a disconnect goes through, and whether it may end only a
-    document: with ingestion off no connector is running to revoke a grant."""
-
-    hub = ingestion_hub()
-    if ingestion_enabled() and hub is not None:
-        return hub, False
-    return require_saved_documents(request).hub, True
-
-
-def require_connection_removal(
-    request: Request,
-    connection_id: str,
-    surface: tuple[IngestionHub, bool] = Depends(require_removal_surface),  # noqa: B008
-    accounts: FinancialAccountsContext = Depends(require_financial_accounts_context),  # noqa: B008
-) -> IngestionContext:
-    hub, documents_only = surface
-    if documents_only:
-        try:
-            row = hub.connections.get(
-                user_id=accounts.user_id, connection_id=connection_id, scope=PERSONAL
-            )
-        except ConnectionNotFound as error:
-            raise connection_problem(request, error) from None
-        if row.source != DocumentsService.source:
-            raise unavailable_problem(request)
-    return IngestionContext(hub=hub, user_id=accounts.user_id)
-
-
 def _minute_scope(path: str) -> str:
     if path.endswith(("/prepare", "/resume", "/retry")):
         return "prepare"
@@ -263,19 +227,29 @@ async def require_document_context(
 DOCUMENT_CONTEXT = Depends(require_document_context, scope="function")
 
 
-async def read_document_upload(request: Request) -> tuple[str, bytes]:
-    """The media type and bounded raw bytes of an upload request body."""
-
-    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip()
-    if media_type not in SOURCE_MEDIA_TYPES:
+def require_upload_media_type(
+    request: Request, content_type: str, allowed: Collection[str], *, detail: str = "Unsupported document"
+) -> str:
+    media_type = content_type.split(";", 1)[0].strip()
+    if media_type not in allowed:
         raise problem(
             request,
             status_code=415,
             code="document_media_type_unsupported",
             title="Unsupported document",
-            detail="Upload a PDF, JPEG, PNG, TXT, CSV, XLSX, XML or EML file.",
+            detail=detail,
             headers=NO_STORE,
         )
+    return media_type
+
+
+async def read_document_upload(request: Request) -> tuple[str, bytes]:
+    """The media type and bounded raw bytes of an upload request body."""
+
+    media_type = require_upload_media_type(
+        request, request.headers.get("content-type", ""), SOURCE_MEDIA_TYPES,
+        detail="Upload a PDF, JPEG, PNG, TXT, CSV, XLSX, XML or EML file.",
+    )
     limit = load_document_extraction_settings().max_bytes
     content = bytearray()
     async for chunk in request.stream():

@@ -915,10 +915,40 @@ def test_gate_uses_pinned_staging_project_and_manifest_service(tmp_path, stage_r
     if stage_ref == "b" * 20:
         target = load_gate_contract(repo, trusted_sha, target="staging")
         assert target.project_ref == stage_ref
-        assert target.service_name == "fixture-stage-api"
+        assert target.service_id == "srv-fixturestage0"
     else:
         with pytest.raises(MigrationGateError, match="staging project"):
             load_gate_contract(repo, trusted_sha, target="staging")
+
+
+def test_gate_binds_production_to_the_service_id_not_the_service_name(tmp_path):
+    repo, trusted_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
+
+    target = load_gate_contract(repo, trusted_sha)
+
+    assert target == migration_gate.MigrationGateContract(
+        "a" * 20, "srv-fixtureproduction0"
+    )
+
+
+@pytest.mark.parametrize(
+    "production_ids",
+    [
+        "",
+        'ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID="cuadrao-api"\n',
+        'ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID="srv-fixturestage0"\n',
+        'ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID="srv-one"\n'
+        'ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID="srv-two"\n',
+    ],
+    ids=["missing", "a-name", "the-staging-id", "two-ids"],
+)
+def test_gate_refuses_a_production_service_id_it_cannot_trust(tmp_path, production_ids):
+    repo, trusted_sha = _candidate_repo(
+        tmp_path, project_ref="a" * 20, production_ids=production_ids
+    )
+
+    with pytest.raises(MigrationGateError, match="API service id"):
+        load_gate_contract(repo, trusted_sha)
 
 
 def test_gate_refuses_a_render_yaml_with_no_cuadrao_api_block(
@@ -1352,6 +1382,7 @@ def _candidate_repo(
     project_ref: str,
     render_text: str | None = None,
     staging_ref: str = "s" * 20,
+    production_ids: str = 'ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID="srv-fixtureproduction0"\n',
 ) -> tuple[Path, str]:
     repo = tmp_path / "candidate-repo"
     migration_path = (
@@ -1375,6 +1406,9 @@ def _candidate_repo(
         ),
         encoding="utf-8",
     )
+    ids_path = repo / ".github" / "argus-env.sh"
+    ids_path.parent.mkdir(parents=True)
+    ids_path.write_text(production_ids, encoding="utf-8")
     manifest_path = repo / "scripts" / "ops" / "staging_env_manifest.json"
     manifest_path.parent.mkdir(parents=True)
     manifest_path.write_text(
@@ -1382,6 +1416,7 @@ def _candidate_repo(
             {
                 "services": {
                     "api": {
+                        "service_id": "srv-fixturestage0",
                         "service_name": "fixture-stage-api",
                         "production": {"service_name": "cuadrao-api"},
                     },

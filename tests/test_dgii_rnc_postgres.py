@@ -7,11 +7,14 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+from argus.domain.business.list_version import records_state
 from faker import Faker
+from psycopg_pool import ConnectionPool
 
 from scripts.ops import dgii_rnc_import, dgii_rnc_load, render_operator_job
 from scripts.ops.dgii_rnc_import import LOAD as IMPORT_CONFIG
@@ -222,6 +225,35 @@ def test_swap_replaces_the_registry_and_empties_the_load_table(connection):
         assert cursor.fetchone() == (2,)
     assert _contents(connection, REGISTRY) == list(replacement)
     assert _contents(connection, LOAD) == []
+
+
+def test_registry_publication_moves_the_business_list_mark_on_each_swap(connection):
+    # The loader exchanges two tables. The same RNC, date and row count can
+    # come back with a different warning, including on a swap back to table A.
+    rnc = "101234567"
+    name = _name()
+    _insert(connection, REGISTRY, rnc, name, None, "ACTIVO", FILE_DATE)
+    scope = {
+        "space_id": str(uuid4()),
+        "person_id": str(uuid4()),
+        "now": datetime(2026, 10, 21, 16, tzinfo=timezone.utc),
+    }
+    with ConnectionPool(DSN, min_size=0, max_size=1) as pool:
+        first = records_state(pool, **scope)
+        assert all(records_state(pool, **scope) == first for _ in range(6))
+        seen = {first.mark}
+        for status in ("SUSPENDIDO", "ACTIVO"):
+            before = records_state(pool, **scope)
+            _insert(connection, LOAD, rnc, name, None, status, FILE_DATE)
+            assert records_state(pool, **scope) == before
+            assert connection.execute("select public.dgii_rnc_swap(1)").fetchone() == (1,)
+            assert [row[3] for row in _contents(connection, REGISTRY)] == [status]
+            after = records_state(pool, **scope)
+            assert (
+                after.mark not in seen
+            ), "the cached 606 warning still has the old version"
+            assert records_state(pool, **scope) == after
+            seen.add(after.mark)
 
 
 def test_lookup_normalizes_digits_and_maps_status(connection):

@@ -349,7 +349,7 @@ def run_promotion(settings: WorkflowSettings, *, repo_root: Path | None = None) 
             "workflow_sha": settings.GITHUB_SHA,
             "build_sha": build,
             "project_ref": target.project_ref,
-            "service_name": target.service_name,
+            "service_id": target.service_id,
             "target": settings.GATE_TARGET,
         }
         if settings.GATE_ACTION == "verify":
@@ -381,7 +381,7 @@ def run_promotion(settings: WorkflowSettings, *, repo_root: Path | None = None) 
             )
             with settings.GITHUB_STEP_SUMMARY.open("a", encoding="utf-8") as summary:
                 summary.write(
-                    f"Start this one-off on {target.service_name}. "
+                    f"Start this one-off on Render service {target.service_id}. "
                     f"Then verify using prepare run {run_id} and its signed receipt.\n\n"
                     "    poetry run python -m scripts.ops.render_operator_job "
                     f"--build-sha {build} read-production-migration-ledger --challenge {token}\n"

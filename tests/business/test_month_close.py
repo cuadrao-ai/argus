@@ -29,18 +29,19 @@ from argus.domain.business.month_close import (
     MonthDocument,
     Settlement,
     before_itbis,
-    formato_totals,
     month_period,
     net_result,
     open_items,
     project_documents,
     read_fiscal,
     set_document_status,
-    summarize,
     to_minor,
 )
 from argus.domain.business.month_close_store import settle_document
+from faker import Faker
 from psycopg.errors import UniqueViolation
+
+from tests.business import month_rows
 
 DAY = date(2026, 10, 5)
 
@@ -152,21 +153,16 @@ def test_february_period_follows_the_calendar():
         month_period("2026-13")
 
 
-def test_summary_matches_formato_totals_for_the_fixture_month():
+def test_the_fixture_month_counts_every_accepted_document():
     documents = october()
-    start, end = month_period("2026-10")
-    totals = formato_totals(documents, start, end)
-    summary = summarize(documents, start, end)
-    dop = next(block for block in summary["currencies"] if block["currency"] == "DOP")
+    summary = month_rows.inicio(documents)
+    dop = month_rows.block(summary)
 
-    assert totals["DOP"].income_before_itbis == 15000
-    assert totals["DOP"].expense_before_itbis == 3000
-    assert totals["DOP"].itbis_charged == 2700
-    assert totals["DOP"].itbis_paid == 540
+    # The purchase still missing its RNC and NCF counts too, at its whole total.
     assert dop["income_before_itbis_minor"] == 15000
-    assert dop["expense_before_itbis_minor"] == 3000
-    assert dop["net_result_minor"] == 12000
-    assert dop["net_result"] == "120.00"
+    assert dop["expense_before_itbis_minor"] == 4000
+    assert dop["net_result_minor"] == 11000
+    assert dop["net_result"] == "110.00"
     # Two plain totals, never a balance between them (Lucas, 2026-11-09).
     assert (dop["itbis_charged_minor"], dop["itbis_paid_minor"]) == (2700, 540)
     assert not any("owed" in key for key in dop)
@@ -181,8 +177,8 @@ def test_summary_matches_formato_totals_for_the_fixture_month():
         item["activity_id"]
         for item in summary["cuentas_por_pagar"] + summary["missing_ncf"]
     }
-    usd = next(block for block in summary["currencies"] if block["currency"] == "USD")
-    assert usd["net_result_minor"] == totals["USD"].income_before_itbis == 20000
+    usd = month_rows.block(summary, "USD")
+    assert usd["net_result_minor"] == usd["income_before_itbis_minor"] == 20000
     MonthClose.model_validate(
         {
             "month": "2026-10",
@@ -194,8 +190,7 @@ def test_summary_matches_formato_totals_for_the_fixture_month():
     )
 
 
-def test_a_receipt_with_an_unusable_fiscal_number_stays_out_of_expense():
-    start, end = month_period("2026-10")
+def test_a_receipt_with_an_unusable_fiscal_number_counts_and_keeps_the_month_open():
     good = document(
         activity_id="receipt-good",
         role="receipt",
@@ -212,12 +207,10 @@ def test_a_receipt_with_an_unusable_fiscal_number_stays_out_of_expense():
         itbis_minor=900,
         status="pagado",
     )
-    totals = formato_totals([good, bad], start, end)
-    summary = summarize([good, bad], start, end)
-    dop = next(block for block in summary["currencies"] if block["currency"] == "DOP")
+    summary = month_rows.inicio([good, bad])
+    dop = month_rows.block(summary)
 
-    assert totals["DOP"].expense_before_itbis == 10000
-    assert dop["expense_before_itbis_minor"] == 10000
+    assert dop["expense_before_itbis_minor"] == 10000 + 5000
     assert summary["closed"] is False
     assert {
         "code": "missing_ncf",
@@ -227,7 +220,6 @@ def test_a_receipt_with_an_unusable_fiscal_number_stays_out_of_expense():
 
 
 def test_a_sale_with_an_unusable_fiscal_number_keeps_the_month_open():
-    start, end = month_period("2026-10")
     good = document(
         activity_id="sale-good",
         total_minor=11800,
@@ -241,8 +233,8 @@ def test_a_sale_with_an_unusable_fiscal_number_keeps_the_month_open():
         itbis_minor=900,
         status="cobrado",
     )
-    summary = summarize([good, bad], start, end)
-    dop = next(block for block in summary["currencies"] if block["currency"] == "DOP")
+    summary = month_rows.inicio([good, bad])
+    dop = month_rows.block(summary)
 
     assert summary["closed"] is False
     assert summary["reasons"] == [
@@ -253,43 +245,44 @@ def test_a_sale_with_an_unusable_fiscal_number_keeps_the_month_open():
         }
     ]
     assert [item["activity_id"] for item in summary["missing_ncf"]] == ["sale-mistyped"]
-    assert dop["income_before_itbis_minor"] == 10000
+    assert dop["income_before_itbis_minor"] == 10000 + 5000
 
 
-def test_credit_notes_subtract_the_declared_amount_and_the_itbis():
-    start, end = month_period("2026-10")
-    sale = document(
-        activity_id="sale",
-        total_minor=256000,
-        itbis_minor=18000,
-        declared_base_minor=200000,
-        ncf="B0100000001",
-        status="cobrado",
+def test_a_linked_credit_note_subtracts_its_net_and_its_itbis():
+    sale = _sale_record(
+        1, ncf="B0100000001", billed="2000.00", itbis="360.00", gross="2360.00"
     )
-    credit = document(
-        activity_id="credit",
-        total_minor=11800,
-        itbis_minor=1800,
-        declared_base_minor=10000,
+    credit = _sale_record(
+        2,
         ncf="B0400000001",
-        status="cobrado",
+        billed="100.00",
+        itbis="18.00",
+        gross="118.00",
+        modified_ncf="B0100000001",
+        bank="0.00",
     )
-    totals = formato_totals([sale, credit], start, end)
-    summary = summarize([sale, credit], start, end)
-    dop = next(block for block in summary["currencies"] if block["currency"] == "DOP")
+    unlinked = _sale_record(
+        3,
+        ncf="B0400000002",
+        billed="50.00",
+        itbis="9.00",
+        gross="59.00",
+        modified_ncf="B0100000077",
+        bank="0.00",
+    )
+    summary = month_rows.inicio([sale, credit, unlinked], "2026-09")
+    dop = month_rows.block(summary)
 
-    assert totals["DOP"].income_before_itbis == 190000
-    assert totals["DOP"].itbis_charged == 16200
-    assert dop["by_status"]["invoices"]["cobrado"] == {
-        "count": 2,
-        "before_itbis_minor": 190000,
-    }
-    assert dop["income_before_itbis_minor"] == 190000
-    assert dop["itbis_charged_minor"] == 16200
+    # A credit note with no original to return counts nothing yet, as in
+    # Registros, where its total stays incomplete.
+    assert (dop["income_before_itbis_minor"], dop["itbis_charged_minor"]) == (
+        200000 - 10000,
+        36000 - 1800,
+    )
+    assert dop["by_status"]["invoices"]["pendiente"]["count"] == 3
 
 
-def test_a_personal_sale_is_not_607_income():
-    start, end = month_period("2026-10")
+def test_a_personal_sale_is_not_income():
     business = document(
         activity_id="business-sale",
         total_minor=11800,
@@ -305,11 +298,13 @@ def test_a_personal_sale_is_not_607_income():
         itbis_minor=9000,
         status="cobrado",
     )
-    totals = formato_totals([business, personal], start, end)
-    summary = summarize([business, personal], start, end)
+    summary = month_rows.inicio([business, personal])
+    dop = month_rows.block(summary)
 
-    assert totals["DOP"].income_before_itbis == 10000
-    assert totals["DOP"].itbis_charged == 1800
+    assert (dop["income_before_itbis_minor"], dop["itbis_charged_minor"]) == (
+        10000,
+        1800,
+    )
     assert summary["closed"] is True
     assert "personal-sale" not in {
         item["activity_id"] for item in summary["missing_ncf"] + summary["reasons"]
@@ -317,7 +312,6 @@ def test_a_personal_sale_is_not_607_income():
 
 
 def test_sin_comprobante_counts_in_the_totals_and_never_blocks_the_close():
-    start, end = month_period("2026-10")
     bought = document(
         activity_id="cash-purchase",
         role="receipt",
@@ -350,14 +344,11 @@ def test_sin_comprobante_counts_in_the_totals_and_never_blocks_the_close():
     )
     fiscal = october()[2]
     documents = [bought, sold, personal, fiscal]
-    totals = formato_totals(documents, start, end)["DOP"]
-    summary = summarize(documents, start, end)
+    summary = month_rows.inicio(documents)
     [dop] = summary["currencies"]
 
     # The purchase's 76.27 ITBIS cannot be credited: its whole 500.00 is cost and
     # none of it is ITBIS paid. The sale's stated 45.76 ITBIS is charged.
-    assert (totals.income_before_itbis, totals.expense_before_itbis) == (25424, 52000)
-    assert (totals.itbis_charged, totals.itbis_paid) == (4576, 360)
     assert (dop["income_before_itbis_minor"], dop["expense_before_itbis_minor"]) == (
         25424,
         52000,
@@ -380,7 +371,6 @@ def test_sin_comprobante_counts_in_the_totals_and_never_blocks_the_close():
 
 
 def test_a_purchase_with_a_comprobante_and_no_number_still_blocks_the_close():
-    start, end = month_period("2026-10")
     missing = document(
         activity_id="missing-number",
         role="receipt",
@@ -400,7 +390,7 @@ def test_a_purchase_with_a_comprobante_and_no_number_still_blocks_the_close():
         sin_comprobante=True,
         status="pagado",
     )
-    summary = summarize([missing, stated], start, end)
+    summary = month_rows.inicio([missing, stated])
     [dop] = summary["currencies"]
 
     assert summary["closed"] is False
@@ -417,7 +407,7 @@ def test_a_purchase_with_a_comprobante_and_no_number_still_blocks_the_close():
         },
     ]
     assert [line["activity_id"] for line in summary["missing_ncf"]] == ["missing-number"]
-    assert dop["expense_before_itbis_minor"] == 2000
+    assert dop["expense_before_itbis_minor"] == 1000 + 2000, "both are accepted"
 
 
 def _stated(receipt_state, **fiscal):
@@ -450,8 +440,7 @@ def test_sin_comprobante_is_the_stated_receipt_state_without_a_fiscal_number():
 
 
 def test_pending_rolls_into_open_balances_and_missing_fiscal_data_keeps_the_month_open():
-    start, end = month_period("2026-10")
-    open_month = summarize(october(), start, end)
+    open_month = month_rows.inicio(october())
     assert open_month["closed"] is False
     assert {reason["code"] for reason in open_month["reasons"]} == {
         "missing_rnc",
@@ -464,7 +453,7 @@ def test_pending_rolls_into_open_balances_and_missing_fiscal_data_keeps_the_mont
     complete = [
         document for document in october() if document.activity_id != "purchase-open"
     ]
-    closed = summarize(complete, start, end)
+    closed = month_rows.inicio(complete)
     assert closed["closed"] is True
     assert closed["reasons"] == []
     assert [item["activity_id"] for item in closed["cuentas_por_cobrar"]] == ["sale-open"]
@@ -472,8 +461,7 @@ def test_pending_rolls_into_open_balances_and_missing_fiscal_data_keeps_the_mont
 
 
 def test_an_empty_month_is_closed():
-    start, end = month_period("2026-11")
-    summary = summarize(october(), start, end)
+    summary = month_rows.inicio(october(), "2026-11")
     assert summary["closed"] is True
     assert summary["currencies"] == []
 
@@ -667,35 +655,6 @@ def _sale_record(
     )
 
 
-def _project(records: tuple[FiscalRecord, ...]) -> list[MonthDocument]:
-    activities = []
-    resolutions = []
-    for record in records:
-        activities.append(
-            {
-                "activity_id": record.activity_id,
-                "kind": record.kind,
-                "amount_minor": to_minor(record.amount, record.currency),
-                "currency": record.currency,
-                "occurred_at": f"{record.occurred_on.isoformat()}T12:00:00-04:00",
-                "time_zone": "America/Santo_Domingo",
-            }
-        )
-        resolutions.append(
-            {
-                "activity_id": record.activity_id,
-                "resolution": {
-                    "business": BusinessResolution(
-                        facts=record.facts,
-                        dgii=record.declaration,
-                        document_type=record.document_type,
-                    ).model_dump(mode="json")
-                },
-            }
-        )
-    return project_documents(activities, resolutions, {}, "space-a")
-
-
 def _export_607_income(result) -> Decimal:
     billed_at = next(
         index
@@ -713,7 +672,9 @@ def _export_607_income(result) -> Decimal:
     return income
 
 
-def test_607_income_matches_the_export_when_billed_amount_is_not_total_minus_itbis():
+def test_income_matches_the_607_when_billed_amount_is_not_total_minus_itbis():
+    """Every sale here is a 607 line, so the month's income is the 607's."""
+
     from tests.dgii.test_packet import packet, practice_records
 
     original = _sale_record(
@@ -736,13 +697,12 @@ def test_607_income_matches_the_export_when_billed_amount_is_not_total_minus_itb
     records = (*practice_records(), original, credit)
     result = packet(records)
     assert result.manifest["issues"] == []
-    documents = _project(record for record in records if record.kind == "income")
-    start, end = month_period("2026-09")
-    income = formato_totals(documents, start, end)["DOP"].income_before_itbis
+    month = month_rows.inicio(records, "2026-09")
+    income = month_rows.block(month)["income_before_itbis_minor"]
     assert income == to_minor(format(_export_607_income(result), "f"), "DOP")
 
 
-def test_an_ecf_sale_is_outside_607_income():
+def test_an_ecf_sale_is_income_though_the_607_leaves_it_out():
     paper = _sale_record(
         3, ncf="B0100000098", billed="1000.00", itbis="180.00", gross="1180.00"
     )
@@ -758,10 +718,9 @@ def test_an_ecf_sale_is_outside_607_income():
         captured_on=date(2026, 10, 18),
     )
     assert any(issue["code"] == "fiscal_607_ecf_excluded" for issue in manifest["issues"])
-    documents = _project((paper, electronic))
-    start, end = month_period("2026-09")
-    income = formato_totals(documents, start, end)["DOP"].income_before_itbis
-    assert income == to_minor("1000.00", "DOP")
+    month = month_rows.inicio((paper, electronic), "2026-09")
+    income = month_rows.block(month)["income_before_itbis_minor"]
+    assert income == to_minor("1000.00", "DOP") + to_minor("5000.00", "DOP")
 
 
 class _Lock:
@@ -899,15 +858,15 @@ def test_missing_payment_form_lists_only_purchases_the_606_holds() -> None:
         document(activity_id="sale", role="invoice"),
         document(activity_id="not-held", **receipt),
         document(activity_id="personal", personal=True, **receipt),
-        document(activity_id="informal", sin_comprobante=True, **receipt),
+        document(activity_id="informal", sin_comprobante=True, ncf=None, **receipt),
     ]
     held = {"held", "paid", "set", "sale", "personal", "informal"}
-    summary = summarize(documents, DAY, DAY, held)
+    summary = month_rows.inicio(documents, no_payment_form=frozenset(held))
     assert sorted(item["activity_id"] for item in summary["missing_payment_form"]) == [
         "held",
         "paid",
     ]
-    assert summarize(documents, DAY, DAY)["missing_payment_form"] == []
+    assert month_rows.inicio(documents)["missing_payment_form"] == []
 
 
 def _open(**overrides) -> MonthDocument:
@@ -915,9 +874,8 @@ def _open(**overrides) -> MonthDocument:
 
 
 def _held(*documents: MonthDocument) -> list[dict]:
-    start, end = month_period("2026-10")
     missing = {item.activity_id: ("expense_type_missing",) for item in documents}
-    return summarize(list(documents), start, end, missing=missing, settlement=False)[
+    return month_rows.inicio(documents, missing=missing, settlement=False)[
         "missing_fiscal_rows"
     ]
 
@@ -946,3 +904,110 @@ def test_a_tab_split_by_currency_only_when_its_held_documents_span_two():
         {"family": "sale", "currency": "USD", "count": 1, "by_currency": False},
     ]
     assert sum(row["count"] for row in rows) == 3, "every held document is in one row"
+
+
+@pytest.mark.parametrize("prefix", ["B02", "E32"])
+def test_a_consumer_purchase_counts_its_whole_total_and_no_itbis_paid(prefix):
+    fake = Faker()
+    electronic = prefix.startswith("E")
+    number = prefix + fake.numerify("#" * (10 if electronic else 8))
+    paper_credit = document(
+        activity_id="b01-purchase",
+        role="receipt",
+        status="pagado",
+        ncf="B01" + fake.numerify("#" * 8),
+        total_minor=11800,
+        itbis_minor=1800,
+    )
+    electronic_credit = document(
+        activity_id="e31-purchase",
+        role="receipt",
+        status="pagado",
+        ncf=None,
+        ecf="E31" + fake.numerify("#" * 10),
+        total_minor=5900,
+        itbis_minor=900,
+    )
+    sale = document(
+        activity_id="consumer-sale",
+        ncf="B02" + fake.numerify("#" * 8),
+        total_minor=5900,
+        itbis_minor=900,
+    )
+    consumer_total = fake.random_int(1000, 99999)
+    consumer = document(
+        activity_id="consumer-purchase",
+        role="receipt",
+        status="pagado",
+        total_minor=consumer_total,
+        itbis_minor=fake.random_int(1, 999),
+        ncf=None if electronic else number,
+        ecf=number if electronic else None,
+    )
+    others = [paper_credit, electronic_credit, sale]
+    [without] = month_rows.inicio(others)["currencies"]
+    [dop] = month_rows.inicio([*others, consumer])["currencies"]
+
+    assert (without["expense_before_itbis_minor"], without["itbis_paid_minor"]) == (
+        15000,
+        2700,
+    ), "B01 and E31 purchases still count total minus ITBIS"
+    assert (without["income_before_itbis_minor"], without["itbis_charged_minor"]) == (
+        5000,
+        900,
+    ), "a B02 sale stays 607 income"
+    assert (
+        dop["expense_before_itbis_minor"]
+        == without["expense_before_itbis_minor"] + consumer_total
+    )
+    assert dop["net_result_minor"] == without["net_result_minor"] - consumer_total
+    assert dop["itbis_paid_minor"] == without["itbis_paid_minor"]
+    assert dop["income_before_itbis_minor"] == without["income_before_itbis_minor"]
+    assert dop["itbis_charged_minor"] == without["itbis_charged_minor"]
+    assert dop["documents_counted"] == without["documents_counted"] + 1 == 4
+
+
+def test_inicio_expense_is_the_606_base_plus_consumer_purchases_whole():
+    from tests.dgii.test_packet import practice_records
+
+    practice = practice_records()
+    paper = practice[2]
+    electronic = replace(
+        paper,
+        activity_id="e32-purchase",
+        facts=paper.facts.model_copy(
+            update={
+                "fiscal": paper.facts.fiscal.model_copy(
+                    update={
+                        "ncf": paper.facts.fiscal.ncf.model_copy(
+                            update={"value": "E32" + Faker().numerify("#" * 10)}
+                        )
+                    }
+                )
+            }
+        ),
+    )
+    purchases = (*(r for r in practice if r.kind == "expense"), electronic)
+    manifest, _rows = fiscal_manifest(
+        purchases,
+        rnc="199990013",
+        business_name="Taller Ensayo",
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 30),
+        captured_on=date(2026, 10, 18),
+    )
+    assert manifest["issues"] == []
+    excluded = {
+        item["activity_id"]
+        for item in manifest["reconciliation"]
+        if item["reason"] == "b02_purchase_not_reportable_in_606"
+    }
+    assert excluded == {paper.activity_id, electronic.activity_id}
+    dop = month_rows.block(month_rows.inicio(purchases, "2026-09"))
+    consumers_whole = to_minor(paper.amount, "DOP") + to_minor(electronic.amount, "DOP")
+    assert dop["expense_before_itbis_minor"] == (
+        to_minor(manifest["totals_dop"]["606_net_base"], "DOP") + consumers_whole
+    )
+    assert dop["itbis_paid_minor"] == to_minor(
+        manifest["totals_dop"]["606_unsigned_itbis"], "DOP"
+    )

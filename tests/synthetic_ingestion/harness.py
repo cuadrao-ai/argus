@@ -38,7 +38,7 @@ def field_issues(fields: dict) -> list[str]:
     for key in ("account", "description", "source_id"):
         if not isinstance(fields.get(key), str) or not fields[key].strip():
             issues.append(key)
-    if fields.get("destination") not in ("personal", "household"):
+    if fields.get("destination") not in ("personal", "business"):
         issues.append("destination")
     return issues
 

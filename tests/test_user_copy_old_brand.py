@@ -15,14 +15,7 @@ SRC = ROOT / "src"
 OLD_NAME = re.compile(r"\bArgus\b")
 
 # Files whose strings keep the old name, with the reason. Paths are under src/.
-KEPT_FILES = {
-    "argus/api/naming.py": "model-facing prompt",
-    "argus/domain/calculations/answer_request.py": "model-facing field description",
-    "argus/domain/calculations/discounted_cash_flow.py": "model-facing tool rule",
-    "argus/domain/calculations/expense_ratio.py": "model-facing tool rule",
-    "argus/domain/public_excerpts.py": "retired investing share refusal",
-    "argus/domain/strategy_capabilities.py": "retired investing strategy registry",
-}
+KEPT_FILES: dict[str, str] = {}
 
 # Single strings that stay in a file whose other strings may not name it.
 KEPT_STRINGS = {

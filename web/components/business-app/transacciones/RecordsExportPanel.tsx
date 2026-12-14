@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { ChevronLeft, CircleMinus, TriangleAlert } from "lucide-react";
 import BottomSheet from "@/components/ui/BottomSheet";
@@ -9,8 +9,8 @@ import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { joinCurrencyList } from "@/lib/business-month-close";
-import { reportFailure, type ReportFailure, type ReportingTransport } from "@/lib/business-reporting-wire";
-import type { ExportPreview, RecordsExportChoice, RecordsExportFile } from "@/lib/business-reports-api";
+import type { ReportingTransport } from "@/lib/business-reporting-wire";
+import type { RecordsExportChoice, RecordsExportFile } from "@/lib/business-reports-api";
 import { saveBlobDownload } from "@/lib/save-blob-download";
 import { canSaveAs } from "@/lib/save-file-as";
 import DgiiRegistryTag from "../DgiiRegistryTag";
@@ -18,15 +18,22 @@ import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import GuideCard from "../foundation/GuideCard";
 import { showToast } from "../foundation/toasts";
 import { exportFailureText, failureOn, pendingFiscalReview, useRecordsExportJob, type ExportPanelRequest, type ExportReview } from "./records-export-job";
+import { RecordsLoadingBar } from "./RecordsLoadingPreview";
+import { exportPreviewGeneration, exportPreviewKey } from "./records-export-preview";
 import { useTransaccionesWords } from "./transacciones-words";
 import styles from "./records-filter-preview.module.css";
+import frameStyles from "./records-export-panel.module.css";
 
 type Mode = RecordsExportChoice["mode"];
 type Format = RecordsExportChoice["format"];
 type Currencies = "all" | "current";
-type Load = { kind: "loading" } | { kind: "ready"; preview: ExportPreview } | { kind: "failed"; problem: ReportFailure };
 const SAVE_TIP = "business.guide_cards.exportar_guardar.";
 const noticeLinkClass = "inline min-h-0! min-w-0! cursor-pointer whitespace-nowrap rounded-mark text-[14px] leading-[inherit] text-[var(--cuadrao-green)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)]";
+
+function PreviewBar({ slot }: { slot: "count" | "notice" | "columns" | "download" }) {
+  const width = { count: "w-32", notice: "w-full", columns: "w-40", download: "w-8" }[slot];
+  return <span aria-hidden="true" data-export-loading={slot} className={`inline-flex align-middle ${width}`}><RecordsLoadingBar className="w-full" /></span>;
+}
 
 const noticeClass = "flex items-start gap-2";
 const noticeMark = <CircleMinus className="mt-0.5 h-4 w-4 shrink-0 text-[#7d8a84] dark:text-white/50" aria-hidden="true" />;
@@ -43,9 +50,52 @@ function sayExported(t: TFunction, result: "saved" | "downloaded", file: Records
   else showToast({ kind: "success", text: t("business.transactions.reporting.export.done"), action: { label: t("business.transactions.reporting.export.download_again"), run: () => saveBlobDownload(file.blob, file.filename) } });
 }
 
+function fitExportFrame(frame: HTMLElement) {
+  if (!frame.offsetHeight) return false;
+  frame.style.removeProperty("--records-export-height");
+  frame.style.setProperty("--records-export-height", `${frame.offsetHeight}px`);
+  return true;
+}
+
+function ExportSaveGuide({ t }: { t: TFunction }) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const guide = slot.current;
+    const frame = guide?.closest<HTMLElement>('[role="dialog"]');
+    if (!guide || !frame) return;
+    // The guide can leave or return independently of the preview. Only its slot can refit the frame.
+    const observer = new MutationObserver(() => fitExportFrame(frame));
+    observer.observe(guide, { childList: true });
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={slot} className="mt-4 empty:hidden"><GuideCard cardId="exportar-guardar" title={t(`${SAVE_TIP}title`)} points={[
+    { label: t(`${SAVE_TIP}settings.label`), body: t(`${SAVE_TIP}settings.body`) },
+    { label: t(`${SAVE_TIP}downloads.label`), body: t(`${SAVE_TIP}downloads.body`) },
+    { label: t(`${SAVE_TIP}ask.label`), body: t(`${SAVE_TIP}ask.body`) },
+  ]} /></div>;
+}
+
+/** Fit on opening, then keep the frame steady as previews change. */
+function ExportBody({ phone, busy, children }: { phone: boolean; busy: boolean; children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = body.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!frame) return;
+    let observer: ResizeObserver | undefined;
+    if (!fitExportFrame(frame) && typeof ResizeObserver !== "undefined") {
+      // The phone sheet can enter the portal hidden until the sheet stack draws it.
+      observer = new ResizeObserver(() => { if (fitExportFrame(frame)) observer?.disconnect(); });
+      observer.observe(frame);
+    }
+    return () => { observer?.disconnect(); frame.style.removeProperty("--records-export-height"); };
+  }, []);
+  return <div ref={body} className={`${frameStyles.exportBody} ${phone ? "pb-5 pt-1" : "px-6 pb-5 pt-1"}`} data-testid="records-export-panel" aria-busy={busy || undefined}>{children}</div>;
+}
+
 export type RecordsExportProps = {
   /** The one request this panel works on. Every action it offers gets this request, never the table behind it. */
   panel: ExportPanelRequest;
+  generation?: string;
   transport: Pick<ReportingTransport, "exportPreview" | "exportFile">;
   /** Shows the pending fiscal records of the panel's period and family in the form's currency. */
   onReviewFiscal: (review: ExportReview) => void;
@@ -58,14 +108,12 @@ export type RecordsExportProps = {
  * Exportar in Registros: the table as the person sees it, or the month's 606
  * lines, as one Excel or CSV file. Every count and notice is the server's.
  */
-export default function RecordsExportPanel({ panel, transport, onReviewFiscal, onOpenBandeja, onClose }: RecordsExportProps) {
-  const { scope, request, periodLabel, filterCount } = panel;
-  const { t } = useTransaccionesWords();
+export default function RecordsExportPanel({ panel, generation: currentGeneration, transport, onReviewFiscal, onOpenBandeja, onClose }: RecordsExportProps) {
+  const { request, periodLabel, filterCount } = panel;
+  const { t, locale } = useTransaccionesWords();
   const { isBelowDesktop } = useResponsiveLayout();
   const sale = request.filters.record_families[0] === "sale";
   const current = request.filters.currencies[0] ?? "";
-  const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
   const { job, state } = useRecordsExportJob();
   // Opened on a file that failed, the panel starts on that file's choices.
   const [seed] = useState(() => failureOn(state, panel)?.run.choice);
@@ -77,19 +125,19 @@ export default function RecordsExportPanel({ panel, transport, onReviewFiscal, o
   const suppliersId = useId();
   const [format, setFormat] = useState<Format>(seed?.format ?? "xlsx");
 
+  const { previews } = job;
+  const { generation, report } = exportPreviewKey(panel, currentGeneration ?? exportPreviewGeneration(panel.scope, locale, null));
+  const load = useSyncExternalStore(previews.subscribe, () => previews.read({ generation, report }), () => previews.read({ generation, report }));
   useEffect(() => {
-    const abort = new AbortController();
-    setLoad({ kind: "loading" });
-    transport.exportPreview(scope, request, abort.signal).then(
-      (preview) => { if (!abort.signal.aborted) setLoad({ kind: "ready", preview }); },
-      (error) => { if (!abort.signal.aborted) setLoad({ kind: "failed", problem: reportFailure(error) }); },
-    );
-    return () => abort.abort();
-  }, [scope, request, transport, attempt]);
+    previews.warm({ generation, report }, panel, transport.exportPreview);
+  }, [previews, generation, report, panel, transport.exportPreview]);
 
   const preview = load.kind === "ready" ? load.preview : null;
-  const dgii = preview?.dgii;
-  const mode: Mode = dgii ? selectedMode : "table";
+  const waiting = load.kind === "loading";
+  // Legacy Registros and older APIs supply the offer in the preview.
+  const form = panel.dgiiForm === undefined ? preview?.dgii?.form : panel.dgiiForm;
+  const dgii = form ? preview?.dgii : null;
+  const mode: Mode = form ? selectedMode : "table";
   const everyCurrency = currencies === "all" && preview?.table.all !== null;
   const selection = preview ? (everyCurrency ? preview.table.all : preview.table.current) : null;
   // The server lists the file's columns for this currency choice; a required one is always checked.
@@ -97,7 +145,7 @@ export default function RecordsExportPanel({ panel, transport, onReviewFiscal, o
   const ownColumns = fileColumns.filter((column) => column.shown || column.required).map((column) => column.key);
   const checked = (key: string) => (chosen ?? ownColumns).includes(key) || fileColumns.some((column) => column.key === key && column.required);
   const columns = fileColumns.map((column) => column.key).filter(checked);
-  const count = preview ? (mode === "dgii" && dgii ? dgii.record_count : selection?.record_count ?? 0) : null;
+  const count = mode === "dgii" ? dgii?.record_count ?? null : selection?.record_count ?? null;
 
   const summary = !preview ? [periodLabel] : mode === "dgii" && dgii
     ? dgii.pending_count
@@ -150,30 +198,34 @@ export default function RecordsExportPanel({ panel, transport, onReviewFiscal, o
     </li> : null,
   ].filter(Boolean) : [];
   const notices = noticeItems.length ? <ul data-testid="records-export-notices" className="flex flex-col gap-[10px] pb-3 pl-10 pr-3 text-[14px] text-[#56635e] dark:text-white/70">{noticeItems}</ul> : null;
+  const [reserveNotice] = useState(() => waiting || noticeItems.length > 0);
+  const messageId = useId();
+  const message = problem || count === 0 ? (
+    <div id={messageId} className="mt-3 space-y-2">
+      {problem ? <p role="alert" className="text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">
+        {exportFailureText(t, problem, Boolean(failed?.place))}
+        {problem.kind !== "access" ? <> <button type="button" className={quietButtonClass} onClick={() => { if (failed) void job.start(failed.run); else previews.warm({ generation, report }, panel, transport.exportPreview, true); }}>{t("common.retry")}</button></> : null}
+        {problem.requestId ? <ReferenceCode reference={problem.requestId} /> : null}
+      </p> : null}
+      {count === 0 ? <p role="status" className="text-[13px] text-[#56635e] dark:text-white/70">{t("business.transactions.reporting.export.empty")}</p> : null}
+    </div>
+  ) : null;
 
-  const footer = editing ? (
+  const footer = editing && preview ? (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <button type="button" className={quietButtonClass} onClick={() => setChosen(null)}>{t("business.transactions.reporting.export.columns_reset")}</button>
       <button type="button" className={primaryButtonClass} onClick={() => setEditing(false)}>{t("business.transactions.reporting.export.columns_done")}</button>
     </div>
   ) : (
-    <div className="space-y-2">
-      {problem ? <p role="alert" className="text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">
-        {exportFailureText(t, problem, Boolean(failed?.place))}
-        {problem.kind !== "access" ? <> <button type="button" className={quietButtonClass} onClick={() => { if (failed) void job.start(failed.run); else setAttempt((value) => value + 1); }}>{t("common.retry")}</button></> : null}
-        {problem.requestId ? <ReferenceCode reference={problem.requestId} /> : null}
-      </p> : null}
-      {count === 0 ? <p role="status" className="text-[13px] text-[#56635e] dark:text-white/70">{t("business.transactions.reporting.export.empty")}</p> : null}
-      <button type="button" data-testid="records-export-download" disabled={!count || state.kind === "preparing"} onClick={download} className={`${primaryButtonClass} w-full`}>
-        {count === null ? t("business.export.action") : t("business.transactions.reporting.export.action", { count })}
-      </button>
-    </div>
+    <button type="button" data-testid="records-export-download" aria-describedby={message ? messageId : undefined} disabled={!count || state.kind === "preparing"} onClick={download} className={`${primaryButtonClass} w-full`}>
+      {count === null ? <>{t("business.export.action")}{waiting ? <> <PreviewBar slot="download" /></> : null}</> : t("business.transactions.reporting.export.action", { count })}
+    </button>
   );
 
   const tabTitle = t(sale ? "business.transactions.reporting.export.title_sales" : "business.transactions.reporting.export.title_purchases");
-  const title = editing ? t("business.transactions.reporting.export.columns_title") : tabTitle;
+  const title = editing && preview ? t("business.transactions.reporting.export.columns_title") : tabTitle;
   const body = (
-    <div className={isBelowDesktop ? "pb-5 pt-1" : "px-6 pb-5 pt-1"} data-testid="records-export-panel" aria-busy={load.kind === "loading" || undefined}>
+    <ExportBody phone={isBelowDesktop} busy={waiting}>
       {editing && preview ? <>
         {/* The column choice is a step inside this dialog; the arrow returns to it. */}
         <button type="button" data-testid="records-export-back" onClick={() => setEditing(false)} className="-ml-1 mb-1 flex min-h-11 items-center gap-1.5 rounded-full px-1 text-[14px] text-[#56635e] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] dark:text-white/70 dark:hover:text-white">
@@ -186,39 +238,37 @@ export default function RecordsExportPanel({ panel, transport, onReviewFiscal, o
           </label></li>)}
         </ul>
       </> : <>
-        <p data-testid="records-export-summary" className="mb-4 text-[14px] text-[#56635e] dark:text-white/70">{summary.filter(Boolean).join(" · ")}</p>
+        <p data-testid="records-export-summary" className="mb-4 min-h-10 text-[14px] text-[#56635e] dark:text-white/70">{summary.filter(Boolean).join(" · ")}{waiting ? <> · <PreviewBar slot="count" /></> : null}</p>
         <div role="radiogroup" aria-label={t("business.transactions.reporting.export.what")} className="space-y-2">
-          {(dgii ? ["table", "dgii"] as const : ["table"] as const).map((key) => <div key={key} data-testid={`records-export-mode-${key}`} className="rounded-item border border-black/15 dark:border-white/20">
+          {(form ? ["table", "dgii"] as const : ["table"] as const).map((key) => <div key={key} data-testid={`records-export-mode-${key}`} className="rounded-item border border-black/15 dark:border-white/20">
             <label className="flex min-h-14 cursor-pointer items-center gap-3 px-3 py-2">
               <input type="radio" name="records-export-mode" checked={mode === key} onChange={() => setMode(key)} />
               <span className="min-w-0 text-[14px]">
-                <span className="block font-medium">{key === "table" ? t("business.transactions.reporting.export.table_title") : t("business.transactions.reporting.export.dgii_title", { form: dgii?.form })}</span>
+                <span className="block font-medium">{key === "table" ? t("business.transactions.reporting.export.table_title") : t("business.transactions.reporting.export.dgii_title", { form })}</span>
                 <span className="block text-black/60 dark:text-white/60">{t(key === "table" ? "business.transactions.reporting.export.table_body" : "business.transactions.reporting.export.dgii_body")}</span>
               </span>
             </label>
-            {key === mode ? notices : null}
+            {key === mode ? <div data-testid="records-export-notice-slot" aria-hidden={noticeItems.length === 0 || undefined} className={reserveNotice || waiting || noticeItems.length ? "min-h-14 max-sm:min-h-[75px]" : undefined}>
+              {waiting ? <div className="pb-3 pl-10 pr-3"><PreviewBar slot="notice" /></div> : notices}
+            </div> : null}
           </div>)}
         </div>
-        {/* These rows stand before the preview answers, turned off and with no count, so the sheet opens at the ready height; only the server's DGII choice can still add a row. */}
         {mode === "table" ? <>
           <div className="mt-3 flex min-h-11 items-center justify-between gap-3">
-            <span className="text-[14px]">{preview ? t(custom ? "business.transactions.reporting.export.columns_custom" : "business.transactions.reporting.export.columns_table", { count: columns.filter((key) => preview.table.current.columns.some((column) => column.key === key)).length }) : null}</span>
+            <span className="text-[14px]">{preview ? t(custom ? "business.transactions.reporting.export.columns_custom" : "business.transactions.reporting.export.columns_table", { count: columns.filter((key) => preview.table.current.columns.some((column) => column.key === key)).length }) : waiting ? <PreviewBar slot="columns" /> : null}</span>
             <button type="button" data-testid="records-export-edit-columns" className={quietButtonClass} disabled={!preview} onClick={() => setEditing(true)}>{t("business.transactions.reporting.export.columns_edit")}</button>
           </div>
           <div className="mt-3"><SegmentedControl fill testId="records-export-currencies" label={t("business.transactions.reporting.export.currencies")} disabled={!preview || preview.table.all === null} value={everyCurrency ? "all" : "current"} onChange={setCurrencies} segments={[{ key: "all" as const, label: t("business.transactions.reporting.export.currencies_all") }, { key: "current" as const, label: t("business.transactions.reporting.export.currencies_current", { currency: current }) }]} /></div>
         </> : null}
-        {preview && mode === "dgii" ? <div className="mt-4 space-y-2 text-[14px]" data-testid="records-export-dgii">
+        {mode === "dgii" ? <div className="mt-4 space-y-2 text-[14px]" data-testid="records-export-dgii">
           <p>{t("business.transactions.reporting.export.dgii_note")}</p>
         </div> : null}
-        <div className="mt-3"><SegmentedControl fill testId="records-export-format" label={t("business.transactions.reporting.export.format")} disabled={!preview} value={format} onChange={setFormat} segments={[{ key: "xlsx" as const, label: t("business.transactions.reporting.export.format_xlsx") }, { key: "csv" as const, label: t("business.transactions.reporting.export.format_csv") }]} /></div>
+        <div className="mt-3"><SegmentedControl fill testId="records-export-format" label={t("business.transactions.reporting.export.format")} disabled={panel.dgiiForm === undefined && !preview} value={format} onChange={setFormat} segments={[{ key: "xlsx" as const, label: t("business.transactions.reporting.export.format_xlsx") }, { key: "csv" as const, label: t("business.transactions.reporting.export.format_csv") }]} /></div>
         {/* Without Save As on a desktop, one tip on letting the browser ask where to save. */}
-        {preview && !isBelowDesktop && !canSaveAs() ? <div className="mt-4 empty:hidden"><GuideCard cardId="exportar-guardar" title={t(`${SAVE_TIP}title`)} points={[
-          { label: t(`${SAVE_TIP}settings.label`), body: t(`${SAVE_TIP}settings.body`) },
-          { label: t(`${SAVE_TIP}downloads.label`), body: t(`${SAVE_TIP}downloads.body`) },
-          { label: t(`${SAVE_TIP}ask.label`), body: t(`${SAVE_TIP}ask.body`) },
-        ]} /></div> : null}
+        {(panel.dgiiForm !== undefined || preview) && !isBelowDesktop && !canSaveAs() ? <ExportSaveGuide t={t} /> : null}
+        {message}
       </>}
-    </div>
+    </ExportBody>
   );
 
   // A centered dialog on desktop, the shared bottom sheet on a phone.

@@ -145,7 +145,7 @@ class ReceiptStub:
                     for c in batch.candidates
                 ),
                 "metadata": {
-                    "pages": 1,
+                    "pages": prepared.pages,
                     "media_type": media_type,
                     "sha256": digest,
                     "document_currency": prepared.document_currency,

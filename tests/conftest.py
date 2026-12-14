@@ -46,17 +46,6 @@ def reads_finish_inside_the_request(monkeypatch):
     read_inside_each_dispatch(monkeypatch)
 
 
-@pytest.fixture(autouse=True)
-def reset_usage_counters():
-    """Daily claim rows are process-local in tests; leftover counts would
-    trip the signed-in ceiling in a later case."""
-    from argus.api import state as api_state
-
-    api_state.store.usage_counters.clear()
-    yield
-    api_state.store.usage_counters.clear()
-
-
 @pytest.fixture
 def freeze_new_york_clock(monkeypatch):
     """Freeze the one clock every "today" reads at an aware instant."""
@@ -126,6 +115,12 @@ def extra_countries_on(monkeypatch):
 def typed_notes_on(monkeypatch):
     """Nota escrita on, for a flow that creates a draft by typing it."""
     monkeypatch.setenv("CUADRAO_BUSINESS_TYPED_NOTES_ENABLED", "true")
+
+
+@pytest.fixture
+def receipt_parts_on(monkeypatch):
+    """Unificar on, for a flow that joins two files as one receipt."""
+    monkeypatch.setenv("CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED", "true")
 
 
 @pytest.fixture

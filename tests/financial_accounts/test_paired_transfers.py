@@ -431,35 +431,6 @@ def test_replacing_destination_retires_exact_old_leg_and_preserves_replays(
     ] == [100, 6100]
 
 
-def test_actual_goal_link_refuses_mixed_transfer_without_a_claim(scene, monkeypatch):
-    from argus.domain.recording.errors import RecordingInputError
-
-    from tests.financial_accounts.test_goals import link, setup_goal
-
-    monkeypatch.setenv("CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED", "true")
-    source, dest = (
-        account(scene, currency="USD"),
-        account(scene, "savings", currency="DOP"),
-    )
-    planner, _, goal = setup_goal(scene, dest)
-    money, body = command(
-        scene,
-        kind="transfer",
-        source_account_id=source,
-        destination_account_id=dest,
-        amount="1",
-        destination_amount="60",
-    )
-    actual = money.write(
-        user_id=scene[1], request=body, idempotency_key="mixed-goal", scope=PERSONAL
-    )["activity"]
-    before = planner.get(scene[1], goal["id"])
-    with pytest.raises(RecordingInputError, match="goal_contribution_mismatch"):
-        link(scene, planner, goal, actual)
-    assert planner.candidates(scene[1], goal["id"])["items"] == []
-    assert planner.get(scene[1], goal["id"]) == before
-
-
 @pytest.mark.parametrize(
     "roles",
     [

@@ -31,7 +31,6 @@ from argus.domain.business.transactions import lock_owner
 from argus.domain.ingestion.documents.objects import SourceObjects, connection_prefix
 from argus.domain.ingestion.documents.store_postgres import lock_sources
 from argus.domain.ingestion.reconcile import duplicates
-from argus.domain.ingestion.reconcile.store import ImportTx
 from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
 from argus.domain.owner_scope import BusinessSpace
 
@@ -218,7 +217,7 @@ def _remove_activity(connection: Connection, owner_id: str, activity: UUID) -> N
 
 def purge(
     connection: Connection,
-    imports: ImportTx,
+    imports: _PostgresTx,
     *,
     space_id: UUID,
     owner_id: str,
@@ -252,6 +251,10 @@ def purge(
     ):
         raise ActionError("invalid_input", "business_document_reading")
     events = [event] if event is not None else list(candidates)
+    # The record joined into this one has no life of its own left: it goes too.
+    retired = imports.joined_part_of(event.id) if event is not None else None
+    if retired is not None:
+        events.append(retired)
     uploads = [str(row["connection_id"]) for row in attachments]
     paths = _stored(rows, space_id, owner_id, uploads)
     ids = sorted({str(document_id), *(item.id for item in events), *uploads})

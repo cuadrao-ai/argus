@@ -105,8 +105,7 @@ def purges(
     pool: Any, objects: Any, *, every: timedelta, clock: Callable[[], datetime]
 ) -> Purges:
     """The worker's one purge pass. The closed-Business purge and the account
-    deletion retries are not in it: an operator runs those by hand
-    (``scripts/ops/scheduled_maintenance.py``)."""
+    deletion retries are not in it: an operator runs those by hand."""
 
     return Purges(
         {

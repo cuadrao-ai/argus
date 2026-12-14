@@ -84,8 +84,9 @@ class RecordedSnapshot:
     context: ActionContext
     records: tuple[RecordedRecord, ...]
     observed_at: datetime
-    #: The Business's own RNC as the approvals were read with it.
+    #: The Business's own RNC and name as the approvals were read with them.
     filer_rnc: str | None = None
+    business_name: str | None = None
 
     @property
     def rows(self) -> tuple[ReportRow, ...]:
@@ -297,9 +298,11 @@ def _recorded(
     )
     with connection.cursor(row_factory=dict_row) as cursor:
         if activity_id is None:
-            approved, filer_rnc, _ = fiscal_snapshot(cursor, context, activities)
+            approved, filer_rnc, business_name = fiscal_snapshot(
+                cursor, context, activities
+            )
         else:
-            approved, filer_rnc, _ = fiscal_snapshot(
+            approved, filer_rnc, business_name = fiscal_snapshot(
                 cursor, context, activities, only_these=True
             )
         cursor.execute(
@@ -372,6 +375,7 @@ def _recorded(
         ),
         observed_at=observed_at,
         filer_rnc=filer_rnc,
+        business_name=business_name,
     )
 
 
@@ -499,6 +503,7 @@ def projected_records(
             personal=is_personal(facts),
             include_606=fiscal_inclusion(facts),
             fiscal_overrides=resolution.fiscal_overrides,
+            dgii_qr=resolution.dgii_qr,
         )
         dependency = hashlib.sha256(
             _json(

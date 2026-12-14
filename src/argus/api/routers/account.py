@@ -93,7 +93,6 @@ def account_deletion_service() -> AccountDeletionService | None:
 
     from argus.api.account_deletion_runtime import build_service
     from argus.api.apple_sign_in import apple_credentials_service
-    from argus.api.ingestion import ingestion_hub
 
     gateway = api_state.supabase_gateway
     if (
@@ -105,8 +104,7 @@ def account_deletion_service() -> AccountDeletionService | None:
     return build_service(
         database_url=api_state.DATABASE_URL,
         supabase_client=gateway.client,
-        # The running surfaces when they're up; revoke-only stand-ins when not.
-        revoker=ingestion_hub(),
+        # The running surface when it's up; a revoke-only stand-in when not.
         apple=apple_credentials_service(),
     )
 

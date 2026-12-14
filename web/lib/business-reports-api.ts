@@ -37,10 +37,11 @@ export const reportPresentationSchema = z.strictObject({
 /** One column the table offers. `label_key` is a locale path. */
 export const reportColumnSchema = z.object({ key: z.enum(REPORT_PRESENTATION_KEYS), label_key: z.string(), shown: z.boolean(), families: z.array(family) });
 const pageSize = z.union([z.literal(25), z.literal(50), z.literal(100)]);
+// Only custom periods have bounds. Absent bounds and the server's nulls have the same wire meaning.
 export const reportPeriodSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("custom"), from_date: day, to_date: day }).refine((value) => value.from_date <= value.to_date),
   z.strictObject({ kind: z.enum(["all", "this_month", "last_month", "this_year", "latest_month"]), from_date: z.null().optional(), to_date: z.null().optional() }),
-]);
+]).transform((period) => period.kind === "custom" ? period : { kind: period.kind });
 export const reportFiltersSchema = z.preprocess((value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   // Old links and tabs can still name these retired filters.
@@ -90,7 +91,7 @@ export const reportRecordSchema = z.object({
   inheritance: z.record(z.string(), inheritedValueSchema).optional(),
   itbis_amount: decimal.nullable().optional(), goods_amount: decimal.nullable().optional(), services_amount: decimal.nullable().optional(),
   recorded_amount: decimal.nullable(), recorded_currency: z.string().nullable(), proposed_amount: decimal.nullable(), money_kind: z.string(),
-  money_effect: effect, adjustment_effect: effect.nullable(), title: z.string().nullable(), counterparty: z.string().nullable(), counterparty_key: z.string().nullable(),
+  money_effect: effect, adjustment_effect: effect.nullable(), title: z.string().nullable(), counterparty: z.string().nullable(), counterparty_key: z.string().nullable(), counterparty_id: z.string().nullable().optional(),
   category_key: z.string(), funding_key: z.string().nullable(), funding_label: z.string().nullable(), funding_kind: z.string().nullable(),
   attachment_count: z.number().int().nonnegative(), has_document: z.boolean(), personal: z.boolean().optional(), dgii_606: purchase606Schema.nullable().optional(), document_kind: documentKind, fiscal_classification: z.string(), fiscal_number: z.string().nullable(),
   note: z.string().nullable(), settlement_status: z.string().nullable(), dependency_fingerprint: z.string(),
@@ -108,6 +109,7 @@ export const reportFiscalTotalSchema = z.object({
   amount_minor: minorNumber.nullable(), known_amount: decimal.nullable(), amount: decimal.nullable(),
 });
 export const reportAnswerSchema = z.object({
+  dgii_export_form: z.literal("606").nullable().optional(),
   presentation: reportPresentationSchema, columns: z.array(reportColumnSchema),
   items: z.array(reportRecordSchema), matching_count: count, page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]), page_count: count,
   fiscal_totals: z.array(reportFiscalTotalSchema).optional(),

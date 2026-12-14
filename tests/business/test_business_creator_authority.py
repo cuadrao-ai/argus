@@ -23,7 +23,7 @@ SQL_FIELD = re.compile(
     r"(?:\s*(?:=|<>|!=|is\s+not|is)\s*(?:%s|[\w.]+))?",
     re.I,
 )
-# These receivers belong to the Personal memory and household models, whose
+# These receivers belong to the Personal memory and ledger models, whose
 # owner_id is a different field. A Business context in those files is scanned.
 OTHER_OWNERS = {
     "memory/contracts.py": {"self.consent_receipt", "self"},
@@ -32,7 +32,6 @@ OTHER_OWNERS = {
     "memory/postgres_store.py": {"candidate", "owner"},
     "memory/service.py": {"record", "owner"},
     "memory/store.py": {"candidate", "owner"},
-    "domain/household/projection.py": {"access"},
     "domain/recording/canonical_groups.py": {"member", "group"},
 }
 
@@ -47,6 +46,7 @@ domain/business/access.py:_spaces_for SQL order by s.current_owner_id=%s
 domain/business/actions/accepted_edit.py:_lock_account tx.rows('select id from public.financial_accounts where user_id=%s and owner_space_id=%s and id=%s for update', (tx.context.owner_id, tx.context.actor.space_id, account_id))
 domain/business/actions/document_ledger.py:set_reversed tx.rows('update public.financial_activity_groups set reversed_at=%s where id=%s and user_id=%s and (reversed_at is null)=%s returning id', (at, activity, tx.context.owner_id, at is not None))
 domain/business/actions/document_purge.py:erase SQL select s.created_by with (space_id,)
+domain/business/actions/parts.py:reading_on BusinessReceiptConsentStore().status_on_connection(tx.connection, str(tx.context.actor.space_id), tx.context.owner_id)['enabled']
 domain/business/actions/receipts.py:draft_for_receipt tx.rows("select id from public.financial_source_connections where id=%s and user_id=%s and owner_space_id=%s and status<>'disconnected'", (connection_id, tx.context.owner_id, tx.context.actor.space_id))
 domain/business/actions/service.py:_attachment_context str(binding.owner_id) != user_id
 domain/business/actions/service.py:_checked_attachment BusinessReceiptConsentStore().enabled(str(tx.context.actor.space_id), tx.context.owner_id, draft.business_reading_consent_id, db=tx.connection)
@@ -74,8 +74,6 @@ domain/business/transfer.py:_resolve SQL set current_owner_id=%s with (actor_id,
 domain/business/transfer.py:eligibility SQL where s.current_owner_id=g.grantee_id with (grant_id, space_id, owner_id)
 domain/business/workspace_postgres.py:create_additional SQL where current_owner_id=%s with (actor_id,)
 domain/recording/owner_funds_postgres.py:transact SQL where created_by=%s with (row.owner_space_id, row.user_id)
-domain/supabase_public_excerpts.py:create_public_excerpt_snapshot self.get_live_public_excerpt_for_artifact(owner_id=snapshot.owner_id, evidence_artifact_id=snapshot.evidence_artifact_id)
-domain/supabase_public_excerpts.py:create_public_excerpt_snapshot self.get_live_public_excerpt_for_selection(owner_id=snapshot.owner_id, selection_key=snapshot.selection_key)
 """.strip().splitlines()
     # Recheck the storage/ownership snapshot inside the transaction after authorization.
     + """
@@ -87,7 +85,7 @@ domain/business/export.py:_export_snapshot current.context.owner_id != context.o
 domain/business/month_close_store.py:_session auth.context.owner_id != context.owner_id
 domain/business/reporting_store.py:_authorized live.context.current_owner_id != context.current_owner_id
 domain/business/reporting_store.py:_authorized live.context.owner_id != context.owner_id
-domain/business/supporting_files.py:captured live.context.owner_id != context.owner_id
+domain/business/transactions.py:capture_transaction live.context.owner_id != context.owner_id
 domain/business/transactions.py:transaction live.context.owner_id != context.owner_id
 domain/business/transactions.py:trusted live.context.owner_id != context.owner_id
 """.strip().splitlines()
@@ -115,18 +113,6 @@ domain/business/purge.py:_erase_objects SQL where created_by=%s with (placeholde
     + [
         "domain/ingestion/whatsapp/ai_consent.py:_valid_grant authorize(connection, TrustedActor(actor_id=row['owner_id'], space_id=row['space_id'], actor_kind='member'), row['grant_id'])"
     ]
-    # Household and beta invitation rows have their own unrelated created_by.
-    + """
-domain/household/invites.py:_insert SQL insert created_by with (iid, kind, hash_token(token), user_id, source_label, max_uses, now, expires_at, key, request_hash)
-domain/household/invites.py:_quota SQL where created_by=%s with (user_id, user_id, self._clock())
-domain/household/invites.py:_replay SQL where created_by=%s with (user_id, key)
-domain/household/invites.py:revoke SQL where created_by=%s with (invitation_id, user_id)
-domain/household/planning.py:project store.definition(c, b['kind'], b['definition_id'], b['owner_id'], b['retained_revision'])
-domain/household/postgres.py:_require_member_row SQL select created_by with (household_id,)
-domain/household/postgres.py:close SQL select created_by with (household_id,)
-domain/household/postgres.py:create_household SQL insert created_by with (hid, trimmed, user_id, user_id, now)
-domain/household/postgres.py:create_invitation SQL insert created_by with (invite_id, household_id, hash_token(token), user_id, now, expires)
-""".strip().splitlines()
 )
 
 

@@ -1,5 +1,4 @@
 from dataclasses import replace
-from datetime import date
 from uuid import UUID
 
 import pytest
@@ -12,7 +11,6 @@ from argus.domain.business.fiscal_identity import (
     normalized_taxpayer_id,
     rnc_check_digit_ok,
 )
-from argus.domain.business.supplier_fast_path import ncf_valid_on_issue_date
 from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
 from argus.domain.ingestion.documents.models import ReceiptDetails
 from faker import Faker
@@ -85,15 +83,6 @@ def test_606_requires_ascii_receipt_identifier(fake, fiscal_number, digit_style)
             issue["code"] for issue in result.manifest["issues"]
         }
         assert result.manifest["forms"]["606"]["status"] == "needs_review"
-
-
-def test_supplier_issue_date_check_requires_ascii(fiscal_number, digit_style):
-    # Keep the type code ASCII so the sequence alone tests the digit boundary.
-    read = fiscal_number[:3] + styled(fiscal_number[3:], digit_style)
-
-    result = ncf_valid_on_issue_date(read, date(2026, 9, 1))
-
-    assert result.valid is (digit_style == "ascii")
 
 
 @pytest.fixture(

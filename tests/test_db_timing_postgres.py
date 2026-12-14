@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from argus.api import business_database
 from argus.api.app_setup import add_core_middleware_and_handlers
-from argus.domain import postgres_history_reader
+from argus.domain import identity_pool
 from argus.domain.connection_budget import PoolBudget
 from argus.domain.db_timing import TimedConnectionPool
 from fastapi import FastAPI
@@ -35,12 +35,12 @@ def _business_pool() -> Any:
     return business_database.business_pool(DSN)
 
 
-def _history_pool() -> Any:
-    postgres_history_reader.history_reader_for_database_url.cache_clear()
-    return postgres_history_reader.history_reader_for_database_url(DSN).pool
+def _identity_pool() -> Any:
+    identity_pool.identity_pool_for_database_url.cache_clear()
+    return identity_pool.identity_pool_for_database_url(DSN)
 
 
-@pytest.fixture(params=[_business_pool, _history_pool], ids=["business", "history"])
+@pytest.fixture(params=[_business_pool, _identity_pool], ids=["business", "identity"])
 def app_pool(request: pytest.FixtureRequest) -> Iterator[Any]:
     opened = request.param()
     try:
@@ -48,7 +48,7 @@ def app_pool(request: pytest.FixtureRequest) -> Iterator[Any]:
     finally:
         opened.close()
         business_database.close_business_pool()
-        postgres_history_reader.history_reader_for_database_url.cache_clear()
+        identity_pool.identity_pool_for_database_url.cache_clear()
 
 
 def _client(work: Callable[[], None]) -> TestClient:

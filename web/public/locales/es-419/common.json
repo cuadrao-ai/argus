@@ -39,7 +39,6 @@
     "error_occurred": "Ha ocurrido un error",
     "expand": "Expandir",
     "form_summary": "Revisa estos campos para seguir:",
-    "learn_more": "Más información",
     "loading": "Cargando...",
     "more": "Más",
     "navigation": "Navegación",
@@ -112,7 +111,6 @@
     },
     "error": "Error al enviar comentarios. Inténtalo de nuevo.",
     "error_too_many_requests": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
-    "footer_note": "No se adjunta la conversación ni información de contacto.",
     "tags": {
       "positive": {
         "accurate": "Preciso y completo",
@@ -1094,6 +1092,7 @@
     "activity_feed": {
       "actions": {
         "accept_invite": "aceptó una invitación",
+        "add_part": "agregó una parte a un documento",
         "append_supporting_file": "adjuntó un archivo de soporte",
         "approve_expense": "aceptó un gasto",
         "approve_income": "aceptó un ingreso",
@@ -1114,6 +1113,7 @@
         "invite_access": "envió una invitación",
         "invoice_draft_created": "creó un borrador de factura",
         "invoice_revision_saved": "guardó cambios en una factura",
+        "join_parts": "unió dos partes en un documento",
         "mark_personal": "marcó un gasto como personal",
         "other": "hizo un cambio",
         "owner_grant": "dio acceso de dueño",
@@ -1132,6 +1132,7 @@
         "review_draft": "revisó un registro",
         "revoke_grant": "quitó un acceso",
         "revoke_invite": "canceló una invitación",
+        "separate_parts": "separó las partes de un documento",
         "set_business_legal_name": "confirmó la razón social del negocio",
         "set_business_rnc": "actualizó el RNC del negocio",
         "settle_remainder": "saldó el resto de un registro"
@@ -1189,6 +1190,30 @@
         "reading": "Leyendo…",
         "ready": "Listo para aceptar"
       }
+    },
+    "comprobante_type": {
+      "B01": "B01 · Crédito fiscal",
+      "B02": "B02 · Consumo",
+      "B03": "B03 · Nota de débito",
+      "B04": "B04 · Nota de crédito",
+      "B11": "B11 · Compras",
+      "B12": "B12 · Registro único de ingresos",
+      "B13": "B13 · Gastos menores",
+      "B14": "B14 · Regímenes especiales",
+      "B15": "B15 · Gubernamental",
+      "B16": "B16 · Exportaciones",
+      "B17": "B17 · Pagos al exterior",
+      "E31": "E31 · Crédito fiscal",
+      "E32": "E32 · Consumo",
+      "E33": "E33 · Nota de débito",
+      "E34": "E34 · Nota de crédito",
+      "E41": "E41 · Compras",
+      "E43": "E43 · Gastos menores",
+      "E44": "E44 · Regímenes especiales",
+      "E45": "E45 · Gubernamental",
+      "E46": "E46 · Exportaciones",
+      "E47": "E47 · Pagos al exterior",
+      "title": "Tipo de comprobante"
     },
     "consent": {
       "title": "Antes de empezar",
@@ -1388,7 +1413,6 @@
           "missing_count_one": "Falta {{count}} dato",
           "missing_count_other": "Faltan {{count}} datos",
           "not_ready": "Faltan datos",
-          "ready": "Listo",
           "unknown": "Estado no disponible",
           "missing": {
             "expense_type_missing": "Falta el tipo de gasto",
@@ -1712,6 +1736,7 @@
         "save_error": "No pudimos guardar la nota. Inténtalo de nuevo.",
         "title": "Nota"
       },
+      "parts": {"failed": "No pudimos leer la parte nueva · Nada cambió.", "label": "Parte {{n}} · {{channel}}", "separate": "Separar", "separate_title": "¿Separar las partes?", "separate_warning": "Se perderán los cambios hechos a mano."},
       "problems": {
         "count_one": "{{count}} por resolver",
         "count_other": "{{count}} por resolver",
@@ -2151,6 +2176,7 @@
       "fiscal_saved": "Datos del {{form}} guardados",
       "more_changes_one": "Ver {{count}} cambio más",
       "more_changes_other": "Ver {{count}} cambios más",
+      "parts": {"added": "Parte agregada", "hand_edits_lost": "Se perdieron los cambios hechos a mano", "joined": "Unido con {{document}}", "separated": "Separado de {{document}}"},
       "read": "Leído",
       "reason": { "business_rnc_set": "Lo emitió tu negocio" },
       "rnc_verified": "RNC verificado",
@@ -2431,6 +2457,8 @@
       "not_found": "No encontramos este correo."
     },
     "intake": {
+      "add_part": "Agregar otra parte",
+      "part_added": "Parte agregada.",
       "replayed": "Ya estaba guardado.",
       "choose_another": "Elegir otro archivo",
       "heic": "Esta es una foto HEIC de iPhone. Súbela desde el navegador de tu iPhone, que la convierte, o expórtala como JPG primero.",
@@ -2768,13 +2796,10 @@
       "delivery_sent": "Enviada",
       "description": "Descripción",
       "discard": "Descartar cambios",
-      "document_E31": "E31 · Crédito fiscal",
-      "document_E32": "E32 · Consumo",
       "document_customer_ced": "CED: {{id}}",
       "document_customer_rnc": "RNC: {{id}}",
       "document_powered_by": "Con tecnología de Cuadrao",
       "document_total": "Total",
-      "document_type": "Tipo de comprobante",
       "draft": "Borradores",
       "draft_saved": "Borrador guardado",
       "draft_title": "Prepara tu factura",
@@ -3204,6 +3229,7 @@
       "forward_options": "Recibir por correo",
       "intake_exception": "Correo recibido",
       "intake_pending": "Recepción en proceso",
+      "join": "Unir",
       "list_label": "Contenido recibido",
       "loading": "Cargando contenido",
       "next_action": "Siguiente acción",
@@ -3211,6 +3237,7 @@
       "open_file": "Abrir original: {{name}}",
       "page_size": "Elementos por página",
       "pagination": "Páginas de Bandeja",
+      "parts_count": "Documento con {{count}} partes",
       "placeholder": {
         "approve_all": "Aceptar todos",
         "approve_confirm_help_one": "Pasa a Registros como gasto aceptado.",
