@@ -2684,8 +2684,9 @@ Migration `20261123003924_business_accepted_edit_history.sql` adds nullable
 New type changes record the previous and new type for Historial. Older
 revisions keep nulls. The tipo de gasto suggested for an RNC has no column: the dossier
 reads it from the declarations in this Business through
-`financial_import_events.business_rnc`, and a typed purchase is a draft with
-`receipt_state` `no_receipt` and no declaration. An approval that saves a
+`financial_import_events.business_rnc`, and a typed purchase saved before
+typing one was retired (#2878) is a draft with `receipt_state` `no_receipt` and
+no declaration. An approval that saves a
 suggested tipo de gasto or forma de pago keeps its source in the 606
 declaration JSON (`resolution.business.dgii.suggestion_sources`, and the
 revision's `after_dgii`): `{category?, payment_method?}`, each `last_choice`,

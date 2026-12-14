@@ -11289,17 +11289,6 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ExistingDraft'
           - type: 'null'
-        document_type:
-          anyOf:
-          - type: string
-            enum:
-            - recibo
-            - venta
-          - type: 'null'
-        purchase:
-          anyOf:
-          - $ref: '#/components/schemas/TypedPurchase'
-          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -20099,23 +20088,6 @@ components:
       - id
       - space_id
       - status
-    TypedPurchase:
-      properties:
-        amount:
-          type: string
-          pattern: ^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$
-        occurred_on:
-          type: string
-          format: date
-      additionalProperties: false
-      type: object
-      required:
-      - amount
-      - occurred_on
-      description: 'What a person types for a purchase with no paper. The note''s text is
-        its
-
-        supplier or description.'
     UnavailableLanding:
       properties:
         state:
