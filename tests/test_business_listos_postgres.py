@@ -24,14 +24,20 @@ from psycopg.types.json import Jsonb
 
 from tests import test_business_scope_switch_routes_postgres as scope
 from tests import test_financial_accounts_postgres as shared
-from tests.business.receipt_stub import ReceiptStub, receipt_details, receipt_purchase
+from tests.business.receipt_stub import (
+    ReceiptStub,
+    receipt_date,
+    receipt_details,
+    receipt_month,
+    receipt_purchase,
+)
 from tests.business.test_business_api import RECEIPT
 from tests.business.test_business_email_api import WEBHOOK, signed
 from tests.business_accept_support import accept
 from tests.business_reading_support import ROUTE
 from tests.document_reads_support import leave_reads_waiting
 from tests.test_business_approve_unpaid_postgres import _declaration
-from tests.test_business_fiscal_routes_postgres import _known
+from tests.test_business_fiscal_routes_postgres import _known, dgii_file
 from tests.test_business_reading_setting_postgres import (
     _email,
     _email_runtime,
@@ -368,6 +374,71 @@ def test_a_receipt_with_no_amount_needs_a_person(rig) -> None:  # noqa: ANN001
     receipt = _read(rig, {"total": None, "amount": None})
     assert _group(rig, receipt)[0] == "attention"
     assert _counts(rig) == (0, 1)
+
+
+def _top_half(rig, named: dict) -> str:  # noqa: ANN001
+    """One upload the stub reads as the top half of a long receipt: the read
+    says it is cut off, names the supplier as ``named`` does, and has no
+    total, no price and no purchase row. The receipt's id."""
+
+    index = next(rig.reads)
+    rig.stub.complete = False
+    rig.stub.rows = []
+    rig.stub.details = {
+        "merchant": f"FERRETERIA {index}",
+        "occurred_on": receipt_date(),
+        **named,
+    }
+    uploaded = _upload(rig, RECEIPT + index.to_bytes(4, "big"))
+    assert uploaded.status_code == 200, uploaded.text
+    return uploaded.json()["id"]
+
+
+@pytest.mark.parametrize(
+    ("named", "record"),
+    [
+        pytest.param({"rnc": SUPPLIER}, True, id="an RNC"),
+        pytest.param({"ncf": "B0100000095"}, True, id="an NCF"),
+        pytest.param({"ecf": ECF}, True, id="an e-NCF"),
+        pytest.param({}, False, id="a merchant only"),
+    ],
+)
+def test_a_cut_off_receipt_with_no_total_is_a_record_when_it_names_its_supplier(
+    rig,  # noqa: ANN001
+    named: dict,
+    record: bool,
+) -> None:
+    receipt = _top_half(rig, named)
+
+    assert _group(rig, receipt) == ("attention", "check_details")
+    assert _label(rig, receipt) == "needs_attention"
+    assert _counts(rig) == (0, 1)
+    assert (_named(rig, receipt)["draft_id"] is not None) is record
+
+
+def test_the_top_half_of_a_long_receipt_is_never_accepted_and_adds_no_money(rig) -> None:  # noqa: ANN001
+    receipt = _top_half(rig, {"rnc": SUPPLIER, "ncf": "B0100000094"})
+    item = _named(rig, receipt)
+    dossier = _get(rig, f"/business/drafts/{item['draft_id']}/dossier")
+    facts = dossier["facts"]
+    assert (facts["amount"]["state"], facts["fiscal"]["rnc"]["value"]) == (
+        "unknown",
+        SUPPLIER,
+    )
+    assert facts["fiscal"]["ncf"]["value"] == "B0100000094"
+    assert "missing_amount" in dossier["listo_gaps"]
+    assert dossier["approval_available"] is False
+
+    assert [outcome for outcome, _ in _results(_approve_many(rig, [item]))] == ["refused"]
+    alone = _approve_alone(rig, item)
+    assert alone.status_code == 422, alone.text
+    assert _state(item)[0] == "open"
+    assert _money(rig) == 0
+    assert _ledger(rig) == []
+    first, last = receipt_month()
+    month = {"from": first.isoformat(), "to": last.isoformat()}
+    assert _get(rig, "/business/overview", **month)["totals"] == []
+    assert dgii_file(rig, "purchase") == []
 
 
 def test_a_read_with_an_issue_needs_a_person(rig) -> None:  # noqa: ANN001

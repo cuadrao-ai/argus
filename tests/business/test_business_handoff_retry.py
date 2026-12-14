@@ -182,6 +182,14 @@ def test_an_error_the_read_itself_produced_keeps_its_own_blocker():
     assert receipt.preparable is False and receipt.enterable is True
 
 
+#: The top half of a long receipt: it names its supplier and has no total.
+_IDENTITY = {
+    "rnc_no_total": dict(rnc="199990021"),
+    "ncf_no_total": dict(ncf="B0100000001"),
+    "ecf_no_total": dict(ecf="E310000000001"),
+}
+
+
 def _saved_read(kind: str) -> ExtractionBatch:
     """One saved read of each refusal shape the hand-off can meet again."""
 
@@ -212,6 +220,13 @@ def _saved_read(kind: str) -> ExtractionBatch:
             candidates=(),
             receipt=ReceiptDetails(total="1500.00", currency="DOP", ncf="B0100000001"),
         )
+    if kind in _IDENTITY:
+        return ExtractionBatch(
+            complete=False,
+            readable=True,
+            candidates=(),
+            receipt=ReceiptDetails(merchant="Colmado La Esquina", **_IDENTITY[kind]),
+        )
     raise AssertionError(kind)
 
 
@@ -237,6 +252,10 @@ _READS = {
         receipt=_RECEIPT | dict(total="0.00"),
     ),
     "leading_zero_total": dict(complete=False, receipt=_RECEIPT | dict(total="01180.00")),
+    **{
+        kind: dict(complete=False, receipt=dict(merchant="Colmado La Esquina") | fields)
+        for kind, fields in _IDENTITY.items()
+    },
 }
 
 
@@ -292,6 +311,9 @@ def test_a_receipt_offers_another_hand_off_only_when_it_would_make_a_draft(
         ("unreadable", "unreadable", False),
         ("no_receipt", "not_a_receipt", False),
         ("ncf_bill", "interrupted", True),
+        ("rnc_no_total", "interrupted", True),
+        ("ncf_no_total", "interrupted", True),
+        ("ecf_no_total", "interrupted", True),
     ],
 )
 async def test_a_retry_replays_the_saved_read_and_never_reads_again(
@@ -302,12 +324,14 @@ async def test_a_retry_replays_the_saved_read_and_never_reads_again(
 ):
     """A second prepare never asks the provider: the saved read is the only
     read a document has. A read the hand-off still refuses ends in the same
-    refusal. A fiscal bill replays and finishes."""
+    refusal. A fiscal bill, or a receipt with no total that names its
+    supplier, replays and finishes."""
 
     service, bridge, extractor, _ = document_bridge
     saved = _saved_read(kind)
     extractor.extract.return_value = saved
-    if kind == "ncf_bill":
+    replays = kind == "ncf_bill" or kind in _IDENTITY
+    if replays:
         bridge.prepare_attachment.side_effect = [
             ActionError("invalid_input", "receipt_requires_review"),
             None,
@@ -335,7 +359,7 @@ async def test_a_retry_replays_the_saved_read_and_never_reads_again(
     batch = service.store.get(user_id=owner, connection_id=uploaded.connection_id)
     shown = compose(draft, batch, [], read_pending=False)
     assert (shown.attention, shown.preparable) == (attention, preparable)
-    if kind == "ncf_bill":
+    if replays:
         outcome = await service.resume(
             user_id=owner, connection_id=uploaded.connection_id, scope=scope
         )

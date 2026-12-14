@@ -570,6 +570,68 @@ def test_a_receipt_total_that_names_no_currency_becomes_a_draft(
 
 
 @pytest.mark.parametrize(
+    ("named", "currency"),
+    [
+        ({"rnc": "199990021"}, None),
+        ({"ncf": "B0100000001"}, "DOP"),
+        ({"ecf": "E310000000001"}, "DOP"),
+        ({"rnc": "199990021", "ncf": "B0100000001"}, "DOP"),
+        ({}, "refused"),
+        ({"rnc": "  ", "ncf": "", "ecf": None}, "refused"),
+    ],
+    ids=["rnc", "ncf", "e-ncf", "rnc-and-ncf", "merchant-only", "blank-numbers"],
+)
+def test_an_incomplete_receipt_with_no_total_is_a_draft_when_it_names_its_supplier(
+    checked, monkeypatch, faker, named, currency
+):
+    """The top half of a long receipt, cut off before its total, becomes a
+    draft with the amount left for a person when the read names the supplier
+    RNC, the NCF or the e-NCF. A read that names only a merchant is refused."""
+
+    from argus.domain.business.actions import mutations, sources
+    from argus.domain.ingestion.documents.extractor import batch_from_result
+    from argus.domain.ingestion.documents.models import ExtractionResult
+
+    _, tx, binding, row = checked
+    draft = DocumentDraft.model_validate(row["draft"])
+    tx.context.owner_id = str(binding.owner_id)
+    merchant = faker.company()
+    result = ExtractionResult.model_validate(
+        dict(
+            complete=False,
+            readable=True,
+            pages_read=[1],
+            observations=[],
+            receipt=dict(merchant=merchant, **named),
+        )
+    )
+    batch = batch_from_result(
+        result, draft.sha256, draft.connection_id, draft.created_at, 1
+    )
+    monkeypatch.setattr(sources, "record_source", lambda *args: uuid4())
+    save = Mock()
+    monkeypatch.setattr(mutations, "save_revision", save)
+
+    if currency == "refused":
+        with pytest.raises(ActionError, match="receipt_requires_review"):
+            mutations.prepare_attachment(tx, None, batch, draft, binding.actor)
+        save.assert_not_called()
+        return
+    mutations.prepare_attachment(tx, None, batch, draft, binding.actor)
+
+    after = save.call_args.args[3]
+    assert (after.amount.state, after.amount.value) == ("unknown", None)
+    assert (after.counterparty.state, after.counterparty.value) == ("known", merchant)
+    for field in ("rnc", "ncf", "ecf"):
+        fact = getattr(after.fiscal, field)
+        read = named.get(field)
+        assert (fact.state, fact.value) == (
+            ("known", read) if read else ("unknown", None)
+        ), field
+    assert after.currency.value == currency
+
+
+@pytest.mark.parametrize(
     ("path", "total", "amount"),
     [
         ("purchase-row", "0.00", None),
