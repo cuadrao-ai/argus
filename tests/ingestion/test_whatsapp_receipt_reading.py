@@ -2,6 +2,7 @@
 receipt-reading setting is on."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import Mock
@@ -12,7 +13,7 @@ from argus.domain.business.access import InMemoryAccessStore
 from argus.domain.business.spaces import InMemorySpaceStore, PostgresSpaceStore
 from argus.domain.ingestion.connections import InMemoryConnectionRepository
 from argus.domain.ingestion.contract import ImportCandidate, SourceRef
-from argus.domain.ingestion.documents.models import ExtractionBatch
+from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
     DocumentsService,
@@ -21,7 +22,7 @@ from argus.domain.ingestion.documents.store import InMemoryDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.sink import SubmitResult
 from argus.domain.ingestion.whatsapp.ai_consent import LINK_DISCLOSURES
-from argus.domain.ingestion.whatsapp.held import held_files
+from argus.domain.ingestion.whatsapp.held import HeldFile, held_files
 from argus.domain.ingestion.whatsapp.senders import SenderBusinesses
 from argus.domain.ingestion.whatsapp.store import InMemoryWhatsAppStore
 from faker import Faker
@@ -218,6 +219,69 @@ async def test_a_switch_turned_off_while_the_source_is_read_stops_before_the_pro
     assert world.transport.read_ids() == ["wamid.READ-LATE"]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("party", "printed", "matches"),
+    [
+        pytest.param("buyer_rnc", "RNC: {rnc}", True, id="labeled-buyer"),
+        pytest.param("buyer_rnc", "{rnc}", True, id="bare-buyer"),
+        pytest.param("rnc", "RNC: {rnc}", True, id="labeled-issuer"),
+        pytest.param("buyer_rnc", "RNC: no legible", False, id="no-clean-rnc"),
+    ],
+)
+async def test_held_file_routes_by_the_tax_id_as_printed(
+    faker: Faker, monkeypatch: pytest.MonkeyPatch, party: str, printed: str, matches: bool
+) -> None:
+    world, _, _ = await _world(on=True)
+    [target] = world.store.eligible_businesses(world.alice)
+    other = replace(target, space_id=str(faker.uuid4()), grant_id=str(faker.uuid4()))
+    target_rnc, other_rnc = faker.numerify("1########"), faker.numerify("2########")
+    senders = Mock(spec=SenderBusinesses)
+    senders.eligible_businesses.return_value = (target, other)
+    monkeypatch.setattr(
+        "argus.domain.ingestion.whatsapp.senders.postgres_senders", lambda db: senders
+    )
+    db = Mock()
+    db.execute.return_value.fetchall.return_value = [
+        (target.space_id, target_rnc),
+        (other.space_id, other_rnc),
+    ]
+    row = HeldFile(
+        id=str(faker.uuid4()),
+        user_id=world.alice,
+        sender_link_id=str(faker.uuid4()),
+        provider_message_key=faker.binary(length=32),
+        connection_id=str(faker.uuid4()),
+        reason="no_match",
+        held_at=world.clock.now,
+    )
+    batch = ExtractionBatch(
+        candidates=(),
+        receipt=ReceiptDetails.model_validate(
+            {"total": "100.00", "currency": "DOP", party: printed.format(rnc=target_rnc)}
+        ),
+        readable=True,
+        complete=True,
+    )
+    outcome = Mock()
+    adopt = Mock(return_value=(outcome, None))
+    monkeypatch.setattr(world.documents, "_adopt_locked", adopt)
+
+    result = world.documents._route_held(db, row, batch, new_delivery=False)
+
+    if matches:
+        assert result == (target.space_id, outcome)
+        adopt.assert_called_once_with(db, row, target)
+    else:
+        assert result is None
+        adopt.assert_not_called()
+        assert db.execute.call_args.args[1] == (
+            "no_buyer_rnc",
+            world.alice,
+            row.connection_id,
+        )
+
+
 def _legacy_link(webhook: Webhook, faker: Faker) -> None:
     """Replace the fixture's current link with the pre-consent row shape."""
     old = webhook.store.destination_link(destination_owner_id=webhook.owner)
@@ -261,13 +325,21 @@ async def _post_one_file(webhook: Webhook, faker: Faker) -> None:
 @pytest.mark.skipif(not DSN, reason="Disposable database required")
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "since_linking", ["no_consent_row", "revoked_row", "new_notice", "new_model"]
+    ("since_linking", "buyer_print"),
+    [
+        ("no_consent_row", "{rnc}"),
+        ("revoked_row", "{rnc}"),
+        ("new_notice", "{rnc}"),
+        ("new_model", "{rnc}"),
+        pytest.param("new_notice", "RNC: {rnc}", id="labeled-buyer"),
+    ],
 )
 async def test_a_linked_phone_is_read_and_routed_by_rnc(
     webhook: Webhook,
     faker: Faker,
     monkeypatch: pytest.MonkeyPatch,
     since_linking: str,
+    buyer_print: str,
 ) -> None:
     extra, _ = PostgresSpaceStore(webhook.pool).create_additional(
         webhook.owner, faker.company(), "DO", str(faker.uuid4())
@@ -295,7 +367,7 @@ async def test_a_linked_phone_is_read_and_routed_by_rnc(
         [buyer_rnc] = db.execute(
             "select business_rnc from public.spaces where id=%s", (extra.id,)
         ).fetchone()
-    extractor = BuyerExtractor(buyer_rnc)
+    extractor = BuyerExtractor(buyer_print.format(rnc=buyer_rnc))
     monkeypatch.setattr(webhook.documents, "extractor", extractor)
     webhook.clock.now = datetime.now(timezone.utc)
 

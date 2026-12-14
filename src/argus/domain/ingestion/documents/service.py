@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Protocol
 from loguru import logger
 
 from argus.domain.business.document_type import DocumentType
+from argus.domain.business.fiscal_identity import printed_tax_id
 from argus.domain.business.read_budget import HELD_READ_REFUSAL, READ_BUDGET_REFUSALS
 from argus.domain.ingestion.connections import (
     LIVE,
@@ -1584,8 +1585,10 @@ class DocumentsService:
             qr = batch.dgii_qr if batch else None
             route = route_document(
                 identities,
-                issuer=issuer_tax_id(qr, receipt.rnc if receipt else None),
-                buyer=buyer_tax_id(qr, receipt.buyer_rnc if receipt else None),
+                issuer=issuer_tax_id(qr, printed_tax_id(receipt.rnc) if receipt else None),
+                buyer=buyer_tax_id(
+                    qr, printed_tax_id(receipt.buyer_rnc) if receipt else None
+                ),
             )
         if isinstance(route, BusinessSpace):
             assigned, _ = self._adopt_locked(db, row, grants[route.space_id])
