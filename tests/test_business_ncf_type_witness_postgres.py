@@ -168,20 +168,24 @@ def registros_row(service, context, draft, **filters):
     return next((row for row in rows if str(row.draft_id) == str(draft)), None)
 
 
-def correct_number(service, context, draft, number):
-    """A person fixes the accepted record's number and gives its 606 answers."""
+def correct_number(service, context, draft, number, **answers):
+    """A person fixes the accepted record's number. Their review sends the 606
+    as it shows it, its ITBIS included, with the answers they give."""
 
+    view = service.dossier(context, draft)
     result = service.review(
         context,
         draft,
         ReviewDraft(
-            version=service.dossier(context, draft).version,
+            version=view.version,
             dgii=FiscalReview.model_validate(
                 {
-                    "fiscal": {"rnc": SUPPLIER, "ncf": number, "itbis": "180.00"},
-                    "declaration": saved_declaration(
-                        category="09", services_amount="0.00", goods_amount="1000.00"
-                    ),
+                    "fiscal": {
+                        "rnc": SUPPLIER,
+                        "ncf": number,
+                        "itbis": view.facts.fiscal.itbis.value,
+                    },
+                    "declaration": {**view.dgii.model_dump(), **answers},
                 }
             ),
         ),
@@ -213,8 +217,14 @@ def test_a_consumer_number_its_qr_calls_a_credit_is_held_until_fixed(actions):  
     assert lines == []
     assert [issue["code"] for issue in issues] == ["fiscal_ncf_type_differs"]
 
+    # As a credit number the record is a 606 line, and it never had the answers.
     correct_number(service, context, draft, READ)
     assert "ncf_type_differs" not in dict(flags(service.dossier(context, draft)))
+    row = registros_row(service, context, draft)
+    assert (row.ready, row.missing) == (False, ("expense_type_missing", "payment_method_missing"))
+    assert service.dossier(context, draft).missing == row.missing
+
+    correct_number(service, context, draft, READ, category="09", payment_method="03")
     row = registros_row(service, context, draft)
     assert (row.ready, row.missing) == (True, ())
     lines, issues = lines_606(service, context)
