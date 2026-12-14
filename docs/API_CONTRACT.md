@@ -4665,14 +4665,19 @@ accept path recorded.
   hand-off refuses it, the attention names that refusal and `preparable` is
   false, because another read replays the same saved read: `unreadable` for an
   unreadable read (`readable` false), `not_a_receipt` for a read with no
-  receipt object and no purchase amount, or a complete receipt whose only rows
-  are notices or statement periods, and `check_details` for an incomplete
-  receipt with no amount (`receipt_requires_review`). A readable read with an
+  receipt object and no purchase amount, or a receipt that is complete or
+  names its supplier and whose only rows are notices or statement periods,
+  and `check_details` for an incomplete receipt with no amount that names no
+  supplier RNC, NCF or e-NCF on `batch.receipt` (`receipt_requires_review`).
+  A readable read with an
   amount a person can review is never refused: a fiscal bill (an NCF and a
   plain total on `batch.receipt`), a positive priced amount, or a positive
   receipt total or purchase row that names no currency. It becomes a review
   draft: a fiscal receipt that names no currency takes DOP by default, any
-  other keeps the currency unknown. A read amount is parsed where it enters
+  other keeps the currency unknown. An incomplete receipt with no amount that
+  names the supplier RNC, the NCF or the e-NCF, such as the top half of a long
+  receipt, is never refused either: it becomes an open record with the amount
+  unknown, which no accept takes until a person enters it. A read amount is parsed where it enters
   the draft: a leading zero is dropped, and zero, a negative, or text the
   facts cannot hold leaves the amount unknown for a person (the server logs
   `business_post_read_rule ... rule=read_amount_unknown`).
@@ -4876,7 +4881,7 @@ accept path recorded.
   `not_a_receipt` (a statement, a payment notice, or a file with no receipt
   object and no purchase amount), `several_purchases` (several or ambiguous purchases), `source_unavailable`,
   `check_details` (a purchase is ready but the read was incomplete, or an
-  incomplete receipt has no amount),
+  incomplete receipt has no amount and names no supplier RNC, NCF or e-NCF),
   `read_budget_day` or `read_budget_month` (the Business's read budget for
   the day or the month was spent before this read could start; `error_code`
   is `business_read_budget_day` or `business_read_budget_month`, the receipt

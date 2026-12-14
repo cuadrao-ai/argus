@@ -1040,8 +1040,9 @@ def read_refusal(batch: ExtractionBatch) -> str | None:
     review is not: a fiscal bill, a positive priced amount, a positive receipt
     total that names no currency, or a positive purchase row. It becomes a
     review draft. Otherwise a read with no receipt is not a receipt, an
-    incomplete receipt is refused for review, and a complete receipt with only
-    notice rows is not a receipt. Any other complete receipt becomes a draft.
+    incomplete receipt that names no supplier RNC, NCF or e-NCF is refused for
+    review, and a receipt with only notice rows is not a receipt. Any other
+    receipt becomes a draft, with the amount left for a person.
     """
 
     from argus.domain.ingestion.documents.extractor import ncf_bill, review_amount
@@ -1056,9 +1057,13 @@ def read_refusal(batch: ExtractionBatch) -> str | None:
         or any(_read_amount(row.amount) is not None for row in rows)
     ):
         return None
-    if batch.receipt is None:
+    receipt = batch.receipt
+    if receipt is None:
         return "not_a_receipt"
-    if batch.complete is not True:
+    names_supplier = any(
+        number and number.strip() for number in (receipt.rnc, receipt.ncf, receipt.ecf)
+    )
+    if batch.complete is not True and not names_supplier:
         return "receipt_requires_review"
     if not rows and _notice_only(batch):
         return "not_a_receipt"
