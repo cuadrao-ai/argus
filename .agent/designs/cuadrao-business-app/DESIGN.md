@@ -1961,6 +1961,15 @@ calculates them and no person may enter them. Their tooltips are
   (B12), Gastos menores (E43, B13), Regímenes especiales (E44, B14),
   Gubernamental (E45, B15), Exportaciones (E46, B16), Pagos al exterior (E47,
   B17).
+- The NCF or e-CF row warns when its number names another type than its
+  document: the receipt's QR, or with no QR the number as the reader read it.
+  The amber triangle's tooltip is «Revisa el NCF», and the problem list says
+  the same title with no text line. Other digits of the same type raise
+  nothing. A record typed by hand has no document and is never flagged.
+  Against the QR the record stays out of the 606 until the number is fixed,
+  whatever type the number names: an accepted E32 whose QR says E31 shows
+  «NCF con error» alone in Registros and counts in «Faltan datos».
+  Against the read, Aceptar de todos modos clears it. No card shows it.
 - Reporte 606: Tipo de gasto and Forma de pago as pick rows. Neither blocks
   Aceptar. A purchase on a consumer comprobante (E32, B02) has no 606 answers
   (`kept_off_606`): it shows no Reporte 606 card, here or on Datos fiscales.

@@ -18877,6 +18877,7 @@ components:
           enum:
           - rnc_check_digit
           - ncf_malformed
+          - ncf_type_differs
           - itbis_high
           - amounts_mismatch
         field:

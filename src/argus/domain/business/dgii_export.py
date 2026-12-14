@@ -27,6 +27,7 @@ from argus.domain.business.dgii_line import (
     hard_rejects,
     line_review,
     missing_items,
+    qr_hold,
 )
 from argus.domain.business.dgii_validation import (
     DECLARABLE_CURRENCY,
@@ -140,6 +141,9 @@ def _collect_issues(
     captured_on: date,
     registry: RncRegistry,
 ) -> list[dict]:
+    held = qr_hold(record)
+    if held is not None:
+        return [held]
     return (
         record_issues(record, originals, filer_identity=rnc, period_end=end)
         + hard_rejects(record, registry)
@@ -280,7 +284,7 @@ def fiscal_manifest(
             warnings.extend(line_warnings)
 
         ncf = fact_value(record, "ecf") or fact_value(record, "ncf")
-        consumer = form == "606" and kept_off_606(ncf)
+        consumer = form == "606" and kept_off_606(ncf) and qr_hold(record) is None
         if not declarable(record.currency):
             if is_sin_comprobante(record.facts):
                 item.update(disposition="excluded", reason="no_fiscal_number")
