@@ -684,7 +684,8 @@ def test_a_stuck_fiscal_receipt_with_no_currency_recovers_without_a_new_read(
     whose stored read has a total, an e-CF, an RNC and ITBIS, names no currency,
     and carries only ``incomplete_extraction``. One "Leer de nuevo" and the
     worker replay that stored read: it becomes a DOP draft the owner approves.
-    The same read with no total ends in its own refusal. Neither reads again."""
+    The same read with no total and only an unclassified row is not a receipt,
+    as a complete read of it is (#2884). Neither reads again."""
 
     from workflows.document_job import postgres_documents_service
 
@@ -756,11 +757,8 @@ def test_a_stuck_fiscal_receipt_with_no_currency_recovers_without_a_new_read(
     status, code = _connection_state(receipt_id)
     assert STUCK not in (code, detail["error_code"])
     if ending == "refused":
-        assert (status, code) == ("error", "receipt_requires_review")
-        assert (detail["error_code"], detail["draft_id"]) == (
-            "receipt_requires_review",
-            None,
-        )
+        assert (status, code) == ("error", "not_a_receipt")
+        assert (detail["error_code"], detail["draft_id"]) == ("not_a_receipt", None)
         return
     assert (status, code) == ("active", None)
     dossier = web.client.get(
