@@ -140,10 +140,15 @@ def _alone(tx: ActionTransaction, ids: Sequence[UUID]) -> set[UUID]:
     }
 
 
-def joinable(tx: ActionTransaction, facts: Mapping[str, BusinessFacts]) -> set[str]:
+def joinable(
+    tx: ActionTransaction,
+    facts: Mapping[str, BusinessFacts],
+    senders: Mapping[str, str | None] | None = None,
+) -> set[str]:
     """The records a person may join to another file, of the open records
     whose facts are given. The one rule: the list, the record view and both
-    commands read it, and the web only renders the answer.
+    commands read it, and the web only renders the answer. ``senders``: each
+    record's ``email_draft_standings``, when the caller read them already.
 
     The switch is on, a person who may prepare asks, and the Business's
     reading is on. The record has one file of its own (``_alone``), it is no
@@ -158,10 +163,11 @@ def joinable(tx: ActionTransaction, facts: Mapping[str, BusinessFacts]) -> set[s
         for key, record in facts.items()
         if UUID(key) in alone and not refund_shaped(record)
     ]
-    senders = email_draft_standings(
-        tx.connection, str(tx.context.actor.space_id), wanted, hold=not tx.read_only
-    )
-    return {key for key in wanted if sender_refusal(senders.get(key)) is None}
+    if senders is None:
+        senders = email_draft_standings(
+            tx.connection, str(tx.context.actor.space_id), wanted, hold=not tx.read_only
+        )
+    return {key for key in wanted if sender_refusal(senders[key]) is None}
 
 
 def require_joinable(tx: ActionTransaction, events: Sequence[ImportEvent]) -> None:

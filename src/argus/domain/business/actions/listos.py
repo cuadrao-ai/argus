@@ -276,7 +276,8 @@ def draft_standings(
 def linked_standings(
     tx: ActionTransaction, drafts: Mapping[str, list[dict[str, Any]]]
 ) -> dict[str, DraftStanding]:
-    """The standings of the open drafts these receipt rows link."""
+    """The standings of the open drafts these receipt rows link. Each carries
+    its sender, which the join check reads."""
 
     wanted = {
         str(row["id"])
@@ -289,6 +290,7 @@ def linked_standings(
     return draft_standings(
         tx,
         tx.imports.events_of(("open",), sorted(wanted), []),
+        every_gap=True,
         live_siblings=True,
         arrivals={
             row["id"]: row["arrival"]
