@@ -1689,7 +1689,14 @@ the label to a tone in `ReceptionStatus.tsx` and decides no label of its own.
 - Every row has one quiet pill, **Abrir**, with the same label and width in every
   state. Abrir and the row click open the record. A receipt with no draft opens
   its original and its reason, with no form.
-- Checkboxes are only on Listos, for owners. Aprobar, Aprobar todos and the
+- Listos has checkboxes for Aceptar. Por resolver has a checkbox column for Unir
+  while the server joins files. A row the server lets join has a box. Every
+  other row keeps a blank slot. A box turns off only while two others are
+  ticked. With two ticked, the bar offers Unir. The server decides which rows
+  join: an open record with one file of its own, whatever its read left. A
+  "No se pudo leer" row, a credit note, a record read from its QR and a record
+  from an unverified sender have no box. While the Business's reading is off, no
+  row has a box. Aprobar, Aprobar todos and the
   accountant's Revisar recibos are quiet. The confirm step keeps its emphasis.
 - An email is only how a receipt arrived (Lucas, October 20, 2026). Once it
   saves a receipt, that receipt is the row. An email is a row of its own only
@@ -1839,6 +1846,18 @@ deletes the document with a reason, and stores the reason on the deletion
 marker.
 
 ### Receipt detail
+
+One part uses the centered document viewer. Two parts stack from the top, in server arrival order, each with its part and channel label.
+
+Two joined files are read once, together, and that reading is the record's.
+The record keeps what it had until that read lands. While it runs, the record
+says "Leyendo…". When the read limit holds it, the record says
+"Se lee mañana · Hoy se alcanzó el límite de lecturas.". When it fails, the
+record says "No pudimos leer la parte nueva · Nada cambió." and the footer shows
+"Leer de nuevo" in place of the accept buttons, when the server offers the read
+again. Until that read lands, the record view accepts nothing, by button or by
+shortcut. A value a person typed stays. No notice compares one file with the
+other.
 
 Every receipt that Cuadrao sorted automatically shows why it was sorted that way.
 
@@ -2041,6 +2060,11 @@ full timestamp and, when the server names one, who did it.
 the actions sit on the right.
 
 - Más holds the less frequent actions: Agregar nota when typed notes are on,
+  Agregar otra parte or Separar only when the respective server action is available,
+  so Agregar otra parte hides while the Business's reading is off. A file the
+  Business already holds answers "Ya estaba guardado.". Separar puts back both
+  records as they were before the join and asks first when changes made by hand
+  would be lost,
   the Personal switch, "Incluir en el 606" under it on a Personal record the
   606 question applies to (`fiscal_question_applies`, from the server), the
   Venta switch when the server lets the type change, and "Eliminar documento"

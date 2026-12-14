@@ -1,3 +1,4 @@
+import partMedia from "@cuadrao/shared/receipt-part-media-types.json";
 import type {
   BusinessAccount,
   BusinessExpense,
@@ -22,7 +23,8 @@ import { sampleSetup } from "./inicio/setup-fixture";
  * amount is invented; the preview labels itself as sample data.
  */
 
-const sampleReceiptLimits = { max_bytes: 10 * 1024 * 1024, media_types: ["application/pdf", "image/jpeg", "image/png"] };
+const sampleReceiptMedia = ["application/pdf", "image/jpeg", "image/png"];
+const sampleReceiptLimits = { max_bytes: 10 * 1024 * 1024, media_types: sampleReceiptMedia, part_media_types: partMedia };
 
 const ACCOUNTS: BusinessAccount[] = [
   { id: "acct-ops", nickname: "Cuenta corriente", type: "checking", currency: "DOP" },
@@ -598,6 +600,8 @@ export function createFixtureBusinessDataSource(
         settlement_available: false,
         // The server's default: a typed note starts no draft.
         typed_notes_available: false,
+        // The server's default: no two files are joined as one receipt.
+        receipt_parts_available: false,
         receiving_channels: { email: { available: true }, whatsapp: { available: true, linked: true, last4: "4821" } },
         receipt_limits: sampleReceiptLimits,
         receipt_reading: receiptReading ? fixtureReceiptReading(receiptReading) : null,

@@ -2493,6 +2493,8 @@ stand-in such as "Member". The dossier's `history[].actor` and
 `approval_result.actor` are `{actor_id, actor_kind, grant_id, issuer_id,
 display_name, email, shown_as, issuer_display_name, issuer_email,
 issuer_shown_as}`.
+`history` lists revisions from oldest to newest by saved event time, with
+version breaking a same-instant tie.
 A recorded `approval_result` carries `activity_id`, the approving `actor`,
 `reviewed_version` (the draft version the approval named, which also counts
 approvals and settlements), `approved_revision` (the latest `history` version
@@ -2558,6 +2560,94 @@ no source of its own. That revision saves the declaration the review showed,
 the answers the app filled in included, so it holds no edit of the person's.
 History shows the approval's own line in its place. The field is excluded from
 the model-facing dossier.
+
+**Receipt parts.** Joining two files as one receipt ships behind
+`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`, which is off by default. While it is
+off, the three writes below answer 404 `business_receipt_parts_unavailable`,
+the workspace reports `receipt_parts_available: false`, and no row or dossier
+offers a part action. A record that was joined before stays one record.
+
+All three writes require a live member with `prepare` and an
+`Idempotency-Key`. An accepted, accepting or deleted draft refuses the write.
+A foreign draft is not found. A viewer can read the result but cannot change it.
+
+One server guard decides which records can be joined, and the list, the dossier
+and both commands use it. A record can be joined when it is open, it has exactly
+one original file of its own, in one of the workspace's
+`receipt_limits.part_media_types`, with its content still stored, and that file
+has a record whatever its read left, a cut-off reading included. Three records
+have no join: a credit note, a record whose reading was kept from its QR, and a
+record from an unverified sender. A file with no record cannot be joined. The
+Business's reading must be on. A record the guard refuses answers 422
+`business_parts_unavailable`.
+
+- `POST /business/drafts/join` takes `{draft_ids: [a,b]}`: two distinct records
+  that the guard allows. The record a person edited is kept. If neither or both
+  were edited, the earlier arrival is kept. The other record leaves Bandeja.
+- `POST /business/drafts/{draft_id}/parts` takes one multipart `file` for a
+  record the guard allows. It returns `draft_id`, `version` and `receipt_id`.
+  It accepts only `receipt_limits.part_media_types` (PDF, JPEG and PNG). Other
+  types answer 415 `document_media_type_unsupported` without saving the file. A
+  file the Business already holds answers 422
+  `business_parts_file_already_linked`, and nothing changes.
+- `POST /business/drafts/{draft_id}/separate` makes two records again. The kept
+  record returns exactly as it was before the join: its values, its type, its
+  missing fields and its duplicate marks. Changes a person made after the join
+  are not copied. The other record returns as it was. A file that was added as
+  a part becomes its own document and is read at once, like a new upload.
+  Separating does not need the Business's reading to be on.
+
+Both join and add spend one read. The server reads both files together in one
+request, in arrival order, and that one reading is the record's reading. Until
+it lands, the record keeps the reading it had. When it lands, every value an
+earlier reading gave is replaced. A value a person set stays. No value of one
+reading is ever combined with a value of another, so a field the reader cannot
+settle is a missing field with its ordinary reason. Each file keeps its own
+first reading. The read counts once against the Business's read limit, and a
+read the limit holds waits like any other read. A read that ends after the
+files were separated, or after the record was accepted or deleted, changes no
+record.
+
+Both join and add enforce the existing document page limit over the two
+files together, before joining, saving or starting a read. A total above the
+limit answers 422 `document_page_limit`. A record has two files at most.
+
+Deleting a joined record deletes one record: Eliminados shows one row, a
+restore brings back the joined record, and the purge removes both files.
+
+Bandeja reports a `part_count` of one or two per record. `join_available` is
+the guard's answer for that row. Notes and email delivery rows offer no join
+action. `part_origins` lists the channel and viewer-visible
+sender of each file of a joined receipt, in arrival order. Each part has
+`display_fields`: the channel and sender it contributes to joined rows. A
+repeated value contributes only at its first part. Dossier parts use the
+same rule for filename and size as well; the original values stay per part.
+
+The dossier exposes `add_part_available` from the same guard and
+`separate_available` from the separate command's own role, open-state and
+file-count guards. When separation is available, `hand_edits` says whether it
+would discard edits by a person. The dossier's `parts` carry the receipt ID,
+filename, media type, size in bytes, channel, viewer-visible sender, arrival
+and `read_state`, in arrival order. `read_state` says how the one read of both
+files stands, on the file that carries it: `reading`, `read` (the reading is
+the record's), `cant_read`, `held_day` and `held_month` (the read limit), and
+`not_read` (saved without a read). `retry_available` is true when this person
+may ask for that read again, with `POST /business/receipts/{receipt_id}/prepare`
+on that part's `receipt_id`. A reading the reader refused offers no retry.
+While any part's `read_state` is not `read`, every accept of the record (single,
+`approve-listos`, any `accept_gaps`) is refused with 422 `not_listo`, whose
+`gaps` is `["reading"]` for `reading`, `held_day` and `held_month` and
+`["blocked"]` otherwise. Neither gap is confirmable. Until that read lands the
+Bandeja does not list the record as `listo`.
+Supporting files are not parts. Revisions carry `part_change` with the action
+(`added`, `joined` or `separated`), the other receipt and whether separation
+discarded manual edits. `part_other_filename` reads that file's existing name
+in this Business, or is null when no name remains. Activity names each human
+command once.
+
+The 422 reasons are `business_parts_unavailable`,
+`business_parts_two_distinct_required`, `business_parts_two_files_required`,
+`business_parts_record_not_open` and `business_parts_file_already_linked`.
 
 `POST /business/drafts/{draft_id}/duplicate-resolution` takes
 `{version, other_draft_id, other_version, decision}` and `Idempotency-Key`.
@@ -4287,7 +4377,7 @@ accept path recorded.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,
   currencies, invoicing_available,
-  settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types}, receipt_reading, logo_url}`. `settlement_available` is the
+  settlement_available, typed_notes_available, receipt_parts_available, receipt_limits: {max_bytes, media_types, part_media_types}, receipt_reading, logo_url}`. `settlement_available` is the
   server's one answer on Por cobrar and Por pagar, true only while `CUADRAO_BUSINESS_SETTLEMENT_ENABLED`
   is on (default off). While it is false the month close carries no settlement state, its net result
   is final, the open items read and the settlement PATCH are refused with 404

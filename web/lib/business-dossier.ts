@@ -95,6 +95,8 @@ export type BusinessReviewQuestion = {
 export type EditableDossierField = BusinessFactField | "rnc" | "fiscal_number" | "itbis" | "document_type" | "due_on" | "modified_ncf" | "actual_refund";
 
 export type BusinessDraftRevision = {
+  part_change?: { action: "added" | "joined" | "separated"; other_receipt_id: string; hand_edits_lost: boolean } | null;
+  part_other_filename?: string | null;
   before_document_type?: NonNullable<BusinessDossier["document_type"]> | null;
   after_document_type?: NonNullable<BusinessDossier["document_type"]> | null;
   before_due_on?: string | null;
@@ -123,6 +125,16 @@ export type BusinessDraftRevision = {
   reason?: "business_rnc_set" | null;
   /** The person's duplicate decision this revision records, with the other document as the server reads it now. */
   duplicate?: { decision: "different_purchase"; other_draft_id: string; other_counterparty: string | null; other_filename: string | null } | null;
+};
+
+export type ReceiptPart = Pick<RecordOrigin, "filename" | "received_at"> & import("./business-api").ReceiptPartOrigin & {
+  receipt_id: string;
+  media_type: string;
+  size_bytes: number;
+  /** How the one read of two joined files stands, on the file that carries it. */
+  read_state: "reading" | "read" | "cant_read" | "held_day" | "held_month" | "not_read";
+  /** The server lets this person ask for that read again. */
+  retry_available?: boolean;
 };
 
 export type BusinessRecordContext = {
@@ -288,6 +300,10 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   unrecorded_purchases?: number;
   /** Compra (`recibo`) or Venta: the draft's current type. */
   document_type?: "recibo" | "venta";
+  parts?: readonly ReceiptPart[];
+  add_part_available?: boolean;
+  separate_available?: boolean;
+  hand_edits?: boolean;
   /** The type was read from the document, not picked; absent when false. */
   document_type_detected?: boolean;
   /** The server permits changing this document type at the current revision. */

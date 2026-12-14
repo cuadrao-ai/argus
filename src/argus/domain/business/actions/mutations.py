@@ -169,8 +169,8 @@ def save_revision(
     accepted_accounts: FinancialAccountService | None = None,
     unchanged_version: int | None = None,
 ) -> Applied:
-    if before is None and isinstance(after.legal_tip, Unknown) and after.legal_tip.origin is None:
-        after = after.model_copy(update={"legal_tip": Unknown(origin="matched", source_ids=source_ids)})
+    if before is None:
+        after = first_read(after, source_ids)
     if accepted_accounts is None:
         validate_facts(tx, after)
     resolution = dict(event.resolution)
@@ -287,6 +287,16 @@ def save_revision(
         ),
     )
     return Applied(outcome="applied", draft_id=event.id, version=event.version, activity_id=activity_id)
+
+
+def first_read(facts: BusinessFacts, source_ids: tuple[UUID, ...]) -> BusinessFacts:
+    """The facts of a document's first reading as a record holds them."""
+
+    if isinstance(facts.legal_tip, Unknown) and facts.legal_tip.origin is None:
+        return facts.model_copy(
+            update={"legal_tip": Unknown(origin="matched", source_ids=source_ids)}
+        )
+    return facts
 
 
 def revise(
@@ -636,7 +646,60 @@ def prepare_attachment(
     draft: DocumentDraft,
     actor: ActorProvenance,
 ) -> Applied:
+    source_id = receipt_source(tx, draft)
+    now = datetime.now(timezone.utc)
+    if target is None:
+        event, before = new_candidate(tx.context.owner_id, now), None
+    else:
+        event = event_at(tx, target)
+        before = facts_of(event)
+        event = replace(event, version=event.version + 1, updated_at=now)
+    # Only a new read clears its old stamp; human revisions keep it.
+    event = replace(
+        event,
+        resolution={key: value for key, value in event.resolution.items() if key != "read_group"},
+    )
+    read = project_read(tx, event, before, source_id, batch, draft)
+    return save_revision(
+        tx, event, before, read.facts, (source_id,), actor, None, read.purchases,
+        read.total, read.checks, batch.dgii_qr, read.bill_mark,
+        document_type=read.document_type, document_type_detected=read.detected,
+    )
+
+
+@dataclass(frozen=True)
+class AttachmentProjection:
+    facts: BusinessFacts
+    document_type: DocumentType
+    detected: bool
+    purchases: tuple[ReadPurchase, ...]
+    total: str | None
+    checks: EcfVerification | None
+    bill_mark: str | None
+
+
+def receipt_source(tx: ActionTransaction, draft: DocumentDraft) -> UUID:
     from argus.domain.business.contracts.dossier import AttachmentSource
+
+    return sources.record_source(
+        tx,
+        f"attachment:{draft.connection_id}",
+        AttachmentSource(
+            id=uuid4(),
+            channel="web",
+            received_at=draft.created_at,
+            connection_id=draft.connection_id,
+            filename=draft.filename,
+            media_type=draft.media_type,
+        ),
+    )
+
+
+def project_read(
+    tx: ActionTransaction, event: ImportEvent, before: BusinessFacts | None, source_id: UUID,
+    batch: ExtractionBatch, draft: DocumentDraft,
+) -> AttachmentProjection:
+    """The original reading, by the same projection a newly captured file uses."""
     from argus.domain.ingestion.documents.extractor import (
         fiscal_facts_from_receipt,
         kept_from_qr,
@@ -671,36 +734,12 @@ def prepare_attachment(
     )
     read_total = batch.receipt.total if ambiguous and batch.receipt is not None else None
     candidate = read.candidate
-    source_id = sources.record_source(
-        tx,
-        f"attachment:{draft.connection_id}",
-        AttachmentSource(
-            id=uuid4(),
-            channel="web",
-            received_at=draft.created_at,
-            connection_id=draft.connection_id,
-            filename=draft.filename,
-            media_type=draft.media_type,
-        ),
-    )
-    now = datetime.now(timezone.utc)
-    if target is None:
-        event, before = new_candidate(tx.context.owner_id, now), None
-    else:
-        event = event_at(tx, target)
-        before = facts_of(event)
-        event = replace(event, version=event.version + 1, updated_at=now)
     values = {
         "amount": _read_amount(candidate.amount),
         "currency": candidate.currency,
         "occurred_on": candidate.occurred_on,
         "kind": _kind(candidate.kind_hint),
     }
-    # Only a new read clears its old stamp; human revisions keep it.
-    event = replace(
-        event,
-        resolution={key: value for key, value in event.resolution.items() if key != "read_group"},
-    )
     if candidate.amount is not None and values["amount"] is None:
         logger.info(
             "business_post_read_rule draft_id={} rule=read_amount_unknown", event.id
@@ -793,28 +832,13 @@ def prepare_attachment(
             logger.info("business_venta_issuer_rnc_cleared detected={}", detected)
     after = kind_follows_type(after, document_type, (source_id,), typed_origin)
     require_type_kind(document_type, after)
-    return save_revision(
-        tx,
-        event,
-        before,
-        after,
-        (source_id,),
-        actor,
-        None,
-        read_purchases,
-        read_total,
+    return AttachmentProjection(
+        after, document_type, detected, read_purchases, read_total,
         record_qr_checks(
-            batch.ecf_checks,
-            batch.dgii_qr,
-            after,
-            read_total,
-            amount_is_total=amount_is_total,
-            rnc_side=other.side,
+            batch.ecf_checks, batch.dgii_qr, after, read_total,
+            amount_is_total=amount_is_total, rnc_side=other.side,
         ),
-        batch.dgii_qr,
         _due_notice_mark(batch, bill=read.bill, booked_from_bill=read.booked_from_bill),
-        document_type=document_type,
-        document_type_detected=detected,
     )
 
 

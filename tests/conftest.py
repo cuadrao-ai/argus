@@ -118,6 +118,12 @@ def typed_notes_on(monkeypatch):
 
 
 @pytest.fixture
+def receipt_parts_on(monkeypatch):
+    """Unificar on, for a flow that joins two files as one receipt."""
+    monkeypatch.setenv("CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED", "true")
+
+
+@pytest.fixture
 def invitations_on(monkeypatch):
     """Business invitations on, for a flow that lists or accepts an invitation."""
     monkeypatch.setenv("CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED", "true")

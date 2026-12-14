@@ -46,6 +46,24 @@ def business_settlement_enabled() -> bool:
         return False
 
 
+class BusinessReceiptPartsSettings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
+    enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(
+        default=False, validation_alias="CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED"
+    )
+
+
+def business_receipt_parts_enabled() -> bool:
+    """Unificar: two files joined as one receipt and read together. Off, the
+    default: no record offers Unir, «Agregar otra parte» or Separar, and their
+    routes refuse. Records joined before stay as they are."""
+
+    try:
+        return BusinessReceiptPartsSettings().enabled
+    except ValidationError:
+        return False
+
+
 class BusinessTypedNotesSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
     enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(

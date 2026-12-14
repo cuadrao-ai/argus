@@ -24,6 +24,7 @@ from argus.domain.business.contracts.facts import (
 )
 from argus.domain.business.fiscal_identity import document_identity
 from argus.domain.ingestion.reconcile.model import ImportEvent
+from argus.domain.ingestion.reconcile.store_postgres import listed_event
 
 
 def validate_changed_dates(before: DgiiDeclaration | None, after: DgiiDeclaration | None) -> None:
@@ -147,7 +148,7 @@ def last_choices(
             "   order by r.version desc limit 1"
             " ) choice on true"
             " where me.id=%s and me.owner_space_id=%s and other.id<>me.id"
-            " and other.state in ('open','accepting','accepted')"
+            f" and {listed_event('other')} and other.state in ('open','accepting','accepted')"
             f" and {_DGII}->>'form'='606'"
             f" and {value} is not null"
             " order by choice.chosen_at desc nulls last,other.id limit 1)"
@@ -235,6 +236,7 @@ def same_comprobante(
     rows = tx.rows(
         "select id,resolution->'business'->'facts' as facts"
         " from public.financial_import_events where owner_space_id=%s"
+        f" and {listed_event()}"
         " and (state=any(%s) or (%s and state='dismissed'"
         " and resolution->'deleted'->'previous_state'->>'state'='accepted'"
         " and not ((resolution->'deleted'->>'at')::timestamptz <@ %s)))"

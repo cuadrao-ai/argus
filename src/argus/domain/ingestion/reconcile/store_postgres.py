@@ -38,6 +38,11 @@ _OBS = (
 )
 
 
+def listed_event(alias: str = "") -> str:
+    """A receipt joined into another keeps its history, not another live record."""
+    return f"not ({alias + '.' if alias else ''}resolution ? 'joined_into')"
+
+
 class _PostgresTx:
     def __init__(self, connection: Connection, user_id: str, scope: OwnerScope) -> None:
         self._c = connection
@@ -104,12 +109,21 @@ class _PostgresTx:
             raise EventNotFound() from None
         rows = self._rows(
             f"""select {_EVENT} from public.financial_import_events
-            where user_id = %s and id = %s::uuid and {self._in_scope}""",
+            where user_id = %s and id = %s::uuid and {self._in_scope} and {listed_event()}""",
             (self._user, event_id, *self._scope_params),
         )
         if not rows:
             raise EventNotFound()
         return _event(rows[0])
+
+    def joined_part_of(self, keeper: str) -> ImportEvent | None:
+        """The one archived record that splitting this keeper can revive."""
+        rows = self._rows(
+            f"""select {_EVENT} from public.financial_import_events
+            where user_id=%s and resolution->>'joined_into'=%s and {self._in_scope} for update""",
+            (self._user, keeper, *self._scope_params),
+        )
+        return _event(rows[0]) if rows else None
 
     def nearby(self, start: date, end: date) -> list[ImportEvent]:
         return [
@@ -117,7 +131,7 @@ class _PostgresTx:
             for r in self._rows(
                 f"""select {_EVENT} from public.financial_import_events
                 where user_id = %s and anchor_on between %s and %s
-                and {self._in_scope}""",
+                and {self._in_scope} and {listed_event()}""",
                 (self._user, start, end, *self._scope_params),
             )
         ]
@@ -127,7 +141,7 @@ class _PostgresTx:
             _event(r)
             for r in self._rows(
                 f"""select {_EVENT} from public.financial_import_events
-                where user_id = %s and state = any(%s) and {self._in_scope}
+                where user_id = %s and state = any(%s) and {self._in_scope} and {listed_event()}
                 order by created_at, id""",
                 (self._user, list(states), *self._scope_params),
             )
@@ -143,7 +157,7 @@ class _PostgresTx:
             _event(r)
             for r in self._rows(
                 f"""select {_EVENT} from public.financial_import_events
-                where user_id = %s and state = any(%s) and {self._in_scope}
+                where user_id = %s and state = any(%s) and {self._in_scope} and {listed_event()}
                 and (id = any(%s::uuid[]) or activity_id = any(%s::uuid[]))
                 order by created_at, id""",
                 (
@@ -167,7 +181,7 @@ class _PostgresTx:
             for r in self._rows(
                 f"""with observed as (
                     select e.id, e.possible_duplicates from public.financial_import_events e
-                    where e.user_id = %s and e.state = any(%s) and {self._in_scope}
+                    where e.user_id = %s and e.state = any(%s) and {self._in_scope} and {listed_event()}
                     and exists (
                         select 1 from public.financial_import_observations o
                         where o.user_id = e.user_id and o.event_id = e.id
@@ -175,7 +189,7 @@ class _PostgresTx:
                     )
                 )
                 select {_EVENT} from public.financial_import_events
-                where user_id = %s and state = any(%s) and {self._in_scope}
+                where user_id = %s and state = any(%s) and {self._in_scope} and {listed_event()}
                 and (
                     id in (select id from observed)
                     or id in (select unnest(possible_duplicates) from observed)
@@ -197,7 +211,7 @@ class _PostgresTx:
         rows = self._rows(
             f"""select activity_id::text as activity_id, id::text as event_id
             from public.financial_import_events
-            where user_id = %s and activity_id is not null and {self._in_scope}""",
+            where user_id = %s and activity_id is not null and {self._in_scope} and {listed_event()}""",
             (self._user, *self._scope_params),
         )
         return {r["activity_id"]: r["event_id"] for r in rows}

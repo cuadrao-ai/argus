@@ -40,6 +40,11 @@ from argus.domain.business.contracts.activity import (
     ActivityFilters,
     Area,
 )
+from argus.domain.business.contracts.parts import (
+    AddPartCommand,
+    JoinPartsCommand,
+    SeparatePartsCommand,
+)
 from argus.domain.business.fiscal_profile import FiscalProfileChange, LegalNameChange
 from argus.domain.business.roles import BusinessRole
 from argus.domain.business.search import parse
@@ -138,6 +143,9 @@ def test_an_area_or_group_filter_is_or_within_and_and_across():
     assert both == documents | {n for n, s in ACTIONS.items() if s.area == "business"}
     crossed = selected(ActivityFilters(areas=("documents",), groups=("files",)))
     assert crossed == {
+        "add_part",
+        "join_parts",
+        "separate_parts",
         "rebind_attachment",
         "append_supporting_file",
         "unlink_supporting_file",
@@ -176,6 +184,7 @@ def _action_names(annotation: object) -> set[str]:
 
 TYPED_LEDGER_ACTIONS = (
     _action_names(Command)
+    | _action_names(AddPartCommand | JoinPartsCommand | SeparatePartsCommand)
     | _action_names(AccessAction)
     | _action_names(FiscalProfileChange)
     | _action_names(LegalNameChange)

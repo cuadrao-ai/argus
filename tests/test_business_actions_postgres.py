@@ -966,6 +966,7 @@ def test_owner_workspace_uses_existing_live_membership(actions, monkeypatch):
             "invoicing_available",
             "settlement_available",
             "typed_notes_available",
+            "receipt_parts_available",
             "receiving_channels",
             "receipt_limits",
             "receipt_reading",

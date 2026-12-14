@@ -31,7 +31,7 @@ export function ToastViewport() {
   const items = useToasts();
   const { isBelowTablet } = useResponsiveLayout();
   const [heights, setHeights] = useState<Record<number, number>>({});
-  const edge = isBelowTablet ? "top" : "bottom";
+  const edge = isBelowTablet || items.at(-1)?.edge === "top" ? "top" : "bottom";
   const newestFirst = [...items].reverse();
   // Each toast sits past every newer one: the sum of their heights and gaps.
   const offsets = newestFirst.map((_, index) => newestFirst.slice(0, index).reduce((sum, newer) => sum + (heights[newer.id] ?? 64) + GAP_PX, 0));
@@ -39,7 +39,7 @@ export function ToastViewport() {
     <div
       data-testid="toast-viewport"
       data-edge={edge}
-      className={`pointer-events-none fixed z-[140] ${edge === "top" ? "inset-x-4 top-[max(1rem,env(safe-area-inset-top))]" : "bottom-6 right-6 w-[min(380px,calc(100vw-3rem))]"}`}
+      className={`pointer-events-none fixed z-[140] ${edge === "top" ? isBelowTablet ? "inset-x-4 top-[max(1rem,env(safe-area-inset-top))]" : "right-6 top-6 w-[min(380px,calc(100vw-3rem))]" : "bottom-6 right-6 w-[min(380px,calc(100vw-3rem))]"}`}
     >
       {newestFirst.map((toast, index) => (
         <ToastCard

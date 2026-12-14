@@ -19,6 +19,7 @@ from argus.domain.business.authority import (
 )
 from argus.domain.business.contracts.actions import NOTE_MAX_LENGTH
 from argus.domain.business.contracts.dossier import SupportingChange
+from argus.domain.business.contracts.parts import PartChange
 from argus.domain.business.reporting_query import Contract
 from argus.domain.business.transactions import ActionTransaction, transaction
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
@@ -147,6 +148,7 @@ def save_annotation(
     source_ids: tuple[UUID, ...] = (),
     note: str | None = None,
     supporting: tuple[SupportingChange, str | None] | None = None,
+    part_change: PartChange | None = None,
 ) -> ImportEvent:
     """One more version of the record with unchanged financial facts.
     ``supporting`` is what the revision did to the one file in ``source_ids``
@@ -169,8 +171,8 @@ def save_annotation(
     business = resolution["business"]
     tx.rows(
         "insert into public.business_draft_revisions "
-        "(space_id,draft_id,version,actor,before_facts,after_facts,source_ids,before_dgii,after_dgii,before_due_on,after_due_on,before_current_note,after_current_note,supporting_change,supporting_filename) "
-        "values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "(space_id,draft_id,version,actor,before_facts,after_facts,source_ids,before_dgii,after_dgii,before_due_on,after_due_on,before_current_note,after_current_note,supporting_change,supporting_filename,part_change) "
+        "values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             tx.context.actor.space_id,
             event.id,
@@ -186,6 +188,7 @@ def save_annotation(
             before_note if note is not None else None,
             note,
             *(supporting or (None, None)),
+            Jsonb(part_change.model_dump(mode="json")) if part_change else None,
         ),
     )
     return event

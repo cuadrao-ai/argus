@@ -323,6 +323,7 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
         "invoicing_available": False,
         "settlement_available": False,
         "typed_notes_available": False,
+        "receipt_parts_available": False,
         "receiving_channels": {
             "email": {"available": False},
             "whatsapp": {"available": False, "linked": False, "last4": None},
@@ -331,6 +332,7 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
         "receipt_reading": empty["receipt_reading"],
         "receipt_limits": {
             "max_bytes": 10485760,
+            "part_media_types": ["application/pdf", "image/jpeg", "image/png"],
             "media_types": [
                 "application/pdf",
                 "image/jpeg",

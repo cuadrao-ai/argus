@@ -2185,6 +2185,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/join:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      description: Two open records become one, and both files are read together once.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinParts'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Applied'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/amounts-preview:
     post:
       tags:
@@ -2625,6 +2686,74 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/parts:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_add_part_api_v1_business_drafts__draft_id__parts_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddedPart'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: '`document_media_type_unsupported`: not one of the workspace receipt_limits.part_media_types.'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/personal:
     post:
       tags:
@@ -2930,6 +3059,67 @@ paths:
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
             409 with its existing outcome code.'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/separate:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      description: Both documents come back as they were before they were joined.
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Applied'
+        '404':
+          description: '`business_receipt_parts_unavailable`: joining two files as one receipt
+            is off on this server (`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -8914,6 +9104,9 @@ components:
           - purge_document
           - capture_note
           - prepare_attachment
+          - add_part
+          - join_parts
+          - separate_parts
           - rebind_attachment
           - settle_remainder
           - mark_personal
@@ -9134,6 +9327,22 @@ components:
       - issuer_display_name
       - issuer_shown_as
       description: Who acted and who granted their access, each named live for the viewer.
+    AddedPart:
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        receipt_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+      type: object
+      required:
+      - draft_id
+      - version
+      - receipt_id
     AliasBody:
       properties:
         alias:
@@ -9281,6 +9490,37 @@ components:
       type: object
       required:
       - subject
+    Applied:
+      properties:
+        outcome:
+          type: string
+          enum:
+          - applied
+          - replayed
+        draft_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        version:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+        question_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        activity_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - outcome
     ApproveExpense:
       properties:
         version:
@@ -9840,6 +10080,14 @@ components:
       type: object
       required:
       - code
+    Body_add_part_api_v1_business_drafts__draft_id__parts_post:
+      properties:
+        file:
+          type: string
+          format: binary
+      type: object
+      required:
+      - file
     Body_import_statement_api_v1_business_bank_imports_post:
       properties:
         statement:
@@ -10177,6 +10425,20 @@ components:
             - approve
           type: array
           uniqueItems: true
+        add_part_available:
+          type: boolean
+          default: false
+        separate_available:
+          type: boolean
+          default: false
+        hand_edits:
+          type: boolean
+          default: false
+        parts:
+          items:
+            $ref: '#/components/schemas/ReceiptPart'
+          type: array
+          default: []
         retained_source_ids:
           items:
             type: string
@@ -11247,6 +11509,8 @@ components:
           type: boolean
         typed_notes_available:
           type: boolean
+        receipt_parts_available:
+          type: boolean
         receiving_channels:
           $ref: '#/components/schemas/ReceivingChannels'
         receipt_limits:
@@ -11275,6 +11539,7 @@ components:
       - invoicing_available
       - settlement_available
       - typed_notes_available
+      - receipt_parts_available
       - receiving_channels
       - receipt_limits
       - receipt_reading
@@ -12213,6 +12478,20 @@ components:
             - approve
           type: array
           uniqueItems: true
+        add_part_available:
+          type: boolean
+          default: false
+        separate_available:
+          type: boolean
+          default: false
+        hand_edits:
+          type: boolean
+          default: false
+        parts:
+          items:
+            $ref: '#/components/schemas/ReceiptPart'
+          type: array
+          default: []
         retained_source_ids:
           items:
             type: string
@@ -12722,6 +13001,14 @@ components:
         duplicate:
           anyOf:
           - $ref: '#/components/schemas/DuplicateRevision'
+          - type: 'null'
+        part_change:
+          anyOf:
+          - $ref: '#/components/schemas/PartChange'
+          - type: 'null'
+        part_other_filename:
+          anyOf:
+          - type: string
           - type: 'null'
         supporting_change:
           anyOf:
@@ -14538,6 +14825,17 @@ components:
       type: object
       required:
       - data
+    JoinParts:
+      properties:
+        draft_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - draft_ids
     ? KnownInput_Annotated_Union_BusinessAccountFunding__OwnerFunding___FieldInfo_annotation_NoneType__required_True__discriminator__kind____
     : properties:
         state:
@@ -16169,6 +16467,25 @@ components:
           default: owner_funds
       additionalProperties: false
       type: object
+    PartChange:
+      properties:
+        action:
+          type: string
+          enum:
+          - added
+          - joined
+          - separated
+        other_receipt_id:
+          type: string
+          format: uuid
+        hand_edits_lost:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - action
+      - other_receipt_id
     PartialBusinessShare:
       properties:
         kind:
@@ -16902,6 +17219,20 @@ components:
       - por_igualar_count
     ReceiptDetail:
       properties:
+        join_available:
+          type: boolean
+          default: false
+        part_count:
+          type: integer
+          enum:
+          - 1
+          - 2
+          default: 1
+        part_origins:
+          items:
+            $ref: '#/components/schemas/ReceiptPartOrigin'
+          type: array
+          default: []
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -17213,11 +17544,16 @@ components:
           items:
             type: string
           type: array
+        part_media_types:
+          items:
+            type: string
+          type: array
       additionalProperties: false
       type: object
       required:
       - max_bytes
       - media_types
+      - part_media_types
     ReceiptLine:
       properties:
         kind:
@@ -17262,6 +17598,92 @@ components:
       type: object
       required:
       - items
+    ReceiptPart:
+      properties:
+        channel:
+          type: string
+          enum:
+          - web
+          - whatsapp
+          - email
+        sent_by:
+          anyOf:
+          - $ref: '#/components/schemas/SentBy'
+          - type: 'null'
+        display_fields:
+          items:
+            type: string
+            enum:
+            - channel
+            - sent_by
+            - filename
+            - size_bytes
+          type: array
+        receipt_id:
+          type: string
+          format: uuid
+        filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+        media_type:
+          type: string
+        size_bytes:
+          type: integer
+        received_at:
+          type: string
+          format: date-time
+        read_state:
+          type: string
+          enum:
+          - reading
+          - read
+          - cant_read
+          - held_day
+          - held_month
+          - not_read
+        retry_available:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - channel
+      - sent_by
+      - display_fields
+      - receipt_id
+      - filename
+      - media_type
+      - size_bytes
+      - received_at
+      - read_state
+    ReceiptPartOrigin:
+      properties:
+        channel:
+          type: string
+          enum:
+          - web
+          - whatsapp
+          - email
+        sent_by:
+          anyOf:
+          - $ref: '#/components/schemas/SentBy'
+          - type: 'null'
+        display_fields:
+          items:
+            type: string
+            enum:
+            - channel
+            - sent_by
+            - filename
+            - size_bytes
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - channel
+      - sent_by
+      - display_fields
     ReceiptReadBody:
       properties:
         completion_cursor:
@@ -17359,6 +17781,20 @@ components:
       - pagado
     ReceiptSummary:
       properties:
+        join_available:
+          type: boolean
+          default: false
+        part_count:
+          type: integer
+          enum:
+          - 1
+          - 2
+          default: 1
+        part_origins:
+          items:
+            $ref: '#/components/schemas/ReceiptPartOrigin'
+          type: array
+          default: []
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'

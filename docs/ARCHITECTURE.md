@@ -524,6 +524,48 @@ The first file or message sets the arrival shown in Bandeja, the dossier and Ini
   `GET /business/workspace` reports the switch as `typed_notes_available`.
   `ReceiptIntakeDialog.tsx` reads it through `businessTypedNotesAvailable` in
   `web/lib/business-api.ts`. Notes saved before still list.
+- **Two files as one receipt.** `business_receipt_parts_enabled()` in
+  `src/argus/domain/business/config.py` reads
+  `CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED`, which is off by default. While it is
+  off, the router `src/argus/api/routers/business_parts.py` answers every part
+  write with 404 `business_receipt_parts_unavailable`, and
+  `GET /business/workspace` reports `receipt_parts_available: false`.
+  - **Which records join.** `joinable` in
+    `src/argus/domain/business/actions/parts.py` is the one guard. The list
+    (`join_available`), the dossier (`add_part_available`) and both commands
+    call it. `separable` and `may_read_again` in the same file own the other
+    two answers. The web never decides: `ReceptionPreview.tsx` draws the Por
+    resolver column while `businessReceiptPartsAvailable` in
+    `web/lib/business-api.ts` is true, and a box only on a row whose
+    `join_available` is true.
+  - **One read of both files.** A join leaves each file's own read as it is.
+    The second file's row holds the one read of the pair in `pair_read`
+    (`store_postgres.py` and `store.py` under
+    `src/argus/domain/ingestion/documents/`). `DocumentsService._prepared`
+    builds one document from both files with `join_documents` in
+    `preparation.py`, in arrival order and under the one page limit, and makes
+    one reader request. `reading_sql` in `store_postgres.py` is the one place
+    that says which saved reading a file's current read is.
+  - **The reading becomes the record's.** `land` in
+    `src/argus/domain/business/actions/part_upload.py` projects the pair's
+    reading the way a newly read file is projected, then `keep_person_set` in
+    `src/argus/domain/business/receipt_parts.py` keeps only the values a
+    person set. Nothing else of an earlier reading stays. The landing is
+    recorded once under `pair_read.id`.
+  - **Separating.** `link` saves the kept record's state on the part link as
+    `part_restore`. `separate` writes it back, returns the other record, and
+    asks for the read of a file that was added as a part.
+  - **What the dossier shows.** `dossier_parts` in
+    `src/argus/domain/business/record_origin.py` gives each part its
+    `read_state` and `retry_available`. `ReceiptPartNotice.tsx` words the
+    state, and `ReceiptDossierReview.tsx` shows the read-again button in place
+    of the accept buttons while the reading is not the record's.
+  - **No accept before the reading lands.** `part_read_gap` in
+    `record_origin.py` reads those states, and `_reviewed_facts` in
+    `src/argus/domain/business/actions/approval.py`, the rule every single and
+    Listos accept passes, refuses the record with `not_listo` until it is
+    `None`. `_read_state` in `actions/listos.py` keeps the record out of
+    Listos until `pair_read` is `landed`.
 
 ### How a receipt becomes a record
 

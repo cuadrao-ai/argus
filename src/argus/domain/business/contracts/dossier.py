@@ -37,6 +37,7 @@ from .facts import (
     NetAmount,
     ReadPurchase,
 )
+from .parts import PartChange
 
 
 class MessageSource(Contract):
@@ -141,6 +142,8 @@ class DraftRevision(Contract):
     after_document_type: DocumentType | None = None
     reason: RevisionReason | None = None
     duplicate: DuplicateRevision | None = None
+    part_change: PartChange | None = None
+    part_other_filename: str | None = None
     #: What the revision did to the one supporting file in ``source_ids``, and
     #: the file's name then. The name stays after the file's bytes are erased.
     supporting_change: SupportingChange | None = None
@@ -382,7 +385,36 @@ class RecordOrigin(Contract):
     size_bytes: int | None
 
 
+ReceiptPartDisplayField = Literal["channel", "sent_by", "filename", "size_bytes"]
+
+
+class ReceiptPartOrigin(Contract):
+    channel: Literal["web", "whatsapp", "email"]
+    sent_by: SentBy | None
+    #: First occurrence of each value among the parts, in arrival order.
+    display_fields: tuple[ReceiptPartDisplayField, ...]
+
+
+class ReceiptPart(ReceiptPartOrigin):
+    receipt_id: UUID
+    filename: str | None
+    media_type: str
+    size_bytes: int
+    received_at: datetime
+    #: How the one read of two joined files stands, on the file that carries
+    #: it; ``read`` on the other file and once the read is the record's.
+    read_state: Literal[
+        "reading", "read", "cant_read", "held_day", "held_month", "not_read"
+    ]
+    #: The caller may ask for that read again (``POST /business/receipts/{id}/prepare``).
+    retry_available: bool = False
+
+
 class BusinessDossier(RecordContext, DetailReadiness):
+    add_part_available: bool = False
+    separate_available: bool = False
+    hand_edits: bool = False
+    parts: tuple[ReceiptPart, ...] = ()
     retained_source_ids: tuple[UUID, ...] = ()
     original_connection_id: UUID | None = None
     origin: RecordOrigin | None = None

@@ -2141,6 +2141,44 @@ same paths. The erase then removes each path no
 live document or custody copy still references, under the owner's stored-object
 lock, and takes it off `pending_objects`.
 
+### Business receipt parts (#2797)
+
+Migration `20261213160947_business_receipt_parts.sql` adds no table or client
+grant. The server joins files only while
+`CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED` is on. It is off by default.
+
+A record has at most two original files. The second file belongs to the record
+through its `business_draft_sources` link with `receipt_part` set. At most one
+link per draft, and one link per source, may have it set. Supporting-file links
+are never part links. The same link holds `part_restore`: the kept record's
+resolution, date, attention and possible duplicates as they stood before the
+join. Separating the files writes that state back.
+
+The two files are read once, together. `financial_document_extractions.pair_read`
+on the second file's row holds that one read: its `id`, the `other` file, which
+file `leads`, the saved `batch`, `landed` once the reading is the record's, and
+`own`, the standing of the file's own read before the join. A join never
+changes a file's own `batch` or `preparation_binding`. Each file keeps its own
+first reading for life. `pair_read` is cleared when the files are separated.
+
+One reading is the record's reading. While `pair_read` has no `landed` mark, the
+record keeps the reading it had. When the read of both files lands, every value
+an earlier reading gave is replaced, and a value a person set stays. No value
+of one reading is ever combined with a value of another. A read that fails or
+is refused leaves the record as it was.
+
+The record that is not kept stays as an event with its immutable revisions and
+`resolution.joined_into`. It is not a list row. Deleting the joined record marks
+one event, so Eliminados shows one row, and the purge removes both files and
+both events. The indexed document projection keeps both filenames on the kept
+record's row. The part-link trigger refreshes that row when a part is added,
+joined, separated or deleted.
+
+A member's command outcome is recorded once in `business_action_receipts`.
+`business_draft_revisions.part_change` records `added`, `joined` and `separated`
+with the other file's ID. The landing of the pair's reading is recorded once
+under `pair_read.id`, not under the file's own preparation binding.
+
 ### Business record annotations and version-two preferences
 
 The additive `20261026095000_registros_preferences_annotations.sql` migration

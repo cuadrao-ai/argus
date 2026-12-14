@@ -307,3 +307,22 @@ test("Historial shows the saved note diff and supporting-file events", async () 
     assert.equal(text.match(/Archivo quitado/g)?.length, 2);
   } finally { await page.close(); }
 });
+
+test("Historial names the other file of a join or a separation, and says when hand changes were lost", async () => {
+  const dossier = await sample();
+  const page = await mount();
+  const change = { other_receipt_id: "part", hand_edits_lost: false };
+  try {
+    await page.history({ ...dossier, history: [
+      ...dossier.history,
+      revision(dossier, 10, { part_change: { ...change, action: "joined" }, part_other_filename: "segunda.pdf" }),
+      revision(dossier, 11, { part_change: { ...change, action: "separated", hand_edits_lost: true }, part_other_filename: "segunda.pdf" }),
+      revision(dossier, 12, { part_change: { ...change, action: "added" } }),
+    ] });
+    const text = page.host.textContent ?? "";
+    for (const line of ["Unido con segunda.pdf", "Separado de segunda.pdf", "Se perdieron los cambios hechos a mano", "Parte agregada"]) {
+      assert.equal(text.includes(line), true, line);
+    }
+    assert.equal(text.includes("entre las partes") || text.includes("con la otra parte"), false, "no value of one reading is ever set against another");
+  } finally { await page.close(); }
+});
