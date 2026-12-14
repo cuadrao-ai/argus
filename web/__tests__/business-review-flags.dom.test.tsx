@@ -461,6 +461,31 @@ test("a number of another type than its document says Revisa el NCF on its row a
   }
 });
 
+test("an accepted e-CF the 606 holds for another type than its QR says Revisa el NCF on its row; one accepted over says nothing", async () => {
+  for (const held of [true, false]) {
+    const dossier = recorded(await flagged([], []));
+    dossier.facts.fiscal = { ...dossier.facts.fiscal!, ncf: { state: "unknown", value: null, origin: null, verified: false, source_ids: [] }, ecf: { state: "known", value: "E320000000005", origin: "extracted", verified: false, source_ids: [] } };
+    dossier.fiscal_value = "ecf";
+    dossier.review_flags = [{ code: "ncf_type_differs", field: "ncf", confirm: held }];
+    dossier.missing = held ? ["invalid_ncf"] : [];
+    dossier.reasons = held ? { invalid_ncf: { field: "ncf", words: "business.transactions.layout.workflow.missing.invalid_ncf" } } : {};
+    serve(dossier);
+    const page = await render(dossier);
+    try {
+      assert.ok(page.host.querySelector('[data-fact="fiscal_number"]')?.textContent?.startsWith(copy.field.ecf), "the row is the e-CF row");
+      const status = page.status("fiscal_number");
+      if (held) {
+        assert.equal(status?.getAttribute("data-status"), "warn", "the held record's e-CF row warns");
+        assert.equal(status?.getAttribute("aria-label"), flagCopy.ncf_malformed.title, "with the open record's words");
+      } else {
+        assert.ok(status === null, "a warning accepted over leaves the row clean");
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test("a duplicate refusal after approving anyway names it and opens the record already approved", async () => {
   const dossier = await flagged(["rnc_check_digit"], ["invalid_rnc", "review_flag"]);
   const existing = dossierFixtureIds.ready;

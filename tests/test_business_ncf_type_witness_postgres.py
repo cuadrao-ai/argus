@@ -116,7 +116,11 @@ def test_another_type_than_the_qr_holds_the_accepted_record_off_the_606(actions)
     lines, issues = lines_606(service, context)
     assert lines == []
     assert "fiscal_ncf_type_differs" in {issue["code"] for issue in issues}
-    assert "invalid_ncf" in service.dossier(context, draft).missing
+    accepted = service.dossier(context, draft)
+    assert "invalid_ncf" in accepted.missing
+    # The e-CF row of the accepted record reads these two facts (#2879).
+    assert accepted.reasons["invalid_ncf"].field == "ncf"
+    assert ("ncf_type_differs", True) in flags(accepted)
 
 
 def test_other_digits_of_the_qrs_type_raise_nothing_and_keep_the_606_line(actions):  # noqa: F811

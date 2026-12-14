@@ -1,5 +1,5 @@
 import type { SuggestedField } from "@/lib/business-dgii";
-import type { BusinessDossier, BusinessFactField, ReviewFlagCode } from "@/lib/business-dossier";
+import type { BusinessDossier, BusinessFactField } from "@/lib/business-dossier";
 
 const OPEN_QUESTION = new Set(["open", "owner_does_not_know", "waiting_for_window"]);
 
@@ -14,14 +14,12 @@ export function askedFields(dossier: Pick<BusinessDossier, "questions">): Set<st
 
 /** The RNC row's standing is its status block's alone; the row's pencil is its one action. */
 const RNC_STATUS_ROW = "rnc";
-const FLAG_SHOWN_AS: Record<ReviewFlagCode, "own_line" | "doubt_mark"> = { rnc_check_digit: "own_line", ncf_malformed: "doubt_mark", ncf_type_differs: "own_line", itbis_high: "own_line", amounts_mismatch: "own_line" };
 
-/** The read values the server doubts: a review flag names them, or the e-CF file says otherwise. */
-export function doubtfulFields(dossier: Pick<BusinessDossier, "review_flags" | "ecf_checks">): Set<string> {
+/** The read values the e-CF file disputes. A flagged number marks its row through the problem the server names for it. */
+export function doubtfulFields(dossier: Pick<BusinessDossier, "ecf_checks">): Set<string> {
   const read = dossier.ecf_checks?.checks.find((check) => check.name === "read_matches_xml" && check.state === "failed");
-  const flagged = (dossier.review_flags ?? []).filter((flag) => FLAG_SHOWN_AS[flag.code] === "doubt_mark").map((flag) => flag.field);
   const disputed = Object.keys(read?.detail ?? {}).map((field) => field === "total" ? "amount" : field);
-  return new Set([...flagged, ...disputed].filter((field) => field !== RNC_STATUS_ROW));
+  return new Set(disputed.filter((field) => field !== RNC_STATUS_ROW));
 }
 
 /** The Montos amounts a person reviews through `montos`, the server's `HUMAN_AMOUNT_FIELDS`. */

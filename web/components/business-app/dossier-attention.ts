@@ -15,10 +15,11 @@ export function duplicateBasisKey(basis: BusinessDuplicateCandidate["basis"], ty
 /** The dossier's tabs. Documento joins them only in the narrow size. */
 export type DossierTab = "general" | "documento" | "fiscal" | "detalles" | "historial";
 
-/** One reason the record is not Listos, as the panel says it: the server's gap, its words, and the row that fixes it. */
+/** One problem the server names on the record, as the panel says it: its code, its words, and the row that fixes it. */
 export type DossierProblem = {
   key: string;
-  reason: ListoGap;
+  /** A Bandeja gap (`ListoGap`) on an open record, an export reason (`missing`) on an accepted one. */
+  reason: string;
   title: string;
   text: string;
   tab: DossierTab;
@@ -31,7 +32,7 @@ export type DossierProblem = {
   amountComparison?: { totals?: string; difference: string };
 };
 
-type Standing = Pick<BusinessDossier, "listo_gaps" | "reasons" | "review_flags" | "duplicate_candidates" | "document_type" | "facts" | "year_to_check"> & Partial<Pick<BusinessDossier, "blockers">>;
+type Standing = Pick<BusinessDossier, "listo_gaps" | "missing" | "reasons" | "review_flags" | "duplicate_candidates" | "document_type" | "facts" | "year_to_check"> & Partial<Pick<BusinessDossier, "blockers">>;
 
 const GAP = "business.dossier.gap";
 /** Copy the locked design does not hold yet waits here for its owner. */
@@ -41,9 +42,11 @@ function problemRow(field: string | null | undefined): ReviewRow | null {
   return READ_FACT_ROWS.find(row => row === field) ?? RECORD_FIELDS.find(row => row === field) ?? null;
 }
 /** The gaps whose words the flag copy already owns. */
-const OWN_WORDS: Partial<Record<ListoGap, string>> = { invalid_rnc: "business.dossier.review_flag.rnc_check_digit", invalid_ncf: "business.dossier.review_flag.ncf_malformed" };
+const OWN_WORDS: Partial<Record<string, string>> = { invalid_rnc: "business.dossier.review_flag.rnc_check_digit", invalid_ncf: "business.dossier.review_flag.ncf_malformed" };
 /** A flag whose own gap already names it: `review_flag` says the others. */
 const OWN_GAP: Partial<Record<ReviewFlagCode, ListoGap>> = { rnc_check_digit: "invalid_rnc", ncf_malformed: "invalid_ncf" };
+/** A `confirm` flag the 606 holds an accepted record for under another reason (`dgii_line.qr_hold`): the row says the flag's words. */
+const HELD_AS: Partial<Record<ReviewFlagCode, string>> = { ncf_type_differs: "invalid_ncf" };
 /** A flag that says only its title: the problem list and the row's status slot both show it. */
 const TITLE_ONLY: Partial<Record<ReviewFlagCode, string>> = { ncf_type_differs: "business.dossier.review_flag.ncf_malformed.title" };
 
@@ -88,9 +91,11 @@ function rowSection(row: ReviewRow, t: TFunction, general: string): string {
 }
 
 /**
- * Why the record is not Listos: the gaps and their flags, in the server's
- * order. The pill's reason, the problem list, the row status slots and the
- * approval action read this one list. Nothing here decides a reason.
+ * The problems the server names on the record, in its order: the Bandeja gaps
+ * and their flags while it is open, the reasons the export holds it for once
+ * accepted. The server sends one of the two lists for each state. The pill's
+ * reason, the problem list, the row status slots and the approval action read
+ * this one list. Nothing here decides a reason.
  */
 export function dossierProblems(dossier: Standing, t: TFunction): DossierProblem[] {
   const locale = t("business.terms.difference", { returnDetails: true }).usedLng;
@@ -98,18 +103,19 @@ export function dossierProblems(dossier: Standing, t: TFunction): DossierProblem
   const flags = dossier.review_flags ?? [];
   const candidate = dossier.duplicate_candidates?.[0];
   const general = t("business.dossier.tab.general");
-  const words = (reason: ListoGap, part: "title" | "text") => t([
+  const words = (reason: string, part: "title" | "text") => t([
     `${OWN_WORDS[reason] ?? `${GAP}.${reason}`}.${part}`,
     `${PLACEHOLDER_GAP}.${reason}.${part}`,
     ...(part === "title" ? [`business.attention_short.${reason}`] : []),
+    ...(dossier.reasons?.[reason] ? [dossier.reasons[reason].words] : []),
   ], { defaultValue: "" });
   const otherFlags = flags.filter(item => !OWN_GAP[item.code]);
-  const issues = (dossier.listo_gaps ?? []).flatMap<{ reason: ListoGap; key: string; flag?: ReviewFlag }>((reason, index) => {
+  const issues = [...(dossier.listo_gaps ?? []), ...(dossier.missing ?? [])].flatMap<{ reason: string; key: string; flag?: ReviewFlag }>((reason, index) => {
     const key = `${index}-${reason}`;
     if (reason === "review_flag" && otherFlags.length) {
       return otherFlags.map(flag => ({ reason, key: `${key}-${flag.code}`, flag }));
     }
-    return [{ reason, key }];
+    return [{ reason, key, flag: flags.find((item) => item.confirm && HELD_AS[item.code] === reason) }];
   });
   return issues.map(({ reason, key, flag }): DossierProblem => {
     if (reason === "duplicate") {
