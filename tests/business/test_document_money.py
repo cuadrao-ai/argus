@@ -2,12 +2,14 @@
 and Registros (#2865)."""
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
 import pytest
 from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts, Known
+from argus.domain.business.dgii_line import qr_hold
 from argus.domain.business.dgii_validation import FiscalRecord
 from argus.domain.business.document_money import (
     DocumentMoney,
@@ -29,6 +31,7 @@ from faker import Faker
 
 from tests.business.test_business_export import activity
 from tests.business.test_business_reporting_query import run
+from tests.business.test_ncf_type_witness import qr
 
 fake = Faker("es_MX")
 Faker.seed(2865)
@@ -256,6 +259,16 @@ def test_a_consumer_purchase_costs_its_total_on_both_screens():
 def test_a_sin_comprobante_purchase_credits_no_itbis_on_either_screen():
     record = fiscal_record(1, "expense", "1180.00", "180.00", None)
     assert inicio([record]) == registros([record]) == (1_180_00, 0)
+
+
+def test_a_purchase_its_qr_holds_counts_like_any_other_held_record():
+    """``dgii_line.qr_hold`` keeps the record off the 606 file, not out of the
+    month's money: both screens count it by the number it was saved with."""
+
+    record = fiscal_record(1, "expense", "500.00", "76.27", "B02")
+    held = replace(record, dgii_qr=qr(number("E31")))
+    assert qr_hold(held) is not None
+    assert inicio([held]) == registros([held]) == registros([record])
 
 
 def test_the_row_keeps_the_itbis_its_document_prints():
