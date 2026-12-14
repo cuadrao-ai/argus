@@ -209,6 +209,41 @@ def test_a_purchase_its_qr_holds_counts_like_any_other_held_record():
     assert inicio([held]) == registros([held]) == registros([record])
 
 
+def typed(record: FiscalRecord, receipt_state: str | None = "no_receipt") -> RecordedRecord:
+    """``record`` as a person typed it before typing was retired: no file and
+    no fiscal number, its amount and ITBIS known."""
+
+    fiscal = record.facts.fiscal.model_copy(
+        update={"ncf": FiscalFacts().ncf, "ecf": FiscalFacts().ecf}
+    )
+    facts = record.facts.model_copy(
+        update={
+            "fiscal": fiscal,
+            "receipt_state": known(receipt_state)
+            if receipt_state
+            else BusinessFacts().receipt_state,
+        }
+    )
+    return replace(month_rows.recorded(replace(record, facts=facts)), sources=())
+
+
+@pytest.mark.parametrize(
+    ("receipt_state", "counted"),
+    [("no_receipt", (1_180_00, 0)), (None, (1_000_00, 180_00))],
+    ids=["no-receipt", "never-said"],
+)
+def test_a_typed_purchase_counts_its_net_and_its_itbis_together(receipt_state, counted):
+    """One record counts whole: the rule that admits its ITBIS admits its
+    amount before ITBIS. Sin comprobante, its ITBIS cannot be credited, so it
+    costs its whole total."""
+
+    record = typed(fiscal_record(1, "expense", "1180.00", "180.00", "B01"), receipt_state)
+    [row] = month_rows.rows([record])[1]
+    assert (row.date_basis, row.fiscal_number) == ("activity_effective", None)
+    assert inicio([record]) == registros([record]) == counted
+    assert month_rows.block(month_rows.inicio([record]))["documents_counted"] == 1
+
+
 def test_the_row_keeps_the_itbis_its_document_prints():
     record = fiscal_record(1, "expense", "500.00", "76.27", "B02")
     row = project(
@@ -245,8 +280,8 @@ def renumbered(
 
 def every_kind() -> list[RecordedRecord]:
     """One accepted document of every kind in September 2026, dated by its
-    comprobante, and one that arrived in September with an August
-    comprobante."""
+    comprobante, one that arrived in September with an August comprobante,
+    and a purchase typed with no file and no number."""
 
     purchase, _other, consumer, refund, sale, consumer_sale = practice_records()
     e31 = renumbered(purchase, str(UUID(int=31)), "E31" + fake.numerify("#" * 10))
@@ -316,13 +351,14 @@ def every_kind() -> list[RecordedRecord]:
             else None,
         )
         for record in records
-    ]
+    ] + [typed(replace(purchase, activity_id=str(UUID(int=91))))]
 
 
 @pytest.mark.parametrize("month", ["2026-08", "2026-09"])
 def test_inicio_counts_the_money_registros_counts_for_every_kind_of_document(month):
     """The invariant: one list of accepted documents, so the month's figures on
-    Inicio are the Registros totals in each currency, whatever the kind."""
+    Inicio are the Registros totals in each currency, whatever the kind, and
+    each record counts whole."""
 
     records = every_kind()
     _held, rows = month_rows.rows(records)
@@ -337,25 +373,26 @@ def test_inicio_counts_the_money_registros_counts_for_every_kind_of_document(mon
 
 def test_the_month_counts_every_accepted_document_by_its_comprobante_date():
     """An e-CF sale is income, a purchase accepted with a malformed number is
-    an expense, a linked refund subtracts, and a Personal purchase stays out.
-    The August comprobante that arrived in September counts in August."""
+    an expense, a linked refund subtracts, a typed purchase counts whole, and a
+    Personal purchase stays out. The August comprobante that arrived in
+    September counts in August."""
 
     september = month_rows.inicio(every_kind(), "2026-09")
     dop, usd = month_rows.block(september), month_rows.block(september, "USD")
     # Income: B01, E31 and B02 sales. Expense: B01, E31 and the malformed
-    # number at their net, the B02, E32 and QR-held B02 at their total, less
-    # the two refunds' net. ITBIS paid: the three creditable purchases' ITBIS
-    # less the refunds'.
+    # number at their net, the B02, E32 and QR-held B02 and the typed sin
+    # comprobante purchase at their total, less the two refunds' net. ITBIS
+    # paid: the three creditable purchases' ITBIS less the refunds'.
     assert (dop["income_before_itbis_minor"], dop["itbis_charged_minor"]) == (
         2000_00 + 2000_00 + 500_00,
         360_00 + 360_00 + 90_00,
     )
     assert (dop["expense_before_itbis_minor"], dop["itbis_paid_minor"]) == (
-        3 * 1000_00 + 3 * 236_00 - 2 * 100_00,
+        3 * 1000_00 + 3 * 236_00 + 1180_00 - 2 * 100_00,
         3 * 180_00 - 2 * 18_00,
     )
     assert usd["income_before_itbis_minor"] == 2000_00
-    assert dop["documents_counted"] == dop["documents_total"] == 9
+    assert dop["documents_counted"] == dop["documents_total"] == 10
     [august] = month_rows.inicio(every_kind(), "2026-08")["currencies"]
     assert (august["expense_before_itbis_minor"], august["documents_total"]) == (
         1000_00,
