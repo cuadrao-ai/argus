@@ -17,10 +17,13 @@ from argus.domain.business.dgii_validation import (
     FiscalRecord,
     fact_value,
     is_credit,
-    ncf_type,
 )
-from argus.domain.business.document_type import direction
-from argus.domain.business.fiscal_identity import identity_digits, normalized_ncf
+from argus.domain.business.document_type import PURCHASE, direction
+from argus.domain.business.fiscal_identity import (
+    identity_digits,
+    ncf_kind,
+    normalized_ncf,
+)
 from argus.domain.business.missing_reasons import (
     DETAIL_MISSING,
     REASONS,
@@ -28,6 +31,7 @@ from argus.domain.business.missing_reasons import (
     words,
 )
 from argus.domain.business.purchase_review import stated_id_type
+from argus.domain.business.review_flags import NumberWitness, ncf_type_flag
 from argus.domain.business.rnc_registry import RncRecord, RncRegistry
 
 # Missing values in these 606 fields are valid and export as zero.
@@ -202,12 +206,34 @@ REQUIRED_ANSWERS: dict[str, tuple[tuple[str, Answered], ...]] = {
 }
 
 
+def qr_hold(record: FiscalRecord) -> dict | None:
+    """The issue that holds a purchase whose receipt QR says another
+    comprobante type than its number (``review_flags.ncf_type_flag``). It is
+    judged before anything the number's own type decides: while it stands the
+    record is on no 606 line, owes no 606 answer and is not a consumer
+    purchase kept off the 606, so «NCF con error» is its one reason."""
+
+    if direction(record.document_type) is not PURCHASE:
+        return None
+    number = fact_value(record, "ecf") or fact_value(record, "ncf")
+    contradicted = ncf_type_flag(number, NumberWitness(qr=record.dgii_qr))
+    if contradicted is None or not contradicted.confirm:
+        return None
+    return {
+        "code": "fiscal_ncf_type_differs",
+        "activity_id": record.activity_id,
+        "field": "ncf",
+        "message_key": "invalid_ncf",
+    }
+
+
 def unanswered(record: FiscalRecord) -> tuple[str, ...]:
     """The reasons for every answer the record's form needs and lacks. A record
-    with no declaration for its form lacks them all; one on no form needs none."""
+    with no declaration for its form lacks them all; one on no form, or held
+    by its QR (``qr_hold``), needs none."""
 
     found = direction(record.document_type)
-    if found is None:
+    if found is None or qr_hold(record) is not None:
         return ()
     declaration = confirmed_declaration(record)
     return tuple(
@@ -248,12 +274,8 @@ def hard_rejects(record: FiscalRecord, registry: RncRegistry) -> list[dict]:
         issues.append(
             _reject(record, "fiscal_withholding_payment_date_required", "paid_on")
         )
-    if (
-        ncf_type(number or "") == "01"
-        and number
-        and number.startswith("B")
-        and not digits
-    ):
+    allows = ncf_kind(number)
+    if allows is not None and allows.rnc_required and not digits:
         issues.append(_reject(record, "fiscal_b01_rnc_required", "rnc"))
     return issues
 

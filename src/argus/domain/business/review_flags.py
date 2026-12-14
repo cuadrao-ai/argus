@@ -8,18 +8,24 @@ still refuses the ``confirm`` ones.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal, NamedTuple
 
 from argus.domain.business import fiscal_identity
+from argus.domain.business.contracts.checks import DgiiQr
 from argus.domain.business.contracts.dgii import (
     DgiiDeclaration,
 )
 from argus.domain.business.contracts.dossier import AmountsCheck, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessFacts, Known
 from argus.domain.business.dgii_606_rules import itbis_limit
-from argus.domain.business.fiscal_identity import identity_digits, normalized_ncf
+from argus.domain.business.fiscal_identity import (
+    identity_digits,
+    ncf_code,
+    normalized_ncf,
+)
 from argus.domain.business.purchase_review import (
     AMOUNT_PARTS,
     amount_parts,
@@ -43,12 +49,61 @@ def itbis_too_high(total: Decimal, itbis: Decimal, on: date | None = None) -> bo
     return itbis > itbis_limit(Decimal(base.amount), on)
 
 
+class NumberWitness(NamedTuple):
+    """What the record's document says its number is: the e-NCF of the
+    receipt's DGII QR, and the reader's original value (``read_number``). A
+    record typed by hand has neither."""
+
+    qr: DgiiQr | None = None
+    read: str | None = None
+
+
+def ncf_type_flag(number: str | None, witness: NumberWitness) -> ReviewFlag | None:
+    """The one owner of "the number agrees with its document", judged on every
+    read and never stored. The document's number is the QR's e-NCF, or with no
+    QR the reader's original value. Only another comprobante type is a flag:
+    other digits of the same type are a fix. Against the QR, DGII's own data,
+    the flag is ``confirm`` and the 606 holds the record (``dgii_line``);
+    against the read, an accept over it clears it."""
+
+    said, confirm = (witness.qr.encf, True) if witness.qr else (witness.read, False)
+    shown, documented = ncf_code(number), ncf_code(said)
+    if shown is None or documented is None or shown == documented:
+        return None
+    return ReviewFlag(code="ncf_type_differs", field="ncf", confirm=confirm)
+
+
+def read_number(revisions: Iterable[tuple[str, Mapping[str, Any] | None]]) -> str | None:
+    """The reader's original value for the number, from the draft's history
+    as ``(actor_kind, after_facts.fiscal)`` in version order: the number of the
+    last reader revision that the reader wrote itself. A person's value a
+    later read kept is not a read."""
+
+    found = None
+    for actor_kind, fiscal in revisions:
+        if actor_kind != "extractor" or not fiscal:
+            continue
+        fact = next(
+            (
+                fiscal[name]
+                for name in ("ecf", "ncf")
+                if (fiscal.get(name) or {}).get("state") == "known"
+            ),
+            None,
+        )
+        if fact is not None and fact.get("origin") == "extracted":
+            found = fact.get("value")
+    return found
+
+
 def review_flags(
     facts: BusinessFacts, registry: RncRegistry | None = None,
     *, declaration: DgiiDeclaration | None = None,
+    witness: NumberWitness | None = None,
 ) -> tuple[ReviewFlag, ...]:
     """A number the DGII register lists is never a check-digit flag, the same
-    rule the 606 export applies."""
+    rule the 606 export applies. ``witness`` is what the record's document
+    says its number is; with none the number is not compared."""
 
     fiscal = facts.fiscal
     if fiscal is None:
@@ -61,6 +116,9 @@ def review_flags(
     number = _known(fiscal.ecf) or _known(fiscal.ncf)
     if number and normalized_ncf(number) is None:
         flags.append(ReviewFlag(code="ncf_malformed", field="ncf", confirm=True))
+    contradicted = ncf_type_flag(number, witness or NumberWitness())
+    if contradicted is not None:
+        flags.append(contradicted)
     total, itbis = _known(facts.amount), _known(fiscal.itbis)
     if (
         total is not None

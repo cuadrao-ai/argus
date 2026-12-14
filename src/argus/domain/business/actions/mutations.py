@@ -82,6 +82,7 @@ from argus.domain.business.purchase_review import (
     amount_is_derived,
     apply_payment_split,
     apply_purchase,
+    gives_606_answer,
     shown_answers,
     takes_payment_split,
     takes_purchase_declaration,
@@ -446,6 +447,8 @@ def revise(
             written = whole_payment(written or stored, sale_payment_form, total)
             if written is None:
                 raise ActionError("invalid_input", "fiscal_amount_precision_or_limit")
+        if gives_606_answer(current_type, after, stored, written):
+            raise ActionError("invalid_input", "business_606_not_applicable")
         return written
 
     # A repeated answer is no write, but a linked field a person types leaves

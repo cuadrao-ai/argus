@@ -44,6 +44,8 @@ function problemRow(field: string | null | undefined): ReviewRow | null {
 const OWN_WORDS: Partial<Record<ListoGap, string>> = { invalid_rnc: "business.dossier.review_flag.rnc_check_digit", invalid_ncf: "business.dossier.review_flag.ncf_malformed" };
 /** A flag whose own gap already names it: `review_flag` says the others. */
 const OWN_GAP: Partial<Record<ReviewFlagCode, ListoGap>> = { rnc_check_digit: "invalid_rnc", ncf_malformed: "invalid_ncf" };
+/** A flag that says only its title: the problem list and the row's status slot both show it. */
+const TITLE_ONLY: Partial<Record<ReviewFlagCode, string>> = { ncf_type_differs: "business.dossier.review_flag.ncf_malformed.title" };
 
 /** The name of a row of the form: the General cards, the problem list and the save lines say the same word. */
 export function dossierRowLabel(t: TFunction, row: SaveRow | "ncf" | "ecf", dossier: { document_type?: BusinessDossier["document_type"]; facts?: Pick<BusinessDossier["facts"], "fiscal"> } | null): string {
@@ -119,12 +121,14 @@ export function dossierProblems(dossier: Standing, t: TFunction): DossierProblem
     const row = reason === "check_details" && dossier.year_to_check ? "occurred_on"
       : blockedField ?? problemRow(flag?.field ?? dossier.reasons?.[reason]?.field);
     const comparison = flag?.code === "amounts_mismatch" && currency ? amountComparison(flag, dossier, t, currency, locale) : undefined;
-    const text = reason === "invalid_rnc" && !flags.some((item) => item.code === "rnc_check_digit") ? t("business.dgii.rnc_check.invalid_length.reason")
+    const titleKey = flag ? TITLE_ONLY[flag.code] : undefined;
+    const titleOnly = titleKey ? t(titleKey) : null;
+    const text = titleOnly ?? (reason === "invalid_rnc" && !flags.some((item) => item.code === "rnc_check_digit") ? t("business.dgii.rnc_check.invalid_length.reason")
       : flag?.code === "amounts_mismatch" ? comparison?.difference ?? words(reason, "text")
       : flag ? t(`business.dossier.review_flag.${flag.code}.text`)
-      : words(reason, "text");
+      : words(reason, "text"));
     return {
-      key, reason, title: flag?.code === "amounts_mismatch" ? t("business.dossier.confirm.placeholder.amounts_mismatch") : words(reason, "title"), text, tab: "general", row,
+      key, reason, title: titleOnly ?? (flag?.code === "amounts_mismatch" ? t("business.dossier.confirm.placeholder.amounts_mismatch") : words(reason, "title")), text, tab: "general", row,
       where: row ? `${rowSection(row, t, general)} · ${dossierRowLabel(t, row, dossier)}` : general,
       amountComparison: comparison,
     };

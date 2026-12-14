@@ -179,7 +179,7 @@ export const INHERITED_SOURCES = ["net_amount", "itbis", "legal_tip", "occurred_
 export const inheritedValueSchema = z.object({ field: z.enum(INHERITED_SOURCES), value: z.string().nullable(), inherited: z.boolean(), paired_with: z.array(z.string()).readonly() });
 export type InheritedValue = z.infer<typeof inheritedValueSchema>;
 
-export const REVIEW_FLAG_CODES = ["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch"] as const;
+export const REVIEW_FLAG_CODES = ["rnc_check_digit", "ncf_malformed", "ncf_type_differs", "itbis_high", "amounts_mismatch"] as const;
 export type ReviewFlagCode = (typeof REVIEW_FLAG_CODES)[number];
 /** A read value to check again. The Listo rule decides whether the owner may accept over it. */
 export type ReviewFlag = { code: ReviewFlagCode; field: "rnc" | "ncf" | "itbis" | "amount"; confirm: boolean; difference?: string | null; computed_sum?: string | null; includes_extra_charges?: boolean | null };
@@ -242,6 +242,10 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   amounts_check?: AmountsCheck;
   /** The note this record is, by the server's reading; null for a regular purchase or sale. */
   note_kind?: "credit" | "debit" | null;
+  /** The comprobante type the record's own number names, such as "E32", by the server's reading; null with no number, a malformed one or a code DGII does not define. */
+  comprobante_type?: string | null;
+  /** A purchase on a consumer comprobante the 606 never lists: it has no 606 answers, so no Reporte 606 card shows. */
+  kept_off_606?: boolean;
   /** The declaration fields that always follow their source: the server drops a write to one, so its row is read-only. */
   source_owned_fields?: readonly string[];
   inheritance?: Record<string, InheritedValue>;

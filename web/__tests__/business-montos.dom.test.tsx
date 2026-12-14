@@ -144,7 +144,7 @@ const sourceLabel = (host: Element, name: string) => host.querySelector(`[data-i
 test("a record nobody can edit shows the same cards, and Montos follows Comprobante", async () => {
   const host = await mount(<ReceiptRecordFacts dossier={await dossier()} accounts={[]} />);
   const comprobante = host.querySelector('[data-testid="receipt-facts-comprobante"]')!;
-  assert.deepEqual([...comprobante.querySelectorAll("[data-fact]")].map((row) => row.getAttribute("data-fact")).slice(0, 4), ["rnc", "counterparty", "fiscal_number", "occurred_on"]);
+  assert.deepEqual([...comprobante.querySelectorAll("[data-fact]")].map((row) => row.getAttribute("data-fact")).slice(0, 5), ["rnc", "counterparty", "fiscal_number", "comprobante_type", "occurred_on"]);
   assert.equal(comprobante.nextElementSibling?.getAttribute("data-testid"), "receipt-facts-montos");
   assert.equal(host.querySelectorAll("button[data-row-value], [aria-label^='Editar']").length, 0, "no row opens");
 });

@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from argus.domain.business.amount_inheritance import inherits
+from argus.domain.business.contracts.checks import DgiiQr
 from argus.domain.business.contracts.dgii import (
     MONEY_LIMIT,
     MONEY_PATTERN,
@@ -28,8 +29,9 @@ from argus.domain.business.fiscal_identity import (
     COUNTERPARTY_ID_LENGTH,
     client_required,
     credit_note,
+    credit_original,
     debit_note,
-    ncf_type,
+    ncf_kind,
     normalized_ncf,
     normalized_taxpayer_id,
     valid_foreign_id,
@@ -60,6 +62,9 @@ class FiscalRecord:
     personal: bool = False
     include_606: bool | None = None
     fiscal_overrides: tuple[str, ...] | None = None
+    #: The DGII QR the receipt carried: its e-NCF witnesses the record's number
+    #: (``review_flags.ncf_type_flag``).
+    dgii_qr: DgiiQr | None = None
 
 
 def reportable_607(value: str | None) -> bool:
@@ -194,34 +199,17 @@ def record_issues(
     if record.approved_revision < 1 or not record.source_ids:
         issue("fiscal_approval_evidence_missing", "approved_revision")
     ncf = normalized_ncf(fact_value(record, "ecf") or fact_value(record, "ncf"))
-    supported = (
-        {
-            "B01",
-            "B03",
-            "B04",
-            "B11",
-            "B13",
-            "B14",
-            "B15",
-            "B17",
-            "E31",
-            "E33",
-            "E34",
-            "E41",
-            "E43",
-            "E44",
-            "E45",
-            "E47",
-        }
-        if isinstance(declaration, PurchaseDeclaration)
-        else {"B01", "B02", "B04", "B14", "B15", "B16"}
-    )
-    if ncf is None or ncf[:3] not in supported:
+    purchase = isinstance(declaration, PurchaseDeclaration)
+
+    def supported(number: str | None) -> bool:
+        allows = ncf_kind(number)
+        return allows is not None and (
+            allows.purchase_606 if purchase else allows.sale_607
+        )
+
+    if not supported(ncf):
         issue("fiscal_ncf_unsupported", "ncf")
-    modified_ncf = normalized_ncf(declaration.modified_ncf)
-    if declaration.modified_ncf is not None and (
-        modified_ncf is None or modified_ncf[:3] not in supported
-    ):
+    if declaration.modified_ncf is not None and not supported(declaration.modified_ncf):
         issue("fiscal_ncf_unsupported", "modified_ncf")
     if (
         not isinstance(record.facts.occurred_on, Known)
@@ -287,9 +275,10 @@ def record_issues(
         if isinstance(value, str) and any(c in value for c in "|\r\n\x00"):
             issue("fiscal_unsafe_field", name)
     if isinstance(declaration, PurchaseDeclaration):
+        allows = ncf_kind(ncf)
         if (
-            ncf is not None
-            and ncf[:3] in {"B13", "B17", "E43", "E47"}
+            allows is not None
+            and allows.filer_is_supplier
             and identity != normalized_taxpayer_id(filer_identity)
         ):
             issue("fiscal_supplier_must_match_filer", "rnc")
@@ -344,9 +333,9 @@ def record_issues(
                 original.occurred_on.month,
             ):
                 issue("fiscal_credit_original_reporting_required", "modified_ncf")
-            elif ncf_type(
-                fact_value(original, "ecf") or fact_value(original, "ncf") or ""
-            ) not in {"01", "31"}:
+            elif not credit_original(
+                fact_value(original, "ecf") or fact_value(original, "ncf")
+            ):
                 issue("fiscal_credit_original_unsupported", "modified_ncf")
             if declaration.payment_method != "06":
                 issue("fiscal_credit_payment_code_required", "payment_method")

@@ -37,7 +37,8 @@ type Links = NonNullable<BusinessDossier["inheritance"]>;
  * typed they show the server's preview of it. Retenciones and Otros
  * impuestos stay folded until someone adds a row. NCF modificado shows on a
  * credit or debit note, and the refund question on a purchase's credit note
- * alone. Each row saves its own change and then shows its new value.
+ * alone. A purchase the 606 never lists shows no Reporte 606 card. Each row
+ * saves its own change and then shows its new value.
  */
 export default function FiscalDeclarationEditor({ dossier, fields, disabled, reviewFiscal, previewLinks, montosCalculated, onChanged, onBusy, onDirty }: { dossier: BusinessDossier; fields: DgiiFields | null; disabled: boolean; /** The server's preview of the unsaved form: what each linked field shows. */ previewLinks?: BusinessDataSource["previewAmounts"]; /** What the server calculates for the amount an open Montos row holds, while it is unsaved. */ montosCalculated?: BusinessDossier["dgii_calculated"]; reviewFiscal: (id: string, version: number, review: DgiiReview, key: string) => Promise<BusinessDossier>; onChanged: (value: BusinessDossier) => void; onBusy: (value: boolean) => void; onDirty: (value: boolean) => void }) {
   const { t, i18n } = useTranslation();
@@ -202,7 +203,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const calculatedRow = ({ row, amount }: { row: string; amount: string }) => <DossierRow key={row} row={row} look="number" total label={t(`business.dossier.placeholder.fiscal_${row}`)} value={formatAmount(amount, currency || "DOP", locale)} status={{ kind: "calculated", text: t(`business.dossier.placeholder.fiscal_${row}_hint`) }} />;
   return <div className={`${styles.stack} @container`} data-testid={EDITOR_ID}>
     <div className={`${styles.stack} ${OFF_FIELD_CLASS}`}>
-      {fiscalFieldGroups(fields?.[form] ?? [], noteKind !== null, form === "607" ? dossier.sale_payment?.options : undefined).map(({ group, fields: grouped }) => {
+      {fiscalFieldGroups(fields?.[form] ?? [], noteKind !== null, form === "607" ? dossier.sale_payment?.options : undefined).filter(({ group }) => !(group === "identity" && dossier.kept_off_606)).map(({ group, fields: grouped }) => {
         const fold = foldOf(group, grouped, values, broken);
         const fieldsId = `${EDITOR_ID}-${group}-fields`;
         const open = unfolded.has(group);

@@ -12,6 +12,7 @@ from zipfile import ZipFile
 import pytest
 from argus.domain.business.actions import BusinessActions
 from argus.domain.business.contracts.actions import ApproveExpense, ReviewDraft
+from argus.domain.business.contracts.checks import DgiiQr
 from argus.domain.business.contracts.dgii import FiscalReview
 from argus.domain.business.contracts.facts import BusinessFactPatch
 from argus.domain.business.export import ExportPeriod, export_package
@@ -96,9 +97,10 @@ def receipt_reader(service: BusinessActions) -> DocumentsService:
 
 def receipt_draft(
     service, context, receipt: dict, currency: str | None, account: str | None = None,
-    *, complete: bool = True,
+    *, complete: bool = True, dgii_qr: DgiiQr | None = None,
 ):
-    """Prepare and bind one saved photo read. The purchase row leaves the supplier unknown."""
+    """Prepare and bind one saved photo read, with the DGII QR the photo carried
+    if any. The purchase row leaves the supplier unknown."""
 
     content = f"{fake.uuid4()} {receipt['total']}".encode()
     digest = sha256(content).hexdigest()
@@ -144,7 +146,7 @@ def receipt_draft(
             created_at=now,
             updated_at=now,
         )
-        batch = batch_from_result(result, digest, cid, now, 1)
+        batch = batch_from_result(result, digest, cid, now, 1, dgii_qr=dgii_qr)
         attachment = Attachment(
             external_id=digest,
             sha256=digest,

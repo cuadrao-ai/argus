@@ -21,7 +21,7 @@ from typing import Literal
 from loguru import logger
 
 from argus.domain.business.contracts.dgii import MONEY_LIMIT, cell_date
-from argus.domain.business.fiscal_identity import normalized_ncf
+from argus.domain.business.fiscal_identity import ncf_code, normalized_ncf
 
 Line = Mapping[str, str]
 
@@ -58,12 +58,10 @@ _ITBIS_RATE = Decimal("0.18")
 _ITBIS_RATE_BEFORE_2013 = Decimal("0.16")
 _TIP_RATE = Decimal("0.10")
 _CENT = Decimal("0.01")
-#: The first invoice date DGII takes for each comprobante, most specific first.
-_SERIES_START = (
-    (("B17", "E47"), date(2019, 4, 1)),
-    (("E",), date(2019, 1, 1)),
-    (("B",), date(2018, 5, 1)),
-)
+#: The first invoice date DGII takes for a comprobante: its type's when it has
+#: one, else its series'.
+_TYPE_START = {"B17": date(2019, 4, 1), "E47": date(2019, 4, 1)}
+_SERIES_START = {"E": date(2019, 1, 1), "B": date(2018, 5, 1)}
 
 
 def itbis_limit(base: Decimal, on: date | None = None) -> Decimal:
@@ -122,7 +120,7 @@ def _well_formed(name: str) -> Condition:
 
 
 def _is_type(*kinds: str) -> Condition:
-    return lambda line, _: line["ncf"][:3] in kinds
+    return lambda line, _: ncf_code(line["ncf"]) in kinds
 
 
 def _always(_line: Line, _context: Context) -> bool:
@@ -130,9 +128,8 @@ def _always(_line: Line, _context: Context) -> bool:
 
 
 def _series_start(line: Line) -> date:
-    return next(
-        start for prefixes, start in _SERIES_START if line["ncf"].startswith(prefixes)
-    )
+    code = ncf_code(line["ncf"])
+    return _TYPE_START.get(code) or _SERIES_START[code[0]]
 
 
 # A rule waits for the value it judges: a row with no Servicios or Bienes yet,
@@ -278,7 +275,7 @@ RULES: tuple[Rule, ...] = (
         id="purchase_receipt_needs_cedula",
         dgii_ref="G1",
         field="rnc",
-        applies_when=lambda line, _: line["ncf"][:3] == "B11" and bool(line["rnc"]),
+        applies_when=lambda line, _: ncf_code(line["ncf"]) == "B11" and bool(line["rnc"]),
         check=lambda line, _: len(line["rnc"]) == 11,
         message_key="purchase_receipt_needs_cedula",
         dgii_text=(
