@@ -180,7 +180,9 @@ def senders(monkeypatch):  # noqa: ANN001, ANN201
 
     for name, answer in {
         "review_questions": lambda tx, ids: {},
-        "attachment_reads": lambda tx, ids, *, live_siblings=False: {draft_id: "finished" for draft_id in ids},
+        "attachment_reads": lambda tx, ids, *, live_siblings=False: dict.fromkeys(
+            ids, listos.AttachmentRead("finished")
+        ),
         "_upload_years": lambda tx, ids: {},
         "repeated_comprobantes": lambda tx, events: {},
         "record_context": lambda tx: SimpleNamespace(accounts=()),

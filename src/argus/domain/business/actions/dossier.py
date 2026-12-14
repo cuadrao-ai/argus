@@ -119,7 +119,12 @@ from argus.domain.business.record_origin import (
     record_origins,
     with_source_channels,
 )
-from argus.domain.business.review_flags import amounts_check, review_flags
+from argus.domain.business.review_flags import (
+    NumberWitness,
+    amounts_check,
+    read_number,
+    review_flags,
+)
 from argus.domain.business.rnc_registry import (
     DgiiRncRegistry,
     RncRegistrySnapshot,
@@ -806,16 +811,27 @@ def dossier(
     )
     arrival = draft_arrivals(tx, [draft_id], intake).get(draft_id)
     uploaded = upload_year(arrival.received_at if arrival else None)
-    from argus.domain.business.actions.listos import attachment_reads, draft_standing
+    from argus.domain.business.actions.listos import (
+        AttachmentRead,
+        attachment_reads,
+        draft_standing,
+    )
 
-    flags = review_flags(facts, registry, declaration=resolution.dgii)
+    witness = NumberWitness(
+        qr=resolution.dgii_qr,
+        read=read_number(
+            (row["actor"]["actor_kind"], (row["after"] or {}).get("fiscal"))
+            for row in history
+        ),
+    )
+    flags = review_flags(facts, registry, declaration=resolution.dgii, witness=witness)
     standing = None
     if event.state == "open" and not reading:
         standing = draft_standing(
             tx, event, resolution,
             blocked=blocked,
             flags=flags,
-            read=attachment_reads(tx, [draft_id]).get(draft_id, "none"),
+            read=attachment_reads(tx, [draft_id]).get(draft_id, AttachmentRead()).state,
             repeated=bool(repeated),
             uploaded=uploaded,
             every_gap=True,
