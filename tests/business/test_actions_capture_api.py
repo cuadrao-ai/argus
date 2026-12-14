@@ -212,6 +212,25 @@ def test_capture_rejects_invalid_text_and_caller_authority(capture_api, body):
     assert capture_api.service.calls == []
 
 
+@pytest.mark.parametrize(
+    "typed",
+    [
+        {"purchase": {"amount": "118.00", "occurred_on": "2026-09-03"}},
+        {"document_type": "venta"},
+        {"document_type": "recibo"},
+    ],
+    ids=["purchase", "sale", "named_receipt"],
+)
+def test_a_typed_purchase_or_sale_is_refused_before_the_service(capture_api, typed):
+    response = capture_api.client.post(
+        "/business/captures",
+        json={"text": "Clavos", **typed},
+        headers={"Idempotency-Key": "typed"},
+    )
+    assert response.status_code == 422, response.text
+    assert capture_api.service.calls == []
+
+
 def test_capture_requires_key_and_existing_owner_workspace(capture_api):
     api = capture_api
     assert api.client.post("/business/captures", json={"text": "note"}).status_code == 400

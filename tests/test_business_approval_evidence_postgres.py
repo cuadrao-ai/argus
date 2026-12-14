@@ -15,13 +15,11 @@ import psycopg
 import pytest
 from argus.domain.business.annotations import EditCurrentNote, edit_note
 from argus.domain.business.contracts.actions import (
-    ApproveIncome,
     CaptureNote,
     ExistingDraft,
     ReviewDraft,
-    TypedPurchase,
 )
-from argus.domain.business.contracts.dgii import FiscalReview, SalesDeclaration
+from argus.domain.business.contracts.dgii import FiscalReview
 from argus.domain.business.contracts.facts import (
     BusinessFactPatch,
     BusinessFacts,
@@ -35,14 +33,12 @@ from psycopg.types.json import Jsonb
 
 from tests import test_financial_accounts_postgres as accounts
 from tests.business.receipt_stub import receipt_date
-from tests.business_accept_support import seen_gaps
 from tests.test_business_approval_fiscal_postgres import (  # noqa: F401
     NCF,
     SUPPLIER,
     actions,
     approve,
     colmado,
-    dop_account,
     lines_606,
     pytestmark,  # noqa: F401
     receipt_draft,
@@ -196,13 +192,10 @@ def test_an_uploaded_read_approves_sourced_facts(actions) -> None:  # noqa: ANN0
     assert_sourced(service, context, draft, fiscal=True)
 
 
-@pytest.mark.parametrize("document_type", [None, "recibo"])
-def test_a_typed_purchase_note_approves_sourced_facts(actions, document_type) -> None:  # noqa: ANN001, F811
+def test_a_typed_note_approves_sourced_facts(actions) -> None:  # noqa: ANN001, F811
     service, context = actions
     capture = service.capture(
-        context,
-        CaptureNote(text="PRÁCTICA compra a mano", document_type=document_type),
-        str(uuid4()),
+        context, CaptureNote(text="PRÁCTICA compra a mano"), str(uuid4())
     )
     assert capture.outcome == "applied", capture
     version = review_facts(
@@ -228,87 +221,6 @@ def test_a_typed_purchase_note_approves_sourced_facts(actions, document_type) ->
     outcome = approve(service, context, capture.draft_id, version)
     assert outcome.outcome == "applied", outcome
     assert_sourced(service, context, capture.draft_id, fiscal=True)
-
-
-def test_a_typed_sale_approves_sourced_facts(actions) -> None:  # noqa: ANN001, F811
-    service, context = actions
-    checking = dop_account(service, context, "checking")
-    capture = service.capture(
-        context,
-        CaptureNote(text="PRÁCTICA venta a mano", document_type="venta"),
-        str(uuid4()),
-    )
-    assert capture.outcome == "applied", capture
-    # The type names the kind; the person types the rest.
-    assert approved_kind_is_sourced(service, capture.draft_id)
-    version = review_facts(
-        service,
-        context,
-        capture.draft_id,
-        capture.version,
-        {
-            "amount": "2360.00",
-            "currency": "DOP",
-            "occurred_on": receipt_date(),
-            "counterparty": "PRÁCTICA Cliente",
-            "funding": {"kind": "business_account", "account_id": str(checking)},
-            "business_share": {"kind": "all"},
-        },
-        {
-            "fiscal": {"rnc": SUPPLIER, "ncf": "B0100000777", "itbis": "360.00"},
-            "declaration": {
-                **{name: None for name in SalesDeclaration.model_fields},
-                "form": "607",
-            },
-        },
-    )
-    outcome = service.approve_income(
-        context,
-        capture.draft_id,
-        ApproveIncome(
-            version=version,
-            action="record_income",
-            accept_gaps=seen_gaps(service, context, capture.draft_id),
-        ),
-        str(uuid4()),
-    )
-    assert outcome.outcome == "applied", outcome
-    assert_sourced(service, context, capture.draft_id, fiscal=True)
-
-
-def approved_kind_is_sourced(service, draft) -> bool:  # noqa: ANN001
-    with service.authority.pool.connection() as db:
-        [(facts,)] = db.execute(
-            "select after_facts from public.business_draft_revisions"
-            " where draft_id=%s order by version desc limit 1",
-            (draft,),
-        ).fetchall()
-    kind = BusinessFacts.model_validate(facts).kind
-    return isinstance(kind, Known) and kind.value == "income" and bool(kind.source_ids)
-
-
-def test_a_typed_purchase_with_no_paper_approves_sourced_facts(actions) -> None:  # noqa: ANN001, F811
-    service, context = actions
-    capture = service.capture(
-        context,
-        CaptureNote(
-            text="PRÁCTICA Colmado",
-            purchase=TypedPurchase(amount="350.00", occurred_on=receipt_date()),
-        ),
-        str(uuid4()),
-    )
-    assert capture.outcome == "applied", capture
-    version = review_facts(
-        service,
-        context,
-        capture.draft_id,
-        capture.version,
-        {"funding": {"kind": "owner_funds"}, "business_share": {"kind": "all"}},
-    )
-    outcome = approve(service, context, capture.draft_id, version)
-    assert outcome.outcome == "applied", outcome
-    # Sin comprobante: no fiscal facts, and the currency is the DOP default.
-    assert_sourced(service, context, capture.draft_id, fiscal=False)
 
 
 def test_a_note_added_to_a_draft_keeps_its_sourced_facts(actions) -> None:  # noqa: ANN001, F811

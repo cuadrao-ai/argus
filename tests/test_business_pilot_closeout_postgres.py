@@ -1,6 +1,7 @@
 """Over HTTP, on the real app, Auth and Postgres: a purchase typed with no paper
-is saved sin comprobante, a person approves it and it is recorded, and it never
-reaches the 606; the tipo de gasto a person chose for an RNC comes back as a
+before typing one was retired still reads sin comprobante, a person approves it
+and it is recorded, and it never reaches the 606, while a new typed purchase or
+sale is refused; the tipo de gasto a person chose for an RNC comes back as a
 suggestion in that Business only and is stored only when a person keeps it; a
 sale's payment split is written after approval and after an export."""
 
@@ -12,6 +13,7 @@ import pytest
 from argus.domain.business.contracts.actions import CaptureNote, ReviewDraft
 from argus.domain.business.contracts.facts import BusinessFactPatch
 from psycopg import Connection
+from psycopg.types.json import Jsonb
 
 from tests import test_business_actions_postgres as business
 from tests import test_business_fiscal_routes_postgres as routes
@@ -57,15 +59,42 @@ def _typed_notes(typed_notes_on: None) -> None:
     """These flows start a draft by typing a note: typed notes on."""
 
 
-def _typed(world, person=None, grant=None, key=None, **body):  # noqa: ANN001, ANN003, ANN202
-    return world.client.post(
-        f"{API}/business/captures",
-        json={"text": TEXT, "purchase": PURCHASE, **body},
-        headers={
-            **_as(person or world.alice, grant),
-            "Idempotency-Key": key or str(uuid4()),
+def _typed(world) -> dict:  # noqa: ANN001
+    """A purchase in the shape the retired typed-purchase path left: a note's
+    draft holding only the typed facts, sin comprobante, under a capture
+    receipt whose stored command still carries ``purchase``."""
+
+    note = _post(world, "/business/captures", {"text": TEXT}, world.alice.headers)
+    assert note.status_code == 200, note.text
+    draft = note.json()["draft_id"]
+    typed = _review(
+        world,
+        draft,
+        {
+            "version": note.json()["version"],
+            "facts": _known(
+                {
+                    "kind": "expense",
+                    "amount": PURCHASE["amount"],
+                    "occurred_on": PURCHASE["occurred_on"],
+                    "counterparty": TEXT,
+                    "receipt_state": "no_receipt",
+                }
+            ),
         },
+        world.alice.headers,
     )
+    assert typed.status_code == 200, typed.text
+    with Connection.connect(shared.DSN) as db:
+        db.execute("set local session_replication_role=replica")
+        stored = db.execute(
+            "update public.business_action_receipts"
+            " set command=jsonb_set(command,'{request,purchase}',%s)"
+            " where command->>'action'='capture_note' and outcome->>'draft_id'=%s",
+            (Jsonb(PURCHASE), draft),
+        )
+        assert stored.rowcount == 1
+    return typed.json()
 
 
 def _money_rows(world) -> int:  # noqa: ANN001
@@ -76,49 +105,31 @@ def _money_rows(world) -> int:  # noqa: ANN001
         ).fetchone()[0]
 
 
-def test_a_typed_purchase_holds_what_the_person_typed_and_nothing_else(world) -> None:  # noqa: ANN001
-    answer = _typed(world)
+def test_a_typed_purchase_still_reads_what_the_person_typed_and_nothing_else(world) -> None:  # noqa: ANN001
+    dossier = _dossier(world, _typed(world)["draft_id"])
 
-    assert answer.status_code == 200, answer.text
-    dossier = answer.json()
     facts = dossier["facts"]
-    assert {name: fact["value"] for name, fact in facts.items() if name != "fiscal"} == {
+    assert {
+        name: facts[name]["value"]
+        for name in ("kind", "amount", "occurred_on", "counterparty", "receipt_state")
+    } == {
         "kind": "expense",
         "amount": "500",
-        "net_amount": None,
-        "legal_tip": None,
-        "discount": None,
-        "lines": None,
-        "currency": "DOP",
         "occurred_on": "2026-09-03",
         "counterparty": TEXT,
-        "funding": None,
-        "business_share": None,
         "receipt_state": "no_receipt",
-        "category_id": None,
     }
     assert facts["fiscal"] is None
-    assert facts["amount"]["origin"] == "member_set"
-    assert facts["receipt_state"]["origin"] == "member_set"
-    assert facts["currency"]["origin"] == "default"
     assert dossier["dgii"] is None
     assert dossier["sin_comprobante"] is True
     assert dossier["blockers"] == []
     assert dossier["accounts"] == []
     assert dossier["approval_action"] == "record_expense"
-    assert [source["text"] for source in dossier["sources"]] == [TEXT]
     assert _money_rows(world) == 0
 
 
-def test_the_note_keeps_the_text_as_typed_and_the_supplier_line_is_clean(world) -> None:  # noqa: ANN001
-    dossier = _typed(world, text=f"  {TEXT}\n").json()
-
-    assert dossier["facts"]["counterparty"]["value"] == TEXT
-    assert [source["text"] for source in dossier["sources"]] == [f"  {TEXT}\n"]
-
-
 def test_a_person_reviews_it_alone_and_the_bandeja_holds_it_until_then(world) -> None:  # noqa: ANN001
-    dossier = _typed(world).json()
+    dossier = _typed(world)
     draft = dossier["draft_id"]
 
     assert [
@@ -152,7 +163,7 @@ def test_an_approved_typed_purchase_is_recorded_and_stays_out_of_the_606(world) 
         services_amount="1000.00",
         payment_method="01",
     )
-    dossier = _typed(world).json()
+    dossier = _typed(world)
     recorded = _approve(world, dossier["draft_id"], dossier["version"], "expense")
     assert recorded.status_code == 200, recorded.text
 
@@ -188,61 +199,21 @@ def test_an_approved_typed_purchase_is_recorded_and_stays_out_of_the_606(world) 
     assert declared in [item["draft_id"] for item in manifest["dgii"]["reconciliation"]]
 
 
-def test_a_retry_with_the_same_key_saves_one_draft(world) -> None:  # noqa: ANN001
-    key = str(uuid4())
-    first = _typed(world, key=key)
-    again = _typed(world, key=key)
-    changed = _typed(
-        world, key=key, purchase={"amount": "600.00", "occurred_on": "2026-09-03"}
-    )
-
-    assert first.status_code == again.status_code == 200
-    assert first.json()["draft_id"] == again.json()["draft_id"]
-    assert changed.status_code == 409, changed.text
-
-
-def test_someone_who_prepares_types_it_and_only_the_owner_approves(world) -> None:  # noqa: ANN001
-    answer = _typed(world, world.bob, world.grant)
-    assert answer.status_code == 200, answer.text
-    dossier = answer.json()
-    assert dossier["approval_action"] is None
-
-    refused = accept(
-        world.client,
-        f"{API}/business/drafts/{dossier['draft_id']}/approve",
-        json={"version": dossier["version"], "action": "record_expense"},
-        headers={**_as(world.bob, world.grant), "Idempotency-Key": str(uuid4())},
-    )
-    assert refused.status_code == 403, refused.text
-    assert _money_rows(world) == 0
-
-
 @pytest.mark.parametrize(
-    ("body", "code"),
-    [
-        ({"purchase": {**PURCHASE, "amount": "0"}}, "amount_positive_required"),
-        ({"purchase": {**PURCHASE, "amount": "12.345"}}, "validation_error"),
-        ({"purchase": {"amount": "500.00"}}, "validation_error"),
-        ({"purchase": {"occurred_on": "2026-09-03"}}, "validation_error"),
-        ({"purchase": {**PURCHASE, "account_id": str(uuid4())}}, "validation_error"),
-        ({"text": "   "}, "validation_error"),
-        ({"text": "x" * 201}, "validation_error"),
-        ({"document_type": "venta"}, "validation_error"),
-        (
-            {"draft": {"draft_id": str(uuid4()), "version": 1}},
-            "validation_error",
-        ),
-    ],
+    "typed",
+    [{"purchase": PURCHASE}, {"document_type": "venta"}, {"document_type": "recibo"}],
+    ids=["purchase", "sale", "named_receipt"],
 )
-def test_a_typed_purchase_that_cannot_stand_is_refused_and_leaves_nothing(
+def test_a_new_typed_purchase_or_sale_is_refused_and_leaves_nothing(
     world,  # noqa: ANN001
-    body: dict,
-    code: str,
+    typed: dict,
 ) -> None:
-    answer = _typed(world, **body)
+    answer = _post(
+        world, "/business/captures", {"text": TEXT, **typed}, world.alice.headers
+    )
 
     assert answer.status_code == 422, answer.text
-    assert answer.json()["code"] == code
+    assert answer.json()["code"] == "validation_error"
     assert _get(world, "/business/captures").json()["items"] == []
 
 
@@ -614,7 +585,7 @@ def test_a_purchase_takes_no_split(world) -> None:  # noqa: ANN001
 
 
 def test_a_purchase_with_no_declaration_takes_no_split_either(world) -> None:  # noqa: ANN001
-    dossier = _typed(world).json()
+    dossier = _typed(world)
     assert dossier["payment_split_editable"] is False
 
     refused = _split(world, dossier["draft_id"], dossier["version"], cash="500.00")
