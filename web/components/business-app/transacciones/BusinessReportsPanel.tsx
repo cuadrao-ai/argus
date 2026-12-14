@@ -248,6 +248,8 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const { hold, arrived } = arrivals;
   const { begin, owed } = useListFollow(records, revision);
   const reading = useRef(false);
+  // A change counted while a read was out is still owed when that read ends.
+  const [readsEnded, setReadsEnded] = useState(0);
   useEffect(() => { const stop = controller.subscribe(() => { if (reading.current) hold(); }); return () => { stop(); }; }, [controller, hold]);
   useEffect(() => {
     if (reading.current || !owed() || controller.getSnapshot().load.kind !== "ready") return;
@@ -256,8 +258,8 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     void controller.refreshQuietly().then((landed) => {
       if (landed === null) read.waitForNextCheck();
       else if (read.lands()) arrived(landed);
-    }).finally(() => { reading.current = false; });
-  }, [revision, records.listChanges, records.listVersion, records.listChecks, controller, arrived, begin, owed]);
+    }).finally(() => { reading.current = false; setReadsEnded((count) => count + 1); });
+  }, [revision, records.listChanges, records.listVersion, records.listChecks, readsEnded, controller, arrived, begin, owed]);
   // A first-version answer from a server that has the current format is asked again in it, so it is not the answer yet.
   const upgrading = state.load.kind === "ready" && state.request.schema_version === 1 && Boolean(state.load.answer.overview && state.load.answer.effective_sort);
   useEffect(() => {
