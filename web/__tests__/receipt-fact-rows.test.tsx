@@ -242,13 +242,13 @@ describe("the record facts on the review page", () => {
     assert.ok(!html.includes("Necesita una decisión"));
   });
 
-  test("a row is marked only when the read is in doubt; a reviewer's change carries no 'del revisor' tag", async () => {
+  test("a row is marked only when the read is in doubt, never by a flag alone; a reviewer's change carries no 'del revisor' tag", async () => {
     const base = await fixture();
     const reviewed = { ...known("member_set"), value: "Ferretería Norte" };
     const dossier = { ...base, facts: { ...base.facts, counterparty: reviewed, fiscal: { rnc: unknown, ncf: { ...known("extracted"), value: "B01" }, ecf: unknown, itbis: { ...known("extracted"), value: "10.00" } } }, fiscal_value: "ncf", review_flags: [{ code: "ncf_malformed", field: "ncf", confirm: true }], ecf_checks: { encf: null, tipo_ecf: null, checked_at: "2026-10-10T14:25:00Z", checks: [{ name: "read_matches_xml", state: "failed", code: null, detail: { itbis: "read=10 xml=11" } }] } } as unknown as BusinessDossier;
     const reviewing = await render(dossier, "es-419", true, [], true);
     const doubted = [...reviewing.page.querySelectorAll('[data-status="warn"]')].map((status) => [status.getAttribute("data-testid"), status.getAttribute("aria-label")]);
-    assert.deepEqual(doubted, [["row-status-fiscal_number", "revisar"], ["row-status-itbis", "revisar"]], "the flagged NCF and the disputed ITBIS say revisar in their status slot");
+    assert.deepEqual(doubted, [["row-status-itbis", "revisar"]], "the disputed ITBIS says revisar; the flagged NCF waits for the problem the server names");
     for (const view of [reviewing, await render(dossier)]) {
       assert.equal(view.row("counterparty")?.querySelector("[data-row-value]")?.textContent, "Ferretería Norte");
       assert.ok(view.page.querySelector('[data-testid="row-status-counterparty"]') === null);

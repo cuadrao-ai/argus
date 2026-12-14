@@ -702,7 +702,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       onTab={setTab}
       notices={notices}
       tabs={[
-        { key: "general", count: problems.filter((problem) => problem.tab === "general").length, content: <>
+        // An accepted record lists its reasons at the top of General, and some name no row: the tab counts only what an accept waits on.
+        { key: "general", count: recorded ? 0 : problems.filter((problem) => problem.tab === "general").length, content: <>
           {captureRecovery}
           <OpenRecordMissingReasons missing={dossier.missing} reasons={dossier.reasons} />
           {/* The row in focus or under the pointer marks its value where the message says it verbatim. */}
