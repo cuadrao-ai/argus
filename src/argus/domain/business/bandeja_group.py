@@ -83,7 +83,8 @@ ListoGap = Literal[
     "unverified_sender",
 ]
 BandejaReason = Literal[Attention, ListoGap]
-ReadState = Literal["finished", "none", "unclear", "reading"]
+# ``reading``: a part's upload read runs now. ``held``: the read limit holds it.
+ReadState = Literal["finished", "none", "unclear", "reading", "held"]
 # The one word the Bandeja list shows for a row.
 BandejaLabel = Literal["reading", "cant_read", "needs_attention", "ready", "accepted"]
 
@@ -320,7 +321,7 @@ def in_leyendo(
 ) -> bool:
     """A row the Bandeja shows as Leyendo."""
 
-    return read_pending or read == "reading" or attention in READ_HELD
+    return read_pending or read in ("reading", "held") or attention in READ_HELD
 
 
 def _row_reason(

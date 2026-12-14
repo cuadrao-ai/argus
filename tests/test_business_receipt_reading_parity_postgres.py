@@ -107,5 +107,5 @@ def test_a_draft_with_two_receipts_waits_while_either_is_being_read(rig) -> None
     for row in [*rows, idle_detail]:
         assert row["bandeja_group"]["group"] == dossier["bandeja_group"]["group"]
         assert row["delete_available"] == dossier["delete_available"] is False
-    assert [row["read_pending"] for row in rows] == [False, True]
-    assert [row["bandeja"]["leyendo"] for row in rows] == [False, True]
+    assert [row["read_pending"] for row in rows] == [True, True]
+    assert [row["bandeja"]["leyendo"] for row in rows] == [True, True]
