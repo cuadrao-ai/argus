@@ -70,7 +70,6 @@
   "tests/business/test_document_type.py": 0.036366,
   "tests/business/test_document_type_direction.py": 0.044623,
   "tests/business/test_dossier_calculated_606.py": 0.007577,
-  "tests/business/test_dossier_readiness_postgres.py": 0.000503,
   "tests/business/test_dossier_reason_registry.py": 0.000569,
   "tests/business/test_dossier_server_owned_facts.py": 0.036636,
   "tests/business/test_dossier_standing.py": 0.064371,
