@@ -26,6 +26,14 @@ from argus.domain.business.contracts.facts import (
     personal_mark_admits,
 )
 from argus.domain.business.dgii_validation import credit_note, reportable_607
+from argus.domain.business.document_money import (
+    DocumentMoney,
+    Family,
+    money_totals,
+    off_the_files,
+    purchase_cost,
+    signed_before_itbis,
+)
 from argus.domain.business.document_type import (
     SALE,
     DocumentType,
@@ -44,6 +52,7 @@ from argus.domain.recording.errors import RecordingInputError
 
 DocumentKind = Literal["invoice", "receipt"]
 PAYMENT_METHODS = ("efectivo", "transferencia", "tarjeta", "credito", "otro")
+FAMILY: dict[DocumentKind, Family] = {"receipt": "purchase", "invoice": "sale"}
 _STATUS = {
     "invoice": frozenset({"pendiente", "cobrado"}),
     "receipt": frozenset({"pendiente", "pagado"}),
@@ -130,23 +139,24 @@ def document_net(document: MonthDocument) -> int:
     return before_itbis(document.total_minor, document.itbis_minor)
 
 
-def off_the_files(document: MonthDocument) -> bool:
-    """A business document the month counts though no 606 or 607 line carries
-    it: one marked sin comprobante, or a purchase on a comprobante the 606
-    never lists (``kept_off_606``)."""
+def money_of(document: MonthDocument) -> DocumentMoney:
+    """The document's money as ``document_money`` counts it. A sale's amount
+    before ITBIS is its 607 Monto Facturado when the draft declares one."""
 
-    return document.sin_comprobante or (
-        document.role == "receipt" and kept_off_606(document.ecf or document.ncf)
+    number = document.ecf or document.ncf
+    sale = document.role == "invoice"
+    return DocumentMoney(
+        family=FAMILY[document.role],
+        currency=document.currency,
+        number=number,
+        sin_comprobante=document.sin_comprobante,
+        credit=credit_note(number),
+        total_minor=document.total_minor,
+        net_minor=document.declared_base_minor
+        if sale and document.declared_base_minor is not None
+        else document_net(document),
+        itbis_minor=document.itbis_minor,
     )
-
-
-def expense_base(document: MonthDocument) -> int:
-    """A purchase's cost before creditable ITBIS. ITBIS off the 606 cannot be
-    credited, so a purchase ``off_the_files`` costs its whole total."""
-
-    if off_the_files(document):
-        return document.total_minor
-    return document_net(document)
 
 
 def net_result(income_before: int, expense_before: int) -> int:
@@ -184,22 +194,6 @@ def in_607(document: MonthDocument) -> bool:
     )
 
 
-def sales_base(document: MonthDocument) -> int:
-    """607 Monto Facturado when declared, otherwise the shared net amount.
-
-    A credit note is stored positive and subtracted, the same way the 607 export nets it.
-    """
-
-    base = (
-        document.declared_base_minor
-        if document.declared_base_minor is not None
-        else document_net(document)
-    )
-    if credit_note(document.ecf or document.ncf):
-        return -base
-    return base
-
-
 @dataclass(frozen=True)
 class FormatoCurrency:
     income_before_itbis: int = 0
@@ -209,12 +203,6 @@ class FormatoCurrency:
     itbis_collected: int = 0
 
 
-def _charge(bucket: list[int], document: MonthDocument, tax: int) -> None:
-    bucket[2] += tax
-    if document.status == "cobrado":
-        bucket[4] += tax
-
-
 def in_figures(document: MonthDocument) -> bool:
     """Whether the month's figures count this document: a 607 or 606 line, or
     a business document ``off_the_files``."""
@@ -222,44 +210,58 @@ def in_figures(document: MonthDocument) -> bool:
     return (
         in_607(document)
         or in_606(document)
-        or (off_the_files(document) and in_close(document))
+        or (
+            off_the_files(
+                FAMILY[document.role],
+                document.ecf or document.ncf,
+                document.sin_comprobante,
+            )
+            and in_close(document)
+        )
     )
 
 
 def formato_totals(
     documents: Sequence[MonthDocument], start: date, end: date
 ) -> dict[str, FormatoCurrency]:
-    """Income and expense from the documents ``in_figures`` counts. ITBIS
-    stated on a sin comprobante sale is charged; a purchase off the files
-    pays no creditable ITBIS. ITBIS collected is the charged part of the sales
-    already marked cobrado."""
+    """Income, expense and ITBIS of the documents ``in_figures`` counts, from
+    ``document_money``, the totals Registros counts too. ITBIS collected is
+    the charged part of the sales already marked cobrado. A missing ITBIS
+    counts as zero."""
 
-    totals: dict[str, list[int]] = {}
-    for document in documents:
-        if not (in_month(document, start, end) and in_figures(document)):
-            continue
-        bucket = totals.setdefault(document.currency, [0, 0, 0, 0, 0])
-        if in_607(document):
-            bucket[0] += sales_base(document)
-            tax = document.itbis_minor or 0
-            _charge(
-                bucket,
-                document,
-                -tax if credit_note(document.ecf or document.ncf) else tax,
-            )
-        elif in_606(document):
-            bucket[1] += document_net(document)
-            bucket[3] += document.itbis_minor or 0
-        elif document.role == "invoice":
-            bucket[0] += sales_base(document)
-            _charge(bucket, document, document.itbis_minor or 0)
-        else:
-            bucket[1] += expense_base(document)
-    return {
-        currency: FormatoCurrency(*parts)
-        for currency, parts in sorted(totals.items())
-        if any(parts)
-    }
+    counted = [
+        document
+        for document in documents
+        if in_month(document, start, end) and in_figures(document)
+    ]
+    figures = [money_of(document) for document in counted]
+    before = money_totals(figures, "net_amount")
+    tax = money_totals(figures, "itbis")
+    collected = money_totals(
+        [
+            money
+            for document, money in zip(counted, figures, strict=True)
+            if document.role == "invoice" and document.status == "cobrado"
+        ],
+        "itbis",
+    )
+
+    def known(totals: Mapping, currency: str, kind: str) -> int:
+        total = totals.get((currency, kind))
+        return total.known_amount_minor if total else 0
+
+    result = {}
+    for currency in sorted({document.currency for document in counted}):
+        part = FormatoCurrency(
+            known(before, currency, "income"),
+            known(before, currency, "expense"),
+            known(tax, currency, "income"),
+            known(tax, currency, "expense"),
+            known(collected, currency, "income"),
+        )
+        if part != FormatoCurrency():
+            result[currency] = part
+    return result
 
 
 def plan_settlement(
@@ -316,7 +318,9 @@ def _line(document: MonthDocument, settlement: bool = True) -> dict:
 
     currency = document.currency
     before = (
-        expense_base(document) if document.role == "receipt" else document_net(document)
+        purchase_cost(money_of(document))
+        if document.role == "receipt"
+        else document_net(document)
     )
     itbis = document.itbis_minor
     line = {
@@ -465,11 +469,7 @@ def summarize(
             group = "invoices" if document.role == "invoice" else "receipts"
             cell = status[group][document.status]
             cell["count"] += 1
-            cell["before_itbis_minor"] += (
-                sales_base(document)
-                if document.role == "invoice"
-                else expense_base(document)
-            )
+            cell["before_itbis_minor"] += signed_before_itbis(money_of(document))
         mine = [document for document in chosen if document.currency == currency]
         income = part.income_before_itbis
         expense = part.expense_before_itbis
@@ -552,9 +552,6 @@ def summarize(
         summary["cuentas_por_cobrar"] = receivables
         summary["cuentas_por_pagar"] = payables
     return summary
-
-
-FAMILY = {"receipt": "purchase", "invoice": "sale"}
 
 
 def fiscal_rows(held: Sequence[Mapping]) -> list[dict]:

@@ -17,6 +17,7 @@ from argus.domain.business.contracts.facts import InheritedValue, personal_mark_
 from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.dgii_codes import EXPENSE_TYPES
 from argus.domain.business.dgii_validation import billed_is_net
+from argus.domain.business.document_money import KIND, DocumentMoney, money_totals
 from argus.domain.business.ledger import business_day
 from argus.domain.business.reporting import (
     FiscalAmount,
@@ -454,37 +455,56 @@ def _totals(
     return tuple(result)
 
 
+def _row_money(row: ReportRecord) -> DocumentMoney:
+    """The row's money as ``document_money`` counts it. A credit note counts
+    once its adjustment is known."""
+
+    credit = row.document_kind == "credit_note"
+    amounts: dict[str, int | None] = {}
+    uncounted: dict[str, str] = {}
+    for name, text in (
+        ("total", row.gross_amount),
+        ("net", row.net_amount),
+        ("itbis", row.itbis_amount),
+    ):
+        amounts[name] = None
+        if text is None:
+            continue
+        if row.currency is None:
+            uncounted[name] = "unknown"
+            continue
+        try:
+            amounts[name] = _fiscal_minor_units(text, row.currency)
+        except RecordingInputError:
+            uncounted[name] = "unsupported"
+    return DocumentMoney(
+        family=row.family,
+        currency=row.currency,
+        number=row.fiscal_number,
+        sin_comprobante=row.fiscal_classification == "no_comprobante",
+        credit=credit,
+        total_minor=amounts["total"],
+        net_minor=amounts["net"],
+        itbis_minor=amounts["itbis"],
+        effect=(row.adjustment_effect or "unknown") if credit else row.money_effect,
+        uncounted=uncounted,
+    )
+
+
+def _amount_text(minor: int | None, currency: str | None) -> str | None:
+    return format_minor_units(minor, currency) if currency and minor is not None else None
+
+
 def _net_totals(rows: tuple[ReportRecord, ...]) -> list[Total]:
     result = []
     for credit in (False, True):
-        components = []
-        for row in rows:
-            if (row.document_kind == "credit_note") != credit or (
-                not credit and row.date_basis != "document_issue"
-            ):
-                continue
-            kind = {"sale": "income", "purchase": "expense"}.get(row.family, "unknown")
-            effect = (row.adjustment_effect or "unknown") if credit else row.money_effect
-            if row.net_amount is None or row.currency is None or kind == "unknown":
-                effect = "unknown"
-            amount_minor = None
-            if row.net_amount is not None and row.currency is not None:
-                try:
-                    amount_minor = _fiscal_minor_units(row.net_amount, row.currency)
-                except RecordingInputError:
-                    effect = "unsupported"
-            components.append(
-                FiscalAmount(
-                    currency=row.currency,
-                    kind=kind,
-                    basis="net_amount",
-                    amount_minor=amount_minor,
-                    populated=row.net_amount is not None,
-                    effect=effect,
-                    sign=-1 if credit else 1,
-                )
-            )
-        for total in summarize_fiscal(components):
+        documents = [
+            _row_money(row)
+            for row in rows
+            if (row.document_kind == "credit_note") == credit
+            and (credit or row.date_basis == "document_issue")
+        ]
+        for total in money_totals(documents, "net_amount").values():
             result.append(
                 Total(
                     currency=total.currency,
@@ -498,14 +518,8 @@ def _net_totals(rows: tuple[ReportRecord, ...]) -> list[Total]:
                     unsupported_count=total.unsupported_count,
                     complete=total.complete,
                     amount_minor=total.amount_minor,
-                    known_amount=format_minor_units(
-                        total.known_amount_minor, total.currency
-                    )
-                    if total.currency
-                    else None,
-                    amount=format_minor_units(total.amount_minor, total.currency)
-                    if total.currency and total.amount_minor is not None
-                    else None,
+                    known_amount=_amount_text(total.known_amount_minor, total.currency),
+                    amount=_amount_text(total.amount_minor, total.currency),
                 )
             )
     return result
@@ -521,25 +535,28 @@ def _fiscal_minor_units(amount: str, currency: str) -> int:
 
 
 def _fiscal_totals(rows: tuple[ReportRecord, ...]) -> tuple[FiscalReportTotal, ...]:
+    """ITBIS from ``document_money``: a sale's charged ITBIS, a purchase's
+    creditable ITBIS. Servicios and Bienes come from the 606 declaration."""
+
+    admitted = tuple(filter(_admitted, rows))
+    totals = list(money_totals(map(_row_money, admitted), "itbis").values())
     components = []
-    for row in filter(_admitted, rows):
-        kind = {"sale": "income", "purchase": "expense"}.get(row.family, "unknown")
+    for row in admitted:
+        if row.dgii_606 is None:
+            continue
         credit = row.document_kind == "credit_note"
         sides = (row.services_amount, row.goods_amount)
         adds_up = sides != (None, None) and billed_is_net(*sides, row.net_amount)
         for basis, amount in (
-            ("itbis", row.itbis_amount),
             ("goods", row.goods_amount),
             ("services", row.services_amount),
         ):
-            if basis != "itbis" and row.dgii_606 is None:
-                continue
             populated = amount is not None
-            if basis != "itbis" and adds_up:
+            if adds_up:
                 # A purchase whose two sides are its net has a blank side of zero.
                 amount = amount or "0"
             effect = (row.adjustment_effect or "unknown") if credit else row.money_effect
-            if amount is None or row.currency is None or kind == "unknown":
+            if amount is None or row.currency is None or row.family is None:
                 effect = "unknown"
             amount_minor = None
             if amount is not None and row.currency is not None:
@@ -550,28 +567,27 @@ def _fiscal_totals(rows: tuple[ReportRecord, ...]) -> tuple[FiscalReportTotal, .
             components.append(
                 FiscalAmount(
                     currency=row.currency,
-                    kind=kind,
+                    kind=KIND[row.family],
                     basis=basis,
                     amount_minor=amount_minor,
                     populated=populated,
                     effect=effect,
                     sign=-1 if credit else 1,
-                    adds_up=basis == "itbis" or adds_up,
+                    adds_up=adds_up,
                 )
             )
+    totals.extend(summarize_fiscal(components))
     return tuple(
         FiscalReportTotal(
             **asdict(total),
             complete=total.complete,
             amount_minor=total.amount_minor,
-            known_amount=format_minor_units(total.known_amount_minor, total.currency)
-            if total.currency
-            else None,
-            amount=format_minor_units(total.amount_minor, total.currency)
-            if total.currency and total.amount_minor is not None
-            else None,
+            known_amount=_amount_text(total.known_amount_minor, total.currency),
+            amount=_amount_text(total.amount_minor, total.currency),
         )
-        for total in summarize_fiscal(components)
+        for total in sorted(
+            totals, key=lambda total: (total.currency or "", total.kind, total.basis)
+        )
     )
 
 
