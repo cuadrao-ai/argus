@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import businessName from "@cuadrao/shared/business-name.json";
 import CreateBusinessPreview from "@/app/design-workspace/CreateBusinessPreview";
 import {createLocalBusinessPreviewSource,useLocalBusinessDirectory,localBusinessGrant,LOCAL_BUSINESS_EVENT} from "@/app/design-workspace/localBusinessPreview";
 import { readStored, writeStored } from "@/lib/browser-storage";
@@ -388,7 +389,7 @@ function BusinessWorkspaceContent({
     if (!localPreview) return;
     try {
       const cached: unknown = JSON.parse(readStored("cuadrao-preview-business-names-v1") || "{}");
-      if (cached && typeof cached === "object" && !Array.isArray(cached)) setPreviewNames(Object.fromEntries(Object.entries(cached).filter(([, name]) => typeof name === "string" && name.trim() && [...name].length <= 80)));
+      if (cached && typeof cached === "object" && !Array.isArray(cached)) setPreviewNames(Object.fromEntries(Object.entries(cached).filter(([, name]) => typeof name === "string" && name.trim() && [...name].length <= businessName.max_length)));
     } catch { /* A damaged preview cache leaves the source name intact. */ }
   }, [localPreview]);
   const spaces = useMemo(() => {
@@ -407,7 +408,7 @@ function BusinessWorkspaceContent({
     return()=>{controller.abort();clearBusinessAppearance(appearanceBusinessId);};
   },[source.mode,appearanceBusinessId,chosenGrant]);
   const renamePreviewBusiness = useCallback((name: string) => {
-    if (!localPreview || !chosen || !canManageBusiness(chosen) || !name.trim() || [...name.trim()].length > 80) return;
+    if (!localPreview || !chosen || !canManageBusiness(chosen) || !name.trim() || [...name.trim()].length > businessName.max_length) return;
     setPreviewNames(current => {
       const next = { ...current, [chosen.space_id]: name.trim() };
       writeStored("cuadrao-preview-business-names-v1", JSON.stringify(next));

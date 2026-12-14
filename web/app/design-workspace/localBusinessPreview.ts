@@ -1,3 +1,4 @@
+import businessName from "@cuadrao/shared/business-name.json";
 import partMedia from "@cuadrao/shared/receipt-part-media-types.json";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
@@ -35,7 +36,7 @@ export function readLocalBusinesses(
               /^local-business-[a-z0-9-]{1,64}$/i.test(item.id) &&
               typeof item.name === "string" &&
               item.name.trim() &&
-              item.name.length <= 80 &&
+              item.name.length <= businessName.max_length &&
               typeof item.country === "string" &&
               item.country,
             ),
@@ -87,7 +88,7 @@ export function createLocalBusiness(
 ): LocalBusiness {
   if (
     !name.trim() ||
-    name.trim().length > 80 ||
+    name.trim().length > businessName.max_length ||
     !country
   )
     throw new Error("invalid_business");

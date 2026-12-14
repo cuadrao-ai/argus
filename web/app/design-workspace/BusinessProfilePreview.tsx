@@ -3,6 +3,7 @@
 import { BUSINESS_SETTING_ROWS, profileTaxIdLabelKey } from "@/components/business-app/business-settings-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import businessName from "@cuadrao/shared/business-name.json";
 import { useBusiness } from "@/components/business-app/BusinessWorkspace";
 import { useBusinessCache } from "@/components/business-app/read-cache-context";
 import BusinessFiscalProfile, { type TaxIdSaved } from "@/components/business-app/BusinessFiscalProfile";
@@ -36,7 +37,6 @@ const emptyStorage = { getItem: () => null, setItem: () => {} };
 // eslint-disable-next-line no-restricted-syntax -- The development-only profile reuses the business-scoped guide store.
 const storage = () => typeof window === "undefined" ? emptyStorage : window.localStorage;
 const FISCAL = ["fiscal-profile"];
-const NAME_LIMIT = 80;
 
 /** Perfil: who the Business is, where it is and how it presents itself, one fact to a row. `flashTaxId` washes the RNC row when another screen sends the person to it. */
 export default function BusinessProfilePreview({ flashTaxId, onDirtyChange }: { flashTaxId?: number; onDirtyChange?: (dirty: boolean) => void }) {
@@ -215,7 +215,7 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     onOpen: () => { setNameDraft(savedName); setNameFailed(false); row.open("name"); },
     onSave: () => void saveName(),
     onCancel: () => { setNameFailed(false); closeName(); },
-    editor: <label><input name="business-name" aria-label={t(BUSINESS_SETTING_ROWS.name.label)} aria-invalid={nameNeeded || undefined} autoComplete="organization" placeholder={t("workspace_setup_preview.business_name_example")} maxLength={NAME_LIMIT} value={nameDraft} disabled={nameSaving} onChange={event => { setNameDraft(event.target.value); setNameFailed(false); }} /></label>,
+    editor: <label><input name="business-name" aria-label={t(BUSINESS_SETTING_ROWS.name.label)} aria-invalid={nameNeeded || undefined} autoComplete="organization" placeholder={t("workspace_setup_preview.business_name_example")} maxLength={businessName.max_length} value={nameDraft} disabled={nameSaving} onChange={event => { setNameDraft(event.target.value); setNameFailed(false); }} /></label>,
   } : undefined;
   const nameBelow = !nameOpen ? null : nameNeeded ? <p>{t("business.settings.profile_name_needed_placeholder")}</p> : nameFailed ? <p role="alert" className="text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.settings.profile_details_failed")} <button type="button" className="font-medium underline underline-offset-4" onClick={() => void saveName()}>{t("common.retry")}</button></p> : null;
   const taxIdLabel = t(profileTaxIdLabelKey(taxId?.type));

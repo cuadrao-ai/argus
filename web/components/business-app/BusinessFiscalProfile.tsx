@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import businessName from "@cuadrao/shared/business-name.json";
 import filerTaxIdLength from "@cuadrao/shared/filer-tax-id.json";
 import { wholeTaxId, type FiscalProfile, type FiscalProfileInput, type FiscalProfileSaved, type LegalNameInput, type TaxIdType } from "@/lib/business-dgii";
 import { randomId } from "@/lib/random-id";
@@ -14,8 +15,6 @@ import { FormField } from "@/components/ui/FormField";
 import { formatBusinessName } from "./business-format";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import DgiiRegistryStatus, { registryStatusOf, useRegistryLookup, type RegistryLookup, type RegistryStatusState } from "./DgiiRegistryStatus";
-
-const NAME_LIMIT = 80;
 
 /** A refusal the server explains; retrying the same values cannot help. */
 type Problem = { field?: "number"; text: string; retry: boolean; reference?: string };
@@ -83,7 +82,7 @@ export default function BusinessFiscalProfile({ profile, save, saveLegalName, on
   useEffect(() => { onDirtyChange?.(!unchanged); }, [unchanged, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const legalName = legal && "name" in legal ? legal.name : null;
-  const offered = legalName ? legalName.slice(0, NAME_LIMIT) : null;
+  const offered = legalName ? legalName.slice(0, businessName.max_length) : null;
   const shownName = formatBusinessName(nextName, t("business.overview.title", "My business"));
   const lengthError = left && typed && !whole ? t("business.dgii.error.tax_id_length") : null;
   const numberError = problem?.field === "number" ? problem.text : refusal ?? lengthError;

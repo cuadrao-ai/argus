@@ -39,6 +39,7 @@ from argus.domain.business.authority import ActionError
 from argus.domain.business.bandeja_group import email_group
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.sent_by import email_sender
+from argus.domain.business.space_name import MAX_NAME_LENGTH
 from argus.domain.ingestion.email_intake.addressing import AliasTaken
 from argus.domain.ingestion.email_intake.alias import (
     ALIAS_UNAVAILABLE,
@@ -412,7 +413,7 @@ def alias_suggestion(
     request: Request,
     response: Response,
     context: Annotated[BusinessContext, Depends(require_business_management, scope="function")],
-    name: Annotated[str | None, Query(max_length=80)] = None,
+    name: Annotated[str | None, Query(max_length=MAX_NAME_LENGTH)] = None,
 ) -> dict[str, Any]:
     manager_only(request, context)
     _limit_alias_lookup(request, context)

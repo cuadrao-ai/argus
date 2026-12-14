@@ -1,3 +1,5 @@
+import json
+from importlib.resources import files
 from uuid import uuid4
 
 import pytest
@@ -12,6 +14,11 @@ from argus.domain.business.fiscal_profile import FiscalProfileChange
 from argus.domain.business.space_name import MAX_NAME_LENGTH, business_name
 from argus.domain.business.spaces import InMemorySpaceStore
 from argus.domain.business.workspace import SaveWorkspace
+
+
+def test_name_limit_matches_the_shared_file() -> None:
+    limits = json.loads(files("cuadrao_shared").joinpath("business_name.json").read_text("utf-8"))
+    assert MAX_NAME_LENGTH == limits["max_length"]
 
 
 def _memory() -> tuple[InMemorySpaceStore, str]:
