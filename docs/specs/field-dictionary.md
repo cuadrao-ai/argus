@@ -134,8 +134,8 @@ Registros has six summary cards. Lucas approved the purchase-side meanings on 20
 
 | Card | Meaning |
 |---|---|
-| Total | The selected record type's amount before ITBIS, from the server's `document_net_family_amount` total. |
-| ITBIS | Selected record type tax amount only. |
+| Total | The selected record type's amount before ITBIS, from the server's `document_net_family_amount` total. A purchase marked sin comprobante or on a consumer comprobante (B02, E32) counts its whole total, as in the month close. |
+| ITBIS | Selected record type tax amount only. For purchases, the ITBIS the Business can credit: a purchase marked sin comprobante or on a consumer comprobante (B02, E32) adds none, as in the month close. |
 | Cantidad | The server's `matching_count` for the current table filters, as a whole number. |
 | Bienes | Populated net (pre-tax) goods amounts, including values entered by hand. Its own coverage helper reports populated purchases, for example "12 de 25 compras". |
 | Servicios | Populated net (pre-tax) services amounts, including values entered by hand. Its own coverage helper reports populated purchases, for example "12 de 25 compras". |
