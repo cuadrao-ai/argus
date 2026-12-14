@@ -57,6 +57,24 @@ describe("why a record is not Listos", () => {
     });
   }
 
+  test("an accepted record's holds mark their rows in the open record's words, and a plain flag marks none", async () => {
+    const { fixtures, problems, t } = await setup();
+    const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+    const registros = (code: string) => ({ field: { invalid_ncf: "ncf", date_in_future: "occurred_on", expense_type_missing: "category" }[code] ?? null, words: `business.transactions.layout.workflow.missing.${code}` });
+    const accepted = (missing: string[], review_flags: BusinessDossier["review_flags"]) => problems({ ...dossier, review_state: "accepted", listo_gaps: [], missing, reasons: Object.fromEntries(missing.map((code) => [code, registros(code)])), review_flags, duplicate_candidates: [] });
+
+    const held = accepted(["invalid_ncf", "date_in_future", "expense_type_missing"], [{ code: "ncf_type_differs", field: "ncf", confirm: true }, { code: "itbis_high", field: "itbis", confirm: false }]);
+    assert.deepEqual(held.map((problem) => [problem.reason, problem.row]), [["invalid_ncf", "fiscal_number"], ["date_in_future", "occurred_on"], ["expense_type_missing", null]]);
+    assert.equal(problemWords(rowProblems(held, "fiscal_number")), t("business.dossier.review_flag.ncf_malformed.title"), "the QR hold says the title alone");
+    assert.equal(problemWords(rowProblems(held, "occurred_on")), t("business.transactions.layout.workflow.missing.date_in_future"), "a reason with no dossier words says its Registros words");
+    assert.equal(rowProblems(held, "itbis").length, 0, "a plain flag accepted over marks nothing");
+
+    const malformed = accepted(["invalid_ncf"], [{ code: "ncf_malformed", field: "ncf", confirm: true }]);
+    assert.equal(problemWords(rowProblems(malformed, "fiscal_number")), t("business.dossier.review_flag.ncf_malformed.text"), "a malformed number says what an open record says");
+
+    assert.deepEqual(accepted([], [{ code: "ncf_type_differs", field: "ncf", confirm: false }, { code: "ncf_malformed", field: "ncf", confirm: true }]), [], "flags alone name no problem: the server's reasons do");
+  });
+
   test("the web's register statuses are the API's", () => {
     const statuses = contractEnum("RegistryStatus", "      enum:");
     assert.ok(statuses.length, "the API document lists the register statuses");
