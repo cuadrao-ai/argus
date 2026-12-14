@@ -49,7 +49,8 @@ LIST_VERSION_TABLES = (
 #
 # A read's lease also ends with the clock, but it stays in the mark, not in
 # due_at: each read renews its lease, and as a due moment every renewal would
-# be a new version. While a read runs the web checks every 5 s anyway.
+# be a new version. While any read runs, a joined record's read of both files
+# included, reading_count is above 0 and the web checks every 5 s anyway.
 #
 # The 606 preview depends on the published RNC registry. Its publisher swaps
 # between two tables and truncates the retired copy, which gives that copy a

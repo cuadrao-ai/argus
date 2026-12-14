@@ -137,12 +137,17 @@ def _project(views, states, baseline, drafts=None, standings=None, *,
              part_origins: dict[str, list[dict]] | None = None, joinable: set[str] | None = None):
     output = []
     for view in views:
+        canonical = (drafts or {}).get(view["id"], [])
+        only = canonical[0] if len(canonical) == 1 else None
+        standing = (standings or {}).get(str(only["id"])) if only else None
+        if standing and standing.read == "reading":
+            # The part being read is a file the list does not show.
+            view = {**view, "read_pending": True}
         row = states.get(view["id"], {})
         draft = row.get("draft") or {}
         completed = draft.get("updated_at")
         if isinstance(completed, str):
             completed = datetime.fromisoformat(completed.replace("Z", "+00:00"))
-        canonical = (drafts or {}).get(view["id"], [])
         stamp = _stamp(draft, view)
         if (
             canonical
@@ -161,9 +166,7 @@ def _project(views, states, baseline, drafts=None, standings=None, *,
             completed_at=completed,
         )
         row = {**view, "activity": activity.wire()}
-        only = canonical[0] if len(canonical) == 1 else None
-        standing = (standings or {}).get(str(only["id"])) if only else None
-        if standing and standing.read == "reading":
+        if standing and standing.read in ("reading", "held"):
             row["delete_available"] = False
         group = group_of(
             row, standing, accepting=bool(only) and only["state"] == "accepting"

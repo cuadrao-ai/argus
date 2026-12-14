@@ -126,8 +126,7 @@ def _read_state(attachments: list[dict[str, Any]]) -> ReadState:
         if any(row["shared"] for row in attachments):
             return "unclear"
         if failure_attention(part["error_code"] or "") in READ_HELD:
-            # The read limit holds it: it waits like a read still running.
-            return "reading"
+            return "held"
         # The read is the record's only once it landed on it.
         return "finished" if part["status"] == "review_ready" and part["landed"] else "unclear"
     if len(attachments) > 1 or attachments[0]["shared"]:
