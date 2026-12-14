@@ -238,3 +238,29 @@ test("a record that lands outside the page shown still makes Registros read agai
   assert.deepEqual([...document.querySelectorAll("tbody tr[data-record-key]")].map((row) => row.getAttribute("data-record-key")), keys, "the rows of this page are the same");
   assert.deepEqual(arrivedKeys(), []);
 });
+
+test("a save that lands while a background read is out is read again when that read ends, so its row drops the missing chip", async () => {
+  let held: Promise<void> | null = null;
+  const page = await mount({
+    edit: (records) => { Object.assign(records[0], { ready: false, missing: ["missing_rnc"] }); },
+    queryAnswer: async (_request, answer) => { if (held) await held; return answer; },
+  });
+  const stage = () => document.querySelector(`[data-record-key="draft:${fixtureId(1)}"] td[data-col="stage"]`)?.textContent;
+  const queries = () => page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).length;
+  assert.equal(stage(), "Falta 1 dato");
+  let release = () => {};
+  held = new Promise<void>((resolve) => { release = resolve; });
+  const asked = queries();
+  await page.listChanged();
+  await page.settle(() => queries() === asked + 1);
+  Object.assign(page.fixture.records[0], { ready: true, missing: [] });
+  held = null;
+  await page.listChanged();
+  assert.equal(queries(), asked + 1, "the second change waits for the read that is out");
+  await act(async () => release());
+  await page.settle(() => queries() === asked + 2);
+  await page.settle(() => stage() === "");
+  assert.equal(stage(), "", "the row shows the server's answer after the save");
+  await pause(60);
+  assert.equal(queries(), asked + 2, "nothing asks again until the next change");
+});
