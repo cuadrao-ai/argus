@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 from argus.api.business_month_close_schemas import SettlementUpdate
-from argus.domain.business.contracts.actions import ReviewDraft, TypedPurchase
+from argus.domain.business.contracts.actions import ReviewDraft
 from argus.domain.business.contracts.dgii import PurchaseReview
 from argus.domain.business.contracts.facts import BusinessFactPatch
 from fastapi import FastAPI
@@ -21,7 +21,6 @@ def dominican_today(freeze_new_york_clock):
 def past_inputs(day):
     return [
         (BusinessFactPatch, {"occurred_on": {"state": "known", "value": day}}),
-        (TypedPurchase, {"amount": "10", "occurred_on": day}),
         (SettlementUpdate, {"status": "pagado", "settled_on": day, "payment_method": "efectivo"}),
     ]
 

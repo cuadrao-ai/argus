@@ -3,11 +3,11 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from argus.domain.business import analytics as business_analytics
 from argus.domain.business.actions import mutations, plans, sources
-from argus.domain.business.actions.facts import facts_of, patched_facts
+from argus.domain.business.actions.facts import facts_of
 from argus.domain.business.annotations import own_source_sql
 from argus.domain.business.authority import ActionContext, ActionError
 from argus.domain.business.bandeja_group import note_group
@@ -19,12 +19,8 @@ from argus.domain.business.contracts.actions import (
 )
 from argus.domain.business.contracts.deletion import DeletedDocument, deletion
 from argus.domain.business.contracts.dossier import MessageSource
-from argus.domain.business.contracts.facts import (
-    BusinessFactPatch,
-    BusinessFacts,
-    Known,
-)
-from argus.domain.business.document_type import resolved_document_type, typed_facts
+from argus.domain.business.contracts.facts import BusinessFacts, Known
+from argus.domain.business.document_type import resolved_document_type
 from argus.domain.business.people import named, named_deletion, people
 from argus.domain.business.record_origin import draft_arrivals
 from argus.domain.business.sent_by import member_sender
@@ -32,25 +28,6 @@ from argus.domain.business.transactions import ActionTransaction, reading, trans
 
 if TYPE_CHECKING:
     from argus.domain.business.actions.service import BusinessActions
-
-
-def _typed_purchase_facts(request: CaptureNote, source_id: UUID) -> BusinessFacts:
-    """What the person typed, with no paper to read. Everything else stays
-    unknown for a person: no account, no fiscal number, no type of expense."""
-
-    patch = BusinessFactPatch.model_validate(
-        {
-            name: {"state": "known", "value": value}
-            for name, value in {
-                "kind": "expense",
-                "amount": request.purchase.amount,
-                "occurred_on": request.purchase.occurred_on,
-                "counterparty": request.text.strip(),
-                "receipt_state": "no_receipt",
-            }.items()
-        }
-    )
-    return patched_facts(None, patch, (source_id,), origin="member_set")
 
 
 def capture(
@@ -86,20 +63,10 @@ def capture(
                             currency=Known(value="DOP", origin="default", source_ids=())
                         )
                         # A typed note prints no issuer RNC: the read's rule
-                        # names the type. A typed purchase names a receipt.
-                        own = mutations.business_tax_id(tx)
-                        named = request.document_type
-                        if named is None and request.purchase is not None:
-                            named = "recibo"
+                        # names the type.
                         document_type, detected = resolved_document_type(
-                            named, None, own, buyer_tax_id=None
+                            None, None, mutations.business_tax_id(tx), buyer_tax_id=None
                         )
-                        if request.purchase is not None:
-                            after = _typed_purchase_facts(request, source_id)
-                        if document_type == "venta":
-                            after = typed_facts(
-                                after, "venta", (source_id,), "owner_stated", own
-                            )
                         typed = {
                             "document_type": document_type,
                             "document_type_detected": detected,

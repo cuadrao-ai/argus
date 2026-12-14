@@ -185,10 +185,6 @@ def _typed(monkeypatch, request: CaptureNote, own: str | None) -> tuple[dict, Si
     return tx.imports.put_event.call_args.args[0].resolution["business"], tx
 
 
-TYPED_PURCHASE = CaptureNote(
-    text="Clavos", purchase={"amount": "118.00", "occurred_on": "2026-09-03"}
-)
-
 CASES = {
     "named_recibo": (
         lambda m: _read(m, named="recibo", printed=OWN, own=OWN),
@@ -217,12 +213,6 @@ CASES = {
     "typed_note": (
         lambda m: _typed(m, CaptureNote(text="Compra de clavos"), OWN)[0],
         ("recibo", False),
-    ),
-    "typed_venta": (
-        lambda m: _typed(
-            m, CaptureNote(text="Factura a cliente", document_type="venta"), OWN
-        )[0],
-        ("venta", False),
     ),
     "own_rnc_printed_with_no_business_rnc": (
         lambda m: _read(m, named=None, printed=OWN, own=None),
@@ -349,7 +339,7 @@ def test_every_reader_takes_the_direction_from_the_type(monkeypatch, name):
 
 @pytest.mark.parametrize(
     "name",
-    ["issuer_is_the_business", "issuer_differs", "typed_note", "typed_venta"],
+    ["issuer_is_the_business", "issuer_differs", "typed_note"],
 )
 def test_an_approved_record_routes_by_its_type_with_no_draft_in_hand(monkeypatch, name):
     make, (document_type, _detected) = CASES[name]
@@ -364,7 +354,6 @@ def test_an_approved_record_routes_by_its_type_with_no_draft_in_hand(monkeypatch
     [
         lambda m: _read(m, named=None, printed=None, own=OWN),
         lambda m: _typed(m, CaptureNote(text="Compra de clavos"), OWN)[0],
-        lambda m: _typed(m, TYPED_PURCHASE, None)[0],
     ],
 )
 def test_a_defaulted_type_is_never_marked_detected(monkeypatch, make):
@@ -406,26 +395,6 @@ def test_with_no_business_rnc_a_receipt_is_the_reads_choice_and_ready_to_approve
         _tx(None), event, resolution.facts, (), ()
     )
     assert blocked == []
-
-
-def test_typed_entry_reads_the_business_rnc(monkeypatch):
-    """A typed Venta gets the same meaning an upload typed Venta gets: its
-    facts pass through ``typed_facts`` with the Business's own number."""
-
-    seen = []
-    real = captures.typed_facts
-
-    def spy(facts, document_type, source_ids, origin, business_tax_id):  # noqa: ANN001, ANN202
-        seen.append(business_tax_id)
-        return real(facts, document_type, source_ids, origin, business_tax_id)
-
-    monkeypatch.setattr(captures, "typed_facts", spy)
-    saved, tx = _typed(
-        monkeypatch, CaptureNote(text="Factura a cliente", document_type="venta"), OWN
-    )
-    assert seen == [OWN]
-    assert any("business_rnc" in call.args[0] for call in tx.rows.call_args_list)
-    assert saved["facts"]["kind"]["value"] == "income"
 
 
 def _practice(record_id: str) -> FiscalRecord:
