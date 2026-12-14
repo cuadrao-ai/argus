@@ -5,12 +5,12 @@ from uuid import uuid4
 
 import pytest
 from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts, Known
-from argus.domain.business.month_close import summarize
 from argus.domain.business.review_flags import review_flags
 from argus.domain.business.rnc_registry import RncRecord
 from loguru import logger
 
-from tests.business.test_month_close import DAY, document
+from tests.business import month_rows
+from tests.business.test_month_close import document
 
 SOURCE = (uuid4(),)
 #: An amount a receipt can hold and no 606 cell can: 30 whole digits.
@@ -201,13 +201,11 @@ class TestAnAmountBeyondThe606Limit:
 
 class TestMonthClose:
     def test_a_malformed_ncf_is_listed_apart_from_a_missing_one(self):
-        summary = summarize(
+        summary = month_rows.inicio(
             [
                 document(activity_id="malformed", ncf="B01000008"),
                 document(activity_id="missing", ncf=None),
-            ],
-            DAY.replace(day=1),
-            DAY,
+            ]
         )
         assert [line["activity_id"] for line in summary["ncf_malformed"]] == ["malformed"]
         assert [line["activity_id"] for line in summary["missing_ncf"]] == [

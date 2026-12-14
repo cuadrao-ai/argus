@@ -15546,11 +15546,9 @@ components:
             $ref: '#/components/schemas/FiscalDataRow'
           type: array
         not_ready_rows:
-          anyOf:
-          - items:
-              $ref: '#/components/schemas/FiscalDataRow'
-            type: array
-          - type: 'null'
+          items:
+            $ref: '#/components/schemas/FiscalDataRow'
+          type: array
         cuentas_por_cobrar:
           anyOf:
           - items:

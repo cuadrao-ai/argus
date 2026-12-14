@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
-from collections.abc import Set
+from collections.abc import Iterable, Set
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -17,10 +17,16 @@ from argus.domain.business.contracts.facts import InheritedValue, personal_mark_
 from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.dgii_codes import EXPENSE_TYPES
 from argus.domain.business.dgii_validation import billed_is_net
-from argus.domain.business.document_money import KIND, DocumentMoney, money_totals
+from argus.domain.business.document_money import (
+    KIND,
+    Basis,
+    DocumentMoney,
+    money_totals,
+)
 from argus.domain.business.ledger import business_day
 from argus.domain.business.reporting import (
     FiscalAmount,
+    FiscalTotal,
     ReportIdentity,
     ReportRow,
     summarize,
@@ -385,10 +391,7 @@ def _totals(
                 or basis == "proposed_activity_amount"
                 and row.linked_activity_ids
                 or basis == "document_gross_amount"
-                and (
-                    row.document_kind == "credit_note"
-                    or row.date_basis != "document_issue"
-                )
+                and row.document_kind == "credit_note"
                 or basis == "document_credit_adjustment"
                 and row.document_kind != "credit_note"
             ):
@@ -491,6 +494,16 @@ def _row_money(row: ReportRecord) -> DocumentMoney:
     )
 
 
+def period_money(
+    rows: Iterable[ReportRecord], basis: Basis
+) -> dict[tuple[str | None, str], FiscalTotal]:
+    """One basis's money of a period's rows, by currency and family kind: the
+    totals Registros' cards and Inicio's month show. The Personal mark alone
+    decides whether a row counts, and then every basis counts it."""
+
+    return money_totals((_row_money(row) for row in rows if _admitted(row)), basis)
+
+
 def _amount_text(minor: int | None, currency: str | None) -> str | None:
     return format_minor_units(minor, currency) if currency and minor is not None else None
 
@@ -498,13 +511,8 @@ def _amount_text(minor: int | None, currency: str | None) -> str | None:
 def _net_totals(rows: tuple[ReportRecord, ...]) -> list[Total]:
     result = []
     for credit in (False, True):
-        documents = [
-            _row_money(row)
-            for row in rows
-            if (row.document_kind == "credit_note") == credit
-            and (credit or row.date_basis == "document_issue")
-        ]
-        for total in money_totals(documents, "net_amount").values():
+        part = [row for row in rows if (row.document_kind == "credit_note") == credit]
+        for total in period_money(part, "net_amount").values():
             result.append(
                 Total(
                     currency=total.currency,
@@ -539,7 +547,7 @@ def _fiscal_totals(rows: tuple[ReportRecord, ...]) -> tuple[FiscalReportTotal, .
     creditable ITBIS. Servicios and Bienes come from the 606 declaration."""
 
     admitted = tuple(filter(_admitted, rows))
-    totals = list(money_totals(map(_row_money, admitted), "itbis").values())
+    totals = list(period_money(admitted, "itbis").values())
     components = []
     for row in admitted:
         if row.dgii_606 is None:

@@ -13,9 +13,7 @@ from argus.domain.business.dgii_validation import FiscalRecord
 from argus.domain.business.document_money import signed_before_itbis
 from argus.domain.business.export import sheet_rows
 from argus.domain.business.month_close import (
-    formato_totals,
     money_of,
-    month_period,
     project_documents,
     read_fiscal,
 )
@@ -25,6 +23,7 @@ from argus.domain.business.reporting_preferences import Presentation
 from argus.domain.business.reporting_projection import project
 from argus.domain.business.reporting_store import RecordedRecord
 
+from tests.business import month_rows
 from tests.business.test_business_export import activity
 from tests.business.test_business_reporting_query import record, run
 from tests.business.test_month_close import document
@@ -45,19 +44,21 @@ def facts(**changes):
 
 
 def test_month_close_uses_net_after_legal_tip_and_keeps_informal_cost_gross():
-    parts = read_fiscal({"business": {"facts": facts().model_dump(mode="json")}}, "DOP")
-    purchase = document(
-        role="receipt",
-        total_minor=128000,
-        itbis_minor=18000,
-        net_amount_minor=parts.net_amount_minor,
-    )
-    start, end = month_period("2026-10")
-    assert formato_totals([purchase], start, end)["DOP"].expense_before_itbis == 100000
-    informal = replace(purchase, sin_comprobante=True, ncf=None)
-    assert formato_totals([informal], start, end)["DOP"].expense_before_itbis == 128000
-    sale = replace(purchase, role="invoice")
-    assert formato_totals([sale], start, end)["DOP"].income_before_itbis == 100000
+    def tipped(**changes) -> FiscalRecord:
+        record = month_rows.approved(
+            document(total_minor=128000, itbis_minor=18000, **changes)
+        )
+        tip = record.facts.model_copy(update={"legal_tip": known("100")})
+        return replace(record, facts=tip)
+
+    def figure(record: FiscalRecord, name: str) -> int:
+        return month_rows.block(month_rows.inicio([record]))[name]
+
+    purchase = tipped(role="receipt")
+    assert figure(purchase, "expense_before_itbis_minor") == 100000
+    informal = tipped(role="receipt", sin_comprobante=True, ncf=None)
+    assert figure(informal, "expense_before_itbis_minor") == 128000
+    assert figure(tipped(), "income_before_itbis_minor") == 100000
 
 
 def test_report_totals_keep_net_known_state_separate_from_gross():
@@ -157,15 +158,10 @@ def test_read_subtotal_stays_authoritative_for_month_close_and_sheet():
     ]
 
 
-def test_sales_manual_base_and_credit_sign_stay_authoritative():
-    sale = document(
-        total_minor=128000,
-        itbis_minor=18000,
-        net_amount_minor=100000,
-        declared_base_minor=95000,
-    )
-    assert signed_before_itbis(money_of(sale)) == 95000
-    assert signed_before_itbis(money_of(replace(sale, ncf="B0400000001"))) == -95000
+def test_a_sales_line_takes_its_net_and_a_credit_note_its_sign():
+    sale = document(total_minor=128000, itbis_minor=18000, net_amount_minor=100000)
+    assert signed_before_itbis(money_of(sale)) == 100000
+    assert signed_before_itbis(money_of(replace(sale, ncf="B0400000001"))) == -100000
 
 
 def test_registros_projects_read_net_difference_and_fiscal_override_separately():

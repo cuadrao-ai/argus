@@ -19,8 +19,9 @@ from argus.domain.business.contracts.facts import (
     Known,
     KnownInput,
 )
+from argus.domain.business.dgii_validation import FiscalRecord
 from argus.domain.business.document_type import parse_document_type, require_venta_kind
-from argus.domain.business.month_close import formato_totals, project_documents, summarize
+from argus.domain.business.month_close import Settlement
 from argus.domain.ingestion.contract import ImportCandidate, SourceRef
 from argus.domain.ingestion.documents.extractor import batch_from_result
 from argus.domain.ingestion.documents.models import (
@@ -32,11 +33,10 @@ from argus.domain.ingestion.documents.models import (
 from argus.domain.ingestion.documents.service import owner_purchase
 from argus.domain.ingestion.reconcile.model import ImportEvent
 
+from tests.business import month_rows
 from tests.business.receipt_stub import receipt_date
 
 DAY = date(2026, 10, 5)
-START = date(2026, 10, 1)
-END = date(2026, 10, 31)
 
 
 def _draft(**overrides) -> DocumentDraft:
@@ -108,32 +108,32 @@ def _prepare_batch(draft: DocumentDraft, batch: ExtractionBatch, monkeypatch):
     return saved.resolution["business"]
 
 
-def _close(resolution: dict, *, status: str = "pendiente"):
-    activity_id = "venta-1"
-    documents = project_documents(
-        [
-            {
-                "activity_id": activity_id,
-                "kind": "income",
-                "amount_minor": 11800,
-                "currency": "DOP",
-                "occurred_at": "2026-10-05T12:00:00-04:00",
-                "time_zone": "America/Santo_Domingo",
-            }
-        ],
-        [{"activity_id": activity_id, "resolution": {"business": resolution}}],
-        {}
-        if status == "pendiente"
-        else {
-            activity_id: {
-                "status": status,
-                "settled_on": DAY,
-                "payment_method": "transferencia",
-            }
-        },
-        "space-a",
+def _close(resolution: dict, *, status: str = "pendiente") -> dict:
+    """The October month close once the prepared Venta is approved, dated on
+    approval."""
+
+    facts = BusinessFacts.model_validate(resolution["facts"])
+    dated = facts.model_copy(update={"occurred_on": month_rows.known(DAY)})
+    record = FiscalRecord(
+        activity_id="venta-1",
+        activity_revision=1,
+        draft_id="",
+        approved_revision=1,
+        occurred_on=DAY,
+        amount="118.00",
+        currency="DOP",
+        kind="income",
+        document_type=resolution["document_type"],
+        facts=dated,
+        declaration=None,
+        source_ids=(),
     )
-    return documents, summarize(documents, START, END)
+    settled = (
+        Settlement(status, None, None)
+        if status == "pendiente"
+        else Settlement(status, DAY, "transferencia")
+    )
+    return month_rows.inicio([month_rows.recorded(record, settled)])
 
 
 def test_parse_accepts_the_two_capture_types():
@@ -176,38 +176,36 @@ def test_a_venta_counts_in_income_the_607_and_por_cobrar_until_cobrado(monkeypat
     assert fiscal["ncf"]["value"] == "B0100000001"
     assert fiscal["itbis"]["state"] == "known"
 
-    documents, summary = _close(business)
+    summary = _close(business)
     block = summary["currencies"][0]
-    formato = formato_totals(documents, START, END)["DOP"]
-    assert block["income_before_itbis_minor"] == formato.income_before_itbis == 10000
-    assert block["itbis_charged_minor"] == formato.itbis_charged == 1800
+    assert block["income_before_itbis_minor"] == 10000
+    assert block["itbis_charged_minor"] == 1800
     assert summary["closed"] is True
     assert [item["activity_id"] for item in summary["cuentas_por_cobrar"]] == ["venta-1"]
     assert block["cuentas_por_cobrar_minor"] == 11800
 
-    _, collected = _close(business, status="cobrado")
+    collected = _close(business, status="cobrado")
     assert collected["cuentas_por_cobrar"] == []
     assert collected["currencies"][0]["cuentas_por_cobrar_minor"] == 0
     assert collected["currencies"][0]["income_before_itbis_minor"] == 10000
 
 
 @pytest.mark.parametrize(
-    ("rnc", "ncf", "reason", "income"),
-    [
-        (None, "B0100000001", "missing_rnc", 10000),
-        ("131000001", None, "missing_ncf", 0),
-    ],
+    ("rnc", "ncf", "reason"),
+    [(None, "B0100000001", "missing_rnc"), ("131000001", None, "missing_ncf")],
 )
-def test_a_venta_missing_rnc_or_ncf_blocks_close(monkeypatch, rnc, ncf, reason, income):
+def test_a_venta_missing_rnc_or_ncf_blocks_close_and_counts_as_income(
+    monkeypatch, rnc, ncf, reason
+):
     business = _prepare(
         _draft(document_type="venta"),
         ReceiptDetails(total="118.00", currency="DOP", rnc=rnc, ncf=ncf, itbis="18.00"),
         monkeypatch,
     )
-    _, summary = _close(business)
+    summary = _close(business)
     assert summary["closed"] is False
     assert reason in {item["code"] for item in summary["reasons"]}
-    assert summary["currencies"][0]["income_before_itbis_minor"] == income
+    assert summary["currencies"][0]["income_before_itbis_minor"] == 10000
 
 
 def test_a_receipt_read_does_not_become_income(monkeypatch):
