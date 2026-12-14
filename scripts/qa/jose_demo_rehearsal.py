@@ -1073,7 +1073,7 @@ class Rehearsal:
             draft = api.send(
                 "POST",
                 "/business/captures",
-                {"text": CASE2_NOTE, "document_type": "recibo"},
+                {"text": CASE2_NOTE},
                 key=self.key("note"),
             )
             state["c2_draft"] = draft["draft_id"]
@@ -2103,7 +2103,7 @@ class Seeder:
                 lambda: self.api.send(
                     "POST",
                     "/business/captures",
-                    {"text": text, "document_type": "recibo"},
+                    {"text": text},
                     key=key,
                 ),
             )
@@ -2886,7 +2886,7 @@ class Alive:
                 self.api.send,
                 "POST",
                 "/business/captures",
-                {"text": row.text, "document_type": "recibo"},
+                {"text": row.text},
                 key=self.key(f"{row.tag}-note"),
             )
             if made is None:

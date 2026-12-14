@@ -1948,7 +1948,7 @@ Business automatic reading continues to use the Business’s own receipt-reading
 February 28. `DueDate` uses the same floor with no future ceiling. Query filters
 are not record input and keep their existing behavior.
 
-Receipt fact patches and typed purchases, settlement updates, invoice writes
+Receipt fact patches, settlement updates, invoice writes
 and normalized bank imports use these types. Fiscal reviews accept date shapes
 at the request boundary, then compare payment/withholding dates with the stored
 declaration inside the authorized review transaction. Only changed values use
@@ -3644,8 +3644,7 @@ Existing `ARGUS_INGESTION_ENABLED` and `ARGUS_DOCUMENT_EXTRACTION_ENABLED` gates
 
 
 **Human note capture contract.** `POST /business/captures` takes
-`{text, draft?: {draft_id, version}, document_type?: "recibo" | "venta"}` and
-`Idempotency-Key`, returning the existing
+`{text, draft?: {draft_id, version}}` and `Idempotency-Key`, returning the existing
 `BusinessDossier`. A body without `draft` starts a draft, and is refused with 404
 `business_typed_notes_unavailable` and `Cache-Control: no-store` while
 `CUADRAO_BUSINESS_TYPED_NOTES_ENABLED` is off (the default; see
@@ -3668,10 +3667,11 @@ The server persists an immutable original `MessageSource` with kind `message`
 and channel `web`, linked to the canonical candidate and a revision. It does not
 turn the text into inferred facts or an agent proposal. New drafts have unknown
 facts except the existing unverified DOP currency default. A new note takes the
-upload's type rules: a named `venta` starts as income, a named type is not
-detected, and an unnamed note is a detected `recibo`, because typed text carries
-no issuer RNC for the read's rule to match. `document_type` with `draft` is
-`422`; an existing draft changes its type through review. Appending a note
+upload's type rule for a document with no issuer: it is a `recibo`, the read's
+choice only when the Business has no RNC, because typed text carries no issuer
+RNC for the read's rule to match. A note names no type and no facts: a body
+with `document_type` or `purchase` is `422`, because a purchase or a sale is not
+typed by hand. A draft changes its type through review. Appending a note
 advances the revision while preserving facts and question states. The source,
 candidate/link, revision and human `capture_note` command receipt commit in one
 transaction without a model call, money write, consent change or agent turn.
@@ -3681,20 +3681,15 @@ new evidence, and returns the current dossier of that same draft; it does not
 claim the current version equals the original capture version. Input drift,
 stale targets, foreign targets and missing capabilities use the errors above.
 
-**Typed purchase.** The same `POST /business/captures` saves a purchase with no
-paper. The body adds `purchase: {amount, occurred_on}`; `text` is the supplier
-or description, at most 200 characters. `amount` is positive, with at most two
-decimals. `purchase` with `draft` or with `document_type` `venta` is `422`. The
-draft starts with the facts the person typed: `kind` `expense`, `amount`,
-`occurred_on`, `counterparty` (the text without its outer spaces) and
-`receipt_state` `no_receipt`, each `member_set`, plus the DOP default. Nothing
-else is filled: no account, funding, business share, category, fiscal number or
-declaration. So the dossier reads `sin_comprobante` true and needs no account.
-The draft stays open, is listed as a note in the Bandeja and is never Listos, so
-`approve-listos` refuses it with `not_listo`. A person reviews it and the owner
-accepts it alone, over its `not_read` and `sin_comprobante` gaps. Once approved it counts in the books at its whole total, and
-the DGII packet leaves it out with disposition `excluded`, reason
-`no_fiscal_number`, and no month-close `missing_*` line.
+**Typed purchase and sale, retired.** A note that named `venta` before typing
+a sale was retired (#2878) stays a `venta` record like any other. A purchase
+saved before typing one was retired keeps its record: a note's draft with `kind` `expense`, `amount`,
+`occurred_on`, `counterparty` and `receipt_state` `no_receipt` and nothing
+else, so the dossier reads `sin_comprobante` true. It still lists as a note in
+the Bandeja, is never Listos, is approved by the owner alone, counts in the
+books at its whole total, and the DGII packet leaves it out with disposition
+`excluded` and reason `no_fiscal_number`. Its stored `capture_note` command
+keeps its `purchase`; no read parses it.
 
 `GET /business/captures?q=&limit=&view=` returns `{items: [...]}` under the owner's
 existing Business and live read grant; it does not infer an accountant's client.
