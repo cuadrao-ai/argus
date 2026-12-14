@@ -1,6 +1,6 @@
 """Lane 6 on real PostgreSQL: the guards from the #799 review. Placeholder
-sign-ups, locked owner columns, concurrent passes, late writes and an activity
-two households claim, over the same world as test_account_deletion_postgres.py."""
+sign-ups, locked owner columns, concurrent passes and late writes, over the
+same world as test_account_deletion_postgres.py."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from argus.domain.account_deletion.service import (
     AccountDeletionIncomplete,
     subject_hash,
 )
-from argus.domain.owner_scope import PERSONAL
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 
 from tests.account_deletion_fixtures import DSN
@@ -270,124 +269,6 @@ def test_a_plan_edit_after_the_data_step_still_finishes(lane, world):  # noqa: F
     assert _run(run_id)[0] == "done"
     with psycopg.connect(DSN) as c:
         assert not c.execute("select 1 from auth.users where id=%s", (a,)).fetchone()
-
-
-@pytest.mark.parametrize("older", ["h2", "h1"])
-def test_an_activity_two_households_pin_goes_with_the_oldest_claim(lane, world, older):  # noqa: F811
-    """Decision c (Lucas, Oct 3): A's activity is claimed in H2's plan (A
-    left H2, so that claim is archived) and also, released, in an H1 plan.
-    The household whose claim is oldest (claim created_at, then claim id)
-    gets it under its placeholder; the other household's claim stays a
-    read-only reference that still resolves, and the run counts them. Nobody
-    in the losing household can edit the activity through that reference."""
-    a = world["a"]
-    h1, h2 = world["households"][0], world["households"][1]
-    with psycopg.connect(DSN, autocommit=True) as c:
-        archived = c.execute(
-            """select c.binding_id, c.claim_id, c.activity_id, c.activity_revision
-                 from public.household_plan_archived_claims c
-                 join public.household_plan_bindings b on b.id = c.binding_id
-                where b.household_id=%s and c.activity_owner_id=%s limit 1""",
-            (h2, a),
-        ).fetchone()
-        assert archived, "the world pins one of A's activities in H2"
-        link = c.execute(
-            """select l.user_id, l.binding_id, l.contributor_membership_id, l.purpose,
-                      l.expectation_id, l.snapshot, l.attribution
-                 from public.financial_plan_links l
-                 join public.household_plan_bindings b on b.id = l.binding_id
-                where b.household_id=%s and l.activity_owner_id=%s
-                  and l.expectation_id is not null
-                limit 1""",
-            (h1, a),
-        ).fetchone()
-        assert link, "A has a claim in an H1 bill plan"
-        claim = str(uuid.uuid4())
-        shift = "1 day" if older == "h2" else "-1 day"
-        c.execute(
-            """insert into public.financial_plan_links
-                 (user_id, claim_id, binding_id, contributor_membership_id, purpose,
-                  expectation_id, snapshot, attribution, activity_owner_id,
-                  activity_id, activity_revision, released_at, created_at)
-               values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now(),now() + %s::interval)""",
-            (
-                link[0],
-                claim,
-                link[1],
-                link[2],
-                link[3],
-                link[4],
-                json.dumps(link[5]),
-                json.dumps(link[6]),
-                a,
-                archived[2],
-                archived[3],
-                shift,
-            ),
-        )
-    admin = SqlAuthAdmin()
-    outcome = _service(lane, admin).delete_account(user_id=a)
-    world["placeholders"] += admin.created
-    assert outcome.counts["cross_scope_references"] >= 1
-    winner, loser = (h2, h1) if older == "h2" else (h1, h2)
-    with psycopg.connect(DSN) as c:
-        owner = c.execute(
-            "select user_id from public.financial_activity_groups where id=%s",
-            (archived[2],),
-        ).fetchone()[0]
-        member = (
-            "select 1 from public.household_members where household_id=%s and user_id=%s"
-        )
-        assert c.execute(member, (winner, owner)).fetchone()
-        assert not c.execute(member, (loser, owner)).fetchone()
-        # Both claims resolve to that same activity, under the winner's
-        # placeholder; the loser's is a read-only reference.
-        assert (
-            c.execute(
-                "select activity_owner_id from public.financial_plan_links where claim_id=%s",
-                (claim,),
-            ).fetchone()[0]
-            == owner
-        )
-        assert (
-            c.execute(
-                "select activity_owner_id from public.household_plan_archived_claims"
-                " where binding_id=%s and claim_id=%s",
-                archived[:2],
-            ).fetchone()[0]
-            == owner
-        )
-        legs = {
-            str(r[0])
-            for r in c.execute(
-                "select distinct r.account_id from public.financial_activity_memberships m"
-                " join public.financial_records r on r.id = m.record_id"
-                " where m.activity_id=%s",
-                (archived[2],),
-            ).fetchall()
-        }
-        loser_members = [
-            str(r[0])
-            for r in c.execute(
-                "select user_id from public.household_members"
-                " where household_id=%s and left_at is null",
-                (loser,),
-            ).fetchall()
-        ]
-        # Marcus re-check N3: the reference is read-only. The losing household
-        # holds no grant on the activity's accounts, so no member there can
-        # edit it through the household money path.
-        assert not c.execute(
-            "select 1 from public.household_account_grants where household_id=%s"
-            " and account_id = any(%s::uuid[]) and revoked_at is null",
-            (loser, list(legs)),
-        ).fetchone()
-    assert legs and loser_members
-    for member in loser_members:
-        assert all(
-            lane[1].get_account(user_id=member, account_id=account_id, scope=PERSONAL) is None
-            for account_id in legs
-        )
 
 
 def _take_claim(user_id: str, *, release: bool = False) -> None:

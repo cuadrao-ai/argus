@@ -12,18 +12,17 @@ Order, matching ``docs/specs/lanes/account-deletion-fk-census.md``:
    user has a run in flight (except on the delete route itself, so the person
    can resume), and the auth user is banned through the Admin API so no
    refresh or sign-in succeeds.
-2. Reserve one placeholder id per sharing scope the person's rows are pinned
-   in (a household, or an activity group shared outside any plan), then
-   create each placeholder through the Admin API. Ids are registered before
-   the create, so the auth triggers already skip them.
+2. Reserve one placeholder id per activity group the person shares with
+   someone else, then create each placeholder through the Admin API. Ids are
+   registered before the create, so the auth triggers already skip them.
    Business custody moves first through verified object copies and the claimed
    graph writer. Provider credentials are captured before its secrets are cleared.
    Departing members lose transport and access while scoped aliases preserve history.
-3. One database transaction: steps 1.1 to 1.3 per household, archives passed
-   on, sources captured for revocation and removed (2), invite ids forgotten
-   (4), future responsibilities returned, each unit moved to its placeholder
-   (5.1, 5.2), the person's own plans deleted (5.3), feedback stripped (6),
-   then a check that nothing still holds the id.
+3. One database transaction: the person's Household and personal-plan rows
+   removed (a household nobody else joined goes whole), sources captured for
+   revocation and removed (2), invite ids forgotten (4), each shared group
+   moved to its placeholder, feedback stripped (6), then a check that nothing
+   still holds the id.
 4. Every third-party step runs before the account delete, inside the run:
    Sign in with Apple (#793), then the captured Gmail (Google) refresh tokens,
    then PostHog person deletion (8). Revoked counts as
@@ -70,7 +69,6 @@ from typing import Any, Literal, Protocol
 import psycopg
 from loguru import logger
 
-from argus.domain.account_deletion import retained_data
 from argus.domain.account_deletion.apple import (
     AccountDeletionAdmissionError,
     lock_apple_state,
@@ -749,9 +747,8 @@ class AccountDeletionService:
     def _units(
         self, connection: Any, user_id: str
     ) -> dict[tuple[str, str], tuple[str, str]]:
-        """Each plan or activity group the person's rows are pinned to, and the
-        sharing scope whose placeholder it moves to: the plan's household, or
-        the group itself when it is shared outside any plan."""
+        """Each activity group the person shares with someone else, and the
+        scope whose placeholder it moves to: the group itself."""
         return {
             (str(kind), str(unit)): (str(scope_kind), str(scope))
             for kind, unit, scope_kind, scope in connection.execute(
@@ -857,7 +854,6 @@ class AccountDeletionService:
                     user_id=user_id,
                     subject=subject,
                     units={unit: scopes[scope] for unit, scope in units.items()},
-                    now=now,
                 )
                 connection.execute(
                     "update argus_private.account_deletion_runs"
@@ -897,20 +893,12 @@ class AccountDeletionService:
         user_id: str,
         subject: str,
         units: dict[tuple[str, str], str],
-        now: datetime,
     ) -> dict[str, int]:
-        # 1.1 to 1.3, and 5.2 for archives left by earlier departures.
-        from argus.domain.recording.postgres_repository import (
-            PostgresFinancialAccountRepository,
+        # First, so no plan claim still names an activity a group moves below.
+        connection.execute(
+            "select argus_private.deletion_remove_households_and_plans(%s)",
+            (user_id,),
         )
-
-        result = retained_data.clear_memberships(
-            connection,
-            PostgresFinancialAccountRepository(self._connections.pool),
-            user_id=user_id,
-            now=now,
-        )
-        events = list(result.events)
         # 2: capture every provider credential, then remove the sources.
         captured = self._capture_provider_credentials(connection, user_id, subject)
         connection.execute(
@@ -918,18 +906,9 @@ class AccountDeletionService:
             (user_id,),
         )
         # 4: erase personal identifiers on invitation records.
-        retained_data.forget_invite_party(connection, user_id=user_id)
-        # 5.1: future shares in other people's plans go back to their owner.
-        events += retained_data.return_future_responsibilities(
-            connection, user_id=user_id, today=now.date()
-        )
-        # 5.1 / 5.2: every pinned row moves to its unit's placeholder.
+        connection.execute("select argus_private.forget_invite_party(%s)", (user_id,))
         used: set[str] = set()
-        # Groups first, so a plan's claims are rewritten with every account
-        # copy its scope made; every unit of one scope shares its placeholder.
-        for (kind, unit), pid in sorted(
-            units.items(), key=lambda i: (i[0][0] != "group", i[0])
-        ):
+        for (kind, unit), pid in sorted(units.items()):
             if connection.execute(
                 "select argus_private.deletion_place_unit(%s, %s, %s, %s)",
                 (user_id, kind, unit, pid),
@@ -940,40 +919,12 @@ class AccountDeletionService:
                     " where placeholder_id = %s",
                     (pid,),
                 )
-        retained_data.write_events(connection, events)
-        # Decision c: claims or archives in another household's plan that now
-        # name this run's placeholder as a read-only reference.
-        cross_scope = connection.execute(
-            """select count(*) from (
-                 select binding_id, activity_owner_id from public.financial_plan_links
-                  where binding_id is not null
-                 union all
-                 select binding_id, activity_owner_id from public.household_plan_archived_claims
-                 union all
-                 select binding_id, activity_owner_id from public.household_plan_archived_activities
-               ) r
-               join public.household_plan_bindings b on b.id = r.binding_id
-               join argus_private.account_deletion_placeholders p
-                 on p.placeholder_id = r.activity_owner_id and p.subject_hash = %s
-              where p.scope_kind = 'household' and p.scope_id <> b.household_id""",
-            (subject,),
-        ).fetchone()[0]
-        # 5.3, 6 and the rows outside the FKs, then the no-blocker check.
+        # 6 and the rows outside the FKs, then the no-blocker check.
         connection.execute(
             "select argus_private.deletion_finish(%s, %s)",
             (user_id, actor_hash_for_user(user_id)),
         )
-        return {
-            "households_left": result.households_left,
-            "households_closed": result.households_closed,
-            "admin_handoffs": result.admin_handoffs,
-            "plans_handed_over": result.plans_handed_over,
-            "archives_passed_on": result.archives_passed_on,
-            "placeholders_used": len(used),
-            "credentials_captured": captured,
-            "events": len(events),
-            "cross_scope_references": int(cross_scope),
-        }
+        return {"placeholders_used": len(used), "credentials_captured": captured}
 
     # -- 4. Apple, before the account delete ------------------------------------
 
