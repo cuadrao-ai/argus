@@ -465,8 +465,7 @@ export type BusinessOverview = {
   outside_period_latest_on: string | null;
 };
 
-/** `document_type` only on a new note: a note on a draft is refused with it. Left out, the note is a detected receipt. */
-export type BusinessCaptureInput = { text: string; draft?: { draft_id: string; version: number }; document_type?: "recibo" | "venta" };
+export type BusinessCaptureInput = { text: string; draft?: { draft_id: string; version: number } };
 export type BusinessCapture = DocumentDeleteAccess & {
   bandeja_group?: BandejaGroup | null;
   /** Who typed it, as the server names them for this viewer. */

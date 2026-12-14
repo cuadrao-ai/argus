@@ -45,7 +45,7 @@ The review shows the DGII legal name and status in place of "RNC sin verificar",
 
 Creating a typed entry is off for the pilot. `CUADRAO_BUSINESS_TYPED_NOTES_ENABLED` turns it on and is off by default. Entries saved before still show in Bandeja.
 
-Agregar has a small typed entry for a purchase with no paper: amount, date, and supplier or description. It is saved as sin comprobante, counts in the books, stays out of the 606, and a person reviews it. The Registros note editor stays off.
+Typing a purchase or a sale by hand is retired (#2878). Receipts come in as documents only. A purchase typed before then still reads as sin comprobante, counts in the books once approved, and stays out of the 606. The Registros note editor stays off.
 
 ## Pilot setup
 

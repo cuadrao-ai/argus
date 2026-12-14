@@ -485,26 +485,15 @@ def _capture(world, body: dict):  # noqa: ANN001, ANN202
     )
 
 
-@pytest.mark.parametrize(
-    "named,expected,kind",
-    [
-        (None, ("recibo", False, True), None),
-        ("recibo", ("recibo", False, True), None),
-        ("venta", ("venta", False, True), "income"),
-    ],
-)
-def test_a_typed_capture_takes_the_same_type_rules(web, named, expected, kind) -> None:  # noqa: ANN001
-    """A note prints no issuer, so an unnamed one is a receipt by default,
-    never a detected one."""
+def test_a_typed_capture_takes_the_same_type_rules(web) -> None:  # noqa: ANN001
+    """A note prints no issuer, so it is a receipt by default, never a
+    detected one."""
 
     _own_rnc(web, OWN_RNC)
-    body = {"text": "Vendí 2,360 a PRÁCTICA cliente"}
-    if named is not None:
-        body["document_type"] = named
-    captured = _capture(web, body)
+    captured = _capture(web, {"text": "Vendí 2,360 a PRÁCTICA cliente"})
     assert captured.status_code == 200, captured.text
-    assert _typed(captured.json()) == expected
-    assert captured.json()["facts"]["kind"]["value"] == kind
+    assert _typed(captured.json()) == ("recibo", False, True)
+    assert captured.json()["facts"]["kind"]["value"] is None
 
 
 def test_a_capture_is_retyped_while_open_and_lands_in_the_607(web) -> None:  # noqa: ANN001
@@ -840,7 +829,6 @@ def test_the_first_business_rnc_leaves_other_issuers_and_the_next_read_uses_it(
         ("issuer_is_the_business", "venta"),
         ("issuer_differs", "recibo"),
         ("typed_note", "recibo"),
-        ("typed_venta", "venta"),
     ],
 )
 def test_bandeja_registros_and_the_export_agree_on_the_form(
@@ -853,11 +841,8 @@ def test_bandeja_registros_and_the_export_agree_on_the_form(
 
     _own_rnc(web, OWN_RNC)
     account = _account(web)
-    if start.startswith("typed"):
-        body = {"text": "PRÁCTICA nota"}
-        if start == "typed_venta":
-            body["document_type"] = "venta"
-        captured = _capture(web, body)
+    if start == "typed_note":
+        captured = _capture(web, {"text": "PRÁCTICA nota"})
         assert captured.status_code == 200, captured.text
         draft = captured.json()["draft_id"]
     else:
