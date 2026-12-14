@@ -118,6 +118,14 @@ def _part_actions(dossier):
     ]
 
 
+def _reading(world, receipt_id):
+    """The inbox row's Leyendo flag and the inbox count of reads that run."""
+
+    page = inbox._get(world, "/business/receipts", view="inbox")
+    [row] = [item for item in page["items"] if item["id"] == receipt_id]
+    return row["bandeja"]["leyendo"], page["activity"]["reading_count"]
+
+
 def _flags(dossier):
     return dossier["add_part_available"], dossier["separate_available"]
 
@@ -370,6 +378,7 @@ def test_a_read_of_both_files_that_ends_late_lands_only_on_a_record_still_joined
     assert [p["read_state"] for p in pending["parts"]] == ["read", "reading"]
     assert _flags(pending) == (False, True)
     assert inbox._label(rig, receipts[0]) == "reading"
+    assert _reading(rig, receipts[0]) == (True, 1)
 
     if change == "separate":
         assert _separate(rig, kept).status_code == 200
@@ -722,6 +731,7 @@ def test_a_read_the_day_limit_holds_stays_joined_and_lands_the_next_day(
     ]
     assert _flags(held) == (False, True)
     assert inbox._label(rig, first) == "reading"
+    assert _reading(rig, first) == (False, 0)
     assert rig.stub.calls == [first]
 
     every = documents.store.refused_before
