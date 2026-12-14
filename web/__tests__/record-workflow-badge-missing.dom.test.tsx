@@ -43,7 +43,7 @@ async function status(report: Partial<ReportRecord>, surface: "cell" | "table" |
 
 const cases = [
   { name: "clean", report: { ready: true, missing: ["missing_ncf"], stage: "needs_review" }, expected: "" },
-  { name: "one gap", report: { ready: false, missing: ["missing_rnc"], stage: "exported" }, expected: "Falta 1 dato" },
+  { name: "one gap", report: { ready: false, missing: ["missing_rnc"], stage: "needs_fiscal_data" }, expected: "Falta 1 dato" },
   { name: "two gaps", report: { ready: false, missing: ["missing_ncf", "missing_rnc"] }, expected: "Faltan 2 datos" },
 ] as const;
 

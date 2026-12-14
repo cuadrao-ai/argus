@@ -146,7 +146,7 @@ test("the connected purchase menu offers four groups", async () => {
 test("a saved view or address bar naming a stage the server no longer has reads as no stage filter", async () => {
   (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(`http://localhost/biz?report=${encodeURIComponent(JSON.stringify({ filters: { review_stages: ["awaiting_approval", "exported"] } }))}&report_scope=synthetic-person:${fixtureId(3000)}`);
   const page = await mount();
-  assert.ok(sentFilters(page).every((filters) => !filters.review_stages.includes("awaiting_approval" as never)), "no request carries the stale stage");
+  assert.ok(sentFilters(page).every((filters) => filters.review_stages.length === 0), "no request carries the stale stage");
   assert.deepEqual(sentFilters(page)[0].review_stages, []);
   assert.deepEqual(addressFilters().review_stages, []);
 });
@@ -941,8 +941,8 @@ for (const width of [1440, 390]) test(`type tabs share filters and clearing on V
   assert.equal(sentFilters(page).at(-1)?.has_document, null);
 });
 
-test("the missing-data card clears legacy stages loaded from a view", async () => {
-  const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { review_stages: ["exported"] } }), edit: (rows) => rows.forEach((row, index) => { row.stage = "exported"; row.fiscal_data = index < 60 ? "missing" : "complete"; row.ready = index >= 60; row.missing = index < 60 ? ["missing_ncf"] : []; }) });
+test("the missing-data card clears a stage loaded from a view", async () => {
+  const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { review_stages: ["needs_fiscal_data"] } }), edit: (rows) => rows.forEach((row, index) => { row.stage = index < 60 ? "needs_fiscal_data" : "ready_for_export"; row.fiscal_data = index < 60 ? "missing" : "complete"; row.ready = index >= 60; row.missing = index < 60 ? ["missing_ncf"] : []; }) });
   assert.ok(document.querySelector('button[aria-label="Quitar filtro Revisión"]') === null);
   await page.click(fiscalCard());
   await page.settle(() => sentFilters(page).at(-1)?.ready === false);

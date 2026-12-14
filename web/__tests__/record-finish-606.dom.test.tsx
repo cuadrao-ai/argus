@@ -76,7 +76,7 @@ async function mount({ width = 1280, record = "fiscal", missing, serve = () => u
     supplier_id: { field: "rnc", words: "business.transactions.layout.workflow.missing.missing_rnc" },
   };
   let detailMissing = missing ?? [...row.missing];
-  report.controls.overview = { not_ready: 1, needs_review: 0, needs_fiscal_data: 0, ready_for_export: 0, exported: 0 };
+  report.controls.overview = { not_ready: 1, needs_review: 0, needs_fiscal_data: 0, ready_for_export: 0 };
   const verdict = ({ dgii }: Dossier) => {
     const missing = [dgii?.category ? null : "expense_type_missing", dgii?.payment_method ? null : "payment_method_missing"].filter(Boolean) as string[];
     detailMissing = missing;
