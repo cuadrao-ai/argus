@@ -1,5 +1,5 @@
-"""Load and settle a month, and read open items across months, from the same
-activities the export already reads.
+"""Read a month from the Registros projection, settle a document, and read
+open items across months.
 
 The settlement row is an annotation. This module does not copy amounts.
 """
@@ -10,7 +10,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from functools import cache
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from psycopg.errors import CheckViolation, UniqueViolation
 from psycopg.rows import dict_row
@@ -24,13 +24,17 @@ from argus.domain.business.dgii_export import (
     manifest_verdicts,
 )
 from argus.domain.business.dgii_line import PAYMENT_FORM_ISSUES
-from argus.domain.business.dgii_snapshot import fiscal_snapshot
+from argus.domain.business.dgii_validation import FiscalRecord
 from argus.domain.business.month_close import (
-    FAMILY,
     IMPLICIT,
     PAYMENT_METHODS,
+    ROLE,
+    MonthDocument,
+    MonthMoney,
     Settlement,
     fiscal_rows,
+    month_document,
+    month_money,
     month_period,
     open_items,
     project_documents,
@@ -43,6 +47,9 @@ from argus.domain.business.reporting_query import (
     matching_records,
 )
 from argus.domain.business.rnc_registry import postgres_rnc_fetch, registry_from_config
+
+if TYPE_CHECKING:
+    from argus.domain.business.reporting_store import RecordedRecord
 
 Capability = Literal["read", "prepare"]
 
@@ -111,35 +118,42 @@ def read_month(
     settlement: bool = True,
     bandeja: Mapping[str, int] | None = None,
 ) -> dict:
-    """The month close; ``bandeja`` is the month's drafts still in the Bandeja
-    by currency, as ``summarize`` counts them."""
+    """The month close over the Registros rows of the Business, the one list
+    of its accepted documents: Registros refuses a Business too large to
+    project (``business_report_too_large``), and so does the month.
+    ``bandeja`` is the month's drafts still in the Bandeja by currency, as
+    ``summarize`` counts them."""
+
+    from argus.domain.business.reporting_store import projected_records
 
     start, end = month_period(month)
     today = ledger.today()
     with _session(authority, context, "read") as (connection, auth):
-        documents, by_id = _collect(authority, connection, auth.context)
-        from argus.domain.business.reporting_store import projected_records
-
-        readiness = None
-        try:
-            snapshot, records, _registry = projected_records(
-                authority, auth, connection
-            )
-        except ActionError as error:
-            if error.code != "business_report_too_large":
-                raise
-        else:
-            readiness = not_ready_rows(records, month, snapshot.observed_at)
+        snapshot, records, _registry = projected_records(authority, auth, connection)
         if auth.expires:
             # The share locks hold the grant still; only its end time can pass.
             authorize(connection, auth.context.actor, auth.context.grant_id).require("read")
         forms, foreign, no_payment_form, missing = _form_statuses(
-            connection, auth.context, tuple(by_id.values()), start, end, today
+            connection,
+            tuple(record.approved for record in snapshot.records),
+            snapshot.filer_rnc,
+            snapshot.business_name,
+            start,
+            end,
+            today,
         )
+    documents, money, readiness = month_view(
+        snapshot.records,
+        records,
+        month,
+        snapshot.observed_at,
+        str(auth.context.actor.space_id),
+    )
     return month_close(
         month,
         today,
         documents,
+        money,
         forms,
         foreign,
         no_payment_form,
@@ -150,26 +164,49 @@ def read_month(
     )
 
 
-def not_ready_rows(
-    records: tuple[ReportRecord, ...], month: str, observed_at: datetime
-) -> list[dict]:
-    """Inicio counts the exact Registros readiness selection in each tab/currency."""
+def month_view(
+    recorded: Sequence[RecordedRecord],
+    records: Sequence[ReportRecord],
+    month: str,
+    observed_at: datetime,
+    space_id: str,
+) -> tuple[list[MonthDocument], dict[str, MonthMoney], list[dict]]:
+    """The month close's lines, figures and not-ready counts, all from the
+    Registros rows ``records`` projected from ``recorded``: the figures are the
+    month's ``month_money`` and the lines every row's ``month_document``."""
+
+    by_id = {record.row.activity_id: record for record in recorded}
+    documents = [
+        document
+        for row in records
+        if (document := month_document(row, by_id[row.linked_activity_ids[0]], space_id))
+    ]
+    held = month_records(records, month, observed_at)
+    return documents, month_money(held), not_ready_rows(held)
+
+
+def month_records(
+    records: Sequence[ReportRecord], month: str, observed_at: datetime
+) -> tuple[ReportRecord, ...]:
+    """The Registros rows the month holds, by the Registros period rule."""
 
     start, end = month_period(month)
     request = ReportRequestV2(
-        filters={
-            "period": {"kind": "custom", "from_date": start, "to_date": end},
-            "ready": False,
-        }
+        filters={"period": {"kind": "custom", "from_date": start, "to_date": end}}
     )
-    roles = {family: role for role, family in FAMILY.items()}
+    return matching_records(
+        tuple(records), request, observed_at, matching_ids=frozenset()
+    )
+
+
+def not_ready_rows(rows: Sequence[ReportRecord]) -> list[dict]:
+    """Inicio counts the exact Registros readiness selection in each tab/currency."""
+
     return fiscal_rows(
         [
-            {"document_kind": roles[row.family], "currency": row.currency}
-            for row in matching_records(
-                records, request, observed_at, matching_ids=frozenset()
-            )
-            if row.family in roles and row.currency
+            {"document_kind": ROLE[row.family], "currency": row.currency}
+            for row in rows
+            if not row.ready and row.family in ROLE and row.currency
         ]
     )
 
@@ -199,10 +236,10 @@ def empty_month(
         month,
         ledger.today(),
         (),
+        {},
         dict.fromkeys(COLUMNS, "no_operations"),
         settlement=settlement,
         bandeja=bandeja,
-        readiness=[],
     )
 
 
@@ -210,13 +247,14 @@ def month_close(  # noqa: ANN001
     month: str,
     today,
     documents,
+    money: Mapping[str, MonthMoney],
     forms: dict[str, str],
     foreign: dict | None = None,
     no_payment_form: frozenset[str] = frozenset(),
     missing: Mapping[str, Sequence[str]] | None = None,
     settlement: bool = True,
     bandeja: Mapping[str, int] | None = None,
-    readiness: list[dict] | None = None,
+    readiness: Sequence[dict] = (),
 ) -> dict:
     """The month-close answer. Without ``settlement`` it names no payment
     method either: a method is only what a cobrado or pagado mark carries."""
@@ -225,26 +263,38 @@ def month_close(  # noqa: ANN001
     return {
         "month": month,
         "today": today,
-        "not_ready_rows": readiness,
+        "not_ready_rows": list(readiness),
         **({"payment_methods": list(PAYMENT_METHODS)} if settlement else {}),
         "dgii_forms": forms,
         "dgii_foreign_currency": foreign or foreign_currency({}),
         **summarize(
-            documents, start, end, no_payment_form, missing or {}, settlement, bandeja
+            documents,
+            start,
+            end,
+            no_payment_form,
+            missing or {},
+            settlement,
+            bandeja,
+            money=money,
         ),
     }
 
 
 def _form_statuses(
-    connection, context: ActionContext, activities, start, end, today
+    connection,
+    records: tuple[FiscalRecord, ...],
+    rnc: str | None,
+    name: str | None,
+    start,
+    end,
+    today,
 ) -> tuple[dict[str, str], dict, frozenset[str], dict[str, tuple[str, ...]]]:
     """Each form's status word, its foreign-currency count, the activities it
     holds for a missing Forma de Pago, and what each held activity is missing
-    in the export's words, all read from the one DGII summary."""
+    in the export's words, all read from the one DGII summary of the approved
+    records Registros reads."""
 
     with connection.cursor(row_factory=dict_row) as cursor:
-        records, rnc, name = fiscal_snapshot(cursor, context, activities)
-
         # Every line of a supplier asks for the same RNC, twice.
         @cache
         def lookup(sql, params):

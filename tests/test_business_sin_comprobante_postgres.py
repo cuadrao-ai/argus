@@ -1,9 +1,10 @@
 """Sin comprobante over HTTP, on the real app, Auth and Postgres.
 
-A purchase or a sale the owner states has no comprobante fiscal counts in the
-month's income and expense, stays out of the 606 and the 607, and never holds
-the month open. A record with a comprobante whose number is missing still
-holds it open. The owner can edit the mark before or after approval, and
+A purchase or a sale the owner states has no comprobante fiscal stays out of
+the 606 and the 607 and never holds the month open. The month counts its money
+as Registros does: an informal receipt by its amount before ITBIS, a typed
+note with no document by none. A record with a comprobante whose number is
+missing still holds the month open and counts. The owner can edit the mark before or after approval, and
 the draft history keeps each change.
 """
 
@@ -230,13 +231,15 @@ def test_sin_comprobante_counts_in_the_month_and_stays_out_of_the_606_and_607(
     assert september["reasons"] == []
     assert september["missing_rnc"] == september["missing_ncf"] == []
     dop, usd = september["currencies"]
-    assert (usd["currency"], usd["expense_before_itbis_minor"]) == ("USD", 8000)
+    # The typed dollar and cash purchases have no document, so no amount before
+    # ITBIS: Registros counts neither.
+    assert (usd["currency"], usd["expense_before_itbis_minor"]) == ("USD", 0)
     assert (usd["itbis_paid_minor"], usd["income_before_itbis_minor"]) == (0, 0)
     # P01 is 1000.00 before 180.00 ITBIS and S01 2000.00 before 360.00. The cash
-    # purchase's 76.27 ITBIS cannot be credited, so its whole 500.00 is cost. The
-    # cash sale counts 254.24 and its stated 45.76 ITBIS stays charged.
+    # purchase's 76.27 ITBIS cannot be credited. The cash sale counts 254.24 and
+    # its stated 45.76 ITBIS stays charged.
     assert (dop["expense_before_itbis_minor"], dop["income_before_itbis_minor"]) == (
-        150000,
+        100000,
         225424,
     )
     assert (dop["itbis_paid_minor"], dop["itbis_charged_minor"]) == (18000, 40576)
@@ -366,7 +369,8 @@ def test_a_record_with_a_comprobante_and_no_number_still_holds_the_month_open(
         never_said,
     ]
     [dop] = august["currencies"]
-    assert dop["expense_before_itbis_minor"] == 10000
+    # Only the Ferretería receipt is a document; the typed notes have none.
+    assert dop["expense_before_itbis_minor"] == 70000
 
 
 @pytest.mark.owner_acts

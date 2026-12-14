@@ -65,6 +65,8 @@ class FiscalRecord:
     #: The DGII QR the receipt carried: its e-NCF witnesses the record's number
     #: (``review_flags.ncf_type_flag``).
     dgii_qr: DgiiQr | None = None
+    #: The due date a person set in review, as the draft stands now.
+    due_on: date | None = None
 
 
 def reportable_607(value: str | None) -> bool:

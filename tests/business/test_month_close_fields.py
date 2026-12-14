@@ -12,21 +12,15 @@ from argus.domain.business.dgii_export import fiscal_manifest
 from argus.domain.business.dgii_validation import declarable
 from argus.domain.business.month_close import (
     PAYMENT_METHODS,
-    formato_totals,
-    in_606,
-    in_607,
-    month_period,
     open_items,
     overdue,
     plan_settlement,
-    summarize,
 )
 
+from tests.business import month_rows
 from tests.business.test_month_close import DAY, document
 from tests.business.test_open_items import pending
 from tests.dgii.test_packet import practice_records
-
-OCTOBER = month_period("2026-10")
 
 
 def test_overdue_is_pending_past_the_due_date_and_never_without_one():
@@ -78,12 +72,6 @@ def test_itbis_cobrado_is_the_charged_itbis_of_collected_sales_only():
         document(activity_id="collected", total_minor=11800, itbis_minor=1800),
         pending("open", "invoice", DAY, total_minor=5900, itbis_minor=900),
         document(
-            activity_id="credit-collected",
-            total_minor=1180,
-            itbis_minor=180,
-            ncf="B0400000001",
-        ),
-        document(
             activity_id="informal-collected",
             total_minor=300,
             itbis_minor=46,
@@ -98,11 +86,9 @@ def test_itbis_cobrado_is_the_charged_itbis_of_collected_sales_only():
             itbis_minor=360,
         ),
     ]
-    totals = formato_totals(documents, *OCTOBER)["DOP"]
-    assert totals.itbis_charged == 1800 + 900 - 180 + 46
-    assert totals.itbis_collected == 1800 - 180 + 46
-    [block] = summarize(documents, *OCTOBER)["currencies"]
-    assert (block["itbis_cobrado_minor"], block["itbis_cobrado"]) == (1666, "16.66")
+    [block] = month_rows.inicio(documents)["currencies"]
+    assert block["itbis_charged_minor"] == 1800 + 900 + 46
+    assert (block["itbis_cobrado_minor"], block["itbis_cobrado"]) == (1846, "18.46")
 
 
 def test_net_result_is_final_per_currency_while_that_currency_has_no_pending_document():
@@ -114,7 +100,7 @@ def test_net_result_is_final_per_currency_while_that_currency_has_no_pending_doc
         pending("usd-open", "receipt", DAY, currency="USD", total_minor=50),
     ]
     blocks = {
-        block["currency"]: block for block in summarize(documents, *OCTOBER)["currencies"]
+        block["currency"]: block for block in month_rows.inicio(documents)["currencies"]
     }
     assert blocks["DOP"]["net_result_final"] is True
     assert blocks["USD"]["net_result_final"] is False
@@ -137,14 +123,14 @@ def test_payment_methods_are_the_documented_set_in_order_and_still_gate_settleme
 
 
 def test_earliest_month_is_the_first_month_the_close_would_show():
-    assert summarize([], *OCTOBER)["earliest_month"] is None
+    assert month_rows.inicio([])["earliest_month"] is None
     documents = [
         document(activity_id="old-personal", occurred_on=date(2024, 3, 9), personal=True),
         document(activity_id="first", occurred_on=date(2025, 7, 31)),
         pending("later", "receipt", date(2026, 10, 2)),
     ]
     # A personal sale never shows, so it does not open the picker earlier.
-    assert summarize(documents, *OCTOBER)["earliest_month"] == "2025-07"
+    assert month_rows.inicio(documents)["earliest_month"] == "2025-07"
 
 
 def test_a_mixed_month_counts_a_dollar_document_in_its_own_block_and_on_no_form():
@@ -161,23 +147,15 @@ def test_a_mixed_month_counts_a_dollar_document_in_its_own_block_and_on_no_form(
         activity_id="usd-sale", currency="USD", total_minor=2360, itbis_minor=360
     )
     peso_sale = document(activity_id="peso-sale", total_minor=11800, itbis_minor=1800)
-    assert in_606(usd_bill) and in_607(usd_sale) and in_607(peso_sale)
-    totals = formato_totals([usd_bill, usd_sale, peso_sale], *OCTOBER)
-    assert (totals["USD"].income_before_itbis, totals["USD"].expense_before_itbis) == (
+    month = month_rows.inicio([usd_bill, usd_sale, peso_sale])
+    usd, dop = month_rows.block(month, "USD"), month_rows.block(month)
+    assert (usd["income_before_itbis_minor"], usd["expense_before_itbis_minor"]) == (
         2000,
         1000,
     )
-    assert (totals["USD"].itbis_charged, totals["USD"].itbis_paid) == (360, 180)
-    assert totals["DOP"].income_before_itbis == 10000
-    blocks = {
-        b["currency"]: b
-        for b in summarize([usd_bill, usd_sale, peso_sale], *OCTOBER)["currencies"]
-    }
-    assert (blocks["USD"]["net_result_minor"], blocks["USD"]["itbis_cobrado_minor"]) == (
-        1000,
-        360,
-    )
-    assert blocks["DOP"]["net_result_minor"] == 10000
+    assert (usd["itbis_charged_minor"], usd["itbis_paid_minor"]) == (360, 180)
+    assert (usd["net_result_minor"], usd["itbis_cobrado_minor"]) == (1000, 360)
+    assert dop["income_before_itbis_minor"] == dop["net_result_minor"] == 10000
 
     records = practice_records()
     dollar = [r.__class__(**{**r.__dict__, "currency": "USD"}) for r in records[:1]]
@@ -213,12 +191,4 @@ def test_month_close_takes_each_form_status_from_the_summary():
     )
     statuses = {form: shape["status"] for form, shape in manifest["forms"].items()}
     assert statuses == {"606": "prepared_candidate", "607": "prepared_candidate"}
-    MonthClose.model_validate(
-        {
-            "month": "2026-09",
-            "today": DAY,
-            "payment_methods": list(PAYMENT_METHODS),
-            "dgii_forms": statuses,
-            **summarize([], date(2026, 9, 1), date(2026, 9, 30)),
-        }
-    )
+    MonthClose.model_validate(month_rows.inicio([], "2026-09", forms=statuses))

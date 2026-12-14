@@ -1,14 +1,19 @@
-"""One owner for what a document costs and credits, one totals path for Inicio
-and Registros (#2865)."""
+"""One owner for what a document costs and credits (#2865), and one list of
+accepted documents whose month money Inicio and Registros both count (#2876)."""
 
 import json
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
 import pytest
-from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts, Known
+from argus.domain.business.contracts.facts import (
+    BusinessFacts,
+    FiscalFacts,
+    Known,
+    WholeBusinessShare,
+)
 from argus.domain.business.dgii_line import qr_hold
 from argus.domain.business.dgii_validation import FiscalRecord
 from argus.domain.business.document_money import (
@@ -19,25 +24,20 @@ from argus.domain.business.document_money import (
     money_totals,
     purchase_cost,
 )
-from argus.domain.business.month_close import (
-    formato_totals,
-    month_period,
-    project_documents,
-)
+from argus.domain.business.month_close import Settlement
 from argus.domain.business.reporting import ReportRow
 from argus.domain.business.reporting_projection import project
 from argus.domain.business.reporting_store import RecordedRecord
 from faker import Faker
 
-from tests.business.test_business_export import activity
-from tests.business.test_business_reporting_query import run
+from tests.business import month_rows
 from tests.business.test_ncf_type_witness import qr
+from tests.dgii.test_packet import practice_records
 
 fake = Faker("es_MX")
 Faker.seed(2865)
 
 DAY = date(2026, 10, 15)
-MONTH = month_period("2026-10")
 
 
 def number(code: str) -> str:
@@ -144,79 +144,17 @@ def fiscal_record(index: int, kind: str, total: str, itbis_text: str, code: str 
     )
 
 
-def minor(text: str) -> int:
-    return int(Decimal(text) * 100)
-
-
 def inicio(records) -> tuple[int, int]:
-    """The Inicio path: activities and their drafts, projected and counted."""
+    """Inicio's month: its expense before ITBIS and its ITBIS paid."""
 
-    activities = [
-        activity(
-            activity_id=record.activity_id,
-            kind=record.kind,
-            amount=record.amount,
-            amount_minor=minor(record.amount),
-            occurred_at=datetime(2026, 10, 15, 16, tzinfo=timezone.utc),
-        )
-        for record in records
-    ]
-    resolutions = [
-        {
-            "activity_id": record.activity_id,
-            "resolution": {
-                "business": {
-                    "document_type": record.document_type,
-                    "facts": record.facts.model_dump(mode="json"),
-                }
-            },
-        }
-        for record in records
-    ]
-    documents = project_documents(activities, resolutions, {}, "space")
-    figures = formato_totals(documents, *MONTH)["DOP"]
-    return figures.expense_before_itbis, figures.itbis_paid
+    dop = month_rows.block(month_rows.inicio(records))
+    return dop["expense_before_itbis_minor"], dop["itbis_paid_minor"]
 
 
 def registros(records) -> tuple[int, int]:
-    """The Registros path: the same records projected as rows and queried."""
+    """Registros' cards for the same month: the purchases' known amounts."""
 
-    rows = [
-        project(
-            RecordedRecord(
-                row=ReportRow(
-                    record.activity_id,
-                    1,
-                    DAY,
-                    record.kind,
-                    "DOP",
-                    minor(record.amount),
-                    "known",
-                ),
-                activity_json=json.dumps({"amount": record.amount}),
-                approved=record,
-                settlement=None,
-                sources=(),
-            ),
-            None,
-            {},
-            None,
-        )
-        for record in records
-    ]
-    answer = run(rows)
-    [net] = [
-        total
-        for total in answer.totals
-        if (total.basis, total.kind) == ("document_net_family_amount", "expense")
-    ]
-    [tax] = [
-        total
-        for total in answer.fiscal_totals
-        if (total.basis, total.kind) == ("itbis", "expense")
-    ]
-    assert net.complete and tax.complete
-    return net.amount_minor, tax.amount_minor
+    return month_rows.registros(records).get(("DOP", "expense"), (0, 0))
 
 
 @pytest.fixture
@@ -286,3 +224,140 @@ def test_the_row_keeps_the_itbis_its_document_prints():
         None,
     )
     assert (row.net_amount, row.itbis_amount) == ("423.73", "76.27")
+
+
+def renumbered(
+    record: FiscalRecord, activity_id: str, number: str, **changes
+) -> FiscalRecord:
+    """A copy of ``record`` as another activity with another fiscal number,
+    an e-NCF on ``ecf`` and a paper NCF on ``ncf``."""
+
+    field = "ecf" if number.startswith("E") else "ncf"
+    fiscal = record.facts.fiscal.model_copy(
+        update={
+            "ncf": FiscalFacts().ncf,
+            field: record.facts.fiscal.ncf.model_copy(update={"value": number}),
+        }
+    )
+    facts = record.facts.model_copy(update={"fiscal": fiscal})
+    return replace(record, activity_id=activity_id, facts=facts, **changes)
+
+
+def every_kind() -> list[RecordedRecord]:
+    """One accepted document of every kind in September 2026, dated by its
+    comprobante, and one that arrived in September with an August
+    comprobante."""
+
+    purchase, _other, consumer, refund, sale, consumer_sale = practice_records()
+    e31 = renumbered(purchase, str(UUID(int=31)), "E31" + fake.numerify("#" * 10))
+    e34 = renumbered(
+        refund,
+        str(UUID(int=34)),
+        "E34" + fake.numerify("#" * 10),
+        declaration=refund.declaration.model_copy(
+            update={
+                "purchase_activity_id": UUID(e31.activity_id),
+                "modified_ncf": e31.facts.fiscal.ecf.value,
+            }
+        ),
+    )
+    malformed = renumbered(purchase, str(UUID(int=41)), "B01-0001")
+    owner = Known(
+        value=WholeBusinessShare(kind="none"),
+        origin="owner_stated",
+        source_ids=(UUID(int=2876),),
+    )
+    personal = replace(
+        renumbered(purchase, str(UUID(int=51)), "B01" + fake.numerify("#" * 8)),
+        facts=purchase.facts.model_copy(update={"business_share": owner}),
+    )
+    dollars = replace(
+        renumbered(sale, str(UUID(int=61)), "B01" + fake.numerify("#" * 8)),
+        currency="USD",
+        facts=sale.facts.model_copy(
+            update={"currency": sale.facts.currency.model_copy(update={"value": "USD"})}
+        ),
+    )
+    held = replace(
+        renumbered(consumer, str(UUID(int=71)), "B02" + fake.numerify("#" * 8)),
+        dgii_qr=qr("E31" + fake.numerify("#" * 10)),
+    )
+    august = replace(
+        renumbered(purchase, str(UUID(int=81)), "B01" + fake.numerify("#" * 8)),
+        facts=purchase.facts.model_copy(
+            update={
+                "occurred_on": purchase.facts.occurred_on.model_copy(
+                    update={"value": date(2026, 8, 28)}
+                )
+            }
+        ),
+    )
+    records = [
+        purchase,
+        e31,
+        consumer,
+        renumbered(consumer, str(UUID(int=32)), "E32" + fake.numerify("#" * 10)),
+        malformed,
+        refund,
+        e34,
+        sale,
+        renumbered(sale, str(UUID(int=33)), "E31" + fake.numerify("#" * 10)),
+        consumer_sale,
+        personal,
+        dollars,
+        held,
+        august,
+    ]
+    return [
+        month_rows.recorded(
+            record,
+            Settlement("cobrado", record.occurred_on, "transferencia")
+            if record.kind == "income"
+            else None,
+        )
+        for record in records
+    ]
+
+
+@pytest.mark.parametrize("month", ["2026-08", "2026-09"])
+def test_inicio_counts_the_money_registros_counts_for_every_kind_of_document(month):
+    """The invariant: one list of accepted documents, so the month's figures on
+    Inicio are the Registros totals in each currency, whatever the kind."""
+
+    records = every_kind()
+    _held, rows = month_rows.rows(records)
+    by_id = {row.linked_activity_ids[0]: row for row in rows}
+    refunds = {str(UUID(int=4)), str(UUID(int=34))}
+    assert {by_id[refund].adjustment_effect for refund in refunds} == {"known"}
+    assert qr_hold(records[12].approved) is not None
+
+    answer = month_rows.inicio(records, month)
+    assert month_rows.inicio_figures(answer) == month_rows.registros(records, month)
+
+
+def test_the_month_counts_every_accepted_document_by_its_comprobante_date():
+    """An e-CF sale is income, a purchase accepted with a malformed number is
+    an expense, a linked refund subtracts, and a Personal purchase stays out.
+    The August comprobante that arrived in September counts in August."""
+
+    september = month_rows.inicio(every_kind(), "2026-09")
+    dop, usd = month_rows.block(september), month_rows.block(september, "USD")
+    # Income: B01, E31 and B02 sales. Expense: B01, E31 and the malformed
+    # number at their net, the B02, E32 and QR-held B02 at their total, less
+    # the two refunds' net. ITBIS paid: the three creditable purchases' ITBIS
+    # less the refunds'.
+    assert (dop["income_before_itbis_minor"], dop["itbis_charged_minor"]) == (
+        2000_00 + 2000_00 + 500_00,
+        360_00 + 360_00 + 90_00,
+    )
+    assert (dop["expense_before_itbis_minor"], dop["itbis_paid_minor"]) == (
+        3 * 1000_00 + 3 * 236_00 - 2 * 100_00,
+        3 * 180_00 - 2 * 18_00,
+    )
+    assert usd["income_before_itbis_minor"] == 2000_00
+    assert dop["documents_counted"] == dop["documents_total"] == 9
+    [august] = month_rows.inicio(every_kind(), "2026-08")["currencies"]
+    assert (august["expense_before_itbis_minor"], august["documents_total"]) == (
+        1000_00,
+        1,
+    )
