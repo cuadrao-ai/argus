@@ -219,7 +219,7 @@
         {
           "name": "CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
             "value": "false"
           }
