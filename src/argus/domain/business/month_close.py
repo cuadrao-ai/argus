@@ -90,9 +90,6 @@ class MonthDocument:
     #: value the review, the approval and the export read.
     payment_form: str | None = None
     net_amount_minor: int | None = None
-    #: Whether the record has a document, so the month's amounts before ITBIS
-    #: count it (``ReportRecord.date_basis``).
-    documented: bool = True
 
 
 @dataclass(frozen=True)
@@ -272,7 +269,6 @@ def month_document(
         if isinstance(declaration, PurchaseDeclaration)
         else None,
         net_amount_minor=minor_or_none(row.net_amount, currency),
-        documented=row.date_basis == "document_issue",
     )
 
 
@@ -532,7 +528,7 @@ def summarize(
             # this currency's documents still to mark, while settlement is on.
             # A rate matters only where the 606 and 607 convert to pesos.
             "net_result_final": pending_count == 0 or not settlement,
-            "documents_counted": sum(document.documented for document in mine),
+            "documents_counted": len(mine),
             "documents_total": len(mine) + waiting.get(currency, 0),
             "documents_in_bandeja": waiting.get(currency, 0),
         }

@@ -391,10 +391,7 @@ def _totals(
                 or basis == "proposed_activity_amount"
                 and row.linked_activity_ids
                 or basis == "document_gross_amount"
-                and (
-                    row.document_kind == "credit_note"
-                    or row.date_basis != "document_issue"
-                )
+                and row.document_kind == "credit_note"
                 or basis == "document_credit_adjustment"
                 and row.document_kind != "credit_note"
             ):
@@ -501,23 +498,10 @@ def period_money(
     rows: Iterable[ReportRecord], basis: Basis
 ) -> dict[tuple[str | None, str], FiscalTotal]:
     """One basis's money of a period's rows, by currency and family kind: the
-    totals Registros' cards and Inicio's month show. Only rows the Personal
-    mark admits count. Before ITBIS counts documents and credit notes, since
-    money with no document has no amount before ITBIS."""
+    totals Registros' cards and Inicio's month show. The Personal mark alone
+    decides whether a row counts, and then every basis counts it."""
 
-    return money_totals(
-        (
-            _row_money(row)
-            for row in rows
-            if _admitted(row)
-            and (
-                basis == "itbis"
-                or row.document_kind == "credit_note"
-                or row.date_basis == "document_issue"
-            )
-        ),
-        basis,
-    )
+    return money_totals((_row_money(row) for row in rows if _admitted(row)), basis)
 
 
 def _amount_text(minor: int | None, currency: str | None) -> str | None:

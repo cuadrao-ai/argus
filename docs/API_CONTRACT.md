@@ -2802,7 +2802,7 @@ with `business_report_too_large`, as Registros refuses it. Legacy fiscal
 lists remain unchanged. `filing_ready` is removed. Each currency block
 carries `documents_counted`, `documents_total` and `documents_in_bandeja`
 (ints): of the month's documents in that currency, from the same list as the
-figures, how many the figures count (every one with a document), how many
+figures, how many the figures count, how many
 there are in all (approved ones
 the close admits, so not those marked personal and left out, plus the drafts
 the Bandeja still holds in the month), and how many the Bandeja still holds. A
@@ -2815,8 +2815,10 @@ it admits in any month, or this month's Bandeja drafts), so Inicio keeps the
 currency choice in view in a month of one currency. The block's figures are
 the Registros card totals for the same month and currency
 (`reporting_query.period_money`): every accepted, admitted document whose
-comprobante date falls in the month, an e-CF sale and a purchase with a
-malformed number included, and a linked credit note subtracting. Each currency block carries `itbis_charged`
+comprobante date falls in the month, an e-CF sale, a purchase with a
+malformed number and a record typed with no file included, and a linked
+credit note subtracting. A record that counts adds its amount before ITBIS,
+its ITBIS and its total together. Each currency block carries `itbis_charged`
 (ITBIS on the month's approved sales)
 and `itbis_paid` (the creditable ITBIS on its approved purchases) as two plain
 totals, with no balance between them: the real ITBIS position needs facts the
@@ -5200,7 +5202,7 @@ accept path recorded.
   `kind`. `recorded_activity_amount` follows Money's canonical positive magnitudes
   and role, including refunds and owner-funded expenses. `proposed_activity_amount`
   is unrecorded work, never cash. `document_gross_amount` is original document
-  gross excluding credit notes and standalone activities;
+  gross excluding credit notes;
   `document_credit_adjustment` is a server-signed negative reduction only for a
   validated linked credit. `document_family_amount` is their server-computed
   document-family total: sale 100 plus a linked credit 20 yields 80, while Money

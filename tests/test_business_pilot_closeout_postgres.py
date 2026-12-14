@@ -1,7 +1,7 @@
 """Over HTTP, on the real app, Auth and Postgres: a purchase typed with no paper
 before typing one was retired still reads sin comprobante, a person approves it
-and it is recorded, and it never reaches the 606, while a new typed purchase or
-sale is refused; the tipo de gasto a person chose for an RNC comes back as a
+and it counts, and it never reaches the 606, while a new typed purchase or sale
+is refused; the tipo de gasto a person chose for an RNC comes back as a
 suggestion in that Business only and is stored only when a person keeps it; a
 sale's payment split is written after approval and after an export."""
 
@@ -152,7 +152,7 @@ def test_a_person_reviews_it_alone_and_the_bandeja_holds_it_until_then(world) ->
     assert _get(world, "/business/captures", view="inbox").json()["items"] == []
 
 
-def test_an_approved_typed_purchase_is_recorded_and_stays_out_of_the_606(world) -> None:  # noqa: ANN001
+def test_an_approved_typed_purchase_counts_and_stays_out_of_the_606(world) -> None:  # noqa: ANN001
     _fiscal_profile(world)
     declared, _ = _recorded(
         world,
@@ -175,9 +175,7 @@ def test_an_approved_typed_purchase_is_recorded_and_stays_out_of_the_606(world) 
     assert (month["missing_rnc"], month["missing_ncf"]) == ([], [])
     assert month["missing_payment_form"] == []
     block = _block(month)
-    # Registros gives a record with no document no amount before ITBIS, and
-    # the month counts the same: only the declared 1000.00 purchase.
-    assert block["expense_before_itbis_minor"] == 100000
+    assert block["expense_before_itbis_minor"] == 150000
     report = {
         item["counterparty"]: item
         for item in world.client.post(
