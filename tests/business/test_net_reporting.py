@@ -10,13 +10,14 @@ from argus.domain.business.contracts.facts import (
     Unknown,
 )
 from argus.domain.business.dgii_validation import FiscalRecord
+from argus.domain.business.document_money import signed_before_itbis
 from argus.domain.business.export import sheet_rows
 from argus.domain.business.month_close import (
     formato_totals,
+    money_of,
     month_period,
     project_documents,
     read_fiscal,
-    sales_base,
 )
 from argus.domain.business.reporting import ReportRow
 from argus.domain.business.reporting_file import _table_cell
@@ -163,8 +164,8 @@ def test_sales_manual_base_and_credit_sign_stay_authoritative():
         net_amount_minor=100000,
         declared_base_minor=95000,
     )
-    assert sales_base(sale) == 95000
-    assert sales_base(replace(sale, ncf="B0400000001")) == -95000
+    assert signed_before_itbis(money_of(sale)) == 95000
+    assert signed_before_itbis(money_of(replace(sale, ncf="B0400000001"))) == -95000
 
 
 def test_registros_projects_read_net_difference_and_fiscal_override_separately():
