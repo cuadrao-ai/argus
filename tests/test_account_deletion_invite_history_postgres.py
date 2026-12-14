@@ -3,8 +3,9 @@
 At the top level so the real-PostgreSQL CI matrix (tests/test_*_postgres.py)
 gates it.
 
-The deletion function clears the person's ids from every invite
-table, keeps every anonymous row, rotates sender_ref to a distinct fresh value
+The deletion function clears the person's ids from the beta and referral
+invite tables (the Household removal deletes their household invitations),
+keeps every anonymous row, rotates sender_ref to a distinct fresh value
 per row with the inviter_origin_id chain unchanged, revokes the person's
 unused beta invites, leaves everyone else's rows alone, and is idempotent.
 """
@@ -131,10 +132,6 @@ def test_forget_invite_party_clears_the_person_and_keeps_everyone_else() -> None
                 "select granted_by from public.beta_invite_quota_grants where user_id=%s",
                 (y,),
             ).fetchone() == (None,)
-            assert c.execute(
-                "select created_by, accepted_by from public.household_invitations where id=%s",
-                (hinv,),
-            ).fetchone() == (None, uuid.UUID(y))
         finally:
             c.execute(
                 "delete from public.invite_referrals where id = any(%s::uuid[])",

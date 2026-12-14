@@ -1204,11 +1204,14 @@ Archived accounts retain their money in this projection.
 
 The retired Household routes no longer create or expose memberships, grants,
 invitations or shared plans. Existing Household rows, plan history, command
-receipts, and digest rows remain. The account-erasure transaction still closes
-or transfers Household ownership, ends memberships and revokes grants, retains
-authorized financial history, and removes identifying invite data. The beta
-invite routes and code are removed; the tables below stay until a later
-migration drops them.
+receipts, and digest rows remain. Account erasure deletes the person's
+Household and personal-plan rows in one function,
+`argus_private.deletion_remove_households_and_plans` (migration
+`20261214015735_erasure_without_households.sql`), and removes identifying
+invite data. Nobody takes over the person's plans or admin role: a household
+nobody else ever joined is deleted whole, and an active household the person
+ran is closed with no admin. The beta invite routes and code are removed; the
+tables below stay until a later migration drops them.
 
 `argus_private.invite_code_digests` (migration
 `20261003150100_invite_code_digests_private.sql`, #789) holds one row per typed
@@ -1414,12 +1417,12 @@ surface reads it.
 `POST /account/delete`, behind the default-off `CUADRAO_ACCOUNT_DELETION_ENABLED`,
 runs one deletion command for registered and guest accounts. The
 [account deletion census](specs/lanes/account-deletion-fk-census.md) owns what
-happens to each table. Rows other people still rely on, such as the person's
-amounts in their plans and legs of shared activities, move to a nameless
-placeholder, one per
-[sharing scope](specs/lanes/account-deletion-fk-census.md#sharing-scopes-and-the-standalone-shared-group).
-Everything else of the person's is deleted, their feedback loses its email and
-user id, and the anonymous invite record stays.
+happens to each table. The person's legs in activities shared with someone
+else move to a nameless placeholder, one per
+[shared group](specs/lanes/account-deletion-fk-census.md#sharing-scopes-and-the-standalone-shared-group).
+Everything else of the person's is deleted, Household and personal-plan rows
+included, their feedback loses its email and user id, and the anonymous invite
+record stays.
 
 Three `argus_private` tables hold identifying data only while a run is in
 flight: `account_deletion_runs` (the user id and two hashes of it),
@@ -1728,8 +1731,12 @@ Debt-plan archive preserves canonical payments and claimed occurrence snapshots.
 
 `household_plan_bindings`, `household_plan_participants`,
 `household_plan_receipts`, definition and allocation revisions, and
-`household_plan_archived_*` stay in place for account erasure and retained
-history. No Household planning command is mounted.
+`household_plan_archived_*` stay in place as retained history until a later
+migration drops them. Account erasure deletes the person's rows in them. No
+Household planning command is mounted. Migration
+`20261214015735_erasure_without_households.sql` dropped the
+`shared_allocation_binding` and `shared_claim_binding` triggers, since nothing
+writes a shared plan row any more.
 
 ## Connected personal asset estimates and links
 

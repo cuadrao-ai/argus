@@ -1,9 +1,10 @@
 """deletion_place_unit after 20261008140000 (Business spaces, M9).
 
 Every unit of the Lane 6 world is placed twice, inside rolled-back
-transactions: once with the previous function body read from
-20261004090000, once with the current one. The results and rows match; a
-unit holding a Business account raises ``business_account_in_copy``.
+transactions and after the person's Household and plan rows are removed:
+once with the previous function body read from 20261004090000, once with
+the current one. The results and rows match; a unit holding a Business
+account raises ``business_account_in_copy``.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required"
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "supabase/migrations_archive"
 
-# Every table deletion_place_unit and deletion_rekey_binding write.
+# Every table either body writes for a group unit.
 PLACED_TABLES = (
     "financial_accounts",
     "financial_activity_receipts",
@@ -42,14 +43,6 @@ PLACED_TABLES = (
     "financial_plan_links",
     "household_plan_archived_claims",
     "household_plan_archived_activities",
-    "financial_goal_allocation_revisions",
-    "financial_goal_allocations",
-    "household_members",
-    "household_plan_participants",
-    "financial_plan_responsibilities",
-    "household_plan_receipts",
-    "household_plan_bindings",
-    "financial_debt_plans",
 )
 UUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -101,18 +94,19 @@ def _place_every_unit(world, units, *, body=None, business_account=None):  # noq
                     "update public.financial_accounts set owner_space_id = %s where id = %s",
                     (space, business_account),
                 )
-            known = set(UUID_TEXT.findall(json.dumps(_rows_naming(c, people))))
             c.execute(
                 "select set_config('argus.locked_history_writer', 'deletion', true)"
             )
+            c.execute(
+                "select argus_private.deletion_remove_households_and_plans(%s)", (a,)
+            )
+            known = set(UUID_TEXT.findall(json.dumps(_rows_naming(c, people))))
             results = {
                 unit: c.execute(
                     "select argus_private.deletion_place_unit(%s, %s, %s, %s)",
                     (a, unit[0], unit[1], pid),
                 ).fetchone()[0]
-                for unit, pid in sorted(
-                    units.items(), key=lambda i: (i[0][0] != "group", i[0])
-                )
+                for unit, pid in sorted(units.items())
             }
             copies = {
                 str(new): f"copy-of-{old}"
