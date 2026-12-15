@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type { AddedReceiptPart } from "@/lib/business-api";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import { getChosenGrant } from "@/lib/business-grant";
 import type { BusinessDataSource } from "../business-data";
@@ -12,16 +13,25 @@ import { rowRecord, useHeldRows } from "./held-rows";
 const reading = new WeakMap<object, Map<string, Promise<BusinessDossier>>>();
 
 /** Which writes the workspace has announced: a read begun before a later one is never joined, since it may not show it. */
-export function useReadEpoch(): string {
+function useWorkspaceReadEpoch(): string {
   const { revision } = useBusiness();
   return [revision, useWorkspaceChangeCount("lists"), useWorkspaceChangeCount("record")].join(".");
 }
 
+type ReadEpoch = { workspace: string; part?: AddedReceiptPart };
+
+export function useReadEpoch(): ReadEpoch {
+  const { savedPart } = useBusiness();
+  const workspace = useWorkspaceReadEpoch();
+  return { workspace, part: savedPart };
+}
+
 /** One dossier read per record and epoch at a time: a read asked while another is out joins it. */
-export function readDossier(source: Pick<BusinessDataSource, "dossier">, draftId: string, epoch: string): Promise<BusinessDossier> {
+export function readDossier(source: Pick<BusinessDataSource, "dossier">, draftId: string, epoch: ReadEpoch): Promise<BusinessDossier> {
   const out = reading.get(source) ?? new Map<string, Promise<BusinessDossier>>();
   reading.set(source, out);
-  const key = `${getChosenGrant() ?? ""}|${epoch}|${draftId}`;
+  const partVersion = epoch.part?.draft_id === draftId ? epoch.part.version : "";
+  const key = `${getChosenGrant() ?? ""}|${epoch.workspace}|${draftId}|${partVersion}`;
   const held = out.get(key);
   if (held) return held;
   const read = source.dossier(draftId).finally(() => { if (out.get(key) === read) out.delete(key); });
@@ -38,7 +48,7 @@ export function useNeighborPrefetch(receiptId: string | undefined, receiptIds: r
   const { source, userId, chosen } = useBusiness();
   const cache = useBusinessCache(source);
   const heldRows = useHeldRows();
-  const epoch = useReadEpoch();
+  const epoch = useWorkspaceReadEpoch();
   const run = receiptIds.join("|");
   useEffect(() => {
     if (!ready || !receiptId) return;
@@ -54,7 +64,7 @@ export function useNeighborPrefetch(receiptId: string | undefined, receiptIds: r
         const kept = cache.kept<BusinessDossier>(["dossier", record.draftId]);
         const keep = kept ? null : cache.begin<BusinessDossier>(["dossier", record.draftId]);
         await Promise.all([
-          keep ? readDossier(source, record.draftId, epoch).then(keep, () => undefined) : null,
+          keep ? readDossier(source, record.draftId, { workspace: epoch }).then(keep, () => undefined) : null,
           preloadReceiptPreview(source, userId, chosen, row),
         ]);
       }

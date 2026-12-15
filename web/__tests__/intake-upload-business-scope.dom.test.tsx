@@ -190,3 +190,103 @@ test("a saved part refreshes the already open dossier once and shows both origin
   assert.deepEqual([...document.querySelectorAll('[data-testid="dossier-document-parts"] > div > p')].map(node => node.textContent),
     ["Parte 1 · Carga web", "Parte 2 · Carga web"]);
 });
+
+for (const retryFails of [false, true]) test(`the open dossier follows its changed row and retries the preview once even if that retry ${retryFails ? "fails" : "succeeds"}`, async () => {
+  const { act } = await import("react");
+  const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+  const { createDossierFixtures, dossierFixtureIds } = await import("@/components/business-app/dossier-fixtures");
+  const { clearReceiptPreviews } = await import("@/lib/receipt-preview-cache");
+  clearReceiptPreviews();
+  const fixture = createFixtureBusinessDataSource();
+  const row = await fixture.receipt("rcpt-ferreteria");
+  const activity = (await fixture.receiptPage!("inbox")).activity;
+  const original = await createDossierFixtures([{ id: "caja", nickname: "Caja", type: "cash", currency: "DOP" }]).dossier(dossierFixtureIds.fiscalAttached);
+  const originalSource = original.sources.find(item => item.kind === "attachment")!;
+  const ids = [originalSource.connection_id, "new-part"];
+  const parts = (reading: boolean) => ids.map((receipt_id, index) => ({
+    receipt_id, filename: `part-${index}.png`, size_bytes: 1024, display_fields: ["filename"] as const,
+    channel: "web" as const, sent_by: null, read_state: index && reading ? "reading" as const : "read" as const,
+    media_type: "image/png", received_at: "2026-12-09T10:00:00Z",
+  }));
+  const secondSource = { ...originalSource, id: "new-source", connection_id: ids[1], preview_media_type: "image/png" };
+  type Page = Awaited<ReturnType<NonNullable<import("@/components/business-app/business-data").BusinessDataSource["receiptChanges"]>>>;
+  const checked: ((page: Page) => void)[] = [];
+  const reads: number[] = [];
+  const previews: string[] = [];
+  const uploads: string[] = [];
+  let version = 1;
+  const inbox = (draftVersion: number, listVersion = draftVersion): NonNullable<Page> => ({
+    items: [{ ...row, bandeja_group: { group: draftVersion === 2 ? "reading" : "attention", reason: null, label: null, draft_id: "draft-parts", version: draftVersion } }],
+    activity: activity!, version: String(listVersion),
+  });
+  page = await mountIntakeWorkspace([ownSpace, clientSpace], [], async draft_id => {
+    uploads.push(draft_id);
+    version = 2;
+    return { draft_id, receipt_id: ids[1], version };
+  }, async draft_id => {
+    reads.push(version);
+    return {
+      ...original, draft_id, version,
+      sources: version === 1 ? original.sources : [...original.sources, secondSource],
+      retained_source_ids: version === 1 ? original.retained_source_ids : [...original.retained_source_ids, secondSource.id],
+      parts: version === 1 ? [] : parts(version === 2),
+    };
+  }, undefined, {
+    mode: "live", receiptPage: async () => inbox(1),
+    receiptChanges: (_known, signal) => new Promise((resolve, reject) => {
+      checked.push(resolve);
+      signal?.addEventListener("abort", () => {
+        const at = checked.indexOf(resolve);
+        if (at !== -1) checked.splice(at, 1);
+        reject(signal.reason);
+      }, { once: true });
+    }),
+    receiptSource: async id => {
+      previews.push(id);
+      if (id === ids[1] && (version === 2 || retryFails)) throw Object.assign(new Error("Preview pending"), { status: 503 });
+      return new Blob(["image"], { type: "image/png" });
+    },
+  });
+  const settle = async (done: () => boolean) => {
+    for (let i = 0; i < 20 && !done(); i++) await page!.settle();
+  };
+  const check = async (answer: Page) => {
+    if (!checked.length) await act(async () => window.dispatchEvent(new Event("focus")));
+    assert.equal(checked.length, 1);
+    await act(async () => checked.shift()!(answer));
+  };
+  const notice = () => document.querySelector('[data-testid="receipt-part-notice"]')?.textContent ?? null;
+  const failures = () => document.querySelectorAll('[data-testid="dossier-document-parts"] [role="alert"]').length;
+
+  await settle(() => previews.length === 1);
+  assert.deepEqual(reads, [1]);
+  await page.openPart();
+  await page.pickFile("segunda.png");
+  assert.deepEqual(reads, [1], "saving alone does not ask for the dossier");
+  await check(inbox(2));
+  await settle(() => failures() === 1);
+  assert.ok(notice()?.includes("Leyendo") === true);
+  assert.equal(failures(), 1);
+  assert.deepEqual(reads, [1, 2]);
+
+  await check(null);
+  await check(inbox(2, 20)); // Another row changed, not this one.
+  assert.deepEqual(reads, [1, 2]);
+  assert.deepEqual(previews, ids);
+
+  version = 3;
+  await check(inbox(3, 21));
+  await settle(() => notice() === null && previews.length === 3 && failures() === Number(retryFails));
+  assert.deepEqual(reads, [1, 2, 3], "the open dossier follows the changed row");
+  assert.equal(notice(), null);
+  assert.equal(failures(), Number(retryFails));
+  assert.deepEqual(previews, [...ids, ids[1]], "only the part that failed retries");
+  const images = () => document.querySelectorAll('[data-testid="dossier-document-parts"] img').length;
+  await settle(() => images() === (retryFails ? 1 : 2));
+  assert.equal(images(), retryFails ? 1 : 2);
+  await check(null);
+  await check(inbox(3, 22));
+  assert.deepEqual(reads, [1, 2, 3]);
+  assert.deepEqual(previews, [...ids, ids[1]]);
+  assert.deepEqual(uploads, ["draft-parts"]);
+});

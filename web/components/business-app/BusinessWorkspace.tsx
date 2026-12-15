@@ -543,7 +543,11 @@ function BusinessWorkspaceContent({
     setRevision((value) => value + 1);
   }, [readCache]);
   const [changes, setChanges] = useState(NO_CHANGES);
-  const [savedPart, setSavedPart] = useState<AddedReceiptPart>();
+  // The upload identifies the record to follow; only the list answer advances its read in live mode.
+  const partUpload = useRef<{ grant: string | null; part: AddedReceiptPart } | null>(null);
+  const [checkedPart, setCheckedPart] = useState<typeof partUpload.current>(null);
+  const savedPart = checkedPart?.grant === chosenGrant ? checkedPart.part : undefined;
+  useLayoutEffect(() => () => { partUpload.current = null; }, [chosenGrant]);
   const changed = useCallback((what: readonly WorkspaceChange[]) => {
     readCache.invalidate(BUSINESSES);
     setChanges((counts) => countChanges(counts, what));
@@ -586,15 +590,16 @@ function BusinessWorkspaceContent({
     uploadQueue.setOnDrained(() => changed(["lists", "setup"]));
     uploadQueue.setPartHandlers((part, target, grant) => {
       if (grant !== chosenGrant) return;
-      setSavedPart(part);
-      readCache.invalidate(BUSINESSES);
+      const saved = { grant, part };
+      partUpload.current = saved;
+      if (source.mode !== "live") setCheckedPart(saved);
       changed(["record"]);
       setIntake(current => current?.target === target ? null : current);
       showToast({ kind: "success", text: t("business.intake.part_added"), edge: "top" });
     }, grant => {
       if (grant === chosenGrant) changed(["lists", "record"]);
     });
-  }, [uploadQueue, readCache, changed, conversationId, intakeTarget, chosenGrant, t]);
+  }, [uploadQueue, readCache, changed, conversationId, intakeTarget, chosenGrant, source.mode, t]);
   const uploading = useSyncExternalStore(uploadQueue.subscribe, () => uploadQueue.uploading, () => false);
   // A lost connection stops a file where it was; when the browser is back online each one goes again by itself.
   useEffect(() => {
@@ -691,6 +696,15 @@ function BusinessWorkspaceContent({
     nudge: changes.lists,
     onRefresh: (page) => {
       setRecords((value) => (onRecord ? afterVersionCheck : afterListCheck)(value, page));
+      const saved = partUpload.current;
+      if (page && saved && saved.grant === chosenGrant) {
+        const version = page.items.find((row) => row.bandeja_group?.draft_id === saved.part.draft_id)?.bandeja_group?.version;
+        if (version != null && version >= saved.part.version) {
+          setCheckedPart((checked) => checked?.grant === saved.grant && checked.part.draft_id === saved.part.draft_id
+            && checked.part.receipt_id === saved.part.receipt_id && checked.part.version >= version
+            ? checked : { grant: saved.grant, part: { ...saved.part, version } });
+        }
+      }
       if (onRecord) return;
       // A long read outlasts the email poll; each receipt refresh asks again while an email is still moving.
       if (emailDeliveries.items && !emailDeliveries.refreshing && emailDeliveriesNeedRefresh(emailDeliveries.items)) emailDeliveries.refresh();
