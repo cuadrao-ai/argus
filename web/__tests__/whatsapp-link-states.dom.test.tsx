@@ -197,6 +197,37 @@ test("a change during the first link read does not hide that read's failure", as
     .toEqual([spanish.settings.whatsapp.problem_failed, true]);
 });
 
+test.each([
+  ["before", true],
+  ["after", false],
+] as const)("a first link read that fails %s a change's read lands leaves no failure line over the answer", async (_, failsFirst) => {
+  const first = Promise.withResolvers<Response>();
+  const { host, requests } = await open({ firstRead: first.promise });
+  const fail = () => act(async () => first.resolve(new Response(null, { status: 503 })));
+  const shown = () => [host.querySelector('[role="alert"]')?.textContent ?? null, host.textContent?.includes(notice)];
+  if (failsFirst) {
+    await fail();
+    expect(shown()).toEqual([spanish.settings.whatsapp.problem_failed, false]);
+  }
+
+  requests.nextRead = null;
+  await act(async () => noticesChanged());
+  if (!failsFirst) await fail();
+  expect([requests.reads, ...shown()]).toEqual([2, null, true]);
+});
+
+test("a change's read that lands clears the failure line of an expired code's last read", async () => {
+  const { host, click, requests } = await open({ seconds: 0 });
+  requests.nextRead = Promise.resolve(new Response(null, { status: 503 }));
+  await click("Vincular mi WhatsApp");
+  const failure = () => host.querySelector('[role="alert"]')?.textContent ?? null;
+  expect([requests.reads, failure()]).toEqual([2, spanish.settings.whatsapp.problem_failed]);
+
+  requests.nextRead = null;
+  await act(async () => noticesChanged());
+  expect([requests.reads, failure(), host.textContent?.includes("El código venció")]).toEqual([3, null, true]);
+});
+
 test("linked settings preserve the held count after the last eligible business is lost", async () => {
   const { host } = await open({ linked: true, blocked: true, heldCount: 3 });
   expect(host.querySelectorAll("li")).toHaveLength(0);
