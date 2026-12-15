@@ -4,7 +4,7 @@ import { recordedReportAnswer } from "./fixtures/recorded-report-answer";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createBusinessReportHttpFixture } from "./fixtures/business-report-http-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
-import { appendBusinessReportSupportingFile, fetchBusinessReportAttachment, downloadRecordsExport, listBusinessReportViews, mutateBusinessReportView, previewRecordsExport, queryBusinessReport, reportAnswerSchema, reportFiscalTotalSchema, reportRecordSchema, reportRequestSchema, reportTotalSchema, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink, type ReportScope } from "@/lib/business-reports-api";
+import { appendBusinessReportSupportingFile, fetchBusinessReportAttachment, downloadRecordsExport, listBusinessReportViews, mutateBusinessReportView, previewRecordsExport, queryBusinessReport, reportAnswerSchema, reportFiscalTotalSchema, reportRecordSchema, reportRequestSchema, reportTotalSchema, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink, canonicalViewRecipe, viewRecipeSchema, type ReportScope, type ViewRecipe } from "@/lib/business-reports-api";
 
 const scope: ReportScope = { userId: "synthetic-person", businessId: "synthetic-business", grantId: "00000000-0000-4000-8000-000000000001" };
 const answer = () => ({ ...recordedReportAnswer, items: [], matching_count: 102, page: 1, page_size: 25, page_count: 5, totals: [{ currency: "DOP", kind: "expense", basis: "recorded_activity_amount", matching_count: 102, known_amount_minor: 123456789, unknown_count: 1, unsupported_count: 0, complete: false, amount_minor: null, known_amount: "1234567.89", amount: null }], fingerprint: "a".repeat(64), captured_at: "2026-10-26T00:00:00Z", resolved_period: { from_date: null, to_date: null, calendar: "America/Santo_Domingo" }, excluded_unknown_dates: 0, counterparties: [], categories: [], coverage_notes: ["legal_cancellation_coverage_unavailable"] });
@@ -141,18 +141,19 @@ describe("Business report transport", () => {
       expect(new Headers(calls[1].options.headers).get("Accept-Language")).toBe(language);
     } finally { i18n.resolvedLanguage = previous; }
   });
-  test("private view CRUD preserves preset, expected version and replay key, including an empty DELETE", async () => {
+  test("private view CRUD reads and writes no period, and keeps expected version and replay key, including an empty DELETE", async () => {
     const recipe = reportRequestSchema.parse({ filters: { period: { kind: "this_month", from_date: null, to_date: null } } });
     if (recipe.schema_version !== 1) throw new Error("Expected v1 recipe");
     const { page, page_size, ...savedRecipe } = recipe;
     expect([page, page_size]).toEqual([1, 25]);
     const view = { id: "00000000-0000-4000-8000-000000000002", name: "Compras", recipe: savedRecipe, version: 2, created_at: "2026-10-26", updated_at: "2026-10-26" };
     respond([view]);
-    expect((await listBusinessReportViews(scope))[0].recipe.filters.period.kind).toBe("this_month");
+    expect(Object.hasOwn((await listBusinessReportViews(scope))[0].recipe.filters, "period")).toBe(false);
     const calls = respond(view);
     await mutateBusinessReportView(scope, { kind: "update", id: view.id, key: "same-command", body: { name: view.name, recipe: savedRecipe, expected_version: 1 } });
     expect(new Headers(calls[0].options.headers).get("Idempotency-Key")).toBe("same-command");
     expect(JSON.parse(String(calls[0].options.body)).expected_version).toBe(1);
+    expect(Object.hasOwn(JSON.parse(String(calls[0].options.body)).recipe.filters, "period")).toBe(false);
     const deleted = respond(null, 204);
     expect(await mutateBusinessReportView(scope, { kind: "delete", id: view.id, key: "delete-command", body: { expected_version: 2 } })).toBeNull();
     expect(deleted[0].options.method).toBe("DELETE");
@@ -249,6 +250,20 @@ describe("Business report transport", () => {
     expect(new Headers(calls[0].options.headers).get("X-Business-Grant")).toBe(scope.grantId);
     expect(calls[0].options.cache).toBe("no-store");
   });
+});
+
+test("a view recipe has one form per table: every filter list and the hidden columns are sets, column order and sort keep theirs", () => {
+  const base = viewRecipeSchema.parse({ schema_version: 2, sort: "amount_desc", presentation: recordedReportAnswer.presentation, page_size: 50 });
+  const lists = Object.entries(base.filters).filter(([, value]) => Array.isArray(value)).map(([key]) => key);
+  expect(lists).toEqual(["record_families", "review_stages", "currencies", "counterparties", "categories", "expense_types"]);
+  const withFilter = (key: string, values: string[]) => canonicalViewRecipe({ ...base, filters: { ...base.filters, [key]: values } } as ViewRecipe);
+  for (const key of lists) expect(withFilter(key, ["b", "a", "b"])).toEqual(withFilter(key, ["a", "b"]));
+  const layout = (order: string[], hidden: string[]) => canonicalViewRecipe({ ...base, presentation: { ...recordedReportAnswer.presentation, order, hidden } } as ViewRecipe);
+  const { order, hidden } = recordedReportAnswer.presentation;
+  expect(layout(order, [...hidden].reverse())).toEqual(layout(order, hidden));
+  const moved = layout([...order].reverse(), hidden);
+  expect(moved).not.toEqual(layout(order, hidden));
+  expect(moved.schema_version === 2 ? [moved.presentation?.order, moved.sort, moved.page_size] : null).toEqual([[...order].reverse(), "amount_desc", 50]);
 });
 
 test("a fresh version-two request leaves presentation to the server", () => {

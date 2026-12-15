@@ -1103,6 +1103,7 @@ class DocumentsService:
                         failure.kind,
                         metadata=metadata,
                         duration_ms=read_ms,
+                        held_reason=getattr(error, "held_reason", None),
                     )
                     if code not in READ_BUDGET_REFUSALS:
                         # Logged by ``run_attempt`` unless the sweep takes the
@@ -1236,10 +1237,13 @@ class DocumentsService:
         *,
         metadata: Mapping[str, object] | None = None,
         duration_ms: int | None = None,
+        held_reason: str | None = None,
     ) -> DocumentDraft:
         """The one place a read that ended on ``code`` settles: the draft shows
         why, and the connection records the failure. ``metadata`` and
-        ``duration_ms`` are those of a read whose provider call was made."""
+        ``duration_ms`` are those of a read whose provider call was made.
+        ``held_reason`` is why a held file's read was refused. A held file's
+        reason is stored in the commit that releases its lease."""
         user_id, connection_id = connection.user_id, connection.id
         withdrawn = code == "document_reading_not_allowed"
         # A withdrawn permission or a spent budget is not a failure:
@@ -1260,21 +1264,24 @@ class DocumentsService:
                 source_available=code != "document_source_unavailable",
             )
         if is_held(draft) and not withdrawn and load_whatsapp_settings().intake_enabled:
-            if isinstance(self.store, PostgresDocumentStore):
-                with PostgresHeldFiles(self.store).pool.connection() as db:
-                    db.execute(
-                        "update public.whatsapp_held_files set reason=%s where user_id=%s"
-                        " and connection_id=%s and state='held'",
-                        ("held_read_cap" if code == HELD_READ_REFUSAL else "read_failed",
-                         user_id, connection_id),
-                    )
-        self.hub.connections.record_failure(
+            held_reason = "held_read_cap" if code == HELD_READ_REFUSAL else "read_failed"
+        failure = dict(
             connection_id=connection_id,
             holder=holder,
             code=code,
             status="error",
             now=self.hub.clock(),
         )
+        if held_reason is None or not isinstance(self.store, PostgresDocumentStore):
+            self.hub.connections.record_failure(**failure)
+            return settled
+        with PostgresHeldFiles(self.store).pool.connection() as db, db.transaction():
+            db.execute(
+                "update public.whatsapp_held_files set reason=%s where user_id=%s"
+                " and connection_id=%s and state='held'",
+                (held_reason, user_id, connection_id),
+            )
+            self.on_connection(db).hub.connections.record_failure(**failure)
         return settled
 
     def _charge_held_read(
@@ -1324,6 +1331,7 @@ class DocumentsService:
         from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
         from argus.domain.postgres_connection import BorrowedConnection
 
+        refused = DocumentServiceError("document_reading_not_allowed")
         with PostgresHeldFiles(self.store).pool.connection() as db, db.transaction():
             original = db.execute(
                 "select sender_link_id::text,id::text from public.whatsapp_held_files where user_id=%s"
@@ -1336,12 +1344,9 @@ class DocumentsService:
                 )
                 if reason is None:
                     return charge(self.on_connection(db).store, original[1])
-                db.execute(
-                    "update public.whatsapp_held_files set reason=%s where user_id=%s"
-                    " and connection_id=%s and state='held'",
-                    (reason, user_id, draft.connection_id),
-                )
-        raise DocumentServiceError("document_reading_not_allowed")
+                # ``_settle_failed_read`` stores it as it releases the lease.
+                refused.held_reason = reason
+        raise refused
 
     def _finish_held_read(
         self,

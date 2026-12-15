@@ -4354,9 +4354,11 @@ accept path recorded.
   While WhatsApp receiving is available and the caller's own WhatsApp files wait
   in Archivos sin negocio, one more item lists them: `{id, kind:
   whatsapp_files_waiting, count, unread}`. `count` is the caller's
-  `whatsapp_held_files` rows in state `held`; the web never counts. One function
-  (`waiting_count`) gives both this `count` and `held_count` in GET
-  `/api/v1/whatsapp/link`. The item
+  `whatsapp_held_files` rows in state `held` whose read has ended; the web never
+  counts. A file still being read is not in this item: one rule
+  (`held_read_pending`) decides it here and for `reading` in GET
+  `/api/v1/whatsapp/held-files`. `held_count` in GET `/api/v1/whatsapp/link`
+  counts every held row, so it can be higher while a file is read. The item
   lasts one waiting run, from a file held while none waited until none waits,
   and `id` is the newest waiting file, so it changes when a file arrives. A
   reading names the newest waiting file it read. The item is unread while its
@@ -5493,10 +5495,11 @@ accept path recorded.
   replays; changed command is 409 `idempotency_conflict`. A stale version is 409
   `business_report_view_changed`; another actor/Business's ID is 404. The recipe
   stores schema version, filters, columns/order and supported sort only. It stores
-  no page, result, count, fingerprint or authority. Open by submitting the returned
-  recipe to the query endpoint: current results at page 1. Relative periods remain
-  relative; custom dates remain fixed. Deleting an actor removes preferences and
-  retry metadata only, without changing financial data or custody.
+  no period, page, result, count, fingerprint or authority. Create and update drop
+  a sent `filters.period`, a read ignores one still stored, and no answer has one
+  (#2918). Open by submitting the returned recipe with the period on screen to the
+  query endpoint: current results at page 1. Deleting an actor removes preferences
+  and retry metadata only, without changing financial data or custody.
 
 - Registros version 2 is additive. Omitted `schema_version` still selects strict
   version 1. Version 2 accepts `date_asc`, `date_desc`, `name_asc`, `name_desc`,
@@ -5514,7 +5517,10 @@ accept path recorded.
   layout after the upgrade below, or the backend default when omitted. Version 1
   still rejects `presentation` in its request. Both versions return the effective
   typed `presentation` in every answer, and the web keeps that one in place of
-  its request's. Every answer also carries `columns`: each column the request's
+  its request's. Every answer also names the backend default layout as
+  `default_presentation`, whatever the request asked, so the web can tell the
+  default table from a saved view without inventing defaults (#2918). Every
+  answer also carries `columns`: each column the request's
   type offers in the Business's country, in the layout's order, as
   `{key, label_key, shown, families}`. `label_key` is the locale path of
   the column's name, so the web says it in the reader's language,

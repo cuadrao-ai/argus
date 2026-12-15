@@ -1,6 +1,12 @@
+import type { TFunction } from "i18next";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import { recordGone } from "@/lib/failure-screen";
 import type { BusinessDataSource } from "../business-data";
+import { showToast } from "../foundation/toasts";
+
+export function showRecordGone(t: TFunction): void {
+  showToast({ kind: "info", text: t("business.review.gone") });
+}
 
 type DossierRead = Pick<BusinessDataSource, "dossier">;
 

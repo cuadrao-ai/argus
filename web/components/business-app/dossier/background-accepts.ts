@@ -1,10 +1,12 @@
 "use client";
 
+import type { TFunction } from "i18next";
 import { useSyncExternalStore } from "react";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import { browserAuthGeneration } from "@/lib/browser-auth-generation";
 import { getChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
 import { referenceCode } from "@/lib/failure-screen";
+import { showRecordGone } from "./deleted-since";
 
 /**
  * Aceptar y siguiente moves on at once; the approval it sent finishes here, outside the record it left. Nothing in
@@ -58,6 +60,7 @@ export function acceptInBackground(
   approve: () => Promise<BusinessDossier>,
   settled: (recorded: BusinessDossier | null, goneHere?: boolean) => void,
   isDeleted: (error: unknown) => Promise<boolean>,
+  t: TFunction,
 ): void {
   const accept: BackgroundAccept = { ...record, session: browserAuthGeneration(), grant: getChosenGrant(), failure: null };
   publish([...accepts.filter((item) => item.draftId !== record.draftId), accept]);
@@ -72,7 +75,9 @@ export function acceptInBackground(
     async (error: unknown) => {
       if (await isDeleted(error)) {
         publish(accepts.filter((item) => item !== accept));
-        return settled(null, here(accept));
+        const goneHere = here(accept);
+        if (goneHere) showRecordGone(t);
+        return settled(null, goneHere);
       }
       const status = (error as { status?: number }).status;
       fail({ text: status && status >= 400 && status < 500 ? "business.dossier.approval_failed" : "business.dossier.outcome_unknown", reference: referenceCode(error) });

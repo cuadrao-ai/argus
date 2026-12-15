@@ -16,9 +16,13 @@ from argus.domain.business.notifications.inbox import (
 )
 from argus.domain.business.notifications.store import InMemoryNotificationStore
 from argus.domain.ingestion.whatsapp.held import HeldFile
+from argus.domain.owner_scope import PERSONAL
 from faker import Faker
 
+from tests.ingestion import test_whatsapp_held as held_files_rig
+
 fake = Faker()
+rig, intake = held_files_rig.rig, held_files_rig.intake
 START = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
 
 
@@ -146,7 +150,7 @@ def test_a_late_reading_of_an_older_file_does_not_move_the_mark_back(apart: int)
 
     assert mark_read(store, person, [], {newer.id}, after) == 1
     mark_read(store, person, [], {older.id}, before)
-    assert store.held_file_read(person) == newer.id
+    assert store.held_file_read(person) == (newer.held_at, newer.id)
     assert notices(store, person, [], after)[0].unread is False
 
 
@@ -181,3 +185,33 @@ def test_notices_are_newest_first_across_kinds():
         InvitationNotice,
     ]
     assert [item.id for item in listed] == [newer["id"], run.newest, older["id"]]
+
+
+@pytest.fixture
+def bell_run(rig, monkeypatch):
+    """The run the bell's routes list for the rig's one person."""
+
+    from argus.api import business_notifications as api
+
+    service, _, _ = rig
+    monkeypatch.setattr(api, "documents_service", lambda: service)
+    monkeypatch.setattr(api, "whatsapp_receiving_available", lambda: True)
+    return lambda: api.held_run("owner")
+
+
+@pytest.mark.asyncio
+async def test_a_file_still_being_read_waits_in_the_bell_only_after_its_read_ends(
+    rig, intake, bell_run
+):
+    service, _, clock = rig
+    first = await held_files_rig.capture(rig)
+    assert bell_run() is None
+
+    await service.resume(
+        user_id="owner", connection_id=first.connection_id, scope=PERSONAL
+    )
+    assert (bell_run().newest, bell_run().count) == (first.id, 1)
+
+    clock.now += timedelta(minutes=3)
+    await held_files_rig.capture(rig)
+    assert (bell_run().newest, bell_run().count) == (first.id, 1)

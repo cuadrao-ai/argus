@@ -3,20 +3,62 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated, Any
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
-from pydantic import Field, field_validator
+from pydantic import BeforeValidator, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from argus.domain.business.authority import ActionContext, ActionError, BusinessAuthority
-from argus.domain.business.reporting_preferences import RecipeInput
+from argus.domain.business.reporting_preferences import (
+    Period,
+    ReportFilters,
+    ReportFiltersV2,
+    ReportRecipeV2,
+    legacy_version,
+)
 from argus.domain.business.reporting_query import Contract, ReportRecipe
 from argus.domain.business.transactions import transaction
 
 
+class ViewFilters(ReportFilters):
+    """The month chooser alone owns the period. A view drops one it is sent
+    or still stores, and never answers one."""
+
+    period: SkipJsonSchema[Period] = Field(default=Period(), exclude=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_period(cls, value: Any) -> Any:
+        if isinstance(value, dict) and "period" in value:
+            return {key: item for key, item in value.items() if key != "period"}
+        return value
+
+
+class ViewFiltersV2(ViewFilters, ReportFiltersV2):
+    pass
+
+
+class ViewRecipe(ReportRecipe):
+    filters: ViewFilters = ViewFilters()
+
+
+class ViewRecipeV2(ReportRecipeV2):
+    filters: ViewFiltersV2 = ViewFiltersV2()
+
+
+#: What a saved view holds: the tab, filters, columns and order.
+ViewRecipeInput = Annotated[
+    ViewRecipe | ViewRecipeV2,
+    Field(discriminator="schema_version"),
+    BeforeValidator(legacy_version),
+]
+
+
 class CreateView(Contract):
     name: str = Field(min_length=1, max_length=120)
-    recipe: RecipeInput = ReportRecipe()
+    recipe: ViewRecipeInput = ViewRecipe()
 
     @field_validator("name")
     @classmethod

@@ -1994,6 +1994,58 @@ covers the files whose reaction can still change. The state that picks the react
 `in_leyendo` in `bandeja_group.py` for a Business file and the held-file read for a file in
 Archivos sin negocio (`src/argus/domain/ingestion/whatsapp/reactions.py`).
 
+### Notice nudges (#2913)
+
+Migration `20261215170632_notice_nudges.sql` adds no table and no column. It
+adds one trigger function, its triggers and one policy. Together they tell a
+person's open app that the person's notices changed.
+
+`argus_private.nudge_notices()` is the one place that says so. It runs after a
+statement, as `SECURITY DEFINER` with an empty `search_path`, and no client
+role can execute it. For each person whose notices the statement changed, it
+calls `realtime.send('{}'::jsonb, 'changed', 'notices:<user id>', true)` once.
+The message carries no notice data. The database defines the topic name
+`notices:<user id>` in this migration and nowhere else.
+
+| Table | Statements | Person nudged |
+| --- | --- | --- |
+| `whatsapp_held_files` | Insert, update | `user_id` |
+| `whatsapp_held_notice_reads` | Insert, update | `user_id` |
+| `business_notifications` | Insert, update | `recipient_user_id` |
+| `business_access_invites` | Insert. Update that changes `revoked_at` or `accepted_at` | The invitation's addressee |
+| `spaces` | Update that changes `closed_at` | The addressee of each unanswered invitation to that Business |
+| `business_client_grants` | Update that changes `revoked_at`, `business_role` or `expires_at` | The addressee of each unanswered invitation that the grantee sent for that Business |
+
+- An addressee is the invitation's `recipient_id`. Without one, it is the
+  account whose lowercase email equals the invitation's `email`, the match
+  that `invitations_for` uses.
+- An unanswered invitation has no `accepted_at` and no `revoked_at`.
+- A change of `delivery_state` nudges nobody. A statement that changes no row
+  nudges nobody.
+- One statement nudges a person once. An upsert that inserts one row and
+  updates another row for the same person runs both triggers, so it nudges
+  that person twice.
+- The send stores a row in `realtime.messages` inside the writer's
+  transaction. A write that rolls back leaves no nudge.
+- A nudge never fails a write. The function catches its own errors and raises
+  the warning `notice_nudge_not_sent`. Where `realtime.send` does not exist,
+  the function returns at once.
+- Some changes send no nudge, because no watched column changes: an
+  invitation or a grant that expires by the clock, a Business rename, a
+  banned or deleted issuer, and a row that a cascade deletes. The next read
+  of GET `/api/v1/business/notifications` shows them.
+
+The policy `notices_own_topic` on `realtime.messages` is the one rule for who
+may listen. Role `authenticated` can select only the rows with
+`extension = 'broadcast'` and `topic = 'notices:' || auth.uid()`. No insert
+policy exists, so no client can send. The migration creates the policy only
+where `realtime.messages` exists.
+
+The push service owns `realtime.messages` and its retention. A stored nudge
+holds the person's user id inside its topic and no other fact about the
+person. Account deletion does not clear those rows. Proven by
+`tests/test_notice_nudges_postgres.py`.
+
 ### Business date floor (#2175)
 
 `supabase/migrations/20261115060328_business_dates_floor.sql` owns the fixed
@@ -2050,7 +2102,8 @@ from the current name.
 `20261026013716_business_saved_report_views.sql` adds two private preference
 relations. `argus_private.business_saved_report_views` stores UUID `id`,
 `space_id`, `actor_id`, trimmed `name`, strict version-1 `recipe` JSON (filters,
-relative/fixed period, ordered columns and sort), monotonic `version`, and
+ordered columns and sort; no period since #2918, and a stored one is read as
+absent), monotonic `version`, and
 created/updated timestamps. It stores no financial rows or cached report result.
 The `(actor_id, space_id, id)` index serves the private list.
 

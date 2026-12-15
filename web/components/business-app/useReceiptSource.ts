@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { saveBlobDownload } from "@/lib/save-blob-download";
 import { RECEIPT_SOURCE_TIMEOUT_MS, type GrantedSpace, type ReceiptFilePurpose } from "@/lib/business-api";
@@ -32,7 +32,7 @@ export function preloadReceiptPreview(source: BusinessDataSource, userId: string
   return loadReceiptPreview(receiptPreviewKey(userId, grant, file), () => source.receiptSource(file.id, { purpose: "preview" })).catch(() => undefined);
 }
 
-export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile) {
+export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile, partReading?: boolean) {
   const { source, userId, chosen } = useBusiness();
   const id = file?.id;
   const purpose = receiptFilePurpose(chosen, file?.preview_media_type);
@@ -42,8 +42,14 @@ export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile) {
   const kept = id && purpose === "preview" && !read ? receiptPreviewKey(userId, chosen, { id, preview_media_type: file?.preview_media_type }) : null;
   const shown = useShownRecord(identity);
   const { t } = useTranslation();
-  const [answer, setAnswer] = useState<{ identity: string; state: ReceiptSourceState }>();
+  const [answer, setAnswer] = useState<{ identity: string; state: ReceiptSourceState; retryAfterRead?: boolean }>();
   const [retry, setRetry] = useState(0);
+  const reload = useCallback(() => {
+    if (kept) forgetReceiptPreview(kept);
+    setAnswer(undefined);
+    setRetry(value => value + 1);
+  }, [kept]);
+  const startedDuringRead = useEffectEvent(() => partReading === true);
 
   const fetchFile = useCallback((id: string, purpose: ReceiptFilePurpose, signal: AbortSignal) =>
     read ? read(id, signal, purpose) : source.receiptSource(id, { purpose, signal }), [read, source]);
@@ -51,16 +57,22 @@ export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile) {
   useEffect(() => {
     if (!id || purpose !== "preview") return;
     const abort = new AbortController();
+    const retryAfterRead = startedDuringRead();
     const bytes = kept
       ? loadReceiptPreview(kept, () => source.receiptSource(id, { purpose }))
       : fetchFile(id, purpose, abort.signal).then(async blob => ({ url: await blobDataUrl(blob), blob }));
     bytes.then(({ url, blob }) => {
       if (!abort.signal.aborted) setAnswer({ identity, state: { kind: "ready", url, blob, sourceId: id } });
     }).catch(() => {
-      if (!abort.signal.aborted) setAnswer({ identity, state: { kind: "failed" } });
+      if (!abort.signal.aborted) setAnswer({ identity, state: { kind: "failed" }, retryAfterRead });
     });
     return () => abort.abort();
   }, [identity, id, purpose, retry, fetchFile, kept, source]);
+
+  useEffect(() => {
+    // A failed preview requested during the read gets one more attempt when the dossier says the read ended.
+    if (partReading === false && answer?.identity === identity && answer.retryAfterRead) reload();
+  }, [partReading, identity, answer, reload]);
 
   const held = kept ? keptReceiptPreview(kept) : undefined;
   const current: ReceiptSourceState = !purpose ? { kind: "failed" } : purpose === "source" ? { kind: "download" }
@@ -93,6 +105,6 @@ export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile) {
   return {
     current,
     takeCopy: canDownload && (current.kind === "ready" || current.kind === "download") ? takeCopy : undefined,
-    reload: () => { if (kept) forgetReceiptPreview(kept); setAnswer(undefined); setRetry(value => value + 1); },
+    reload,
   };
 }
