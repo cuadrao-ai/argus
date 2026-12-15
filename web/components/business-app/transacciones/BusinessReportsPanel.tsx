@@ -9,7 +9,7 @@ import { usePanelShell } from "@/components/chat/ChatWorkspace";
 import { isProgrammaticPop } from "@/lib/overlay-history";
 import { keepPreviousSearchAnswer, searchAfterPause } from "@/lib/search-request";
 import { businessReportRow, liveReportingTransport, recipeFromRequest, recordsPresentationToReport, recordsSortToReport, reportFailure, reportPresentationToRecords, restoreReportLocation, viewRequest, writeReportLocation, type ReportFailure, type ReportingTransport, type ViewWriteResult } from "@/lib/business-reporting-wire";
-import { queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, viewRecipeSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRequest, type ReportScope, type ReportViewCommand } from "@/lib/business-reports-api";
+import { currentReportRequest, queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, viewRecipeSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRequest, type ReportScope, type ReportViewCommand, type SavedReportView } from "@/lib/business-reports-api";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { useBusiness } from "../BusinessWorkspace";
 import BusinessAddMenu from "../BusinessAddMenu";
@@ -257,7 +257,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   // A first-version answer from a server that has the current format is asked again in it, so it is not the answer yet.
   const upgrading = state.load.kind === "ready" && state.request.schema_version === 1 && Boolean(state.load.answer.overview && state.load.answer.effective_sort);
   useEffect(() => {
-    if (upgrading) void controller.load(reportRequestSchema.parse({ ...state.request, schema_version: 2 }));
+    if (upgrading) void controller.load(currentReportRequest(state.request));
   }, [controller, upgrading, state.request]);
   // A record that left the current view says so once, in a toast; nothing above the table moves.
   useEffect(() => {
@@ -283,7 +283,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const exportTransport = transport ?? liveReportingTransport;
   const exportGeneration = exportPreviewGeneration(scope, locale, records.listVersion ?? null);
   useEffect(() => { exportJob.previews.setGeneration(exportGeneration); }, [exportJob, exportGeneration]);
-  const exportPanel = answer && presentation ? { scope, request: reportRequestSchema.parse({ ...state.request, schema_version: 2, presentation }),
+  const exportPanel = answer && presentation ? { scope, request: { ...currentReportRequest(state.request), presentation },
     periodLabel: periodLabel(selectedPeriod, state.request.filters.period), filterCount: activeFilterGroups(filters).length + (filter.query.trim() ? 1 : 0),
     dgiiForm: answer.dgii_export_form } : null;
   const openExport = () => { if (exportPanel) exportJob.open(exportPanel); };
@@ -293,15 +293,17 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const viewProblem = state.viewOperation.kind === "failed" ? state.viewOperation.problem : state.views.kind === "failed" ? state.views.problem : null;
   const uncertain = state.viewOperation.kind === "failed" && state.viewOperation.problem.kind === "uncertain";
   const problem = (failure: ReportFailure, retry: () => void): ReactNode => <p role="alert" className="mb-3 text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">{t(`${REPORTING}${failure.kind === "access" ? "access_unavailable" : failure.kind === "version" ? "view_changed" : failure.kind === "uncertain" ? "uncertain_view" : "unavailable"}`)}{failure.kind !== "access" && failure.kind !== "conflict" ? <button type="button" className={quietButtonClass} onClick={retry}>{t(`${REPORTING}${failure.kind === "version" ? "refresh" : "retry"}`)}</button> : null}{failure.requestId ? <ReferenceCode reference={failure.requestId} /> : null}</p>;
-  const shownRecipe = preferences ? recipeFromRequest(state.request, recordsPresentationToReport(preferences)) : null;
-  const shownView = shownRecipe ? viewRecipeSchema.parse(shownRecipe) : null;
-  // The default table is the one Registros opens with, in the period on screen, in the server's layout. It is never a view.
   const defaultLayout = answer?.default_presentation ?? scopeData?.answer.default_presentation;
+  // Every comparison of a view with the table goes through here: the table a request shows, in one currency, the current schema and the server's layout where it names none, without the period.
+  const tableOf = (request: ReportRequest) => defaultLayout ? viewRecipeSchema.parse(recipeFromRequest(currentReportRequest(singleCurrency(request)), defaultLayout)) : null;
+  const shownView = tableOf(state.request);
+  // A view as a click applies it: in the period and page size on screen, in one currency and the current schema, so a first-version view is one read too.
+  const applied = (view: SavedReportView, shown: ReportRequest) => currentReportRequest(singleCurrency(viewRequest(view, shown)));
+  // The default table is the one Registros opens with, in the period on screen, in the server's layout. It is never a view.
   const defaultTable = singleCurrency(reportRequestSchema.parse({ schema_version: 2, filters: { period: state.request.filters.period }, presentation: defaultLayout }));
-  const defaultView = defaultLayout ? viewRecipeSchema.parse(recipeFromRequest(defaultTable)) : null;
-  const shownIsDefault = Boolean(shownView && defaultView && sameRecipe(shownView, defaultView));
-  const shortcuts = defaultView ? views.filter((view) => !sameRecipe(view.recipe, defaultView)) : views;
-  const activeView = shownView ? shortcuts.find((view) => sameRecipe(view.recipe, shownView))?.id ?? null : null;
+  const defaultView = tableOf(defaultTable);
+  const shownIsDefault = sameRecipe(shownView, defaultView);
+  const activeView = shownView && !shownIsDefault ? views.find((view) => sameRecipe(tableOf(applied(view, state.request)), shownView))?.id ?? null : null;
   // A write the server did not confirm finishes when Reintentar gets its answer, the way a first answer would have.
   const outcome = async (write: Promise<ViewWriteResult>) => { const result = await write; return result.kind === "failed" && result.confirmed ? result.confirmed : result; };
   const savedViews: RecordsViews = {
@@ -312,10 +314,10 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
       const view = views.find((view) => view.id === id);
       if (!view) return;
       clearFiscal();
-      load(singleCurrency(viewRequest(view, controller.getSnapshot().request)));
+      load(applied(view, controller.getSnapshot().request));
     },
     reset: () => { clearFiscal(); load(defaultTable); },
-    save: async (name) => shownRecipe ? (await outcome(controller.mutateView({ kind: "create", key: crypto.randomUUID(), body: { name, recipe: shownRecipe } }))).kind === "done" : false,
+    save: async (name) => shownView ? (await outcome(controller.mutateView({ kind: "create", key: crypto.randomUUID(), body: { name, recipe: shownView } }))).kind === "done" : false,
     rename: async (id, name) => {
       const view = views.find((view) => view.id === id);
       if (!view) return false;

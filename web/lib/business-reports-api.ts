@@ -71,10 +71,13 @@ const reportRecipeV2Schema = reportRecipeV1Schema.extend({
   presentation: reportPresentationSchema.optional(), page_size: pageSize.default(25),
 });
 export const reportRecipeSchema = z.union([reportRecipeV1Schema, reportRecipeV2Schema]);
+const reportRequestV2Schema = reportRecipeV2Schema.extend({ page: z.number().int().positive().default(1) });
 export const reportRequestSchema = z.union([
   reportRecipeV1Schema.extend({ page: z.number().int().positive().default(1), page_size: pageSize.default(25) }),
-  reportRecipeV2Schema.extend({ page: z.number().int().positive().default(1) }),
+  reportRequestV2Schema,
 ]);
+/** A request in the current schema. A first-version request names no layout, so the server shows its default one. */
+export const currentReportRequest = (request: ReportRequest) => reportRequestV2Schema.parse({ ...request, schema_version: 2 });
 export const reportAttachmentSourceSchema = z.object({
   source_id: z.string(), receipt_id: z.string().nullable(), filename: z.string().nullable(), media_type: z.string().nullable(), source_available: z.boolean().nullable(), download_available: z.boolean(),
 });

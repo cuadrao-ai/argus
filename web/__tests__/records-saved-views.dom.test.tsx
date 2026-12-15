@@ -118,10 +118,13 @@ test("the default table is plain Vistas and offers no save; a changed table no v
   await activeIs(page, null);
 });
 
-test("a stored view equal to the default table is never the active one", async () => {
+test.each([
+  ["current", (presentation: unknown) => ({ schema_version: 2, filters: { currencies: ["DOP"] }, sort: "date_desc", presentation, page_size: 25 })],
+  ["first-version", () => ({ schema_version: 1, filters: {}, sort: "date_desc" })],
+])("a stored %s view equal to the default table is never the active one", async (_version, recipe) => {
   const fixture = createBusinessReportHttpFixture();
   fixture.views.push({ id: fixtureId(4500), name: "Todo el mes", version: 1, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
-    recipe: { schema_version: 2, filters: { currencies: ["DOP"] }, sort: "date_desc", presentation: fixture.controls.presentation, page_size: 25 } as never });
+    recipe: recipe(fixture.controls.presentation) });
   const page = await mount({ reportFixture: fixture });
   await activeIs(page, null, ["Todo el mes"], true);
   await withoutDocument(page);
@@ -137,9 +140,13 @@ test("a first-version view is active once applied, a second click turns it off, 
     recipe: { schema_version: 1, filters: { has_document: false }, sort: "date_desc" } as never });
   const page = await mount({ reportFixture: fixture });
   await activeIs(page, null, ["Sin documento"], true);
+  const before = queries(page).length;
   await choose(page, "Sin documento");
-  await page.settle(() => lastQuery(page).schema_version === 2 && lastQuery(page).filters.has_document === false);
+  await page.settle(() => queries(page).length > before);
   await pause();
+  assert.equal(queries(page).length, before + 1, "applying a first-version view is one list read");
+  assert.equal(lastQuery(page).schema_version, 2);
+  assert.equal(lastQuery(page).filters.has_document, false);
   await activeIs(page, "Sin documento");
   await choose(page, "Sin documento");
   await page.settle(() => lastQuery(page).filters.has_document === null);

@@ -1013,12 +1013,16 @@ and `DELETE` on `/business/report-views`. A write carries an
 `expected_version`. A view's recipe has no period: `ViewFilters` drops a sent
 or stored one, and the answer never has one (#2918). The browser stores no
 active view. `ConnectedBusinessReports` derives it on each render: the first
-view whose recipe equals the table's (`viewRecipeSchema` in
-`web/lib/business-reports-api.ts`, compared with `sameRecipe`), skipping any
-view that equals the default table. The default table is the empty request in
-the screen's period with the answer's `default_presentation`, the server's
-layout. A click on a view sends `viewRequest`, the view's recipe in the
-screen's period, as one list read. A click on the active view sends the
+view whose table equals the table on screen, skipping any view that equals the
+default table. One function, `tableOf`, makes every side of that comparison:
+the request in one currency and the current schema (`currentReportRequest` in
+`web/lib/business-reports-api.ts`), with `default_presentation` where it names
+no layout, without the period (`viewRecipeSchema`, compared with
+`sameRecipe`). A first-version view therefore matches the table it applies. The
+default table is the empty request in the screen's period with the answer's
+`default_presentation`, the server's layout. A click on a view sends
+`viewRequest`, the view's recipe in the screen's period, in the current schema,
+as one list read. A click on the active view sends the
 default table, also one list read. Save is offered only when the table is
 neither the default table nor a view.
 
