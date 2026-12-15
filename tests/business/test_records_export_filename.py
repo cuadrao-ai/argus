@@ -4,6 +4,7 @@ web can offer that name before the file exists."""
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from urllib.parse import unquote
@@ -36,8 +37,15 @@ def one_stem(filenames: dict[str, str]) -> str:
     return named[1]
 
 
+@pytest.fixture(params=["132764196", "40238172650", None])
+def tax_id(request: pytest.FixtureRequest) -> str | None:
+    return request.param
+
+
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, stub_report_export_source) -> TestClient:
+def client(
+    monkeypatch: pytest.MonkeyPatch, stub_report_export_source, tax_id: str | None
+) -> TestClient:
     fake = Faker("es")
     fake.seed_instance(2202)
     month = books()
@@ -47,7 +55,7 @@ def client(monkeypatch: pytest.MonkeyPatch, stub_report_export_source) -> TestCl
         *month.records,
         approved=month.approved,
     )
-    stub_report_export_source(unbounded)
+    stub_report_export_source(replace(unbounded, filer_rnc=tax_id))
     monkeypatch.setattr(reporting_file, "require_export", lambda *args: None)
     actor = SimpleNamespace(
         actor=SimpleNamespace(space_id=uuid4(), actor_id=uuid4()), space_name=BUSINESS
@@ -78,7 +86,7 @@ def _disposition_name(header: str) -> str:
     ("mode", "currencies"), [("table", "current"), ("table", "all"), ("dgii", None)]
 )
 def test_the_preview_names_each_file_as_its_export_does(
-    client: TestClient, language, period, fmt, mode, currencies
+    client: TestClient, tax_id, language, period, fmt, mode, currencies
 ):
     report = {
         "schema_version": 2,
@@ -112,5 +120,7 @@ def test_the_preview_names_each_file_as_its_export_does(
 
     assert exported.status_code == 200, exported.text
     assert offered == _disposition_name(exported.headers["Content-Disposition"])
-    assert offered.startswith(f"{BUSINESS} - ")
+    label = f"{BUSINESS} - {tax_id}" if tax_id else BUSINESS
+    assert offered.startswith(f"{label} - ")
+    assert offered.count(" - ") == (4 if tax_id else 3)
     assert offered.endswith(f".{fmt}")

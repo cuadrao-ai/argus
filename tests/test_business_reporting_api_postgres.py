@@ -186,7 +186,8 @@ def test_dgii_export_formats_the_same_606_records_and_ignores_other_filters(
     http, _ = client
     service, context, _ = actions
     PostgresSpaceStore(service.authority.pool).rename(context.owner_id, PRACTICE_NAME)
-    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
+    filer = business_rnc()
+    set_profile(service.authority, context, filer_change(filer), "rnc")
     funding = account_funding(cash_account(service, context))
     complete, version = captured(service, context, "B0100000031", funding)
     view = approved(service, context, complete, version)
@@ -224,7 +225,8 @@ def test_dgii_export_formats_the_same_606_records_and_ignores_other_filters(
     unrelated = {**month, "q": "nothing matches this", "has_document": True}
     summary = preview(http, unrelated)["dgii"]
     assert (
-        one_stem(summary.pop("filenames")) == f"{PRACTICE_NAME} - Compras 2026-09 - DGII"
+        one_stem(summary.pop("filenames"))
+        == f"{PRACTICE_NAME} - {filer} - Compras 2026-09 - DGII"
     )
     assert summary == {
         "form": "606",
@@ -254,7 +256,7 @@ def test_dgii_export_formats_the_same_606_records_and_ignores_other_filters(
     header = response.headers["content-disposition"]
     fallback, encoded = header.split("; filename*=UTF-8''")
     assert re.fullmatch(
-        r'attachment; filename="PRACTICA Jose - Purchases 2026-09 - DGII - \d{4}-\d{2}-\d{2} \d{4}\.csv"',
+        rf'attachment; filename="PRACTICA Jose - {filer} - Purchases 2026-09 - DGII - \d{{4}}-\d{{2}}-\d{{2}} \d{{4}}\.csv"',
         fallback,
     )
     assert unquote(encoded) == fallback.removeprefix('attachment; filename="')[

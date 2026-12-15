@@ -643,6 +643,45 @@ def test_default_file_names_include_the_period_family_mode_and_local_time(
     assert build_file(source(), choice).filename == name
 
 
+@pytest.mark.parametrize(
+    ("tax_id", "label"),
+    [
+        ("132764196", "Mi negocio - 132764196"),
+        ("40238172650", "Mi negocio - 40238172650"),
+        (None, "Mi negocio"),
+    ],
+)
+@pytest.mark.parametrize(("mode", "purpose"), [("table", "Registros"), ("dgii", "DGII")])
+@pytest.mark.parametrize("fmt", ["xlsx", "csv"])
+def test_the_file_name_carries_the_business_tax_id_after_its_name(
+    fake, tax_id, label, mode, purpose, fmt
+):
+    request = ReportRequestV2(
+        filters={
+            "period": {"kind": "custom", "from_date": "2026-11-01", "to_date": "2026-11-30"},
+            "record_families": ["purchase"],
+            "currencies": ["DOP"],
+        }
+    )
+    choice = (
+        RecordsExport(report=request, mode="dgii", format=fmt)
+        if mode == "dgii"
+        else table(request, currencies="current", format=fmt)
+    )
+    month = replace(
+        source(row(fake, report_date=date(2026, 11, fake.random_int(1, 30)))),
+        observed_at=datetime(2026, 12, 14, 19, 30, tzinfo=timezone.utc),
+        filer_rnc=tax_id,
+    )
+    expected = f"{label} - Compras 2026-11 - {purpose} - 2026-12-14 1530.{fmt}"
+    preview = summarize_export(month, request, business_name="Mi negocio")
+    offered = (
+        preview.dgii.filenames if mode == "dgii" else preview.table.current.filenames
+    )
+    assert getattr(offered, fmt) == expected
+    assert build_file(month, choice, business_name="Mi negocio").filename == expected
+
+
 def test_unbounded_filename_uses_only_exported_dates_and_sanitizes_the_business_name(
     fake,
 ):
@@ -679,6 +718,7 @@ def test_mixed_filename_label_and_ascii_fallback():
 
     filename = records_filename(
         business_name="Café 漢/Éxito",
+        business_rnc=None,
         families=("sale", "purchase"),
         start=date(2026, 8, 1),
         end=date(2026, 9, 30),
