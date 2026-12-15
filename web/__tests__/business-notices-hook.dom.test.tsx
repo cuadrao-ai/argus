@@ -216,6 +216,23 @@ test("with no list yet, a read that a change started says so when it fails", asy
   expect([page.notices().load, page.asked.length]).toEqual(["failed", 2]);
 });
 
+test.each([
+  ["before", true],
+  ["after", false],
+] as const)("with no list yet, a read that fails %s a change arrives gives way to the list the change's read brings", async (_, failsFirst) => {
+  const page = await mount();
+  if (failsFirst) {
+    await page.asked[0].fail();
+    expect(page.notices().load).toBe("failed");
+  }
+  await page.changed();
+  if (!failsFirst) await page.asked[0].fail();
+  expect(page.asked).toHaveLength(2);
+
+  await page.asked[1].answer([invitation(1)]);
+  expect([page.notices().load, page.ids()]).toEqual(["ready", ["invite-1"]]);
+});
+
 test("a kind this build does not know is left out, and a known kind with another shape fails the read", async () => {
   const page = await mount();
   await page.asked[0].answer([invitation(1), { id: "later-1", kind: "a_kind_from_later", unread: true }, invitation(2)]);

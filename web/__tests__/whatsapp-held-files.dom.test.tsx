@@ -254,6 +254,24 @@ test("a change during the first read still ends in the failure line with Reinten
   expect([failureLine(), document.body.textContent?.includes(spanish.settings.whatsapp.held.reason.no_buyer_rnc)]).toEqual([null, true]);
 });
 
+test.each([
+  ["before", true],
+  ["after", false],
+] as const)("a first read that fails %s a change's read lands leaves no failure line over the list", async (_, failsFirst) => {
+  const first = Promise.withResolvers<Response>();
+  const { network } = await open([held("no_buyer_rnc")], businesses, first.promise);
+  const fail = () => act(async () => first.resolve(unavailable()));
+  const shown = () => [failureLine(), document.body.textContent?.includes(spanish.settings.whatsapp.held.reason.no_buyer_rnc)];
+  if (failsFirst) {
+    await fail();
+    expect(shown()).toEqual([failureWithRetry, false]);
+  }
+
+  await act(async () => noticesChanged());
+  if (!failsFirst) await fail();
+  expect([network.lists, ...shown()]).toEqual([2, null, true]);
+});
+
 test("a change that takes the place of the check on a file being read fails as that check would", async () => {
   jest.useFakeTimers();
   try {
