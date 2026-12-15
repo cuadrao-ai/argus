@@ -68,6 +68,11 @@ def test_invitations_unavailable_refuses_before_mutation(alice: Owner) -> None: 
     assert len(store.ledger) == before_ledger
 
 
+def test_a_business_with_no_tax_id_lists_it_as_null(alice: Owner) -> None:  # noqa: F811
+    [space] = alice.get("/spaces").json()["spaces"]
+    assert space["tax_id"] is None
+
+
 def test_spaces_and_access_report_the_same_invitations_capability(
     alice: Owner, invitations_configured: None
 ) -> None:  # noqa: F811

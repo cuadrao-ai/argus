@@ -18,6 +18,25 @@ test("directory keeps the canonical role and permissions for a second Owner Busi
   globalThis.fetch = async () => Response.json({ spaces: [{ space_id: "second", name: "Taller Luna", grant_id: "grant-2", role: "owner", business_role: "owner", permissions: ["read", "manage"], capabilities: ["read", "prepare", "approve"], access_seen: true }] });
   expect((await getBusinessDirectory()).spaces[0]).toMatchObject({ business_role: "owner", permissions: ["read", "manage"] });
 });
+test("the directory carries each Business's tax ID and its type, and null for one with none", async () => {
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  const grant = { name: "Taller Luna", role: "owner", business_role: "owner", permissions: ["read"], capabilities: ["read"], access_seen: true };
+  globalThis.fetch = async () => Response.json({ spaces: [
+    { ...grant, space_id: "rnc", grant_id: "grant-rnc", tax_id: { type: "rnc", value: "132764196" } },
+    { ...grant, space_id: "cedula", grant_id: "grant-cedula", tax_id: { type: "cedula", value: "40238172650" } },
+    { ...grant, space_id: "none", grant_id: "grant-none", tax_id: null },
+  ] });
+  const spaces = (await getBusinessDirectory()).spaces;
+  expect(spaces.map((space) => space.tax_id)).toEqual([{ type: "rnc", value: "132764196" }, { type: "cedula", value: "40238172650" }, null]);
+});
+test("a directory from before the tax ID parses with none, and a tax ID of another type is refused", async () => {
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  const grant = { space_id: "old", name: "Taller Luna", grant_id: "grant-old", role: "owner", business_role: "owner", permissions: ["read"], capabilities: ["read"], access_seen: true };
+  globalThis.fetch = async () => Response.json({ spaces: [grant] });
+  expect((await getBusinessDirectory()).spaces[0].tax_id ?? null).toBe(null);
+  globalThis.fetch = async () => Response.json({ spaces: [{ ...grant, tax_id: { type: "pasaporte", value: "132764196" } }] });
+  await expect(getBusinessDirectory()).rejects.toThrow();
+});
 test("profile saves send the exact revision, key and selected Owner grant", async () => {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   setChosenGrant("grant-2");

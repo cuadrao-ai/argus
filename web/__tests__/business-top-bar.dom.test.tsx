@@ -34,13 +34,13 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-async function mount({ width = 1280, grant = null, overrides = {}, renderPanel = true }: { width?: number; grant?: string | null; overrides?: Partial<BusinessDataSource>; renderPanel?: boolean } = {}) {
+async function mount({ width = 1280, grant = null, overrides = {}, renderPanel = true, locale = "es-419" }: { width?: number; grant?: string | null; overrides?: Partial<BusinessDataSource>; renderPanel?: boolean; locale?: "es-419" | "en" } = {}) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
   const { I18nextProvider } = await import("react-i18next");
-  const spanish = (await import("@/public/locales/es-419/common.json")).default;
+  const words = (locale === "en" ? await import("@/public/locales/en/common.json") : await import("@/public/locales/es-419/common.json")).default;
   const { BusinessWorkspaceProvider, useBusiness } = await import("@/components/business-app/BusinessWorkspace");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
@@ -51,7 +51,7 @@ async function mount({ width = 1280, grant = null, overrides = {}, renderPanel =
   setChosenGrant(grant);
   clearToasts();
   const i18n = i18next.createInstance();
-  await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
+  await i18n.init({ lng: locale, resources: { [locale]: { translation: words } }, interpolation: { escapeValue: false } });
   const source = { ...createFixtureBusinessDataSource(), captures: async () => ({ items: [] }), ...overrides };
   const searches: string[] = [];
   const invitationTriggers: HTMLElement[] = [];
@@ -128,14 +128,14 @@ describe("the Business top bar on a desktop", () => {
     assert.ok(page.screen().querySelector("#business-overview-title") === null, "no duplicate desktop greeting");
   });
 
-  test("the owner's Agregar opens the upload, and its menu offers only Copiar dirección de reenvío", async () => {
+  test("the owner's Agregar opens the upload, and its menu offers the forwarding address, then the Business's RNC", async () => {
     const page = await mount();
     await page.ready();
     const menu = page.bar().querySelector('[data-testid="add-menu-header"]')!;
     const add = menu.querySelector<HTMLButtonElement>('[data-testid="business-primary-upload"]')!;
     assert.equal(add.textContent, "Agregar");
     await page.ready();
-    assert.deepEqual((await page.openMenu(menu)).map((item) => item.textContent), ["Copiar dirección de reenvío"]);
+    assert.deepEqual((await page.openMenu(menu)).map((item) => item.textContent), ["Copiar dirección de reenvío", "1-32-76419-6"]);
     const copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied.push(value); } } });
     await page.act(async () => page.menuItems()[0].click());
@@ -210,10 +210,10 @@ describe("the Business top bar on a desktop", () => {
     assert.ok(document.querySelector('[data-testid="toast"]') === null, "a failed copy is not a toast");
   });
 
-  test("an owner without a forwarding address gets no Copiar dirección", async () => {
+  test("an owner without a forwarding address gets no Copiar dirección, and the menu keeps the RNC", async () => {
     const page = await mount({ overrides: { emailIntake: async () => ({ enabled: false, receiving_address: null }) as never } });
     await page.ready();
-    assert.ok(page.bar().querySelector('[data-testid="add-menu-more"]') === null);
+    assert.deepEqual((await page.openMenu(page.bar())).map((item) => item.textContent), ["1-32-76419-6"]);
   });
 
   test("a client grant with prepare gets Agregar, as the server's capability says", async () => {
@@ -228,7 +228,7 @@ describe("the Business top bar on a desktop", () => {
     const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
     const fixture = createFixtureBusinessDataSource();
     let available = false;
-    const page = await mount({ overrides: { workspace: async () => ({ ...await fixture.workspace(), receiving_channels: { email: { available }, whatsapp: { available: false } } }) } });
+    const page = await mount({ overrides: { spaces: async () => [{ ...(await fixture.spaces())[0], tax_id: null }], workspace: async () => ({ ...await fixture.workspace(), receiving_channels: { email: { available }, whatsapp: { available: false } } }) } });
     await page.ready();
     assert.ok(page.bar().querySelector('[data-testid="add-menu-more"]') === null);
     assert.ok(page.bar().querySelector('[data-testid="business-primary-upload"]'));
@@ -238,14 +238,15 @@ describe("the Business top bar on a desktop", () => {
     assert.deepEqual((await page.openMenu(page.bar())).map((item) => item.textContent), ["Copiar dirección de reenvío"]);
   });
 
-  test("a Viewer, whose grant lacks the export permission, gets no menu trigger at all", async () => {
-    const viewer = { space_id: "fixture-client", name: "Colmado Peña", grant_id: "fixture-grant-client", role: "accountant" as const, business_role: "viewer" as const, permissions: ["read" as const], capabilities: ["read" as const], access_seen: true };
+  test("a Viewer, who cannot add records, gets no menu trigger at all, even with the Business's RNC", async () => {
+    const viewer = { space_id: "fixture-client", name: "Colmado Peña", grant_id: "fixture-grant-client", role: "accountant" as const, business_role: "viewer" as const, permissions: ["read" as const], capabilities: ["read" as const], access_seen: true, tax_id: { type: "rnc" as const, value: "132764196" } };
     const page = await mount({ grant: "fixture-grant-client", overrides: { spaces: async () => [viewer] } });
     await page.settle(() => page.api().chosen?.business_role === "viewer", "the viewer business");
     await page.wait(400);
     assert.ok(page.bar().querySelector('[data-testid="add-menu-header"]') === null);
     assert.ok(document.querySelector('[data-testid="add-menu-more"]') === null);
     assert.equal(document.body.textContent?.includes("Exportar registros"), false);
+    assert.equal(document.body.textContent?.includes("1-32-76419-6"), false);
   });
 
   test("on a phone, a Viewer's Inicio has no empty action band, and an owner's keeps its menu", async () => {
@@ -281,6 +282,122 @@ describe("the Business top bar on a desktop", () => {
       assert.ok(page.screen().querySelector('[data-testid="business-primary-upload"]') === null, `${kind}: Agregar appears once, in the bar`);
       assert.ok(page.screen().querySelector('[data-testid="add-menu-header"]') === null, kind);
       assert.ok(page.bar().querySelector('[data-business-search-anchor]'), "Cmd K keeps its anchor on every screen");
+    }
+  });
+
+  test("the RNC row is the copy icon, then the number written as an RNC, named Copiar with the number", async () => {
+    const page = await mount();
+    await page.ready();
+    const row = (await page.openMenu(page.bar())).at(-1)!;
+    assert.equal(row.textContent, "1-32-76419-6");
+    assert.equal(row.getAttribute("aria-label"), "Copiar, 1-32-76419-6");
+    assert.equal(row.firstElementChild?.getAttribute("data-copy-icon"), "copy", "the icon comes first");
+  });
+
+  test("a Business saved with a cédula shows it written as a cédula", async () => {
+    const page = await mount({ grant: "fixture-grant-client" });
+    await page.settle(() => page.api().chosen?.grant_id === "fixture-grant-client", "the client business");
+    await page.wait(400);
+    const row = (await page.openMenu(page.bar())).at(-1)!;
+    assert.equal(row.textContent, "402-3817265-0");
+    assert.equal(row.getAttribute("aria-label"), "Copiar, 402-3817265-0");
+  });
+
+  test("a Business with neither a tax ID nor a forwarding address has no arrow", async () => {
+    const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+    const [own] = await createFixtureBusinessDataSource().spaces();
+    const page = await mount({ overrides: { spaces: async () => [{ ...own, tax_id: null }], emailIntake: async () => ({ enabled: false, receiving_address: null }) as never } });
+    await page.ready();
+    assert.ok(page.bar().querySelector('[data-testid="business-primary-upload"]'));
+    assert.ok(page.bar().querySelector('[data-testid="add-menu-more"]') === null);
+  });
+
+  test("copying the RNC puts its digits on the clipboard, turns the icon to a check for the hold time, says Copiado and keeps the menu open", async () => {
+    const { COPIED_HOLD_MS } = await import("@/components/business-app/foundation/CopyButton");
+    const page = await mount();
+    await page.ready();
+    await page.openMenu(page.bar());
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied.push(value); } } });
+    const row = () => page.menuItems().at(-1)!;
+    const icon = () => row().firstElementChild?.getAttribute("data-copy-icon");
+    const said = () => page.bar().querySelector('[data-testid="add-menu-header"] [role="status"]')?.textContent;
+    await page.act(async () => row().click());
+    assert.deepEqual(copied, ["132764196"]);
+    assert.ok(document.querySelector('[role="menu"]') !== null, "the menu stays open");
+    assert.equal(icon(), "check");
+    assert.equal(said(), "Copiado");
+    assert.ok(document.querySelector('[data-testid="toast"]') === null, "no toast");
+    await page.wait(COPIED_HOLD_MS + 100);
+    assert.equal(icon(), "copy");
+    assert.equal(said(), "");
+  });
+
+  test("a copy the browser refuses opens Negocio on Datos, where the number is, with no toast", async () => {
+    const page = await mount();
+    await page.ready();
+    await page.openMenu(page.bar());
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("refused"); } } });
+    document.execCommand = () => false;
+    await page.act(async () => page.menuItems().at(-1)!.click());
+    await page.settle(() => (page.api().panel as { tab?: string }).tab === "datos", "Negocio, Datos");
+    assert.deepEqual(page.api().panel, { kind: "business", tab: "datos" });
+    assert.ok(document.querySelector('[role="menu"]') === null, "the menu closes");
+    assert.ok(document.querySelector('[data-testid="toast"]') === null, "a failed copy is not a toast");
+  });
+
+  test("in English the row is named Copy with the number, and a copy says Copied", async () => {
+    const page = await mount({ locale: "en" });
+    await page.ready();
+    const row = (await page.openMenu(page.bar())).at(-1)!;
+    assert.equal(row.getAttribute("aria-label"), "Copy, 1-32-76419-6");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
+    await page.act(async () => row.click());
+    assert.equal(page.bar().querySelector('[data-testid="add-menu-header"] [role="status"]')?.textContent, "Copied");
+  });
+
+  test("the menu shows the new number once the RNC is saved in Negocio, Datos", async () => {
+    const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+    const [own] = await createFixtureBusinessDataSource().spaces();
+    let saved: { type: "rnc" | "cedula"; value: string } | null = null;
+    const space = { ...own, space_id: "77777777-7777-4777-8777-777777777777" };
+    const real = globalThis.fetch;
+    const previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
+    process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(url), "http://localhost").pathname.replace(/^.*\/api\/v1/, "");
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      if (path === "/business/fiscal-profile" && init?.method === "PATCH") {
+        const digits = String(body.tax_id.value).replace(/\D/g, "");
+        saved = { type: digits.length === 11 ? "cedula" : "rnc", value: digits };
+        return Response.json({ name: own.name, tax_id: saved, legal_name: null, can_edit: true, retyped_drafts: 0 });
+      }
+      if (path === "/business/fiscal-profile") return Response.json({ name: own.name, tax_id: saved, legal_name: null, can_edit: true });
+      if (path.endsWith("/profile")) return Response.json({ space_id: space.space_id, name: own.name, country: "DO", currency: "DOP", revision: 1, details: {}, appearance: { kind: "default" }, image: null, location_directory: null });
+      return Response.json({ code: "not_found" }, { status: 404 });
+    }) as typeof fetch;
+    try {
+      const page = await mount({ overrides: { mode: "live", spaces: async () => [{ ...space, tax_id: saved }], emailIntake: async () => ({ enabled: false, receiving_address: null }) as never } });
+      await page.ready();
+      assert.ok(page.bar().querySelector('[data-testid="add-menu-more"]') === null, "no number yet, so no arrow");
+      await page.open({ kind: "business", tab: "datos" });
+      await page.settle(() => document.querySelector('[data-testid="business-tax-id-edit"]') !== null, "the RNC row");
+      await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="business-tax-id-edit"]')!.click());
+      await page.settle(() => document.querySelector('[name="tax-id-value"]') !== null, "the RNC step");
+      await page.act(async () => {
+        const field = document.querySelector<HTMLInputElement>('[name="tax-id-value"]')!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "132764196");
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="business-tax-id-sheet"] button[type="submit"]')!.click());
+      await page.settle(() => saved !== null && document.querySelector('[data-testid="business-tax-id-sheet"]') === null, "the saved RNC");
+      await page.open({ kind: "inbox" });
+      await page.settle(() => page.bar().querySelector('[data-testid="add-menu-more"]') !== null, "the RNC row after the save");
+      assert.deepEqual((await page.openMenu(page.bar())).map((item) => item.textContent), ["1-32-76419-6"]);
+    } finally {
+      globalThis.fetch = real;
+      if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
+      else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock;
     }
   });
 

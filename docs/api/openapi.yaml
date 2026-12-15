@@ -14253,6 +14253,10 @@ components:
           type: array
         access_seen:
           type: boolean
+        tax_id:
+          anyOf:
+          - $ref: '#/components/schemas/TaxId'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:

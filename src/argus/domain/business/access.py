@@ -16,6 +16,7 @@ from psycopg_pool import ConnectionPool
 
 from argus.domain.business.contracts.actions import canonical_input_hash
 from argus.domain.business.contracts.authority import ActorProvenance
+from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.invite_sends import (
     DAILY_WINDOW,
@@ -87,6 +88,8 @@ class GrantedSpace:
     grantee_id: str = ""
     current_owner_id: str = ""
     business_role: BusinessRole = BusinessRole.EDITOR
+    #: The Business's RNC or cédula, from ``spaces``; None until one is saved.
+    tax_id: TaxId | None = None
 
     @property
     def permissions(self) -> frozenset[str]:
@@ -255,9 +258,24 @@ class AccessStore(Protocol):
 
 
 def _closed(row: tuple, person_id: str) -> ClosedSpace:
-    grant, space, name, _, _, current_owner, closed_at, business_role = row
+    grant, space, name, _, _, current_owner, closed_at, business_role, *_ = row
     role = legacy_role(BusinessRole(business_role))
     return ClosedSpace(space, name, grant, role, closed_at)
+
+
+def _granted(row: tuple, person_id: str) -> GrantedSpace:
+    grant, space, name, owner, caps, current_owner, _, role, kind, number = row
+    return GrantedSpace(
+        space,
+        name,
+        grant,
+        owner,
+        tuple(caps),
+        person_id,
+        current_owner,
+        BusinessRole(role),
+        None if number is None else TaxId(type=kind, value=number),
+    )
 
 
 def _lock(connection: Connection, space_id: str) -> None:
@@ -478,7 +496,8 @@ class PostgresAccessStore(PostgresMembershipCommands):
     # A closed Business pauses every grant on it; the same grant reads as
     # closed, not removed, until the Business reopens or is purged.
     _LIVE_GRANTS = (
-        "select g.id::text, g.space_id::text, s.name, s.created_by::text, g.capabilities, s.current_owner_id::text, s.closed_at, g.business_role"
+        "select g.id::text, g.space_id::text, s.name, s.created_by::text, g.capabilities, s.current_owner_id::text, s.closed_at, g.business_role,"
+        " s.business_tax_id_type, s.business_rnc"
         " from public.business_client_grants g join public.spaces s on s.id=g.space_id"
         " join auth.users u on u.id=g.grantee_id"
         " where g.grantee_id=%s and g.revoked_at is null"
@@ -515,38 +534,14 @@ class PostgresAccessStore(PostgresMembershipCommands):
                 + " order by (s.current_owner_id=%s::uuid and s.business_legacy_default) desc, s.name, g.created_at",
                 (person_id, person_id),
             ).fetchall()
-        return tuple(
-            GrantedSpace(
-                space,
-                name,
-                grant,
-                owner,
-                tuple(caps),
-                person_id,
-                current_owner,
-                BusinessRole(role),
-            )
-            for grant, space, name, owner, caps, current_owner, _, role in rows
-        )
+        return tuple(_granted(row, person_id) for row in rows)
 
     def granted(self, person_id: str, grant_id: str) -> GrantedSpace | None:
         with self.pool.connection() as connection:
             row = connection.execute(
                 self._GRANTED + " and g.id=%s", (person_id, grant_id)
             ).fetchone()
-        if row is None:
-            return None
-        grant, space, name, owner, caps, current_owner, _, role = row
-        return GrantedSpace(
-            space,
-            name,
-            grant,
-            owner,
-            tuple(caps),
-            person_id,
-            current_owner,
-            BusinessRole(role),
-        )
+        return None if row is None else _granted(row, person_id)
 
     def closed_spaces_for(self, person_id: str) -> tuple[ClosedSpace, ...]:
         with self.pool.connection() as connection:

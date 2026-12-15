@@ -75,6 +75,30 @@ def test_a_number_saved_without_a_type_is_stored_as_the_kind_its_length_names(
     assert again.json()["tax_id"]["type"] == other
 
 
+@pytest.mark.parametrize("kind", DRAW)
+def test_the_directory_lists_each_business_with_its_saved_tax_id(
+    web: SimpleNamespace, kind: str
+) -> None:
+    def listed(person: Person = web.carol) -> dict[str, dict | None]:
+        spaces = web.client.get(f"{API}/business/spaces", headers=person.headers)
+        assert spaces.status_code == 200, spaces.text
+        return {space["space_id"]: space["tax_id"] for space in spaces.json()["spaces"]}
+
+    digits = DRAW[kind]()
+    assert _save(web, web.carol, kind, digits).status_code == 200
+    started = web.client.post(
+        f"{API}/business/spaces",
+        headers={**web.carol.headers, "Idempotency-Key": str(uuid4())},
+        json={"name": "Sin número", "country": "DO"},
+    )
+    assert started.status_code == 201, started.text
+    assert listed() == {
+        web.carol.space_id: {"type": kind, "value": digits},
+        started.json()["id"]: None,
+    }
+    assert listed(web.bob)[web.carol.space_id] == {"type": kind, "value": digits}
+
+
 @pytest.mark.parametrize(
     "tax_id",
     [{"value": "1234567890"}, {"type": "rnc", "value": "00100000001"}],

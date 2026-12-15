@@ -40,6 +40,44 @@ export async function copyText(value: string): Promise<boolean> {
 }
 
 /**
+ * A copy's signal: the state flips the moment the copy lands, holds for two
+ * seconds and returns to idle. A repeat empties it first, so a live region
+ * reading it says the same words again.
+ */
+export function useCopyState() {
+  const [state, setState] = useState<CopyState>("idle");
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+  const copy = async (value: string): Promise<boolean> => {
+    const copied = await copyText(value);
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    const next: CopyState = copied ? "copied" : "failed";
+    const show = () => {
+      setState(next);
+      timer.current = window.setTimeout(() => setState("idle"), COPIED_HOLD_MS);
+    };
+    if (state === next) {
+      setState("idle");
+      timer.current = window.setTimeout(show, 60);
+    } else show();
+    return copied;
+  };
+  return { state, copy };
+}
+
+/** The copy icon, crossfading to a check while `done`. */
+export function CopyIcon({ done, className }: { done: boolean; className: string }) {
+  return (
+    <span data-copy-icon={done ? "check" : "copy"} className={`relative inline-flex shrink-0 items-center justify-center ${className}`} aria-hidden="true">
+      <Copy className={`absolute h-full w-full transition-opacity duration-200 motion-reduce:transition-none ${done ? "opacity-0" : "opacity-100"}`} />
+      <Check className={`absolute h-full w-full transition-opacity duration-200 motion-reduce:transition-none ${done ? "opacity-100" : "opacity-0"}`} strokeWidth={2.5} />
+    </span>
+  );
+}
+
+/**
  * One copy control: the icon flips to a check the moment the copy lands,
  * holds it for two seconds and fades back, so every copy gives a signal. A
  * live region says it out loud; a failure is said too, never silent.
@@ -57,34 +95,14 @@ export function CopyButton({ value, label, copiedLabel, failedLabel, onFailed, c
   /** Visible text beside the icon; absent for an icon-only button. */
   children?: ReactNode;
 }) {
-  const [state, setState] = useState<CopyState>("idle");
-  const timer = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-  }, []);
-  const copy = async () => {
-    const copied = await copyText(value);
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    const next: CopyState = copied ? "copied" : "failed";
-    if (!copied) onFailed?.();
-    const show = () => {
-      setState(next);
-      timer.current = window.setTimeout(() => setState("idle"), COPIED_HOLD_MS);
-    };
-    // A repeat copy empties the live region first, so the same words are read again.
-    if (state === next) {
-      setState("idle");
-      timer.current = window.setTimeout(show, 60);
-    } else show();
+  const { state, copy } = useCopyState();
+  const run = async () => {
+    if (!(await copy(value))) onFailed?.();
   };
-  const done = state === "copied";
   return (
     <>
-      <button type="button" aria-label={children ? undefined : label} data-testid={testId} title={title} data-copy-state={state} className={className} onClick={() => void copy()}>
-        <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden="true">
-          <Copy className={`absolute h-4 w-4 transition-opacity duration-200 motion-reduce:transition-none ${done ? "opacity-0" : "opacity-100"}`} />
-          <Check className={`absolute h-4 w-4 transition-opacity duration-200 motion-reduce:transition-none ${done ? "opacity-100" : "opacity-0"}`} strokeWidth={2.5} />
-        </span>
+      <button type="button" aria-label={children ? undefined : label} data-testid={testId} title={title} data-copy-state={state} className={className} onClick={() => void run()}>
+        <CopyIcon done={state === "copied"} className="h-4 w-4" />
         {children}
       </button>
       <span role="status" aria-live="polite" className="sr-only">
