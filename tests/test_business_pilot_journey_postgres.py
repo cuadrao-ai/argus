@@ -241,7 +241,7 @@ def test_upload_and_approved_mail_keep_three_originals_and_two_currencies(
         context,
         ExportPeriod(*receipt_month()),
         FileSourceObjects(local_file_objects.root),
-    )
+    ).content
     with ZipFile(io.BytesIO(archive)) as zipfile:
         manifest = json.loads(zipfile.read("manifest.json"))
         assert {(row["amount"], row["currency"]) for row in manifest["records"]} == {

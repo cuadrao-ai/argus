@@ -72,7 +72,7 @@ def test_sheet_payment_state_follows_the_stored_settlement(actions):
     )
     assert approved.outcome == "applied"
     files = unpack(
-        export_package(service.authority, context, PERIOD, InMemorySourceObjects())
+        export_package(service.authority, context, PERIOD, InMemorySourceObjects()).content
     )
     before = sheet(files)
     assert before[0][-2:] == ["Estado", "Pago"]
@@ -87,7 +87,7 @@ def test_sheet_payment_state_follows_the_stored_settlement(actions):
     assert settled["changed"] is True
     after = sheet(
         unpack(
-            export_package(service.authority, context, PERIOD, InMemorySourceObjects())
+            export_package(service.authority, context, PERIOD, InMemorySourceObjects()).content
         )
     )
     assert after[1][-1] == "pagado"
@@ -130,7 +130,7 @@ def test_read_only_export_uses_canonical_owner_funds_and_exact_sources(actions):
     assert approved.outcome == "applied"
     before = service.dossier(context, draft)
     files = unpack(
-        export_package(service.authority, context, PERIOD, InMemorySourceObjects())
+        export_package(service.authority, context, PERIOD, InMemorySourceObjects()).content
     )
     manifest = json.loads(files["manifest.json"])
     assert len(manifest["records"]) == 1
@@ -148,14 +148,14 @@ def test_read_only_export_uses_canonical_owner_funds_and_exact_sources(actions):
         str(source.id) for source in before.sources
     }
     assert service.dossier(context, draft) == before
-    assert export_package(service.authority, context, PERIOD, InMemorySourceObjects())
+    assert export_package(service.authority, context, PERIOD, InMemorySourceObjects()).content
 
 
 def test_unknown_date_stays_outside_recorded_money_and_keeps_original(actions):
     service, context, _ = actions
     draft, _ = shared.create(service, context)
     files = unpack(
-        export_package(service.authority, context, PERIOD, InMemorySourceObjects())
+        export_package(service.authority, context, PERIOD, InMemorySourceObjects()).content
     )
     manifest = json.loads(files["manifest.json"])
     assert manifest["records"] == []
@@ -264,7 +264,7 @@ def test_canonical_attachment_original_or_individual_unavailability(
     objects, source_id, content = attachment
     if not available:
         objects.objects.clear()
-    files = unpack(export_package(service.authority, context, PERIOD, objects))
+    files = unpack(export_package(service.authority, context, PERIOD, objects).content)
     manifest = json.loads(files["manifest.json"])
     source = manifest["sources"][0]
     assert source["availability"] == ("included" if available else "unavailable")
@@ -410,7 +410,7 @@ def test_foreign_business_draft_and_source_never_enter_export(actions, users):
     foreign_source = service.dossier(foreign, foreign_draft).sources[0].id
     with pytest.raises(ActionError, match="business_record_not_found"):
         service.context_for_draft(UUID(users["guest"]), foreign_draft)
-    content = export_package(service.authority, context, PERIOD, InMemorySourceObjects())
+    content = export_package(service.authority, context, PERIOD, InMemorySourceObjects()).content
     manifest = json.loads(unpack(content)["manifest.json"])
     assert [row["draft_id"] for row in manifest["unresolved_drafts"]] == [str(local)]
     assert str(foreign_draft) not in json.dumps(manifest)
@@ -449,7 +449,7 @@ def test_revocation_waits_for_snapshot_grant_lock(actions, attachment, monkeypat
                     )
         finally:
             release.set()
-        assert exporting.result(timeout=5).startswith(b"PK")
+        assert exporting.result(timeout=5).content.startswith(b"PK")
     with service.authority.pool.connection() as db:
         db.execute(
             "update public.business_client_grants set revoked_at=now() where id=%s",
@@ -465,7 +465,7 @@ def test_export_rebuilds_only_images_and_reuses_the_copy(actions, attachment):
     objects, source_id, original = attachment
     before = dict(objects.objects)
     assert len(before) == 1
-    files = unpack(export_package(service.authority, context, PERIOD, objects))
+    files = unpack(export_package(service.authority, context, PERIOD, objects).content)
     manifest = json.loads(files["manifest.json"])
     source = manifest["sources"][0]
     assert source["availability"] == "included"
@@ -475,7 +475,7 @@ def test_export_rebuilds_only_images_and_reuses_the_copy(actions, attachment):
     assert all(objects.objects[path] == value for path, value in before.items())
     assert len(objects.objects) == 2
     after = dict(objects.objects)
-    repeated = unpack(export_package(service.authority, context, PERIOD, objects))
+    repeated = unpack(export_package(service.authority, context, PERIOD, objects).content)
     assert repeated[source["file"]] == files[source["file"]]
     assert objects.objects == after
 
@@ -492,7 +492,7 @@ def test_failed_image_rebuild_never_serves_original(actions, attachment, monkeyp
         raise DocumentExtractionError("image_unreadable")
 
     monkeypatch.setattr(rebuilt, "ensure_rebuilt_image", failed)
-    files = unpack(export_package(service.authority, context, PERIOD, objects))
+    files = unpack(export_package(service.authority, context, PERIOD, objects).content)
     source = json.loads(files["manifest.json"])["sources"][0]
     assert source["availability"] == "unavailable" and source["file"] is None
     assert len(objects.objects) == 1
@@ -524,7 +524,7 @@ def test_nonimage_exports_preserve_exact_original_without_producer(
 
     monkeypatch.setattr(rebuilt, "ensure_rebuilt_image", forbidden)
     before = dict(objects.objects)
-    files = unpack(export_package(service.authority, context, PERIOD, objects))
+    files = unpack(export_package(service.authority, context, PERIOD, objects).content)
     source = json.loads(files["manifest.json"])["sources"][0]
     assert source["availability"] == "included"
     assert files[source["file"]] == content
@@ -581,7 +581,7 @@ def test_export_rechecks_access_after_image_build(
         with pytest.raises(ActionError, match="business_record_not_found"):
             export_package(service.authority, context, PERIOD, objects)
     else:
-        files = unpack(export_package(service.authority, context, PERIOD, objects))
+        files = unpack(export_package(service.authority, context, PERIOD, objects).content)
         source = json.loads(files["manifest.json"])["sources"][0]
         assert source["availability"] == (
             "source_changed" if change == "identity" else "unavailable"
@@ -601,7 +601,7 @@ def test_legacy_inline_nonimage_export_keeps_verified_bytes(actions, attachment)
             (content, source_id),
         )
     objects.objects.clear()
-    files = unpack(export_package(service.authority, context, PERIOD, objects))
+    files = unpack(export_package(service.authority, context, PERIOD, objects).content)
     source = json.loads(files["manifest.json"])["sources"][0]
     assert files[source["file"]] == content
     with service.authority.pool.connection() as db:
@@ -610,7 +610,7 @@ def test_legacy_inline_nonimage_export_keeps_verified_bytes(actions, attachment)
             "from public.business_sources s where s.connection_id=d.connection_id and s.id=%s",
             (b"corrupted", source_id),
         )
-    files = unpack(export_package(service.authority, context, PERIOD, objects))
+    files = unpack(export_package(service.authority, context, PERIOD, objects).content)
     source = json.loads(files["manifest.json"])["sources"][0]
     assert source["availability"] == "unavailable" and source["file"] is None
 
@@ -650,7 +650,7 @@ def test_personal_purchase_is_handed_over_apart_with_its_original(actions):
     assert business.outcome == "applied"
     _, personal = record_personal_expense(service, context)
     files = unpack(
-        export_package(service.authority, context, PERIOD, InMemorySourceObjects())
+        export_package(service.authority, context, PERIOD, InMemorySourceObjects()).content
     )
     rows = sheet(files)
     assert rows[0] == list(SHEET_COLUMNS) and len(rows) == 2
@@ -698,7 +698,7 @@ def test_a_download_writes_no_dgii_line_and_the_purchase_stays_ready(actions):
             context,
             ExportPeriod(date(2026, 9, 1), date(2026, 9, 30)),
             InMemorySourceObjects(),
-        )
+        ).content
     )
     assert json.loads(files["manifest.json"])["dgii"]["forms"]["606"]["status"] == (
         "prepared_candidate"

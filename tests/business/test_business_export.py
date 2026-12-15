@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 from datetime import date, datetime, timezone
+from urllib.parse import unquote
 from uuid import UUID
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -11,6 +12,7 @@ import pytest
 from argus.domain.business import export
 from argus.domain.business.contracts.facts import BusinessFacts, Known
 from argus.domain.business.dgii_validation import FiscalRecord
+from argus.domain.business.reporting_file import package_filename
 
 from tests.dgii.test_packet import practice_records
 
@@ -441,7 +443,7 @@ def export_client(monkeypatch):
     def package(authority, context, period, objects):
         assert authority is service.authority and context is resolved
         calls.append(("export", period))
-        return build_fixture_zip
+        return export.ExportPackage(build_fixture_zip, "", "132764196", NOW)
 
     build_fixture_zip = export.build_archive(snapshot(), lambda _: None)
     monkeypatch.setattr(business_export, "export_package", package)
@@ -449,17 +451,28 @@ def export_client(monkeypatch):
         yield client, calls, service, spaces, actor_id, build_fixture_zip
 
 
-def test_export_api_owner_snapshot_and_safe_binary_headers(export_client):
+@pytest.mark.parametrize(
+    ("language", "filename"),
+    [
+        ("es-419", "Mi negocio - 132764196 - 2026-10 - 2026-10-11 0800.zip"),
+        ("en", "My business - 132764196 - 2026-10 - 2026-10-11 0800.zip"),
+    ],
+)
+def test_export_api_owner_snapshot_and_safe_binary_headers(
+    export_client, language, filename
+):
     client, calls, _, _, actor, content = export_client
-    response = client.get("/business/exports?start=2026-10-01&end=2026-10-31")
+    response = client.get(
+        "/business/exports?start=2026-10-01&end=2026-10-31",
+        headers={"Accept-Language": language},
+    )
     assert response.status_code == 200 and response.content == content
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["content-type"] == "application/zip"
     assert response.headers["x-content-type-options"] == "nosniff"
-    assert (
-        response.headers["content-disposition"]
-        == 'attachment; filename="business-export-2026-10-01-2026-10-31.zip"'
-    )
+    disposition = response.headers["content-disposition"]
+    assert disposition.startswith(f'attachment; filename="{filename}";')
+    assert unquote(disposition.split("filename*=UTF-8''", 1)[1]) == filename
     assert calls[0] == ("space", str(actor))
     assert calls[1][1].actor_id == actor
 
@@ -644,11 +657,11 @@ def test_package_capture_is_canonical_utc_instant_not_record_date(monkeypatch, i
     ]
     period = export.ExportPeriod(date(2025, 12, 1), date(2025, 12, 31))
 
-    files = unpack(
-        export.export_package(SimpleNamespace(pool=pool), context, period, None)
-    )
-    manifest = json.loads(files["manifest.json"])
+    package = export.export_package(SimpleNamespace(pool=pool), context, period, None)
+    manifest = json.loads(unpack(package.content)["manifest.json"])
 
+    assert package.captured_at == instant
+    assert (package.business_name, package.business_rnc) == ("PRÁCTICA", None)
     assert manifest["captured_at"] == instant.isoformat()
     assert manifest["period"]["start"] == "2025-12-01"
     assert manifest["period"]["end"] == "2025-12-31"
@@ -746,3 +759,47 @@ def test_the_accountants_606_yes_hands_a_personal_purchase_over_as_business():
     assert len(business) == 3
     personal = list(csv.reader(io.StringIO(files["personal.csv"].decode("utf-8-sig"))))
     assert [row[0] for row in personal[1:]] == [str(sale)]
+
+
+#: 10:30 in Santo Domingo.
+EXPORTED = datetime(2026, 12, 15, 14, 30, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("tax_id", ["132764196", "40238172650", None])
+@pytest.mark.parametrize("named", [True, False])
+def test_the_package_name_is_business_tax_id_period_and_minute(faker, tax_id, named):
+    business = faker.company() if named else ""
+    name = package_filename(
+        business_name=business,
+        business_rnc=tax_id,
+        start=date(2025, 1, 1),
+        end=date(2025, 12, 31),
+        observed_at=EXPORTED,
+        locale="es-419",
+    )
+    label = " - ".join(part for part in (business or "Mi negocio", tax_id) if part)
+    assert name == f"{label} - 2025-01 a 2025-12 - 2026-12-15 1030.zip"
+
+
+def test_windows_downloaded_in_the_same_minute_get_different_names(faker):
+    windows = [
+        (date(2024, 1, 1), date(2024, 12, 31)),
+        (date(2025, 1, 1), date(2025, 12, 31)),
+        (date(2026, 1, 1), date(2026, 10, 21)),
+    ]
+    names = [
+        package_filename(
+            business_name=faker.company(),
+            business_rnc="132764196",
+            start=start,
+            end=end,
+            observed_at=EXPORTED,
+            locale="es-419",
+        ).split(" - ")[-2:]
+        for start, end in windows
+    ]
+    assert names == [
+        ["2024-01 a 2024-12", "2026-12-15 1030.zip"],
+        ["2025-01 a 2025-12", "2026-12-15 1030.zip"],
+        ["2026-01-01 a 2026-10-21", "2026-12-15 1030.zip"],
+    ]

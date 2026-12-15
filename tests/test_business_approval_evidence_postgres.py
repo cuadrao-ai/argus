@@ -102,7 +102,7 @@ def assert_sourced(service, context, draft, fiscal: bool) -> None:  # noqa: ANN0
 def exported(service, context) -> dict:  # noqa: ANN001
     """The DGII part of the export manifest."""
 
-    blob = export_package(service.authority, context, receipt_period(), InMemorySourceObjects())
+    blob = export_package(service.authority, context, receipt_period(), InMemorySourceObjects()).content
     with ZipFile(io.BytesIO(blob)) as archive:
         return json.loads(archive.read("manifest.json"))["dgii"]
 

@@ -159,20 +159,24 @@ test("owner-funded expense projection preserves its null account and funding kin
 });
 
 
-test("export transport asks for the period and preserves the server ZIP bytes", async () => {
+test("export transport asks for the period and preserves the server ZIP bytes and name", async () => {
   const originalFetch = globalThis.fetch;
   const originalAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   const calls: { url: URL; init?: RequestInit }[] = [];
   const bytes = new Uint8Array([80, 75, 3, 4, 0, 255, 39, 0]);
+  const name = "Café Unión - 132764196 - 2026-10 - 2026-11-02 0915.zip";
+  const zip = { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="Cafe Union - 132764196 - 2026-10 - 2026-11-02 0915.zip"; filename*=UTF-8''${encodeURIComponent(name)}` };
   globalThis.fetch = async (input, init) => {
     calls.push({ url: new URL(String(input)), init });
-    return new Response(bytes, { headers: { "Content-Type": "application/zip" } });
+    return new Response(bytes, { headers: zip });
   };
   try {
-    const blob = await fetchBusinessExport("2026-10-01", "2026-10-31");
+    const { blob, filename } = await fetchBusinessExport("2026-10-01", "2026-10-31");
     assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
     assert.equal(blob.type, "application/zip");
+    assert.equal(filename, name);
+    assert.equal(new Headers(calls[0].init?.headers).get("Accept-Language"), "es-419");
     assert.equal(calls.length, 1);
     assert.ok(calls[0].url.pathname.endsWith("/business/exports"));
     assert.deepEqual([...calls[0].url.searchParams], [["start", "2026-10-01"], ["end", "2026-10-31"]]);
@@ -184,6 +188,8 @@ test("export transport asks for the period and preserves the server ZIP bytes", 
       await assert.rejects(fetchBusinessExport("2026-10-01", "2026-10-31"), { status, code });
     }
     globalThis.fetch = async () => new Response("unexpected document", { headers: { "Content-Type": "text/html" } });
+    await assert.rejects(fetchBusinessExport("2026-10-01", "2026-10-31"), /Invalid Business export response/);
+    globalThis.fetch = async () => new Response(bytes, { headers: { "Content-Type": "application/zip" } });
     await assert.rejects(fetchBusinessExport("2026-10-01", "2026-10-31"), /Invalid Business export response/);
     let dispatched = false;
     globalThis.fetch = async () => { dispatched = true; return new Response(bytes); };

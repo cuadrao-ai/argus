@@ -128,6 +128,7 @@ def test_wrong_business_id_cannot_rename_current_business(biz):
     ],
 )
 def test_export_requires_name_only_for_owner(monkeypatch, role, name, expected):
+    from datetime import datetime, timezone
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -135,6 +136,7 @@ def test_export_requires_name_only_for_owner(monkeypatch, role, name, expected):
     from argus.api.business_drafts import require_drafts
     from argus.api.documents import require_saved_documents
     from argus.api.routers import business_export
+    from argus.domain.business.export import ExportPackage
     from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -164,8 +166,9 @@ def test_export_requires_name_only_for_owner(monkeypatch, role, name, expected):
         store=SimpleNamespace(objects=object())
     )
     called = []
+    package = ExportPackage(b"PKfixture", name, None, datetime.now(timezone.utc))
     monkeypatch.setattr(
-        business_export, "export_package", lambda *_: called.append(True) or b"PKfixture"
+        business_export, "export_package", lambda *_: called.append(True) or package
     )
     with TestClient(app) as client:
         result = client.get("/business/exports?start=2026-10-01&end=2026-10-31")

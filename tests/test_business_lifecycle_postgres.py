@@ -576,7 +576,7 @@ def test_export_windows_download_the_whole_history_with_exact_money(actions):  #
             context,
             ExportPeriod(window["start"], window["end"]),
             InMemorySourceObjects(),
-        )
+        ).content
         with ZipFile(io.BytesIO(package)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
         # The preview counts what this window's download lists.

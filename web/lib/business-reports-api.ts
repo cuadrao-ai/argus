@@ -2,13 +2,13 @@ import { BUSINESS_SEARCH_QUERY_LIMIT } from "./business-search-api";
 import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
 import type { ReceiptFilePurpose } from "./business-api";
 import { z } from "zod";
-import i18n from "i18next";
 import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { BUSINESS_TIME_ZONE } from "./business-day";
 import { inheritedValueSchema, readBusinessDossier } from "./business-dossier";
 import { getChosenGrant, subscribeChosenGrant } from "./business-grant";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
+import { fileLanguage, serverFileName } from "./server-file";
 
 const day = z.iso.date();
 const decimal = z.string().regex(/^-?\d+(?:\.\d+)?$/);
@@ -211,8 +211,6 @@ export type RecordsExportChoice =
   | { mode: "dgii"; format: "xlsx" | "csv" };
 export type RecordsExportFile = { blob: Blob; filename: string };
 const FILE_TYPES = new Set(["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv"]);
-/** The language the server names the file and writes its text in. */
-const fileLanguage = () => ({ "Accept-Language": (i18n.resolvedLanguage || i18n.language)?.startsWith("en") ? "en" : "es-419" });
 
 export function previewRecordsExport(scope: ReportScope, report: ReportRequest, signal?: AbortSignal): Promise<ExportPreview> {
   return json(scope, "/business/reports/export/preview", exportPreviewSchema, { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report) }), signal }, "resource");
@@ -221,9 +219,7 @@ export async function downloadRecordsExport(scope: ReportScope, report: ReportRe
   return request(scope, "/business/reports/export", { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report), ...choice }), signal }, async (response) => {
     const type = response.headers.get("Content-Type")?.split(";")[0].trim() ?? "";
     // The server names the file; the web saves it under that name.
-    const disposition = response.headers.get("Content-Disposition") ?? "";
-    const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
-    const filename = encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/.exec(disposition)?.[1];
+    const filename = serverFileName(response);
     if (!FILE_TYPES.has(type) || !filename) throw new Error("Invalid Registros export file");
     return { blob: await response.blob(), filename };
   }, "resource");

@@ -39,11 +39,10 @@ export function useBusinessCloseDownloads(business: OwnedBusiness): CloseDownloa
       for (const item of items.filter((candidate) => (only ? candidate.key === only : candidate.status !== "downloaded"))) {
         mark(item.key, "loading");
         try {
-          const blob = await fetchBusinessExport(item.start, item.end, controller.signal, business.grant_id);
+          const file = await fetchBusinessExport(item.start, item.end, controller.signal, business.grant_id);
           controller.signal.throwIfAborted();
-          const filename = `business-export-${item.start}-${item.end}.zip`;
-          saveBlobDownload(blob, filename);
-          saved.push({ blob, filename });
+          saveBlobDownload(file.blob, file.filename);
+          saved.push(file);
           mark(item.key, "downloaded");
         } catch {
           if (!controller.signal.aborted) mark(item.key, "failed");
