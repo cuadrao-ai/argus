@@ -41,6 +41,8 @@ type Props = {
   onInvitationAccepted?: (grantId: string, via: AcceptedVia) => void;
   /** Opens Ajustes on WhatsApp's Archivos sin negocio. */
   onOpenHeldFiles?: () => void;
+  /** The signed-in person. Live, the bell listens for the nudges on that person's own topic. */
+  person?: string | null;
 };
 
 function NotificationFilter({ value, onChange }: { value: Filter; onChange: (value: Filter) => void }) {
@@ -88,14 +90,15 @@ function NotificationFilter({ value, onChange }: { value: Filter; onChange: (val
  * The bell is the person's, not the Business's: live, it shows the notices the
  * server holds for them from any Business, and the server keeps what was read.
  */
-export default function BusinessNotifications({ businessId, businessName, preview = false, emailAvailable = false, onAction, openWhenWaiting = false, onInvitationAccepted, onOpenHeldFiles }: Props) {
+export default function BusinessNotifications({ businessId, businessName, preview = false, emailAvailable = false, onAction, openWhenWaiting = false, onInvitationAccepted, onOpenHeldFiles, person = null }: Props) {
   const { t } = useTranslation();
   const { isBelowTablet } = useResponsiveLayout();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [read, setRead] = useState<Record<string, boolean>>({});
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({});
-  const live = useBusinessNotices(!preview);
+  const live = useBusinessNotices(!preview, person);
+  const [popped, setPopped] = useState(0);
   const [fresh, setFresh] = useState<readonly string[]>([]);
   const [linked, setLinked] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
@@ -143,6 +146,8 @@ export default function BusinessNotifications({ businessId, businessName, previe
   const isUnread = (notice: Notice) => notice.unread && !read[keyFor(notice)];
   const unread = notices.filter(isUnread);
   const waiting = preview ? unread.length : live.load === "ready" ? live.items.filter((item) => item.unread).length : 0;
+  // With no dot on screen every arrival so far has had its pop: a dot that comes back without a new notice stays still.
+  if (!waiting && popped !== live.arrivals) setPopped(live.arrivals);
   const visible = filter === "unread" ? unread : notices;
   const state = !notices.length ? "empty-all" : !visible.length ? "empty-unread" : "populated";
   const dismiss = () => { setOpen(false); setFresh([]); setLinked(null); setGone(false); };
@@ -216,7 +221,7 @@ export default function BusinessNotifications({ businessId, businessName, previe
     <Tooltip content={title} side="bottom">
       <button ref={triggerRef} type="button" data-testid="business-notifications-trigger" aria-label={title} aria-describedby={waiting ? unreadId : undefined} aria-haspopup="dialog" aria-expanded={open} aria-controls={open && !isBelowTablet ? panelId : undefined} onClick={() => { if (open) { close(); return; } if (!preview) live.refresh(); setOpen(true); }} className={`relative flex h-11 w-11 items-center justify-center rounded-full text-[#56635e] transition-colors hover:bg-[#e3ebe1] hover:text-[#172b26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49] dark:text-white/70 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:outline-[#8fcbb0] ${open ? "bg-[#e3ebe1] dark:bg-white/10" : ""}`}>
         <Bell className="h-5 w-5" aria-hidden="true" />
-        {waiting ? <><span key={live.arrivals} aria-hidden="true" data-testid="business-notifications-dot" data-arrived={live.arrivals ? "" : undefined} className={styles.bellDot} /><span id={unreadId} className="sr-only">{t("business.notifications.unread_count", { count: waiting })}</span></> : null}
+        {waiting ? <><span key={live.arrivals} aria-hidden="true" data-testid="business-notifications-dot" data-arrived={live.arrivals > popped ? "" : undefined} className={styles.bellDot} /><span id={unreadId} className="sr-only">{t("business.notifications.unread_count", { count: waiting })}</span></> : null}
       </button>
     </Tooltip>
     {open && !isBelowTablet ? <div id={panelId} role="dialog" aria-labelledby={titleId} data-testid="business-notifications-popover" className={`${styles.popover} absolute right-0 top-full z-[70] mt-2 rounded-surface border border-[#DCE0DA] bg-[var(--cuadrao-menu-surface)] text-[#172b26] dark:border-white/10 dark:text-white`}>

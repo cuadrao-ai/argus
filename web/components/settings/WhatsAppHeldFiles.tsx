@@ -15,6 +15,7 @@ import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import { ToastViewport } from "@/components/business-app/foundation/ToastViewport";
 import { todayIso } from "@/components/business-app/business-format";
 import { dueDistance } from "@/lib/business-month-close";
+import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
 import { getWhatsAppHeldFiles, assignWhatsAppHeldFile, type WhatsAppHeldFile, type WhatsAppHeldFilesResponse, type WhatsAppLinkError } from "@/lib/whatsapp-link-api";
 import { WhatsAppHeldFilePreview } from "./WhatsAppHeldFilePreview";
 import { usePersonCache, useReadCache } from "@/components/business-app/read-cache-context";
@@ -175,7 +176,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
   const toast = useRef<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<number | null>(null);
-  const refresh = useCallback(async () => {
+  const read = useCallback(async (unasked: boolean) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -183,9 +184,13 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       const next = await getWhatsAppHeldFiles(controller.signal);
       if (!controller.signal.aborted) { setData(next); setFailed(false); }
     } catch {
-      if (!controller.signal.aborted) setFailed(true);
+      // A read the person did not ask for keeps the last list and says nothing.
+      if (!controller.signal.aborted && !unasked) setFailed(true);
     }
   }, []);
+  const refresh = useCallback(() => read(false), [read]);
+  // The person's notices changed, so a file may have come or gone. An assign in flight reads the list itself.
+  useEffect(() => onNoticesChanged(() => { if (!mutation.current) void read(true); }), [read]);
   const updateCount = useEffectEvent(onCountChange);
   const count = data?.files.length;
   useLayoutEffect(() => { if (count !== undefined) updateCount(count); }, [count]);
@@ -251,7 +256,10 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       focusAfter.current = data.files.findIndex(row => row.id === file.id);
     } finally {
       // Adopting a draft can settle several held rows that point to the same source.
-      if (!controller.signal.aborted) await refresh();
+      if (!controller.signal.aborted) {
+        noticesChanged();
+        await refresh();
+      }
       if (!controller.signal.aborted) setBusy(null);
       mutation.current = null;
     }

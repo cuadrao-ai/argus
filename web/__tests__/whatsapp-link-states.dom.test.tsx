@@ -8,6 +8,7 @@ import WhatsAppLinkModal from "../components/settings/WhatsAppLinkModal";
 import { SettingsWindowSection } from "../components/settings/SettingsSurface";
 import { NO_CHANGES, WHATSAPP_LINK_CHANGED, WorkspaceChangesContext, type WorkspaceChange } from "../components/business-app/workspace-changes";
 import { whatsappDisclosure } from "./fixtures/whatsapp-disclosure";
+import { noticesChanged } from "../lib/notice-nudges";
 import spanish from "../public/locales/es-419/common.json";
 
 import english from "../public/locales/en/common.json";
@@ -45,7 +46,7 @@ async function open({ blocked = false, seconds = 581, withUrl = true, linked = f
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   const issued: unknown[] = [];
   const announced: (readonly WorkspaceChange[])[] = [];
-  const requests = { linked, reads: 0, deletes: 0, limited: false, closes: 0,
+  const requests = { linked, held: heldCount, reads: 0, deletes: 0, limited: false, closes: 0,
     nextDelete: null as Promise<Response> | null, languages: [] as (string | null)[], nextRead: null as Promise<Response> | null,
   };
   globalThis.fetch = (async (input, init) => {
@@ -67,7 +68,7 @@ async function open({ blocked = false, seconds = 581, withUrl = true, linked = f
     const language = new URL(String(input)).searchParams.get("language");
     requests.languages.push(language);
     if (requests.nextRead) return requests.nextRead;
-    return Response.json({ ...whatsappDisclosure[language === "en" ? "en" : "es-419"], linked: requests.linked, last4: requests.linked ? "4821" : null, linked_at: linkedAt || null, reply_language: null, receiving_businesses: blocked ? [] : eligible, held_count: heldCount });
+    return Response.json({ ...whatsappDisclosure[language === "en" ? "en" : "es-419"], linked: requests.linked, last4: requests.linked ? "4821" : null, linked_at: linkedAt || null, reply_language: null, receiving_businesses: blocked ? [] : eligible, held_count: requests.held });
   }) as typeof fetch;
   const host = document.createElement("div");
   document.body.append(host);
@@ -166,6 +167,20 @@ test("the linked panel shows the approved English for receiving businesses and h
   expect(host.textContent).toContain("Missing a business? It needs its RNC or cédula and automatic reading turned on.");
   expect(host.querySelector('[aria-label="Files with no business"]')?.textContent)
     .toBe("Files with no businessWaiting for you to choose which business they go to2");
+});
+
+test("a change in the person's notices reads the held count again, and a failed read keeps the last one", async () => {
+  const { host, requests } = await open({ linked: true, heldCount: 7 });
+  const held = () => host.querySelector('[aria-label="Archivos sin negocio"]')?.textContent;
+  requests.held = 8;
+  await act(async () => noticesChanged());
+  expect(held()).toBe("Archivos sin negocioEsperan que elijas a qué negocio van8");
+
+  requests.nextRead = Promise.resolve(new Response(null, { status: 503 }));
+  await act(async () => noticesChanged());
+  expect(requests.reads).toBe(3);
+  expect(held()).toBe("Archivos sin negocioEsperan que elijas a qué negocio van8");
+  expect(host.querySelector('[role="alert"]') === null).toBe(true);
 });
 
 test("linked settings preserve the held count after the last eligible business is lost", async () => {

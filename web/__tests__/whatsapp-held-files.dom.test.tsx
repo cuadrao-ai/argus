@@ -6,6 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import i18next from "i18next";
 import WhatsAppHeldFiles from "@/components/settings/WhatsAppHeldFiles";
 import { clearToasts } from "@/components/business-app/foundation/toasts";
+import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
 import spanish from "@/public/locales/es-419/common.json";
 import type { WhatsAppHeldFile } from "@/lib/whatsapp-link-api";
 
@@ -42,7 +43,7 @@ const businesses = ["Taller de prueba", "Colmado de prueba", "Imprenta de prueba
 async function open(files = [held("no_buyer_rnc")], receiving = businesses) {
   const submitted: unknown[] = [];
   const pending = Promise.withResolvers<Response>();
-  const network = { listUnavailable: false };
+  const network = { listUnavailable: false, lists: 0 };
   const view = { files, receiving_businesses: receiving };
   globalThis.fetch = (async (input, init) => {
     const path = new URL(String(input)).pathname;
@@ -51,7 +52,10 @@ async function open(files = [held("no_buyer_rnc")], receiving = businesses) {
       return pending.promise;
     }
     if (path.endsWith("/preview")) return new Response(new Blob(["fixture"], { type: "image/jpeg" }));
-    if (path.endsWith("/held-files")) return network.listUnavailable ? new Response(null, { status: 503 }) : Response.json(view);
+    if (path.endsWith("/held-files")) {
+      network.lists += 1;
+      return network.listUnavailable ? new Response(null, { status: 503 }) : Response.json(view);
+    }
     throw new Error(path);
   }) as typeof fetch;
   const host = document.createElement("div");
@@ -198,4 +202,31 @@ test("refusal of the sole Business requires a new choice even if exactly one rep
   await click(option(businesses[1].name));
   expect(button("Asignar").disabled).toBe(false);
   expect(submitted).toEqual([{ business_id: businesses[0].space_id }]);
+});
+
+test("a change in the person's notices reads the list again, and a read nobody asked for fails without a word", async () => {
+  const { view, network, counts } = await open([held("no_buyer_rnc")]);
+  view.files = [held("no_buyer_rnc"), held("no_match")];
+  await act(async () => noticesChanged());
+  expect(counts.at(-1)).toBe(2);
+  expect(document.body.textContent).toContain(spanish.settings.whatsapp.held.reason.no_match);
+
+  network.listUnavailable = true;
+  await act(async () => noticesChanged());
+  expect(network.lists).toBe(3);
+  expect(counts.at(-1)).toBe(2);
+  expect(document.querySelector('[role="alert"]') === null).toBe(true);
+});
+
+test("an assign says the person's notices changed, and reads its own list once", async () => {
+  let heard = 0;
+  const stop = onNoticesChanged(() => { heard += 1; });
+  const { pending, view, network } = await open([held("no_buyer_rnc")], [businesses[0]]);
+  await click(button("Asignar"));
+  expect(heard).toBe(0);
+  view.files = [];
+  await act(async () => pending.resolve(new Response(null, { status: 204 })));
+  stop();
+  expect(heard).toBe(1);
+  expect(network.lists).toBe(2);
 });

@@ -17,6 +17,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { formatRelativeTime, isRelativeTimestamp } from "@/components/business-app/business-format";
 import { formatRnc } from "@/lib/rnc-status";
 import { inlineFailureTextClass } from "@/lib/failure-treatment";
+import { onNoticesChanged } from "@/lib/notice-nudges";
 import {
   createWhatsAppLinkCode, getWhatsAppLink, unlinkWhatsApp, whatsAppLinkProblem,
   type WhatsAppLinkCode, type WhatsAppLinkProblem, type WhatsAppLinkStatus,
@@ -232,6 +233,18 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     });
     return () => request.abort();
   }, [language, refresh, cache]);
+  // The person's notices changed, so the count of held files may have too. A failed read here keeps the last answer.
+  useEffect(() => {
+    let request: AbortController | null = null;
+    const stop = onNoticesChanged(() => {
+      request?.abort();
+      const mine = request = new AbortController();
+      getWhatsAppLink(language, mine.signal).then((next) => {
+        if (!mine.signal.aborted) setAnswer({ language, status: next });
+      }).catch(() => undefined);
+    });
+    return () => { stop(); request?.abort(); };
+  }, [language]);
 
   useEffect(() => {
     if (!code) return;
