@@ -18,6 +18,7 @@ import { formatRelativeTime, isRelativeTimestamp } from "@/components/business-a
 import { formatRnc } from "@/lib/rnc-status";
 import { inlineFailureTextClass } from "@/lib/failure-treatment";
 import { onNoticesChanged } from "@/lib/notice-nudges";
+import { readTurns } from "@/lib/signal-reads";
 import {
   createWhatsAppLinkCode, getWhatsAppLink, unlinkWhatsApp, whatsAppLinkProblem,
   type WhatsAppLinkCode, type WhatsAppLinkProblem, type WhatsAppLinkStatus,
@@ -169,28 +170,6 @@ const keptLink = (language: ArgusLanguage) => ["whatsapp-link", language];
 type Issued = { code: WhatsAppLinkCode; seconds: number; expired: boolean; language: ArgusLanguage; token: string };
 const remaining = (expires: string) => Math.max(0, Math.ceil((Date.parse(expires) - Date.now()) / 1000));
 
-/**
- * The one order of everything that reads or changes the link. A read takes a turn when it leaves,
- * and its answer or failure reaches the screen only while no later turn has.
- */
-function linkTurns() {
-  let taken = 0;
-  let landed = 0;
-  return {
-    /** Returns the check a read makes when it comes back. A read that was stopped never passes it. */
-    leave(signal: AbortSignal) {
-      const turn = ++taken;
-      return () => {
-        if (signal.aborted || turn < landed) return false;
-        landed = turn;
-        return true;
-      };
-    },
-    /** The person's own act is later than every read still out. */
-    overtake() { landed = ++taken; },
-  };
-}
-
 /** `heldFiles` opens straight on Archivos sin negocio, as the bell's notice asks. */
 export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame & { heldFiles?: boolean }) {
   const { t, i18n } = useTranslation();
@@ -199,7 +178,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   const language = normalizeEnabledLanguage(i18n.resolvedLanguage);
   const cache = usePersonCache();
   const changed = useWorkspaceChanged();
-  const [turns] = useState(linkTurns);
+  const [turns] = useState(readTurns);
   const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(() => {
     const kept = cache.kept<WhatsAppLinkStatus>(keptLink(language));
     return kept ? { language, status: kept } : null;

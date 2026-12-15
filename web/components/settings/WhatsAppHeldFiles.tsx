@@ -1,7 +1,7 @@
 "use client";
 
 import { Briefcase, Check, ChevronDown, Inbox, LoaderCircle } from "lucide-react";
-import { useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import type { TFunction } from "i18next";
@@ -16,6 +16,7 @@ import { ToastViewport } from "@/components/business-app/foundation/ToastViewpor
 import { todayIso } from "@/components/business-app/business-format";
 import { dueDistance } from "@/lib/business-month-close";
 import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
+import { signalReads } from "@/lib/signal-reads";
 import { getWhatsAppHeldFiles, assignWhatsAppHeldFile, type WhatsAppHeldFile, type WhatsAppHeldFilesResponse, type WhatsAppLinkError } from "@/lib/whatsapp-link-api";
 import { WhatsAppHeldFilePreview } from "./WhatsAppHeldFilePreview";
 import { usePersonCache, useReadCache } from "@/components/business-app/read-cache-context";
@@ -171,46 +172,33 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ id: string; code: string } | null>(null);
-  const request = useRef<AbortController | null>(null);
-  // A read the person asked for that no answer has landed for. The read that takes its place owes them the same answer.
-  const owed = useRef(false);
+  const [reads] = useState(() => signalReads(getWhatsAppHeldFiles, {
+    land: (next) => { setData(next); setFailed(false); },
+    fail: (_error, speaks) => { if (speaks) setFailed(true); },
+  }));
   const mutation = useRef<AbortController | null>(null);
   const toast = useRef<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<number | null>(null);
-  const read = useCallback(async (unasked: boolean) => {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    owed.current ||= !unasked;
-    try {
-      const next = await getWhatsAppHeldFiles(controller.signal);
-      if (!controller.signal.aborted) { owed.current = false; setData(next); setFailed(false); }
-    } catch {
-      // A read the person did not ask for keeps the last list and says nothing, unless it owes them an answer.
-      if (!controller.signal.aborted && owed.current) setFailed(true);
-    }
-  }, []);
-  const refresh = useCallback(() => read(false), [read]);
-  // The person's notices changed, so a file may have come or gone. An assign in flight reads the list itself.
-  useEffect(() => onNoticesChanged(() => { if (!mutation.current) void read(true); }), [read]);
+  // The person's notices changed, so a file may have come or gone.
+  useEffect(() => onNoticesChanged(reads.changed), [reads]);
   const updateCount = useEffectEvent(onCountChange);
   const count = data?.files.length;
   useLayoutEffect(() => { if (count !== undefined) updateCount(count); }, [count]);
   useEffect(() => {
-    void refresh();
+    reads.ask();
     return () => {
-      request.current?.abort();
+      reads.stop();
       mutation.current?.abort();
       if (toast.current !== null) dismissToast(toast.current);
     };
-  }, [refresh]);
+  }, [reads]);
   const reading = data?.files.some(file => file.reading);
   useEffect(() => {
     if (!reading || busy || failed) return;
-    const timer = window.setTimeout(refresh, 3000);
+    const timer = window.setTimeout(reads.ask, 3000);
     return () => window.clearTimeout(timer);
-  }, [reading, busy, failed, refresh, data]);
+  }, [reading, busy, failed, reads, data]);
   useLayoutEffect(() => {
     if (focusAfter.current === null || busy) return;
     const rows = body.current?.querySelectorAll<HTMLElement>("[data-held-file]");
@@ -221,7 +209,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
   }, [busy, data]);
   async function assign(file: WhatsAppHeldFile, target: Business) {
     if (!data || mutation.current) return;
-    request.current?.abort();
+    const assigned = reads.hold();
     const controller = new AbortController();
     mutation.current = controller;
     setBusy(file.id);
@@ -261,7 +249,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       // Adopting a draft can settle several held rows that point to the same source.
       if (!controller.signal.aborted) {
         noticesChanged();
-        await refresh();
+        await assigned();
       }
       if (!controller.signal.aborted) setBusy(null);
       mutation.current = null;
@@ -269,7 +257,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
   }
   return <div ref={body} className="flex min-h-full flex-col gap-3 px-4 pt-5 pb-4 text-base text-[#172b26] tablet:px-5 tablet:pt-4 tablet:pb-5 dark:text-white">
     {failed && <div role="alert" className="space-y-2"><p>{t("settings.whatsapp.problem_failed")}</p>
-      <button type="button" className={secondaryButtonClass} onClick={refresh}>{t("common.retry")}</button></div>}
+      <button type="button" className={secondaryButtonClass} onClick={reads.ask}>{t("common.retry")}</button></div>}
     {!data && !failed && <p role="status" className={muted}>{t("common.loading")}</p>}
     {data && (data.files.length ? <>
       {data.receiving_businesses.length ? <p className={muted}>{t("settings.whatsapp.held_help")}</p> :
