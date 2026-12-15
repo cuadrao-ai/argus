@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -40,10 +40,11 @@ const held = (reason: WhatsAppHeldFile["reason"], reading = false): WhatsAppHeld
 });
 const businesses = ["Taller de prueba", "Colmado de prueba", "Imprenta de prueba"].map((name, i) => ({ name, space_id: String(i) }));
 
-async function open(files = [held("no_buyer_rnc")], receiving = businesses) {
+/** `first` answers the first list read in place of the server; `network.next` does so for the next one. */
+async function open(files = [held("no_buyer_rnc")], receiving = businesses, first: Promise<Response> | null = null) {
   const submitted: unknown[] = [];
   const pending = Promise.withResolvers<Response>();
-  const network = { listUnavailable: false, lists: 0 };
+  const network = { listUnavailable: false, lists: 0, next: first };
   const view = { files, receiving_businesses: receiving };
   globalThis.fetch = (async (input, init) => {
     const path = new URL(String(input)).pathname;
@@ -54,6 +55,9 @@ async function open(files = [held("no_buyer_rnc")], receiving = businesses) {
     if (path.endsWith("/preview")) return new Response(new Blob(["fixture"], { type: "image/jpeg" }));
     if (path.endsWith("/held-files")) {
       network.lists += 1;
+      const waiting = network.next;
+      network.next = null;
+      if (waiting) return waiting;
       return network.listUnavailable ? new Response(null, { status: 503 }) : Response.json(view);
     }
     throw new Error(path);
@@ -70,6 +74,9 @@ async function open(files = [held("no_buyer_rnc")], receiving = businesses) {
 const button = (text: string) => [...document.querySelectorAll("button")].find(node => node.textContent === text)!;
 const click = async (el: HTMLElement) => act(async () => el.click());
 const option = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent === name)!;
+const unavailable = () => new Response(null, { status: 503 });
+const failureLine = () => document.querySelector('[role="alert"]')?.textContent ?? null;
+const failureWithRetry = spanish.settings.whatsapp.problem_failed + spanish.common.retry;
 
 test("a chosen eligible Business receives the held file only after confirmation", async () => {
   const { submitted, pending, view, counts } = await open();
@@ -229,4 +236,36 @@ test("an assign says the person's notices changed, and reads its own list once",
   stop();
   expect(heard).toBe(1);
   expect(network.lists).toBe(2);
+});
+
+test("a change during the first read still ends in the failure line with Reintentar, whichever read fails", async () => {
+  const first = Promise.withResolvers<Response>();
+  const { network } = await open([held("no_buyer_rnc")], businesses, first.promise);
+  expect(document.querySelector('[role="status"]')?.textContent).toBe(spanish.common.loading);
+
+  network.listUnavailable = true;
+  await act(async () => noticesChanged());
+  await act(async () => first.resolve(unavailable()));
+  expect(network.lists).toBe(2);
+  expect([failureLine(), document.querySelector('[role="status"]') === null]).toEqual([failureWithRetry, true]);
+
+  network.listUnavailable = false;
+  await click(button(spanish.common.retry));
+  expect([failureLine(), document.body.textContent?.includes(spanish.settings.whatsapp.held.reason.no_buyer_rnc)]).toEqual([null, true]);
+});
+
+test("a change that takes the place of the check on a file being read fails as that check would", async () => {
+  jest.useFakeTimers();
+  try {
+    const { network } = await open([held("no_match", true)], [businesses[0]]);
+    const check = Promise.withResolvers<Response>();
+    network.next = check.promise;
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect(network.lists).toBe(2);
+
+    network.listUnavailable = true;
+    await act(async () => noticesChanged());
+    await act(async () => check.resolve(unavailable()));
+    expect([network.lists, failureLine()]).toEqual([3, failureWithRetry]);
+  } finally { jest.useRealTimers(); }
 });

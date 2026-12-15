@@ -205,6 +205,17 @@ test("a first read that fails says so, and a retry reads again", async () => {
   expect([page.notices().load, page.ids()]).toEqual(["ready", ["invite-1"]]);
 });
 
+test("with no list yet, a read that a change started says so when it fails", async () => {
+  const page = await mount();
+  await page.changed();
+  await page.asked[0].fail();
+  await act(async () => page.notices().retry());
+  expect([page.notices().load, page.asked.length]).toEqual(["loading", 2]);
+
+  await page.asked[1].fail();
+  expect([page.notices().load, page.asked.length]).toEqual(["failed", 2]);
+});
+
 test("a kind this build does not know is left out, and a known kind with another shape fails the read", async () => {
   const page = await mount();
   await page.asked[0].answer([invitation(1), { id: "later-1", kind: "a_kind_from_later", unread: true }, invitation(2)]);

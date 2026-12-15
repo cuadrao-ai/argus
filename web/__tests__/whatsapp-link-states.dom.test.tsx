@@ -42,12 +42,13 @@ afterEach(async () => {
 });
 afterAll(() => GlobalRegistrator.unregister());
 
-async function open({ blocked = false, seconds = 581, withUrl = true, linked = false, heldCount = 0, linkedAt = "" } = {}) {
+/** `firstRead` answers the link reads in place of the server until the test clears `requests.nextRead`. */
+async function open({ blocked = false, seconds = 581, withUrl = true, linked = false, heldCount = 0, linkedAt = "", firstRead = null as Promise<Response> | null } = {}) {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   const issued: unknown[] = [];
   const announced: (readonly WorkspaceChange[])[] = [];
   const requests = { linked, held: heldCount, reads: 0, deletes: 0, limited: false, closes: 0,
-    nextDelete: null as Promise<Response> | null, languages: [] as (string | null)[], nextRead: null as Promise<Response> | null,
+    nextDelete: null as Promise<Response> | null, languages: [] as (string | null)[], nextRead: firstRead,
   };
   globalThis.fetch = (async (input, init) => {
     const path = new URL(String(input)).pathname;
@@ -181,6 +182,19 @@ test("a change in the person's notices reads the held count again, and a failed 
   expect(requests.reads).toBe(3);
   expect(held()).toBe("Archivos sin negocioEsperan que elijas a qué negocio van8");
   expect(host.querySelector('[role="alert"]') === null).toBe(true);
+});
+
+test("a change during the first link read does not hide that read's failure", async () => {
+  const first = Promise.withResolvers<Response>();
+  const { host, requests } = await open({ firstRead: first.promise });
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(spanish.settings.whatsapp.loading);
+
+  requests.nextRead = Promise.resolve(new Response(null, { status: 503 }));
+  await act(async () => noticesChanged());
+  await act(async () => first.resolve(new Response(null, { status: 503 })));
+  expect(requests.reads).toBe(2);
+  expect([host.querySelector('[role="alert"]')?.textContent, host.querySelector('[role="status"]') === null])
+    .toEqual([spanish.settings.whatsapp.problem_failed, true]);
 });
 
 test("linked settings preserve the held count after the last eligible business is lost", async () => {
