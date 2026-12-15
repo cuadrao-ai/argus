@@ -22,6 +22,7 @@ import { DossierStatus } from "./dossier/DossierHeader";
 import { DossierBare } from "./dossier/DossierParts";
 import { useJumpRows } from "./dossier/jump-rows";
 import { rowRecord, useHeldRows } from "./dossier/held-rows";
+import { showRecordGone } from "./dossier/deleted-since";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { preloadReceiptPreview } from "./useReceiptSource";
 import ReceiptReviewFrame, { DossierLoading, useDossierTab } from "./ReceiptReviewFrame";
@@ -115,7 +116,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       return;
     }
     openPanel({ kind: origin?.list ?? "inbox" });
-    showToast({ kind: "info", text: t("business.review.gone") });
+    showRecordGone(t);
   };
   const onLoadFailed = useEffectEvent(loadFailed);
   // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.

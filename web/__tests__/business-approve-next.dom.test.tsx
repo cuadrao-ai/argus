@@ -546,9 +546,38 @@ describe("a record someone else deleted while it was open", () => {
     });
   }
 
+  test("a background 404 after returning to the list still shows the gone notice once", async () => {
+    const page = await mount({ hold: "approval" });
+    try {
+      await page.open("rcpt-uno");
+      await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
+      await page.act(async () => page.workspace().openPanel({ kind: "inbox" }));
+      await page.settle(() => receptionRows(page.host).length > 0);
+      assert.deepEqual(page.toasts(), []);
+      page.remove("draft-rcpt-uno", "purged");
+      const reads = page.dossierReads.length;
+      await page.release();
+      assert.equal(page.approvals.length, 1);
+      assert.equal(page.dossierReads.length, reads, "a gone reply needs no confirmation read");
+      closedOntoList(page);
+    } finally { await page.act(async () => page.root.unmount()); }
+  });
+
+  test("a background 404 does not follow the person to another Business", async () => {
+    const page = await mount({ hold: "approval" });
+    try {
+      await page.open("rcpt-uno");
+      await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
+      await page.act(async () => page.workspace().chooseBusiness("fixture-grant-client"));
+      page.remove("draft-rcpt-uno", "purged");
+      await page.release();
+      assert.deepEqual(page.panel(), { kind: "overview" });
+      assert.deepEqual(page.toasts(), []);
+    } finally { await page.act(async () => page.root.unmount()); }
+  });
+
   const stayedWhereTheyWent = (page: Page, where: unknown) => {
     assert.deepEqual(opened(page.panel()), where, "the person stays where they went");
-    assert.deepEqual(page.toasts(), [], "no notice about a record they left");
     assert.equal(page.badge(), "2", "the list still dropped the row");
     assert.ok(page.host.querySelector('[data-testid="accept-failed"]') === null, "no failed-accept line");
   };
@@ -565,6 +594,7 @@ describe("a record someone else deleted while it was open", () => {
         await page.release();
         await page.settle(() => page.badge() === "2");
         stayedWhereTheyWent(page, { kind: "receipt", receiptId: "rcpt-dos" });
+        assert.deepEqual(page.toasts(), [], "no foreground notice about a record they left");
       } finally { await page.act(async () => page.root.unmount()); }
     });
 
@@ -579,6 +609,7 @@ describe("a record someone else deleted while it was open", () => {
         await page.release();
         await page.settle(() => page.badge() === "2");
         stayedWhereTheyWent(page, { kind: "receipt", receiptId: "rcpt-tres" });
+        assert.deepEqual(page.toasts(), ["Ese documento ya no está"], "the background notice follows them");
       } finally { await page.act(async () => page.root.unmount()); }
     });
   }
