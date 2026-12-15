@@ -107,7 +107,8 @@ test("local preview paginates 65 real supplied rows and resets page without rese
     await page.click(document.querySelector('[role="dialog"] button[type="submit"]'));
     await page.click(document.querySelector('[data-testid="transacciones-view-options"]')); await clickText("Restaurar valores iniciales");
     await page.act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    await page.click(document.querySelector('button[aria-label="Vistas: Mi tabla"]')); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Mi tabla")!);
+    assert.ok(document.querySelector('button[aria-label="Vistas: Mi tabla"]') === null, "Restore turns the view off");
+    await clickText("Vistas"); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Mi tabla")!);
     assert.equal(document.querySelector<HTMLElement>('[data-testid="transacciones-records"]')!.dataset.density, "compacto"); assert.ok(document.querySelector('th[data-col="attachment"]'), "the saved view shows Adjunto again after Restore hid it");
     assert.equal(document.querySelectorAll('thead th')[4].getAttribute("data-col"), "gross_amount");
     assert.ok(document.querySelector('[data-testid="records-results-summary"]') === null);

@@ -24,6 +24,30 @@
    ],
    "density": 48
   },
+  "default_presentation": {
+   "order": [
+    "counterparty_id",
+    "counterparty",
+    "date",
+    "expense_type",
+    "net_amount",
+    "itbis_amount",
+    "gross_amount",
+    "stage",
+    "fiscal_number",
+    "note",
+    "attachment",
+    "payment_form"
+   ],
+   "hidden": [
+    "counterparty",
+    "fiscal_number",
+    "note",
+    "attachment",
+    "payment_form"
+   ],
+   "density": 48
+  },
   "columns": [
    {
     "key": "counterparty_id",

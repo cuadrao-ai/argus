@@ -82,6 +82,12 @@ test("server layout changes render, saved views retain the effective layout, and
   const page = await mount({ presentation: chosen });
   assert.deepEqual(renderedColumnKeys(), ["payment_form", "attachment", "note", "fiscal_number", "stage", "gross_amount", "itbis_amount", "net_amount", "expense_type", "date", "counterparty", "counterparty_id"]);
   assert.equal(document.querySelector("table")?.getAttribute("data-density"), "compacto");
+  assert.ok(page.button("Guardar vista actual") === undefined);
+  await page.click(page.button("Vistas"));
+  assert.ok(page.button("Guardar vista actual") === undefined, "the default table, in the server's layout, is never a view");
+  await page.click(page.button("Vistas"));
+  await page.click(document.querySelector('th[data-col="gross_amount"] button'));
+  await page.settle(() => (page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).at(-1)!.body as { sort: string }).sort === "amount_desc");
   await page.click(page.button("Vistas")); await page.click(page.button("Guardar vista actual"));
   await page.type(document.querySelector('input[maxlength="120"]')!, "Mi diseño"); await page.click(page.button("Guardar"));
   await page.settle(() => page.fixture.views.length === 1 && !document.querySelector('input[maxlength="120"]'));
@@ -90,7 +96,8 @@ test("server layout changes render, saved views retain the effective layout, and
   page.fixture.controls.presentation = fresh;
   await page.reloaded();
   await page.settle(() => !renderedColumnKeys().includes("attachment"));
-  await page.click(page.button("Vistas: Mi diseño")); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Mi diseño"));
+  assert.ok(page.button("Vistas: Mi diseño") === undefined, "a table with the new default layout no longer equals the view");
+  await page.click(page.button("Vistas")); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Mi diseño"));
   await page.settle(() => renderedColumnKeys()[0] === "payment_form");
   assert.deepEqual((page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).at(-1)!.body as { presentation: unknown }).presentation, chosen);
   await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
@@ -116,13 +123,14 @@ for (const outcome of ["ready", "failed"] as const) test(`Restore cannot save a 
   await page.click(page.button("Restaurar valores iniciales"));
   await page.click(page.button("Vistas"));
   try {
-    assert.equal(page.button("Guardar vista actual")?.disabled, true, "saving must await the server's restored layout");
+    assert.equal(page.button("Guardar vista actual")?.disabled ?? true, true, "saving must await the server's restored layout");
   } finally { await act(async () => release()); }
   if (outcome === "failed") {
     await page.settle(() => document.querySelector('[role="alert"]') !== null);
-    assert.equal(page.button("Guardar vista actual")?.disabled, true, "failed Restore has no new layout to save");
+    assert.equal(page.button("Guardar vista actual")?.disabled ?? true, true, "failed Restore has no new layout to save");
   } else {
-    await page.settle(() => page.button("Guardar vista actual")?.disabled === false);
+    await page.settle(() => page.fixture.calls.length > 0 && document.querySelector("table")?.getAttribute("data-density") !== "compacto");
+    assert.ok(page.button("Guardar vista actual") === undefined, "the restored table is the default one, which is never a view");
   }
   assert.equal(page.fixture.views.length, 0);
 });

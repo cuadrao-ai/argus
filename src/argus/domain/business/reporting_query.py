@@ -257,6 +257,8 @@ def dgii_export_form(families: tuple[Family, ...]) -> Literal["606"] | None:
 class ReportAnswer(Contract):
     #: The request's layout after the upgrade; the web keeps this one.
     presentation: Presentation
+    #: The layout of the default table, which no saved view may equal.
+    default_presentation: Presentation = Field(default_factory=Presentation)
     columns: tuple[ReportColumn, ...]
     items: tuple[ReportRecord, ...]
     overview: ReportOverview = ReportOverview()
