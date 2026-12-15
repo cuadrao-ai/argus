@@ -1139,7 +1139,14 @@ top right is who you are.
   Phones keep Agregar at the top of each screen instead. Its dropdown segment
   exists only when it has an available secondary action. Copiar dirección de
   reenvío requires the owner's address and the server-owned
-  `receivingChannels.email.available`, read through `useForwardAddress`. With no
+  `receivingChannels.email.available`, read through `useForwardAddress`. The
+  Business's RNC or cédula row requires `tax_id` on the chosen Business in
+  `GET /business/spaces` and the same add permission as the address row. It
+  shows the copy icon first, then the number formatted by its type
+  (1-32-76419-6 or 402-3817265-0). A click copies the digits only, turns the
+  icon into a check for `COPIED_HOLD_MS` and keeps the menu open, with no toast.
+  Its accessible name is «Copiar, número», and «Copiado» is announced. A
+  refused copy opens Negocio › Datos. With no
   secondary action, Agregar is one rounded pill with no chevron or focus stop.
   Its width shrinks naturally; height, padding, alignment, order and gaps stay.
   Agregar offers no export item. Registros keeps Exportar registros in its
