@@ -1,5 +1,6 @@
 """The bell's WhatsApp held-files notice over a disposable database."""
 
+import random
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -37,7 +38,17 @@ def people(pool):
 
 
 @pytest.fixture
-def bell(pool, monkeypatch):
+def documents(pool):
+    """The documents service the bell reads the held files through."""
+
+    return SimpleNamespace(
+        store=PostgresDocumentStore(pool, InMemorySourceObjects()),
+        hub=SimpleNamespace(clock=lambda: datetime.now(timezone.utc)),
+    )
+
+
+@pytest.fixture
+def bell(pool, documents, monkeypatch):
     """The bell's routes over Postgres, with WhatsApp receiving switched by the test."""
 
     from argus.api import business_notifications as api
@@ -49,9 +60,6 @@ def bell(pool, monkeypatch):
 
     monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "true")
     monkeypatch.setattr(api, "business_access", lambda: PostgresAccessStore(pool))
-    documents = SimpleNamespace(
-        store=PostgresDocumentStore(pool, InMemorySourceObjects())
-    )
     monkeypatch.setattr(api, "documents_service", lambda: documents)
     whatsapp = {"on": True}
     monkeypatch.setattr(api, "whatsapp_receiving_available", lambda: whatsapp["on"])
@@ -248,6 +256,68 @@ def test_no_notice_while_the_bell_is_off(pool, people, bell, monkeypatch):
     hold(pool, sender, 0)
     monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "false")
     assert bell.as_person(sender).get("/notifications").status_code == 404
+
+
+@contextmanager
+def rows_received():
+    """How many rows the database sends back for each statement of the block."""
+
+    received: list[int] = []
+    execute = psycopg.Cursor.execute
+
+    def counted(cursor, *args, **kwargs):
+        done = execute(cursor, *args, **kwargs)
+        if cursor.description is not None:
+            received.append(cursor.rowcount)
+        return done
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(psycopg.Cursor, "execute", counted)
+        yield received
+
+
+def test_the_bell_fetches_the_same_rows_however_many_files_have_left(
+    pool, people, bell
+):
+    sender, _ = people
+    waiting = [hold(pool, sender, minutes) for minutes in (0, 2, 4)]
+    mine = bell.as_person(sender)
+
+    def read() -> tuple[dict, int]:
+        with rows_received() as received:
+            body = mine.get("/notifications").json()
+        return body, sum(received)
+
+    before = read()
+    assert before[0]["items"] == [held_notice(waiting[2], 3, True)]
+    # Sixty files that each left as the next one arrived, an hour before.
+    for minutes in range(-120, -60):
+        assign(pool, hold(pool, sender, minutes), minutes + 1)
+    assert read() == before
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_the_bell_reads_the_run_the_whole_history_gives(pool, people, seed):
+    from argus.domain.business.notifications.held import open_run, waiting_run
+    from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
+
+    sender, other = people
+    files_of = PostgresHeldFiles(PostgresDocumentStore(pool, InMemorySourceObjects()))
+    chance = random.Random(seed)
+    waiting: list[str] = []
+    minutes = 0
+    hold(pool, other, 0)
+    for _ in range(36):
+        # Zero keeps files at one instant, and a file held as another leaves.
+        minutes += chance.choice((0, 0, 1, 2, 7))
+        if waiting and chance.random() < 0.55:
+            leaves = waiting.pop(chance.randrange(len(waiting)))
+            chance.choice((assign, expire))(pool, leaves, minutes)
+        else:
+            waiting.append(hold(pool, sender, minutes))
+        assert open_run(files_of, sender, START) == waiting_run(
+            files_of.list_for_user(sender)
+        )
 
 
 @pytest.fixture
