@@ -45,6 +45,7 @@ CEILINGS = {
     "GET /business/month-close": 55,
     "GET /business/setup": 15,
     "GET /business/receipt-activity": 37,
+    "GET /business/notifications": 3,
     "GET /business/receipts/{id}": 36,
     "GET /business/drafts/{id}/dossier": 54,
 }
