@@ -87,7 +87,9 @@ def test_the_directory_lists_each_business_with_its_saved_tax_id(
     digits = DRAW[kind]()
     assert _save(web, web.carol, kind, digits).status_code == 200
     started = web.client.post(
-        f"{API}/business/space", headers=web.carol.headers, json={"name": "Sin número"}
+        f"{API}/business/spaces",
+        headers={**web.carol.headers, "Idempotency-Key": str(uuid4())},
+        json={"name": "Sin número"},
     )
     assert started.status_code == 201, started.text
     assert listed() == {
