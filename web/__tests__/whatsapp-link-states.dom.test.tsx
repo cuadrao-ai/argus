@@ -42,6 +42,12 @@ afterEach(async () => {
 });
 afterAll(() => GlobalRegistrator.unregister());
 
+/** What the server says of the link at one moment. */
+const said = ({ linked = false, held = 0, blocked = false, token = whatsappDisclosure["es-419"].disclosure_token } = {}) => Response.json({
+  ...whatsappDisclosure["es-419"], disclosure_token: token, linked, last4: linked ? "4821" : null, linked_at: null,
+  reply_language: null, receiving_businesses: blocked ? [] : eligible, held_count: held,
+});
+
 /** `firstRead` answers the link reads in place of the server until the test clears `requests.nextRead`. */
 async function open({ blocked = false, seconds = 581, withUrl = true, linked = false, heldCount = 0, linkedAt = "", firstRead = null as Promise<Response> | null } = {}) {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
@@ -49,12 +55,14 @@ async function open({ blocked = false, seconds = 581, withUrl = true, linked = f
   const announced: (readonly WorkspaceChange[])[] = [];
   const requests = { linked, held: heldCount, reads: 0, deletes: 0, limited: false, closes: 0,
     nextDelete: null as Promise<Response> | null, languages: [] as (string | null)[], nextRead: firstRead,
+    waiting: [] as Promise<Response>[], stale: false,
   };
   globalThis.fetch = (async (input, init) => {
     const path = new URL(String(input)).pathname;
     if (path.endsWith("/whatsapp/link-codes") && init?.method === "POST") {
       issued.push(JSON.parse(String(init.body)));
       if (requests.limited) return Response.json({ code: "whatsapp_link_code_rate_limited" }, { status: 429 });
+      if (requests.stale) return Response.json({ code: "whatsapp_consent_disclosure_stale" }, { status: 409 });
       return Response.json({ code: "K7P2M9XQ", message_text: message, wa_me_url: withUrl ? url : null, qr_data_url: withUrl ? "data:image/png;base64,AA==" : null, expires_at: new Date(Date.now() + seconds * 1000).toISOString() });
     }
     if (path.endsWith("/whatsapp/held-files")) return Response.json({ files: [], receiving_businesses: [] });
@@ -68,6 +76,8 @@ async function open({ blocked = false, seconds = 581, withUrl = true, linked = f
     requests.reads++;
     const language = new URL(String(input)).searchParams.get("language");
     requests.languages.push(language);
+    const waiting = requests.waiting.shift();
+    if (waiting) return waiting;
     if (requests.nextRead) return requests.nextRead;
     return Response.json({ ...whatsappDisclosure[language === "en" ? "en" : "es-419"], linked: requests.linked, last4: requests.linked ? "4821" : null, linked_at: linkedAt || null, reply_language: null, receiving_businesses: blocked ? [] : eligible, held_count: requests.held });
   }) as typeof fetch;
@@ -80,7 +90,20 @@ async function open({ blocked = false, seconds = 581, withUrl = true, linked = f
     expect(button).toBeDefined();
     await act(async () => button!.click());
   }
-  return { host, click, issued, requests, announced };
+  /** The next link read that leaves waits. Returns the way to give it the server's answer. */
+  function hold() {
+    const read = Promise.withResolvers<Response>();
+    requests.waiting.push(read.promise);
+    return (answer: Response) => act(async () => read.resolve(answer));
+  }
+  /** What the link screen shows, in plain values. */
+  const shows = () => ({
+    number: host.textContent?.includes("4821") ?? false,
+    unlink: host.textContent?.includes("Desvincular número") ?? false,
+    held: Number(/\d+$/.exec(host.querySelector('[aria-label="Archivos sin negocio"]')?.textContent ?? "")?.[0] ?? 0),
+    failure: document.querySelector('[role="alert"]')?.textContent ?? null,
+  });
+  return { host, click, issued, requests, announced, hold, shows };
 }
 
 test("ready shows what linking does and the notice accepted by its one button", async () => {
@@ -489,4 +512,211 @@ test.each([
   const reads = page.requests.reads;
   await act(async () => noticesChanged());
   expect([page.requests.reads - reads, document.querySelector('[role="alert"]')?.textContent]).toEqual([1, line]);
+});
+
+type Start = (page: Page) => Promise<void>;
+/** The three reads of the link, as the server and the person start them. `back` is the screen's own read. */
+const change: Start = async () => { await act(async () => noticesChanged()); };
+const poll: Start = async () => advance(3000);
+const back: Start = async ({ host, click }) => {
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Archivos sin negocio"]')!.click());
+  await click(spanish.common.back);
+};
+const down = () => new Response(null, { status: 503 });
+const offered = () => [...document.querySelectorAll("button")].some((button) => button.textContent === "Vincular mi WhatsApp");
+const waits = (page: Page) => page.host.textContent?.includes("Esperando tu mensaje…") ?? false;
+
+/** Starts `older` and then `newer`, each kept waiting. Returns the way to answer each. */
+async function race(page: Page, older: Start, newer: Start, code: boolean) {
+  if (code) {
+    jest.useFakeTimers();
+    await page.click("Vincular mi WhatsApp");
+  }
+  const reads = page.requests.reads;
+  const first = page.hold();
+  await older(page);
+  const second = page.hold();
+  await newer(page);
+  expect(page.requests.reads - reads).toBe(2);
+  return { first, second };
+}
+
+const readPairs = [
+  ["the screen's read", "a change's read", back, change, false],
+  ["a change's read", "the screen's read", change, back, false],
+  ["a change's read", "the next change's read", change, change, false],
+  ["the code poll", "a change's read", poll, change, true],
+  ["a change's read", "the code poll", change, poll, true],
+  ["the code poll", "the screen's read", poll, back, true],
+  ["the screen's read", "the code poll", back, poll, true],
+] as const;
+
+test.each(readPairs.flatMap(([older, newer, ...starts]) => [[older, "before", newer, ...starts], [older, "after", newer, ...starts]] as const))(
+  "the answer of %s, coming %s that of %s which left later, does not stay over it", async (_, comes, __, older, newer, code) => {
+    const page = await open({ heldCount: 1 });
+    try {
+      const { first, second } = await race(page, older, newer, code);
+      if (comes === "before") {
+        await first(said({ held: 5 }));
+        // Coming back from the list is the person's own act, so the read before it has nothing left to say.
+        if (newer === back) expect(page.shows().held).toBe(0);
+      }
+      await second(said({ held: 9 }));
+      if (comes === "after") await first(said({ held: 5 }));
+      expect([page.shows().held, page.shows().failure]).toEqual([9, null]);
+    } finally { jest.useRealTimers(); }
+  });
+
+test.each([
+  ["the code poll", "a change's read", poll, change, true],
+  ["the screen's read", "a change's read", back, change, false],
+  ["the screen's read", "the code poll", back, poll, true],
+  ["the code poll", "the screen's read", poll, back, true],
+] as const)("a failure of %s says nothing once %s, which left later, has landed", async (_, __, older, newer, code) => {
+  const page = await open({ heldCount: 1 });
+  try {
+    const { first, second } = await race(page, older, newer, code);
+    await second(said({ held: 9 }));
+    await first(down());
+    expect([page.shows().held, page.shows().failure]).toEqual([9, null]);
+  } finally { jest.useRealTimers(); }
+});
+
+test("a change's read that fails does not hide the answer of the change before it", async () => {
+  const page = await open({ heldCount: 1 });
+  const { first, second } = await race(page, change, change, false);
+  await second(down());
+  await first(said({ held: 5 }));
+  expect([page.shows().held, page.shows().failure]).toEqual([5, null]);
+});
+
+test("the screen's read that lands clears the failure line of the one before it", async () => {
+  const { host, requests, shows } = await open({ firstRead: Promise.resolve(down()) });
+  expect(shows().failure).toBe(spanish.settings.whatsapp.problem_failed);
+  requests.nextRead = null;
+  await act(async () => { await i18n.changeLanguage("en"); });
+  expect([requests.reads, shows().failure, host.textContent?.includes(whatsappDisclosure.en.disclosure)]).toEqual([2, null, true]);
+});
+
+test.each([
+  ["a change's read", "after", change],
+  ["a change's read", "before", change],
+  ["the screen's read", "after", back],
+  ["the screen's read", "before", back],
+] as const)("%s that left before an unlink, coming %s the read that follows it, does not bring the number back", async (_, comes, older) => {
+  const page = await open({ linked: true, heldCount: 1 });
+  const old = page.hold();
+  await older(page);
+  const follows = page.hold();
+  await page.click("Desvincular número");
+  await page.click("Desvincular");
+  expect(page.requests.deletes).toBe(1);
+  const linked = () => [page.shows().number, page.shows().unlink];
+  if (comes === "before") {
+    await old(said({ linked: true }));
+    expect(linked()).toEqual([false, false]);
+  }
+  await follows(said({ held: 9 }));
+  if (comes === "after") await old(said({ linked: true }));
+  expect([...linked(), page.shows().held, page.shows().failure]).toEqual([false, false, 9, null]);
+});
+
+test("a change's read that left after an unlink lands, and the read that follows the unlink does not land over it", async () => {
+  const page = await open({ linked: true, heldCount: 1 });
+  const follows = page.hold();
+  await page.click("Desvincular número");
+  await page.click("Desvincular");
+  const later = page.hold();
+  await change(page);
+  await later(said({ held: 9 }));
+  expect([page.shows().number, page.shows().held]).toEqual([false, 9]);
+  await follows(said({ held: 1 }));
+  expect([page.requests.reads, page.shows().number, page.shows().held]).toEqual([3, false, 9]);
+});
+
+test.each([
+  ["an answer of a change's read", change, () => said({ held: 5 }), 1],
+  ["an answer of the screen's read", back, () => said({ held: 5 }), 0],
+  ["a failure of the screen's read", back, down, 0],
+] as const)("%s that left before a new code says nothing over the code", async (_, older, answer, held) => {
+  const page = await open({ heldCount: 1 });
+  const old = page.hold();
+  await older(page);
+  await page.click("Vincular mi WhatsApp");
+  await old(answer());
+  expect([page.issued.length, waits(page), page.shows().held, page.shows().failure]).toEqual([1, true, held, null]);
+});
+
+test("a change's read that left after a new code lands", async () => {
+  const page = await open({ heldCount: 1 });
+  await page.click("Vincular mi WhatsApp");
+  page.requests.held = 9;
+  await change(page);
+  expect([page.requests.reads, waits(page), page.shows().held]).toEqual([2, true, 9]);
+});
+
+test.each(["after", "before"] as const)("a change's read that left before a refused code, coming %s the read that follows it, does not offer the old notice again", async (comes) => {
+  const page = await open({ heldCount: 1 });
+  const old = page.hold();
+  await change(page);
+  page.requests.stale = true;
+  const follows = page.hold();
+  await page.click("Vincular mi WhatsApp");
+  expect([page.requests.reads, offered()]).toEqual([3, false]);
+  if (comes === "before") {
+    await old(said({ held: 5 }));
+    expect([offered(), page.shows().held]).toEqual([false, 0]);
+  }
+  await follows(said({ held: 9 }));
+  if (comes === "after") await old(said({ held: 5 }));
+  expect([offered(), page.shows().held, page.shows().failure]).toEqual([true, 9, spanish.settings.whatsapp.problem_stale]);
+});
+
+test("a change's read that sees the link while a code waits announces it once and retires the code", async () => {
+  const page = await open({ seconds: 0 });
+  const last = page.hold();
+  await page.click("Vincular mi WhatsApp");
+  page.requests.linked = true;
+  await change(page);
+  expect([page.requests.reads, page.announced.length, page.shows().number]).toEqual([3, 1, true]);
+
+  await last(said({ linked: true }));
+  expect([page.announced.length, page.shows().number]).toEqual([1, true]);
+  await page.click("Desvincular número");
+  await page.click("Desvincular");
+  expect([page.announced.length, page.shows().number, page.host.textContent?.includes(message), offered()]).toEqual([2, false, false, true]);
+});
+
+const reads = [["the screen's read", back], ["a change's read", change], ["the code poll", poll]] as const;
+
+test.each(([
+  ["the link", { linked: true }, false, 1],
+  ["no Business that receives", { blocked: true }, false, 0],
+  ["a changed notice", { token: "c".repeat(64) }, true, 0],
+] as const).flatMap(([what, ...then]) => reads.map(([who, read]) => [who, what, read, ...then] as const)))(
+  "%s that lands with %s retires the waiting code", async (_, __, read, answer, offers, announces) => {
+    const page = await open({ heldCount: 1 });
+    try {
+      jest.useFakeTimers();
+      await page.click("Vincular mi WhatsApp");
+      const lands = page.hold();
+      await read(page);
+      expect(waits(page)).toBe(true);
+      await lands(said(answer));
+      expect([waits(page), offered(), page.announced.length]).toEqual([false, offers, announces]);
+    } finally { jest.useRealTimers(); }
+  });
+
+test.each(reads)("%s that comes back after the screen closed says nothing", async (_, read) => {
+  const page = await open({ heldCount: 1 });
+  try {
+    jest.useFakeTimers();
+    await page.click("Vincular mi WhatsApp");
+    const late = page.hold();
+    await read(page);
+    await act(async () => root?.unmount());
+    root = null;
+    await late(said({ linked: true }));
+    expect(page.announced.length).toBe(0);
+  } finally { jest.useRealTimers(); }
 });
