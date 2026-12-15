@@ -50,8 +50,8 @@ function FilePreview({ file, current, reload, reading, openOriginal }: {
   </>;
 }
 
-function FileStage({ file, reading, read }: { file: DossierFile; reading: boolean; read?: ReadReceiptFile }) {
-  const { current, reload, takeCopy } = useReceiptSource(file, read);
+function FileStage({ file, reading, read, addedPart }: { file: DossierFile; reading: boolean; read?: ReadReceiptFile; addedPart?: boolean }) {
+  const { current, reload, takeCopy } = useReceiptSource(file, read, addedPart ? reading : undefined);
   return <>
     <div className={`${styles.docFill} ${motion.stage}`} data-testid="receipt-original-source">
       <FilePreview openOriginal={takeCopy} file={file} current={current} reload={reload} reading={reading} />
@@ -195,6 +195,7 @@ export default function DossierDocument({ file, parts = [], children, extra, rea
   onPick?: (sourceId: string | null) => void; file?: DossierFile | null; children?: ReactNode; extra?: ReactNode; /** A read is running: the band sweeps the original. */ reading?: boolean }) {
   const { t } = useTranslation();
   const channelLabel = useChannelLabel();
+  const { savedPart } = useBusiness();
   const displayed: DossierFile | null | undefined = selected ? {
     id: selected.receipt_id, filename: selected.filename,
     preview_media_type: selected.preview_media_type, supporting: true,
@@ -209,7 +210,7 @@ export default function DossierDocument({ file, parts = [], children, extra, rea
       {!selected && parts.length > 1 ? <div className={styles.docParts} data-testid="dossier-document-parts">
         {parts.map(({ file: part, reading: isReading }, index) => <div className={styles.docPart} key={part.id}>
           <p className={`${styles.docPartLabel} rounded-full`}>{t("business.dossier.parts.label", { n: index + 1, channel: part.channel ? channelLabel(part.channel) : "" })}</p>
-          <FileStage file={part} reading={isReading} />
+          <FileStage file={part} reading={isReading} addedPart={savedPart?.receipt_id === part.id} />
         </div>)}
       </div> : displayed ? <FileStage key={displayed.id} file={displayed} reading={reading} read={selected ? readSupport : undefined} /> : null}
       <div className={styles.docStage} data-beside-file={file ? true : undefined}>{!selected && <>{children}{extra}</>}</div>
