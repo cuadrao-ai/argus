@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
@@ -17,6 +17,11 @@ from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE, require_saved_documents
 from argus.domain.business.authority import ActionError
 from argus.domain.business.export import ExportLimit, ExportPeriod, export_package
+from argus.domain.business.reporting_file import (
+    content_disposition,
+    file_locale,
+    package_filename,
+)
 from argus.domain.ingestion.documents.service import DocumentsService
 
 
@@ -63,6 +68,13 @@ def _calendar_date(value):
 
 
 CalendarDate = Annotated[date, BeforeValidator(_calendar_date)]
+Language = Annotated[
+    str | None,
+    Header(
+        alias="Accept-Language",
+        description="Language for the file name. Send en or es-419 (default).",
+    ),
+]
 
 
 @router.get(
@@ -73,6 +85,12 @@ CalendarDate = Annotated[date, BeforeValidator(_calendar_date)]
             "description": "The close-Business handover package: the original receipts under `originals/`, `records.csv`, `records.xlsx`, `personal.csv`, `unresolved.csv` and `manifest.json`. It carries no DGII file.",
             "content": {
                 "application/zip": {"schema": {"type": "string", "format": "binary"}}
+            },
+            "headers": {
+                "Content-Disposition": {
+                    "description": "Attachment with an ASCII filename fallback and a UTF-8 filename*.",
+                    "schema": {"type": "string"},
+                }
             },
         },
         403: {"description": "The live grant does not permit reading this Business."},
@@ -91,6 +109,7 @@ def download_export(
     person: Annotated[BusinessPerson, Depends(require_business_person)],
     documents: Annotated[DocumentsService, Depends(require_saved_documents)],
     draft_id: Annotated[UUID | None, Query()] = None,
+    language: Language = None,
 ):
     if any(
         key not in {"start", "end", "draft_id"}
@@ -135,7 +154,7 @@ def download_export(
                 detail="Original source storage is unavailable.",
                 headers=NO_STORE,
             )
-        content = export_package(context.service.authority, actor, period, objects)
+        package = export_package(context.service.authority, actor, period, objects)
     except ActionError as error:
         raise action_problem(request, error.result) from None
     except ExportLimit as error:
@@ -156,12 +175,20 @@ def download_export(
             detail="The authorized export snapshot is unavailable.",
             headers=NO_STORE,
         ) from None
+    filename = package_filename(
+        business_name=package.business_name,
+        business_rnc=package.business_rnc,
+        start=start,
+        end=end,
+        observed_at=package.captured_at,
+        locale=file_locale(language),
+    )
     return Response(
-        content,
+        package.content,
         media_type="application/zip",
         headers={
             **NO_STORE,
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f'attachment; filename="business-export-{start}-{end}.zip"',
+            "Content-Disposition": content_disposition(filename),
         },
     )

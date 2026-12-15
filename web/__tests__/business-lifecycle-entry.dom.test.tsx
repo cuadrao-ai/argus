@@ -35,7 +35,8 @@ async function mount(element: React.ReactNode, {
         failedExport = true;
         return Response.json({ detail: { code: "unavailable" } }, { status: 503 });
       }
-      return new Response("synthetic zip", { headers: { "Content-Type": "application/zip" } });
+      const period = new URL(String(url)).searchParams;
+      return new Response("synthetic zip", { headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="Taller Sol - ${period.get("start")} a ${period.get("end")} - 2026-11-20 1030.zip"` } });
     }
     if (deny) return Response.json({ detail: { code: "business_unavailable" } }, { status: 404 });
     if (method === "POST") return commandFailure?.clone() ?? Response.json({ space_id: businesses[0].space_id, name: businesses[0].name, closed_at: "2026-10-18T05:00:00Z", reopen_until: "2026-11-17T05:00:00Z" });
@@ -107,12 +108,12 @@ test("close export uses only server windows for the selected Business and resume
     const exported = view.calls.filter(call => call.path.endsWith("/business/exports"));
     assert.deepEqual(exported.map(call => call.query), ["?start=2024-01-01&end=2024-12-31", "?start=2025-01-01&end=2025-12-31", "?start=2025-01-01&end=2025-12-31"]);
     assert.ok(exported.every(call => call.grant === businesses[1].grant_id && call.method === "GET"));
-    assert.deepEqual(saved, ["business-export-2024-01-01-2024-12-31.zip", "business-export-2025-01-01-2025-12-31.zip"]);
+    assert.deepEqual(saved, ["Taller Sol - 2024-01-01 a 2024-12-31 - 2026-11-20 1030.zip", "Taller Sol - 2025-01-01 a 2025-12-31 - 2026-11-20 1030.zip"]);
     // The same toast as Exportar registros: the same bytes again, never a second request.
     const toast = document.querySelector('[data-testid="toast"]');
     assert.ok(toast?.textContent?.includes("Listo. Revisa tus descargas"));
     await act(async () => button("Descargar de nuevo").click());
-    assert.deepEqual(saved.slice(2), ["business-export-2025-01-01-2025-12-31.zip"]);
+    assert.deepEqual(saved.slice(2), ["Taller Sol - 2025-01-01 a 2025-12-31 - 2026-11-20 1030.zip"]);
     assert.equal(view.calls.filter(call => call.path.endsWith("/business/exports")).length, 3);
     assert.ok(document.querySelector('[data-testid="toast"]') === null);
     const downloaded = () => [...document.querySelectorAll('[data-testid="business-close-period"]')].map(row => row.getAttribute("data-status"));

@@ -12,6 +12,7 @@ import type { DgiiDeclaration } from "./business-dgii";
 import { onBusinessReadFailure, onSessionEnded } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
 import { resendRefusalSchema, type ResendRefusal } from "./business-invite-resend";
+import { fileLanguage, serverFileName } from "./server-file";
 import { businessSettingsRequest } from "./business-profile-api";
 
 /**
@@ -204,7 +205,7 @@ export type ReceiptDetail = ReceiptSummary & {
   missing_fields: (keyof ReceiptReviewFields)[];
 };
 
-export async function fetchBusinessExport(start: string, end: string, signal?: AbortSignal, expectedGrant = getChosenGrant()): Promise<Blob> {
+export async function fetchBusinessExport(start: string, end: string, signal?: AbortSignal, expectedGrant = getChosenGrant()): Promise<{ blob: Blob; filename: string }> {
   const generation = browserAuthGeneration();
   const grant = expectedGrant;
   const requireScope = () => {
@@ -216,7 +217,7 @@ export async function fetchBusinessExport(start: string, end: string, signal?: A
   requireScope();
   const query = new URLSearchParams({ start, end });
   const response = await businessFetch(`/business/exports?${query}`, {
-    headers: argusApiRequestHeaders(undefined, authHeaders, grant), credentials: "include", cache: "no-store", signal,
+    headers: argusApiRequestHeaders(fileLanguage(), authHeaders, grant), credentials: "include", cache: "no-store", signal,
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -226,10 +227,12 @@ export async function fetchBusinessExport(start: string, end: string, signal?: A
     error.code = body?.detail?.code ?? body?.code ?? "unknown";
     throw error;
   }
-  if (response.headers.get("Content-Type")?.split(";")[0].trim() !== "application/zip") throw new Error("Invalid Business export response");
+  // The server names the package; the web saves it under that name.
+  const filename = serverFileName(response);
+  if (response.headers.get("Content-Type")?.split(";")[0].trim() !== "application/zip" || !filename) throw new Error("Invalid Business export response");
   const blob = await response.blob();
   requireScope();
-  return blob;
+  return { blob, filename };
 }
 
 function fetchDossier(path: string, options?: Parameters<typeof apiFetch>[1]): Promise<BusinessDossier> {

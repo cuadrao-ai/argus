@@ -52,7 +52,7 @@ def export_issues(service, context):
         context,
         ExportPeriod(date(2026, 9, 1), date(2026, 9, 30)),
         InMemorySourceObjects(),
-    )
+    ).content
     with ZipFile(io.BytesIO(blob)) as archive:
         return {
             issue["code"]

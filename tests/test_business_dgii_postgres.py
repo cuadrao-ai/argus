@@ -162,7 +162,7 @@ def handover_dgii(service, context, period):
     """The DGII summary the handover ZIP carries for ``period`` and, per form,
     the line values of each approved record the summary places on it."""
 
-    blob = export_package(service.authority, context, period, InMemorySourceObjects())
+    blob = export_package(service.authority, context, period, InMemorySourceObjects()).content
     with ZipFile(io.BytesIO(blob)) as archive:
         manifest = json.loads(archive.read("manifest.json"))["dgii"]
     approved = read_export_source(service.authority, context).approved
@@ -221,7 +221,7 @@ def test_practice_human_capture_revision_approval_and_actual_export(actions):
             first = outcome.activity_id
         drafts.append(draft)
     period = ExportPeriod(date(2026, 9, 1), date(2026, 9, 30))
-    blob = export_package(service.authority, context, period, InMemorySourceObjects())
+    blob = export_package(service.authority, context, period, InMemorySourceObjects()).content
     with ZipFile(io.BytesIO(blob)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
     assert manifest["dgii"]["issues"] == []
@@ -379,10 +379,10 @@ def test_accountant_cannot_change_rnc_or_approve_refund_but_reads_same_fiscal_pa
     period = ExportPeriod(date(2026, 9, 1), date(2026, 9, 30))
     owner_blob = export_package(
         service.authority, context, period, InMemorySourceObjects()
-    )
+    ).content
     accountant_blob = export_package(
         service.authority, accountant, period, InMemorySourceObjects()
-    )
+    ).content
     with (
         ZipFile(io.BytesIO(owner_blob)) as owner,
         ZipFile(io.BytesIO(accountant_blob)) as other,
@@ -593,7 +593,7 @@ def test_cedula_filer_persists_and_exports_both_formats(actions):
                 context,
                 ExportPeriod(date(2026, 9, 1), date(2026, 9, 30)),
                 InMemorySourceObjects(),
-            )
+            ).content
         )
     ) as archive:
         manifest = json.loads(archive.read("manifest.json"))["dgii"]
@@ -718,7 +718,7 @@ def test_a_listed_bad_check_digit_stays_in_the_606(actions):
             context,
             ExportPeriod(date(2026, 9, 1), date(2026, 9, 30)),
             InMemorySourceObjects(),
-        )
+        ).content
     finally:
         with service.authority.pool.connection() as connection, connection.transaction():
             connection.execute("delete from public.dgii_rnc where rnc=%s", (listed_rnc,))
@@ -907,7 +907,7 @@ def test_typed_profile_feeds_the_export_header_and_a_non_owner_cannot_edit(
                 context,
                 ExportPeriod(date(2026, 9, 1), date(2026, 9, 30)),
                 InMemorySourceObjects(),
-            )
+            ).content
         )
     ) as archive:
         manifest = json.loads(archive.read("manifest.json"))["dgii"]
