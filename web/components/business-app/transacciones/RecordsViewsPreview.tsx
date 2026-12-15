@@ -17,9 +17,13 @@ export type SavedRecordsView = { id: string; name: string; selection: RecordsVie
 export type UndoDelete = (landed: () => void) => Promise<boolean>;
 export type RecordsViews = {
   items: { id: string; name: string }[];
-  /** The first view the table on screen equals, the period aside. Derived from the table, never stored. */
+  /** The first view the table on screen equals, the period aside. A view equal to the default table never counts. Derived, never stored. */
   active: string | null;
+  /** The table differs from the default table and from every view, so it can become a new view. */
+  canSave: boolean;
   select: (id: string) => void;
+  /** Turns the active view off: the default table, in the period on screen. */
+  reset: () => void;
   save: (name: string) => Promise<boolean>;
   rename: (id: string, name: string) => Promise<boolean>;
   remove: (id: string) => Promise<UndoDelete | null>;
@@ -41,18 +45,18 @@ const iconButtonClass = "group/icon relative inline-flex size-8 shrink-0 items-c
 const footerActionClass = "flex min-h-11 w-full items-center gap-2.5 rounded-item px-2.5 text-left text-[15px] font-medium text-[var(--cuadrao-green)] hover:bg-[#F1F2EE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] disabled:opacity-45 dark:hover:bg-white/5";
 const fieldClass = "h-9 min-w-0 flex-1 rounded-item border border-[var(--cuadrao-green)] bg-white px-2.5 text-[16px] text-[#172b26] outline-none ring-[3px] ring-[var(--cuadrao-green)]/15 placeholder:text-[#7d8a84] dark:bg-[#1f2225] dark:text-white dark:placeholder:text-white/45";
 
-/** A click on a view applies it; a click on the active view turns it off with `clearFilters`, the action of Limpiar filtros. */
-export function RecordsViewsPreview({ views, clearFilters }: { views: RecordsViews; clearFilters: () => void }) {
+/** A click on a view applies it; a click on the active view turns it off. */
+export function RecordsViewsPreview({ views }: { views: RecordsViews }) {
   const { t } = useTransaccionesWords();
   const cancelEdit = useRef<(() => boolean) | null>(null);
   const registerCancel = useCallback((cancel: (() => boolean) | null) => { cancelEdit.current = cancel; }, []);
   const active = views.items.find((view) => view.id === views.active);
   return <RecordsPreviewPopover label={t("business.transactions.layout.views.title")} currentLabel={active?.name} beforeEscape={() => cancelEdit.current?.() ?? false} icon={<Bookmark size={17} aria-hidden="true" fill={active ? "currentColor" : "none"} className={active ? "text-[var(--cuadrao-green)]" : undefined} />} width={320}>
-    {(close) => <ViewsMenu views={views} clearFilters={clearFilters} close={close} registerCancel={registerCancel} />}
+    {(close) => <ViewsMenu views={views} close={close} registerCancel={registerCancel} />}
   </RecordsPreviewPopover>;
 }
 
-function ViewsMenu({ views, clearFilters, close, registerCancel }: { views: RecordsViews; clearFilters: () => void; close: () => void; registerCancel: (cancel: (() => boolean) | null) => void }) {
+function ViewsMenu({ views, close, registerCancel }: { views: RecordsViews; close: () => void; registerCancel: (cancel: (() => boolean) | null) => void }) {
   const { t } = useTransaccionesWords();
   const word = (key: string, values?: Record<string, string>) => t(`business.transactions.layout.views.${key}`, values);
   const [editing, setEditing] = useState<Editing>(null);
@@ -97,14 +101,14 @@ function ViewsMenu({ views, clearFilters, close, registerCancel }: { views: Reco
           </>} />
       </li> : <li key={view.id} className={rowClass}>
         <span className="flex w-4 shrink-0 text-[var(--cuadrao-green)]">{view.id === views.active ? <Check size={16} strokeWidth={2.6} aria-hidden="true" /> : null}</span>
-        <button type="button" ref={nameRef(view.id)} aria-current={view.id === views.active ? "true" : undefined} onClick={() => { if (view.id === views.active) clearFilters(); else views.select(view.id); close(); }} className={`h-11 min-w-0 flex-1 truncate text-left focus-visible:outline-none ${view.id === views.active ? "font-semibold" : ""}`}>{view.name}</button>
+        <button type="button" ref={nameRef(view.id)} aria-current={view.id === views.active ? "true" : undefined} onClick={() => { if (view.id === views.active) views.reset(); else views.select(view.id); close(); }} className={`h-11 min-w-0 flex-1 truncate text-left focus-visible:outline-none ${view.id === views.active ? "font-semibold" : ""}`}>{view.name}</button>
         <span className={`flex shrink-0 transition-opacity duration-150 ease-out motion-reduce:transition-none ${pointerAffordances.rowActions}`}>
           <IconButton label={word("rename_named", { name: view.name })} tip={t("common.rename")} disabled={views.busy || Boolean(editing)} onClick={() => setEditing({ kind: "rename", id: view.id, name: view.name })}><Pencil size={16} aria-hidden="true" /></IconButton>
           <IconButton label={word("delete_named", { name: view.name })} tip={t("common.delete")} disabled={views.busy || Boolean(editing)} onClick={() => void remove(view.id, view.name)}><Trash2 size={16} aria-hidden="true" /></IconButton>
         </span>
       </li>)}
     </ul> : <p className="px-3.5 pb-3.5 pt-1.5 text-[14px] leading-[1.45] text-[#56635e] dark:text-white/60">{word("empty")} {word("empty_hint")}</p>}
-    {editing?.kind === "create" || !views.active ? <div className="border-t border-[#EEF0EC] p-1.5 dark:border-white/10">
+    {editing?.kind === "create" || views.canSave ? <div className="border-t border-[#EEF0EC] p-1.5 dark:border-white/10">
       {editing?.kind === "create" ? <NameForm value={editing.name} label={word("name")} placeholder={word("placeholder")} hint={word("save_hint")} duplicateText={word("duplicate")} onChange={(name) => setEditing({ kind: "create", name })} duplicate={taken(editing.name)} busy={views.busy} className="p-1"
           onSubmit={(name) => { void views.save(name).then((saved) => { if (saved) close(); }); }}
           actions={<button type="submit" disabled={!editing.name.trim() || taken(editing.name) || views.busy} className="inline-flex h-9 shrink-0 items-center rounded-full bg-[var(--cuadrao-green)] px-3.5 text-[14px] font-medium text-[var(--cuadrao-cream)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cuadrao-green)] disabled:opacity-40">{t("common.save")}</button>} />

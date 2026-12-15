@@ -54,6 +54,7 @@ describe("synthetic Business fallback", () => {
     const answer = reportAnswerSchema.parse(route.responses[0]);
     expect(answer).toEqual({
       presentation: recordedAnswer.presentation,
+      default_presentation: recordedAnswer.default_presentation,
       columns: recordedAnswer.columns,
       items: [],
       overview: { not_ready: 0, needs_review: 0, needs_fiscal_data: 0, ready_for_export: 0 },

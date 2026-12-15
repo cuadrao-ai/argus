@@ -18341,6 +18341,8 @@ components:
       properties:
         presentation:
           $ref: '#/components/schemas/Presentation'
+        default_presentation:
+          $ref: '#/components/schemas/Presentation'
         columns:
           items:
             $ref: '#/components/schemas/ReportColumn'

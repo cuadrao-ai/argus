@@ -35,7 +35,7 @@ async function mount(kind: "filters" | "date" | "toolbar", width = 1440, initial
   function ToolbarHarness() {
     const [record, setRecord] = useState<{ query: string; kind: "gasto" | "venta" }>({ query: "", kind: "gasto" });
     const [filters, setFilters] = useState(initialFilters);
-    return <><RecordsTypeTabs value={record.kind} onChange={(kind) => setRecord({ ...record, kind })} /><RecordsToolbar appliedFilters={filters} onFiltersChange={setFilters} filter={record} onChange={setRecord} options={null} period={{ key: "custom", from: "2026-10-01", to: "2026-10-25" }} setPeriod={() => {}} /><output data-testid="applied-record-kind">{record.kind}</output><output data-testid="applied-filters">{JSON.stringify(filters)}</output></>;
+    return <><RecordsTypeTabs value={record.kind} onChange={(kind) => setRecord({ ...record, kind })} /><RecordsToolbar defaultView={{ record: { query: "", kind: "gasto" }, filters: initialFilters }} appliedFilters={filters} onFiltersChange={setFilters} filter={record} onChange={setRecord} options={null} period={{ key: "custom", from: "2026-10-01", to: "2026-10-25" }} setPeriod={() => {}} /><output data-testid="applied-record-kind">{record.kind}</output><output data-testid="applied-filters">{JSON.stringify(filters)}</output></>;
   }
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   await act(async () => root.render(<I18nextProvider i18n={i18n}>{kind === "toolbar" ? <ToolbarHarness /> : kind === "filters" ? <FilterHarness /> : <DatePreview period={{ key: "custom", from: "2026-10-01", to: "2026-10-25" }} />}</I18nextProvider>));
@@ -278,6 +278,16 @@ test("desktop kind lives in tabs and saved views restore its controlled value", 
     assert.equal(search.value, ""); assert.equal(document.querySelector('[data-testid="applied-record-kind"]')?.textContent, "gasto");
     assert.ok(page.button("Limpiar filtros") === undefined);
     assert.equal(document.querySelector('[data-testid="applied-record-kind"]')?.textContent, "gasto");
+    const viewRow = () => [...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Gastos de Nube");
+    await page.click(page.button("Vistas")); await page.click(viewRow());
+    assert.equal(search.value, "Nube");
+    assert.ok(document.querySelector('button[aria-label="Vistas: Gastos de Nube"]') !== null, "the view is on");
+    await page.click(document.querySelector('button[aria-label="Vistas: Gastos de Nube"]')); await page.click(viewRow());
+    assert.equal(search.value, "", "a click on the active view returns the default table");
+    assert.equal(document.querySelector('[data-testid="applied-record-kind"]')?.textContent, "gasto");
+    assert.ok(document.querySelector('button[aria-label^="Vistas: "]') === null, "the button reads Vistas");
+    await page.click(page.button("Vistas"));
+    assert.ok(page.button("Guardar vista actual") === undefined, "the default table offers no save");
     await cleanup();
     const phone = await mount("toolbar", 390);
     assert.ok(phone.host.querySelector('button[aria-label^="Tipo:"]') === null);

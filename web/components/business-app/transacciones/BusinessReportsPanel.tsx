@@ -295,17 +295,26 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const problem = (failure: ReportFailure, retry: () => void): ReactNode => <p role="alert" className="mb-3 text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">{t(`${REPORTING}${failure.kind === "access" ? "access_unavailable" : failure.kind === "version" ? "view_changed" : failure.kind === "uncertain" ? "uncertain_view" : "unavailable"}`)}{failure.kind !== "access" && failure.kind !== "conflict" ? <button type="button" className={quietButtonClass} onClick={retry}>{t(`${REPORTING}${failure.kind === "version" ? "refresh" : "retry"}`)}</button> : null}{failure.requestId ? <ReferenceCode reference={failure.requestId} /> : null}</p>;
   const shownRecipe = preferences ? recipeFromRequest(state.request, recordsPresentationToReport(preferences)) : null;
   const shownView = shownRecipe ? viewRecipeSchema.parse(shownRecipe) : null;
+  // The default table is the one Registros opens with, in the period on screen, in the server's layout. It is never a view.
+  const defaultLayout = answer?.default_presentation ?? scopeData?.answer.default_presentation;
+  const defaultTable = singleCurrency(reportRequestSchema.parse({ schema_version: 2, filters: { period: state.request.filters.period }, presentation: defaultLayout }));
+  const defaultView = defaultLayout ? viewRecipeSchema.parse(recipeFromRequest(defaultTable)) : null;
+  const shownIsDefault = Boolean(shownView && defaultView && sameRecipe(shownView, defaultView));
+  const shortcuts = defaultView ? views.filter((view) => !sameRecipe(view.recipe, defaultView)) : views;
+  const activeView = shownView ? shortcuts.find((view) => sameRecipe(view.recipe, shownView))?.id ?? null : null;
   // A write the server did not confirm finishes when Reintentar gets its answer, the way a first answer would have.
   const outcome = async (write: Promise<ViewWriteResult>) => { const result = await write; return result.kind === "failed" && result.confirmed ? result.confirmed : result; };
   const savedViews: RecordsViews = {
     items: views,
-    active: shownView ? views.find((view) => sameRecipe(view.recipe, shownView))?.id ?? null : null,
+    active: activeView,
+    canSave: Boolean(shownView) && !shownIsDefault && !activeView,
     select: (id) => {
       const view = views.find((view) => view.id === id);
       if (!view) return;
       clearFiscal();
       load(singleCurrency(viewRequest(view, controller.getSnapshot().request)));
     },
+    reset: () => { clearFiscal(); load(defaultTable); },
     save: async (name) => shownRecipe ? (await outcome(controller.mutateView({ kind: "create", key: crypto.randomUUID(), body: { name, recipe: shownRecipe } }))).kind === "done" : false,
     rename: async (id, name) => {
       const view = views.find((view) => view.id === id);

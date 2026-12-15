@@ -2417,15 +2417,21 @@ page size. It never holds the period: the month chooser alone owns it.
 
 - A click on a view applies it to the month on screen. The button shows the
   view's name, the view shows a check, and the Vistas bookmark fills green.
+- The default table is the one Registros opens with: no filters or search,
+  and the server's columns, order and Moneda. It is never a view.
 - The active view is the first view that equals the table, the period
-  aside. Filters set by hand that equal a view make it active. Nothing
-  stores the active view, so reload and Back show the view the table equals.
+  aside. Filters set by hand that equal a view make it active. A stored view
+  that equals the default table never turns on. Nothing stores the active
+  view, so reload and Back show the view the table equals.
 - New or changed rows keep the view on. A change to a filter, the search, a
   column or the order turns it off, and the button goes back to Vistas.
-- "Limpiar filtros", or a click on the active view, turns it off. Both clear
-  the filters the same way.
-- "Guardar vista actual" shows only when no view equals the table, so two
-  views never hold the same table. Two views cannot share a name.
+- A click on the active view turns it off and returns the default table, in
+  the month on screen. The button goes back to Vistas.
+- "Limpiar filtros" clears the filters only. A view whose columns or order
+  stay on screen stops matching and turns off.
+- "Guardar vista actual" shows only when the table differs from the default
+  table and from every view, so two views never hold the same table. Two
+  views cannot share a name.
 - Each view has rename and delete on hover. Delete keeps the filters on
   screen and offers Deshacer in a toast, which brings the view back.
 

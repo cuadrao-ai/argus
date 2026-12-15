@@ -5515,7 +5515,10 @@ accept path recorded.
   layout after the upgrade below, or the backend default when omitted. Version 1
   still rejects `presentation` in its request. Both versions return the effective
   typed `presentation` in every answer, and the web keeps that one in place of
-  its request's. Every answer also carries `columns`: each column the request's
+  its request's. Every answer also names the backend default layout as
+  `default_presentation`, whatever the request asked, so the web can tell the
+  default table from a saved view without inventing defaults (#2918). Every
+  answer also carries `columns`: each column the request's
   type offers in the Business's country, in the layout's order, as
   `{key, label_key, shown, families}`. `label_key` is the locale path of
   the column's name, so the web says it in the reader's language,

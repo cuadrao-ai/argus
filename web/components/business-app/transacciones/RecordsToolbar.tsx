@@ -20,7 +20,7 @@ import { useRecordsSearchShortcut } from "./useRecordsSearchShortcut";
 import { barSearchAvailable, useLendListSearch } from "../foundation/list-search";
 import RecordsFiltersPreview, { type ReportFilterCatalogues } from "./RecordsFiltersPreview";
 import { recordsCurrencySchema, type ReportPeriod } from "@/lib/business-reports-api";
-import { emptyPreviewFilters, type PreviewFilters } from "./records-filter-preview-model";
+import type { PreviewFilters } from "./records-filter-preview-model";
 import { RecordsViewsPreview, sameRecipe, type RecordsViews, type SavedRecordsView, type RecordsViewSelection } from "./RecordsViewsPreview";
 import { RecordsLoadingBar } from "./RecordsLoadingPreview";
 import loading from "./records-loading-preview.module.css";
@@ -97,7 +97,7 @@ export function RecordsToolbarPending({ options }: { options: ReactNode }) {
 
 export type ConnectedRecordsToolbar = { reportPeriod: ReportPeriod; catalogues?: ReportFilterCatalogues; applyFilters: (filters: PreviewFilters) => void; views: RecordsViews };
 
-export function RecordsToolbar({ connected, filter, onChange, period, setPeriod, options, onPreviewChange, onViewRestore, preferences, onPreferencesChange, appliedFilters, onFiltersChange, appliedPeriod, onPeriodChange }: { connected?: ConnectedRecordsToolbar; appliedPeriod?: Period; onPeriodChange?: (value: Period) => void; appliedFilters: PreviewFilters; onFiltersChange: (value: PreviewFilters) => void; preferences?: RecordsViewPreferences; onPreferencesChange?: (value: RecordsViewPreferences) => void; onPreviewChange?: () => void; onViewRestore?: () => void; filter: RecordsFilter; onChange: (filter: RecordsFilter) => void; period: Period; setPeriod: (period: PeriodKey | Period) => void; options: ReactNode }) {
+export function RecordsToolbar({ connected, defaultView, filter, onChange, period, setPeriod, options, onPreviewChange, onViewRestore, preferences, onPreferencesChange, appliedFilters, onFiltersChange, appliedPeriod, onPeriodChange }: { connected?: ConnectedRecordsToolbar; defaultView?: RecordsViewSelection; appliedPeriod?: Period; onPeriodChange?: (value: Period) => void; appliedFilters: PreviewFilters; onFiltersChange: (value: PreviewFilters) => void; preferences?: RecordsViewPreferences; onPreferencesChange?: (value: RecordsViewPreferences) => void; onPreviewChange?: () => void; onViewRestore?: () => void; filter: RecordsFilter; onChange: (filter: RecordsFilter) => void; period: Period; setPeriod: (period: PeriodKey | Period) => void; options: ReactNode }) {
   const { t } = useTransaccionesWords();
   const periodName = usePeriodLabel();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -124,12 +124,14 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
     if (selection.preferences) onPreferencesChange?.(selection.preferences);
   };
   const applyFilters = (next: PreviewFilters) => { if (connected) connected.applyFilters(next); else { setPreviewFilters(next); onPreviewChange?.(); } };
-  const clearFilters = () => applyFilters(emptyPreviewFilters(previewFilters.amount.currency));
   const shown = (): RecordsViewSelection => structuredClone({ record: filter, filters: previewFilters, preferences });
+  const sampleActive = views.find((view) => !(defaultView && sameRecipe(view.selection, defaultView)) && sameRecipe(view.selection, shown()))?.id ?? null;
   const sampleViews: RecordsViews = {
     items: views,
-    active: views.find((view) => sameRecipe(view.selection, shown()))?.id ?? null,
+    active: sampleActive,
+    canSave: !sampleActive && !(defaultView && sameRecipe(shown(), defaultView)),
     select: (id) => { const view = views.find((view) => view.id === id); if (view) restoreView(structuredClone(view.selection)); },
+    reset: () => { if (defaultView) restoreView(structuredClone(defaultView)); },
     save: async (name) => { setViews((current) => [...current, { id: crypto.randomUUID(), name, selection: shown() }]); return true; },
     rename: async (id, name) => { setViews((current) => current.map((view) => view.id === id ? { ...view, name } : view)); return true; },
     remove: async (id) => {
@@ -143,7 +145,7 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
     notice: null,
   };
   const controls = <>
-    {preview ? <RecordsViewsPreview views={connected?.views ?? sampleViews} clearFilters={clearFilters} /> : null}
+    {preview ? <RecordsViewsPreview views={connected?.views ?? sampleViews} /> : null}
     {searchInBar ? null : (
       <div className={styles.toolbarSearch} data-phone={phone}>
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#56635e] dark:text-white/60" aria-hidden="true" />

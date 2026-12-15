@@ -239,6 +239,8 @@ test("older v1 servers keep query usable and leave unsupported overview unavaila
 
 test("view conflicts keep the unsaved name and require current version readback before another save", async () => {
   const page = await mount();
+  await page.type(document.querySelector<HTMLInputElement>('input[type="search"]')!, "pena");
+  await page.settle(() => sentFilters(page).some((filters) => filters.q === "pena") && page.button("Vistas") !== undefined);
   await page.click(page.button('Vistas')); await page.click(page.button('Guardar vista actual'));
   await page.type(document.querySelector('input[maxlength="120"]')!, 'Vista inicial'); await page.click(page.button('Guardar'));
   await page.settle(() => page.fixture.views.length === 1 && !document.querySelector('input[maxlength="120"]'));

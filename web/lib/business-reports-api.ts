@@ -110,7 +110,7 @@ export const reportFiscalTotalSchema = z.object({
 });
 export const reportAnswerSchema = z.object({
   dgii_export_form: z.literal("606").nullable().optional(),
-  presentation: reportPresentationSchema, columns: z.array(reportColumnSchema),
+  presentation: reportPresentationSchema, default_presentation: reportPresentationSchema, columns: z.array(reportColumnSchema),
   items: z.array(reportRecordSchema), matching_count: count, page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]), page_count: count,
   fiscal_totals: z.array(reportFiscalTotalSchema).optional(),
   totals: z.array(reportTotalSchema), fingerprint: z.string().regex(/^[0-9a-f]{64}$/), captured_at: z.string(),

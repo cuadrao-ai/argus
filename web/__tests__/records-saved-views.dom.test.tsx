@@ -71,14 +71,14 @@ const lastQuery = (page: Page) => queries(page).at(-1)!;
 const chipsClear = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="records-preview-filter-chips"] button')].find((button) => button.textContent === "Limpiar filtros");
 const undoButton = () => [...document.querySelectorAll('[data-testid="toast-viewport"] button')].find((button) => button.textContent === "Deshacer");
 
-/** The view the menu marks as the table's, or none: then the button is plain Vistas and Guardar vista actual is offered. */
-async function activeIs(page: Page, name: string | null, others: string[] = []) {
+/** The view the menu marks as the table's, or none: then the button is plain Vistas, and Guardar vista actual is offered unless the table is the default one. */
+async function activeIs(page: Page, name: string | null, others: string[] = [], onDefault = false) {
   assert.equal(trigger()!.textContent, name ?? "Vistas");
   assert.equal(trigger()!.getAttribute("aria-label"), name ? `Vistas: ${name}` : null);
   await openMenu(page);
   if (name) assert.equal(inMenu(name)!.getAttribute("aria-current"), "true");
   for (const other of others) assert.equal(inMenu(other)!.getAttribute("aria-current"), null, `${other} is not active`);
-  assert.equal(inMenu("Guardar vista actual") === undefined, name !== null, name ? "a table equal to a view offers no save" : "a table no view matches offers the save");
+  assert.equal(inMenu("Guardar vista actual") === undefined, name !== null || onDefault, name ? "a table equal to a view offers no save" : onDefault ? "the default table offers no save" : "a table no view matches offers the save");
   await closeMenu(page);
 }
 async function withoutDocument(page: Page) {
@@ -111,9 +111,24 @@ async function rename(page: Page, from: string, to: string) {
   await pressEnter(field);
 }
 
-test("no view matches: the button is plain Vistas and offers Guardar vista actual", async () => {
+test("the default table is plain Vistas and offers no save; a changed table no view matches offers it", async () => {
   const page = await mount();
+  await activeIs(page, null, [], true);
+  await withoutDocument(page);
   await activeIs(page, null);
+});
+
+test("a stored view equal to the default table is never the active one", async () => {
+  const fixture = createBusinessReportHttpFixture();
+  fixture.views.push({ id: fixtureId(4500), name: "Todo el mes", version: 1, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+    recipe: { schema_version: 2, filters: { currencies: ["DOP"] }, sort: "date_desc", presentation: fixture.controls.presentation, page_size: 25 } as never });
+  const page = await mount({ reportFixture: fixture });
+  await activeIs(page, null, ["Todo el mes"], true);
+  await withoutDocument(page);
+  await activeIs(page, null, ["Todo el mes"]);
+  await page.click(chipsClear());
+  await page.settle(() => lastQuery(page).filters.has_document === null);
+  await activeIs(page, null, ["Todo el mes"], true);
 });
 
 test("a saved view holds no period, and the table it was saved from is that view", async () => {
@@ -174,6 +189,8 @@ test("a new month keeps the view on", async () => {
 
 for (const change of ["filter", "search", "column", "order"] as const) test(`a ${change} change turns the view off and offers the save`, async () => {
   const page = await mount();
+  await page.click(document.querySelector('th[data-col="gross_amount"] button'));
+  await page.settle(() => lastQuery(page).sort === "amount_desc");
   await saveView(page, "Mi vista");
   await activeIs(page, "Mi vista");
   if (change === "filter") await withoutDocument(page);
@@ -185,7 +202,7 @@ for (const change of ["filter", "search", "column", "order"] as const) test(`a $
   }
   if (change === "order") {
     await page.click(document.querySelector('th[data-col="gross_amount"] button'));
-    await page.settle(() => lastQuery(page).sort === "amount_desc");
+    await page.settle(() => lastQuery(page).sort !== "amount_desc");
   }
   await activeIs(page, null, ["Mi vista"]);
 });
@@ -196,7 +213,7 @@ test("filters set by hand that equal a saved view make it the active one", async
   await saveView(page, "Sin documento");
   await page.click(chipsClear());
   await page.settle(() => lastQuery(page).filters.has_document === null);
-  await activeIs(page, null, ["Sin documento"]);
+  await activeIs(page, null, ["Sin documento"], true);
   await withoutDocument(page);
   await activeIs(page, "Sin documento");
 });
@@ -207,22 +224,34 @@ test("Limpiar filtros turns the view off", async () => {
   await saveView(page, "Sin documento");
   await page.click(chipsClear());
   await page.settle(() => lastQuery(page).filters.has_document === null);
-  await activeIs(page, null, ["Sin documento"]);
+  await activeIs(page, null, ["Sin documento"], true);
 });
 
-test("a click on the active view clears the filters the way Limpiar filtros does", async () => {
+const headers = () => [...document.querySelectorAll<HTMLElement>("thead th")].map((cell) => cell.dataset.col).join(",");
+test("a click on the active view returns the default table: no filters, search, columns or order of the view", async () => {
   const page = await mount();
+  const defaultFilters = JSON.stringify(lastQuery(page).filters), defaultColumns = headers();
+  await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
+  await page.click(document.querySelector('[data-column-setting="fiscal_number"] input'));
+  await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
+  await page.click(document.querySelector('th[data-col="gross_amount"] button'));
+  await page.settle(() => lastQuery(page).sort === "amount_desc");
+  assert.ok(headers() !== defaultColumns, "the view shows other columns");
   await withoutDocument(page);
-  await saveView(page, "Sin documento");
-  await page.click(chipsClear());
-  await page.settle(() => lastQuery(page).filters.has_document === null);
-  const cleared = lastQuery(page);
-  await choose(page, "Sin documento");
-  await page.settle(() => lastQuery(page).filters.has_document === false);
-  await choose(page, "Sin documento");
-  await page.settle(() => lastQuery(page).filters.has_document === null);
-  assert.equal(JSON.stringify(lastQuery(page).filters), JSON.stringify(cleared.filters), "the same filters Limpiar filtros sends");
-  await activeIs(page, null, ["Sin documento"]);
+  await search(page, "pena");
+  await saveView(page, "Todo cambiado");
+  await activeIs(page, "Todo cambiado");
+  const before = queries(page).length;
+  await choose(page, "Todo cambiado");
+  await page.settle(() => queries(page).length > before && lastQuery(page).filters.q === "");
+  await pause();
+  assert.equal(queries(page).length, before + 1, "turning a view off is one list read");
+  assert.equal(JSON.stringify(lastQuery(page).filters), defaultFilters, "the filters, search and currency of the default table, in the month on screen");
+  assert.equal(lastQuery(page).sort, "date_desc");
+  assert.equal(JSON.stringify(lastQuery(page).presentation), JSON.stringify(page.fixture.controls.presentation), "the server's layout");
+  await page.settle(() => headers() === defaultColumns);
+  assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')!.value, "");
+  await activeIs(page, null, ["Todo cambiado"], true);
 });
 
 test("a reload keeps the view active through the filters in the address alone", async () => {
@@ -239,6 +268,7 @@ test("a reload keeps the view active through the filters in the address alone", 
 
 test("browser history shows the view that equals that table", async () => {
   const page = await mount();
+  await withoutDocument(page);
   await saveView(page, "Primera");
   const first = window.location.href;
   await search(page, "pena");
@@ -270,6 +300,7 @@ test("deleting the active view keeps the filters, and Deshacer makes it active a
 
 test("each row keeps rename and delete reachable: shown on hover, keyboard focus, or a device without hover", async () => {
   const page = await mount();
+  await withoutDocument(page);
   await saveView(page, "Mi vista");
   await search(page, "pena");
   await saveView(page, "Otra vista");
@@ -294,6 +325,7 @@ test("each row keeps rename and delete reachable: shown on hover, keyboard focus
 
 test("rename happens in the row: Enter saves the name only, Escape cancels to the row, a duplicate says so under it", async () => {
   const page = await mount();
+  await withoutDocument(page);
   await saveView(page, "Mi vista");
   const original = (viewWrites(page, "POST")[0].body as { recipe: Recipe }).recipe;
   await search(page, "otra");
@@ -335,6 +367,7 @@ test("rename happens in the row: Enter saves the name only, Escape cancels to th
 test("delete asks nothing, and Deshacer recreates the view with its name and recipe", async () => {
   await mountToasts();
   const page = await mount();
+  await withoutDocument(page);
   const saved = await saveView(page, "Mi vista");
   await search(page, "pena");
   await openMenu(page);
@@ -357,6 +390,7 @@ test("delete asks nothing, and Deshacer recreates the view with its name and rec
 test("Deshacer restores a view that is not the table's without making it active", async () => {
   await mountToasts();
   const page = await mount();
+  await withoutDocument(page);
   await saveView(page, "Otra vista");
   await search(page, "pena");
   await saveView(page, "Mi vista");
@@ -373,6 +407,7 @@ test("a view chosen while Deshacer or a save is still writing stays active", asy
   let release = () => {};
   let held = false;
   const page = await mount({ viewWriteGate: () => held ? new Promise<void>((resolve) => { release = resolve; }) : undefined });
+  await withoutDocument(page);
   await saveView(page, "Otra vista");
   await search(page, "pena");
   await saveView(page, "Mi vista");
@@ -402,6 +437,7 @@ test("Deshacer pressed while a rename is still writing waits for it, then restor
   let release = () => {};
   let held = false;
   const page = await mount({ viewWriteGate: () => held ? new Promise<void>((resolve) => { release = resolve; }) : undefined });
+  await withoutDocument(page);
   await saveView(page, "Otra vista");
   await search(page, "pena");
   await saveView(page, "Mi vista");
@@ -421,6 +457,7 @@ test("Deshacer pressed while a rename is still writing waits for it, then restor
 test("a restored view that equals the table is the active one, not another view that took its name", async () => {
   await mountToasts();
   const page = await mount();
+  await withoutDocument(page);
   const other = await saveView(page, "Otra vista");
   await search(page, "pena");
   await saveView(page, "Mi vista");
@@ -442,6 +479,7 @@ test("a failed Deshacer says so and keeps Deshacer to try again", async () => {
   await mountToasts();
   let fail = false;
   const page = await mount({ viewWriteGate: () => { if (!fail) return undefined; fail = false; return Promise.reject(new TypeError("connection lost")); } });
+  await withoutDocument(page);
   await saveView(page, "Otra vista");
   await search(page, "pena");
   await saveView(page, "Mi vista");
@@ -477,6 +515,7 @@ async function retryUnconfirmed(page: Page) {
 test("a delete confirmed by Reintentar still offers Deshacer, which restores the view", async () => {
   await mountToasts();
   const { page, loseNextWrite } = await mountLosingNextWrite();
+  await withoutDocument(page);
   const saved = await saveView(page, "Mi vista");
   await openMenu(page);
   loseNextWrite();
@@ -496,6 +535,7 @@ test("a delete confirmed by Reintentar still offers Deshacer, which restores the
 test("a Deshacer confirmed by Reintentar restores the view and withdraws Deshacer", async () => {
   await mountToasts();
   const { page, loseNextWrite } = await mountLosingNextWrite();
+  await withoutDocument(page);
   await saveView(page, "Otra vista");
   await search(page, "pena");
   await saveView(page, "Mi vista");
@@ -512,6 +552,7 @@ test("a Deshacer confirmed by Reintentar restores the view and withdraws Deshace
 
 test("a save confirmed by Reintentar closes the menu, and the new view is the active one", async () => {
   const { page, loseNextWrite } = await mountLosingNextWrite();
+  await withoutDocument(page);
   await openMenu(page);
   await page.click(inMenu("Guardar vista actual"));
   const field = nameField()!;
@@ -525,6 +566,7 @@ test("a save confirmed by Reintentar closes the menu, and the new view is the ac
 
 test("a rename confirmed by Reintentar closes the name field and returns focus to the row", async () => {
   const { page, loseNextWrite } = await mountLosingNextWrite();
+  await withoutDocument(page);
   await saveView(page, "Mi vista");
   loseNextWrite();
   await rename(page, "Mi vista", "Nuevo nombre");
