@@ -169,6 +169,28 @@ const keptLink = (language: ArgusLanguage) => ["whatsapp-link", language];
 type Issued = { code: WhatsAppLinkCode; seconds: number; expired: boolean; language: ArgusLanguage; token: string };
 const remaining = (expires: string) => Math.max(0, Math.ceil((Date.parse(expires) - Date.now()) / 1000));
 
+/**
+ * The one order of everything that reads or changes the link. A read takes a turn when it leaves,
+ * and its answer or failure reaches the screen only while no later turn has.
+ */
+function linkTurns() {
+  let taken = 0;
+  let landed = 0;
+  return {
+    /** Returns the check a read makes when it comes back. A read that was stopped never passes it. */
+    leave(signal: AbortSignal) {
+      const turn = ++taken;
+      return () => {
+        if (signal.aborted || turn < landed) return false;
+        landed = turn;
+        return true;
+      };
+    },
+    /** The person's own act is later than every read still out. */
+    overtake() { landed = ++taken; },
+  };
+}
+
 /** `heldFiles` opens straight on Archivos sin negocio, as the bell's notice asks. */
 export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame & { heldFiles?: boolean }) {
   const { t, i18n } = useTranslation();
@@ -177,7 +199,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   const language = normalizeEnabledLanguage(i18n.resolvedLanguage);
   const cache = usePersonCache();
   const changed = useWorkspaceChanged();
-  const linkChanged = useEffectEvent(() => changed(WHATSAPP_LINK_CHANGED));
+  const [turns] = useState(linkTurns);
   const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(() => {
     const kept = cache.kept<WhatsAppLinkStatus>(keptLink(language));
     return kept ? { language, status: kept } : null;
@@ -195,6 +217,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     {heldLabel}{listCount ? <span className={`ml-2 align-middle ${countChip}`}>{listCount}</span> : null}
   </> : null, [heldLabel, listOpen, listCount]);
   function backToLink() {
+    turns.overtake();
     if (listCount !== null) {
       setAnswer(current => current && { ...current, status: { ...current.status, held_count: listCount } });
     }
@@ -218,41 +241,40 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   // `from`: an answer that lands makes a failed read's line stale. A failed action's line stays until the person acts.
   const [shown, setProblem] = useState<{ problem: WhatsAppLinkProblem; from: "read" | "action" } | null>(null);
   const problem = shown?.problem ?? null;
-  // The read this screen started last. Once a change's read that left after it lands, it has nothing left to say.
-  const asked = useRef<AbortController | null>(null);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const code = issued?.code;
-  const acceptedToken = issued?.token;
   const closeUnavailable = useEffectEvent(frame.onClose);
+  // Every read's answer reaches the screen here, so each one retires a code that can no longer link.
+  const land = useEffectEvent((asked: ArgusLanguage, next: WhatsAppLinkStatus) => {
+    setAnswer({ language: asked, status: next });
+    setProblem((last) => (last?.from === "read" ? null : last));
+    if (!issued) return;
+    if (next.linked) changed(WHATSAPP_LINK_CHANGED);
+    if (next.linked || !next.receiving_businesses.length || next.disclosure_token !== issued.token) setIssued(null);
+  });
 
   useEffect(() => {
-    const request = asked.current = new AbortController();
+    const request = new AbortController();
+    const lands = turns.leave(request.signal);
     getWhatsAppLink(language, request.signal).then((next) => {
-      if (!request.signal.aborted) setAnswer({ language, status: next });
+      if (lands()) land(language, next);
     }).catch((error) => {
-      if (request.signal.aborted) return;
+      if (!lands()) return;
       const failure = whatsAppLinkProblem(error);
       if (failure === "unavailable") { cache.forget(keptLink(language)); closeUnavailable(); }
       else setProblem({ problem: failure, from: "read" });
     });
     return () => request.abort();
-  }, [language, refresh, cache]);
+  }, [language, refresh, cache, turns]);
   // The person's notices changed, so the count of held files may have too. A failed read here keeps the last answer.
   useEffect(() => {
-    let request: AbortController | null = null;
+    const request = new AbortController();
     const stop = onNoticesChanged(() => {
-      request?.abort();
-      const mine = request = new AbortController();
-      const older = asked.current;
-      getWhatsAppLink(language, mine.signal).then((next) => {
-        if (mine.signal.aborted) return;
-        older?.abort();
-        setAnswer({ language, status: next });
-        setProblem((last) => (last?.from === "read" ? null : last));
-      }).catch(() => undefined);
+      const lands = turns.leave(request.signal);
+      getWhatsAppLink(language, request.signal).then((next) => { if (lands()) land(language, next); }).catch(() => undefined);
     });
-    return () => { stop(); request?.abort(); };
-  }, [language]);
+    return () => { stop(); request.abort(); };
+  }, [language, turns]);
 
   useEffect(() => {
     if (!code) return;
@@ -267,15 +289,12 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
       if (finalRead) clearInterval(timer);
       reading = true;
       nextPoll = Date.now() + 3000;
+      const lands = turns.leave(request.signal);
       try {
         const next = await getWhatsAppLink(language, request.signal);
-        if (request.signal.aborted) return;
-        setAnswer({ language, status: next });
-        setProblem(null);
-        if (next.linked) linkChanged();
-        if (next.linked || !next.receiving_businesses.length || next.disclosure_token !== acceptedToken) setIssued(null);
+        if (lands()) land(language, next);
       } catch (error) {
-        if (request.signal.aborted) return;
+        if (!lands()) return;
         const failure = whatsAppLinkProblem(error);
         if (failure === "unavailable") {
           setIssued(null);
@@ -294,13 +313,14 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     const timer = setInterval(tick, 1000);
     if (!remaining(code.expires_at)) void tick();
     return () => { clearInterval(timer); request.abort(); };
-  }, [code, language, acceptedToken]);
+  }, [code, language, turns]);
 
   async function createCode() {
     if (!status?.disclosure || !status.disclosure_token) return;
     setBusy(true);
     try {
       const next = await createWhatsAppLinkCode(language, status.disclosure_token);
+      turns.overtake();
       setIssued({ code: next, seconds: remaining(next.expires_at), expired: false, language, token: status.disclosure_token });
       setProblem(null);
     } catch (error) {
@@ -308,6 +328,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
       const failure = whatsAppLinkProblem(error);
       setProblem({ problem: failure, from: "action" });
       if (failure === "stale") {
+        turns.overtake();
         cache.forget(keptLink(language));
         setAnswer(null);
         setRefresh((value) => value + 1);
@@ -321,6 +342,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     setBusy(true);
     try {
       await unlinkWhatsApp();
+      turns.overtake();
       changed(WHATSAPP_LINK_CHANGED);
       cache.drop();
       setConfirmUnlink(false);
