@@ -131,6 +131,23 @@ test("a stored view equal to the default table is never the active one", async (
   await activeIs(page, null, ["Todo el mes"], true);
 });
 
+test("a first-version view is active once applied, a second click turns it off, and its table offers no save", async () => {
+  const fixture = createBusinessReportHttpFixture();
+  fixture.views.push({ id: fixtureId(4501), name: "Sin documento", version: 1, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+    recipe: { schema_version: 1, filters: { has_document: false }, sort: "date_desc" } as never });
+  const page = await mount({ reportFixture: fixture });
+  await activeIs(page, null, ["Sin documento"], true);
+  await choose(page, "Sin documento");
+  await page.settle(() => lastQuery(page).schema_version === 2 && lastQuery(page).filters.has_document === false);
+  await pause();
+  await activeIs(page, "Sin documento");
+  await choose(page, "Sin documento");
+  await page.settle(() => lastQuery(page).filters.has_document === null);
+  await activeIs(page, null, ["Sin documento"], true);
+  await withoutDocument(page);
+  await activeIs(page, "Sin documento");
+});
+
 test("a saved view holds no period, and the table it was saved from is that view", async () => {
   const page = await mount();
   await withoutDocument(page);
