@@ -132,6 +132,13 @@ export const viewRecipeSchema = reportRecipeSchema.transform((recipe) => {
   delete filters.period;
   return { ...recipe, filters } as ViewRecipe;
 });
+const asSet = (values: readonly string[]) => [...new Set(values)].sort();
+/** One recipe per table. Every filter list matches a row by membership and the hidden columns are a membership test too, so their order and repeats show nothing; column order and sort keep theirs. */
+export function canonicalViewRecipe(recipe: ViewRecipe): ViewRecipe {
+  const filters = Object.fromEntries(Object.entries(recipe.filters).map(([key, value]) => [key, Array.isArray(value) ? asSet(value) : value]));
+  const presentation = "presentation" in recipe && recipe.presentation ? { presentation: { ...recipe.presentation, hidden: asSet(recipe.presentation.hidden) } } : {};
+  return { ...recipe, filters, ...presentation } as ViewRecipe;
+}
 export const savedReportViewSchema = z.object({
   id: z.string().uuid(), name: viewName, recipe: viewRecipeSchema, version: z.number().int().positive(), created_at: z.string(), updated_at: z.string(),
 });

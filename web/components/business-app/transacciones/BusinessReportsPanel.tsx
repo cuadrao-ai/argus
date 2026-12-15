@@ -9,7 +9,7 @@ import { usePanelShell } from "@/components/chat/ChatWorkspace";
 import { isProgrammaticPop } from "@/lib/overlay-history";
 import { keepPreviousSearchAnswer, searchAfterPause } from "@/lib/search-request";
 import { businessReportRow, liveReportingTransport, recipeFromRequest, recordsPresentationToReport, recordsSortToReport, reportFailure, reportPresentationToRecords, restoreReportLocation, viewRequest, writeReportLocation, type ReportFailure, type ReportingTransport, type ViewWriteResult } from "@/lib/business-reporting-wire";
-import { currentReportRequest, queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, viewRecipeSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRequest, type ReportScope, type ReportViewCommand, type SavedReportView } from "@/lib/business-reports-api";
+import { canonicalViewRecipe, currentReportRequest, queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, viewRecipeSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRequest, type ReportScope, type ReportViewCommand, type SavedReportView } from "@/lib/business-reports-api";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { useBusiness } from "../BusinessWorkspace";
 import BusinessAddMenu from "../BusinessAddMenu";
@@ -294,8 +294,8 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const uncertain = state.viewOperation.kind === "failed" && state.viewOperation.problem.kind === "uncertain";
   const problem = (failure: ReportFailure, retry: () => void): ReactNode => <p role="alert" className="mb-3 text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">{t(`${REPORTING}${failure.kind === "access" ? "access_unavailable" : failure.kind === "version" ? "view_changed" : failure.kind === "uncertain" ? "uncertain_view" : "unavailable"}`)}{failure.kind !== "access" && failure.kind !== "conflict" ? <button type="button" className={quietButtonClass} onClick={retry}>{t(`${REPORTING}${failure.kind === "version" ? "refresh" : "retry"}`)}</button> : null}{failure.requestId ? <ReferenceCode reference={failure.requestId} /> : null}</p>;
   const defaultLayout = answer?.default_presentation ?? scopeData?.answer.default_presentation;
-  // Every comparison of a view with the table goes through here: the table a request shows, in one currency, the current schema and the server's layout where it names none, without the period.
-  const tableOf = (request: ReportRequest) => defaultLayout ? viewRecipeSchema.parse(recipeFromRequest(currentReportRequest(singleCurrency(request)), defaultLayout)) : null;
+  // Every comparison of a view with the table goes through here: the table a request shows, in one currency, the current schema and the server's layout where it names none, without the period, in canonical form.
+  const tableOf = (request: ReportRequest) => defaultLayout ? canonicalViewRecipe(viewRecipeSchema.parse(recipeFromRequest(currentReportRequest(singleCurrency(request)), defaultLayout))) : null;
   const shownView = tableOf(state.request);
   // A view as a click applies it: in the period and page size on screen, in one currency and the current schema, so a first-version view is one read too.
   const applied = (view: SavedReportView, shown: ReportRequest) => currentReportRequest(singleCurrency(viewRequest(view, shown)));

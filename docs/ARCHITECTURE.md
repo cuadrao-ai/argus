@@ -1017,8 +1017,11 @@ view whose table equals the table on screen, skipping any view that equals the
 default table. One function, `tableOf`, makes every side of that comparison:
 the request in one currency and the current schema (`currentReportRequest` in
 `web/lib/business-reports-api.ts`), with `default_presentation` where it names
-no layout, without the period (`viewRecipeSchema`, compared with
-`sameRecipe`). A first-version view therefore matches the table it applies. The
+no layout, without the period (`viewRecipeSchema`), with every filter list and
+the hidden columns sorted as sets (`canonicalViewRecipe`), compared with
+`sameRecipe`. Column order and sort keep their order, because the table shows
+it. A first-version view therefore matches the table it applies, and so does a
+table that names the same filters or hidden columns in another order. The
 default table is the empty request in the screen's period with the answer's
 `default_presentation`, the server's layout. A click on a view sends
 `viewRequest`, the view's recipe in the screen's period, in the current schema,

@@ -9,7 +9,7 @@ import { keepOwnListSearch } from "./fixtures/own-list-search";
 import { createBusinessReportHttpFixture, fixtureId } from "./fixtures/business-report-http-fixture";
 import { mountConnectedReport as mount, unmountConnectedReport as cleanup } from "./support/business-reports-connected";
 import { translate } from "./support/i18n-instance";
-import type { ReportRequest } from "@/lib/business-reports-api";
+import { reportRequestSchema, type ReportRequest } from "@/lib/business-reports-api";
 
 await keepOwnListSearch();
 
@@ -229,6 +229,43 @@ for (const change of ["filter", "search", "column", "order"] as const) test(`a $
     await page.settle(() => lastQuery(page).sort !== "amount_desc");
   }
   await activeIs(page, null, ["Mi vista"]);
+});
+
+async function showThenHide(page: Page, column: string) {
+  const setting = () => document.querySelector<HTMLInputElement>(`[data-column-setting="${column}"] input`)!;
+  await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
+  const shownBefore = setting().checked;
+  await page.click(setting());
+  await page.settle(() => setting().checked !== shownBefore);
+  await page.click(setting());
+  await page.settle(() => setting().checked === shownBefore);
+  await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
+}
+
+test("showing a hidden column and hiding it again keeps the default table and the active view", async () => {
+  const page = await mount();
+  await showThenHide(page, "fiscal_number");
+  await activeIs(page, null, [], true);
+  await withoutDocument(page);
+  await saveView(page, "Sin documento");
+  await showThenHide(page, "note");
+  await activeIs(page, "Sin documento");
+});
+
+const counterpartyKeys = ["101001577", "130000001"], expenseCodes = ["01", "02"];
+test.each([
+  ["counterparties", { counterparties: counterpartyKeys }, { counterparties: counterpartyKeys.toReversed() }, false],
+  ["expense types", { expense_types: expenseCodes }, { expense_types: expenseCodes.toReversed() }, false],
+  ["hidden columns", {}, {}, true],
+] as const)("a table that holds a view's %s in another order is that view", async (_field, saved, shown, reverseHidden) => {
+  const fixture = createBusinessReportHttpFixture();
+  const layout = fixture.controls.presentation;
+  fixture.views.push({ id: fixtureId(4510), name: "En otro orden", version: 1, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+    recipe: { schema_version: 2, filters: { currencies: ["DOP"], has_document: false, ...saved }, sort: "date_desc", presentation: layout, page_size: 25 } as never });
+  const initial = reportRequestSchema.parse({ schema_version: 2, filters: { currencies: ["DOP"], has_document: false, ...shown }, presentation: { ...layout, hidden: reverseHidden ? layout.hidden.toReversed() : layout.hidden } });
+  const page = await mount({ reportFixture: fixture, initial });
+  await page.settle(() => trigger()!.textContent === "En otro orden");
+  await activeIs(page, "En otro orden");
 });
 
 test("filters set by hand that equal a saved view make it the active one", async () => {
