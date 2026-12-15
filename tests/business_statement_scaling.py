@@ -33,6 +33,7 @@ SCREEN_READS = (
     ("GET /business/email", "GET", "/business/email", {}),
     ("GET /business/email/deliveries", "GET", "/business/email/deliveries", {}),
     ("GET /business/receipt-activity", "GET", "/business/receipt-activity", {}),
+    ("GET /business/notifications", "GET", "/business/notifications", {}),
 )
 
 

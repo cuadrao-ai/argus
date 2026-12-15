@@ -150,7 +150,7 @@ def test_a_late_reading_of_an_older_file_does_not_move_the_mark_back(apart: int)
 
     assert mark_read(store, person, [], {newer.id}, after) == 1
     mark_read(store, person, [], {older.id}, before)
-    assert store.held_file_read(person) == newer.id
+    assert store.held_file_read(person) == (newer.held_at, newer.id)
     assert notices(store, person, [], after)[0].unread is False
 
 

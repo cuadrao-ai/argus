@@ -218,7 +218,7 @@ def test_a_late_reading_of_an_older_file_does_not_move_the_mark_back(
     files_of = PostgresHeldFiles(PostgresDocumentStore(pool, InMemorySourceObjects()))
     store = PostgresNotificationStore(pool)
     mine = bell.as_person(sender)
-    (_, older), (_, newer) = sorted(
+    (_, older), (later, newer) = sorted(
         (minutes, hold(pool, sender, minutes)) for minutes in (0, apart)
     )
     # What a request that started before the newer file arrived still holds.
@@ -231,7 +231,7 @@ def test_a_late_reading_of_an_older_file_does_not_move_the_mark_back(
         "updated": 1
     }
     mark_read(store, sender, [], {older}, before)
-    assert store.held_file_read(sender) == newer
+    assert store.held_file_read(sender) == (START + timedelta(minutes=later), newer)
     assert mine.get("/notifications").json() == {
         "items": [held_notice(newer, 2, False)],
         "unread_count": 0,
@@ -276,9 +276,7 @@ def rows_received():
         yield received
 
 
-def test_the_bell_fetches_the_same_rows_however_many_files_have_left(
-    pool, people, bell
-):
+def test_the_bell_fetches_the_same_rows_however_many_files_have_left(pool, people, bell):
     sender, _ = people
     waiting = [hold(pool, sender, minutes) for minutes in (0, 2, 4)]
     mine = bell.as_person(sender)
@@ -427,7 +425,7 @@ def test_a_reading_belongs_to_its_person_and_goes_with_their_account(pool, peopl
     assert store.held_file_read(sender) is None
     store.read_held_file(sender, first, START)
     store.read_held_file(sender, later, START + timedelta(minutes=5))
-    assert store.held_file_read(sender) == later
+    assert store.held_file_read(sender) == (START + timedelta(minutes=5), later)
     assert store.held_file_read(other) is None
     with pool.connection() as db, db.transaction(force_rollback=True):
         db.execute("delete from auth.users where id=%s", (sender,))
@@ -445,4 +443,4 @@ def test_a_reading_that_names_no_held_file_gives_way(pool, people):
     store.read_held_file(sender, fake.uuid4(), START)
     waiting = hold(pool, sender, -5)
     store.read_held_file(sender, waiting, START - timedelta(minutes=5))
-    assert store.held_file_read(sender) == waiting
+    assert store.held_file_read(sender) == (START - timedelta(minutes=5), waiting)
