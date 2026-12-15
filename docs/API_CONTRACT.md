@@ -4354,9 +4354,11 @@ accept path recorded.
   While WhatsApp receiving is available and the caller's own WhatsApp files wait
   in Archivos sin negocio, one more item lists them: `{id, kind:
   whatsapp_files_waiting, count, unread}`. `count` is the caller's
-  `whatsapp_held_files` rows in state `held`; the web never counts. One function
-  (`waiting_count`) gives both this `count` and `held_count` in GET
-  `/api/v1/whatsapp/link`. The item
+  `whatsapp_held_files` rows in state `held` whose read has ended; the web never
+  counts. A file still being read is not in this item: one rule
+  (`held_read_pending`) decides it here and for `reading` in GET
+  `/api/v1/whatsapp/held-files`. `held_count` in GET `/api/v1/whatsapp/link`
+  counts every held row, so it can be higher while a file is read. The item
   lasts one waiting run, from a file held while none waited until none waits,
   and `id` is the newest waiting file, so it changes when a file arrives. A
   reading names the newest waiting file it read. The item is unread while its

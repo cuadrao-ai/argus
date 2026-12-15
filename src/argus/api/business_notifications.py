@@ -5,7 +5,7 @@ from argus.api.documents import NO_STORE, documents_service
 from argus.api.whatsapp import whatsapp_receiving_available
 from argus.domain.business.access import InMemoryAccessStore, PostgresAccessStore
 from argus.domain.business.notifications.config import notifications_available
-from argus.domain.business.notifications.held import HeldRun, waiting_run
+from argus.domain.business.notifications.held import HeldRun, open_run
 from argus.domain.business.notifications.inbox import ReadMarks
 from argus.domain.business.notifications.store import PostgresNotificationStore
 from argus.domain.ingestion.whatsapp.held import held_files
@@ -37,4 +37,4 @@ def held_run(person_id: str) -> HeldRun | None:
     documents = documents_service()
     if documents is None or not whatsapp_receiving_available():
         return None
-    return waiting_run(held_files(documents.store).list_for_user(person_id))
+    return open_run(held_files(documents.store), person_id, documents.hub.clock())
