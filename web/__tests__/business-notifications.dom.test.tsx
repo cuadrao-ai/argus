@@ -315,6 +315,29 @@ test("empty notifications without a Business name use generic account copy", asy
   } finally { await page.close(); }
 });
 
+for (const [bell, preview, mock] of [["the live bell", false, true], ["the design preview", true, false]] as const) {
+  test(`${bell} asks for its empty picture when it mounts, the same choices it draws once open`, async () => {
+    const BrowserImage = globalThis.Image;
+    const asked: HTMLImageElement[] = [];
+    globalThis.Image = class extends BrowserImage { constructor() { super(); asked.push(this); } };
+    const choices = (image: HTMLImageElement) => ({ sizes: image.sizes, srcset: image.srcset });
+    const page = await mount(1280, "es-419", preview, mock);
+    try {
+      await settle();
+      const early = asked.map(choices);
+      assert.equal(document.querySelectorAll("img").length, 0);
+      await click(page.trigger);
+      await settle();
+      const drawn = [...document.querySelectorAll<HTMLImageElement>('[data-notification-state="empty-all"] img')].map(choices);
+      assert.equal(drawn.length, 1);
+      assert.match(drawn[0].srcset, /quiet-bell\.png.* 96w,.* 256w,/);
+      assert.equal(drawn[0].sizes, "88px");
+      assert.deepEqual(early, drawn);
+      assert.equal(asked.length, 1);
+    } finally { await page.close(); globalThis.Image = BrowserImage; }
+  });
+}
+
 
 test("the bell asks for the person's notices and never for a sender list", async () => {
   const requests: string[] = [];

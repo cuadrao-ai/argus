@@ -1287,6 +1287,45 @@ must remain distinct when the backend is connected. Final dismissal moves focus
 to the empty heading; View all returns focus to the filter. Phones keep the shared
 content-sized bottom sheet.
 
+### Live bell (#2913)
+
+The bell is the person's, not the Business's. It lists the notices the server
+holds for that person from any Business, and it stays the same when the person
+switches Business. The server owns the list, its order and what was read.
+
+The dot means unseen notices. It shows while any notice is unread. A WhatsApp
+file that is still being read raises no dot. The dot pops once when a notice
+arrives. A dot that comes back with no new notice stays still. There is no
+sound and no other animation.
+
+The bell learns about a change by push, and never asks on a timer (Lucas,
+December 15, 2026). The server sends an empty message on the person's own
+private channel, and the bell then reads its list. The message carries no
+notice. The bell reads on these events and on nothing else:
+
+- The page loads.
+- The channel joins or rejoins.
+- The message arrives.
+- The person returns to the tab or to the window, or the browser comes back
+  online.
+- The person opens the bell.
+- The person assigns a file in Ajustes › WhatsApp.
+
+A hidden tab leaves the channel and asks nothing. When push is not available,
+the bell still reads on every event in the list, and it shows no state of its
+own for that.
+
+A read that fails keeps the last list and the dot, and the next event reads
+again. Only a first read that fails shows the failure line with Reintentar,
+because there is no list to keep.
+
+An invitation expires by the clock with no timer. Its row can stay until the
+next read, and the server refuses to accept it. For a person with no Business
+the bell opens by itself when a notice waits.
+
+The same message refreshes Archivos sin negocio in Ajustes › WhatsApp and its
+count. With the bell's switch off there is no bell and no channel.
+
 ### Personal invitation to Cuadrao, local design preview
 
 The account menu opens Invitar a Cuadrao with a hand-heart icon. This invitation

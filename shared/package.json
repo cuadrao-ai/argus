@@ -8,6 +8,7 @@
     "./business-name.json": "./cuadrao_shared/business_name.json",
     "./business-search-lists.json": "./cuadrao_shared/business_search_lists.json",
     "./filer-tax-id.json": "./cuadrao_shared/filer_tax_id.json",
+    "./notice-topic.json": "./cuadrao_shared/notice_topic.json",
     "./registros-split-purchases.json": "./cuadrao_shared/registros_split_purchases.json",
     "./receipt-part-media-types.json": "./cuadrao_shared/receipt_part_media_types.json",
     "./records-file-words.json": "./cuadrao_shared/records_file_words.generated.json",
