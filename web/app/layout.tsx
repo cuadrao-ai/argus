@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import type { Metadata, Viewport } from "next";
 import { WEB_APP_DESCRIPTION, WEB_APP_NAME } from "@/lib/app-brand";
 import "./globals.css";
@@ -42,15 +43,17 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = process.env.NODE_ENV === "development" ? (await headers()).get("x-nonce") : null;
   return (
     <html lang={documentLanguage(resolveLanguage({}), true)} suppressHydrationWarning className="antialiased h-full">
       <body className={`${spaceGrotesk.variable} ${inter.variable} min-h-full flex flex-col font-sans transition-colors duration-200`}>
         <ThemeProvider
+          nonce={nonce ?? undefined}
           attribute="class"
           defaultTheme="system"
           storageKey={THEME_STORAGE_KEY}

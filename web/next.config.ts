@@ -19,6 +19,7 @@ const devOrigins = (process.env.NEXT_DEV_ALLOWED_ORIGINS ?? "")
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  adapterPath: path.join(repoRoot, "web/script-hashes.mjs"),
   turbopack: { root: repoRoot },
   experimental: { useTypeScriptCli: false },
   env: { CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS: String(CHAT_RUNTIME_EVENT_TIMEOUT_MS / 1_000) },

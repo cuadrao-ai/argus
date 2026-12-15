@@ -30,7 +30,7 @@ declare global {
 }
 
 const TURNSTILE_SCRIPT_ID = "auth-turnstile-script";
-const TURNSTILE_SCRIPT_URL =
+export const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 export const LOCAL_QA_CAPTCHA_TOKEN = "argus-local-browser-qa";
 export const CAPTCHA_ACQUISITION_TIMEOUT_MS = 15_000;
