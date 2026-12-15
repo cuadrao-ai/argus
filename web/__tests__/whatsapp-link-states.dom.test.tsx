@@ -470,3 +470,23 @@ test("a failed unlink stays in the dialog and retries once", async () => {
   expect(requests.deletes).toBe(2);
   expect(document.querySelector('[role="alertdialog"]') === null).toBe(true);
 });
+
+type Page = Awaited<ReturnType<typeof open>>;
+test.each([
+  ["unlink", { linked: true }, async ({ click, requests }: Page) => {
+    await click("Desvincular número");
+    requests.nextDelete = Promise.resolve(new Response(null, { status: 503 }));
+    await click("Desvincular");
+  }, spanish.settings.whatsapp.problem_failed],
+  ["new code", { seconds: 0 }, async ({ click, requests }: Page) => {
+    await click("Vincular mi WhatsApp");
+    requests.limited = true;
+    await click("Obtener otro código");
+  }, spanish.settings.whatsapp.problem_rate_limited],
+] as const)("a change's read that lands keeps the failure line of the person's own %s", async (_, options, fail, line) => {
+  const page = await open(options);
+  await fail(page);
+  const reads = page.requests.reads;
+  await act(async () => noticesChanged());
+  expect([page.requests.reads - reads, document.querySelector('[role="alert"]')?.textContent]).toEqual([1, line]);
+});

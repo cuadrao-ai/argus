@@ -215,21 +215,25 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   const [lastIssued, setIssued] = useState<Issued | null>(null);
   const issued = lastIssued?.language === language ? lastIssued : null;
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<WhatsAppLinkProblem | null>(null);
+  // `from`: an answer that lands makes a failed read's line stale. A failed action's line stays until the person acts.
+  const [shown, setProblem] = useState<{ problem: WhatsAppLinkProblem; from: "read" | "action" } | null>(null);
+  const problem = shown?.problem ?? null;
+  // The read this screen started last. Once a change's read that left after it lands, it has nothing left to say.
+  const asked = useRef<AbortController | null>(null);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const code = issued?.code;
   const acceptedToken = issued?.token;
   const closeUnavailable = useEffectEvent(frame.onClose);
 
   useEffect(() => {
-    const request = new AbortController();
+    const request = asked.current = new AbortController();
     getWhatsAppLink(language, request.signal).then((next) => {
       if (!request.signal.aborted) setAnswer({ language, status: next });
     }).catch((error) => {
       if (request.signal.aborted) return;
       const failure = whatsAppLinkProblem(error);
       if (failure === "unavailable") { cache.forget(keptLink(language)); closeUnavailable(); }
-      else setProblem(failure);
+      else setProblem({ problem: failure, from: "read" });
     });
     return () => request.abort();
   }, [language, refresh, cache]);
@@ -239,8 +243,12 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     const stop = onNoticesChanged(() => {
       request?.abort();
       const mine = request = new AbortController();
+      const older = asked.current;
       getWhatsAppLink(language, mine.signal).then((next) => {
-        if (!mine.signal.aborted) setAnswer({ language, status: next });
+        if (mine.signal.aborted) return;
+        older?.abort();
+        setAnswer({ language, status: next });
+        setProblem((last) => (last?.from === "read" ? null : last));
       }).catch(() => undefined);
     });
     return () => { stop(); request?.abort(); };
@@ -273,7 +281,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
           setIssued(null);
           closeUnavailable();
         } else {
-          setProblem(failure);
+          setProblem({ problem: failure, from: "read" });
           if (failure === "setup_required") setIssued(null);
         }
       } finally {
@@ -298,7 +306,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     } catch (error) {
       setIssued(null);
       const failure = whatsAppLinkProblem(error);
-      setProblem(failure);
+      setProblem({ problem: failure, from: "action" });
       if (failure === "stale") {
         cache.forget(keptLink(language));
         setAnswer(null);
@@ -320,7 +328,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
       setRefresh((value) => value + 1);
       setProblem(null);
     } catch (error) {
-      setProblem(whatsAppLinkProblem(error));
+      setProblem({ problem: whatsAppLinkProblem(error), from: "action" });
     } finally {
       setBusy(false);
     }
