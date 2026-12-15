@@ -4076,8 +4076,12 @@ person starts their space, every route below except POST `/space` answers 404
     GET `/api/v1/business/spaces` lists every Business the caller may enter
     through a live grant, their own first: `{spaces: [{space_id, name,
     logo_url, grant_id, role: owner|accountant, capabilities, business_role,
-    permissions, access_seen}], closed_spaces, invitations_available,
+    permissions, access_seen, tax_id}], closed_spaces, invitations_available,
     can_start_business, notifications_available, countries}`; names come from the spaces.
+    `tax_id` is the Business's saved RNC or cédula, `{type: rnc|cedula, value}`
+    with digits only, read from `spaces.business_rnc` and
+    `spaces.business_tax_id_type` in the same statement as the grants; null
+    until one is saved. The «+ Agregar» menu copies it.
     `countries` lists the countries a new Business can be started in:
     `["DO"]` while `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is
     off (the default), `["DO", "US", "CA"]` while it is on. The web builds its

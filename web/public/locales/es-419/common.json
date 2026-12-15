@@ -34,6 +34,8 @@
     "close": "Cerrar",
     "collapse": "Contraer",
     "confirm": "Confirmar",
+    "copied": "Copiado",
+    "copy_value": "Copiar, {{value}}",
     "delete": "Eliminar",
     "done": "Listo",
     "error_occurred": "Ha ocurrido un error",

@@ -8,7 +8,7 @@ import type { ArgusLanguage } from "./language-features";
 import type { PersonName } from "./person-name";
 import type { SentBy } from "./sent-by";
 import { inheritedValueSchema, LISTO_GAPS, readBusinessDossier, type BusinessApprovalAction, type BusinessDossier, type BusinessDuplicateDecision, type BusinessFactPatch, type BusinessMontosReview, type BusinessRecordContext, type ListoGap, type RecordReadiness, type ShownSuggestions } from "./business-dossier";
-import type { DgiiDeclaration } from "./business-dgii";
+import type { DgiiDeclaration, TaxId } from "./business-dgii";
 import { onBusinessReadFailure, onSessionEnded } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
 import { resendRefusalSchema, type ResendRefusal } from "./business-invite-resend";
@@ -574,6 +574,8 @@ export type GrantedSpace = {
   capabilities: ("read" | "prepare" | "approve")[];
   /** Whether the one-time "you now have access" line was dismissed; always true for the own Business. */
   access_seen: boolean;
+  /** The Business's RNC or cédula, digits only; null or absent until one is saved. */
+  tax_id?: TaxId | null;
 };
 
 const directorySpace = z.object({
@@ -583,6 +585,7 @@ const directorySpace = z.object({
   permissions: z.array(z.enum(["read", "prepare", "approve", "manage", "assign_owner", "download", "export"])).optional(),
   capabilities: z.array(z.enum(["read", "prepare", "approve"])),
   access_seen: z.boolean(),
+  tax_id: z.object({ type: z.enum(["rnc", "cedula"]), value: z.string() }).strict().nullable().optional(),
 }).passthrough();
 const closedDirectorySpace = directorySpace.pick({ space_id: true, name: true, grant_id: true, role: true }).extend({
   closed_at: z.iso.datetime({ offset: true }), reopen_until: z.iso.datetime({ offset: true }),
