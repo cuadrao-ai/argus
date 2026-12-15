@@ -4365,7 +4365,7 @@ accept path recorded.
   that is not one of the caller's live notices changes nothing. A reading of
   the WhatsApp item only moves forward: a late request that names an older
   file never replaces a reading of a newer one.
-- `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults false. One availability function
+- `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults true. One availability function
   owns `notifications_available` in `GET /api/v1/business/spaces`, the route
   guards and the event writers. Disabled routes answer 404 before authentication
   and writers perform no writes. Responses use `Cache-Control: no-store`. The
