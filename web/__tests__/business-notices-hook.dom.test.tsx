@@ -158,6 +158,31 @@ test("any number of changes during a read ask for exactly one more read", async 
   expect(page.asked).toHaveLength(3);
 });
 
+test("changes and a removal during one read get exactly one more read between them", async () => {
+  const page = await mount();
+  await page.asked[0].answer([invitation(1), invitation(2)]);
+  await act(async () => page.notices().refresh());
+  await page.changed();
+  await act(async () => page.notices().remove("invite-1"));
+  await page.changed();
+  expect(page.asked).toHaveLength(2);
+
+  await page.asked[1].answer([invitation(1), invitation(2)]);
+  expect([page.asked.length, page.ids()]).toEqual([3, ["invite-2"]]);
+  await page.asked[2].answer([invitation(2)]);
+  await page.settle();
+  expect([page.asked.length, page.ids()]).toEqual([3, ["invite-2"]]);
+});
+
+test("a read that comes back after the hook unmounted starts no other", async () => {
+  const page = await mount();
+  await page.changed();
+  await page.leave();
+  await page.asked[0].answer([invitation(1)]);
+  await page.settle();
+  expect(page.asked).toHaveLength(1);
+});
+
 test("a return to the tab, the window or the network reads once, and a read in flight answers it", async () => {
   const page = await mount();
   await page.back("focus");

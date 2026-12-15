@@ -634,6 +634,22 @@ test("a change's read that left after an unlink lands, and the read that follows
   expect([page.requests.reads, page.shows().number, page.shows().held]).toEqual([3, false, 9]);
 });
 
+test("a change during an unlink is followed by a read that leaves after the unlink", async () => {
+  const page = await open({ linked: true, heldCount: 1 });
+  await page.click("Desvincular número");
+  const unlinked = Promise.withResolvers<Response>();
+  page.requests.nextDelete = unlinked.promise;
+  await page.click("Desvincular");
+  const reads = page.requests.reads;
+  await change(page);
+  expect([page.requests.reads - reads, page.shows().number]).toEqual([1, true]);
+
+  page.requests.linked = false;
+  page.requests.held = 9;
+  await act(async () => unlinked.resolve(new Response(null, { status: 204 })));
+  expect([page.requests.reads - reads, page.shows().number, page.shows().held]).toEqual([2, false, 9]);
+});
+
 test.each([
   ["an answer of a change's read", change, () => said({ held: 5 }), 1],
   ["an answer of the screen's read", back, () => said({ held: 5 }), 0],

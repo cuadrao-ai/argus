@@ -6,7 +6,9 @@ import { I18nextProvider } from "react-i18next";
 import i18next from "i18next";
 import WhatsAppHeldFiles from "@/components/settings/WhatsAppHeldFiles";
 import { clearToasts } from "@/components/business-app/foundation/toasts";
+import { ReadCacheContext } from "@/components/business-app/read-cache-context";
 import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
+import { createReadCache, NO_READ_CACHE } from "@/lib/read-cache";
 import spanish from "@/public/locales/es-419/common.json";
 import type { WhatsAppHeldFile } from "@/lib/whatsapp-link-api";
 
@@ -40,8 +42,8 @@ const held = (reason: WhatsAppHeldFile["reason"], reading = false): WhatsAppHeld
 });
 const businesses = ["Taller de prueba", "Colmado de prueba", "Imprenta de prueba"].map((name, i) => ({ name, space_id: String(i) }));
 
-/** `first` answers the first list read in place of the server; `network.next` does so for the next one. */
-async function open(files = [held("no_buyer_rnc")], receiving = businesses, first: Promise<Response> | null = null) {
+/** `first` answers the first list read in place of the server; `network.next` does so for the next one. `cache` is what the person's earlier visits kept. */
+async function open(files = [held("no_buyer_rnc")], receiving = businesses, first: Promise<Response> | null = null, cache = NO_READ_CACHE) {
   const submitted: unknown[] = [];
   const pending = Promise.withResolvers<Response>();
   const network = { listUnavailable: false, lists: 0, next: first };
@@ -66,9 +68,9 @@ async function open(files = [held("no_buyer_rnc")], receiving = businesses, firs
   document.body.append(host);
   root = createRoot(host);
   const counts: number[] = [];
-  await act(async () => root.render(<I18nextProvider i18n={i18n}>
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><ReadCacheContext.Provider value={cache}>
     <WhatsAppHeldFiles onBack={() => {}} onCountChange={count => counts.push(count)} />
-  </I18nextProvider>));
+  </ReadCacheContext.Provider></I18nextProvider>));
   return { pending, view, submitted, counts, network };
 }
 const button = (text: string) => [...document.querySelectorAll("button")].find(node => node.textContent === text)!;
@@ -336,4 +338,59 @@ test("a read the person asks for during an assign leaves after the assign, once"
     await act(async () => pending.resolve(new Response(null, { status: 204 })));
     expect([network.lists, counts.at(-1), failureLine()]).toEqual([3, 1, null]);
   } finally { jest.useRealTimers(); }
+});
+
+test("the answer of a read that was out when an assign started does not come back over the assign", async () => {
+  const { pending, view, network, counts } = await open([held("no_buyer_rnc"), held("no_match")], [businesses[0]]);
+  const before = Promise.withResolvers<Response>();
+  network.next = before.promise;
+  await act(async () => noticesChanged());
+  expect(network.lists).toBe(2);
+
+  await click([...document.querySelectorAll("button")].filter(node => node.textContent === "Asignar")[0]);
+  view.files = [held("no_match")];
+  await act(async () => pending.resolve(new Response(null, { status: 204 })));
+  expect([network.lists, counts.at(-1), reasonShown("no_buyer_rnc")]).toEqual([3, 1, false]);
+  await act(async () => before.resolve(Response.json({ files: [held("no_buyer_rnc"), held("no_match")], receiving_businesses: [businesses[0]] })));
+  expect([network.lists, counts.at(-1), reasonShown("no_buyer_rnc")]).toEqual([3, 1, false]);
+});
+
+test("with the list on screen, the one more read that a change gets fails without a word", async () => {
+  const { network, counts } = await open([held("no_buyer_rnc")]);
+  const during = Promise.withResolvers<Response>();
+  network.next = during.promise;
+  await act(async () => noticesChanged());
+  network.listUnavailable = true;
+  await act(async () => noticesChanged());
+  await act(async () => during.resolve(Response.json({ files: [held("no_buyer_rnc")], receiving_businesses: businesses })));
+  expect([network.lists, failureLine(), counts.at(-1)]).toEqual([3, null, 1]);
+});
+
+test("a change's read that lands keeps the failure line of the person's own assign", async () => {
+  const { pending, network } = await open([held("no_buyer_rnc")], [businesses[0]]);
+  await click(button("Asignar"));
+  await act(async () => pending.resolve(new Response(null, { status: 500 })));
+  expect([network.lists, failureLine()]).toEqual([2, spanish.settings.whatsapp.problem_failed]);
+
+  await act(async () => noticesChanged());
+  expect([network.lists, failureLine()]).toEqual([3, spanish.settings.whatsapp.problem_failed]);
+});
+
+test("a list kept from an earlier visit shows at once, and the read on opening still says so when it fails", async () => {
+  const kept = createReadCache();
+  await open([held("no_buyer_rnc")], businesses, null, kept);
+  await act(async () => root.unmount());
+
+  const { network } = await open([held("no_buyer_rnc")], businesses, Promise.resolve(unavailable()), kept);
+  expect([network.lists, failureLine(), reasonShown("no_buyer_rnc")]).toEqual([1, failureWithRetry, true]);
+});
+
+test("a read that comes back after the screen closed starts no other", async () => {
+  const first = Promise.withResolvers<Response>();
+  const { network } = await open([held("no_buyer_rnc")], businesses, first.promise);
+  await act(async () => noticesChanged());
+  const left = network.lists;
+  await act(async () => root.render(null));
+  await act(async () => first.resolve(Response.json({ files: [held("no_buyer_rnc")], receiving_businesses: businesses })));
+  expect(network.lists - left).toBe(0);
 });

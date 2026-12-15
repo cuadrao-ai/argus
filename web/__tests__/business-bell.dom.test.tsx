@@ -269,6 +269,20 @@ test("an invitation the server refuses to accept keeps its row, says so and turn
   expect(page.toast() === null).toBe(true);
 });
 
+test("a change's read that lands keeps the line of an accept the server refused", { timeout: 15000 }, async () => {
+  const { noticesChanged } = await import("@/lib/notice-nudges");
+  const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [invitation(1, "Panadería La Espiga", "admin")], acceptStatus: 409 });
+  await page.press(page.bell());
+  await page.press(page.button("Aceptar invitación", page.rows()[0]));
+  await page.until(() => page.rows()[0]?.querySelector('[role="alert"]') != null, "the refusal");
+  const lists = page.lists();
+  await act(async () => noticesChanged());
+  await page.until(() => page.lists() === lists + 1, "the change's read");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect([page.rows().length, page.rows()[0]?.querySelector('[role="alert"]')?.textContent ?? null, page.button("Aceptar invitación", page.rows()[0])?.disabled])
+    .toEqual([1, spanish.business_access.invitation_accept_failed, true]);
+});
+
 for (const role of ROLES) {
   test(`a page load as ${role} asks for the notices once and for no sender list`, { timeout: 15000 }, async () => {
     const page = await open({ spaces: [space(1, "Colmado Doña Rosa", role)], notices: [invitation(1, "Panadería La Espiga", "admin")] });
