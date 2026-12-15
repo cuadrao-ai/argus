@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import Image from "next/image";
 import { Bell, Check, CheckCheck, ChevronDown, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
@@ -12,6 +11,7 @@ import { quietButtonClass } from "../business-ui";
 import styles from "./business-notifications.module.css";
 import { forgetPendingInvite, pendingInviteId } from "@/lib/business-pending-invite";
 import BusinessInvitationNotices, { type AcceptedVia } from "./BusinessInvitationNotices";
+import QuietBellArt, { useQuietBellArtAhead } from "./QuietBellArt";
 import { useBusinessNotices } from "./useBusinessNotices";
 
 type Filter = "all" | "unread";
@@ -98,6 +98,7 @@ export default function BusinessNotifications({ businessId, businessName, previe
   const [read, setRead] = useState<Record<string, boolean>>({});
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({});
   const live = useBusinessNotices(!preview, person);
+  useQuietBellArtAhead();
   const [popped, setPopped] = useState(0);
   const [fresh, setFresh] = useState<readonly string[]>([]);
   const [linked, setLinked] = useState<string | null>(null);
@@ -205,7 +206,7 @@ export default function BusinessNotifications({ businessId, businessName, previe
           </div>
         </li>)}
       </ul> : <div className={styles.empty} data-notification-state={state}>
-        <div className={styles.emptyArt}><Image src="/images/notifications/quiet-bell.png" alt="" width={88} height={88} sizes="88px" /></div>
+        <div className={styles.emptyArt}><QuietBellArt /></div>
         <h3 ref={emptyHeadingRef} tabIndex={-1} className={styles.emptyTitle}>{t(state === "empty-all" ? "business.notifications.empty_all_title" : "business.notifications.empty_unread_title")}</h3>
         <p className={styles.emptyDescription}>{state === "empty-unread"
           ? t("business.notifications.empty_unread_body")
