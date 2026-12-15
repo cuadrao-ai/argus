@@ -172,6 +172,8 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ id: string; code: string } | null>(null);
   const request = useRef<AbortController | null>(null);
+  // A read the person asked for that no answer has landed for. The read that takes its place owes them the same answer.
+  const owed = useRef(false);
   const mutation = useRef<AbortController | null>(null);
   const toast = useRef<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -180,12 +182,13 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    owed.current ||= !unasked;
     try {
       const next = await getWhatsAppHeldFiles(controller.signal);
-      if (!controller.signal.aborted) { setData(next); setFailed(false); }
+      if (!controller.signal.aborted) { owed.current = false; setData(next); setFailed(false); }
     } catch {
-      // A read the person did not ask for keeps the last list and says nothing.
-      if (!controller.signal.aborted && !unasked) setFailed(true);
+      // A read the person did not ask for keeps the last list and says nothing, unless it owes them an answer.
+      if (!controller.signal.aborted && owed.current) setFailed(true);
     }
   }, []);
   const refresh = useCallback(() => read(false), [read]);
