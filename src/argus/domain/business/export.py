@@ -130,6 +130,16 @@ class ExportSnapshot:
 
 
 @dataclass(frozen=True)
+class ExportPackage:
+    """The handover ZIP and the snapshot facts its download is named from."""
+
+    content: bytes
+    business_name: str
+    business_rnc: str | None
+    captured_at: datetime
+
+
+@dataclass(frozen=True)
 class WindowSelection:
     """What one period's export holds, before any original is read."""
 
@@ -582,7 +592,7 @@ class _ActivityRevised(Exception):
     """A correction committed while the export was preparing originals."""
 
 
-def export_package(authority, context, period: ExportPeriod, objects) -> bytes:
+def export_package(authority, context, period: ExportPeriod, objects) -> ExportPackage:
     from argus.domain.business.authority import ActionError
 
     try:
@@ -597,7 +607,9 @@ def export_package(authority, context, period: ExportPeriod, objects) -> bytes:
         raise ActionError("stale_version", "stale_version") from None
 
 
-def _export_snapshot(authority, context, period: ExportPeriod, objects) -> bytes:
+def _export_snapshot(
+    authority, context, period: ExportPeriod, objects
+) -> ExportPackage:
     from loguru import logger
     from psycopg.rows import dict_row
 
@@ -886,4 +898,9 @@ def _export_snapshot(authority, context, period: ExportPeriod, objects) -> bytes
                 registry_from_config("dgii", postgres_rnc_fetch(lookup)),
             )
             authorize(connection, context.actor, context.grant_id).require("export")
-            return content
+            return ExportPackage(
+                content,
+                snapshot.business_name,
+                snapshot.business_rnc,
+                snapshot.captured_at,
+            )

@@ -25,6 +25,7 @@ from argus.domain.business.contracts.deletion import (
     DeletedDocument,
     DocumentActionResult,
 )
+from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.contracts.dossier import (
     BusinessDossier,
     DetailReadiness,
@@ -90,6 +91,8 @@ class GrantedSpaceInfo(_Wire):
     capabilities: list[Literal["read", "prepare", "approve"]]
     #: Whether the one-time "you now have access" line was dismissed; always true for the own Business.
     access_seen: bool
+    #: The Business's RNC or cédula; null until one is saved.
+    tax_id: TaxId | None = None
 
 
 class BusinessSpaces(_Wire):

@@ -4238,6 +4238,15 @@ paths:
           - type: string
             format: uuid
           - type: 'null'
+      - name: Accept-Language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Language for the file name. Send en or es-419 (default).
+        description: Language for the file name. Send en or es-419 (default).
       - name: X-Business-Grant
         in: header
         required: false
@@ -4261,6 +4270,11 @@ paths:
               schema:
                 type: string
                 format: binary
+          headers:
+            Content-Disposition:
+              description: Attachment with an ASCII filename fallback and a UTF-8 filename*.
+              schema:
+                type: string
         '403':
           description: The live grant does not permit reading this Business.
         '404':
@@ -14239,6 +14253,10 @@ components:
           type: array
         access_seen:
           type: boolean
+        tax_id:
+          anyOf:
+          - $ref: '#/components/schemas/TaxId'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:

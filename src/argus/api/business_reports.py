@@ -32,11 +32,11 @@ from argus.domain.business.authority import ActionContext, ActionError
 from argus.domain.business.reporting_file import (
     ExportPreview,
     ExportPreviewRequest,
-    FileLocale,
     RecordsExport,
     RecordsFile,
     content_disposition,
     export_file,
+    file_locale,
     preview_export,
 )
 from argus.domain.business.reporting_preferences import ReportInput
@@ -70,11 +70,6 @@ Language = Annotated[
     ),
 ]
 T = TypeVar("T")
-
-
-def _file_locale(language: str | None) -> FileLocale:
-    first_language = (language or "").split(",", 1)[0].split(";", 1)[0].strip().lower()
-    return "en" if first_language.split("-", 1)[0] == "en" else "es-419"
 
 
 def _run(request: Request, response: Response, operation: Callable[[], T]) -> T:
@@ -136,7 +131,7 @@ def preview_report_export(
             actor,
             body.report,
             business_name=actor.space_name,
-            locale=_file_locale(language),
+            locale=file_locale(language),
             bandeja=lambda: business_receipt_activity.bandeja_days(
                 grant_reader(request, context.service, actor)
             ),
@@ -179,7 +174,7 @@ def download_report(
             actor,
             body,
             business_name=actor.space_name,
-            locale=_file_locale(language),
+            locale=file_locale(language),
         )
 
     actor, built = _run(request, response, build)

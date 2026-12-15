@@ -735,7 +735,7 @@ def test_records_sheet_has_the_accountant_columns(actions):
     outcome = approve(service, context, draft, approved)
     assert outcome.outcome == "applied", outcome
 
-    blob = export_package(service.authority, context, receipt_period(), InMemorySourceObjects())
+    blob = export_package(service.authority, context, receipt_period(), InMemorySourceObjects()).content
 
     with ZipFile(io.BytesIO(blob)) as archive:
         text = archive.read("records.csv").decode("utf-8-sig")

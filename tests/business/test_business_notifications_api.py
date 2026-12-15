@@ -48,6 +48,16 @@ def test_switch_off_refuses_the_routes_and_the_directory_says_so(
     assert "notifications_available" not in alice.get("/workspace").json()
 
 
+def test_the_bell_is_on_when_the_switch_is_unset(
+    people: tuple[Owner, Owner],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alice, _ = people
+    monkeypatch.delenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", raising=False)
+    assert _bell(alice) == {"items": [], "unread_count": 0}
+    assert alice.get("/spaces").json()["notifications_available"] is True
+
+
 def test_an_invitee_with_no_business_sees_the_invitation_naming_its_business(
     people: tuple[Owner, Owner],  # noqa: F811
     invites_on: list[dict],  # noqa: F811
