@@ -13,7 +13,7 @@ export const clientSpace = { space_id: "client-admin", name: "Ferretería sinté
  * `uploadAnswers` script each file upload, in order; with none, the fixture's own upload answers.
  * When `spaces` are given, the person starts in the second one.
  */
-export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswers: Answer[] = [], addPart?: (draft: string, file: File) => Promise<AddedReceiptPart>, dossier?: BusinessDataSource["dossier"], prepareReceipt?: BusinessDataSource["prepareReceipt"]) {
+export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswers: Answer[] = [], addPart?: (draft: string, file: File) => Promise<AddedReceiptPart>, dossier?: BusinessDataSource["dossier"], prepareReceipt?: BusinessDataSource["prepareReceipt"], overrides?: Partial<BusinessDataSource>) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
@@ -43,6 +43,7 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
   }
   const source = {
     ...fixture,
+    ...overrides,
     ...(dossier ? { dossier } : {}),
     ...(prepareReceipt ? { prepareReceipt } : {}),
     ...(addPart ? { addPart, workspace: async () => {

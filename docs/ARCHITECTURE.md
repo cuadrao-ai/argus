@@ -1230,6 +1230,36 @@ while intake is off, because a Bandeja list reads them from stored rows.
 - CRUD operations
 - Detail fetches
 
+## Notice push (#2913)
+
+The bell learns by push that a person's notices changed. Nothing polls.
+
+- **Push.** The trigger function `argus_private.nudge_notices()` sends one
+  empty `changed` message on the private topic `notices:<user id>` for each
+  person whose notices a write changed. The send stores the message as a row
+  in the writer's own transaction, so a write that rolls back sends nothing.
+  A send that fails never fails the write. [The data model](DATA_MODEL.md)
+  § Notice nudges lists the triggers and the changes that send no nudge.
+- **One owner of notice facts.** A nudge carries no notice data. It tells the
+  listener to read GET `/api/v1/business/notifications` again. That read stays
+  the only source of the list, the count and the unread state.
+- **Events.** A listener must run no timer. It reads on page load, on every
+  channel join or rejoin, when the tab or the window returns, when the browser
+  comes back online, after the person's own action, on a nudge and on a click.
+  Reads are single-flight. A nudge that arrives during a read causes exactly
+  one more read.
+- **Fallback.** Push adds speed and is never required. When the channel is
+  refused or down, the same events still read. A failed read keeps the last
+  list and dot, and the next event reads again.
+- **Who may listen.** A signed-in person can listen to their own topic only,
+  and no client can send. One policy on `realtime.messages` is that rule.
+- **Idle cost.** Push adds no timer and no worker. A database without the push
+  schema skips the send. With `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` off
+  there is no bell and no channel. The triggers still store their rows, and
+  no client receives them.
+
+The API serves no socket. App data moves over REST only.
+
 ## Deferred: WebSockets
 
 Only introduce later if required for:

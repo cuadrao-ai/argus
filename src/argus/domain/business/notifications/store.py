@@ -95,10 +95,9 @@ class InMemoryNotificationStore:
                     ):
                         row.read_at = self.clock()
 
-    def held_file_read(self, recipient_user_id: str) -> str | None:
+    def held_file_read(self, recipient_user_id: str) -> tuple[datetime, str] | None:
         with self._lock:
-            read = self._held_read.get(recipient_user_id)
-            return read[1] if read else None
+            return self._held_read.get(recipient_user_id)
 
     def read_held_file(
         self, recipient_user_id: str, file_id: str, held_at: datetime
@@ -186,17 +185,19 @@ class PostgresNotificationStore:
                     (business_id, recipient_user_id, kind, subject_id),
                 )
 
-    def held_file_read(self, recipient_user_id: str) -> str | None:
-        """The held file this person's reading names. The column kept the name
-        ``run_id`` from when a reading named the run's first file."""
+    def held_file_read(self, recipient_user_id: str) -> tuple[datetime, str] | None:
+        """The place of the held file this person's reading names: when it was
+        held, then its id. The column kept the name ``run_id`` from when a
+        reading named the run's first file."""
 
         with self.pool.connection() as db:
             row = db.execute(
-                "select run_id::text from public.whatsapp_held_notice_reads"
-                " where user_id=%s",
+                "select h.held_at,h.id::text from public.whatsapp_held_notice_reads r"
+                " join public.whatsapp_held_files h on h.id=r.run_id"
+                " and h.user_id=r.user_id where r.user_id=%s",
                 (recipient_user_id,),
             ).fetchone()
-        return row[0] if row else None
+        return (row[0], row[1]) if row else None
 
     def read_held_file(
         self, recipient_user_id: str, file_id: str, held_at: datetime

@@ -32,7 +32,7 @@ class ReadMarks(Protocol):
         self, recipient_user_id: str, kind: Kind, subjects: Iterable[tuple[str, str]]
     ) -> None: ...
 
-    def held_file_read(self, recipient_user_id: str) -> str | None: ...
+    def held_file_read(self, recipient_user_id: str) -> tuple[datetime, str] | None: ...
 
     def read_held_file(
         self, recipient_user_id: str, file_id: str, held_at: datetime
@@ -83,7 +83,8 @@ def notices(
         for i in invitations
     ]
     if run is not None:
-        unread = marks.held_file_read(person_id) not in run.caught_up
+        place = marks.held_file_read(person_id)
+        unread = place is None or place < (run.newest_at, run.newest)
         notice = HeldFilesNotice(id=run.newest, count=run.count, unread=unread)
         dated.append(((run.started_at, run.newest), notice))
     return [notice for _, notice in sorted(dated, key=lambda d: d[0], reverse=True)]
