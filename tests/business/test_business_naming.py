@@ -1,4 +1,5 @@
 import pytest
+from argus.domain.business.space_name import MAX_NAME_LENGTH
 from argus.domain.business.spaces import InMemorySpaceStore
 
 
@@ -59,7 +60,7 @@ def test_invite_requires_custom_name_and_no_first_visit_prompt_exists(
     )
 
 
-@pytest.mark.parametrize("name", ["", " " * 4, "x" * 81])
+@pytest.mark.parametrize("name", ["", " " * 4, "x" * (MAX_NAME_LENGTH + 1)])
 def test_invalid_name_does_not_replace_current_name(biz, name):
     from tests.business.conftest import ALICE
 

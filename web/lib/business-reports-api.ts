@@ -17,7 +17,7 @@ const count = z.number().int().nonnegative();
 const minorNumber = z.number().refine(Number.isInteger);
 const family = z.enum(["sale", "purchase"]);
 /** A recorded row's place on the way to the DGII. A draft waits in the Bandeja and is no row here. */
-const stage = z.enum(["needs_review", "needs_fiscal_data", "ready_for_export", "exported"]);
+const stage = z.enum(["needs_review", "needs_fiscal_data", "ready_for_export"]);
 export type ReportStage = z.infer<typeof stage>;
 const documentKind = z.enum(["invoice", "receipt", "credit_note", "unknown"]);
 export const recordsCurrencySchema = z.enum(["DOP", "USD", "EUR"]);
@@ -118,7 +118,7 @@ export const reportAnswerSchema = z.object({
   excluded_unknown_dates: count, excluded_personal: z.object({ income: count, expense: count }).optional(),
   counterparties: z.array(z.object({ key: z.string(), labels: z.array(z.string()) })), categories: z.array(z.string()), expense_types: z.array(dgiiChoiceSchema).default([]),
   coverage_notes: z.array(z.string()),
-  overview: z.object({ not_ready: count, needs_review: count, needs_fiscal_data: count.optional(), ready_for_export: count, exported: count.optional(), export_lines: count.optional() }).optional(), effective_sort: reportSortSchema.optional(),
+  overview: z.object({ not_ready: count, needs_review: count, needs_fiscal_data: count.optional(), ready_for_export: count, export_lines: count.optional() }).optional(), effective_sort: reportSortSchema.optional(),
   sort_unavailable_reason: z.literal("amount_sort_requires_single_known_currency").nullable().optional(),
 });
 export const savedReportViewSchema = z.object({

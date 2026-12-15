@@ -1,0 +1,4 @@
+{
+ "indexable_token_min_length": 3,
+ "symbol_query_min_length": 2
+}

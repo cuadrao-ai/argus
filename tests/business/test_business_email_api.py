@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 from argus.api import email_intake as runtime_module
 from argus.api.documents import documents_service
+from argus.domain.business.space_name import MAX_NAME_LENGTH
 from argus.domain.ingestion.email_intake.store import InMemoryEmailStore
 from fastapi.testclient import TestClient
 
@@ -698,6 +699,12 @@ def test_owner_authorizes_one_sender_and_refuses_a_free_mail_domain(alice, runti
     assert payload["message"] == "Ese nombre no está disponible. Prueba otro."
     assert taken.recipient not in answer.text
     assert "ferreterianunez@" not in answer.text
+
+
+def test_alias_suggestion_takes_the_business_name_limit(alice: Owner, runtime) -> None:  # noqa: F811
+    longest = "x" * MAX_NAME_LENGTH
+    assert alice.get("/email/suggestion", name=longest).status_code == 200
+    assert alice.get("/email/suggestion", name=longest + "x").status_code == 422
 
 
 def test_alias_lookups_are_limited_for_the_owner(alice: Owner, runtime) -> None:  # noqa: F811

@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import businessName from "@cuadrao/shared/business-name.json";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { ErrorSummary, FormField, useFieldChecks } from "@/components/ui/FormField";
 import { saveBusinessName, type BusinessNamingState } from "@/lib/business-naming-api";
@@ -40,7 +41,7 @@ export default function BusinessNameDialog({ business, required, onSaved, onClos
     <form noValidate className="space-y-[13px] p-5" onSubmit={event => { event.preventDefault(); void save(); }}>
       <p className="text-[14px] text-[#56635e] dark:text-white/70">{t("business.naming.explanation", "Your accountant and your team will see it like this.")}</p>
       <ErrorSummary key={checks.attempt} title={t("common.form_summary", "Check these fields to continue:")} items={checks.summary.map(() => ({ id: `${id}-name`, label }))} />
-      <FormField ref={input} id={`${id}-name`} label={label} hint={t("business.naming.example", "For example, Colmado La Esquina")} error={checks.errorOf("name")} autoComplete="organization" value={name} onBlur={() => checks.blur("name")} onChange={event => setName(event.target.value)} maxLength={80} disabled={busy} />
+      <FormField ref={input} id={`${id}-name`} label={label} hint={t("business.naming.example", "For example, Colmado La Esquina")} error={checks.errorOf("name")} autoComplete="organization" value={name} onBlur={() => checks.blur("name")} onChange={event => setName(event.target.value)} maxLength={businessName.max_length} disabled={busy} />
       {failed ? (
         <div role="alert" className="flex items-start gap-2 text-[14px] leading-relaxed text-[#9e2f39] dark:text-[#ec9aa0]">
           <AlertCircle className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />

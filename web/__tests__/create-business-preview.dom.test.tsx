@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeAll, afterAll, test } from "bun:test";
+import businessName from "@cuadrao/shared/business-name.json";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });
@@ -67,6 +68,7 @@ test("creation validates required fields, restores drafts, and creates only afte
     const name = document.querySelector<HTMLInputElement>(
       'input[autocomplete="organization"]',
     )!;
+    assert.equal(name.maxLength, businessName.max_length);
     assert.equal(name.getAttribute("aria-invalid"), "true");
     assert.equal(page.created.length, 0);
     await page.change(name, "Nuevo Taller");

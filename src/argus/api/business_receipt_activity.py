@@ -77,7 +77,9 @@ def project(
                 standings,
                 part_origins=part_origins,
                 joinable=parts.joinable(
-                    tx, {key: standing.facts for key, standing in standings.items()}
+                    tx,
+                    {key: standing.facts for key, standing in standings.items()},
+                    {key: standing.sender for key, standing in standings.items()},
                 ),
             )
             if acknowledge_id:

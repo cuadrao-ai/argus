@@ -83,6 +83,13 @@ def printed_rnc(value: str) -> str:
     return value if match is None else _isolated(value, match)
 
 
+def printed_tax_id(value: str | None) -> str | None:
+    """The tax ID a receipt read printed for one party, without label or note text."""
+
+    printed = (value or "").strip()
+    return printed_rnc(printed) if printed else None
+
+
 def printed_ncf(value: str) -> str:
     """The NCF or e-CF number as printed, without label or note text around it.
     Same edge rule as printed_rnc. Characters are never padded, fixed or
