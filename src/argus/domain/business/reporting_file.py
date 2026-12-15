@@ -358,6 +358,7 @@ def _filename(
     period = resolve_period(request.filters.period, source.records, source.observed_at)
     return records_filename(
         business_name=business_name,
+        business_rnc=source.filer_rnc,
         families=request.filters.record_families,
         start=period.from_date or min(dates, default=None),
         end=period.to_date or max(dates, default=None),
@@ -509,6 +510,7 @@ def _safe_filename_part(value: str) -> str:
 def records_filename(
     *,
     business_name: str | None,
+    business_rnc: str | None,
     families: Sequence[Family],
     start: date | None,
     end: date | None,
@@ -529,7 +531,8 @@ def records_filename(
     )
     purpose = words["dgii" if mode == "dgii" else "records"]
     timestamp = observed_at.astimezone(ZoneInfo(CALENDAR)).strftime("%Y-%m-%d %H%M")
-    return f"{name} - {selection} - {purpose} - {timestamp}.{extension}"
+    parts = (name, business_rnc, selection, purpose, timestamp)
+    return " - ".join(part for part in parts if part) + f".{extension}"
 
 
 def content_disposition(filename: str) -> str:

@@ -679,6 +679,7 @@ def test_mixed_filename_label_and_ascii_fallback():
 
     filename = records_filename(
         business_name="Café 漢/Éxito",
+        business_rnc=None,
         families=("sale", "purchase"),
         start=date(2026, 8, 1),
         end=date(2026, 9, 30),

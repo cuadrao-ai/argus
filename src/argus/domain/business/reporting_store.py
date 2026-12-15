@@ -719,6 +719,8 @@ class ExportSource:
     rnc_registry: RncRegistrySnapshot = field(default_factory=RncRegistrySnapshot)
     country: str = DEFAULT_COUNTRY
     matching_ids: frozenset[str] = frozenset()
+    #: The Business's RNC or cédula digits the lines were checked against.
+    filer_rnc: str | None = None
 
 
 def read_export_source(
@@ -734,6 +736,7 @@ def read_export_source(
         rnc_registry,
         context.country,
         indexed,
+        snapshot.filer_rnc,
     )
 
 

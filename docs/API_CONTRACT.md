@@ -5442,7 +5442,10 @@ accept path recorded.
   accents. The server uses the selected Business name, the tab, the period,
   the export mode, and the time in `America/Santo_Domingo`. An example is
   `Café Unión - Compras 2026-11 - Registros - 2026-12-01 0915.xlsx`.
-  An unnamed Business uses the localized default. The period uses `YYYY-MM`
+  An unnamed Business uses the localized default. A Business with an RNC or
+  cédula has its digits after the name, as in
+  `Café Unión - 132764196 - Compras 2026-11 - Registros - 2026-12-01 0915.xlsx`.
+  The digits are the ones the export checks the 606 lines against. The period uses `YYYY-MM`
   for a full month, `YYYY-MM a YYYY-MM` for several full months, and
   `YYYY-MM-DD a YYYY-MM-DD` for a partial range. With no date filter the file
   uses the earliest and latest exported dates and omits the period when
