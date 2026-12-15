@@ -44,9 +44,8 @@ export function useBusinessNotices(enabled: boolean, person: string | null = nul
       fail: (error, speaks) => {
         if ((error as { status?: unknown } | null)?.status === 404) {
           setGone(true);
-          reads.current?.stop();
+          mine.stop();
         }
-        // A failed read keeps the last list and dot. With no list yet, the panel says so.
         if (speaks) setState({ load: "failed", items: [] });
       },
     });
@@ -92,7 +91,6 @@ export function useBusinessNotices(enabled: boolean, person: string | null = nul
     markBusinessNoticesRead(ids).catch(() => ids.forEach((id) => sent.current.delete(id)));
   }, []);
   const remove = useCallback((id: string) => {
-    // A read that left before this still lists the row.
     reads.current?.overtake();
     setState((current) => ({ ...current, items: current.items.filter((item) => item.id !== id) }));
   }, []);

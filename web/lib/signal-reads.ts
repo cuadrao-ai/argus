@@ -35,27 +35,24 @@ export function readTurns() {
 }
 
 export type SignalReads = {
-  /** The person asked. A read in flight answers, and its failure speaks. */
+  /** The screen waits for an answer, so a failed read speaks. A read in flight answers. */
   ask: () => void;
-  /** The page came back into view. A read in flight answers. */
+  /** A chance to read again. A read in flight answers. */
   look: () => void;
-  /** The answer changed on the server, so it takes a read that leaves after this moment. */
   changed: () => void;
   /** The person changed what the screen shows. A read in flight is older: it says nothing and one more leaves. */
   overtake: () => void;
   /**
-   * A write starts: the read in flight stops and none leaves. Returns the way to end the write.
-   * One read then leaves for all that was asked meanwhile, and the promise ends when it is back.
+   * A write starts. The read in flight stops and none leaves until the result is called.
+   * Then one read leaves, and the promise ends when it is back.
    */
   hold: () => () => Promise<void>;
-  /** The screen went away. The read in flight stops and says nothing. */
+  /** The read in flight stops and says nothing. The next call reads again. */
   stop: () => void;
 };
 
 type Screen<T> = {
-  /** An answer to show. It clears the line of a failed read, never the line of a failed act. */
   land: (answer: T) => void;
-  /** With `speaks` the screen says the read failed. Without it the screen keeps what it shows. */
   fail: (error: unknown, speaks: boolean) => void;
 };
 
@@ -63,15 +60,14 @@ type Screen<T> = {
 export function signalReads<T>(read: (signal: AbortSignal) => Promise<T>, screen: Screen<T>): SignalReads {
   const turns = readTurns();
   let out: AbortController | null = null;
-  // A read must leave after the one in flight.
-  let wanted = false;
+  let again = false;
   let owed = false;
   let shown = false;
   let held = false;
   const leave = async (): Promise<void> => {
     const mine = new AbortController();
     out = mine;
-    wanted = false;
+    again = false;
     const lands = turns.leave(mine.signal);
     const answer = await read(mine.signal).then((value) => ({ value }), (error: unknown) => ({ error }));
     if (out !== mine) return;
@@ -83,7 +79,7 @@ export function signalReads<T>(read: (signal: AbortSignal) => Promise<T>, screen
       shown = true;
       screen.land(answer.value);
     }
-    if (wanted && !out && !held) void leave();
+    if (again && !out && !held) void leave();
   };
   return {
     ask() {
@@ -92,12 +88,12 @@ export function signalReads<T>(read: (signal: AbortSignal) => Promise<T>, screen
     },
     look() { if (!out && !held) void leave(); },
     changed() {
-      if (out) wanted = true;
+      if (out) again = true;
       else if (!held) void leave();
     },
     overtake() {
       turns.overtake();
-      if (out) wanted = true;
+      if (out) again = true;
     },
     hold() {
       held = true;
@@ -113,7 +109,7 @@ export function signalReads<T>(read: (signal: AbortSignal) => Promise<T>, screen
     stop() {
       out?.abort();
       out = null;
-      wanted = false;
+      again = false;
       held = false;
     },
   };

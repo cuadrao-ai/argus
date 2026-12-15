@@ -180,7 +180,6 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
   const toast = useRef<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<number | null>(null);
-  // The person's notices changed, so a file may have come or gone.
   useEffect(() => onNoticesChanged(reads.changed), [reads]);
   const updateCount = useEffectEvent(onCountChange);
   const count = data?.files.length;

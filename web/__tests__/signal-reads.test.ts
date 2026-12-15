@@ -90,6 +90,22 @@ test("a: a write ends once, and not at all after the screen went away", async ()
   expect(gone.sent.length).toBe(0);
 });
 
+test("a: a screen that stops in its own failure gets no read after it, and reads again when asked", async () => {
+  const sent: (() => void)[] = [];
+  const reads = signalReads<string>(() => new Promise((_, reject) => { sent.push(() => reject(new Error("gone"))); }), {
+    land: () => {},
+    fail: () => reads.stop(),
+  });
+  reads.look();
+  reads.changed();
+  sent[0]();
+  await new Promise<void>((turn) => setTimeout(turn));
+  expect(sent.length).toBe(1);
+
+  reads.look();
+  expect(sent.length).toBe(2);
+});
+
 test("a: an act that passes a read leaves a read owed until one reaches the screen", () => {
   const turns = readTurns();
   const live = new AbortController().signal;
