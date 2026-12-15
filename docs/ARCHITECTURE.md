@@ -1004,13 +1004,32 @@ only. The Adjunto filter and the file's Adjunto column read `has_document`,
 any kept file, the original included. Both come from `projected_records`.
 
 **The address and saved views.** The request lives in the page address,
-scoped to the person and the Business, with the applied view's id
-(`writeReportLocation` and `restoreReportLocation` in
-`web/lib/business-reporting-wire.ts`). Saved views are private recipes of one
-person in one Business, in `src/argus/domain/business/reporting_views.py`,
-through `GET`, `POST`, `PATCH` and `DELETE` on `/business/report-views`. A
-write carries an `Idempotency-Key`, and a change or delete carries the view's
-`expected_version`.
+scoped to the person and the Business (`writeReportLocation` and
+`restoreReportLocation` in `web/lib/business-reporting-wire.ts`). Saved views
+are private recipes of one person in one Business, in
+`src/argus/domain/business/reporting_views.py`, through `GET`, `POST`, `PATCH`
+and `DELETE` on `/business/report-views`. A write carries an
+`Idempotency-Key`, and a change or delete carries the view's
+`expected_version`. A view's recipe has no period: `ViewFilters` drops a sent
+or stored one, and the answer never has one (#2918). A view belongs to the tab
+in its recipe's `record_families`. The browser keeps only the views of the tab
+on screen for the menu, the active view and the save offer, and the server
+holds no tab rule. The browser stores no active view. `ConnectedBusinessReports`
+derives it on each render: the first view of the tab whose table equals the
+table on screen, skipping any view that equals the default table. One function, `tableOf`, makes every side of that comparison:
+the request in one currency and the current schema (`currentReportRequest` in
+`web/lib/business-reports-api.ts`), with `default_presentation` where it names
+no layout, without the period (`viewRecipeSchema`), with every filter list and
+the hidden columns sorted as sets (`canonicalViewRecipe`), compared with
+`sameRecipe`. Column order and sort keep their order, because the table shows
+it. A first-version view therefore matches the table it applies, and so does a
+table that names the same filters or hidden columns in another order. The
+default table is the empty request on the screen's tab and in its period, with
+the answer's `default_presentation`, the server's layout. A click on a view sends
+`viewRequest`, the view's recipe in the screen's period, in the current schema,
+as one list read. A click on the active view sends the
+default table, also one list read, and never changes the tab. Save is offered
+only when the table is neither the default table nor a view of the tab.
 
 **The export file.** `src/argus/domain/business/reporting_file.py` builds both
 files. `preview_export` answers `POST /business/reports/export/preview`: the

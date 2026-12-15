@@ -97,7 +97,7 @@ export function RecordsToolbarPending({ options }: { options: ReactNode }) {
 
 export type ConnectedRecordsToolbar = { reportPeriod: ReportPeriod; catalogues?: ReportFilterCatalogues; applyFilters: (filters: PreviewFilters) => void; views: RecordsViews };
 
-export function RecordsToolbar({ connected, filter, onChange, period, setPeriod, options, onPreviewChange, onViewRestore, preferences, onPreferencesChange, appliedFilters, onFiltersChange, appliedPeriod, onPeriodChange }: { connected?: ConnectedRecordsToolbar; appliedPeriod?: Period; onPeriodChange?: (value: Period) => void; appliedFilters: PreviewFilters; onFiltersChange: (value: PreviewFilters) => void; preferences?: RecordsViewPreferences; onPreferencesChange?: (value: RecordsViewPreferences) => void; onPreviewChange?: () => void; onViewRestore?: () => void; filter: RecordsFilter; onChange: (filter: RecordsFilter) => void; period: Period; setPeriod: (period: PeriodKey | Period) => void; options: ReactNode }) {
+export function RecordsToolbar({ connected, defaultView, filter, onChange, period, setPeriod, options, onPreviewChange, onViewRestore, preferences, onPreferencesChange, appliedFilters, onFiltersChange, appliedPeriod, onPeriodChange }: { connected?: ConnectedRecordsToolbar; defaultView?: RecordsViewSelection; appliedPeriod?: Period; onPeriodChange?: (value: Period) => void; appliedFilters: PreviewFilters; onFiltersChange: (value: PreviewFilters) => void; preferences?: RecordsViewPreferences; onPreferencesChange?: (value: RecordsViewPreferences) => void; onPreviewChange?: () => void; onViewRestore?: () => void; filter: RecordsFilter; onChange: (filter: RecordsFilter) => void; period: Period; setPeriod: (period: PeriodKey | Period) => void; options: ReactNode }) {
   const { t } = useTransaccionesWords();
   const periodName = usePeriodLabel();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -116,25 +116,24 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
   const previewFilters = appliedFilters;
   const setPreviewFilters = onFiltersChange;
   const [views, setViews] = useState<SavedRecordsView[]>([]);
-  const [appliedViewId, setAppliedViewId] = useState<string | null>(null);
   const restoreView = (selection: RecordsViewSelection) => {
     onViewRestore?.();
     onPreviewChange?.();
     onChange(selection.record);
-    setPreviewPeriod(selection.period);
     setPreviewFilters(selection.filters);
     if (selection.preferences) onPreferencesChange?.(selection.preferences);
   };
   const applyFilters = (next: PreviewFilters) => { if (connected) connected.applyFilters(next); else { setPreviewFilters(next); onPreviewChange?.(); } };
-  const shown = (): RecordsViewSelection => structuredClone({ record: filter, period: previewPeriod, filters: previewFilters, preferences });
-  const applied = views.find((view) => view.id === appliedViewId);
+  const shown = (): RecordsViewSelection => structuredClone({ record: filter, filters: previewFilters, preferences });
+  const sampleActive = views.find((view) => !(defaultView && sameRecipe(view.selection, defaultView)) && sameRecipe(view.selection, shown()))?.id ?? null;
   const sampleViews: RecordsViews = {
     items: views,
-    applied: applied ? { id: applied.id, changed: !sameRecipe(applied.selection, shown()) } : null,
-    select: (id) => { const view = views.find((view) => view.id === id); if (view) { setAppliedViewId(id); restoreView(structuredClone(view.selection)); } },
-    save: async (name) => { const view = { id: crypto.randomUUID(), name, selection: shown() }; setViews((current) => [...current, view]); setAppliedViewId(view.id); return true; },
+    active: sampleActive,
+    canSave: !sampleActive && !(defaultView && sameRecipe(shown(), defaultView)),
+    select: (id) => { const view = views.find((view) => view.id === id); if (view) restoreView(structuredClone(view.selection)); },
+    reset: () => { if (defaultView) restoreView(structuredClone(defaultView)); },
+    save: async (name) => { setViews((current) => [...current, { id: crypto.randomUUID(), name, selection: shown() }]); return true; },
     rename: async (id, name) => { setViews((current) => current.map((view) => view.id === id ? { ...view, name } : view)); return true; },
-    saveChanges: async (id) => { const selection = shown(); setViews((current) => current.map((view) => view.id === id ? { ...view, selection } : view)); return true; },
     remove: async (id) => {
       const index = views.findIndex((view) => view.id === id);
       const view = views[index];

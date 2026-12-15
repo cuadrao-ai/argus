@@ -2,7 +2,7 @@ import { recordedReportAnswer } from "./fixtures/recorded-report-answer";
 import { describe, expect, test } from "bun:test";
 import { businessReportRow, createBusinessReportController, defaultReportRequest, recipeFromRequest, recordsPresentationToReport, reportPresentationToRecords, reportFailure, reportLocation, restoreReportLocation, type ReportingTransport } from "@/lib/business-reporting-wire";
 import type { ReportAnswer, ReportRequest, ReportViewCommand, SavedReportView } from "@/lib/business-reports-api";
-import { reportRequestSchema } from "@/lib/business-reports-api";
+import { reportRequestSchema, viewRecipeSchema } from "@/lib/business-reports-api";
 
 // Like the server, the answer returns the request's own layout when it sends one.
 const answer = (request: ReportRequest, count = 125): ReportAnswer => ({ ...recordedReportAnswer, presentation: request.schema_version === 2 && request.presentation ? request.presentation : recordedReportAnswer.presentation, items: [], matching_count: count, page: request.page, page_size: request.page_size, page_count: Math.ceil(count / request.page_size), totals: [], fingerprint: "a".repeat(64), captured_at: "2026-10-26", resolved_period: { from_date: null, to_date: null, calendar: "America/Santo_Domingo" }, excluded_unknown_dates: 0, counterparties: [], categories: [], coverage_notes: ["legal_cancellation_coverage_unavailable"] });
@@ -45,12 +45,12 @@ describe("Business report controller", () => {
     expect(requests.at(-1)?.filters.period).toEqual({ kind: "this_year" });
     expect(requests.at(-1)?.page).toBe(1);
   });
-  test("a v2 saved recipe preserves relative period, presentation, intended sort and saved size at page one", async () => {
+  test("a v2 saved recipe opens in the period on screen with its presentation, intended sort and saved size at page one", async () => {
     const request = reportRequestSchema.parse({ schema_version: 2, page: 4, page_size: 100, filters: { period: { kind: "last_month" } }, sort: "name_asc", presentation: { ...recordedReportAnswer.presentation, density: 40, hidden: ["attachment"] } });
-    const recipe = recipeFromRequest(request);
-    const controller = createBusinessReportController(scope, undefined, transport());
+    const recipe = viewRecipeSchema.parse(recipeFromRequest(request));
+    const controller = createBusinessReportController(scope, reportRequestSchema.parse({ filters: { period: { kind: "this_year" } } }), transport());
     await controller.openView({ id: "saved", name: "Compras", recipe, version: 3, created_at: "now", updated_at: "now" });
-    expect(controller.getSnapshot().request).toEqual({ ...request, page: 1 });
+    expect(controller.getSnapshot().request).toEqual({ ...request, filters: { ...request.filters, period: { kind: "this_year" } }, page: 1 });
     expect(recipe).not.toHaveProperty("page");
   });
   test("presentation round trips all columns and changes density without another query or page reset", async () => {

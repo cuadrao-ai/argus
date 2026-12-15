@@ -52,6 +52,7 @@ export async function fulfillSyntheticBusinessFallback(
     if (report.filters.period.kind !== "all" || report.sort !== "date_desc") throw new Error("Synthetic reports/query supports only all periods and date_desc");
     return route.fulfill({ json: reportAnswerSchema.parse({
       presentation: report.schema_version === 2 ? report.presentation ?? recordedAnswer.presentation : recordedAnswer.presentation,
+      default_presentation: recordedAnswer.default_presentation,
       columns: recordedAnswer.columns,
       items: [],
       overview: { not_ready: 0, needs_review: 0, needs_fiscal_data: 0, ready_for_export: 0 },

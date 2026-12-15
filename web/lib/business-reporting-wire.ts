@@ -56,6 +56,11 @@ export const recipeFromRequest = (request: ReportRequest, presentation?: ReportP
   const recipe = { schema_version: request.schema_version, filters: request.filters, sort: request.sort };
   return reportRecipeSchema.parse(request.schema_version === 2 ? { ...recipe, presentation: request.presentation ?? presentation, page_size: request.page_size } : recipe);
 };
+/** A saved view applied to the table on screen: its tab, filters, columns and order, in the screen's period, from page one. */
+export const viewRequest = (view: SavedReportView, shown: ReportRequest): ReportRequest => reportRequestSchema.parse({
+  ...view.recipe, filters: { ...view.recipe.filters, period: shown.filters.period }, page: 1,
+  page_size: view.recipe.schema_version === 2 ? view.recipe.page_size : shown.page_size,
+});
 export type ReportFailure = { kind: "access" | "version" | "conflict" | "unavailable" | "uncertain" | "failed"; code: string; requestId?: string };
 export function reportFailure(error: unknown, mutation = false): ReportFailure {
   const problem = error as ReportProblem | null;
@@ -73,7 +78,7 @@ export type ReportLoad =
   | { kind: "idle" | "loading" }
   | { kind: "ready"; answer: ReportAnswer }
   | { kind: "failed"; problem: ReportFailure };
-export type ViewLoad = { kind: "idle" | "loading" } | { kind: "ready"; items: SavedReportView[]; confirmed: boolean } | { kind: "failed"; problem: ReportFailure };
+export type ViewLoad = { kind: "idle" | "loading" } | { kind: "ready"; items: SavedReportView[] } | { kind: "failed"; problem: ReportFailure };
 export type ReportOperation = { kind: "idle" | "busy" } | { kind: "failed"; problem: ReportFailure } | { kind: "done" };
 export type ViewOperation = ReportOperation & { command?: ReportViewCommand };
 /** What one view write did: the saved view the server returned, or why it did not land. An unconfirmed write also carries `confirmed`, its outcome once a retry with its key is answered. */
@@ -97,7 +102,7 @@ export function createBusinessReportController(scope: ReportScope, initial = def
   const request = reportRequestSchema.parse(initial);
   const keptAnswer = cache.kept<ReportAnswer>(keptReport(request));
   const keptViews = cache.kept<SavedReportView[]>(KEPT_VIEWS);
-  let state: ReportState = { request, load: keptAnswer ? { kind: "ready", answer: keptAnswer } : { kind: "idle" }, views: keptViews ? { kind: "ready", items: keptViews, confirmed: false } : { kind: "idle" }, viewOperation: { kind: "idle" }, anchor: null, missingAnchor: false };
+  let state: ReportState = { request, load: keptAnswer ? { kind: "ready", answer: keptAnswer } : { kind: "idle" }, views: keptViews ? { kind: "ready", items: keptViews } : { kind: "idle" }, viewOperation: { kind: "idle" }, anchor: null, missingAnchor: false };
   const listeners = new Set<() => void>();
   let generation = 0;
   let queryVersion = 0;
@@ -140,7 +145,7 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       const items = snapshot.kind === "delete" ? existing.filter((view) => view.id !== snapshot.id) : saved ? [...existing.filter((view) => view.id !== saved.id), saved] : existing;
       viewsVersion += 1;
       cache.put(KEPT_VIEWS, items);
-      publish({ views: { kind: "ready", items, confirmed: true }, viewOperation: { kind: "done" } });
+      publish({ views: { kind: "ready", items }, viewOperation: { kind: "done" } });
       return answer(snapshot.key, { kind: "done", view: saved });
     } catch (error) {
       const problem = reportFailure(error, true);
@@ -239,7 +244,7 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       if (state.views.kind !== "ready") publish({ views: { kind: "loading" } });
       try {
         const items = await transport.listViews(scope, abort.signal);
-        if (!abort.signal.aborted && generation === currentGeneration && version === viewsVersion) { keep(items); publish({ views: { kind: "ready", items, confirmed: true } }); }
+        if (!abort.signal.aborted && generation === currentGeneration && version === viewsVersion) { keep(items); publish({ views: { kind: "ready", items } }); }
       } catch (error) {
         if (abort.signal.aborted || generation !== currentGeneration || version !== viewsVersion) return;
         const problem = reportFailure(error);
@@ -256,30 +261,28 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       return write;
     },
     retryView: (): Promise<ViewWriteResult | null> => state.viewOperation.kind === "failed" && state.viewOperation.problem.kind === "uncertain" && state.viewOperation.command ? controller.mutateView(state.viewOperation.command) : Promise.resolve(null),
-    openView: (view: SavedReportView) => controller.setRecipe(view.recipe),
+    openView: (view: SavedReportView) => controller.load(viewRequest(view, state.request)),
   };
   return controller;
 }
 export type BusinessReportController = ReturnType<typeof createBusinessReportController>;
 
-export function reportLocation(request: ReportRequest, anchor: string | null, viewId?: string | null): string {
+export function reportLocation(request: ReportRequest, anchor: string | null): string {
   const params = new URLSearchParams({ report: JSON.stringify(request) });
   if (anchor) params.set("report_row", anchor);
-  if (viewId) params.set("report_view", viewId);
   return params.toString();
 }
 /** The one writer of the report into the address bar. A step taken from an open sheet lands on the entry the sheet pushed; pushed on top, the sheet's closing back() would undo it. */
-export function writeReportLocation(request: ReportRequest, anchor: string | null, scopeKey: string, push: boolean, viewId: string | null): void {
+export function writeReportLocation(request: ReportRequest, anchor: string | null, scopeKey: string, push: boolean): void {
   const url = new URL(window.location.href);
-  new URLSearchParams(reportLocation(request, anchor, viewId)).forEach((value, key) => url.searchParams.set(key, value));
+  new URLSearchParams(reportLocation(request, anchor)).forEach((value, key) => url.searchParams.set(key, value));
   if (!anchor) url.searchParams.delete("report_row");
-  if (!viewId) url.searchParams.delete("report_view");
   url.searchParams.set("report_scope", scopeKey);
   if (url.href === window.location.href) return;
   const step = push && !consumeOverlayEntriesForNavigation();
   window.history[step ? "pushState" : "replaceState"](null, "", `${url.pathname}${url.search}`);
 }
-export function restoreReportLocation(params: URLSearchParams): { request: ReportRequest; anchor: string | null; viewId?: string } {
+export function restoreReportLocation(params: URLSearchParams): { request: ReportRequest; anchor: string | null } {
   try {
     const encoded = params.get("report");
     if (!encoded) return { request: defaultReportRequest(), anchor: params.get("report_row") };
@@ -294,7 +297,6 @@ export function restoreReportLocation(params: URLSearchParams): { request: Repor
         if (prefix) linked.sort = `${prefix}_${legacy.direction}`;
       }
     }
-    const viewId = params.get("report_view");
-    return { request: reportRequestSchema.parse(linked), anchor: params.get("report_row"), ...(viewId ? { viewId } : {}) };
+    return { request: reportRequestSchema.parse(linked), anchor: params.get("report_row") };
   } catch { return { request: defaultReportRequest(), anchor: null }; }
 }

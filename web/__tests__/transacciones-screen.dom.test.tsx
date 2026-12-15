@@ -718,7 +718,8 @@ test("local header and phone sorts share preference state, reset pages and resto
     assert.equal(page.records()[0].dataset.recordId, "sort-0");
     await page.act(async () => { surface.style.setProperty("--records-narrow", "0"); window.dispatchEvent(new Event("resize")); });
     assert.equal(document.querySelector('th[data-col="gross_amount"]')?.getAttribute("aria-sort"), "ascending");
-    await page.click(document.querySelector('button[aria-label="Vistas: Por nombre"]')); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Por nombre")!);
+    assert.ok(document.querySelector('button[aria-label="Vistas: Por nombre"]') === null, "another sort turns the view off");
+    await clickText("Vistas"); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Por nombre")!);
     assert.equal(document.querySelector('th[data-col="counterparty"]')?.getAttribute("aria-sort"), "ascending");
     assert.equal(page.records()[0].dataset.recordId, "sort-0"); assert.equal(footer().dataset.page, "1");
     await page.unmount();

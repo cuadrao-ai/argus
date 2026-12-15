@@ -8,7 +8,7 @@ from argus.api.business_drafts import DraftContext, require_drafts
 from argus.api.business_reports import router as reports_router
 from argus.api.documents import require_saved_documents
 from argus.domain.business.reporting_preferences import ReportRecipeV2
-from argus.domain.business.reporting_views import list_views
+from argus.domain.business.reporting_views import ViewRecipeV2, list_views
 from argus.domain.business.spaces import PostgresSpaceStore
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -77,7 +77,10 @@ def test_v2_requires_explicit_version_and_private_preferences_restore(
     )
     assert response.status_code == 201, response.text
     reread = http.get("/business/report-views").json()[0]
-    assert reread["recipe"] == recipe.model_dump(mode="json")
+    assert reread["recipe"] == ViewRecipeV2.model_validate(
+        recipe.model_dump()
+    ).model_dump(mode="json")
+    assert "period" not in reread["recipe"]["filters"]
     viewer = viewer_context(service, context, users["other"])
     assert list_views(service.authority, viewer) == ()
     with service.authority.pool.connection() as db:
