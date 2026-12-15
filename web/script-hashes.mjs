@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { scriptHashFile } from "./build-output.mjs";
 
 // Hash only trusted build output, never HTML from a live request.
 export function inlineHashes(html) {
@@ -33,7 +33,7 @@ const adapter = {
     if (missing) pages["/404"] = inlineHashes(await readFile(missing.filePath, "utf8"));
     const shared = layoutHashes(pages);
     const routes = outputs.appPages.map(page => page.pathname);
-    await writeFile(join(distDir, "script-hashes.json"), JSON.stringify({ pages, shared, routes }));
+    await writeFile(scriptHashFile(distDir), JSON.stringify({ pages, shared, routes }));
   },
 };
 

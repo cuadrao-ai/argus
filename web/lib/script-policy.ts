@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { scriptHashFile } from "../build-output.mjs";
 import { TURNSTILE_SCRIPT_URL } from "./auth-captcha";
 
 export const SCRIPT_REPORT = "Content-Security-Policy-Report-Only";
@@ -10,9 +10,7 @@ let built: ScriptHashes | undefined;
 
 export function scriptPolicy(pathname: string) {
   if (process.env.NODE_ENV === "production") {
-    built ??= JSON.parse(readFileSync(
-      join(process.cwd(), process.env.NEXT_DIST_DIR ?? ".next", "script-hashes.json"), "utf8",
-    )) as ScriptHashes;
+    built ??= JSON.parse(readFileSync(scriptHashFile(), "utf8")) as ScriptHashes;
   }
   return policyForPage(pathname, built);
 }

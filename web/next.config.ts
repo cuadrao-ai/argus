@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import { distDir } from "./build-output.mjs";
 import { CHAT_RUNTIME_EVENT_TIMEOUT_MS } from "./lib/chat-runtime-timeout";
 
 // Turbopack refuses a symlinked package.json and will not read a linked package
@@ -36,7 +37,7 @@ const nextConfig: NextConfig = {
       ],
     }];
   },
-  distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  distDir,
   allowedDevOrigins: ["127.0.0.1", "localhost", ...devOrigins],
 };
 
