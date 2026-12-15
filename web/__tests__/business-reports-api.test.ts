@@ -141,18 +141,19 @@ describe("Business report transport", () => {
       expect(new Headers(calls[1].options.headers).get("Accept-Language")).toBe(language);
     } finally { i18n.resolvedLanguage = previous; }
   });
-  test("private view CRUD preserves preset, expected version and replay key, including an empty DELETE", async () => {
+  test("private view CRUD reads and writes no period, and keeps expected version and replay key, including an empty DELETE", async () => {
     const recipe = reportRequestSchema.parse({ filters: { period: { kind: "this_month", from_date: null, to_date: null } } });
     if (recipe.schema_version !== 1) throw new Error("Expected v1 recipe");
     const { page, page_size, ...savedRecipe } = recipe;
     expect([page, page_size]).toEqual([1, 25]);
     const view = { id: "00000000-0000-4000-8000-000000000002", name: "Compras", recipe: savedRecipe, version: 2, created_at: "2026-10-26", updated_at: "2026-10-26" };
     respond([view]);
-    expect((await listBusinessReportViews(scope))[0].recipe.filters.period.kind).toBe("this_month");
+    expect(Object.hasOwn((await listBusinessReportViews(scope))[0].recipe.filters, "period")).toBe(false);
     const calls = respond(view);
     await mutateBusinessReportView(scope, { kind: "update", id: view.id, key: "same-command", body: { name: view.name, recipe: savedRecipe, expected_version: 1 } });
     expect(new Headers(calls[0].options.headers).get("Idempotency-Key")).toBe("same-command");
     expect(JSON.parse(String(calls[0].options.body)).expected_version).toBe(1);
+    expect(Object.hasOwn(JSON.parse(String(calls[0].options.body)).recipe.filters, "period")).toBe(false);
     const deleted = respond(null, 204);
     expect(await mutateBusinessReportView(scope, { kind: "delete", id: view.id, key: "delete-command", body: { expected_version: 2 } })).toBeNull();
     expect(deleted[0].options.method).toBe("DELETE");

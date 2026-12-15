@@ -189,7 +189,7 @@ test("saved views persist only recipes, rename with versions, restore page one a
   assert.equal(saved.schema_version, 2); assert.ok(saved.presentation); assert.equal(saved.page_size, 25); assert.equal(saved.page, undefined); assert.equal(saved.totals, undefined);
   await page.type(document.querySelector('input[type="search"]')!, "pena");
   await page.settle(() => document.querySelectorAll("tbody tr").length === 1);
-  await page.click(page.button("Vistas: Mi vista")); await page.click(viewRowInOpenMenu("Mi vista"));
+  await page.click(page.button("Vistas")); await page.click(viewRowInOpenMenu("Mi vista"));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "1" && document.querySelectorAll("tbody tr").length === 25);
   assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')!.value, "");
   await page.click(page.button("Vistas: Mi vista")); await page.click(page.button("Renombrar Mi vista"));
@@ -749,7 +749,9 @@ test("selecting a saved Fiscal view discards the prior status snapshot", async (
   await page.type(document.querySelector('input[maxlength="120"]')!, "Fiscales");
   await page.click(page.button("Guardar"));
   await page.settle(() => page.fixture.views.length === 1 && !document.querySelector('input[maxlength="120"]'));
-  await page.click(page.button("Vistas: Fiscales"));
+  await page.type(document.querySelector<HTMLInputElement>('input[type="search"]')!, "pena");
+  await page.settle(() => sentFilters(page).some((filters) => filters.q === "pena") && page.button("Vistas") !== undefined);
+  await page.click(page.button("Vistas"));
   await page.click(viewRowInOpenMenu("Fiscales"));
   await page.settle(() => !fiscalCard().disabled);
   await page.click(fiscalCard());

@@ -2410,15 +2410,24 @@ says so. A new sort returns to page one.
 **Pages.** The footer shows the range, such as "1–25 de 80 registros", the
 page buttons and 25, 50 or 100 rows per page.
 
-**Saved views.** Vistas keeps the person's named views for this Business on
-the server. A view holds the tab, period, Moneda, filters, search, sort,
-columns, row height and page size. The applied view shows a check, and the
-Vistas bookmark fills green. When the table no longer matches the applied
-view, the view says "Con cambios", and the menu offers to save the changes
-into it or save a new view. Two views cannot share a name. Each view has
-rename and delete on hover, and delete offers Deshacer in a toast. Reload and
-Back keep the applied view and its table (#2847). A view that no longer exists
-quietly returns Registros to its default list.
+**Saved views.** A view is a one-click shortcut to a set of filters (#2918).
+Vistas keeps the person's named views for this Business on the server. A
+view holds the tab, Moneda, filters, search, sort, columns, row height and
+page size. It never holds the period: the month chooser alone owns it.
+
+- A click on a view applies it to the month on screen. The button shows the
+  view's name, the view shows a check, and the Vistas bookmark fills green.
+- The active view is the first view that equals the table, the period
+  aside. Filters set by hand that equal a view make it active. Nothing
+  stores the active view, so reload and Back show the view the table equals.
+- New or changed rows keep the view on. A change to a filter, the search, a
+  column or the order turns it off, and the button goes back to Vistas.
+- "Limpiar filtros", or a click on the active view, turns it off. Both clear
+  the filters the same way.
+- "Guardar vista actual" shows only when no view equals the table, so two
+  views never hold the same table. Two views cannot share a name.
+- Each view has rename and delete on hover. Delete keeps the filters on
+  screen and offers Deshacer in a toast, which brings the view back.
 
 **Empty lists.** A selection with no records shows the first-run empty state
 for the tab. Filters with no match offer to clear them. A search with no match

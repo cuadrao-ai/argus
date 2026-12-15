@@ -121,8 +121,16 @@ export const reportAnswerSchema = z.object({
   overview: z.object({ not_ready: count, needs_review: count, needs_fiscal_data: count.optional(), ready_for_export: count, export_lines: count.optional() }).optional(), effective_sort: reportSortSchema.optional(),
   sort_unavailable_reason: z.literal("amount_sort_requires_single_known_currency").nullable().optional(),
 });
+type WithoutPeriod<Recipe> = Recipe extends { filters: infer Filters } ? Omit<Recipe, "filters"> & { filters: Omit<Filters, "period"> } : never;
+/** What a saved view holds: the tab, filters, columns and order. The month chooser alone owns the period, so a view never carries one. */
+export type ViewRecipe = WithoutPeriod<z.infer<typeof reportRecipeSchema>>;
+export const viewRecipeSchema = reportRecipeSchema.transform((recipe) => {
+  const filters: Partial<typeof recipe.filters> = { ...recipe.filters };
+  delete filters.period;
+  return { ...recipe, filters } as ViewRecipe;
+});
 export const savedReportViewSchema = z.object({
-  id: z.string().uuid(), name: viewName, recipe: reportRecipeSchema, version: z.number().int().positive(), created_at: z.string(), updated_at: z.string(),
+  id: z.string().uuid(), name: viewName, recipe: viewRecipeSchema, version: z.number().int().positive(), created_at: z.string(), updated_at: z.string(),
 });
 export type ReportPeriod = z.infer<typeof reportPeriodSchema>;
 export type ReportPresentation = z.infer<typeof reportPresentationSchema>;
@@ -227,7 +235,7 @@ export async function downloadRecordsExport(scope: ReportScope, report: ReportRe
 export function listBusinessReportViews(scope: ReportScope, signal?: AbortSignal): Promise<SavedReportView[]> {
   return json(scope, "/business/report-views", z.array(savedReportViewSchema), { signal }, "resource");
 }
-const viewWriteSchema = z.strictObject({ name: viewName, recipe: reportRecipeSchema });
+const viewWriteSchema = z.strictObject({ name: viewName, recipe: viewRecipeSchema });
 export type ReportViewWrite = z.infer<typeof viewWriteSchema>;
 export type ReportViewCommand =
   | { kind: "create"; key: string; body: ReportViewWrite }

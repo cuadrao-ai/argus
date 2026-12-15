@@ -2050,7 +2050,8 @@ from the current name.
 `20261026013716_business_saved_report_views.sql` adds two private preference
 relations. `argus_private.business_saved_report_views` stores UUID `id`,
 `space_id`, `actor_id`, trimmed `name`, strict version-1 `recipe` JSON (filters,
-relative/fixed period, ordered columns and sort), monotonic `version`, and
+ordered columns and sort; no period since #2918, and a stored one is read as
+absent), monotonic `version`, and
 created/updated timestamps. It stores no financial rows or cached report result.
 The `(actor_id, space_id, id)` index serves the private list.
 

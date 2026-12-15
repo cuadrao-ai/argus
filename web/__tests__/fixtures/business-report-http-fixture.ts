@@ -150,10 +150,10 @@ export function createBusinessReportHttpFixture() {
       const current = views.find((view) => view.id === id);
       if (method !== "POST" && (!current || current.version !== command.expected_version)) return problem(409, "business_report_view_changed");
       if (method === "DELETE") { views.splice(views.indexOf(current!), 1); return new Response(null, { status: 204 }); }
-      // Period in the server's saved-view response serializes absent bounds as null.
-      const recipe = command.recipe!;
-      const period = { from_date: null, to_date: null, ...recipe.filters.period };
-      const saved = { id: current?.id ?? fixtureId(9000 + createdViews++), name: command.name!, recipe: { ...recipe, filters: { ...recipe.filters, period } }, version: (current?.version ?? 0) + 1, created_at: "2026-10-26T12:00:00Z", updated_at: "2026-10-26T12:00:00Z" };
+      // Like the server, a view never stores or answers a period.
+      const filters: Partial<ReportRequest["filters"]> = { ...command.recipe!.filters };
+      delete filters.period;
+      const saved = { id: current?.id ?? fixtureId(9000 + createdViews++), name: command.name!, recipe: { ...command.recipe!, filters }, version: (current?.version ?? 0) + 1, created_at: "2026-10-26T12:00:00Z", updated_at: "2026-10-26T12:00:00Z" };
       if (current) views.splice(views.indexOf(current), 1, saved); else views.push(saved);
       return Response.json(saved, { status: current ? 200 : 201 });
     }

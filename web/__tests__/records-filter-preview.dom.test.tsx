@@ -270,7 +270,8 @@ test("desktop kind lives in tabs and saved views restore its controlled value", 
     await page.click(document.querySelector('[role="dialog"] button[type="submit"]'));
     await page.click(page.button("Ventas"));
     assert.equal(search.value, "Nube");
-    await page.click(document.querySelector('button[aria-label="Vistas: Gastos de Nube"]')); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Gastos de Nube"));
+    assert.ok(document.querySelector('button[aria-label="Vistas: Gastos de Nube"]') === null, "another tab no longer equals the view");
+    await page.click(page.button("Vistas")); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Gastos de Nube"));
     assert.equal(document.querySelector('[data-testid="applied-record-kind"]')?.textContent, "gasto");
     assert.equal(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent, "Compras");
     await page.click(page.button("Limpiar búsqueda"));

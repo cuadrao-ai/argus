@@ -5493,10 +5493,11 @@ accept path recorded.
   replays; changed command is 409 `idempotency_conflict`. A stale version is 409
   `business_report_view_changed`; another actor/Business's ID is 404. The recipe
   stores schema version, filters, columns/order and supported sort only. It stores
-  no page, result, count, fingerprint or authority. Open by submitting the returned
-  recipe to the query endpoint: current results at page 1. Relative periods remain
-  relative; custom dates remain fixed. Deleting an actor removes preferences and
-  retry metadata only, without changing financial data or custody.
+  no period, page, result, count, fingerprint or authority. Create and update drop
+  a sent `filters.period`, a read ignores one still stored, and no answer has one
+  (#2918). Open by submitting the returned recipe with the period on screen to the
+  query endpoint: current results at page 1. Deleting an actor removes preferences
+  and retry metadata only, without changing financial data or custody.
 
 - Registros version 2 is additive. Omitted `schema_version` still selects strict
   version 1. Version 2 accepts `date_asc`, `date_desc`, `name_asc`, `name_desc`,

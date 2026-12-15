@@ -8,8 +8,8 @@ import { getChosenGrant } from "@/lib/business-grant";
 import { usePanelShell } from "@/components/chat/ChatWorkspace";
 import { isProgrammaticPop } from "@/lib/overlay-history";
 import { keepPreviousSearchAnswer, searchAfterPause } from "@/lib/search-request";
-import { businessReportRow, liveReportingTransport, recipeFromRequest, recordsPresentationToReport, recordsSortToReport, reportFailure, reportPresentationToRecords, restoreReportLocation, writeReportLocation, type ReportFailure, type ReportingTransport, type ViewWriteResult } from "@/lib/business-reporting-wire";
-import { queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRecipe, type ReportRequest, type ReportScope, type ReportViewCommand, type SavedReportView } from "@/lib/business-reports-api";
+import { businessReportRow, liveReportingTransport, recipeFromRequest, recordsPresentationToReport, recordsSortToReport, reportFailure, reportPresentationToRecords, restoreReportLocation, viewRequest, writeReportLocation, type ReportFailure, type ReportingTransport, type ViewWriteResult } from "@/lib/business-reporting-wire";
+import { queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, viewRecipeSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRequest, type ReportScope, type ReportViewCommand } from "@/lib/business-reports-api";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { useBusiness } from "../BusinessWorkspace";
 import BusinessAddMenu from "../BusinessAddMenu";
@@ -80,7 +80,7 @@ function startingReport(scopeKey: string | null, initial?: ReportRequest) {
   const params = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const other = scopeKey !== null && params.has("report_scope") && params.get("report_scope") !== scopeKey;
   const saved = restoreReportLocation(other ? new URLSearchParams() : params);
-  return { ...saved, viewId: initial ? null : saved.viewId ?? null, request: initial ?? (params.has("report") && !other ? saved.request : defaultRecordsReport()) };
+  return { ...saved, request: initial ?? (params.has("report") && !other ? saved.request : defaultRecordsReport()) };
 }
 
 /** A phone's heading and Agregar; from the tablet stop up the top bar holds both, also beside an open record. */
@@ -213,15 +213,10 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const filter: RecordsFilter = { query: state.request.filters.q, kind: state.request.filters.record_families[0] === "sale" ? "venta" : "gasto" };
   const filters = reportFiltersForUi(state.request.filters);
   const selectedPeriod = periodForUi(state.request.filters.period, periodAnswer);
-  // The address owns the selection; this is its render snapshot, restored with the rest of the report.
-  const [appliedViewId, setAppliedViewId] = useState(restored.viewId);
-  // A late write applies its view only if no view was chosen since it started.
-  const viewChoices = useRef(0);
-  const chooseView = useCallback((id: string | null) => { viewChoices.current += 1; setAppliedViewId(id); }, []);
-  const updateUrl = (request: ReportRequest, anchor = state.anchor, push = false, viewId = appliedViewId) => writeReportLocation(request, anchor, scopeKey, push, viewId);
-  const load = (request: ReportRequest, push = true, viewId = appliedViewId) => { updateUrl(request, state.anchor, push, viewId); void controller.load(request); };
+  const updateUrl = (request: ReportRequest, anchor = state.anchor, push = false) => writeReportLocation(request, anchor, scopeKey, push);
+  const load = (request: ReportRequest, push = true) => { updateUrl(request, state.anchor, push); void controller.load(request); };
   const { toggle: toggleFiscal, clear: clearFiscal } = useFiscalStageToggle(filters, (selection) => load(reportRequestSchema.parse({ ...state.request, filters: { ...state.request.filters, ready: selection.ready, review_stages: [] }, page: 1 })));
-  useEffect(() => { updateUrl(state.request); }, [state.request, state.anchor, appliedViewId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { updateUrl(state.request); }, [state.request, state.anchor]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const restore = (event: PopStateEvent) => {
       if (isProgrammaticPop(event)) return;
@@ -229,13 +224,12 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
       if (url.searchParams.get("report_scope") !== scopeKey) return;
       const next = restoreReportLocation(url.searchParams);
       clearFiscal();
-      chooseView(next.viewId ?? null);
       controller.rememberAnchor(next.anchor);
       void controller.load(singleCurrency(next.request));
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [controller, scopeKey, clearFiscal, singleCurrency, chooseView]);
+  }, [controller, scopeKey, clearFiscal, singleCurrency]);
   useEffect(() => { controller.rememberAnchor(restored.anchor); }, [controller, restored.anchor]);
   const deletedDraftId = panel.kind === "transactions" ? panel.deletedDraftId : undefined;
   const clearedByDelete = deletedDraftId !== undefined && state.anchor !== null
@@ -299,59 +293,34 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const viewProblem = state.viewOperation.kind === "failed" ? state.viewOperation.problem : state.views.kind === "failed" ? state.views.problem : null;
   const uncertain = state.viewOperation.kind === "failed" && state.viewOperation.problem.kind === "uncertain";
   const problem = (failure: ReportFailure, retry: () => void): ReactNode => <p role="alert" className="mb-3 text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">{t(`${REPORTING}${failure.kind === "access" ? "access_unavailable" : failure.kind === "version" ? "view_changed" : failure.kind === "uncertain" ? "uncertain_view" : "unavailable"}`)}{failure.kind !== "access" && failure.kind !== "conflict" ? <button type="button" className={quietButtonClass} onClick={retry}>{t(`${REPORTING}${failure.kind === "version" ? "refresh" : "retry"}`)}</button> : null}{failure.requestId ? <ReferenceCode reference={failure.requestId} /> : null}</p>;
-  const appliedView = views.find((view) => view.id === appliedViewId);
-  // A cached list, or a failed read of it, cannot tell us a view is gone.
-  const missingView = appliedViewId !== null && state.views.kind === "ready" && state.views.confirmed && !appliedView;
-  useEffect(() => {
-    if (!missingView) return;
-    clearFiscal();
-    setAppliedViewId(null);
-    controller.rememberAnchor(null);
-    void controller.load(singleCurrency(defaultRecordsReport()));
-  }, [missingView, controller, clearFiscal, singleCurrency]);
   const shownRecipe = preferences ? recipeFromRequest(state.request, recordsPresentationToReport(preferences)) : null;
-  const openView = (view: SavedReportView) => {
-    clearFiscal();
-    chooseView(view.id);
-    load(singleCurrency(reportRequestSchema.parse({ ...view.recipe, page: 1, page_size: view.recipe.schema_version === 2 ? view.recipe.page_size : controller.getSnapshot().request.page_size })), true, view.id);
-  };
+  const shownView = shownRecipe ? viewRecipeSchema.parse(shownRecipe) : null;
   // A write the server did not confirm finishes when Reintentar gets its answer, the way a first answer would have.
   const outcome = async (write: Promise<ViewWriteResult>) => { const result = await write; return result.kind === "failed" && result.confirmed ? result.confirmed : result; };
-  const updateView = async (id: string, name: string | undefined, viewRecipe: ReportRecipe | null) => {
-    const view = views.find((view) => view.id === id);
-    if (!view || !viewRecipe) return false;
-    const result = await outcome(controller.mutateView({ kind: "update", id, key: crypto.randomUUID(), body: { name: name ?? view.name, recipe: viewRecipe, expected_version: view.version } }));
-    return result.kind === "done";
-  };
-  // The created view is the one the server returned. It is applied only if no view was chosen since the write started, also when Reintentar confirms it later.
-  const createView = async (command: CreateViewCommand, applyIfNoChoiceSince: number | null, undo = false): Promise<ViewWriteResult> => {
-    const apply = (result: ViewWriteResult) => {
-      if (result.kind === "done" && result.view && applyIfNoChoiceSince === viewChoices.current) {
-        if (undo) openView(result.view);
-        else chooseView(result.view.id);
-      }
-      return result;
-    };
-    const result = await controller.mutateView(command);
-    return result.kind === "failed" && result.confirmed ? { ...result, confirmed: result.confirmed.then(apply) } : apply(result);
-  };
   const savedViews: RecordsViews = {
     items: views,
-    applied: appliedView && shownRecipe ? { id: appliedView.id, changed: !sameRecipe(appliedView.recipe, shownRecipe) } : null,
-    select: (id) => { const view = views.find((view) => view.id === id); if (view) openView(view); },
-    save: async (name) => shownRecipe ? (await outcome(createView({ kind: "create", key: crypto.randomUUID(), body: { name, recipe: shownRecipe } }, viewChoices.current))).kind === "done" : false,
-    rename: (id, name) => updateView(id, name, views.find((view) => view.id === id)?.recipe ?? null),
-    saveChanges: (id) => updateView(id, undefined, shownRecipe),
+    active: shownView ? views.find((view) => sameRecipe(view.recipe, shownView))?.id ?? null : null,
+    select: (id) => {
+      const view = views.find((view) => view.id === id);
+      if (!view) return;
+      clearFiscal();
+      load(singleCurrency(viewRequest(view, controller.getSnapshot().request)));
+    },
+    save: async (name) => shownRecipe ? (await outcome(controller.mutateView({ kind: "create", key: crypto.randomUUID(), body: { name, recipe: shownRecipe } }))).kind === "done" : false,
+    rename: async (id, name) => {
+      const view = views.find((view) => view.id === id);
+      if (!view) return false;
+      return (await outcome(controller.mutateView({ kind: "update", id, key: crypto.randomUUID(), body: { name, recipe: view.recipe, expected_version: view.version } }))).kind === "done";
+    },
     remove: async (id) => {
       const view = views.find((view) => view.id === id);
       if (!view) return null;
-      const choiceAtDelete = id === appliedViewId ? viewChoices.current : null;
       const deleted = await outcome(controller.mutateView({ kind: "delete", id, key: crypto.randomUUID(), body: { expected_version: view.version } }));
       if (deleted.kind !== "done") return null;
       // A retry after an unconfirmed restore sends the same key, so the server makes the view once.
       let restore: CreateViewCommand = { kind: "create", key: crypto.randomUUID(), body: { name: view.name, recipe: view.recipe } };
       return async (landed) => {
-        const result = await createView(restore, choiceAtDelete, true);
+        const result = await controller.mutateView(restore);
         if (result.kind === "failed" && result.confirmed) void result.confirmed.then((confirmed) => { if (confirmed.kind === "done") landed(); });
         if (result.kind === "failed" && result.problem.kind !== "uncertain") restore = { ...restore, key: crypto.randomUUID() };
         return result.kind === "done";
@@ -415,10 +384,9 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const probeAccessFailure = emptyProbe && "request" in emptyProbe && emptyProbe.request === state.request ? emptyProbe.accessFailure : undefined;
   const probePending = Boolean(probeAnswer && !probeResult);
   const probeFailure = typeof probeResult === "object" ? probeResult : undefined;
-  const viewPending = appliedViewId !== null && (missingView || state.views.kind === "idle" || state.views.kind === "loading" || state.views.kind === "ready" && !state.views.confirmed);
-  const answerPending = state.load.kind === "idle" || state.load.kind === "loading" || upgrading || viewPending;
+  const answerPending = state.load.kind === "idle" || state.load.kind === "loading" || upgrading;
   // The table draws once the answer, its columns and any empty-list check are all in.
-  const table = shownAnswer && !upgrading && preferences && !probePending && !viewPending ? { answer: shownAnswer, preferences } : null;
+  const table = shownAnswer && !upgrading && preferences && !probePending ? { answer: shownAnswer, preferences } : null;
   const tablePending = state.load.kind !== "failed" && !table;
   const [drawn, setDrawn] = useState(false);
   if (!tablePending && !drawn) setDrawn(true);

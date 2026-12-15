@@ -1004,13 +1004,20 @@ only. The Adjunto filter and the file's Adjunto column read `has_document`,
 any kept file, the original included. Both come from `projected_records`.
 
 **The address and saved views.** The request lives in the page address,
-scoped to the person and the Business, with the applied view's id
-(`writeReportLocation` and `restoreReportLocation` in
-`web/lib/business-reporting-wire.ts`). Saved views are private recipes of one
-person in one Business, in `src/argus/domain/business/reporting_views.py`,
-through `GET`, `POST`, `PATCH` and `DELETE` on `/business/report-views`. A
-write carries an `Idempotency-Key`, and a change or delete carries the view's
-`expected_version`.
+scoped to the person and the Business (`writeReportLocation` and
+`restoreReportLocation` in `web/lib/business-reporting-wire.ts`). Saved views
+are private recipes of one person in one Business, in
+`src/argus/domain/business/reporting_views.py`, through `GET`, `POST`, `PATCH`
+and `DELETE` on `/business/report-views`. A write carries an
+`Idempotency-Key`, and a change or delete carries the view's
+`expected_version`. A view's recipe has no period: `ViewFilters` drops a sent
+or stored one, and the answer never has one (#2918). The browser stores no
+active view. `ConnectedBusinessReports` derives it on each render: the first
+view whose recipe equals the table's (`viewRecipeSchema` in
+`web/lib/business-reports-api.ts`, compared with `sameRecipe`). A click on a
+view sends `viewRequest`, the view's recipe in the screen's period, as one
+list read. A click on the active view runs the toolbar's Limpiar filtros
+action.
 
 **The export file.** `src/argus/domain/business/reporting_file.py` builds both
 files. `preview_export` answers `POST /business/reports/export/preview`: the

@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Bookmark, Check, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Bookmark, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { RecordsViewPreferences } from "./records-view-preferences";
-import type { Period } from "../business-format";
 import type { RecordsFilter } from "./RecordsToolbar";
 import type { PreviewFilters } from "./records-filter-preview-model";
 import RecordsPreviewPopover from "./RecordsPreviewPopover";
@@ -11,18 +10,18 @@ import { useTransaccionesWords } from "./transacciones-words";
 import { dismissToast, showToast } from "../foundation/toasts";
 import pointerAffordances from "@/components/sidebar/pointerAffordances.module.css";
 
-export type RecordsViewSelection = { record: RecordsFilter; period: Period; filters: PreviewFilters; preferences?: RecordsViewPreferences };
+export type RecordsViewSelection = { record: RecordsFilter; filters: PreviewFilters; preferences?: RecordsViewPreferences };
 export type SavedRecordsView = { id: string; name: string; selection: RecordsViewSelection };
 
 /** Restores the deleted view. Resolves false when the restore did not land, so Deshacer stays offered. If Reintentar later lands an unconfirmed restore, `landed` runs. */
 export type UndoDelete = (landed: () => void) => Promise<boolean>;
 export type RecordsViews = {
   items: { id: string; name: string }[];
-  applied: { id: string; changed: boolean } | null;
+  /** The first view the table on screen equals, the period aside. Derived from the table, never stored. */
+  active: string | null;
   select: (id: string) => void;
   save: (name: string) => Promise<boolean>;
   rename: (id: string, name: string) => Promise<boolean>;
-  saveChanges: (id: string) => Promise<boolean>;
   remove: (id: string) => Promise<UndoDelete | null>;
   busy: boolean;
   notice: ReactNode;
@@ -42,26 +41,24 @@ const iconButtonClass = "group/icon relative inline-flex size-8 shrink-0 items-c
 const footerActionClass = "flex min-h-11 w-full items-center gap-2.5 rounded-item px-2.5 text-left text-[15px] font-medium text-[var(--cuadrao-green)] hover:bg-[#F1F2EE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] disabled:opacity-45 dark:hover:bg-white/5";
 const fieldClass = "h-9 min-w-0 flex-1 rounded-item border border-[var(--cuadrao-green)] bg-white px-2.5 text-[16px] text-[#172b26] outline-none ring-[3px] ring-[var(--cuadrao-green)]/15 placeholder:text-[#7d8a84] dark:bg-[#1f2225] dark:text-white dark:placeholder:text-white/45";
 
-export function RecordsViewsPreview({ views }: { views: RecordsViews }) {
+/** A click on a view applies it; a click on the active view turns it off with `clearFilters`, the action of Limpiar filtros. */
+export function RecordsViewsPreview({ views, clearFilters }: { views: RecordsViews; clearFilters: () => void }) {
   const { t } = useTransaccionesWords();
   const cancelEdit = useRef<(() => boolean) | null>(null);
   const registerCancel = useCallback((cancel: (() => boolean) | null) => { cancelEdit.current = cancel; }, []);
-  const applied = views.items.find((view) => view.id === views.applied?.id);
-  return <RecordsPreviewPopover label={t("business.transactions.layout.views.title")} currentLabel={applied?.name} beforeEscape={() => cancelEdit.current?.() ?? false} icon={<Bookmark size={17} aria-hidden="true" fill={applied ? "currentColor" : "none"} className={applied ? "text-[var(--cuadrao-green)]" : undefined} />} width={320}>
-    {(close) => <ViewsMenu views={views} close={close} registerCancel={registerCancel} />}
+  const active = views.items.find((view) => view.id === views.active);
+  return <RecordsPreviewPopover label={t("business.transactions.layout.views.title")} currentLabel={active?.name} beforeEscape={() => cancelEdit.current?.() ?? false} icon={<Bookmark size={17} aria-hidden="true" fill={active ? "currentColor" : "none"} className={active ? "text-[var(--cuadrao-green)]" : undefined} />} width={320}>
+    {(close) => <ViewsMenu views={views} clearFilters={clearFilters} close={close} registerCancel={registerCancel} />}
   </RecordsPreviewPopover>;
 }
 
-function ViewsMenu({ views, close, registerCancel }: { views: RecordsViews; close: () => void; registerCancel: (cancel: (() => boolean) | null) => void }) {
+function ViewsMenu({ views, clearFilters, close, registerCancel }: { views: RecordsViews; clearFilters: () => void; close: () => void; registerCancel: (cancel: (() => boolean) | null) => void }) {
   const { t } = useTransaccionesWords();
   const word = (key: string, values?: Record<string, string>) => t(`business.transactions.layout.views.${key}`, values);
   const [editing, setEditing] = useState<Editing>(null);
-  const menuId = useId();
   const names = useRef(new Map<string, HTMLButtonElement>());
   const footer = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<string | null>(null);
-  const applied = views.items.find((view) => view.id === views.applied?.id);
-  const changed = Boolean(applied && views.applied?.changed);
   const taken = (name: string, except?: string) => views.items.some((view) => view.id !== except && view.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase());
   const finish = (focus: string) => { pendingFocus.current = focus; setEditing(null); };
   useEffect(() => {
@@ -99,23 +96,20 @@ function ViewsMenu({ views, close, registerCancel }: { views: RecordsViews; clos
             <button type="button" aria-label={t("common.cancel")} onClick={() => finish(view.id)} className={iconButtonClass}><X size={16} aria-hidden="true" /></button>
           </>} />
       </li> : <li key={view.id} className={rowClass}>
-        <span className="flex w-4 shrink-0 text-[var(--cuadrao-green)]">{view.id === applied?.id ? <Check size={16} strokeWidth={2.6} aria-hidden="true" /> : null}</span>
-        <button type="button" ref={nameRef(view.id)} aria-current={view.id === applied?.id ? "true" : undefined} aria-describedby={view.id === applied?.id && changed ? `${menuId}-changed` : undefined} onClick={() => { views.select(view.id); close(); }} className={`h-11 min-w-0 flex-1 truncate text-left focus-visible:outline-none ${view.id === applied?.id ? "font-semibold" : ""}`}>{view.name}</button>
-        {view.id === applied?.id && changed ? <span id={`${menuId}-changed`} className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[12.5px] text-[#7a5512] dark:text-[#e3b65c]"><span aria-hidden="true" className="size-1.5 rounded-full bg-[#b07d1a]" />{word("changed")}</span> : null}
+        <span className="flex w-4 shrink-0 text-[var(--cuadrao-green)]">{view.id === views.active ? <Check size={16} strokeWidth={2.6} aria-hidden="true" /> : null}</span>
+        <button type="button" ref={nameRef(view.id)} aria-current={view.id === views.active ? "true" : undefined} onClick={() => { if (view.id === views.active) clearFilters(); else views.select(view.id); close(); }} className={`h-11 min-w-0 flex-1 truncate text-left focus-visible:outline-none ${view.id === views.active ? "font-semibold" : ""}`}>{view.name}</button>
         <span className={`flex shrink-0 transition-opacity duration-150 ease-out motion-reduce:transition-none ${pointerAffordances.rowActions}`}>
           <IconButton label={word("rename_named", { name: view.name })} tip={t("common.rename")} disabled={views.busy || Boolean(editing)} onClick={() => setEditing({ kind: "rename", id: view.id, name: view.name })}><Pencil size={16} aria-hidden="true" /></IconButton>
           <IconButton label={word("delete_named", { name: view.name })} tip={t("common.delete")} disabled={views.busy || Boolean(editing)} onClick={() => void remove(view.id, view.name)}><Trash2 size={16} aria-hidden="true" /></IconButton>
         </span>
       </li>)}
     </ul> : <p className="px-3.5 pb-3.5 pt-1.5 text-[14px] leading-[1.45] text-[#56635e] dark:text-white/60">{word("empty")} {word("empty_hint")}</p>}
-    <div className="border-t border-[#EEF0EC] p-1.5 dark:border-white/10">
+    {editing?.kind === "create" || !views.active ? <div className="border-t border-[#EEF0EC] p-1.5 dark:border-white/10">
       {editing?.kind === "create" ? <NameForm value={editing.name} label={word("name")} placeholder={word("placeholder")} hint={word("save_hint")} duplicateText={word("duplicate")} onChange={(name) => setEditing({ kind: "create", name })} duplicate={taken(editing.name)} busy={views.busy} className="p-1"
           onSubmit={(name) => { void views.save(name).then((saved) => { if (saved) close(); }); }}
-          actions={<button type="submit" disabled={!editing.name.trim() || taken(editing.name) || views.busy} className="inline-flex h-9 shrink-0 items-center rounded-full bg-[var(--cuadrao-green)] px-3.5 text-[14px] font-medium text-[var(--cuadrao-cream)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cuadrao-green)] disabled:opacity-40">{t("common.save")}</button>} /> : changed && applied ? <div className="flex flex-col gap-0.5">
-        <button type="button" ref={footer} disabled={views.busy || Boolean(editing)} className={footerActionClass} onClick={() => { void views.saveChanges(applied.id).then((saved) => { if (saved) close(); }); }}><RotateCcw size={16} aria-hidden="true" />{word("save_changes", { name: applied.name })}</button>
-        <button type="button" disabled={views.busy || Boolean(editing)} className={footerActionClass} onClick={() => setEditing({ kind: "create", name: "" })}><Plus size={16} aria-hidden="true" />{word("save_new")}</button>
-      </div> : <button type="button" ref={footer} disabled={views.busy || Boolean(editing)} className={footerActionClass} onClick={() => setEditing({ kind: "create", name: "" })}><Plus size={16} aria-hidden="true" />{word("save")}</button>}
-    </div>
+          actions={<button type="submit" disabled={!editing.name.trim() || taken(editing.name) || views.busy} className="inline-flex h-9 shrink-0 items-center rounded-full bg-[var(--cuadrao-green)] px-3.5 text-[14px] font-medium text-[var(--cuadrao-cream)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cuadrao-green)] disabled:opacity-40">{t("common.save")}</button>} />
+        : <button type="button" ref={footer} disabled={views.busy || Boolean(editing)} className={footerActionClass} onClick={() => setEditing({ kind: "create", name: "" })}><Plus size={16} aria-hidden="true" />{word("save")}</button>}
+    </div> : null}
   </>;
 }
 

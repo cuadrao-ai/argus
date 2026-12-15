@@ -20,7 +20,7 @@ import { useRecordsSearchShortcut } from "./useRecordsSearchShortcut";
 import { barSearchAvailable, useLendListSearch } from "../foundation/list-search";
 import RecordsFiltersPreview, { type ReportFilterCatalogues } from "./RecordsFiltersPreview";
 import { recordsCurrencySchema, type ReportPeriod } from "@/lib/business-reports-api";
-import type { PreviewFilters } from "./records-filter-preview-model";
+import { emptyPreviewFilters, type PreviewFilters } from "./records-filter-preview-model";
 import { RecordsViewsPreview, sameRecipe, type RecordsViews, type SavedRecordsView, type RecordsViewSelection } from "./RecordsViewsPreview";
 import { RecordsLoadingBar } from "./RecordsLoadingPreview";
 import loading from "./records-loading-preview.module.css";
@@ -116,25 +116,22 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
   const previewFilters = appliedFilters;
   const setPreviewFilters = onFiltersChange;
   const [views, setViews] = useState<SavedRecordsView[]>([]);
-  const [appliedViewId, setAppliedViewId] = useState<string | null>(null);
   const restoreView = (selection: RecordsViewSelection) => {
     onViewRestore?.();
     onPreviewChange?.();
     onChange(selection.record);
-    setPreviewPeriod(selection.period);
     setPreviewFilters(selection.filters);
     if (selection.preferences) onPreferencesChange?.(selection.preferences);
   };
   const applyFilters = (next: PreviewFilters) => { if (connected) connected.applyFilters(next); else { setPreviewFilters(next); onPreviewChange?.(); } };
-  const shown = (): RecordsViewSelection => structuredClone({ record: filter, period: previewPeriod, filters: previewFilters, preferences });
-  const applied = views.find((view) => view.id === appliedViewId);
+  const clearFilters = () => applyFilters(emptyPreviewFilters(previewFilters.amount.currency));
+  const shown = (): RecordsViewSelection => structuredClone({ record: filter, filters: previewFilters, preferences });
   const sampleViews: RecordsViews = {
     items: views,
-    applied: applied ? { id: applied.id, changed: !sameRecipe(applied.selection, shown()) } : null,
-    select: (id) => { const view = views.find((view) => view.id === id); if (view) { setAppliedViewId(id); restoreView(structuredClone(view.selection)); } },
-    save: async (name) => { const view = { id: crypto.randomUUID(), name, selection: shown() }; setViews((current) => [...current, view]); setAppliedViewId(view.id); return true; },
+    active: views.find((view) => sameRecipe(view.selection, shown()))?.id ?? null,
+    select: (id) => { const view = views.find((view) => view.id === id); if (view) restoreView(structuredClone(view.selection)); },
+    save: async (name) => { setViews((current) => [...current, { id: crypto.randomUUID(), name, selection: shown() }]); return true; },
     rename: async (id, name) => { setViews((current) => current.map((view) => view.id === id ? { ...view, name } : view)); return true; },
-    saveChanges: async (id) => { const selection = shown(); setViews((current) => current.map((view) => view.id === id ? { ...view, selection } : view)); return true; },
     remove: async (id) => {
       const index = views.findIndex((view) => view.id === id);
       const view = views[index];
@@ -146,7 +143,7 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
     notice: null,
   };
   const controls = <>
-    {preview ? <RecordsViewsPreview views={connected?.views ?? sampleViews} /> : null}
+    {preview ? <RecordsViewsPreview views={connected?.views ?? sampleViews} clearFilters={clearFilters} /> : null}
     {searchInBar ? null : (
       <div className={styles.toolbarSearch} data-phone={phone}>
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#56635e] dark:text-white/60" aria-hidden="true" />

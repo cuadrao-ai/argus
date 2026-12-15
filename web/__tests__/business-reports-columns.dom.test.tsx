@@ -90,7 +90,8 @@ test("server layout changes render, saved views retain the effective layout, and
   page.fixture.controls.presentation = fresh;
   await page.reloaded();
   await page.settle(() => !renderedColumnKeys().includes("attachment"));
-  await page.click(page.button("Vistas: Mi diseño")); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Mi diseño"));
+  assert.ok(page.button("Vistas: Mi diseño") === undefined, "a table with the new default layout no longer equals the view");
+  await page.click(page.button("Vistas")); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Mi diseño"));
   await page.settle(() => renderedColumnKeys()[0] === "payment_form");
   assert.deepEqual((page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).at(-1)!.body as { presentation: unknown }).presentation, chosen);
   await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
