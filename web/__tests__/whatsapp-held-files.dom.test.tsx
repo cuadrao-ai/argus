@@ -287,3 +287,53 @@ test("a change that takes the place of the check on a file being read fails as t
     expect([network.lists, failureLine()]).toEqual([3, failureWithRetry]);
   } finally { jest.useRealTimers(); }
 });
+
+const reasonShown = (reason: "no_buyer_rnc" | "no_match") => document.body.textContent?.includes(spanish.settings.whatsapp.held.reason[reason]) ?? false;
+
+test("a change that arrives during the read after an assign gets exactly one more read, and the list shows what it brings", async () => {
+  const { pending, view, network, counts } = await open([held("no_buyer_rnc")], [businesses[0]]);
+  await click(button("Asignar"));
+  const afterAssign = Promise.withResolvers<Response>();
+  network.next = afterAssign.promise;
+  await act(async () => pending.resolve(new Response(null, { status: 204 })));
+  expect(network.lists).toBe(2);
+
+  view.files = [held("no_match")];
+  await act(async () => noticesChanged());
+  await act(async () => noticesChanged());
+  expect(network.lists).toBe(2);
+  await act(async () => afterAssign.resolve(Response.json({ files: [], receiving_businesses: [businesses[0]] })));
+  expect([network.lists, counts.at(-1), reasonShown("no_match")]).toEqual([3, 1, true]);
+});
+
+test("any number of changes during a read get exactly one more read, after it", async () => {
+  const first = Promise.withResolvers<Response>();
+  const { view, network, counts } = await open([held("no_buyer_rnc")], businesses, first.promise);
+  await act(async () => noticesChanged());
+  await act(async () => noticesChanged());
+  await act(async () => noticesChanged());
+  expect(network.lists).toBe(1);
+
+  view.files = [held("no_buyer_rnc"), held("no_match")];
+  await act(async () => first.resolve(Response.json({ files: [held("no_buyer_rnc")], receiving_businesses: businesses })));
+  expect([network.lists, counts.at(-1), reasonShown("no_match")]).toEqual([2, 2, true]);
+});
+
+test("a read the person asks for during an assign leaves after the assign, once", async () => {
+  jest.useFakeTimers();
+  try {
+    const { pending, view, network, counts, submitted } = await open([held("no_match", true), held("held_read_cap")], [businesses[0]]);
+    network.listUnavailable = true;
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect([network.lists, failureLine()]).toEqual([2, failureWithRetry]);
+
+    network.listUnavailable = false;
+    await click([...document.querySelectorAll("button")].filter(node => node.textContent === "Asignar")[1]);
+    await click(button(spanish.common.retry));
+    expect([submitted.length, network.lists]).toEqual([1, 2]);
+
+    view.files = [held("no_match", true)];
+    await act(async () => pending.resolve(new Response(null, { status: 204 })));
+    expect([network.lists, counts.at(-1), failureLine()]).toEqual([3, 1, null]);
+  } finally { jest.useRealTimers(); }
+});
