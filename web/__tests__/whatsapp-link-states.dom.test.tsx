@@ -663,6 +663,56 @@ test.each([
   expect([page.issued.length, waits(page), page.shows().held, page.shows().failure]).toEqual([1, true, held, null]);
 });
 
+test.each([
+  ["a change's read", change],
+  ["the screen's read", back],
+] as const)("%s that a new code passed is read again when the person cancels before the code poll reads", async (_, older) => {
+  const page = await open({ heldCount: 1 });
+  const old = page.hold();
+  await older(page);
+  await page.click("Vincular mi WhatsApp");
+  page.requests.held = 9;
+  await old(said({ held: 5 }));
+  const reads = page.requests.reads;
+  await page.click("Cancelar");
+  expect([page.requests.reads - reads, offered(), page.shows().held, page.shows().failure]).toEqual([1, true, 9, null]);
+});
+
+test("cancelling a code that passed no read reads nothing", async () => {
+  const page = await open({ heldCount: 1 });
+  await page.click("Vincular mi WhatsApp");
+  const reads = page.requests.reads;
+  await page.click("Cancelar");
+  expect([page.requests.reads - reads, offered(), page.shows().held]).toEqual([0, true, 1]);
+});
+
+test("a code poll that lands before the cancel leaves nothing to read", async () => {
+  const page = await open({ heldCount: 1 });
+  const old = page.hold();
+  await change(page);
+  jest.useFakeTimers();
+  try {
+    await page.click("Vincular mi WhatsApp");
+    page.requests.held = 9;
+    await old(said({ held: 5 }));
+    await advance(3000);
+    const reads = page.requests.reads;
+    await page.click("Cancelar");
+    expect([page.requests.reads - reads, offered(), page.shows().held]).toEqual([0, true, 9]);
+  } finally { jest.useRealTimers(); }
+});
+
+test("the read that a cancel starts says so when it fails, and keeps the answer on screen", async () => {
+  const page = await open({ heldCount: 1 });
+  const old = page.hold();
+  await change(page);
+  await page.click("Vincular mi WhatsApp");
+  await old(said({ held: 5 }));
+  page.requests.nextRead = Promise.resolve(down());
+  await page.click("Cancelar");
+  expect([offered(), page.shows().held, page.shows().failure]).toEqual([true, 1, spanish.settings.whatsapp.problem_failed]);
+});
+
 test("a change's read that left after a new code lands", async () => {
   const page = await open({ heldCount: 1 });
   await page.click("Vincular mi WhatsApp");
