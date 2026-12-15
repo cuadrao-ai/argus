@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
 import { GET } from "../app/design-workspace/card/route";
 import { policyForPage } from "../lib/script-policy";
 import { config, proxy } from "../proxy";
-import { inlineHashes, layoutHashes } from "../script-hashes.mjs";
+import { inlineHashes, layoutHashes } from "../lib/script-hashes.mjs";
 
 const report = "Content-Security-Policy-Report-Only";
 

@@ -1,7 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
-import { distDir } from "./build-output.mjs";
 import { CHAT_RUNTIME_EVENT_TIMEOUT_MS } from "./lib/chat-runtime-timeout";
 
 // Turbopack refuses a symlinked package.json and will not read a linked package
@@ -18,9 +17,11 @@ const devOrigins = (process.env.NEXT_DEV_ALLOWED_ORIGINS ?? "")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+export const distDir = process.env.NEXT_DIST_DIR ?? ".next";
+
 const nextConfig: NextConfig = {
   agentRules: false,
-  adapterPath: path.join(repoRoot, "web/script-hashes.mjs"),
+  adapterPath: path.join(repoRoot, "web/lib/script-hashes.mjs"),
   turbopack: { root: repoRoot },
   experimental: { useTypeScriptCli: false },
   env: { CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS: String(CHAT_RUNTIME_EVENT_TIMEOUT_MS / 1_000) },

@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { scriptHashFile } from "./build-output.mjs";
+import { join } from "node:path";
+
+export function scriptHashFile(directory) {
+  return join(directory, "script-hashes.json");
+}
 
 // Hash only trusted build output, never HTML from a live request.
 export function inlineHashes(html) {
