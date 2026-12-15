@@ -199,6 +199,7 @@ export type BusinessContextValue = Readonly<{
   openPanel: (panel: BusinessPanelState) => void;
   openReceiptPart?: (draftId: string) => void;
   savedPart?: AddedReceiptPart;
+  finishPartFollow?: (draftId: string, receiptId: string, version: number) => void;
   /** A dossier opened from the Bandeja follows these ids when its list changes. */
   followReceiptList: (receiptIds: readonly string[]) => void;
   /** Asks `guard` before the open panel changes, until the returned function runs. */
@@ -548,6 +549,11 @@ function BusinessWorkspaceContent({
   const [checkedPart, setCheckedPart] = useState<typeof partUpload.current>(null);
   const savedPart = checkedPart?.grant === chosenGrant ? checkedPart.part : undefined;
   useLayoutEffect(() => () => { partUpload.current = null; }, [chosenGrant]);
+  const finishPartFollow = useCallback((draftId: string, receiptId: string, version: number) => {
+    const saved = partUpload.current;
+    if (saved?.grant === chosenGrant && saved.part.draft_id === draftId
+      && saved.part.receipt_id === receiptId && saved.part.version <= version) partUpload.current = null;
+  }, [chosenGrant]);
   const changed = useCallback((what: readonly WorkspaceChange[]) => {
     readCache.invalidate(BUSINESSES);
     setChanges((counts) => countChanges(counts, what));
@@ -819,6 +825,7 @@ function BusinessWorkspaceContent({
       openPanel,
       openReceiptPart,
       savedPart,
+      finishPartFollow,
       followReceiptList,
       guardPanel,
       actions,
@@ -828,7 +835,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, openReceiptPart, panel, period, panelNow, workspaceRecords, visibleSettings, reload, refresh, retrySources, revision, savedPart, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, openReceiptPart, panel, period, panelNow, workspaceRecords, visibleSettings, reload, refresh, retrySources, revision, savedPart, finishPartFollow, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.

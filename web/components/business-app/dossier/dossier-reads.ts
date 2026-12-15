@@ -18,23 +18,35 @@ function useWorkspaceReadEpoch(): string {
   return [revision, useWorkspaceChangeCount("lists"), useWorkspaceChangeCount("record")].join(".");
 }
 
-type ReadEpoch = { workspace: string; part?: AddedReceiptPart };
+type ReadEpoch = {
+  workspace: string;
+  part?: AddedReceiptPart;
+  finishPartFollow?: (draftId: string, receiptId: string, version: number) => void;
+};
 
 export function useReadEpoch(): ReadEpoch {
-  const { savedPart } = useBusiness();
+  const { savedPart, finishPartFollow } = useBusiness();
   const workspace = useWorkspaceReadEpoch();
-  return { workspace, part: savedPart };
+  return { workspace, part: savedPart, finishPartFollow };
 }
 
 /** One dossier read per record and epoch at a time: a read asked while another is out joins it. */
 export function readDossier(source: Pick<BusinessDataSource, "dossier">, draftId: string, epoch: ReadEpoch): Promise<BusinessDossier> {
   const out = reading.get(source) ?? new Map<string, Promise<BusinessDossier>>();
   reading.set(source, out);
-  const partVersion = epoch.part?.draft_id === draftId ? epoch.part.version : "";
-  const key = `${getChosenGrant() ?? ""}|${epoch.workspace}|${draftId}|${partVersion}`;
+  const part = epoch.part?.draft_id === draftId ? epoch.part : undefined;
+  const key = `${getChosenGrant() ?? ""}|${epoch.workspace}|${draftId}|${part?.version ?? ""}`;
   const held = out.get(key);
   if (held) return held;
-  const read = source.dossier(draftId).finally(() => { if (out.get(key) === read) out.delete(key); });
+  const read = source.dossier(draftId).then(dossier => {
+    if (part && dossier.version >= part.version) {
+      const finished = dossier.parts?.find(candidate => candidate.receipt_id === part.receipt_id);
+      if (!finished || finished.read_state === "read" || finished.read_state === "cant_read") {
+        epoch.finishPartFollow?.(draftId, part.receipt_id, dossier.version);
+      }
+    }
+    return dossier;
+  }).finally(() => { if (out.get(key) === read) out.delete(key); });
   out.set(key, read);
   return read;
 }

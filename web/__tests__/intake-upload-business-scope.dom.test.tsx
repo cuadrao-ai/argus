@@ -286,7 +286,9 @@ for (const retryFails of [false, true]) test(`the open dossier follows its chang
   assert.equal(images(), retryFails ? 1 : 2);
   await check(null);
   await check(inbox(3, 22));
-  assert.deepEqual(reads, [1, 2, 3]);
+  version = 4;
+  await check(inbox(4, 23)); // A later edit to this record is outside the add-part read.
+  assert.deepEqual(reads, [1, 2, 3], "following ends when the added part's read lands");
   assert.deepEqual(previews, [...ids, ids[1]]);
   assert.deepEqual(uploads, ["draft-parts"]);
 });
