@@ -290,6 +290,9 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const warmExport = () => { if (exportPanel) exportJob.previews.warm(exportPreviewKey(exportPanel, exportGeneration), exportPanel, exportTransport.exportPreview); };
   useEffect(() => { if (accessDenied) { exportJob.previews.clear(); exportJob.close(); } }, [exportJob, accessDenied]);
   const views = state.views.kind === "ready" ? state.views.items : [];
+  // A view belongs to the tab it was saved on: Vistas lists, matches and saves within the tab on screen.
+  const tab = state.request.filters.record_families;
+  const tabViews = views.filter((view) => view.recipe.filters.record_families[0] === tab[0]);
   const viewProblem = state.viewOperation.kind === "failed" ? state.viewOperation.problem : state.views.kind === "failed" ? state.views.problem : null;
   const uncertain = state.viewOperation.kind === "failed" && state.viewOperation.problem.kind === "uncertain";
   const problem = (failure: ReportFailure, retry: () => void): ReactNode => <p role="alert" className="mb-3 text-[13px] text-[#9e2f39] dark:text-[#ec9aa0]">{t(`${REPORTING}${failure.kind === "access" ? "access_unavailable" : failure.kind === "version" ? "view_changed" : failure.kind === "uncertain" ? "uncertain_view" : "unavailable"}`)}{failure.kind !== "access" && failure.kind !== "conflict" ? <button type="button" className={quietButtonClass} onClick={retry}>{t(`${REPORTING}${failure.kind === "version" ? "refresh" : "retry"}`)}</button> : null}{failure.requestId ? <ReferenceCode reference={failure.requestId} /> : null}</p>;
@@ -299,15 +302,15 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const shownView = tableOf(state.request);
   // A view as a click applies it: in the period and page size on screen, in one currency and the current schema, so a first-version view is one read too.
   const applied = (view: SavedReportView, shown: ReportRequest) => currentReportRequest(singleCurrency(viewRequest(view, shown)));
-  // The default table is the one Registros opens with, in the period on screen, in the server's layout. It is never a view.
-  const defaultTable = singleCurrency(reportRequestSchema.parse({ schema_version: 2, filters: { period: state.request.filters.period }, presentation: defaultLayout }));
+  // The default table is the one Registros opens with, on the tab and in the period on screen, in the server's layout. It is never a view.
+  const defaultTable = singleCurrency(reportRequestSchema.parse({ schema_version: 2, filters: { period: state.request.filters.period, record_families: tab }, presentation: defaultLayout }));
   const defaultView = tableOf(defaultTable);
   const shownIsDefault = sameRecipe(shownView, defaultView);
-  const activeView = shownView && !shownIsDefault ? views.find((view) => sameRecipe(tableOf(applied(view, state.request)), shownView))?.id ?? null : null;
+  const activeView = shownView && !shownIsDefault ? tabViews.find((view) => sameRecipe(tableOf(applied(view, state.request)), shownView))?.id ?? null : null;
   // A write the server did not confirm finishes when Reintentar gets its answer, the way a first answer would have.
   const outcome = async (write: Promise<ViewWriteResult>) => { const result = await write; return result.kind === "failed" && result.confirmed ? result.confirmed : result; };
   const savedViews: RecordsViews = {
-    items: views,
+    items: tabViews,
     active: activeView,
     canSave: Boolean(shownView) && !shownIsDefault && !activeView,
     select: (id) => {

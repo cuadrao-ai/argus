@@ -179,7 +179,7 @@ test("canonical filters normalize legacy all families and keep one currency", ()
 });
 
 test("saved views persist only recipes, rename with versions, restore page one and delete", async () => {
-  const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"] } }) });
+  const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"] }, sort: "amount_desc" }) });
   await page.click(document.querySelector('button[aria-label="Última página"]'));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "3");
   await page.click(page.button("Vistas")); await page.click(page.button("Guardar vista actual"));

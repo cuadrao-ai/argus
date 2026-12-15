@@ -2414,24 +2414,28 @@ page buttons and 25, 50 or 100 rows per page.
 Vistas keeps the person's named views for this Business on the server. A
 view holds the tab, Moneda, filters, search, sort, columns, row height and
 page size. It never holds the period: the month chooser alone owns it.
+A view belongs to the tab it was saved on. Vistas lists only the views of the
+tab on screen, Compras or Ventas, and a view is never active on another tab.
 
 - A click on a view applies it to the month on screen. The button shows the
   view's name, the view shows a check, and the Vistas bookmark fills green.
-- The default table is the one Registros opens with: no filters or search,
-  and the server's columns, order and Moneda. It is never a view.
+- The default table is the one Registros opens with, on the tab on screen: no
+  filters or search, and the server's columns, order and Moneda. It is never
+  a view.
 - The active view is the first view that equals the table, the period
   aside. Filters set by hand that equal a view make it active. A stored view
   that equals the default table never turns on. Nothing stores the active
   view, so reload and Back show the view the table equals.
 - New or changed rows keep the view on. A change to a filter, the search, a
   column or the order turns it off, and the button goes back to Vistas.
-- A click on the active view turns it off and returns the default table, in
-  the month on screen. The button goes back to Vistas.
+- A click on the active view turns it off and returns the default table, on
+  the tab and in the month on screen. It never changes the tab. The button
+  goes back to Vistas.
 - "Limpiar filtros" clears the filters only. A view whose columns or order
   stay on screen stops matching and turns off.
 - "Guardar vista actual" shows only when the table differs from the default
-  table and from every view, so two views never hold the same table. Two
-  views cannot share a name.
+  table and from every view of the tab, so two views never hold the same
+  table. Two views of one tab cannot share a name.
 - Each view has rename and delete on hover. Delete keeps the filters on
   screen and offers Deshacer in a toast, which brings the view back.
 

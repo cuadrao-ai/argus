@@ -268,6 +268,42 @@ test.each([
   await activeIs(page, "En otro orden");
 });
 
+const listed = () => [...(menu()?.querySelectorAll("li > button[type=button]") ?? [])].map((button) => button.textContent!.trim()).join(",");
+async function onTab(page: Page, tab: "Compras" | "Ventas") {
+  await page.click(page.button(tab));
+  await page.settle(() => page.button(tab)?.getAttribute("aria-selected") === "true" && lastQuery(page).filters.record_families[0] === (tab === "Ventas" ? "sale" : "purchase"));
+}
+function tabViews() {
+  const fixture = createBusinessReportHttpFixture();
+  for (const [index, family, name] of [[4520, "purchase", "Compras sin documento"], [4521, "sale", "Ventas sin documento"]] as const) fixture.views.push({ id: fixtureId(index), name, version: 1, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+    recipe: { schema_version: 2, filters: { currencies: ["DOP"], record_families: [family], has_document: false }, sort: "date_desc", presentation: fixture.controls.presentation, page_size: 25 } as never });
+  return fixture;
+}
+
+test("Vistas lists only the views of the tab on screen", async () => {
+  const page = await mount({ reportFixture: tabViews() });
+  await openMenu(page);
+  assert.equal(listed(), "Compras sin documento", "Compras lists its own view only");
+  await closeMenu(page);
+  await onTab(page, "Ventas");
+  await openMenu(page);
+  assert.equal(listed(), "Ventas sin documento", "Ventas lists its own view only");
+  await closeMenu(page);
+});
+
+test("a click on the active Ventas view returns the default Ventas table and stays on Ventas", async () => {
+  const page = await mount({ reportFixture: tabViews() });
+  await onTab(page, "Ventas");
+  await choose(page, "Ventas sin documento");
+  await page.settle(() => lastQuery(page).filters.has_document === false);
+  await activeIs(page, "Ventas sin documento");
+  await choose(page, "Ventas sin documento");
+  await page.settle(() => lastQuery(page).filters.has_document === null);
+  assert.equal(lastQuery(page).filters.record_families.join(","), "sale", "the default table is read on Ventas");
+  assert.equal(page.button("Ventas")?.getAttribute("aria-selected"), "true", "the tab stays Ventas");
+  await activeIs(page, null, [], true);
+});
+
 test("filters set by hand that equal a saved view make it the active one", async () => {
   const page = await mount();
   await withoutDocument(page);
