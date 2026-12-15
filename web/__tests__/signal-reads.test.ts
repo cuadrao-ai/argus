@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { signalReads } from "@/lib/signal-reads";
+import { readTurns, signalReads } from "@/lib/signal-reads";
 
 /** One screen over a server whose answers wait until the test sends each one. */
 function screen() {
@@ -88,6 +88,26 @@ test("a: a write ends once, and not at all after the screen went away", async ()
   gone.reads.stop();
   await late();
   expect(gone.sent.length).toBe(0);
+});
+
+test("a: an act that passes a read leaves a read owed until one reaches the screen", () => {
+  const turns = readTurns();
+  const live = new AbortController().signal;
+  turns.overtake();
+  expect(turns.passed()).toBe(false);
+
+  const older = turns.leave(live);
+  turns.overtake();
+  turns.overtake();
+  expect([turns.passed(), older(), turns.passed()]).toEqual([true, false, true]);
+
+  const stopped = new AbortController();
+  const never = turns.leave(stopped.signal);
+  stopped.abort();
+  expect([never(), turns.passed()]).toEqual([false, true]);
+
+  const newer = turns.leave(live);
+  expect([newer(), turns.passed()]).toEqual([true, false]);
 });
 
 test.each([

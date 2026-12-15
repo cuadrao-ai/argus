@@ -12,6 +12,7 @@
 export function readTurns() {
   let taken = 0;
   let landed = 0;
+  let passed = false;
   return {
     /** Returns the check a read makes when it comes back. A read that was stopped never passes it. */
     leave(signal: AbortSignal) {
@@ -19,11 +20,17 @@ export function readTurns() {
       return () => {
         if (signal.aborted || turn < landed) return false;
         landed = turn;
+        passed = false;
         return true;
       };
     },
     /** The person's own act is later than every read still out. */
-    overtake() { landed = ++taken; },
+    overtake() {
+      passed ||= taken > landed;
+      landed = ++taken;
+    },
+    /** The person's act passed a read that had not reached the screen, and none has since. */
+    passed: () => passed,
   };
 }
 

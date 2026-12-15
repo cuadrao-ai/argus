@@ -344,7 +344,13 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     </SettingsSurface>;
   }
   const heldRow = status && <HeldFilesRow count={status.held_count} buttonRef={heldButton} onOpen={() => { setListCount(status.held_count); setListOpen(true); }} />;
-  const cancel = <button type="button" className={secondaryButtonClass} onClick={() => { setIssued(null); setProblem(null); }}>{t(key("cancel"))}</button>;
+  function cancelCode() {
+    setIssued(null);
+    setProblem(null);
+    // The code poll stops here, so a read that the code passed gets its read now.
+    if (turns.passed()) setRefresh((value) => value + 1);
+  }
+  const cancel = <button type="button" className={secondaryButtonClass} onClick={cancelCode}>{t(key("cancel"))}</button>;
   const create = (label: string) => <button type="button" disabled={busy || !status?.disclosure || !status.disclosure_token} className={primaryButtonClass} onClick={createCode}>{t(key(label))}</button>;
   const blocked = problem === "setup_required" || status?.receiving_businesses.length === 0;
   const readingNotice = t(key("reading_notice"));
