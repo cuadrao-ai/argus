@@ -6,7 +6,8 @@ import { currencySymbol } from "@/lib/money-entry";
 import { personName } from "@/lib/person-name";
 import { businessWorkspaceCurrency } from "@/lib/business-api";
 import { useBusiness } from "../BusinessWorkspace";
-import { formatAmount, formatMoney, formatRelativeDay, todayIso, UNKNOWN_VALUE } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatAmount, formatMoney, formatRelativeDay, UNKNOWN_VALUE } from "../business-format";
 import { isOpenRecord } from "../record-tray";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { RecordArrivalsContext, RecordGlanceContext } from "./RecordGlanceContext";
@@ -47,7 +48,7 @@ export function RecordsTable({ records, density, rowRef, order: controlledOrder,
   const pins = new Map<string, "left" | "right" | undefined>(columns.map((column) => [column.key, column.pin]));
   /** A cell's own attributes: its column, its frozen side when its column is the frozen one, and its look. */
   const at = (key: string, look: string) => { const pin = pins.get(key); return { "data-col": key, "data-pinned": pin, className: `${CELL} ${pin ? PINNED[pin] : ""} ${look}` }; };
-  const today = todayIso();
+  const today = businessDay();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const tabStop = focusedId && rows.some((row) => recordRowKey(row) === focusedId) ? focusedId : rows[0] ? recordRowKey(rows[0]) : undefined;
 
@@ -152,7 +153,7 @@ export function RecordsList({ records, rowRef }: { records: readonly RecordRow[]
   const { t, locale } = useTransaccionesWords();
   const { panel, openPanel, records: workspace } = useBusiness();
   const header = headerCurrency(records, businessWorkspaceCurrency(workspace?.workspace));
-  const today = todayIso();
+  const today = businessDay();
   return (
     <ul data-testid="transacciones-records" className="overflow-hidden rounded-surface border border-[#DCE0DA] bg-white dark:border-white/10 dark:bg-[#1f2225]">
       {records.map((row) => {

@@ -7,7 +7,8 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
-import { customPeriod, formatShortDay, PERIOD_PRESETS, todayIso, type Period, type PeriodKey } from "./business-format";
+import { businessDay } from "@/lib/business-day";
+import { customPeriod, formatShortDay, PERIOD_PRESETS, type Period, type PeriodKey } from "./business-format";
 import { RangeCalendar, type DayRange } from "./foundation/RangeCalendar";
 import { primaryButtonClass, secondaryButtonClass } from "./business-ui";
 import { resolveLanguage } from "@/lib/language-features";
@@ -23,7 +24,7 @@ export function usePeriodLabel() {
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   return (period: Pick<Period, "key" | "from" | "to">) =>
     period.key === "custom"
-      ? t("business.period.range", { from: formatShortDay(period.from, locale), to: formatShortDay(period.to ?? todayIso(), locale), defaultValue: "{{from}} – {{to}}" })
+      ? t("business.period.range", { from: formatShortDay(period.from, locale), to: formatShortDay(period.to ?? businessDay(), locale), defaultValue: "{{from}} – {{to}}" })
       : ({
           this_month: t("business.period.this_month", "This month"),
           last_month: t("business.period.last_month", "Last month"),
@@ -43,7 +44,7 @@ export default function BusinessPeriodControl({ period, setPeriod }: { period: P
   const name = usePeriodLabel();
   const { isBelowTablet } = useResponsiveLayout();
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<DayRange>(() => ({ from: period.from, to: period.to ?? todayIso() }));
+  const [draft, setDraft] = useState<DayRange>(() => ({ from: period.from, to: period.to ?? businessDay() }));
   const [anchor, setAnchor] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const popoverId = useId();
@@ -61,7 +62,7 @@ export default function BusinessPeriodControl({ period, setPeriod }: { period: P
     const segment = root.current?.querySelector<HTMLElement>('[data-segment="custom"]');
     // The popover's right edge meets the segment's, so it grows toward the page and never past the canvas.
     if (segment && root.current) setAnchor(root.current.getBoundingClientRect().right - segment.getBoundingClientRect().right);
-    setDraft({ from: period.from, to: period.to ?? todayIso() });
+    setDraft({ from: period.from, to: period.to ?? businessDay() });
     setOpen(true);
   };
   const apply = () => {

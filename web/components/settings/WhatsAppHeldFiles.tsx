@@ -1,5 +1,6 @@
 "use client";
 
+import { businessDay } from "@/lib/business-day";
 import { Briefcase, Check, ChevronDown, Inbox, LoaderCircle } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +14,6 @@ import { primaryButtonClass, secondaryButtonClass } from "@/components/business-
 import { dismissToast, showToast } from "@/components/business-app/foundation/toasts";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import { ToastViewport } from "@/components/business-app/foundation/ToastViewport";
-import { todayIso } from "@/components/business-app/business-format";
 import { dueDistance } from "@/lib/business-month-close";
 import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
 import { signalReads } from "@/lib/signal-reads";
@@ -37,7 +37,7 @@ const reasonKey: Record<WhatsAppHeldFile["reason"], string> = {
 
 function receivedAt(stamp: string, locale: string) {
   const date = new Date(stamp);
-  const distance = dueDistance(todayIso(date), todayIso());
+  const distance = dueDistance(businessDay(date), businessDay());
   const day = distance && distance.days <= 1 && distance.direction !== "future"
     ? new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-distance.days, "day")
     : date.toLocaleDateString(locale, { day: "numeric", month: "short" });
@@ -45,7 +45,7 @@ function receivedAt(stamp: string, locale: string) {
 }
 
 function expiry(stamp: string, t: TFunction) {
-  const distance = dueDistance(todayIso(new Date(stamp)), todayIso());
+  const distance = dueDistance(businessDay(new Date(stamp)), businessDay());
   if (!distance || distance.direction !== "future") return t("business.dossier.supporting.purge_today");
   if (distance.days === 1) return t("business.dossier.supporting.purge_tomorrow");
   return t("business.dossier.supporting.purge_in", { count: distance.days });

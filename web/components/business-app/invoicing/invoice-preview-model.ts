@@ -1,6 +1,6 @@
+import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { customerErrors } from "./customer-validation";
-import { todayIso } from "../business-format";
 
 export type InvoiceCurrency = "DOP" | "USD" | "EUR";
 export type InvoiceCustomer = { id: string; name: string; email: string; address: string; taxId: string };
@@ -118,7 +118,7 @@ export function correctionErrors(invoice: InvoicePreview, request: Pick<InvoiceC
     || (request.kind === "full_cancellation" && request.amount !== amount.creditable)) errors.amount = "correction_amount";
   return errors;
 }
-export function matchesInvoice(invoice: InvoicePreview, filter: InvoiceFilter, today = todayIso()) {
+export function matchesInvoice(invoice: InvoicePreview, filter: InvoiceFilter, today = businessDay()) {
   const amounts = invoiceSettlement(invoice);
   if (filter === "all") return true;
   if (filter === "void") return isInvoiceVoid(invoice);
@@ -127,7 +127,7 @@ export function matchesInvoice(invoice: InvoicePreview, filter: InvoiceFilter, t
   if (filter === "paid") return amounts.balance <= 0 && amounts.paid > 0;
   return amounts.balance > 0 && (filter !== "overdue" || invoice.dueOn < today);
 }
-export function invoiceState(invoice: InvoicePreview, today = todayIso()) {
+export function invoiceState(invoice: InvoicePreview, today = businessDay()) {
   if (invoice.issuance !== "issued") return invoice.issuance;
   if (isInvoiceVoid(invoice)) return "void";
   const amount = invoiceSettlement(invoice);
@@ -178,15 +178,15 @@ export function invoiceReducer(invoices: InvoicePreview[], action: InvoiceComman
     const payment = action.payment;
     if (invoice.issuance !== "issued" || isInvoiceVoid(invoice) || !amount || invoice.payments.some(item => item.id === payment.id)
       || !Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > amount.balance
-      || payment.currency !== invoice.currency || !validIsoDate(payment.date) || payment.date > todayIso()) return invoice;
+      || payment.currency !== invoice.currency || !validIsoDate(payment.date) || payment.date > businessDay()) return invoice;
     return { ...invoice, payments: [...invoice.payments, payment] };
   });
 }
 export function newInvoice(id: string, reference: string): InvoicePreview {
-  return { documentType: "E32", fiscal: { status: "not_submitted" }, id, reference, customer: { id: "", name: "", email: "", address: "", taxId: "" }, currency: "DOP", issuedOn: todayIso(), dueOn: todayIso(), items: [{ id: `${id}-1`, description: "", quantity: "1", price: "", tax: "0" }], terms: "", notes: "", instructions: "", issuance: "draft", delivery: "not_sent", payments: [], corrections: [] };
+  return { documentType: "E32", fiscal: { status: "not_submitted" }, id, reference, customer: { id: "", name: "", email: "", address: "", taxId: "" }, currency: "DOP", issuedOn: businessDay(), dueOn: businessDay(), items: [{ id: `${id}-1`, description: "", quantity: "1", price: "", tax: "0" }], terms: "", notes: "", instructions: "", issuance: "draft", delivery: "not_sent", payments: [], corrections: [] };
 }
 export function invoiceFixtures(): InvoicePreview[] {
-  const day = (offset: number) => { const d = new Date(`${todayIso()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };
+  const day = (offset: number) => { const d = new Date(`${businessDay()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };
   const make = (id: string, name: string, price: string, issuance: InvoicePreview["issuance"], dueOffset: number): InvoicePreview => ({ ...newInvoice(id, `M-${id}`), customer: { id: `customer-${id}`, name, email: `cliente${id}@example.test`, address: "", taxId: "" }, issuedOn: day(-14), dueOn: day(dueOffset), items: [{ id: `${id}-1`, description: "", quantity: "1", price, tax: "0" }], issuance, fiscal: { status: issuance === "issued" ? "accepted" : issuance === "uncertain" ? "uncertain" : "not_submitted" } });
   return [make("001", "Taller Brisa", "100.00", "draft", 7), make("002", "Colmado Aurora", "2400.00", "issued", -4), { ...make("003", "Estudio Palma", "800.00", "issued", 7), delivery: "failed" }, make("004", "Café Horizonte", "125.00", "uncertain", 7)];
 }
@@ -198,7 +198,7 @@ export function invoicePreviewSeed(variant: string | null, reason: string): Invo
   const fiscalVariants: Record<string, InvoiceFiscalStatus> = { "fiscal-processing": "processing", "fiscal-accepted": "accepted", "fiscal-observations": "accepted_observations", "fiscal-rejected": "rejected", "fiscal-failed": "failed", "fiscal-uncertain": "uncertain" };
   if (fiscalVariants[variant]) return invoices.map(invoice => invoice.id === "002" ? { ...invoice, fiscal: { status: fiscalVariants[variant] } } : invoice);
   const partial = variant === "partial-confirmed" || variant === "credit-balance";
-  if (variant === "credit-balance") invoices = invoiceReducer(invoices, { type: "pay", id: "002", payment: { id: "fixture-payment", amount: 200000, currency: "DOP", date: todayIso(), method: "transfer", reference: "" } });
+  if (variant === "credit-balance") invoices = invoiceReducer(invoices, { type: "pay", id: "002", payment: { id: "fixture-payment", amount: 200000, currency: "DOP", date: businessDay(), method: "transfer", reference: "" } });
   invoices = invoiceReducer(invoices, { type: "correct", id: "002", correction: { id: "fixture-correction", kind: variant === "debit-confirmed" ? "debit_adjustment" : partial ? "partial_credit" : "full_cancellation", reason, amount: partial || variant === "debit-confirmed" ? 60000 : 240000 } });
   if (variant !== "correction-pending") invoices = invoiceReducer(invoices, { type: "resolve_correction", id: "002", correctionId: "fixture-correction", attempt: 1, outcome: variant === "correction-failed" ? "failed" : "confirmed" });
   return invoices;

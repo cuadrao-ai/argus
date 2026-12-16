@@ -218,8 +218,12 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
     const midnight = new Date(later(4));
     midnight.setHours(24, 0, 0, 0);
     await runTimerAt(midnight);
+    const businessMidnight = new Date("2026-11-05T04:00:00Z");
+    if (businessMidnight.getTime() > Date.now()) {
+      await page.act(async () => { pinTestClock(businessMidnight); window.dispatchEvent(new Event("focus")); });
+    }
     assert.equal(time()?.textContent, "Se borra hoy");
-    await runTimerAt(new Date(later(5)));
+    await page.act(async () => { pinTestClock(new Date(later(5))); window.dispatchEvent(new Event("focus")); });
     assert.doesNotMatch(card()?.textContent ?? "", /evidencia\.pdf/);
     await showFiles([{ ...file, purge_at: later(6), restore_available: false }]);
     assert.doesNotMatch(card()?.textContent ?? "", /evidencia\.pdf/);

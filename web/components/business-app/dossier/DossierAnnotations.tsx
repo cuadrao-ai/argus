@@ -11,7 +11,8 @@ import { reportFailure } from "@/lib/business-reporting-wire";
 import { personName } from "@/lib/person-name";
 import { resolveLanguage } from "@/lib/language-features";
 import type { DossierDetailsCard } from "../BusinessWorkspace";
-import { formatDate, todayIso } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatDate } from "../business-format";
 import { NOTE_LIMIT, noteLength, withinNoteLimit } from "../NoteCount";
 import { receiptFileAccept, receiptFileWithType } from "../receipt-file";
 import { latestNoteChange } from "./annotation-history";
@@ -111,7 +112,7 @@ export function DossierNoteCard({ busy, dossier, detailsCard, entryVisit = 0, on
   const title = t("business.dossier.note.title");
   const when = latest ? new Date(latest.created_at) : null;
   const name = latest ? personName(t, latest.actor) : "";
-  const today = when?.toDateString() === new Date().toDateString();
+  const today = Boolean(when && !Number.isNaN(when.getTime()) && businessDay(when) === businessDay());
   const date = when && !Number.isNaN(when.getTime()) ? formatDate(when, locale, { day: "numeric", month: "short", year: "numeric" }) : null;
   const meta = date && (
     <time className={styles.cardMeta} dateTime={latest?.created_at}>
@@ -164,7 +165,7 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
   const fromEntry = detailsCard === "support";
   const landing = useCardLanding(fromEntry, entryVisit);
   const now = new Date();
-  const today = todayIso(now);
+  const today = businessDay(now);
   const files = dossier?.supporting_files?.flatMap((file) => {
     const purge = file.state === "unlinked" && file.purge_at ? new Date(file.purge_at) : null;
     return file.state === "linked" || (file.restore_available && purge && purge.getTime() > now.getTime()) ? [{ file, purge }] : [];
@@ -224,7 +225,7 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
           const selected = !purge && selectedSupportingSourceId === file.source_id;
           const action = purge ? "restore" : "unlink";
           const linkChange = purge ? onRestore : file.unlink_available ? onUnlink : undefined;
-          const days = purge ? dueDistance(todayIso(purge), today)?.days : undefined;
+          const days = purge ? dueDistance(businessDay(purge), today)?.days : undefined;
           const deadline = days === 0 ? t("business.dossier.supporting.purge_today")
             : days === 1 ? t("business.dossier.supporting.purge_tomorrow")
             : days !== undefined ? t("business.dossier.supporting.purge_in", { count: days }) : null;
