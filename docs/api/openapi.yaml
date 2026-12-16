@@ -4238,6 +4238,15 @@ paths:
           - type: string
             format: uuid
           - type: 'null'
+      - name: Accept-Language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Language for the file name. Send en or es-419 (default).
+        description: Language for the file name. Send en or es-419 (default).
       - name: X-Business-Grant
         in: header
         required: false
@@ -4261,6 +4270,11 @@ paths:
               schema:
                 type: string
                 format: binary
+          headers:
+            Content-Disposition:
+              description: Attachment with an ASCII filename fallback and a UTF-8 filename*.
+              schema:
+                type: string
         '403':
           description: The live grant does not permit reading this Business.
         '404':
@@ -11790,8 +11804,8 @@ components:
           minLength: 1
         recipe:
           oneOf:
-          - $ref: '#/components/schemas/ReportRecipe-Input'
-          - $ref: '#/components/schemas/ReportRecipeV2-Input'
+          - $ref: '#/components/schemas/ViewRecipe'
+          - $ref: '#/components/schemas/ViewRecipeV2'
           default:
             schema_version: 1
             filters:
@@ -11799,8 +11813,6 @@ components:
               counterparties: []
               currencies: []
               expense_types: []
-              period:
-                kind: all
               q: ''
               record_families: []
               review_stages: []
@@ -11808,8 +11820,8 @@ components:
           discriminator:
             propertyName: schema_version
             mapping:
-              '1': '#/components/schemas/ReportRecipe-Input'
-              '2': '#/components/schemas/ReportRecipeV2-Input'
+              '1': '#/components/schemas/ViewRecipe'
+              '2': '#/components/schemas/ViewRecipeV2'
       additionalProperties: false
       type: object
       required:
@@ -14239,6 +14251,10 @@ components:
           type: array
         access_seen:
           type: boolean
+        tax_id:
+          anyOf:
+          - $ref: '#/components/schemas/TaxId'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -18325,6 +18341,8 @@ components:
       properties:
         presentation:
           $ref: '#/components/schemas/Presentation'
+        default_presentation:
+          $ref: '#/components/schemas/Presentation'
         columns:
           items:
             $ref: '#/components/schemas/ReportColumn'
@@ -18698,132 +18716,6 @@ components:
       description: 'Readiness and fiscal counts use all table filters before pagination.
 
         Other counts cover the period''s recorded rows.'
-    ReportRecipe-Input:
-      properties:
-        schema_version:
-          type: integer
-          const: 1
-          default: 1
-        filters:
-          $ref: '#/components/schemas/ReportFilters'
-          default:
-            q: ''
-            period:
-              kind: all
-            record_families: []
-            review_stages: []
-            currencies: []
-            counterparties: []
-            categories: []
-            expense_types: []
-        sort:
-          type: string
-          const: date_desc
-          default: date_desc
-      additionalProperties: false
-      type: object
-    ReportRecipe-Output:
-      properties:
-        schema_version:
-          type: integer
-          const: 1
-          default: 1
-        filters:
-          $ref: '#/components/schemas/ReportFilters'
-          default:
-            q: ''
-            period:
-              kind: all
-            record_families: []
-            review_stages: []
-            currencies: []
-            counterparties: []
-            categories: []
-            expense_types: []
-        sort:
-          type: string
-          const: date_desc
-          default: date_desc
-      additionalProperties: false
-      type: object
-    ReportRecipeV2-Input:
-      properties:
-        schema_version:
-          type: integer
-          const: 2
-          default: 2
-        filters:
-          $ref: '#/components/schemas/ReportFiltersV2'
-          default:
-            q: ''
-            period:
-              kind: all
-            record_families: []
-            review_stages: []
-            currencies: []
-            counterparties: []
-            categories: []
-            expense_types: []
-        sort:
-          type: string
-          enum:
-          - date_desc
-          - date_asc
-          - name_asc
-          - name_desc
-          - amount_asc
-          - amount_desc
-          default: date_desc
-        presentation:
-          $ref: '#/components/schemas/Presentation'
-        page_size:
-          type: integer
-          enum:
-          - 25
-          - 50
-          - 100
-          default: 25
-      additionalProperties: false
-      type: object
-    ReportRecipeV2-Output:
-      properties:
-        schema_version:
-          type: integer
-          const: 2
-          default: 2
-        filters:
-          $ref: '#/components/schemas/ReportFiltersV2'
-          default:
-            q: ''
-            period:
-              kind: all
-            record_families: []
-            review_stages: []
-            currencies: []
-            counterparties: []
-            categories: []
-            expense_types: []
-        sort:
-          type: string
-          enum:
-          - date_desc
-          - date_asc
-          - name_asc
-          - name_desc
-          - amount_asc
-          - amount_desc
-          default: date_desc
-        presentation:
-          $ref: '#/components/schemas/Presentation'
-        page_size:
-          type: integer
-          enum:
-          - 25
-          - 50
-          - 100
-          default: 25
-      additionalProperties: false
-      type: object
     ReportRecord:
       properties:
         missing:
@@ -19697,8 +19589,8 @@ components:
           minLength: 1
         recipe:
           oneOf:
-          - $ref: '#/components/schemas/ReportRecipe-Output'
-          - $ref: '#/components/schemas/ReportRecipeV2-Output'
+          - $ref: '#/components/schemas/ViewRecipe'
+          - $ref: '#/components/schemas/ViewRecipeV2'
           default:
             schema_version: 1
             filters:
@@ -19706,8 +19598,6 @@ components:
               counterparties: []
               currencies: []
               expense_types: []
-              period:
-                kind: all
               q: ''
               record_families: []
               review_stages: []
@@ -19715,8 +19605,8 @@ components:
           discriminator:
             propertyName: schema_version
             mapping:
-              '1': '#/components/schemas/ReportRecipe-Output'
-              '2': '#/components/schemas/ReportRecipeV2-Output'
+              '1': '#/components/schemas/ViewRecipe'
+              '2': '#/components/schemas/ViewRecipeV2'
         id:
           type: string
           format: uuid
@@ -20651,8 +20541,8 @@ components:
           minLength: 1
         recipe:
           oneOf:
-          - $ref: '#/components/schemas/ReportRecipe-Input'
-          - $ref: '#/components/schemas/ReportRecipeV2-Input'
+          - $ref: '#/components/schemas/ViewRecipe'
+          - $ref: '#/components/schemas/ViewRecipeV2'
           default:
             schema_version: 1
             filters:
@@ -20660,8 +20550,6 @@ components:
               counterparties: []
               currencies: []
               expense_types: []
-              period:
-                kind: all
               q: ''
               record_families: []
               review_stages: []
@@ -20669,8 +20557,8 @@ components:
           discriminator:
             propertyName: schema_version
             mapping:
-              '1': '#/components/schemas/ReportRecipe-Input'
-              '2': '#/components/schemas/ReportRecipeV2-Input'
+              '1': '#/components/schemas/ViewRecipe'
+              '2': '#/components/schemas/ViewRecipeV2'
         expected_version:
           type: integer
           minimum: 1.0
@@ -20826,6 +20714,242 @@ components:
       - capabilities
       - public_account_access_enabled
       - whatsapp_settings
+    ViewFilters:
+      properties:
+        q:
+          type: string
+          maxLength: 512
+          default: ''
+        record_families:
+          items:
+            type: string
+            enum:
+            - sale
+            - purchase
+          type: array
+          default: []
+        ready:
+          anyOf:
+          - type: boolean
+            const: false
+          - type: 'null'
+        review_stages:
+          items:
+            type: string
+            enum:
+            - needs_review
+            - needs_fiscal_data
+            - ready_for_export
+          type: array
+          default: []
+        fiscal_data:
+          anyOf:
+          - type: string
+            enum:
+            - complete
+            - missing
+          - type: 'null'
+        has_document:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        currencies:
+          items:
+            type: string
+          type: array
+          maxItems: 200
+          default: []
+        amount_min:
+          anyOf:
+          - type: string
+          - type: 'null'
+        amount_max:
+          anyOf:
+          - type: string
+          - type: 'null'
+        counterparties:
+          items:
+            type: string
+          type: array
+          maxItems: 200
+          default: []
+        categories:
+          items:
+            type: string
+          type: array
+          maxItems: 200
+          default: []
+        expense_types:
+          items:
+            anyOf:
+            - type: string
+              enum:
+              - '01'
+              - '02'
+              - '03'
+              - '04'
+              - '05'
+              - '06'
+              - '07'
+              - 08
+              - 09
+              - '10'
+              - '11'
+            - type: string
+              const: missing
+          type: array
+          default: []
+      additionalProperties: false
+      type: object
+      description: 'The month chooser alone owns the period. A view accepts one, never
+
+        stores or answers it, and reads a stored one as absent.'
+    ViewFiltersV2:
+      properties:
+        q:
+          type: string
+          maxLength: 512
+          default: ''
+        record_families:
+          items:
+            type: string
+            enum:
+            - sale
+            - purchase
+          type: array
+          default: []
+        ready:
+          anyOf:
+          - type: boolean
+            const: false
+          - type: 'null'
+        review_stages:
+          items:
+            type: string
+            enum:
+            - needs_review
+            - needs_fiscal_data
+            - ready_for_export
+          type: array
+          default: []
+        fiscal_data:
+          anyOf:
+          - type: string
+            enum:
+            - complete
+            - missing
+          - type: 'null'
+        has_document:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        currencies:
+          items:
+            type: string
+          type: array
+          maxItems: 200
+          default: []
+        amount_min:
+          anyOf:
+          - type: string
+          - type: 'null'
+        amount_max:
+          anyOf:
+          - type: string
+          - type: 'null'
+        counterparties:
+          items:
+            type: string
+          type: array
+          maxItems: 200
+          default: []
+        categories:
+          items:
+            type: string
+          type: array
+          maxItems: 200
+          default: []
+        expense_types:
+          items:
+            anyOf:
+            - type: string
+              enum:
+              - '01'
+              - '02'
+              - '03'
+              - '04'
+              - '05'
+              - '06'
+              - '07'
+              - 08
+              - 09
+              - '10'
+              - '11'
+            - type: string
+              const: missing
+          type: array
+          default: []
+      additionalProperties: false
+      type: object
+    ViewRecipe:
+      properties:
+        schema_version:
+          type: integer
+          const: 1
+          default: 1
+        filters:
+          $ref: '#/components/schemas/ViewFilters'
+          default:
+            q: ''
+            record_families: []
+            review_stages: []
+            currencies: []
+            counterparties: []
+            categories: []
+            expense_types: []
+        sort:
+          type: string
+          const: date_desc
+          default: date_desc
+      additionalProperties: false
+      type: object
+    ViewRecipeV2:
+      properties:
+        schema_version:
+          type: integer
+          const: 2
+          default: 2
+        filters:
+          $ref: '#/components/schemas/ViewFiltersV2'
+          default:
+            q: ''
+            record_families: []
+            review_stages: []
+            currencies: []
+            counterparties: []
+            categories: []
+            expense_types: []
+        sort:
+          type: string
+          enum:
+          - date_desc
+          - date_asc
+          - name_asc
+          - name_desc
+          - amount_asc
+          - amount_desc
+          default: date_desc
+        presentation:
+          $ref: '#/components/schemas/Presentation'
+        page_size:
+          type: integer
+          enum:
+          - 25
+          - 50
+          - 100
+          default: 25
+      additionalProperties: false
+      type: object
     WebActionSource:
       properties:
         id:

@@ -1,4 +1,5 @@
 import {expect,test} from "bun:test";
+import businessName from "@cuadrao/shared/business-name.json";
 import {aliasError,readReceptionPreview,saveReceptionAlias,suggestedReceptionAliases} from "../app/design-workspace/businessReceptionPreviewState";
 import {invitationStorageKeys} from "../app/design-workspace/businessAccessPreviewState";
 function memory() {
@@ -27,7 +28,7 @@ test("format and local collisions reject without writing another business",()=>{
 test("business-name suggestions are deterministic, distinct and valid even at name boundaries",()=>{
   const storage=memory();
   expect(suggestedReceptionAliases("La Palma","nombre-del-negocio")).toEqual(["la-palma","lapalma","la-palma-recibos"]);
-  for(const name of ["Café Ñúñez","A B","1 2","A","12","---","","公司","x".repeat(80),"La Palma ".repeat(20)]) {
+  for(const name of ["Café Ñúñez","A B","1 2","A","12","---","","公司","x".repeat(businessName.max_length),"La Palma ".repeat(20)]) {
     const aliases=suggestedReceptionAliases(name,"nombre-del-negocio");
     expect(aliases).toHaveLength(3);expect(new Set(aliases).size).toBe(3);
     for(const alias of aliases)expect(aliasError(storage,"test",alias,"recibos.example")).toBeNull();

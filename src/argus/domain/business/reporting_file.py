@@ -358,6 +358,7 @@ def _filename(
     period = resolve_period(request.filters.period, source.records, source.observed_at)
     return records_filename(
         business_name=business_name,
+        business_rnc=source.filer_rnc,
         families=request.filters.record_families,
         start=period.from_date or min(dates, default=None),
         end=period.to_date or max(dates, default=None),
@@ -506,9 +507,32 @@ def _safe_filename_part(value: str) -> str:
     return " ".join(clean.split())
 
 
+def file_locale(language: str | None) -> FileLocale:
+    first_language = (language or "").split(",", 1)[0].split(";", 1)[0].strip().lower()
+    return "en" if first_language.split("-", 1)[0] == "en" else "es-419"
+
+
+def _export_filename(
+    *,
+    business_name: str | None,
+    business_rnc: str | None,
+    contents: Sequence[str],
+    observed_at: datetime,
+    locale: FileLocale,
+    extension: Literal["xlsx", "csv", "zip"],
+) -> str:
+    name = _safe_filename_part(given_name(business_name) or "") or default_space_name(
+        locale
+    )
+    timestamp = observed_at.astimezone(ZoneInfo(CALENDAR)).strftime("%Y-%m-%d %H%M")
+    parts = (name, business_rnc, *contents, timestamp)
+    return " - ".join(part for part in parts if part) + f".{extension}"
+
+
 def records_filename(
     *,
     business_name: str | None,
+    business_rnc: str | None,
     families: Sequence[Family],
     start: date | None,
     end: date | None,
@@ -524,12 +548,35 @@ def records_filename(
     }.get(frozenset(families), "mixed")
     period = _period_name(start, end, words["to"])
     selection = " ".join(part for part in (words[family], period) if part)
-    name = _safe_filename_part(given_name(business_name) or "") or default_space_name(
-        locale
-    )
     purpose = words["dgii" if mode == "dgii" else "records"]
-    timestamp = observed_at.astimezone(ZoneInfo(CALENDAR)).strftime("%Y-%m-%d %H%M")
-    return f"{name} - {selection} - {purpose} - {timestamp}.{extension}"
+    return _export_filename(
+        business_name=business_name,
+        business_rnc=business_rnc,
+        contents=(selection, purpose),
+        observed_at=observed_at,
+        locale=locale,
+        extension=extension,
+    )
+
+
+def package_filename(
+    *,
+    business_name: str | None,
+    business_rnc: str | None,
+    start: date,
+    end: date,
+    observed_at: datetime,
+    locale: FileLocale,
+) -> str:
+    words = _WORDS[locale]["business.export.filename"]
+    return _export_filename(
+        business_name=business_name,
+        business_rnc=business_rnc,
+        contents=(_period_name(start, end, words["to"]),),
+        observed_at=observed_at,
+        locale=locale,
+        extension="zip",
+    )
 
 
 def content_disposition(filename: str) -> str:

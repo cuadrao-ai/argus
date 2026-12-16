@@ -41,7 +41,10 @@ export async function GET(request: Request) {
     .field input,.field select{font-size:16px}
     ${mobileReview ? ".stage{width:390px;max-width:100%;margin:0}" : ""}
   }</style>`;
-  const bridge = `<script>
+  const nonce = request.headers.get("x-nonce");
+  if (!nonce || !/^[a-zA-Z0-9+/=]+$/.test(nonce)) return new Response(null, { status: 404 });
+  const inline = `<script nonce="${nonce}">`;
+  const bridge = `${inline}
     addEventListener('pointerdown',()=>parent.postMessage({type:'workspace-preview-pointerdown'},location.origin),true);
     addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&new URLSearchParams(location.search).has('surface'))parent.postMessage({type:'workspace-preview-close-dossier'},location.origin)});
     if(parent===window)document.documentElement.classList.add('standalone-preview');
@@ -67,7 +70,7 @@ export async function GET(request: Request) {
   </script>`;
   return new Response(sketch
     .replace("cuadrao-home-setup-mock-v4", "cuadrao-inline-workspace-preview-v1")
-    .replace("<script>", `<script>window.workspacePreviewLocales=${JSON.stringify({en:en.workspace_setup_preview,"es-419":es.workspace_setup_preview})}</script><script src="/design-workspace/card?asset=qr"></script><script src="/design-workspace/card?asset=invoicing"></script><script>`)
+    .replace("<script>", `${inline}window.workspacePreviewLocales=${JSON.stringify({en:en.workspace_setup_preview,"es-419":es.workspace_setup_preview})}</script><script src="/design-workspace/card?asset=qr"></script><script src="/design-workspace/card?asset=invoicing"></script>${inline}`)
     .replace("<style>", "<style>@layer theme,base,components,utilities;@layer components {")
     .replace("</style>", `}</style>${styling}`)
     .replace("</html>", `${bridge}</html>`), {

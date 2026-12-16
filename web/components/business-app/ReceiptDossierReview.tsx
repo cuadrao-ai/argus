@@ -26,7 +26,7 @@ import { recordForm } from "./dossier/fiscal-rows";
 import { useJumpRows } from "./dossier/jump-rows";
 import { readDossier, useNeighborPrefetch, useReadEpoch } from "./dossier/dossier-reads";
 import { acceptInBackground, acceptStillOut, forgetBackgroundAccept, useAcceptOut } from "./dossier/background-accepts";
-import { deletedSince } from "./dossier/deleted-since";
+import { deletedSince, showRecordGone } from "./dossier/deleted-since";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { useHeldRows } from "./dossier/held-rows";
 import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions, type BusinessCaptureInput } from "@/lib/business-api";
@@ -70,7 +70,6 @@ import { recordsCurrencySchema } from "@/lib/business-reports-api";
 import { bandejaReceipts, handTitleFocus } from "./bandeja-order";
 import { primaryButtonClass, secondaryButtonClass } from "./business-ui";
 import { SURFACE_CARD } from "./foundation/surfaces";
-import { showToast } from "./foundation/toasts";
 import { useShownRecord } from "./useShownRecord";
 import { ContentFade } from "./business-skeletons";
 import { resolveLanguage } from "@/lib/language-features";
@@ -226,13 +225,17 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
 
   const shown = useShownRecord(draftId);
   // A draft that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
-  const gone = (stillThere: () => boolean = () => shown(draftId)) => {
+  const dropGone = (close: boolean) => {
     cache.forget(["dossier", draftId]);
     changed(DOCUMENT_REMOVED);
-    if (!stillThere()) return;
+    if (!close) return;
     releaseGuard.current?.();
     openPanel({ kind: origin?.list ?? "inbox" });
-    showToast({ kind: "info", text: t("business.review.gone") });
+  };
+  const gone = () => {
+    const current = shown(draftId);
+    dropGone(current);
+    if (current) showRecordGone(t);
   };
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
   const loadFailed = (error: unknown) => {
@@ -465,10 +468,13 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       const { approval, options } = approvalBody(request, dossier);
       const version = dossier.version;
       acceptInBackground({ draftId, receiptId: receipt.id, title }, () => source.approveDraft(draftId, version, randomId(), approval, options), (recorded, goneHere) => {
-        if (goneHere) return gone(() => { const now = panelNow(); return now.kind === "receipt" && now.receiptId === next; });
+        if (goneHere) {
+          const now = panelNow();
+          return dropGone(now.kind === "receipt" && now.receiptId === next);
+        }
         changed(RECORD_SAVED);
         if (recorded) cache.put(["dossier", draftId], recorded);
-      }, (error) => deletedSince(source, draftId, error));
+      }, (error) => deletedSince(source, draftId, error), t);
       openReceipt(next);
       return;
     }

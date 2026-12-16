@@ -499,7 +499,7 @@ export function createFixtureBusinessDataSource(
   receipts = receipts.map((item) => item.draft_id ? item : { ...item, draft_id: expenses.find((expense) => expense.receipt_id === item.id)?.draft_id ?? null });
   let counter = 0;
   // A synthetic name and RNC for the sample; the RNC is a made-up number.
-  let fiscalProfile: FiscalProfile = { name: "Mi negocio", tax_id: { type: "rnc", value: "131245678" }, legal_name: null, can_edit: true };
+  let fiscalProfile: FiscalProfile = { name: "Mi negocio", tax_id: { type: "rnc", value: "132764196" }, legal_name: null, can_edit: true };
   const uploads = new Map<string, ReceiptDetail>();
 
   const find = (id: string) => {
@@ -579,8 +579,8 @@ export function createFixtureBusinessDataSource(
     spaces: async () => {
       await delay();
       return [
-        { space_id: "fixture-space", name: "Mi negocio", grant_id: "fixture-grant-own", role: "owner", business_role: "owner", permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"], capabilities: ["read", "prepare", "approve"], access_seen: true },
-        { space_id: "fixture-client", name: "Colmado Peña", grant_id: "fixture-grant-client", role: "accountant", business_role: "editor", permissions: ["read", "prepare", "download", "export"], capabilities: ["read", "prepare"], access_seen: seenGrants.has("fixture-grant-client") },
+        { space_id: "fixture-space", name: "Mi negocio", grant_id: "fixture-grant-own", role: "owner", business_role: "owner", permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"], capabilities: ["read", "prepare", "approve"], access_seen: true, tax_id: fiscalProfile.tax_id },
+        { space_id: "fixture-client", name: "Colmado Peña", grant_id: "fixture-grant-client", role: "accountant", business_role: "editor", permissions: ["read", "prepare", "download", "export"], capabilities: ["read", "prepare"], access_seen: seenGrants.has("fixture-grant-client"), tax_id: { type: "cedula", value: "40238172650" } },
       ];
     },
     markAccessSeen: async (grantId: string) => {

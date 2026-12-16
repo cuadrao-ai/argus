@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
+from importlib.resources import files
 from typing import Annotated
 
 from pydantic import AfterValidator, StringConstraints, TypeAdapter
 
-MAX_NAME_LENGTH = 80
+MAX_NAME_LENGTH: int = json.loads(
+    files("cuadrao_shared").joinpath("business_name.json").read_text("utf-8")
+)["max_length"]
 
 #: A Business name as every door takes it and every write stores it.
 BusinessName = Annotated[

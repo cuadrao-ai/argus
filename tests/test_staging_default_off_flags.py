@@ -35,10 +35,6 @@ _EMAIL_OFF_IN_PRODUCTION = (
 APPROVED_STAGING_OVERRIDES: dict[str, str] = {
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
-    "CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED": (
-        "Lucas turned joining receipt parts on in the staging dashboard to walk "
-        "it (#2797). Prod stays false until he turns it on."
-    ),
     "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
         "Lucas turned Transferir and Cerrar on in the staging dashboard to walk "
         "them (#2734). Prod stays false."

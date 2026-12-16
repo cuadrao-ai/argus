@@ -19,6 +19,8 @@ const businesses = [
   { space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", name: "Colmado Rosa", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", role: "owner", capabilities: ["read", "prepare", "approve"], access_seen: true, member_count: 1, reopen_until: "2026-11-20T17:45:00Z", has_other_owner: false, export_windows: [{ start: "2025-01-01", end: "2025-12-31", record_count: 40 }, { start: "2026-01-01", end: "2026-10-21", record_count: 12 }], members: [{ grant_id: "4100626b-f480-4249-97bd-04bdc03f1a15", name: "Rosa", shown_as: "name", eligible: true, reason: null }] },
   { space_id: "49767c9c-9f8a-4af7-82e3-bcc065e09a19", name: "Taller Sol", grant_id: "b3acd38c-2e99-49aa-888f-4ee3a6268066", role: "owner", capabilities: ["read", "prepare", "approve"], access_seen: true, member_count: 0, reopen_until: "2026-11-20T17:45:00Z", has_other_owner: true, export_windows: [{ start: "2024-01-01", end: "2024-12-31", record_count: 3 }, { start: "2025-01-01", end: "2025-12-31", record_count: 5 }], members: [] },
 ];
+/** The server's name for each of Taller Sol's packages, as `Content-Disposition` sends it. */
+const PACKAGE_NAMES: Record<string, string> = { "2024-01-01": "Taller Sol - 132764196 - 2024-01 a 2024-12 - 2026-11-20 1030.zip", "2025-01-01": "Taller Sol - 132764196 - 2025-01 a 2025-12 - 2026-11-20 1030.zip" };
 beforeAll(() => { GlobalRegistrator.register({ url: "https://app.example.test/biz" }); (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; });
 afterAll(async () => { globalThis.fetch = originalFetch; setChosenGrant(null); if (originalAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = originalAuth; await GlobalRegistrator.unregister(); });
 
@@ -35,7 +37,8 @@ async function mount(element: React.ReactNode, {
         failedExport = true;
         return Response.json({ detail: { code: "unavailable" } }, { status: 503 });
       }
-      return new Response("synthetic zip", { headers: { "Content-Type": "application/zip" } });
+      const name = PACKAGE_NAMES[new URL(String(url)).searchParams.get("start") ?? ""];
+      return new Response("synthetic zip", { headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}` } });
     }
     if (deny) return Response.json({ detail: { code: "business_unavailable" } }, { status: 404 });
     if (method === "POST") return commandFailure?.clone() ?? Response.json({ space_id: businesses[0].space_id, name: businesses[0].name, closed_at: "2026-10-18T05:00:00Z", reopen_until: "2026-11-17T05:00:00Z" });
@@ -107,12 +110,12 @@ test("close export uses only server windows for the selected Business and resume
     const exported = view.calls.filter(call => call.path.endsWith("/business/exports"));
     assert.deepEqual(exported.map(call => call.query), ["?start=2024-01-01&end=2024-12-31", "?start=2025-01-01&end=2025-12-31", "?start=2025-01-01&end=2025-12-31"]);
     assert.ok(exported.every(call => call.grant === businesses[1].grant_id && call.method === "GET"));
-    assert.deepEqual(saved, ["business-export-2024-01-01-2024-12-31.zip", "business-export-2025-01-01-2025-12-31.zip"]);
+    assert.deepEqual(saved, [PACKAGE_NAMES["2024-01-01"], PACKAGE_NAMES["2025-01-01"]]);
     // The same toast as Exportar registros: the same bytes again, never a second request.
     const toast = document.querySelector('[data-testid="toast"]');
     assert.ok(toast?.textContent?.includes("Listo. Revisa tus descargas"));
     await act(async () => button("Descargar de nuevo").click());
-    assert.deepEqual(saved.slice(2), ["business-export-2025-01-01-2025-12-31.zip"]);
+    assert.deepEqual(saved.slice(2), [PACKAGE_NAMES["2025-01-01"]]);
     assert.equal(view.calls.filter(call => call.path.endsWith("/business/exports")).length, 3);
     assert.ok(document.querySelector('[data-testid="toast"]') === null);
     const downloaded = () => [...document.querySelectorAll('[data-testid="business-close-period"]')].map(row => row.getAttribute("data-status"));

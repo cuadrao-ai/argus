@@ -2,13 +2,13 @@ import { BUSINESS_SEARCH_QUERY_LIMIT } from "./business-search-api";
 import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
 import type { ReceiptFilePurpose } from "./business-api";
 import { z } from "zod";
-import i18n from "i18next";
 import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { BUSINESS_TIME_ZONE } from "./business-day";
 import { inheritedValueSchema, readBusinessDossier } from "./business-dossier";
 import { getChosenGrant, subscribeChosenGrant } from "./business-grant";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
+import { fileLanguage, serverFileName } from "./server-file";
 
 const day = z.iso.date();
 const decimal = z.string().regex(/^-?\d+(?:\.\d+)?$/);
@@ -17,7 +17,7 @@ const count = z.number().int().nonnegative();
 const minorNumber = z.number().refine(Number.isInteger);
 const family = z.enum(["sale", "purchase"]);
 /** A recorded row's place on the way to the DGII. A draft waits in the Bandeja and is no row here. */
-const stage = z.enum(["needs_review", "needs_fiscal_data", "ready_for_export", "exported"]);
+const stage = z.enum(["needs_review", "needs_fiscal_data", "ready_for_export"]);
 export type ReportStage = z.infer<typeof stage>;
 const documentKind = z.enum(["invoice", "receipt", "credit_note", "unknown"]);
 export const recordsCurrencySchema = z.enum(["DOP", "USD", "EUR"]);
@@ -71,10 +71,13 @@ const reportRecipeV2Schema = reportRecipeV1Schema.extend({
   presentation: reportPresentationSchema.optional(), page_size: pageSize.default(25),
 });
 export const reportRecipeSchema = z.union([reportRecipeV1Schema, reportRecipeV2Schema]);
+const reportRequestV2Schema = reportRecipeV2Schema.extend({ page: z.number().int().positive().default(1) });
 export const reportRequestSchema = z.union([
   reportRecipeV1Schema.extend({ page: z.number().int().positive().default(1), page_size: pageSize.default(25) }),
-  reportRecipeV2Schema.extend({ page: z.number().int().positive().default(1) }),
+  reportRequestV2Schema,
 ]);
+/** A request in the current schema. A first-version request names no layout, so the server shows its default one. */
+export const currentReportRequest = (request: ReportRequest) => reportRequestV2Schema.parse({ ...request, schema_version: 2 });
 export const reportAttachmentSourceSchema = z.object({
   source_id: z.string(), receipt_id: z.string().nullable(), filename: z.string().nullable(), media_type: z.string().nullable(), source_available: z.boolean().nullable(), download_available: z.boolean(),
 });
@@ -110,7 +113,7 @@ export const reportFiscalTotalSchema = z.object({
 });
 export const reportAnswerSchema = z.object({
   dgii_export_form: z.literal("606").nullable().optional(),
-  presentation: reportPresentationSchema, columns: z.array(reportColumnSchema),
+  presentation: reportPresentationSchema, default_presentation: reportPresentationSchema, columns: z.array(reportColumnSchema),
   items: z.array(reportRecordSchema), matching_count: count, page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]), page_count: count,
   fiscal_totals: z.array(reportFiscalTotalSchema).optional(),
   totals: z.array(reportTotalSchema), fingerprint: z.string().regex(/^[0-9a-f]{64}$/), captured_at: z.string(),
@@ -118,11 +121,26 @@ export const reportAnswerSchema = z.object({
   excluded_unknown_dates: count, excluded_personal: z.object({ income: count, expense: count }).optional(),
   counterparties: z.array(z.object({ key: z.string(), labels: z.array(z.string()) })), categories: z.array(z.string()), expense_types: z.array(dgiiChoiceSchema).default([]),
   coverage_notes: z.array(z.string()),
-  overview: z.object({ not_ready: count, needs_review: count, needs_fiscal_data: count.optional(), ready_for_export: count, exported: count.optional(), export_lines: count.optional() }).optional(), effective_sort: reportSortSchema.optional(),
+  overview: z.object({ not_ready: count, needs_review: count, needs_fiscal_data: count.optional(), ready_for_export: count, export_lines: count.optional() }).optional(), effective_sort: reportSortSchema.optional(),
   sort_unavailable_reason: z.literal("amount_sort_requires_single_known_currency").nullable().optional(),
 });
+type WithoutPeriod<Recipe> = Recipe extends { filters: infer Filters } ? Omit<Recipe, "filters"> & { filters: Omit<Filters, "period"> } : never;
+/** What a saved view holds: the tab, filters, columns and order. The month chooser alone owns the period, so a view never carries one. */
+export type ViewRecipe = WithoutPeriod<z.infer<typeof reportRecipeSchema>>;
+export const viewRecipeSchema = reportRecipeSchema.transform((recipe) => {
+  const filters: Partial<typeof recipe.filters> = { ...recipe.filters };
+  delete filters.period;
+  return { ...recipe, filters } as ViewRecipe;
+});
+const asSet = (values: readonly string[]) => [...new Set(values)].sort();
+/** One recipe per table. Every filter list matches a row by membership and the hidden columns are a membership test too, so their order and repeats show nothing; column order and sort keep theirs. */
+export function canonicalViewRecipe(recipe: ViewRecipe): ViewRecipe {
+  const filters = Object.fromEntries(Object.entries(recipe.filters).map(([key, value]) => [key, Array.isArray(value) ? asSet(value) : value]));
+  const presentation = "presentation" in recipe && recipe.presentation ? { presentation: { ...recipe.presentation, hidden: asSet(recipe.presentation.hidden) } } : {};
+  return { ...recipe, filters, ...presentation } as ViewRecipe;
+}
 export const savedReportViewSchema = z.object({
-  id: z.string().uuid(), name: viewName, recipe: reportRecipeSchema, version: z.number().int().positive(), created_at: z.string(), updated_at: z.string(),
+  id: z.string().uuid(), name: viewName, recipe: viewRecipeSchema, version: z.number().int().positive(), created_at: z.string(), updated_at: z.string(),
 });
 export type ReportPeriod = z.infer<typeof reportPeriodSchema>;
 export type ReportPresentation = z.infer<typeof reportPresentationSchema>;
@@ -211,8 +229,6 @@ export type RecordsExportChoice =
   | { mode: "dgii"; format: "xlsx" | "csv" };
 export type RecordsExportFile = { blob: Blob; filename: string };
 const FILE_TYPES = new Set(["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv"]);
-/** The language the server names the file and writes its text in. */
-const fileLanguage = () => ({ "Accept-Language": (i18n.resolvedLanguage || i18n.language)?.startsWith("en") ? "en" : "es-419" });
 
 export function previewRecordsExport(scope: ReportScope, report: ReportRequest, signal?: AbortSignal): Promise<ExportPreview> {
   return json(scope, "/business/reports/export/preview", exportPreviewSchema, { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report) }), signal }, "resource");
@@ -221,9 +237,7 @@ export async function downloadRecordsExport(scope: ReportScope, report: ReportRe
   return request(scope, "/business/reports/export", { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report), ...choice }), signal }, async (response) => {
     const type = response.headers.get("Content-Type")?.split(";")[0].trim() ?? "";
     // The server names the file; the web saves it under that name.
-    const disposition = response.headers.get("Content-Disposition") ?? "";
-    const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
-    const filename = encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/.exec(disposition)?.[1];
+    const filename = serverFileName(response);
     if (!FILE_TYPES.has(type) || !filename) throw new Error("Invalid Registros export file");
     return { blob: await response.blob(), filename };
   }, "resource");
@@ -231,7 +245,7 @@ export async function downloadRecordsExport(scope: ReportScope, report: ReportRe
 export function listBusinessReportViews(scope: ReportScope, signal?: AbortSignal): Promise<SavedReportView[]> {
   return json(scope, "/business/report-views", z.array(savedReportViewSchema), { signal }, "resource");
 }
-const viewWriteSchema = z.strictObject({ name: viewName, recipe: reportRecipeSchema });
+const viewWriteSchema = z.strictObject({ name: viewName, recipe: viewRecipeSchema });
 export type ReportViewWrite = z.infer<typeof viewWriteSchema>;
 export type ReportViewCommand =
   | { kind: "create"; key: string; body: ReportViewWrite }

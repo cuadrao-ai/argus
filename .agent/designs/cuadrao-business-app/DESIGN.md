@@ -1139,7 +1139,14 @@ top right is who you are.
   Phones keep Agregar at the top of each screen instead. Its dropdown segment
   exists only when it has an available secondary action. Copiar dirección de
   reenvío requires the owner's address and the server-owned
-  `receivingChannels.email.available`, read through `useForwardAddress`. With no
+  `receivingChannels.email.available`, read through `useForwardAddress`. The
+  Business's RNC or cédula row requires `tax_id` on the chosen Business in
+  `GET /business/spaces` and the same add permission as the address row. It
+  shows the copy icon first, then the number formatted by its type
+  (1-32-76419-6 or 402-3817265-0). A click copies the digits only, turns the
+  icon into a check for `COPIED_HOLD_MS` and keeps the menu open, with no toast.
+  Its accessible name is «Copiar, número», and «Copiado» is announced. A
+  refused copy opens Negocio › Datos. With no
   secondary action, Agregar is one rounded pill with no chevron or focus stop.
   Its width shrinks naturally; height, padding, alignment, order and gaps stay.
   Agregar offers no export item. Registros keeps Exportar registros in its
@@ -1279,6 +1286,45 @@ list. These states derive from the available notice lists. Loading and failures
 must remain distinct when the backend is connected. Final dismissal moves focus
 to the empty heading; View all returns focus to the filter. Phones keep the shared
 content-sized bottom sheet.
+
+### Live bell (#2913)
+
+The bell is the person's, not the Business's. It lists the notices the server
+holds for that person from any Business, and it stays the same when the person
+switches Business. The server owns the list, its order and what was read.
+
+The dot means unseen notices. It shows while any notice is unread. A WhatsApp
+file that is still being read raises no dot. The dot pops once when a notice
+arrives. A dot that comes back with no new notice stays still. There is no
+sound and no other animation.
+
+The bell learns about a change by push, and never asks on a timer (Lucas,
+December 15, 2026). The server sends an empty message on the person's own
+private channel, and the bell then reads its list. The message carries no
+notice. The bell reads on these events and on nothing else:
+
+- The page loads.
+- The channel joins or rejoins.
+- The message arrives.
+- The person returns to the tab or to the window, or the browser comes back
+  online.
+- The person opens the bell.
+- The person assigns a file in Ajustes › WhatsApp.
+
+A hidden tab leaves the channel and asks nothing. When push is not available,
+the bell still reads on every event in the list, and it shows no state of its
+own for that.
+
+A read that fails keeps the last list and the dot, and the next event reads
+again. Only a first read that fails shows the failure line with Reintentar,
+because there is no list to keep.
+
+An invitation expires by the clock with no timer. Its row can stay until the
+next read, and the server refuses to accept it. For a person with no Business
+the bell opens by itself when a notice waits.
+
+The same message refreshes Archivos sin negocio in Ajustes › WhatsApp and its
+count. With the bell's switch off there is no bell and no channel.
 
 ### Personal invitation to Cuadrao, local design preview
 
@@ -2403,15 +2449,34 @@ says so. A new sort returns to page one.
 **Pages.** The footer shows the range, such as "1–25 de 80 registros", the
 page buttons and 25, 50 or 100 rows per page.
 
-**Saved views.** Vistas keeps the person's named views for this Business on
-the server. A view holds the tab, period, Moneda, filters, search, sort,
-columns, row height and page size. The applied view shows a check, and the
-Vistas bookmark fills green. When the table no longer matches the applied
-view, the view says "Con cambios", and the menu offers to save the changes
-into it or save a new view. Two views cannot share a name. Each view has
-rename and delete on hover, and delete offers Deshacer in a toast. Reload and
-Back keep the applied view and its table (#2847). A view that no longer exists
-quietly returns Registros to its default list.
+**Saved views.** A view is a one-click shortcut to a set of filters (#2918).
+Vistas keeps the person's named views for this Business on the server. A
+view holds the tab, Moneda, filters, search, sort, columns, row height and
+page size. It never holds the period: the month chooser alone owns it.
+A view belongs to the tab it was saved on. Vistas lists only the views of the
+tab on screen, Compras or Ventas, and a view is never active on another tab.
+
+- A click on a view applies it to the month on screen. The button shows the
+  view's name, the view shows a check, and the Vistas bookmark fills green.
+- The default table is the one Registros opens with, on the tab on screen: no
+  filters or search, and the server's columns, order and Moneda. It is never
+  a view.
+- The active view is the first view that equals the table, the period
+  aside. Filters set by hand that equal a view make it active. A stored view
+  that equals the default table never turns on. Nothing stores the active
+  view, so reload and Back show the view the table equals.
+- New or changed rows keep the view on. A change to a filter, the search, a
+  column or the order turns it off, and the button goes back to Vistas.
+- A click on the active view turns it off and returns the default table, on
+  the tab and in the month on screen. It never changes the tab. The button
+  goes back to Vistas.
+- "Limpiar filtros" clears the filters only. A view whose columns or order
+  stay on screen stops matching and turns off.
+- "Guardar vista actual" shows only when the table differs from the default
+  table and from every view of the tab, so two views never hold the same
+  table. Two views of one tab cannot share a name.
+- Each view has rename and delete on hover. Delete keeps the filters on
+  screen and offers Deshacer in a toast, which brings the view back.
 
 **Empty lists.** A selection with no records shows the first-run empty state
 for the tab. Filters with no match offer to clear them. A search with no match

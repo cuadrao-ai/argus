@@ -60,7 +60,7 @@ async function open({ spaces = [], notices = [], link, reload = false, listFails
     window.history.replaceState(null, "", link ? `/biz?invite=${link}` : "/biz");
   }
   capturePendingInvite();
-  const server = { spaces: [...spaces], notices: [...notices], listFails, read: [] as string[][], accepted: [] as { invite: string; space_id: string }[], heldOpened: 0 };
+  const server = { spaces: [...spaces], notices: [...notices], listFails, readFails: false, read: [] as string[][], accepted: [] as { invite: string; space_id: string }[], heldOpened: 0 };
   const requests: string[] = [];
   const businessLoads: string[] = [];
   globalThis.fetch = async (input, init) => {
@@ -70,6 +70,7 @@ async function open({ spaces = [], notices = [], link, reload = false, listFails
     if (url.endsWith("/business/notifications")) return server.listFails ? Response.json({ code: "unavailable" }, { status: 503 }) : Response.json({ items: server.notices, unread_count: server.notices.filter((item) => item.unread).length });
     if (url.endsWith("/business/notifications/read")) {
       const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+      if (server.readFails) return Response.json({ code: "unavailable" }, { status: 503 });
       server.read.push(ids);
       server.notices = server.notices.map((item) => (ids.includes(item.id) ? { ...item, unread: false } : item));
       return Response.json({ updated: ids.length });
@@ -268,6 +269,20 @@ test("an invitation the server refuses to accept keeps its row, says so and turn
   expect(page.toast() === null).toBe(true);
 });
 
+test("a change's read that lands keeps the line of an accept the server refused", { timeout: 15000 }, async () => {
+  const { noticesChanged } = await import("@/lib/notice-nudges");
+  const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [invitation(1, "Panadería La Espiga", "admin")], acceptStatus: 409 });
+  await page.press(page.bell());
+  await page.press(page.button("Aceptar invitación", page.rows()[0]));
+  await page.until(() => page.rows()[0]?.querySelector('[role="alert"]') != null, "the refusal");
+  const lists = page.lists();
+  await act(async () => noticesChanged());
+  await page.until(() => page.lists() === lists + 1, "the change's read");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect([page.rows().length, page.rows()[0]?.querySelector('[role="alert"]')?.textContent ?? null, page.button("Aceptar invitación", page.rows()[0])?.disabled])
+    .toEqual([1, spanish.business_access.invitation_accept_failed, true]);
+});
+
 for (const role of ROLES) {
   test(`a page load as ${role} asks for the notices once and for no sender list`, { timeout: 15000 }, async () => {
     const page = await open({ spaces: [space(1, "Colmado Doña Rosa", role)], notices: [invitation(1, "Panadería La Espiga", "admin")] });
@@ -302,6 +317,23 @@ test("the dot pops only for a notice that arrives after the first answer", { tim
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
   await page.until(() => page.dot() !== null, "the dot");
   expect(page.dot()!.dataset.arrived).toBe("");
+});
+
+test("a dot that comes back with no new notice does not pop again", { timeout: 15000 }, async () => {
+  const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [] });
+  page.server.notices = [invitation(3, "Panadería La Espiga", "admin")];
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await page.until(() => page.dot() !== null, "the dot for the notice that arrived");
+  expect(page.dot()!.dataset.arrived).toBe("");
+
+  page.server.readFails = true;
+  await page.press(page.bell());
+  await page.until(() => page.requests.includes("POST /business/notifications/read"), "the reading the server loses");
+  expect(page.dot() === null).toBe(true);
+  await page.press(page.bell());
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await page.until(() => page.dot() !== null, "the dot the server still holds");
+  expect(page.dot()!.dataset.arrived).toBeUndefined();
 });
 
 test("on a phone the bell opens in the sheet with the same rows", { timeout: 15000 }, async () => {

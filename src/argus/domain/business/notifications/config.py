@@ -9,7 +9,7 @@ from argus.domain.ingestion.documents.config import enabled_flag
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
     enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(
-        default=False, validation_alias="CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED"
+        default=True, validation_alias="CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED"
     )
 
 

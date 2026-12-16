@@ -19,6 +19,7 @@ import spanish from "@/public/locales/es-419/common.json";
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-0000-4000-8000-000000000002";
 const limits = { max_bytes: 1024, media_types: ["text/plain"] };
+const PACKAGE = "Negocio A - 132764196 - 2026-01 - 2026-01-31 0915.zip";
 const file = (name = "recibo.txt") => new File(["recibo"], name, { type: "text/plain" });
 const sent: { path: string; grant: string | null }[] = [];
 let loseNext = false;
@@ -40,7 +41,7 @@ beforeAll(() => {
       loseNext = false;
       throw new TypeError("Failed to fetch");
     }
-    if (request.url.includes("/business/exports")) return new Response(new Blob(["zip"]), { headers: { "Content-Type": "application/zip" } });
+    if (request.url.includes("/business/exports")) return new Response(new Blob(["zip"]), { headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${PACKAGE}"; filename*=UTF-8''${encodeURIComponent(PACKAGE)}` } });
     return Response.json({ draft_id: "draft-a", id: "receipt-a" });
   }) as typeof fetch;
 });

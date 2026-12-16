@@ -25,6 +25,7 @@ import { KeyHint, MoneyList, Unknown } from "./transacciones-parts";
 import { recordRowKey, RecordsList, RecordsTable } from "./TransaccionesRecords";
 import { EMPTY_RECORDS_FILTER, RecordsToolbar, type RecordsFilter } from "./RecordsToolbar";
 import RecordsTypeTabs from "./RecordsTypeTabs";
+import type { RecordsViewSelection } from "./RecordsViewsPreview";
 import RecordsSettingsPreview from "./RecordsSettingsPreview";
 import type { RecordsViewPreferences } from "./records-view-preferences";
 import { sampleRecordsColumns, sampleRecordsPreferences } from "./sample-records-preferences";
@@ -105,8 +106,14 @@ function LegacyTransaccionesPanel() {
   const porIgualar = counts?.porIgualar ?? null;
   const header = bank ? bank.currency ?? headerCurrency(movements, bank.accountCurrency) : null;
   const saved = view?.mode === "records" ? view.records : null;
+  // The table the sample opens with, which no saved view may equal.
+  const defaultView = useMemo((): RecordsViewSelection => ({
+    record: EMPTY_RECORDS_FILTER,
+    filters: emptyPreviewFilters(recordsCurrencySchema.parse(records.workspace?.records_default_currency)),
+    preferences: source.mode === "fixture" ? { ...sampleRecordsPreferences(), columns: sampleRecordsColumns("purchase") } : undefined,
+  }), [records.workspace?.records_default_currency, source.mode]);
   const [filter, setFilter] = useState<RecordsFilter>(EMPTY_RECORDS_FILTER);
-  const [previewFilters, setPreviewFilters] = useState(() => emptyPreviewFilters(recordsCurrencySchema.parse(records.workspace?.records_default_currency)));
+  const [previewFilters, setPreviewFilters] = useState(() => defaultView.filters);
   const fiscalToggle = useFiscalStageToggle(previewFilters, (selection) => setPreviewFilters((current) => ({ ...current, ...selection })));
   const [previewPeriod, setPreviewPeriod] = useState(period);
   const [previewRevision, setPreviewRevision] = useState(0);
@@ -210,7 +217,7 @@ function LegacyTransaccionesPanel() {
         </div> : null}
         {!igualar ? <RecordsTypeTabs value={filter.kind} onChange={(kind) => { if (kind === "venta") setPreviewFilters((current) => ({ ...current, expense_type: [] })); setFilter((current) => ({ ...current, kind })); }} /> : null}
         {!igualar && source.mode === "fixture" && process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MOCK_AUTH === "true" ? <RecordsOverviewPreview family={filter.kind === "venta" ? "sale" : "purchase"} loading={list.kind === "loading"} answer={sampleOverview?.answer} notReadyCount={sampleOverview?.notReadyCount ?? null} selected={previewFilters.ready === false} onChoose={fiscalToggle.toggle} /> : null}
-        {!igualar ? <RecordsToolbar onViewRestore={fiscalToggle.clear} appliedPeriod={previewPeriod} onPeriodChange={setPreviewPeriod} appliedFilters={previewFilters} onFiltersChange={changePreviewFilters} preferences={shownPreferences} onPreferencesChange={setViewPreferences} onPreviewChange={previewChanged} filter={filter} onChange={setFilter} period={period} setPeriod={setPeriod} options={<>{exportAction}{localPaging && shownPreferences ? <RecordsSettingsPreview value={shownPreferences} onChange={setViewPreferences} onRestore={() => setViewPreferences(sampleRecordsPreferences())} /> : !phone ? <DensityMenu state={densityState} /> : null}</>} /> : null}
+        {!igualar ? <RecordsToolbar defaultView={defaultView} onViewRestore={fiscalToggle.clear} appliedPeriod={previewPeriod} onPeriodChange={setPreviewPeriod} appliedFilters={previewFilters} onFiltersChange={changePreviewFilters} preferences={shownPreferences} onPreferencesChange={setViewPreferences} onPreviewChange={previewChanged} filter={filter} onChange={setFilter} period={period} setPeriod={setPeriod} options={<>{exportAction}{localPaging && shownPreferences ? <RecordsSettingsPreview value={shownPreferences} onChange={setViewPreferences} onRestore={() => setViewPreferences(sampleRecordsPreferences())} /> : !phone ? <DensityMenu state={densityState} /> : null}</>} /> : null}
         {view?.mode === "records" ? <div className="-mt-1 mb-4"><OutsidePeriodNote {...view.outsidePeriod} onShowAll={() => setPeriod("all")} /></div> : null}
         {igualar && controller.currencyMenu ? (
           <div data-testid="transacciones-currency" className="mb-3">

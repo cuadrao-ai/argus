@@ -17,6 +17,8 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { formatRelativeTime, isRelativeTimestamp } from "@/components/business-app/business-format";
 import { formatRnc } from "@/lib/rnc-status";
 import { inlineFailureTextClass } from "@/lib/failure-treatment";
+import { onNoticesChanged } from "@/lib/notice-nudges";
+import { readTurns } from "@/lib/signal-reads";
 import {
   createWhatsAppLinkCode, getWhatsAppLink, unlinkWhatsApp, whatsAppLinkProblem,
   type WhatsAppLinkCode, type WhatsAppLinkProblem, type WhatsAppLinkStatus,
@@ -176,7 +178,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   const language = normalizeEnabledLanguage(i18n.resolvedLanguage);
   const cache = usePersonCache();
   const changed = useWorkspaceChanged();
-  const linkChanged = useEffectEvent(() => changed(WHATSAPP_LINK_CHANGED));
+  const [turns] = useState(readTurns);
   const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(() => {
     const kept = cache.kept<WhatsAppLinkStatus>(keptLink(language));
     return kept ? { language, status: kept } : null;
@@ -194,6 +196,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     {heldLabel}{listCount ? <span className={`ml-2 align-middle ${countChip}`}>{listCount}</span> : null}
   </> : null, [heldLabel, listOpen, listCount]);
   function backToLink() {
+    turns.overtake();
     if (listCount !== null) {
       setAnswer(current => current && { ...current, status: { ...current.status, held_count: listCount } });
     }
@@ -214,24 +217,43 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   const [lastIssued, setIssued] = useState<Issued | null>(null);
   const issued = lastIssued?.language === language ? lastIssued : null;
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<WhatsAppLinkProblem | null>(null);
+  // `from`: an answer that lands makes a failed read's line stale. A failed action's line stays until the person acts.
+  const [shown, setProblem] = useState<{ problem: WhatsAppLinkProblem; from: "read" | "action" } | null>(null);
+  const problem = shown?.problem ?? null;
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const code = issued?.code;
-  const acceptedToken = issued?.token;
   const closeUnavailable = useEffectEvent(frame.onClose);
+  // Every read's answer reaches the screen here, so each one retires a code that can no longer link.
+  const land = useEffectEvent((asked: ArgusLanguage, next: WhatsAppLinkStatus) => {
+    setAnswer({ language: asked, status: next });
+    setProblem((last) => (last?.from === "read" ? null : last));
+    if (!issued) return;
+    if (next.linked) changed(WHATSAPP_LINK_CHANGED);
+    if (next.linked || !next.receiving_businesses.length || next.disclosure_token !== issued.token) setIssued(null);
+  });
 
   useEffect(() => {
     const request = new AbortController();
+    const lands = turns.leave(request.signal);
     getWhatsAppLink(language, request.signal).then((next) => {
-      if (!request.signal.aborted) setAnswer({ language, status: next });
+      if (lands()) land(language, next);
     }).catch((error) => {
-      if (request.signal.aborted) return;
+      if (!lands()) return;
       const failure = whatsAppLinkProblem(error);
       if (failure === "unavailable") { cache.forget(keptLink(language)); closeUnavailable(); }
-      else setProblem(failure);
+      else setProblem({ problem: failure, from: "read" });
     });
     return () => request.abort();
-  }, [language, refresh, cache]);
+  }, [language, refresh, cache, turns]);
+  // The person's notices changed, so the count of held files may have too. A failed read here keeps the last answer.
+  useEffect(() => {
+    const request = new AbortController();
+    const stop = onNoticesChanged(() => {
+      const lands = turns.leave(request.signal);
+      getWhatsAppLink(language, request.signal).then((next) => { if (lands()) land(language, next); }).catch(() => undefined);
+    });
+    return () => { stop(); request.abort(); };
+  }, [language, turns]);
 
   useEffect(() => {
     if (!code) return;
@@ -246,21 +268,18 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
       if (finalRead) clearInterval(timer);
       reading = true;
       nextPoll = Date.now() + 3000;
+      const lands = turns.leave(request.signal);
       try {
         const next = await getWhatsAppLink(language, request.signal);
-        if (request.signal.aborted) return;
-        setAnswer({ language, status: next });
-        setProblem(null);
-        if (next.linked) linkChanged();
-        if (next.linked || !next.receiving_businesses.length || next.disclosure_token !== acceptedToken) setIssued(null);
+        if (lands()) land(language, next);
       } catch (error) {
-        if (request.signal.aborted) return;
+        if (!lands()) return;
         const failure = whatsAppLinkProblem(error);
         if (failure === "unavailable") {
           setIssued(null);
           closeUnavailable();
         } else {
-          setProblem(failure);
+          setProblem({ problem: failure, from: "read" });
           if (failure === "setup_required") setIssued(null);
         }
       } finally {
@@ -273,20 +292,22 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     const timer = setInterval(tick, 1000);
     if (!remaining(code.expires_at)) void tick();
     return () => { clearInterval(timer); request.abort(); };
-  }, [code, language, acceptedToken]);
+  }, [code, language, turns]);
 
   async function createCode() {
     if (!status?.disclosure || !status.disclosure_token) return;
     setBusy(true);
     try {
       const next = await createWhatsAppLinkCode(language, status.disclosure_token);
+      turns.overtake();
       setIssued({ code: next, seconds: remaining(next.expires_at), expired: false, language, token: status.disclosure_token });
       setProblem(null);
     } catch (error) {
       setIssued(null);
       const failure = whatsAppLinkProblem(error);
-      setProblem(failure);
+      setProblem({ problem: failure, from: "action" });
       if (failure === "stale") {
+        turns.overtake();
         cache.forget(keptLink(language));
         setAnswer(null);
         setRefresh((value) => value + 1);
@@ -300,6 +321,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     setBusy(true);
     try {
       await unlinkWhatsApp();
+      turns.overtake();
       changed(WHATSAPP_LINK_CHANGED);
       cache.drop();
       setConfirmUnlink(false);
@@ -307,7 +329,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
       setRefresh((value) => value + 1);
       setProblem(null);
     } catch (error) {
-      setProblem(whatsAppLinkProblem(error));
+      setProblem({ problem: whatsAppLinkProblem(error), from: "action" });
     } finally {
       setBusy(false);
     }
@@ -322,7 +344,13 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     </SettingsSurface>;
   }
   const heldRow = status && <HeldFilesRow count={status.held_count} buttonRef={heldButton} onOpen={() => { setListCount(status.held_count); setListOpen(true); }} />;
-  const cancel = <button type="button" className={secondaryButtonClass} onClick={() => { setIssued(null); setProblem(null); }}>{t(key("cancel"))}</button>;
+  function cancelCode() {
+    setIssued(null);
+    setProblem(null);
+    // The code poll stops here, so a read that the code passed gets its read now.
+    if (turns.passed()) setRefresh((value) => value + 1);
+  }
+  const cancel = <button type="button" className={secondaryButtonClass} onClick={cancelCode}>{t(key("cancel"))}</button>;
   const create = (label: string) => <button type="button" disabled={busy || !status?.disclosure || !status.disclosure_token} className={primaryButtonClass} onClick={createCode}>{t(key(label))}</button>;
   const blocked = problem === "setup_required" || status?.receiving_businesses.length === 0;
   const readingNotice = t(key("reading_notice"));

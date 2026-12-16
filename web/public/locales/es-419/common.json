@@ -34,6 +34,8 @@
     "close": "Cerrar",
     "collapse": "Contraer",
     "confirm": "Confirmar",
+    "copied": "Copiado",
+    "copy_value": "Copiar, {{value}}",
     "delete": "Eliminar",
     "done": "Listo",
     "error_occurred": "Ha ocurrido un error",
@@ -1399,15 +1401,12 @@
           "duplicate": "Ya tienes una vista con este nombre.",
           "save": "Guardar vista actual",
           "export": "Exportar resultados",
-          "changed": "Con cambios",
           "delete_named": "Eliminar {{name}}",
           "deleted": "Se eliminó «{{name}}»",
           "empty_hint": "Ajusta filtros y columnas, y guárdalos para volver con un clic.",
           "rename_named": "Renombrar {{name}}",
           "rename_save": "Guardar nombre",
-          "save_changes": "Guardar cambios en «{{name}}»",
-          "save_hint": "Guarda los filtros, columnas y orden que ves ahora.",
-          "save_new": "Guardar como vista nueva"
+          "save_hint": "Guarda los filtros, columnas y orden que ves ahora."
         },
         "workflow": {
           "missing_count_one": "Falta {{count}} dato",

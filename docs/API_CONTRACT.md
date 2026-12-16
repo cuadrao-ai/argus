@@ -2976,7 +2976,7 @@ approval with the activity ID named by the applied or replayed action result.
 Replaying an old approval returns 409 `stale_version` if its recorded activity
 is absent or different, including while the accepted record is in Eliminados.
 
-`GET /business/exports?start=YYYY-MM-DD&end=YYYY-MM-DD&draft_id=<optional UUID>` returns a no-store `application/zip` containing `records.csv`, `records.xlsx`, `unresolved.csv`, original non-image attachments and rebuilt image JPEGs under the existing `originals/` archive folder and `manifest.json`. Dates are required and inclusive, covering 1–366 days. The optional canonical draft anchor selects its Business through existing `context_for_draft` and the actual caller's live named export permission; absent anchor selects only the authenticated owner's existing Business. There is no space bootstrap, guessed accountant destination or caller authority. Missing/foreign/inaccessible anchors return 404 `business_record_not_found`; no own Business returns 404 `business_space_missing`; existing capability/availability refusals are preserved. Invalid ranges return 422 and bounded collection/archive overflow returns 413 with the specific export code. A single authorized canonical snapshot supplies current recorded money, exact funding/source links and separately labeled unresolved/undated drafts. Image copies are built lazily outside snapshot locks. Source reads and final response release recheck the same grant and source identity, with existing grant/Business/source locks; authorization failure aborts the response. Missing downloadable copies and source links are explicit in the manifest and never counted as complete evidence. Unresolved or undated drafts never contribute to recorded-money totals. Amount/kind/date/account/category/receipt facts are not invented or converted, and the export writes no ledger, draft or permission. `records.csv` and the first `records.xlsx` sheet hold one row per recorded activity with the columns `Fecha`, `Proveedor`, `RNC`, `NCF`, `Tipo de gasto`, `Forma de pago`, `Subtotal`, `ITBIS`, `Total`, `Moneda`, `Estado`, `Pago`, in that order. The supplier and fiscal facts come from the latest accepted correction or the original approved revision, the expense type and payment form from its 606 declaration (a suggested type stays empty), `Subtotal` is the total less a known ITBIS, and `Estado` is the activity's DGII reconciliation disposition. `Pago` is the stored settlement status of a recorded income or expense (`pendiente`, `pagado` or `cobrado`, the same words month close and bank matching write): `pendiente` until a settlement or a confirmed bank match stores one, and empty for a transfer. The second sheet keeps the internal ids and canonical fields without the note, the third the unresolved drafts; `manifest.json` `records` keeps the canonical rows. A record that carries the owner's Personal mark (`business_share` none, stated by a person) is not a business row: it leaves `records.csv` and the first sheet and is listed in `personal.csv` and the fourth sheet `Personal` with the columns `Registro`, `Fecha`, `Total`, `Moneda`, `Originales` (the `originals/` paths of its included sources). Its originals stay under `originals/`, its canonical row stays in the second sheet and in `manifest.json` `records` with `personal` `yes`, and `manifest.json` `files` hashes `personal.csv`. In the DGII summary such a record has disposition `excluded` with reason `personal` unless it is a purchase the accountant answered `include_606` yes, the same rule month close applies; that answer also puts the purchase back among the business rows of `records.csv` and the first sheet, while a personal sale stays out whatever the answer. The mark and the 606 answer are read from the draft as it stands when the package is built, not from the approved revision: both change after approval, and month close, Registros and this package read them from the same place, so one mark moves the record on every surface at once.
+`GET /business/exports?start=YYYY-MM-DD&end=YYYY-MM-DD&draft_id=<optional UUID>` returns a no-store `application/zip` containing `records.csv`, `records.xlsx`, `unresolved.csv`, original non-image attachments and rebuilt image JPEGs under the existing `originals/` archive folder and `manifest.json`. Dates are required and inclusive, covering 1–366 days. The optional canonical draft anchor selects its Business through existing `context_for_draft` and the actual caller's live named export permission; absent anchor selects only the authenticated owner's existing Business. There is no space bootstrap, guessed accountant destination or caller authority. Missing/foreign/inaccessible anchors return 404 `business_record_not_found`; no own Business returns 404 `business_space_missing`; existing capability/availability refusals are preserved. Invalid ranges return 422 and bounded collection/archive overflow returns 413 with the specific export code. A single authorized canonical snapshot supplies current recorded money, exact funding/source links and separately labeled unresolved/undated drafts. Image copies are built lazily outside snapshot locks. Source reads and final response release recheck the same grant and source identity, with existing grant/Business/source locks; authorization failure aborts the response. Missing downloadable copies and source links are explicit in the manifest and never counted as complete evidence. Unresolved or undated drafts never contribute to recorded-money totals. Amount/kind/date/account/category/receipt facts are not invented or converted, and the export writes no ledger, draft or permission. `records.csv` and the first `records.xlsx` sheet hold one row per recorded activity with the columns `Fecha`, `Proveedor`, `RNC`, `NCF`, `Tipo de gasto`, `Forma de pago`, `Subtotal`, `ITBIS`, `Total`, `Moneda`, `Estado`, `Pago`, in that order. The supplier and fiscal facts come from the latest accepted correction or the original approved revision, the expense type and payment form from its 606 declaration (a suggested type stays empty), `Subtotal` is the total less a known ITBIS, and `Estado` is the activity's DGII reconciliation disposition. `Pago` is the stored settlement status of a recorded income or expense (`pendiente`, `pagado` or `cobrado`, the same words month close and bank matching write): `pendiente` until a settlement or a confirmed bank match stores one, and empty for a transfer. The second sheet keeps the internal ids and canonical fields without the note, the third the unresolved drafts; `manifest.json` `records` keeps the canonical rows. A record that carries the owner's Personal mark (`business_share` none, stated by a person) is not a business row: it leaves `records.csv` and the first sheet and is listed in `personal.csv` and the fourth sheet `Personal` with the columns `Registro`, `Fecha`, `Total`, `Moneda`, `Originales` (the `originals/` paths of its included sources). Its originals stay under `originals/`, its canonical row stays in the second sheet and in `manifest.json` `records` with `personal` `yes`, and `manifest.json` `files` hashes `personal.csv`. In the DGII summary such a record has disposition `excluded` with reason `personal` unless it is a purchase the accountant answered `include_606` yes, the same rule month close applies; that answer also puts the purchase back among the business rows of `records.csv` and the first sheet, while a personal sale stays out whatever the answer. The mark and the 606 answer are read from the draft as it stands when the package is built, not from the approved revision: both change after approval, and month close, Registros and this package read them from the same place, so one mark moves the record on every surface at once. `Content-Disposition`, exposed to the web origin, carries an ASCII `filename` and a UTF-8 `filename*`. The name comes from the same builder as the Registros export file name, with no purpose word. It holds the Business name, its RNC or cédula digits when it has one, the period in that export's format, and the snapshot time in `America/Santo_Domingo`, as in `Café Unión - 132764196 - 2025-01 a 2025-12 - 2026-12-15 1030.zip`. An unnamed Business uses the localized default. `Accept-Language` selects English (`en`) or Spanish (`es-419`, the default) for that default and the period word. The period keeps the windows of one close apart when they download in the same minute. The web saves the file under this name and never composes one.
 
 **DGII summary in the package.** The ZIP carries no DGII file: no 606 or 607
 TXT, no DGII workbook and no `dgii/` entry. The one DGII output is the Registros
@@ -4076,8 +4076,12 @@ person starts their space, every route below except POST `/space` answers 404
     GET `/api/v1/business/spaces` lists every Business the caller may enter
     through a live grant, their own first: `{spaces: [{space_id, name,
     logo_url, grant_id, role: owner|accountant, capabilities, business_role,
-    permissions, access_seen}], closed_spaces, invitations_available,
+    permissions, access_seen, tax_id}], closed_spaces, invitations_available,
     can_start_business, notifications_available, countries}`; names come from the spaces.
+    `tax_id` is the Business's saved RNC or cédula, `{type: rnc|cedula, value}`
+    with digits only, read from `spaces.business_rnc` and
+    `spaces.business_tax_id_type` in the same statement as the grants; null
+    until one is saved. The «+ Agregar» menu copies it.
     `countries` lists the countries a new Business can be started in:
     `["DO"]` while `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is
     off (the default), `["DO", "US", "CA"]` while it is on. The web builds its
@@ -4350,9 +4354,11 @@ accept path recorded.
   While WhatsApp receiving is available and the caller's own WhatsApp files wait
   in Archivos sin negocio, one more item lists them: `{id, kind:
   whatsapp_files_waiting, count, unread}`. `count` is the caller's
-  `whatsapp_held_files` rows in state `held`; the web never counts. One function
-  (`waiting_count`) gives both this `count` and `held_count` in GET
-  `/api/v1/whatsapp/link`. The item
+  `whatsapp_held_files` rows in state `held` whose read has ended; the web never
+  counts. A file still being read is not in this item: one rule
+  (`held_read_pending`) decides it here and for `reading` in GET
+  `/api/v1/whatsapp/held-files`. `held_count` in GET `/api/v1/whatsapp/link`
+  counts every held row, so it can be higher while a file is read. The item
   lasts one waiting run, from a file held while none waited until none waits,
   and `id` is the newest waiting file, so it changes when a file arrives. A
   reading names the newest waiting file it read. The item is unread while its
@@ -4365,7 +4371,7 @@ accept path recorded.
   that is not one of the caller's live notices changes nothing. A reading of
   the WhatsApp item only moves forward: a late request that names an older
   file never replaces a reading of a newer one.
-- `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults false. One availability function
+- `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults true. One availability function
   owns `notifications_available` in `GET /api/v1/business/spaces`, the route
   guards and the event writers. Disabled routes answer 404 before authentication
   and writers perform no writes. Responses use `Cache-Control: no-store`. The
@@ -5438,7 +5444,10 @@ accept path recorded.
   accents. The server uses the selected Business name, the tab, the period,
   the export mode, and the time in `America/Santo_Domingo`. An example is
   `Café Unión - Compras 2026-11 - Registros - 2026-12-01 0915.xlsx`.
-  An unnamed Business uses the localized default. The period uses `YYYY-MM`
+  An unnamed Business uses the localized default. A Business with an RNC or
+  cédula has its digits after the name, as in
+  `Café Unión - 132764196 - Compras 2026-11 - Registros - 2026-12-01 0915.xlsx`.
+  The digits are the ones the export checks the 606 lines against. The period uses `YYYY-MM`
   for a full month, `YYYY-MM a YYYY-MM` for several full months, and
   `YYYY-MM-DD a YYYY-MM-DD` for a partial range. With no date filter the file
   uses the earliest and latest exported dates and omits the period when
@@ -5486,10 +5495,11 @@ accept path recorded.
   replays; changed command is 409 `idempotency_conflict`. A stale version is 409
   `business_report_view_changed`; another actor/Business's ID is 404. The recipe
   stores schema version, filters, columns/order and supported sort only. It stores
-  no page, result, count, fingerprint or authority. Open by submitting the returned
-  recipe to the query endpoint: current results at page 1. Relative periods remain
-  relative; custom dates remain fixed. Deleting an actor removes preferences and
-  retry metadata only, without changing financial data or custody.
+  no period, page, result, count, fingerprint or authority. Create and update drop
+  a sent `filters.period`, a read ignores one still stored, and no answer has one
+  (#2918). Open by submitting the returned recipe with the period on screen to the
+  query endpoint: current results at page 1. Deleting an actor removes preferences
+  and retry metadata only, without changing financial data or custody.
 
 - Registros version 2 is additive. Omitted `schema_version` still selects strict
   version 1. Version 2 accepts `date_asc`, `date_desc`, `name_asc`, `name_desc`,
@@ -5507,7 +5517,10 @@ accept path recorded.
   layout after the upgrade below, or the backend default when omitted. Version 1
   still rejects `presentation` in its request. Both versions return the effective
   typed `presentation` in every answer, and the web keeps that one in place of
-  its request's. Every answer also carries `columns`: each column the request's
+  its request's. Every answer also names the backend default layout as
+  `default_presentation`, whatever the request asked, so the web can tell the
+  default table from a saved view without inventing defaults (#2918). Every
+  answer also carries `columns`: each column the request's
   type offers in the Business's country, in the layout's order, as
   `{key, label_key, shown, families}`. `label_key` is the locale path of
   the column's name, so the web says it in the reader's language,

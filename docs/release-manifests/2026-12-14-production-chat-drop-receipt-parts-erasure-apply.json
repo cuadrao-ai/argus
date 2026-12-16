@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-14-chat-drop-receipt-parts-erasure",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "7301bda89d659f82ae5593ed32a30d81ed366551",
+  "versions_sha256": "43bc70eed1431844332f93f70e9c532dcc2870b26becce54b08f9c6fc3d19db4",
+  "issued_at": "2026-12-14T15:16:25Z",
+  "expires_at": "2026-12-15T15:16:25Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-14 in chat (\"yes\") the production approval record for the three migrations of the 7301bda89 promotion (#2898). Applies 20261213061937 (drop_retired_chat_tables, #2857: drops the retired backtest, research, public excerpt and memory tables and the chat, guest and usage functions; no Business table; destructive), 20261213160947 (business_receipt_parts, #2814: additive) and 20261214015735 (erasure_without_households, #2883: replaces the account deletion functions) to production lgdhvepyrzbnscqssgqq, before the production API deploy, in version order. Applied to staging first (record #2889). The apply itself runs only on his separate yes."
+}

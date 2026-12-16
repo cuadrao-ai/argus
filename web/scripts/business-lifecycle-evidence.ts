@@ -23,6 +23,8 @@ const client = { ...owner, space_id: "49767c9c-9f8a-4af7-82e3-bcc065e09a19", gra
 const DAY = 86_400_000;
 const closed = { space_id: "5e2f3a10-7c4b-4d8e-9f61-2a7b8c9d0e1f", grant_id: "6c3d4b21-8d5c-4e9f-a072-3b8c9d0e1f2a", name: "Ferretería Luz", role: "owner", closed_at: new Date(Date.now() - 8 * DAY).toISOString(), reopen_until: new Date(Date.now() + 22 * DAY).toISOString() };
 const closedHere = (state: string) => state === "closed-member" ? { ...closed, role: "accountant" } : state === "closed-expired" ? { ...closed, reopen_until: new Date(Date.now() - DAY).toISOString() } : closed;
+/** The server's name for each window's package, as `Content-Disposition` sends it. */
+const PACKAGE_NAMES: Record<string, string> = { "2025-01-01": "Colmado Rosa - 132764196 - 2025-01 a 2025-12 - 2026-10-21 0915.zip", "2026-01-01": "Colmado Rosa - 132764196 - 2026-01-01 a 2026-10-21 - 2026-10-21 0915.zip" };
 const owned = { ...owner, has_other_owner: false, member_count: 3, reopen_until: closed.reopen_until, export_windows: [{ start: "2025-01-01", end: "2025-12-31", record_count: 1204 }, { start: "2026-01-01", end: "2026-10-21", record_count: 310 }], members: [
   { grant_id: "4100626b-f480-4249-97bd-04bdc03f1a15", name: "Rosa Pérez", shown_as: "name", eligible: true, reason: null },
   { grant_id: "3200626b-f480-4249-97bd-04bdc03f1a15", name: "Ana López", shown_as: "name", eligible: false, reason: "not_admin" },
@@ -54,7 +56,7 @@ try {
         return route.fulfill({ status: 503, json: { code: "internal_error", request_id: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" } });
       }
       if (path.includes("/accept") || path.endsWith("/close")) return route.fulfill({ status: 503, json: { code: "internal_error", request_id: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" } });
-      if (path === "exports") return route.fulfill({ contentType: "application/zip", body: "synthetic zip" });
+      if (path === "exports") { const name = PACKAGE_NAMES[url.searchParams.get("start") ?? ""]; return route.fulfill({ contentType: "application/zip", headers: { "Content-Disposition": `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}` }, body: "synthetic zip" }); }
       if (path === "ownership-transfers") return route.fulfill({ json: { transfers: state.startsWith("accept-") ? [transfer] : [] } });
       if (path === "owned-spaces") return route.fulfill({ json: { spaces: [owned] } });
       if (path === "spaces") return route.fulfill({ json: { spaces: state.startsWith("closed-") || state === "switcher-closed" ? [] : state === "deletion-closed" ? [client] : [owner, client], closed_spaces: state.startsWith("closed-") ? [closedHere(state)] : state.startsWith("switcher") || state === "deletion-closed" ? [closed] : [], notifications_available: true } });

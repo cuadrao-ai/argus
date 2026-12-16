@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import searchText from "@cuadrao/shared/search-text.json";
 
 import {
   PYTHON_CASEFOLD_UNICODE_VERSION,
@@ -51,6 +52,15 @@ describe("frontend search normalization", () => {
       { normalized: "α", start: 10, end: 11 },
       { normalized: "ι", start: 10, end: 11 },
     ]);
+  });
+
+  test("uses the shared token and symbol boundaries", () => {
+    const token = "a".repeat(searchText.indexable_token_min_length);
+    const symbol = "a" + ".".repeat(searchText.symbol_query_min_length - 1);
+    expect(searchHasIndexableToken(token)).toBeTrue();
+    expect(searchHasIndexableToken(token.slice(0, -1))).toBeFalse();
+    expect(searchQueryIsIndexable(symbol)).toBeTrue();
+    expect(searchQueryIsIndexable(symbol.slice(0, -1))).toBeFalse();
   });
 
   test("waits for one normalized token with at least three characters", () => {

@@ -12,7 +12,7 @@ from uuid import uuid4
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from argus.domain.business.authority import ActionError, authorize
+from argus.domain.business.authority import ActionError, Authorization, authorize
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.roles import ROLE_PERMISSIONS, Permission
 
@@ -50,6 +50,10 @@ def _row(db, space_id, *, lock: bool = False):
     return dict(zip(_COLUMNS, found, strict=True)) if found else None
 
 
+def _enabled(row) -> bool:
+    return bool(row and row["revoked_at"] is None and row["approver_live"])
+
+
 def _view(row, space_id, owner_id, route, language):
     disclosure = DISCLOSURES[language]
     token = (
@@ -68,7 +72,7 @@ def _view(row, space_id, owner_id, route, language):
         "route": route,
         "disclosure_token": token,
         "available": route is not None,
-        "enabled": bool(row and row["revoked_at"] is None and row["approver_live"]),
+        "enabled": _enabled(row),
         "consent_id": row["id"] if row else None,
         "consented_at": row["consented_at"] if row else None,
         "revoked_at": row["revoked_at"] if row else None,
@@ -152,6 +156,11 @@ class BusinessReceiptConsentStore:
         if owner is None:
             return _view(None, space_id, owner_id, route, language)
         return _view(_row(db, space_id, lock=lock), space_id, owner[0], route, language)
+
+    def enabled_under(self, db: Connection, authorization: Authorization) -> bool:
+        """Whether reading is on, for a caller whose ``authorization`` proved
+        the space an open Business of its owner."""
+        return _enabled(_row(db, str(authorization.context.actor.space_id)))
 
     def enabled(
         self, space_id: str, owner_id: str, consent_id: str | None = None,

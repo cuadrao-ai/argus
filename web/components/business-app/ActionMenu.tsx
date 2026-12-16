@@ -1,11 +1,23 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { BusinessAction } from "./business-actions";
+import { CopyIcon } from "./foundation/CopyButton";
+
+/**
+ * One row: an action, which closes the menu and runs, or a copy, which keeps
+ * the menu open and shows the copy icon, a check while `copied`. A copy that
+ * fails closes the menu and hands over to `onCopyFailed`.
+ */
+export type MenuAction = Readonly<{ id: string; label: string; ariaLabel?: string }> & (
+  | Readonly<{ icon: ComponentType<{ className?: string }>; run: () => void }>
+  | Readonly<{ copied: boolean; copy: () => Promise<boolean>; onCopyFailed: () => void }>
+);
+
+const ICON_CLASS = "h-[18px] w-[18px] shrink-0 text-black/60 dark:text-white/60";
 
 type ActionMenuProps = {
-  actions: readonly (Omit<BusinessAction, "id"> & { id: string })[];
+  actions: readonly MenuAction[];
   label: string;
   /** Where the menu opens relative to its trigger. */
   placement: "above-start" | "below-end" | "above-start-compact";
@@ -117,7 +129,15 @@ export default function ActionMenu({ actions, label, placement, portal = false, 
       className={`z-[70] min-w-[220px] rounded-surface border border-black/10 bg-white py-1.5 dark:border-white/10 dark:bg-[#1f2225] ${portal ? "" : `absolute ${PLACEMENT[placement]}`}`}
     >
       {actions.map((action, index) => {
-        const Icon = action.icon;
+        const choose = async () => {
+          if (!("copy" in action)) {
+            close();
+            action.run();
+          } else if (!(await action.copy())) {
+            close();
+            action.onCopyFailed();
+          }
+        };
         return (
           <button
             key={action.id}
@@ -126,14 +146,12 @@ export default function ActionMenu({ actions, label, placement, portal = false, 
             }}
             type="button"
             role="menuitem"
-            onClick={() => {
-              close();
-              action.run();
-            }}
+            aria-label={action.ariaLabel}
+            onClick={() => void choose()}
             className="mx-1 my-0.5 flex min-h-11 w-[calc(100%-0.5rem)] items-center gap-3 rounded-item px-3 text-left text-[14px] font-medium text-black transition-colors hover:bg-black/5 focus-visible:bg-black/5 focus-visible:outline-none dark:text-white dark:hover:bg-white/5 dark:focus-visible:bg-white/5"
           >
-            <Icon className="h-[18px] w-[18px] shrink-0 text-black/60 dark:text-white/60" />
-            {action.label}
+            {"copy" in action ? <CopyIcon done={action.copied} className={ICON_CLASS} /> : <action.icon className={ICON_CLASS} />}
+            {"copy" in action ? <span className="tabular-nums">{action.label}</span> : action.label}
           </button>
         );
       })}

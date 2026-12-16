@@ -34,9 +34,9 @@ rig = statements.rig
 #: receipt-activity 43, receipt 39, workspace 14. The month close still asks
 #: the DGII register once for each supplier, so its ceiling holds this seed's.
 CEILINGS = {
-    "GET /business/overview": 43,
-    "GET /business/receipts inbox": 36,
-    "GET /business/receipts all": 36,
+    "GET /business/overview": 45,
+    "GET /business/receipts inbox": 38,
+    "GET /business/receipts all": 38,
     "POST /business/reports/query": 25,
     "POST /business/reports/export/preview": 41,
     "GET /business/workspace": 13,
@@ -44,8 +44,9 @@ CEILINGS = {
     "GET /business/captures": 7,
     "GET /business/month-close": 55,
     "GET /business/setup": 15,
-    "GET /business/receipt-activity": 35,
-    "GET /business/receipts/{id}": 34,
+    "GET /business/receipt-activity": 37,
+    "GET /business/notifications": 3,
+    "GET /business/receipts/{id}": 36,
     "GET /business/drafts/{id}/dossier": 54,
 }
 #: Email receiving is off in production: these routes refuse and read nothing.

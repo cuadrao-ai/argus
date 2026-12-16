@@ -33,7 +33,13 @@ def test_private_recipe_survives_reread_and_replay_without_result_cache(actions,
     first = save_view(service.authority, context, command, key)
     assert save_view(service.authority, context, command, key) == first
     [saved] = list_views(service.authority, context)
-    assert saved.recipe.filters.period.kind == "this_month"
+    assert "period" not in saved.model_dump(mode="json")["recipe"]["filters"]
+    with service.authority.pool.connection() as db:
+        [stored] = db.execute(
+            "select recipe from argus_private.business_saved_report_views where id=%s",
+            (saved.id,),
+        ).fetchone()
+    assert "period" not in stored["filters"]
     assert "columns" not in saved.recipe.model_dump()
     assert saved.version == 1
     viewer = viewer_context(service, context, users["other"])

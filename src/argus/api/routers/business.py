@@ -372,6 +372,7 @@ def list_spaces(
                 "permissions": sorted(found.permissions),
                 "capabilities": list(found.capabilities),
                 "access_seen": found.role == "owner" or found.grant_id in seen,
+                "tax_id": found.tax_id,
             }
             for found in granted
         ],

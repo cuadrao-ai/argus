@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
+import businessName from "@cuadrao/shared/business-name.json";
 import { withViewportPortal } from "@/components/ui/withViewportPortal";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { useModalSurface } from "@/components/layout/useModalSurface";
@@ -27,7 +28,7 @@ import { businessCreationState, createBusinessCommand, recoverCreationPicture, t
 import {readStored,writeStored,removeStored} from "@/lib/browser-storage";
 import {z} from "zod";
 const DRAFT_KEY = "cuadrao:business_creation:v1";
-const pendingEnvelope=z.object({account:z.string(),name:z.string().max(80),country:z.string().max(8),appearancePending:z.boolean(),operation:businessCreationState.optional()});
+const pendingEnvelope=z.object({account:z.string(),name:z.string().max(businessName.max_length),country:z.string().max(8),appearancePending:z.boolean(),operation:businessCreationState.optional()});
 const pendingEnvelopes=z.record(z.string(),pendingEnvelope);
 function storedDrafts(){return pendingEnvelopes.parse(JSON.parse(readStored(DRAFT_KEY)||"{}"));}
 function clearDraft(account:string){
@@ -134,7 +135,7 @@ function CreateBusinessPreviewSurface({
   const checks = useFieldChecks(
     {
       name: (values) =>
-        values.name.trim() && values.name.trim().length <= 80
+        values.name.trim() && values.name.trim().length <= businessName.max_length
           ? null
           : t("identity.business_name_error"),
       country: (values) =>
@@ -230,7 +231,7 @@ function CreateBusinessPreviewSurface({
             required
             placeholder={t("identity.business_name_example")}
             autoComplete="organization"
-            maxLength={80}
+            maxLength={businessName.max_length}
             value={draft.name}
             disabled={busy||Boolean(draft.operation)}
             onChange={(event) =>

@@ -4,7 +4,7 @@ import { recordedReportAnswer } from "./fixtures/recorded-report-answer";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createBusinessReportHttpFixture } from "./fixtures/business-report-http-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
-import { appendBusinessReportSupportingFile, fetchBusinessReportAttachment, downloadRecordsExport, listBusinessReportViews, mutateBusinessReportView, previewRecordsExport, queryBusinessReport, reportFiscalTotalSchema, reportRecordSchema, reportRequestSchema, reportTotalSchema, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink, type ReportScope } from "@/lib/business-reports-api";
+import { appendBusinessReportSupportingFile, fetchBusinessReportAttachment, downloadRecordsExport, listBusinessReportViews, mutateBusinessReportView, previewRecordsExport, queryBusinessReport, reportAnswerSchema, reportFiscalTotalSchema, reportRecordSchema, reportRequestSchema, reportTotalSchema, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink, canonicalViewRecipe, viewRecipeSchema, type ReportScope, type ViewRecipe } from "@/lib/business-reports-api";
 
 const scope: ReportScope = { userId: "synthetic-person", businessId: "synthetic-business", grantId: "00000000-0000-4000-8000-000000000001" };
 const answer = () => ({ ...recordedReportAnswer, items: [], matching_count: 102, page: 1, page_size: 25, page_count: 5, totals: [{ currency: "DOP", kind: "expense", basis: "recorded_activity_amount", matching_count: 102, known_amount_minor: 123456789, unknown_count: 1, unsupported_count: 0, complete: false, amount_minor: null, known_amount: "1234567.89", amount: null }], fingerprint: "a".repeat(64), captured_at: "2026-10-26T00:00:00Z", resolved_period: { from_date: null, to_date: null, calendar: "America/Santo_Domingo" }, excluded_unknown_dates: 0, counterparties: [], categories: [], coverage_notes: ["legal_cancellation_coverage_unavailable"] });
@@ -41,6 +41,14 @@ describe("Business report transport", () => {
     expect(parsed.export_missing).toBe("missing_ncf");
     expect(parsed.export_line).toBe(false);
   });
+  test("refuses the retired exported stage in a report row", () => {
+    const row = { ...createBusinessReportHttpFixture().records[0], stage: "exported" };
+    expect(reportRecordSchema.safeParse(row).success).toBe(false);
+  });
+  test("the report answer does not keep an old exported overview count", () => {
+    const overview = { not_ready: 1, needs_review: 1, needs_fiscal_data: 0, ready_for_export: 2 };
+    expect(reportAnswerSchema.parse({ ...answer(), overview: { ...overview, exported: 3 } }).overview).toEqual(overview);
+  });
   test("large decimal response money stays exact while fractional or infinite minor metadata is rejected", () => {
     const total = { ...answer().totals[0], known_amount_minor: 900719925474099300, known_amount: "9007199254740993.00", amount_minor: -2000, amount: "-20.00" };
     expect(reportTotalSchema.parse(total).known_amount).toBe("9007199254740993.00");
@@ -65,7 +73,7 @@ describe("Business report transport", () => {
     expect(calls).toHaveLength(0);
   });
   test("v2 sends complete presentation and keeps intended sort separate from the server fallback", async () => {
-    const calls = respond({ ...answer(), overview: { not_ready: 61, needs_review: 40, needs_fiscal_data: 60, ready_for_export: 2, exported: 1 }, effective_sort: "date_desc", sort_unavailable_reason: "amount_sort_requires_single_known_currency" });
+    const calls = respond({ ...answer(), overview: { not_ready: 61, needs_review: 40, needs_fiscal_data: 60, ready_for_export: 2 }, effective_sort: "date_desc", sort_unavailable_reason: "amount_sort_requires_single_known_currency" });
     const report = reportRequestSchema.parse({ schema_version: 2, sort: "amount_asc", page_size: 100, presentation: { ...recordedReportAnswer.presentation, density: 56, hidden: ["attachment", "note"] } });
     const result = await queryBusinessReport(scope, report);
     expect(JSON.parse(String(calls[0].options.body))).toEqual(report);
@@ -133,18 +141,19 @@ describe("Business report transport", () => {
       expect(new Headers(calls[1].options.headers).get("Accept-Language")).toBe(language);
     } finally { i18n.resolvedLanguage = previous; }
   });
-  test("private view CRUD preserves preset, expected version and replay key, including an empty DELETE", async () => {
+  test("private view CRUD reads and writes no period, and keeps expected version and replay key, including an empty DELETE", async () => {
     const recipe = reportRequestSchema.parse({ filters: { period: { kind: "this_month", from_date: null, to_date: null } } });
     if (recipe.schema_version !== 1) throw new Error("Expected v1 recipe");
     const { page, page_size, ...savedRecipe } = recipe;
     expect([page, page_size]).toEqual([1, 25]);
     const view = { id: "00000000-0000-4000-8000-000000000002", name: "Compras", recipe: savedRecipe, version: 2, created_at: "2026-10-26", updated_at: "2026-10-26" };
     respond([view]);
-    expect((await listBusinessReportViews(scope))[0].recipe.filters.period.kind).toBe("this_month");
+    expect(Object.hasOwn((await listBusinessReportViews(scope))[0].recipe.filters, "period")).toBe(false);
     const calls = respond(view);
     await mutateBusinessReportView(scope, { kind: "update", id: view.id, key: "same-command", body: { name: view.name, recipe: savedRecipe, expected_version: 1 } });
     expect(new Headers(calls[0].options.headers).get("Idempotency-Key")).toBe("same-command");
     expect(JSON.parse(String(calls[0].options.body)).expected_version).toBe(1);
+    expect(Object.hasOwn(JSON.parse(String(calls[0].options.body)).recipe.filters, "period")).toBe(false);
     const deleted = respond(null, 204);
     expect(await mutateBusinessReportView(scope, { kind: "delete", id: view.id, key: "delete-command", body: { expected_version: 2 } })).toBeNull();
     expect(deleted[0].options.method).toBe("DELETE");
@@ -243,6 +252,20 @@ describe("Business report transport", () => {
   });
 });
 
+test("a view recipe has one form per table: every filter list and the hidden columns are sets, column order and sort keep theirs", () => {
+  const base = viewRecipeSchema.parse({ schema_version: 2, sort: "amount_desc", presentation: recordedReportAnswer.presentation, page_size: 50 });
+  const lists = Object.entries(base.filters).filter(([, value]) => Array.isArray(value)).map(([key]) => key);
+  expect(lists).toEqual(["record_families", "review_stages", "currencies", "counterparties", "categories", "expense_types"]);
+  const withFilter = (key: string, values: string[]) => canonicalViewRecipe({ ...base, filters: { ...base.filters, [key]: values } } as ViewRecipe);
+  for (const key of lists) expect(withFilter(key, ["b", "a", "b"])).toEqual(withFilter(key, ["a", "b"]));
+  const layout = (order: string[], hidden: string[]) => canonicalViewRecipe({ ...base, presentation: { ...recordedReportAnswer.presentation, order, hidden } } as ViewRecipe);
+  const { order, hidden } = recordedReportAnswer.presentation;
+  expect(layout(order, [...hidden].reverse())).toEqual(layout(order, hidden));
+  const moved = layout([...order].reverse(), hidden);
+  expect(moved).not.toEqual(layout(order, hidden));
+  expect(moved.schema_version === 2 ? [moved.presentation?.order, moved.sort, moved.page_size] : null).toEqual([[...order].reverse(), "amount_desc", 50]);
+});
+
 test("a fresh version-two request leaves presentation to the server", () => {
   const request = reportRequestSchema.parse({ schema_version: 2 });
   expect(Object.hasOwn(JSON.parse(JSON.stringify(request)), "presentation")).toBe(false);
@@ -269,11 +292,11 @@ test("old saved presentations reach the server unchanged and retain current choi
   expect(selectedRequest.schema_version === 2 && selectedRequest.presentation).toEqual(selected);
 });
 
-test("old presentations reach the server with their removed keys while saved review stages remain readable", () => {
+test("old presentations keep their removed keys but drop retired review stages", () => {
   const presentation = { ...recordedReportAnswer.presentation, order: [...recordedReportAnswer.presentation.order, "family", "currency"], hidden: ["family", "currency"] };
-  const request = reportRequestSchema.parse({ schema_version: 2, presentation, filters: { review_stages: ["exported"], fiscal_data: null } });
+  const request = reportRequestSchema.parse({ schema_version: 2, presentation, filters: { review_stages: ["exported", "needs_review"], fiscal_data: null } });
   expect(request.schema_version === 2 && request.presentation).toEqual(presentation);
-  expect(request.filters.review_stages).toEqual(["exported"]);
+  expect(request.filters.review_stages).toEqual(["needs_review"]);
 });
 
 test("an old link's first-table columns list is dropped on the way in", () => {

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getBusinessNotices, markBusinessNoticesRead, type BusinessNotice } from "@/lib/business-notifications";
+import { listenForNoticeNudges, nudgeClient, onNoticesChanged, type NudgeClient } from "@/lib/notice-nudges";
+import { signalReads, type SignalReads } from "@/lib/signal-reads";
 
 export type NoticesLoad = "loading" | "ready" | "failed";
 export type BusinessNotices = {
@@ -17,51 +19,71 @@ export type BusinessNotices = {
 };
 
 /**
- * The person's notices as the server lists them. It asks once when the bell
- * mounts, when the tab comes back on screen and when the bell opens: no timer.
- * The list never follows the chosen Business.
+ * The person's notices as the server lists them, read on events and never on a timer. The list
+ * never follows the chosen Business. With `person` it owns that person's topic while the tab is on screen.
  */
-export function useBusinessNotices(enabled: boolean): BusinessNotices {
+export function useBusinessNotices(enabled: boolean, person: string | null = null, signInClient: () => NudgeClient | null = nudgeClient): BusinessNotices {
   const [state, setState] = useState<{ load: NoticesLoad; items: readonly BusinessNotice[] }>({ load: "loading", items: [] });
   const [arrivals, setArrivals] = useState(0);
-  const [attempt, setAttempt] = useState(0);
+  // The server answered that there is no bell: nothing asks or listens again until the person retries or the page loads.
+  const [gone, setGone] = useState(false);
   const known = useRef<ReadonlySet<string> | null>(null);
   // Readings sent to the server: an answer that left before one of them landed must not turn it unread again.
   const sent = useRef(new Set<string>());
-  // Rows taken out here. An answer or failure that left before the latest one is stale: it is dropped and the list asked again.
-  const removals = useRef(0);
-  const refresh = useCallback(() => setAttempt((value) => value + 1), []);
+  const reads = useRef<SignalReads | null>(null);
+  const listening = enabled && !gone;
   useEffect(() => {
-    if (!enabled) return undefined;
-    const controller = new AbortController();
-    const leftAt = removals.current;
-    const stale = () => {
-      if (controller.signal.aborted) return true;
-      if (leftAt === removals.current) return false;
-      refresh();
-      return true;
-    };
-    getBusinessNotices(controller.signal).then((items) => {
-      if (stale()) return;
-      const before = known.current;
-      if (before && items.some((item) => item.unread && !before.has(item.id))) setArrivals((value) => value + 1);
-      known.current = new Set(items.map((item) => item.id));
-      setState({ load: "ready", items: items.map((item) => (sent.current.has(item.id) ? { ...item, unread: false } : item)) });
-    }, () => {
-      if (!stale()) setState({ load: "failed", items: [] });
+    if (!listening) return undefined;
+    const mine = reads.current ??= signalReads(getBusinessNotices, {
+      land: (items) => {
+        const before = known.current;
+        if (before && items.some((item) => item.unread && !before.has(item.id))) setArrivals((value) => value + 1);
+        known.current = new Set(items.map((item) => item.id));
+        setState({ load: "ready", items: items.map((item) => (sent.current.has(item.id) ? { ...item, unread: false } : item)) });
+      },
+      fail: (error, speaks) => {
+        if ((error as { status?: unknown } | null)?.status === 404) {
+          setGone(true);
+          mine.stop();
+        }
+        if (speaks) setState({ load: "failed", items: [] });
+      },
     });
-    return () => controller.abort();
-  }, [enabled, attempt, refresh]);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const back = () => { if (document.visibilityState === "visible") refresh(); };
+    mine.look();
+    const back = () => { if (document.visibilityState === "visible") mine.look(); };
     document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, [enabled, refresh]);
+    window.addEventListener("focus", back);
+    window.addEventListener("online", back);
+    const stop = onNoticesChanged(mine.changed);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+      window.removeEventListener("online", back);
+      stop();
+      mine.stop();
+    };
+  }, [listening]);
+  useEffect(() => {
+    const client = listening && person ? signInClient() : null;
+    if (!client || !person) return undefined;
+    let leave: (() => void) | null = null;
+    const follow = () => {
+      if (document.visibilityState === "hidden") { leave?.(); leave = null; }
+      else leave ??= listenForNoticeNudges(client, person);
+    };
+    follow();
+    document.addEventListener("visibilitychange", follow);
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      leave?.();
+    };
+  }, [listening, person, signInClient]);
+  const refresh = useCallback(() => reads.current?.look(), []);
   const retry = useCallback(() => {
     setState({ load: "loading", items: [] });
-    refresh();
-  }, [refresh]);
+    setGone(false);
+    reads.current?.ask();
+  }, []);
   const markRead = useCallback((ids: readonly string[]) => {
     setState((current) => ({ ...current, items: current.items.map((item) => (ids.includes(item.id) ? { ...item, unread: false } : item)) }));
     ids.forEach((id) => sent.current.add(id));
@@ -69,7 +91,7 @@ export function useBusinessNotices(enabled: boolean): BusinessNotices {
     markBusinessNoticesRead(ids).catch(() => ids.forEach((id) => sent.current.delete(id)));
   }, []);
   const remove = useCallback((id: string) => {
-    removals.current += 1;
+    reads.current?.overtake();
     setState((current) => ({ ...current, items: current.items.filter((item) => item.id !== id) }));
   }, []);
   return { ...state, arrivals, refresh, retry, markRead, remove };

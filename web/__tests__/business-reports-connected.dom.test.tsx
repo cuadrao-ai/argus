@@ -146,7 +146,7 @@ test("the connected purchase menu offers four groups", async () => {
 test("a saved view or address bar naming a stage the server no longer has reads as no stage filter", async () => {
   (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(`http://localhost/biz?report=${encodeURIComponent(JSON.stringify({ filters: { review_stages: ["awaiting_approval", "exported"] } }))}&report_scope=synthetic-person:${fixtureId(3000)}`);
   const page = await mount();
-  assert.ok(sentFilters(page).every((filters) => !filters.review_stages.includes("awaiting_approval" as never)), "no request carries the stale stage");
+  assert.ok(sentFilters(page).every((filters) => filters.review_stages.length === 0), "no request carries the stale stage");
   assert.deepEqual(sentFilters(page)[0].review_stages, []);
   assert.deepEqual(addressFilters().review_stages, []);
 });
@@ -179,7 +179,7 @@ test("canonical filters normalize legacy all families and keep one currency", ()
 });
 
 test("saved views persist only recipes, rename with versions, restore page one and delete", async () => {
-  const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"] } }) });
+  const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"] }, sort: "amount_desc" }) });
   await page.click(document.querySelector('button[aria-label="Última página"]'));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "3");
   await page.click(page.button("Vistas")); await page.click(page.button("Guardar vista actual"));
@@ -189,7 +189,7 @@ test("saved views persist only recipes, rename with versions, restore page one a
   assert.equal(saved.schema_version, 2); assert.ok(saved.presentation); assert.equal(saved.page_size, 25); assert.equal(saved.page, undefined); assert.equal(saved.totals, undefined);
   await page.type(document.querySelector('input[type="search"]')!, "pena");
   await page.settle(() => document.querySelectorAll("tbody tr").length === 1);
-  await page.click(page.button("Vistas: Mi vista")); await page.click(viewRowInOpenMenu("Mi vista"));
+  await page.click(page.button("Vistas")); await page.click(viewRowInOpenMenu("Mi vista"));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "1" && document.querySelectorAll("tbody tr").length === 25);
   assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')!.value, "");
   await page.click(page.button("Vistas: Mi vista")); await page.click(page.button("Renombrar Mi vista"));
@@ -239,6 +239,8 @@ test("older v1 servers keep query usable and leave unsupported overview unavaila
 
 test("view conflicts keep the unsaved name and require current version readback before another save", async () => {
   const page = await mount();
+  await page.type(document.querySelector<HTMLInputElement>('input[type="search"]')!, "pena");
+  await page.settle(() => sentFilters(page).some((filters) => filters.q === "pena") && page.button("Vistas") !== undefined);
   await page.click(page.button('Vistas')); await page.click(page.button('Guardar vista actual'));
   await page.type(document.querySelector('input[maxlength="120"]')!, 'Vista inicial'); await page.click(page.button('Guardar'));
   await page.settle(() => page.fixture.views.length === 1 && !document.querySelector('input[maxlength="120"]'));
@@ -749,7 +751,9 @@ test("selecting a saved Fiscal view discards the prior status snapshot", async (
   await page.type(document.querySelector('input[maxlength="120"]')!, "Fiscales");
   await page.click(page.button("Guardar"));
   await page.settle(() => page.fixture.views.length === 1 && !document.querySelector('input[maxlength="120"]'));
-  await page.click(page.button("Vistas: Fiscales"));
+  await page.type(document.querySelector<HTMLInputElement>('input[type="search"]')!, "pena");
+  await page.settle(() => sentFilters(page).some((filters) => filters.q === "pena") && page.button("Vistas") !== undefined);
+  await page.click(page.button("Vistas"));
   await page.click(viewRowInOpenMenu("Fiscales"));
   await page.settle(() => !fiscalCard().disabled);
   await page.click(fiscalCard());
@@ -941,8 +945,8 @@ for (const width of [1440, 390]) test(`type tabs share filters and clearing on V
   assert.equal(sentFilters(page).at(-1)?.has_document, null);
 });
 
-test("the missing-data card clears legacy stages loaded from a view", async () => {
-  const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { review_stages: ["exported"] } }), edit: (rows) => rows.forEach((row, index) => { row.stage = "exported"; row.fiscal_data = index < 60 ? "missing" : "complete"; row.ready = index >= 60; row.missing = index < 60 ? ["missing_ncf"] : []; }) });
+test("the missing-data card clears a stage loaded from a view", async () => {
+  const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { review_stages: ["needs_fiscal_data"] } }), edit: (rows) => rows.forEach((row, index) => { row.stage = index < 60 ? "needs_fiscal_data" : "ready_for_export"; row.fiscal_data = index < 60 ? "missing" : "complete"; row.ready = index >= 60; row.missing = index < 60 ? ["missing_ncf"] : []; }) });
   assert.ok(document.querySelector('button[aria-label="Quitar filtro Revisión"]') === null);
   await page.click(fiscalCard());
   await page.settle(() => sentFilters(page).at(-1)?.ready === false);

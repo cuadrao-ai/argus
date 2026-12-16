@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import Image from "next/image";
 import { Building2, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -11,6 +10,7 @@ import { forgetPendingInvite, pendingInviteId } from "@/lib/business-pending-inv
 import { formatBusinessName } from "../business-format";
 import { compactPrimaryButtonClass, compactSecondaryButtonClass, quietButtonClass } from "../business-ui";
 import BusinessHeldFilesNotice from "./BusinessHeldFilesNotice";
+import QuietBellArt from "./QuietBellArt";
 import styles from "./business-notifications.module.css";
 import type { BusinessNotices } from "./useBusinessNotices";
 
@@ -115,7 +115,7 @@ export default function BusinessInvitationNotices({ notices, fresh, linked, gone
         </li>;
       })}
     </ul> : gone ? null : <div className={styles.empty} data-notification-state="empty-all">
-      <div className={styles.emptyArt}><Image src="/images/notifications/quiet-bell.png" alt="" width={88} height={88} sizes="88px" /></div>
+      <div className={styles.emptyArt}><QuietBellArt /></div>
       <h3 ref={emptyHeading} tabIndex={-1} className={styles.emptyTitle}>{t("business.notifications.empty_all_title")}</h3>
       <p className={styles.emptyDescription}>{t("business.notifications.empty_all_body")}</p>
       <div className={styles.emptyAction} />

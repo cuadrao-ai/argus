@@ -267,3 +267,29 @@ def test_removed_stored_columns_are_dropped_from_order_and_hidden():
     )
     assert "currency" not in presentation.order and "family" not in presentation.order
     assert presentation.hidden == ("note",)
+
+
+@pytest.mark.parametrize(
+    "presentation",
+    [None, {"order": list(TABLE_COLUMNS), "hidden": ["date"], "density": 56}],
+)
+def test_answer_names_the_default_layout_whatever_the_request_shows(presentation):
+    from datetime import datetime, timezone
+
+    from argus.domain.business.reporting import ReportIdentity
+    from argus.domain.business.reporting_query import ReportRequestV2, run_query
+
+    request = ReportRequestV2.model_validate(
+        {"schema_version": 2} | ({"presentation": presentation} if presentation else {})
+    )
+    answer = run_query(
+        ReportIdentity(
+            "synthetic-business", "synthetic-actor", "synthetic-owner", None, ""
+        ),
+        (),
+        request,
+        datetime(2026, 11, 6, tzinfo=timezone.utc),
+        matching_ids=frozenset(),
+    )
+    assert answer.presentation == request.presentation
+    assert answer.default_presentation == Presentation()

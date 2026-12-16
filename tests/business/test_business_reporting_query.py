@@ -646,7 +646,7 @@ def test_empty_business_offers_every_expense_type_in_code_order():
     ],
 )
 def test_retired_filter_is_dropped_and_only_its_name_is_logged(faker, field, value):
-    from argus.domain.business.reporting_views import SavedView
+    from argus.domain.business.reporting_views import SavedView, ViewFilters
     from loguru import logger
 
     recipe = {"filters": {"q": "preserved", field: value}}
@@ -664,5 +664,6 @@ def test_retired_filter_is_dropped_and_only_its_name_is_logged(faker, field, val
         )
     finally:
         logger.remove(sink)
-    assert posted.filters == saved.recipe.filters == ReportFilters(q="preserved")
+    assert posted.filters == ReportFilters(q="preserved")
+    assert saved.recipe.filters == ViewFilters(q="preserved")
     assert messages == [f"Dropped retired report filter {field}"] * 2

@@ -1004,13 +1004,32 @@ only. The Adjunto filter and the file's Adjunto column read `has_document`,
 any kept file, the original included. Both come from `projected_records`.
 
 **The address and saved views.** The request lives in the page address,
-scoped to the person and the Business, with the applied view's id
-(`writeReportLocation` and `restoreReportLocation` in
-`web/lib/business-reporting-wire.ts`). Saved views are private recipes of one
-person in one Business, in `src/argus/domain/business/reporting_views.py`,
-through `GET`, `POST`, `PATCH` and `DELETE` on `/business/report-views`. A
-write carries an `Idempotency-Key`, and a change or delete carries the view's
-`expected_version`.
+scoped to the person and the Business (`writeReportLocation` and
+`restoreReportLocation` in `web/lib/business-reporting-wire.ts`). Saved views
+are private recipes of one person in one Business, in
+`src/argus/domain/business/reporting_views.py`, through `GET`, `POST`, `PATCH`
+and `DELETE` on `/business/report-views`. A write carries an
+`Idempotency-Key`, and a change or delete carries the view's
+`expected_version`. A view's recipe has no period: `ViewFilters` drops a sent
+or stored one, and the answer never has one (#2918). A view belongs to the tab
+in its recipe's `record_families`. The browser keeps only the views of the tab
+on screen for the menu, the active view and the save offer, and the server
+holds no tab rule. The browser stores no active view. `ConnectedBusinessReports`
+derives it on each render: the first view of the tab whose table equals the
+table on screen, skipping any view that equals the default table. One function, `tableOf`, makes every side of that comparison:
+the request in one currency and the current schema (`currentReportRequest` in
+`web/lib/business-reports-api.ts`), with `default_presentation` where it names
+no layout, without the period (`viewRecipeSchema`), with every filter list and
+the hidden columns sorted as sets (`canonicalViewRecipe`), compared with
+`sameRecipe`. Column order and sort keep their order, because the table shows
+it. A first-version view therefore matches the table it applies, and so does a
+table that names the same filters or hidden columns in another order. The
+default table is the empty request on the screen's tab and in its period, with
+the answer's `default_presentation`, the server's layout. A click on a view sends
+`viewRequest`, the view's recipe in the screen's period, in the current schema,
+as one list read. A click on the active view sends the
+default table, also one list read, and never changes the tab. Save is offered
+only when the table is neither the default table nor a view of the tab.
 
 **The export file.** `src/argus/domain/business/reporting_file.py` builds both
 files. `preview_export` answers `POST /business/reports/export/preview`: the
@@ -1219,6 +1238,36 @@ while intake is off, because a Bandeja list reads them from stored rows.
 - Settings
 - CRUD operations
 - Detail fetches
+
+## Notice push (#2913)
+
+The bell learns by push that a person's notices changed. Nothing polls.
+
+- **Push.** The trigger function `argus_private.nudge_notices()` sends one
+  empty `changed` message on the private topic `notices:<user id>` for each
+  person whose notices a write changed. The send stores the message as a row
+  in the writer's own transaction, so a write that rolls back sends nothing.
+  A send that fails never fails the write. [The data model](DATA_MODEL.md)
+  § Notice nudges lists the triggers and the changes that send no nudge.
+- **One owner of notice facts.** A nudge carries no notice data. It tells the
+  listener to read GET `/api/v1/business/notifications` again. That read stays
+  the only source of the list, the count and the unread state.
+- **Events.** A listener must run no timer. It reads on page load, on every
+  channel join or rejoin, when the tab or the window returns, when the browser
+  comes back online, after the person's own action, on a nudge and on a click.
+  Reads are single-flight. A nudge that arrives during a read causes exactly
+  one more read.
+- **Fallback.** Push adds speed and is never required. When the channel is
+  refused or down, the same events still read. A failed read keeps the last
+  list and dot, and the next event reads again.
+- **Who may listen.** A signed-in person can listen to their own topic only,
+  and no client can send. One policy on `realtime.messages` is that rule.
+- **Idle cost.** Push adds no timer and no worker. A database without the push
+  schema skips the send. With `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` off
+  there is no bell and no channel. The triggers still store their rows, and
+  no client receives them.
+
+The API serves no socket. App data moves over REST only.
 
 ## Deferred: WebSockets
 

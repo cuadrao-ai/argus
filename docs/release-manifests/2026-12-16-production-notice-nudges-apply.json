@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-16-notice-nudges",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "d626e81be090168e4f68dcbf9db4d32227e6db41",
+  "versions_sha256": "3abd5600d2a08d114f27058d2feb23a5043bd5f97e6e7d861e1ff24cfcd60beb",
+  "issued_at": "2026-12-16T02:26:43Z",
+  "expires_at": "2026-12-17T02:26:43Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-16 in chat (\"Yes, go\") the production approval record and the production apply of 20261215170632 (notice_nudges, #2919 for #2913: additive; a security definer function, statement triggers that send an empty broadcast, and a select policy on realtime.messages for the person's own topic) to production lgdhvepyrzbnscqssgqq, before the production deploy of the d626e81be promotion. Applied to staging first (record #2925, 2026-12-16) and walked there. Check-only first, then a real apply."
+}

@@ -22,7 +22,9 @@ const heldFiles = z.object({
   count: z.number().int().positive(),
   unread: z.boolean(),
 });
-const notices = z.object({ items: z.array(z.discriminatedUnion("kind", [invitation, heldFiles])) });
+const notice = z.discriminatedUnion("kind", [invitation, heldFiles]);
+const kinds: ReadonlySet<string> = new Set(notice.options.map((option) => option.shape.kind.value));
+const notices = z.object({ items: z.array(z.looseObject({ kind: z.string() })) });
 
 /** An invitation addressed to the person; `id` is the invitation's id. */
 export type InvitationNotice = z.infer<typeof invitation>;
@@ -30,8 +32,10 @@ export type InvitationNotice = z.infer<typeof invitation>;
 export type HeldFilesNotice = z.infer<typeof heldFiles>;
 export type BusinessNotice = InvitationNotice | HeldFilesNotice;
 
+/** A kind this build does not know is left out. A known kind with another shape still fails the read. */
 export async function getBusinessNotices(signal?: AbortSignal): Promise<BusinessNotice[]> {
-  return notices.parse(await apiFetch<unknown>("/business/notifications", { signal })).items;
+  const { items } = notices.parse(await apiFetch<unknown>("/business/notifications", { signal }));
+  return items.filter((item) => kinds.has(item.kind)).map((item) => notice.parse(item));
 }
 
 export async function markBusinessNoticesRead(ids: readonly string[]): Promise<void> {

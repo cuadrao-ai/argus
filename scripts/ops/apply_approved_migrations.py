@@ -28,7 +28,7 @@ import re
 import subprocess
 import sys
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -468,21 +468,9 @@ def plan_steps(
     return steps
 
 
-def _currency_pair_checks_present(rows: Sequence[Sequence[object]]) -> bool:
-    return len(rows) == 2 and all("currency_pair" in str(row[1]) for row in rows)
-
-
 # A version run without a ledger row leaves no trace, so each one needs a read-only probe of its own
 # effect. The probe refuses an accidental repeat before the run and verifies the effect after it.
-_EFFECT_PROBES = {
-    "20260505000001": (
-        "select conname, pg_catalog.pg_get_constraintdef(oid) from pg_catalog.pg_constraint"
-        " where conrelid in ('public.strategies'::regclass, 'public.backtest_runs'::regclass)"
-        " and conname in ('strategies_asset_class_check', 'backtest_runs_asset_class_check')"
-        " order by conname",
-        _currency_pair_checks_present,
-    ),
-}  # fmt: skip
+_EFFECT_PROBES: dict[str, tuple[str, Callable[[Sequence[Sequence[object]]], bool]]] = {}
 
 
 def effect_present(connection: object, version: str) -> bool:
