@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-16-notice-nudges",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "d626e81be090168e4f68dcbf9db4d32227e6db41",
+  "versions_sha256": "3abd5600d2a08d114f27058d2feb23a5043bd5f97e6e7d861e1ff24cfcd60beb",
+  "issued_at": "2026-12-16T00:20:00Z",
+  "expires_at": "2026-12-17T00:20:00Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-15 in chat (\"approved\" to the milestone plan: approval record for the bell's database change, wake staging, apply it with the approved script, deploy d626e81be in order API, worker, app). Applies 20261215170632 (notice_nudges, #2919 for #2913: additive; a security definer function, statement triggers that send an empty broadcast, and a select policy on realtime.messages for the person's own topic), merged in integration (d626e81be). Code from d3868f4c5 on listens for it, so this apply goes before the staging deploy. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
