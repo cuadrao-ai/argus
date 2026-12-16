@@ -18,8 +18,8 @@ test.each(months("es-419"))("month %d reads %s in Spanish in every Business date
   assert.equal(formatDay(iso(month, 1), "es-419"), `1 ${short} 2026`);
   assert.equal(formatDay(iso(month, 28), "es-419"), `28 ${short} 2026`);
   assert.match(formatTimestamp(new Date(2026, month - 1, 22, 10, 12).toISOString(), "es-419"), new RegExp(`^22 ${short} 2026, 10:12\\sa\\.\\s?m\\.$`));
-  assert.equal(formatShortDay(iso(month, 12), "es-419", NOW), `12 ${short} 2026`);
-  assert.equal(formatShortDay(iso(month, 12, 2027), "es-419", NOW), `12 ${short}`);
+  assert.equal(formatShortDay(iso(month, 12), "es-419", "2027-06-15"), `12 ${short} 2026`);
+  assert.equal(formatShortDay(iso(month, 12, 2027), "es-419", "2027-06-15"), `12 ${short}`);
   assert.equal(formatRelativeTime(new Date(2026, month - 1, 12, 9).toISOString(), "es-419", NOW), `12 ${short} 2026`);
   assert.equal(formatRelativeDay(iso(month, 12), "2027-06-15", "es-419"), `12 ${short} 2026`);
   assert.deepEqual(formatDaySpan(iso(month, 1), iso(month, 28), "es-419"), month === 2 ? { from: "Feb 2026", to: null } : { from: short, to: `28 ${short} 2026` });
@@ -30,8 +30,8 @@ test.each(months("es-419"))("month %d reads %s in Spanish in every Business date
 test.each(months("en"))("month %d reads %s in English, as before", (month, short, long) => {
   assert.equal(formatDay(iso(month, 9), "en"), `${short} 9, 2026`);
   assert.match(formatTimestamp(new Date(2026, month - 1, 22, 10, 12).toISOString(), "en"), new RegExp(`^${short} 22, 2026(,| at) 10:12\\sAM$`));
-  assert.equal(formatShortDay(iso(month, 12), "en", NOW), `${short} 12, 2026`);
-  assert.equal(formatShortDay(iso(month, 12, 2027), "en", NOW), `${short} 12`);
+  assert.equal(formatShortDay(iso(month, 12), "en", "2027-06-15"), `${short} 12, 2026`);
+  assert.equal(formatShortDay(iso(month, 12, 2027), "en", "2027-06-15"), `${short} 12`);
   assert.equal(formatRelativeTime(new Date(2026, month - 1, 12, 9).toISOString(), "en", NOW), `${short} 12, 2026`);
   assert.equal(formatRelativeDay(iso(month, 12), "2027-06-15", "en"), `${short} 12, 2026`);
   assert.deepEqual(formatDaySpan(iso(month, 2, 2025), iso(month, 3), "en"), { from: `${short} 2, 2025`, to: `${short} 3, 2026` });

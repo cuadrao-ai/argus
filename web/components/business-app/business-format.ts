@@ -126,10 +126,10 @@ function shortDate(date: Date, locale: string, now: Date): string {
 }
 
 /** A `YYYY-MM-DD` day as "12 Oct", with the year only when it is not the Business's year. */
-export function formatShortDay(day: string, locale: string, now = new Date()): string {
+export function formatShortDay(day: string, locale: string, today = businessDay()): string {
   const date = new Date(`${day.slice(0, 10)}T12:00:00`);
   if (Number.isNaN(date.getTime())) return day;
-  const year = day.slice(0, 4) === businessDay(now).slice(0, 4) ? {} : { year: "numeric" as const };
+  const year = day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" as const };
   return formatDate(date, locale, { day: "numeric", month: "short", ...year });
 }
 
@@ -177,7 +177,7 @@ export function formatRelativeDay(day: string, today: string, locale: string): s
   const at = (value: string) => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
   const days = Math.round((at(day) - at(today)) / DAY_MS);
   if (Number.isNaN(days)) return day;
-  if (Math.abs(days) >= RELATIVE_WINDOW_DAYS) return formatShortDay(day, locale, new Date(`${today}T12:00:00`));
+  if (Math.abs(days) >= RELATIVE_WINDOW_DAYS) return formatShortDay(day, locale, today);
   return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day");
 }
 

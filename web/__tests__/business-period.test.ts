@@ -100,9 +100,8 @@ test("presets follow the Business's day, not the device's", () => {
   setSystemTime(after);
   assert.deepEqual(periodRange("this_month"), { key: "this_month", from: "2026-12-01", to: "2026-12-31" });
   assert.equal(periodContaining("2026-11-30", before), "this_month");
-  const yearBoundary = new Date("2027-01-01T03:30:00Z");
-  const sameYear = formatShortDay("2026-12-15", "es-419", yearBoundary);
-  const nextYear = formatShortDay("2027-01-01", "es-419", yearBoundary);
+  const sameYear = formatShortDay("2026-12-15", "es-419", "2026-12-31");
+  const nextYear = formatShortDay("2027-01-01", "es-419", "2026-12-31");
   assert.equal(sameYear.includes("2026"), false);
   assert.equal(nextYear.includes("2027"), true);
 });
@@ -145,9 +144,8 @@ test("presets stay on the Business's day at midnight, a month start and a year s
   assert.deepEqual(periodRange("last_month"), { key: "last_month", from: "2026-12-01", to: "2026-12-31" });
   assert.deepEqual(periodRange("last_30_days"), { key: "last_30_days", from: "2026-12-03", to: null });
   assert.deepEqual(periodRange("custom"), { key: "custom", from: "2027-01-01", to: "2027-01-01" });
-  const lateYear = new Date("2027-01-01T03:59:00Z");
-  assert.equal(formatShortDay("2026-12-15", "es-419", lateYear).includes("2026"), false);
-  assert.equal(formatShortDay("2027-01-01", "es-419", lateYear).includes("2027"), true);
+  assert.equal(formatShortDay("2026-12-15", "es-419", "2026-12-31").includes("2026"), false);
+  assert.equal(formatShortDay("2027-01-01", "es-419", "2026-12-31").includes("2027"), true);
 });
 
 test("a span of days reads as months where it covers them whole, with the year once", () => {
