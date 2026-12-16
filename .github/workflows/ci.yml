@@ -222,10 +222,10 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci/check_settings_list.py
 
-      # Directory-level so new test files are gated without editing this workflow.
+      # No path: testpaths owns the suite, so a new file needs no workflow edit.
       - name: Run backend regression suite
         run: >-
-          poetry run pytest tests -q --no-cov
+          poetry run pytest -q --no-cov
           -p scripts.ci.pytest_inventory
           --ci-inventory=temp/ci-inventory/backend-${CI_SHARD_INDEX}.json
           --ci-shard-index "${CI_SHARD_INDEX}" --ci-shard-count "${CI_SHARD_COUNT}"

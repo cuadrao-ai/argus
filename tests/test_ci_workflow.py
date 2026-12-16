@@ -3,9 +3,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 import yaml
 from faker import Faker
@@ -117,14 +123,14 @@ def test_ci_has_active_backend_and_frontend_quality_jobs() -> None:
         str(step.get("run", "")) for step in jobs["backend-shards"]["steps"]
     )
     assert "poetry run ruff check src tests workflows scripts" in backend_steps
-    assert "poetry run pytest tests -q --no-cov" in backend_steps
+    assert "poetry run pytest -q --no-cov" in backend_steps
 
 
 def test_backend_checks_gates_the_suite_by_directory() -> None:
     """New test files must be gated without editing this workflow.
 
     A curated file list drops new tests silently, so the backend suite step
-    runs `tests` as a directory and must never enumerate individual files.
+    passes no path and must never enumerate individual files.
     """
     workflow = _workflow()
     jobs = workflow["jobs"]
@@ -132,7 +138,7 @@ def test_backend_checks_gates_the_suite_by_directory() -> None:
         str(step.get("run", "")) for step in jobs["backend-shards"]["steps"]
     )
 
-    assert re.search(r"pytest\s+tests\s", backend_steps)
+    assert re.search(r"pytest\s+-q\s+--no-cov\b", backend_steps)
     assert "tests/test_" not in backend_steps
     assert "tests/agent_runtime/" not in backend_steps
     assert "tests/section3/" not in backend_steps
@@ -155,6 +161,50 @@ def test_backend_checks_gates_the_suite_by_directory() -> None:
     )
     assert "bun test --shard=" in test_steps
     assert "__tests__" not in test_steps
+
+
+def _pytest_positionals(command: str) -> list[str]:
+    tokens = shlex.split(command)
+    index = tokens.index("pytest") + 1
+    positionals: list[str] = []
+    takes_value = {"-p", "--ci-shard-index", "--ci-shard-count"}
+    while index < len(tokens):
+        token = tokens[index]
+        if token in takes_value:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        positionals.append(token)
+        index += 1
+    return positionals
+
+
+def test_every_ops_script_test_runs_in_the_backend_suite() -> None:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    testpaths = [
+        entry.rstrip("/")
+        for entry in config["tool"]["pytest"]["ini_options"]["testpaths"]
+    ]
+    ops_tests = sorted(
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "scripts" / "ops" / "tests").glob("test_*.py")
+    )
+    outside = [
+        path
+        for path in ops_tests
+        if not any(path == root or path.startswith(f"{root}/") for root in testpaths)
+    ]
+    assert ops_tests != []
+    assert outside == []
+
+    step = next(
+        item
+        for item in _workflow()["jobs"]["backend-shards"]["steps"]
+        if item.get("name") == "Run backend regression suite"
+    )
+    assert _pytest_positionals(str(step["run"])) == []
 
 
 def test_ci_runs_database_release_gates_with_disposable_local_supabase() -> None:
@@ -186,8 +236,8 @@ def test_ci_runs_database_release_gates_with_disposable_local_supabase() -> None
     assert "ARGUS_LOCAL_SUPABASE_URL" in joined_steps
     assert "ARGUS_LOCAL_SUPABASE_ANON_KEY" in joined_steps
     assert "ARGUS_LOCAL_SUPABASE_SERVICE_ROLE_KEY" in joined_steps
-    # The provider-free tests run in backend-checks' directory-level
-    # `pytest tests`; repeating them here bought no extra coverage.
+    # The provider-free tests run in the backend regression suite; repeating
+    # them here bought no extra coverage.
     assert "tests/evals/test_chat_runtime_trajectory_harness.py" not in joined_steps
     # Glob, not a hand-list: a new _postgres proof must be gated without
     # editing the workflow. The hand-list was how uncovered tables shipped.
