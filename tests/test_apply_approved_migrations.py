@@ -946,8 +946,9 @@ def test_recorded_steps_need_no_probe() -> None:
     applier.check_unrecorded_effects(_EffectConnection(NEW), steps)
 
 
+@pytest.mark.parametrize("version", ["20260101000001", "20260505000001"])
 def test_an_unrecorded_version_without_a_probe_is_refused_before_connecting(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str
 ) -> None:
     approved = tmp_path / "approved.json"
     approved.write_text("[]")
@@ -957,7 +958,7 @@ def test_an_unrecorded_version_without_a_probe_is_refused_before_connecting(
     monkeypatch.setattr("psycopg.connect", lambda *_a, **_k: pytest.fail("connected"))
     with pytest.raises(applier.ApplyError, match="no effect probe"):
         applier.main(
-            ["--candidate-sha", "x" * 40, "--approved-file", str(approved), "--unrecorded", "20260101000001",
+            ["--candidate-sha", "x" * 40, "--approved-file", str(approved), "--unrecorded", version,
              "--allow-host", "127.0.0.1", "--allow-database", "rehearsal"]
         )  # fmt: skip
 
