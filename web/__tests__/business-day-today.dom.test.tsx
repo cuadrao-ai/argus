@@ -63,36 +63,10 @@ async function markedDay(instant: string, open: (host: HTMLElement) => Promise<v
 test("DatePicker and RangePicker mark the Business's day", async () => {
   const rows = [
     ["2026-12-01T03:30:00Z", "2026-11-30"],
-    ["2026-12-01T04:30:00Z", "2026-12-01"],
-  ] as const;
-  for (const [instant, day] of rows) {
-    const date = await markedDay(instant, async (host) => {
-      const { act } = await import("react");
-      const page = host;
-      await act(async () => { page.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(); });
-    });
-    assert.equal(date, day);
-    setSystemTime(new Date(instant));
-    const { default: RangePicker, useRangePickerDraft } = await import("@/components/business-app/foundation/RangePicker");
-    function RangeHarness() {
-      const session = useRangePickerDraft({ from: "", to: "" }, () => {});
-      return <RangePicker session={session} />;
-    }
-    const page = await render(<RangeHarness />);
-    try {
-      const cell = page.host.querySelector('[aria-current="date"]');
-      assert.equal(cell?.getAttribute("data-day") ?? null, day);
-    } finally {
-      await page.close();
-    }
-  }
-});
-
-test("DatePicker and RangePicker keep the Business's day at midnight, a month start and a year start", async () => {
-  const rows = [
     ["2026-12-01T03:59:00Z", "2026-11-30"],
     ["2026-12-01T04:00:00Z", "2026-12-01"],
     ["2026-12-01T04:01:00Z", "2026-12-01"],
+    ["2026-12-01T04:30:00Z", "2026-12-01"],
     ["2026-11-01T03:59:00Z", "2026-10-31"],
     ["2026-11-01T04:00:00Z", "2026-11-01"],
     ["2027-01-01T03:59:00Z", "2026-12-31"],

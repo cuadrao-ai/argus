@@ -9,6 +9,7 @@ import type { DgiiDeclaration, DgiiField, DgiiFields } from "@/lib/business-dgii
 import { BUSINESS_FISCAL_FIELDS, type BusinessDossier, type BusinessDraftRevision, type BusinessFactField, type BusinessFact, type BusinessFacts, type BusinessFiscalField, type BusinessSupportingFile, type RecordOrigin } from "@/lib/business-dossier";
 import { businessDay } from "@/lib/business-day";
 import { formatDay, formatMoney, formatTimestamp } from "./business-format";
+import { shiftDay } from "./foundation/DatePicker";
 import { DOCUMENT_TYPE_LABELS } from "./receipt-fact-rows";
 import { dossierRowLabel } from "./dossier-attention";
 import { DossierCard } from "./dossier/DossierParts";
@@ -253,9 +254,7 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
   const kept = events.filter((event): event is HistoryEvent & { line: string } => event.line !== null);
   if (!kept.length) return null;
   const today = businessDay();
-  const yesterday = new Date(`${today}T00:00:00Z`);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  const yesterdayDay = yesterday.toISOString().slice(0, 10);
+  const yesterdayDay = shiftDay(today, -1);
   const dayName = (day: string) => day === today ? t("business.history.today") : day === yesterdayDay ? t("business.history.yesterday") : formatDay(day, locale);
   const days: { day: string; events: typeof kept }[] = [];
   for (const event of kept) {

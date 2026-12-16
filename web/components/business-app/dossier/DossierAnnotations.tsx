@@ -175,8 +175,11 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
     if (!Number.isFinite(nextPurge)) return;
     const refresh = () => setClockTick((tick) => tick + 1);
     const current = new Date();
-    const midnight = new Date(current).setHours(24, 0, 0, 0);
-    const timer = window.setTimeout(refresh, Math.max(0, Math.min(nextPurge, midnight) - current.getTime()));
+    const today = businessDay(current);
+    const [year, month, day] = today.split("-").map(Number);
+    const boundary = new Date(Date.UTC(year, month - 1, day + 1));
+    while (businessDay(boundary) === today) boundary.setUTCHours(boundary.getUTCHours() + 1);
+    const timer = window.setTimeout(refresh, Math.max(0, Math.min(nextPurge, boundary.getTime()) - current.getTime()));
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {

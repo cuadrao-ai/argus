@@ -202,13 +202,14 @@ export const ALL_FROM = "2000-01-01";
 export type WholePeriodKey = "this_month" | "last_month" | "this_year";
 const WHOLE_PERIOD_KEYS: readonly WholePeriodKey[] = ["this_month", "last_month", "this_year"];
 
+const utcDay = (year: number, month: number, day: number) => new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
+
 /** The one definition of a whole period: the days the server resolves for that report kind. */
 export function wholePeriod(key: WholePeriodKey, today: string): { from: string; to: string } {
   const [year, month] = today.split("-").map(Number);
-  const day = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
-  if (key === "this_year") return { from: day(year, 0, 1), to: day(year, 12, 0) };
+  if (key === "this_year") return { from: utcDay(year, 0, 1), to: utcDay(year, 12, 0) };
   const shift = key === "this_month" ? 0 : -1;
-  return { from: day(year, month - 1 + shift, 1), to: day(year, month + shift, 0) };
+  return { from: utcDay(year, month - 1 + shift, 1), to: utcDay(year, month + shift, 0) };
 }
 
 /** The whole period a range is exactly, if it is one. */
@@ -223,11 +224,10 @@ export function namedPeriod(range: { from: string; to: string }, today: string):
 }
 
 export function periodRange(key: PeriodKey, now = new Date()): Period {
-  const today = businessDay(now);
   if (key === "all") return { key, from: ALL_FROM, to: null };
+  const today = businessDay(now);
   if (key === "custom" || key === "last_30_days") {
     const [year, month, day] = today.split("-").map(Number);
-    const utcDay = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
     if (key === "custom") return { key, from: utcDay(year, month - 1, 1), to: today };
     return { key, from: utcDay(year, month - 1, day - 29), to: null };
   }
