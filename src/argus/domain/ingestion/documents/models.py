@@ -4,12 +4,24 @@ from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from loguru import logger
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from argus.domain.business.contracts.checks import DgiiQr, EcfVerification
 from argus.domain.business.contracts.dgii import ExpenseType, PaymentForm
 from argus.domain.business.dgii_codes import EXPENSE_TYPES, PAYMENT_FORMS
 from argus.domain.business.document_type import DocumentType
+from argus.domain.document_geometry import (
+    MAX_DOCUMENT_PAGES,
+    PurchasePage,
+    ReceiptArea,
+)
 from argus.domain.ingestion.contract import (
     AccountHint,
     Direction,
@@ -48,7 +60,7 @@ def _read_currency(value: object) -> object:
 
 
 class ExtractedObservation(_Frozen):
-    page: int = Field(ge=1, le=8)
+    page: int = Field(ge=1, le=MAX_DOCUMENT_PAGES)
     row: int = Field(ge=1, le=300)
     evidence: EvidenceKind
     status: Literal["pending", "posted", "unknown"] = "unknown"
@@ -247,7 +259,7 @@ class ExtractionResult(_Frozen):
         "cut, covered or faded item lines do not make it false.",
     )
     readable: bool = Field(strict=True)
-    pages_read: tuple[int, ...] = Field(max_length=8)
+    pages_read: tuple[int, ...] = Field(max_length=MAX_DOCUMENT_PAGES)
     observations: tuple[ExtractedObservation, ...] = Field(
         max_length=300,
         description="Financial evidence from the source. Include one source-supported "
@@ -256,6 +268,30 @@ class ExtractionResult(_Frozen):
         "unreadable or no financial observation is supported.",
     )
     receipt: ReceiptDetails | None = None
+
+
+def several_receipts(count: object) -> bool:
+    """The count of receipts, never the number of legacy observation rows."""
+
+    return isinstance(count, int) and count > 1
+
+
+class PurchaseEvidence(_Frozen):
+    """Stored evidence for one purchase, not a response schema for the reader."""
+
+    page: PurchasePage = Field(strict=True)
+    area: ReceiptArea | None = None
+    receipt: ReceiptDetails
+    ecf_checks: EcfVerification | None = None
+    dgii_qr: DgiiQr | None = None
+
+    @property
+    def complete(self) -> bool:
+        receipt = self.receipt
+        number = (receipt.ncf or "").strip() or (receipt.ecf or "").strip()
+        return bool(receipt.occurred_on and number) and all(
+            value and value.strip() for value in (receipt.rnc, receipt.itbis, receipt.total)
+        )
 
 
 class ExtractionBatch(_Frozen):
@@ -271,6 +307,22 @@ class ExtractionBatch(_Frozen):
     ecf_checks: EcfVerification | None = None
     #: The DGII QR decoded from the pages, when there was one.
     dgii_qr: DgiiQr | None = None
+
+    receipt_count: int | None = Field(
+        default=None, ge=0, strict=True, exclude_if=lambda value: value is None
+    )
+    purchases: tuple[PurchaseEvidence, ...] = Field(
+        default=(), max_length=300, exclude_if=lambda value: not value
+    )
+
+    @model_validator(mode="after")
+    def purchase_evidence(self) -> "ExtractionBatch":
+        if len(self.purchases) != (self.receipt_count or 0):
+            raise ValueError("receipt count does not match the purchase evidence")
+        pages = self.metadata.get("pages")
+        if isinstance(pages, int) and not isinstance(pages, bool) and any(purchase.page > pages for purchase in self.purchases):
+            raise ValueError("purchase page is outside the source")
+        return self
 
 
 ParticipantRef = Annotated[str, Field(min_length=1, max_length=100)]

@@ -18,6 +18,7 @@ from argus.domain.business.fiscal_identity import NoteKind
 from argus.domain.business.receipt_preview import ReceiptPreview
 from argus.domain.business.rnc_registry import RncRegistryStatus
 from argus.domain.business.space_name import GivenName
+from argus.domain.document_geometry import PurchasePage, ReceiptArea
 
 from .actions import SUPPORTING_FILE_LIMIT, ApprovalAction, DuplicateDecision
 from .authority import ActorView, Capability, PersonName, SentBy
@@ -410,7 +411,38 @@ class ReceiptPart(ReceiptPartOrigin):
     retry_available: bool = False
 
 
+class PurchaseDocumentRow(Contract):
+    index: int = Field(ge=1)
+    page: PurchasePage
+    merchant: str | None = None
+    occurred_on: date | None = None
+    amount: str | None = None
+    currency: str | None = None
+    draft_id: UUID | None = None
+    bandeja_group: BandejaStanding | None = None
+
+
+class PurchaseDocumentList(Contract):
+    create_available: bool
+    converted: bool
+    purchases: tuple[PurchaseDocumentRow, ...]
+
+
+class PurchaseOrigin(Contract):
+    parent_draft_id: UUID
+    index: int = Field(ge=1)
+    count: int = Field(ge=2)
+    page: PurchasePage
+    area: ReceiptArea | None = None
+
+
 class BusinessDossier(RecordContext, DetailReadiness):
+    purchase_list: PurchaseDocumentList | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    purchase_origin: PurchaseOrigin | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     add_part_available: bool = False
     separate_available: bool = False
     hand_edits: bool = False

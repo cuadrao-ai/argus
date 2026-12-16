@@ -6,9 +6,14 @@ import re
 import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
+from io import BytesIO
+from math import ceil, floor
 from pathlib import Path
 
+from PIL import Image
+
 from argus.domain.business.contracts.checks import DgiiQr
+from argus.domain.document_geometry import PurchaseCrop, ReceiptArea
 from argus.domain.ingestion.documents.config import (
     DocumentExtractionSettings,
     load_document_extraction_settings,
@@ -64,12 +69,14 @@ def prepare_document(
     settings: DocumentExtractionSettings | None = None,
     *,
     rebuilt_image: bytes | None = None,
+    crop: PurchaseCrop | None = None,
 ) -> PreparedDocument:
     return _prepare(
         content,
         media_type,
         settings or load_document_extraction_settings(),
         rebuilt_image=rebuilt_image,
+        crop=crop,
     )
 
 
@@ -92,11 +99,14 @@ def _prepare(
     *,
     count_only: bool = False,
     rebuilt_image: bytes | None = None,
+    crop: PurchaseCrop | None = None,
 ) -> PreparedDocument:
     if not content:
         raise DocumentExtractionError("empty_document")
     if len(content) > settings.max_bytes:
         raise DocumentExtractionError("document_too_large")
+    if crop is not None and media_type not in ("image/png", "image/jpeg", "application/pdf"):
+        raise DocumentExtractionError("unsupported_media_type")
     if media_type == "message/rfc822":
         return _email(content, settings, count_only=count_only)
     if media_type in FLAT_MEDIA_TYPES:
@@ -114,6 +124,10 @@ def _prepare(
         image = (
             rebuilt_image if rebuilt_image is not None else _image(content, media_type)
         )
+        if crop is not None:
+            if crop.page != 1:
+                raise DocumentExtractionError("invalid_document")
+            image = crop_image(image, crop.area)
         return PreparedDocument(1, (image,), dgii_qr=read_dgii_qr((image,)))
     if media_type != "application/pdf":
         raise DocumentExtractionError("unsupported_media_type")
@@ -137,12 +151,17 @@ def _prepare(
         require_page_limit(pages, settings)
         if count_only:
             return PreparedDocument(pages, ())
-        text_path = root / "text.txt"
-        _run(["pdftotext", "-layout", str(source), "-"], text_path)
-        if text_path.stat().st_size > MAX_TEXT_BYTES:
-            raise DocumentExtractionError("document_text_limit")
+        if crop is not None and crop.page > pages:
+            raise DocumentExtractionError("invalid_document")
+        text = None
+        if crop is None:
+            text_path = root / "text.txt"
+            _run(["pdftotext", "-layout", str(source), "-"], text_path)
+            if text_path.stat().st_size > MAX_TEXT_BYTES:
+                raise DocumentExtractionError("document_text_limit")
+            text = text_path.read_text(errors="replace")
         images = []
-        for page in range(1, pages + 1):
+        for page in (crop.page,) if crop is not None else range(1, pages + 1):
             prefix = root / f"page-{page}"
             _run(
                 [
@@ -163,13 +182,27 @@ def _prepare(
             rendered = prefix.with_suffix(".jpg")
             if rendered.stat().st_size > settings.max_bytes:
                 raise DocumentExtractionError("document_too_large")
-            images.append(_image(rendered.read_bytes(), "image/jpeg"))
+            image = _image(rendered.read_bytes(), "image/jpeg")
+            images.append(crop_image(image, crop.area) if crop is not None else image)
         return PreparedDocument(
-            pages,
-            tuple(images),
-            text_path.read_text(errors="replace"),
-            dgii_qr=read_dgii_qr(images),
+            len(images), tuple(images), text, dgii_qr=read_dgii_qr(images)
         )
+
+
+def crop_image(page: bytes, area: ReceiptArea) -> bytes:
+    """Only the bounded pixels enter the request, not the original page text."""
+
+    with Image.open(BytesIO(page)) as source:
+        width, height = source.size
+        box = (
+            ceil(area.left * width), ceil(area.top * height),
+            floor(area.right * width), floor(area.bottom * height),
+        )
+        if box[0] >= box[2] or box[1] >= box[3]:
+            raise DocumentExtractionError("invalid_document")
+        output = BytesIO()
+        source.crop(box).convert("RGB").save(output, format="JPEG")
+        return output.getvalue()
 
 
 def _email(

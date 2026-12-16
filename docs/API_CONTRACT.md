@@ -2108,6 +2108,39 @@ the person ID from the session and ignores `X-Business-Grant` for the dismiss
 route. Its response uses `Cache-Control: no-store`. If storage is unavailable,
 it returns 503 `business_guide_unavailable` with a request reference.
 
+### Business purchase documents
+
+`POST /business/drafts/{draft_id}/create-purchases` takes
+`{version, purchase_indexes}` and `Idempotency-Key`. The indexes are one-based
+and unique. The parent must be an open several-purchase draft, and the caller
+must have `prepare` (Dueño, Admin or Editor). The response
+`{draft_ids}` names the newly created drafts in selection order.
+The same key and input replay the outcome. The existing version check and
+unique parent/index link prevent a second creation, including in a race.
+A live or restorable child already occupies its index. No tax approval takes
+place here. The route is 404 when the server switch is off.
+
+Under the switch, `GET /business/drafts/{draft_id}/dossier` can return
+`purchase_list` for a parent. It names the same original and the available
+creation action. Each row carries its index, page, read merchant, date, amount,
+currency and an optional created draft target. Its child status comes from
+the same rule as its Bandeja row. Only the existing roles with `approve`
+can delete the parent before any creation. Lector can read the same list and
+documents and cannot create or delete them. A parent refuses draft commands
+other than creation and allowed deletion.
+
+On a child, the dossier's `purchase_origin` names the parent draft, the
+index and receipt count, and the page and optional normalized area. A shared
+original's Registros result names the child draft, without a receipt ID.
+The parent is not a receipt list row after the first creation; Search
+and Actividad can still open its parent list. Deleting, restoring or purging a
+child follows the existing endpoints with its own draft ID. The last child's
+deletion and grace period also govern the hidden parent. No separate parent
+restore exists. The conversion action in Actividad has a typed count and
+links to the parent. A child's Bandeja row ID is its draft ID. Pass that ID
+to the existing receipt read-acknowledgement route with the child's cursor;
+it advances only that child's read state, not a sibling's or the original's.
+
 ### Business receipt automatic reading and attention
 
 A member with `approve` can enable or disable scope version 3 `business_receipt_reading` for email, WhatsApp and upload together. The server stores the consenting member's identity, Business, consent generation and acceptance time. Existing WhatsApp consent does not satisfy it. Turning reading off revokes that generation and prevents new dispatch and result use. Receipt intake still saves the source unread. Reading never approves financial records.

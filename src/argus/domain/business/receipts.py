@@ -271,7 +271,7 @@ class Receipt:
         }
 
 
-def read_attention(event) -> dict:  # noqa: ANN001
+def read_attention(event, *, purchase_parent: bool = False) -> dict:  # noqa: ANN001
     """Why a prepared receipt still needs a person, from what the read left on
     the draft: several purchases, none it could settle, or purchases the
     recorded expense does not cover (until a person records or settles them)."""
@@ -281,7 +281,7 @@ def read_attention(event) -> dict:  # noqa: ANN001
         return {}
     resolution = BusinessResolution.model_validate(business)
     read = resolution.read_purchases
-    if event.state == "open" and read:
+    if event.state == "open" and (purchase_parent or read):
         return {
             "status": "needs_attention",
             "attention": "several_purchases",
@@ -311,7 +311,7 @@ _DRAFT_STATUS = {
 }
 
 
-def draft_row(event, *, duplicate: bool) -> dict[str, Any]:  # noqa: ANN001
+def draft_row(event, *, duplicate: bool, purchase_parent: bool = False) -> dict[str, Any]:  # noqa: ANN001
     """The status, attention and error code a draft gives the receipt row
     linked to it alone. The receipt list and the dossier both read the row
     here. ``duplicate``: the draft carries a duplicate warning nobody settled;
@@ -321,7 +321,7 @@ def draft_row(event, *, duplicate: bool) -> dict[str, Any]:  # noqa: ANN001
         "status": _DRAFT_STATUS.get(event.state, "review_ready"),
         "attention": None,
         "error_code": None,
-        **read_attention(event),
+        **read_attention(event, purchase_parent=purchase_parent),
     }
     if event.state == "open" and duplicate:
         row.update(

@@ -256,6 +256,22 @@ def purge(
     if retired is not None:
         events.append(retired)
     uploads = [str(row["connection_id"]) for row in attachments]
+    from argus.domain.business.purchase_documents import child_family
+
+    family = child_family(rows, space_id, event.id) if event is not None else None
+    if family is not None:
+        parent_id, others = family
+        if others:
+            uploads = [row["connection_id"] for row in rows(
+                "select c.id::text as connection_id from public.financial_source_connections c"
+                " where c.id=any(%s::uuid[]) and not exists ("
+                "select 1 from public.business_draft_sources l join public.business_sources s"
+                " on s.id=l.source_id and s.space_id=l.space_id"
+                " where l.draft_id=%s and l.space_id=%s and s.connection_id=c.id)",
+                (uploads, parent_id, space_id),
+            )]
+        else:
+            events.append(imports.event(str(parent_id)))
     paths = _stored(rows, space_id, owner_id, uploads)
     ids = sorted({str(document_id), *(item.id for item in events), *uploads})
     _record(connection, space_id, owner_id, ids, reason, uploads, paths)
@@ -393,13 +409,20 @@ class DocumentExpiry:
     def _due(
         self, now: datetime, after: tuple[UUID, UUID] | None
     ) -> list[tuple[UUID, str, UUID]]:
+        from argus.domain.business.config import business_purchase_documents_enabled
+
+        parents = (
+            " and not exists(select 1 from public.business_purchase_documents f"
+            " where f.parent_draft_id=e.id and f.space_id=e.owner_space_id)"
+            if business_purchase_documents_enabled() else ""
+        )
         with self.pool.connection() as db:
             return db.execute(
                 "select owner_space_id,user_id::text,id from ("
                 " select e.owner_space_id,e.user_id,e.id from public.financial_import_events e"
                 " where e.state='dismissed' and e.resolution ? 'deleted'"
                 " and (e.resolution->'deleted'->>'at')::timestamptz <@ %(expired)s"
-                " union all"
+                + parents + " union all"
                 " select c.owner_space_id,d.user_id,d.connection_id"
                 " from public.financial_document_extractions d"
                 " join public.financial_source_connections c on c.id=d.connection_id"

@@ -37,6 +37,7 @@ from .facts import (
     Funding,
     MontosReview,
 )
+from .purchase_documents import CreatePurchaseDocumentsCommand
 
 
 class ExistingDraft(Contract):
@@ -417,6 +418,7 @@ Command = (
     | MarkPersonalCommand
     | DecideFiscalInclusionCommand
     | DocumentCommand
+    | CreatePurchaseDocumentsCommand
 )
 
 
@@ -426,6 +428,9 @@ class Applied(Contract):
     version: int | None = Field(default=None, ge=1)
     question_id: UUID | None = None
     activity_id: UUID | None = None
+    draft_ids: SkipJsonSchema[tuple[UUID, ...]] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     purge_at: SkipJsonSchema[AwareDatetime | None] = Field(
         default=None, exclude_if=lambda value: value is None
     )

@@ -54,7 +54,7 @@ def project(
             rows = tx.rows(
                 "select d.connection_id,d.draft,r.completion_cursor from public.financial_document_extractions d"
                 " join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
-                " left join public.business_receipt_read_states r on r.connection_id=d.connection_id and r.space_id=c.owner_space_id and r.person_id=%s"
+                " left join public.business_receipt_read_states r on r.connection_id=d.connection_id and r.space_id=c.owner_space_id and r.person_id=%s and r.draft_id is null"
                 " where c.owner_space_id=%s and c.user_id=%s and c.id=any(%s)"
                 + (" for update of c,d" if acknowledge_id else ""),
                 (person, business, context.scope.person_id, ids),
@@ -65,6 +65,24 @@ def project(
             views, drafts = overlaid(tx, views, intake)
             part_origins = _part_origins(originals, drafts)
             states = {str(row["connection_id"]): row for row in rows}
+            # A child has its own cursor, not a copy of the source's seen mark.
+            children = {
+                key: str(linked[0]["connection_id"])
+                for key, linked in drafts.items()
+                if key not in originals and len(linked) == 1 and linked[0].get("parent_draft_id")
+            }
+            seen = {
+                str(row["draft_id"]): row["completion_cursor"]
+                for row in tx.rows(
+                    "select draft_id,completion_cursor from public.business_receipt_read_states"
+                    " where space_id=%s and person_id=%s and draft_id=any(%s)",
+                    (business, person, [UUID(child) for child in children]),
+                )
+            } if children else {}
+            states.update({
+                key: {**states[upload], "completion_cursor": seen.get(key)}
+                for key, upload in children.items()
+            })
             baseline = tx.rows(
                 "select established_at from public.business_receipt_activity_baseline where singleton=true"
             )[0]["established_at"]
@@ -83,12 +101,18 @@ def project(
                 ),
             )
             if acknowledge_id:
-                chosen = next(view for view in result if view["id"] == acknowledge_id)
-                activity = chosen["activity"]
-                if acknowledge(activity, cursor):
+                chosen = next((view for view in result if view["id"] == acknowledge_id), None)
+                if chosen is not None and acknowledge(chosen["activity"], cursor):
                     tx.rows(
-                        "insert into public.business_receipt_read_states(space_id,person_id,connection_id,completion_cursor) values (%s,%s,%s,%s) on conflict (space_id,person_id,connection_id) do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
-                        (business, person, acknowledge_id, cursor),
+                        "insert into public.business_receipt_read_states"
+                        "(space_id,person_id,connection_id,draft_id,completion_cursor)"
+                        " values (%s,%s,%s,%s,%s)"
+                        " on conflict (space_id,person_id,connection_id,draft_id)"
+                        " do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
+                        (
+                            business, person, children.get(acknowledge_id, acknowledge_id),
+                            acknowledge_id if acknowledge_id in children else None, cursor,
+                        ),
                     )
             return result
     if not hasattr(documents, "receipt_seen"):
@@ -119,9 +143,9 @@ def _part_origins(
     originals: dict[str, dict], drafts: dict[str, list[dict]]
 ) -> dict[str, list[dict]]:
     joined: dict[str, list[dict]] = {}
-    for receipt_id, linked in drafts.items():
+    for linked in drafts.values():
         if len(linked) == 1 and linked[0]["joined"]:
-            joined.setdefault(str(linked[0]["id"]), []).append(originals[receipt_id])
+            joined.setdefault(str(linked[0]["id"]), []).append(originals[str(linked[0]["connection_id"])])
     projected = {}
     for key, rows in joined.items():
         if len(rows) != 2:

@@ -591,8 +591,11 @@ class BusinessActions:
 
         from dataclasses import replace
 
-        from argus.domain.business.actions.mutations import facts_of, save_revision
-        from argus.domain.ingestion.reconcile.model import EventNotFound
+        from argus.domain.business.actions.mutations import (
+            event_at,
+            facts_of,
+            save_revision,
+        )
 
         try:
             with transaction(self.authority, context) as tx:
@@ -612,16 +615,10 @@ class BusinessActions:
                             raise ActionError(
                                 "permission_denied", "business_permission_denied"
                             )
-                        try:
-                            event = tx.imports.event(str(draft_id))
-                        except EventNotFound:
-                            raise ActionError(
-                                "not_found", "business_record_not_found"
-                            ) from None
-                        if event.version != version:
-                            raise ActionError("stale_version", "stale_version")
-                        if event.state not in ("open", "accepted"):
-                            raise ActionError("invalid_input", "business_draft_not_open")
+                        event = event_at(
+                            tx, ExistingDraft(draft_id=draft_id, version=version),
+                            recorded_ok=True,
+                        )
                         if event.state == "accepted":
                             tx.authorization.require(accepted_needs)
                         evidence = WebActionSource(
@@ -1028,12 +1025,14 @@ class BusinessActions:
             from argus.domain.business.actions.duplicate_resolution import (
                 attachment_signature,
             )
+            from argus.domain.business.purchase_documents import parent_read
 
-            flag_receipt_duplicates(
-                tx.imports,
-                str(result.draft_id),
-                lambda event_id: attachment_signature(tx, event_id),
-            )
+            if pair is not None or not parent_read(batch):
+                flag_receipt_duplicates(
+                    tx.imports,
+                    str(result.draft_id),
+                    lambda event_id: attachment_signature(tx, event_id),
+                )
             live = authorize(tx.connection, context.actor, binding.actor.grant_id)
             live.require("prepare")
             final_tx = ActionTransaction(tx.connection, live, tx.imports)

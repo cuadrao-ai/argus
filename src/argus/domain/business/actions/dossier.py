@@ -9,6 +9,7 @@ from loguru import logger
 from psycopg.rows import dict_row
 from pydantic import TypeAdapter
 
+from argus.domain.business import purchase_documents as purchase_evidence
 from argus.domain.business.actions import accepted_edit, document_ledger
 from argus.domain.business.actions.duplicate_comparison import (
     compare,
@@ -72,6 +73,9 @@ from argus.domain.business.contracts.dossier import (
     DraftRevision,
     DuplicateCandidate,
     EditableField,
+    PurchaseDocumentList,
+    PurchaseDocumentRow,
+    PurchaseOrigin,
     RecordContext,
     RecordedApproval,
     ReviewQuestion,
@@ -543,6 +547,7 @@ def newest_read(
     two joined files is the record's once it landed, and until then the read
     the record had."""
 
+    child = purchase_evidence.child_read(tx, draft_id)
     reading = reading_sql("d")
     kept = f"{reading}->'receipt'" if with_receipt else reading
     rows = tx.rows(
@@ -556,10 +561,17 @@ def newest_read(
         f" and {OWN_SOURCE_SQL}"
         f" and jsonb_typeof({kept})='object'"
         " and (d.pair_read is null or d.pair_read ? 'landed')"
-        " order by l.receipt_part desc,s.received_at desc,s.id desc limit 1",
+        + (" and l.receipt_part" if child else "")
+        + " order by l.receipt_part desc,s.received_at desc,s.id desc limit 1",
         (tx.context.actor.space_id, draft_id, tx.context.owner_id),
     )
-    return (rows[0]["source_id"], rows[0]["batch"]) if rows else None
+    if rows:
+        return rows[0]["source_id"], rows[0]["batch"]
+    if child:
+        return child.source_id, purchase_evidence.child_batch(child.evidence).model_dump(
+            mode="json"
+        )
+    return None
 
 
 def _read_answers(tx: ActionTransaction, draft_id: UUID) -> Mapping[str, str | None]:
@@ -659,6 +671,53 @@ def _editable_fields(
     return fields + accepted_edit.editable_posting_fields(tx, event, link)
 
 
+def _purchase_list(
+    tx: ActionTransaction, parent: ImportEvent, source: purchase_evidence.PurchaseSource
+) -> PurchaseDocumentList:
+    from argus.domain.business.actions.listos import draft_standings
+
+    links = purchase_evidence.creations(tx, parent.id)
+    children = {
+        UUID(event.id): event
+        for event in tx.imports.events_of(
+            ("open", "accepting", "accepted", "dismissed"),
+            list(map(str, links.values())),
+            [],
+        )
+    } if links else {}
+    standings = draft_standings(tx, [event for event in children.values() if event.state == "open"])
+
+    def child_group(child: ImportEvent | None) -> BandejaStanding | None:
+        if child is None:
+            return None
+        group, _ = bandeja_standing(
+            {
+                **draft_row(child, duplicate=child.attention is not None),
+                "deleted": deletion(child.state, child.resolution),
+            },
+            standings.get(child.id),
+            accepting=child.state == "accepting",
+        )
+        return group
+
+    return PurchaseDocumentList(
+        create_available=purchase_evidence.create_available(
+            tx, parent.id, source,
+            open_parent=parent.state == "open", remaining=len(links) < len(source.read.purchases),
+        ),
+        converted=bool(links),
+        purchases=tuple(
+            PurchaseDocumentRow(
+                index=index, page=entry.page, merchant=entry.receipt.merchant,
+                occurred_on=entry.receipt.occurred_on, amount=entry.receipt.total,
+                currency=entry.receipt.currency, draft_id=links.get(index),
+                bandeja_group=child_group(children.get(links.get(index))),
+            )
+            for index, entry in enumerate(source.read.purchases, 1)
+        ),
+    )
+
+
 def dossier(
     tx: ActionTransaction,
     draft_id: UUID,
@@ -675,6 +734,9 @@ def dossier(
     marker = deletion(event.state, event.resolution)
     if marker:
         marker.require_available()
+    parent = purchase_evidence.parent_source(tx, draft_id)
+    purchase_list = _purchase_list(tx, event, parent) if parent else None
+    child = purchase_evidence.child_read(tx, draft_id) if parent is None else None
     facts = facts_of(event)
     questions = review_questions(tx, [draft_id]).get(str(draft_id), ())
     history = tx.rows(
@@ -689,6 +751,10 @@ def dossier(
         " where space_id=%s and draft_id=%s order by version",
         (tx.context.actor.space_id, draft_id),
     )
+    allow_siblings = (
+        " and not argus_private.business_purchase_siblings("
+        "l.space_id,s.connection_id,l.draft_id,{other})" if child else ""
+    )
     source_rows = tx.rows(
         "select s.id,s.kind,s.channel,s.received_at,s.text_content,s.connection_id,d.draft,c.lease_until,"
         f" {OWN_SOURCE_SQL} as own,l.receipt_part,"
@@ -696,8 +762,10 @@ def dossier(
         " exists (select 1 from public.business_draft_sources l2"
         " join public.business_sources s2 on s2.id=l2.source_id and s2.space_id=l2.space_id"
         " where l2.space_id=l.space_id and s2.connection_id=s.connection_id and l2.draft_id<>l.draft_id"
-        " union select 1 from public.financial_import_observations o"
-        " where o.connection_id=s.connection_id and o.event_id<>l.draft_id) as shared"
+        + allow_siblings.format(other="l2.draft_id")
+        + " union select 1 from public.financial_import_observations o"
+        " where o.connection_id=s.connection_id and o.event_id<>l.draft_id"
+        + allow_siblings.format(other="o.event_id") + ") as shared"
         " from public.business_draft_sources l join public.business_sources s"
         " on s.id=l.source_id and s.space_id=l.space_id"
         " left join public.financial_document_extractions d on d.connection_id=s.connection_id"
@@ -768,10 +836,10 @@ def dossier(
     declaration = written_from(
         facts, resolution.dgii, resolution.fiscal_overrides, resolution.bill_mark, linked
     )
-    approvable = not blocked and "approve" in tx.authorization.capabilities
+    approvable = parent is None and not blocked and "approve" in tx.authorization.capabilities
     can_prepare = "prepare" in tx.authorization.capabilities
-    can_annotate = annotation_available(tx.authorization, event)
-    facts_editable = can_prepare and (
+    can_annotate = parent is None and annotation_available(tx.authorization, event)
+    facts_editable = parent is None and can_prepare and (
         event.state == "open"
         or (event.state == "accepted" and "approve" in tx.authorization.capabilities)
     )
@@ -802,6 +870,7 @@ def dossier(
         "approve" in tx.authorization.capabilities
         and not any(row["shared"] for row in source_rows)
         and not in_flight
+        and not (purchase_list and purchase_list.converted)
         and (
             event.state == "open"
             or (
@@ -838,7 +907,7 @@ def dossier(
     )
     flags = review_flags(facts, registry, declaration=resolution.dgii, witness=witness)
     standing = None
-    if event.state == "open" and not reading:
+    if parent is None and event.state == "open" and not reading:
         standing = draft_standing(
             tx, event, resolution,
             blocked=blocked,
@@ -852,7 +921,8 @@ def dossier(
         {
             **draft_row(
                 event,
-                duplicate=duplicate_warning(
+                purchase_parent=parent is not None,
+                duplicate=parent is None and duplicate_warning(
                     event.attention, event.possible_duplicates, lambda: duplicate_ids
                 ),
             ),
@@ -862,6 +932,8 @@ def dossier(
         standing,
         accepting=event.state == "accepting",
     )
+    if purchase_list and purchase_list.converted:
+        group = BandejaStanding(group=None, reason=None, label=None)
     from argus.domain.business.reporting_store import read_record_detail
 
     row = (
@@ -896,13 +968,21 @@ def dossier(
         origin = origins[key].model_copy(update={"received_at": arrival.received_at})
     from argus.domain.business.actions import parts
 
-    add_part_available = event.state == "open" and event.id in parts.joinable(
-        tx, {event.id: facts}
+    add_part_available = parent is None and event.state == "open" and event.id in parts.joinable(
+        tx, {event.id: facts}, adding=True
     )
     separate_available = parts.separable(
         tx, event.state, [row["receipt_part"] for row in originals]
     )
     dossier = BusinessDossier(
+        purchase_list=purchase_list,
+        purchase_origin=PurchaseOrigin(
+            parent_draft_id=child.parent_draft_id,
+            index=child.index,
+            count=child.count,
+            page=child.evidence.page,
+            area=child.evidence.area,
+        ) if child else None,
         add_part_available=add_part_available,
         separate_available=separate_available,
         hand_edits=separate_available and parts.hand_edits_since_link(tx, draft_id),
@@ -919,7 +999,8 @@ def dossier(
         retained_source_ids=tuple(item.id for item in evidence if str(item.id) in retained),
         deleted=deleted,
         delete_available=delete_available,
-        restore_available=deleted is not None
+        restore_available=not (purchase_list and purchase_list.converted)
+        and deleted is not None
         and deleted.can_restore()
         and "approve" in tx.authorization.capabilities,
         **context.model_dump(),
@@ -959,7 +1040,7 @@ def dossier(
         ),
         approval_action=APPROVAL_ACTION[facts.kind.value] if approvable else None,
         approval_result=approval,
-        fiscal_inclusion_available=fiscal_inclusion_available(
+        fiscal_inclusion_available=parent is None and fiscal_inclusion_available(
             tx, resolution.document_type, facts, event.state
         ),
         refund_candidates=refund_candidates(

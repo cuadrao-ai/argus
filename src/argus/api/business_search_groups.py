@@ -18,6 +18,7 @@ from argus.api.email_intake import (
     readable_sender,
 )
 from argus.domain.business import search_index
+from argus.domain.business.config import business_purchase_documents_enabled
 from argus.domain.business.search import parse
 from argus.domain.business.search_index import KINDS, Group, Hit, IndexedList, IndexKind
 from argus.domain.business.transactions import GrantImportStore, reading
@@ -136,7 +137,8 @@ def search_groups(
     space_id = str(context.scope.owner.space_id)
     with reading(store.authority, store.context) as tx:
         found = search_index.find(
-            tx.connection, space_id, query, limit=GROUP_ROWS, kinds=kinds, sender=sender
+            tx.connection, space_id, query, limit=GROUP_ROWS, kinds=kinds, sender=sender,
+            hide_converted_parent=bandeja_only and business_purchase_documents_enabled(),
         )
         noted = [hit for kind in KINDS for hit in found[kind].rows if hit.note]
         spans = dict(
@@ -159,6 +161,7 @@ def search_groups(
         context,
         {hit.record_id for hit in documents},
         {hit.receipt_id for kind in RECORDS for hit in found[kind].rows if hit.receipt_id},
+        document_uploads={hit.receipt_id or hit.record_id for hit in documents},
     )
     titles |= {document_id: view.get("title") for document_id, view in views.items()}
     answers = answers_606(
@@ -168,12 +171,13 @@ def search_groups(
     def row(kind: IndexKind, hit: Hit) -> dict[str, Any]:
         view = views.get(hit.record_id, {})
         activity = hit.record_id if kind in RECORDS else hit.expense_id
-        receipt_id = hit.record_id if kind == "documents" else hit.receipt_id
+        receipt_id = hit.receipt_id or (hit.record_id if kind == "documents" else None)
+        child = kind == "documents" and hit.draft_id == hit.record_id and hit.receipt_id != hit.record_id
         return {
             "id": hit.record_id,
             "kind": kind,
             "title": titles.get(hit.record_id),
-            "label": (view.get("bandeja_group") or {}).get("label"),
+            "label": None if view.get("_converted_parent") else (view.get("bandeja_group") or {}).get("label"),
             "amount": _amount(hit),
             "media_type": media_types.get(receipt_id) if receipt_id else None,
             "currency": hit.currency,
@@ -188,7 +192,7 @@ def search_groups(
             }
             if hit.note
             else None,
-            "receipt_id": hit.receipt_id,
+            "receipt_id": None if child else hit.receipt_id,
             "draft_id": hit.draft_id,
             "expense_id": hit.expense_id,
         }

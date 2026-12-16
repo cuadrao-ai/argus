@@ -2378,6 +2378,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/create-purchases:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePurchaseDocuments'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedPurchaseDocuments'
+        '403':
+          description: The caller cannot prepare documents in this Business.
+        '404':
+          description: The feature is off or the parent does not exist in this Business.
+        '409':
+          description: The version changed or the key names a different command.
+        '422':
+          description: The selection cannot be made.
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/current-note:
     put:
       tags:
@@ -9117,6 +9178,7 @@ components:
           - restore_document
           - purge_document
           - capture_note
+          - create_purchase_documents
           - prepare_attachment
           - add_part
           - join_parts
@@ -9203,6 +9265,11 @@ components:
           anyOf:
           - type: string
             const: whatsapp
+          - type: 'null'
+        count:
+          anyOf:
+          - type: integer
+            minimum: 1.0
           - type: 'null'
       additionalProperties: false
       type: object
@@ -10439,6 +10506,14 @@ components:
             - approve
           type: array
           uniqueItems: true
+        purchase_list:
+          anyOf:
+          - $ref: '#/components/schemas/PurchaseDocumentList'
+          - type: 'null'
+        purchase_origin:
+          anyOf:
+          - $ref: '#/components/schemas/PurchaseOrigin'
+          - type: 'null'
         add_part_available:
           type: boolean
           default: false
@@ -11796,6 +11871,24 @@ components:
       - nickname
       - type
       - currency
+    CreatePurchaseDocuments:
+      properties:
+        version:
+          type: integer
+          minimum: 1.0
+        purchase_indexes:
+          items:
+            type: integer
+            minimum: 1.0
+          type: array
+          maxItems: 300
+          minItems: 1
+          uniqueItems: true
+      additionalProperties: false
+      type: object
+      required:
+      - version
+      - purchase_indexes
     CreateView:
       properties:
         name:
@@ -11826,6 +11919,17 @@ components:
       type: object
       required:
       - name
+    CreatedPurchaseDocuments:
+      properties:
+        draft_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - draft_ids
     Crop:
       properties:
         mode:
@@ -12490,6 +12594,14 @@ components:
             - approve
           type: array
           uniqueItems: true
+        purchase_list:
+          anyOf:
+          - $ref: '#/components/schemas/PurchaseDocumentList'
+          - type: 'null'
+        purchase_origin:
+          anyOf:
+          - $ref: '#/components/schemas/PurchaseOrigin'
+          - type: 'null'
         add_part_available:
           type: boolean
           default: false
@@ -16491,6 +16603,7 @@ components:
           - added
           - joined
           - separated
+          - purchase_created
         other_receipt_id:
           type: string
           format: uuid
@@ -16956,6 +17069,88 @@ components:
       - income_withheld
       - income_perceived
       - payment_method
+    PurchaseDocumentList:
+      properties:
+        create_available:
+          type: boolean
+        converted:
+          type: boolean
+        purchases:
+          items:
+            $ref: '#/components/schemas/PurchaseDocumentRow'
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - create_available
+      - converted
+      - purchases
+    PurchaseDocumentRow:
+      properties:
+        index:
+          type: integer
+          minimum: 1.0
+        page:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+        merchant:
+          anyOf:
+          - type: string
+          - type: 'null'
+        occurred_on:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+        amount:
+          anyOf:
+          - type: string
+          - type: 'null'
+        currency:
+          anyOf:
+          - type: string
+          - type: 'null'
+        draft_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        bandeja_group:
+          anyOf:
+          - $ref: '#/components/schemas/BandejaStanding'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - index
+      - page
+    PurchaseOrigin:
+      properties:
+        parent_draft_id:
+          type: string
+          format: uuid
+        index:
+          type: integer
+          minimum: 1.0
+        count:
+          type: integer
+          minimum: 2.0
+        page:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+        area:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptArea'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - parent_draft_id
+      - index
+      - count
+      - page
     PurchaseReview:
       properties:
         id_type:
@@ -17233,6 +17428,32 @@ components:
       - bandeja_listo_count
       - bandeja_attention_count
       - por_igualar_count
+    ReceiptArea:
+      properties:
+        left:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        top:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        right:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        bottom:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+      additionalProperties: false
+      type: object
+      required:
+      - left
+      - top
+      - right
+      - bottom
+      description: A purchase's bounds in the original, oriented page's coordinates.
     ReceiptDetail:
       properties:
         join_available:

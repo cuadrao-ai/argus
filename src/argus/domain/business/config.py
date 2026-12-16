@@ -46,6 +46,22 @@ def business_settlement_enabled() -> bool:
         return False
 
 
+class BusinessPurchaseDocumentsSettings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
+    enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(
+        default=False, validation_alias="CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED"
+    )
+
+
+def business_purchase_documents_enabled() -> bool:
+    """Several purchases on one file become ordinary drafts only when enabled."""
+
+    try:
+        return BusinessPurchaseDocumentsSettings().enabled
+    except ValidationError:
+        return False
+
+
 class BusinessReceiptPartsSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
     enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(

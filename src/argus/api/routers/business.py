@@ -1071,10 +1071,10 @@ def mark_receipt_read(
     body: ReceiptReadBody,
     context: Annotated[BusinessContext, Depends(require_business)] = None,
 ) -> dict:
-    from argus.api.business_drafts import seen_activity
+    from argus.api.business_drafts import seen_activity, seen_receipt_id
 
     try:
-        receipt = context.service.receipt(context.scope, receipt_id)
+        receipt = context.service.receipt(context.scope, seen_receipt_id(context, receipt_id))
         return seen_activity(context, receipt, receipt_id, body.completion_cursor)
     except Exception as error:
         raise _problem(request, error) from None

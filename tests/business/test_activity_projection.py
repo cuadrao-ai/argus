@@ -147,6 +147,7 @@ def test_an_area_or_group_filter_is_or_within_and_and_across():
     assert both == documents | {n for n, s in ACTIONS.items() if s.area == "business"}
     crossed = selected(ActivityFilters(areas=("documents",), groups=("files",)))
     assert crossed == {
+        "create_purchase_documents",
         "add_part",
         "join_parts",
         "separate_parts",
