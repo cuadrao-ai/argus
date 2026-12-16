@@ -32,6 +32,7 @@ LIST_VERSION_TABLES = (
     "public.whatsapp_inbound_messages",
     "public.business_email_address_events",
     "public.business_purchase_documents",
+    "public.business_purchase_read_states",
     "public.business_receipt_read_states",
     "public.business_receipt_reading_consents",
     "public.business_document_settlements",
@@ -91,11 +92,6 @@ select md5(concat_ws('|',
   (select row(count(*), max(s.created_at))::text
      from public.business_email_address_events s
     where s.space_id = %(space)s),
-  case when %(purchase_documents_enabled)s then
-    (select md5(string_agg(row(f.parent_draft_id, f.purchase_index, f.child_draft_id)::text,
-                            ',' order by f.parent_draft_id, f.purchase_index))
-       from public.business_purchase_documents f where f.space_id = %(space)s)
-  end,
   (select row(count(*), max(r.seen_at))::text
      from public.business_receipt_read_states r
     where r.space_id = %(space)s and r.person_id = %(person)s),
@@ -140,6 +136,21 @@ least(
 """
 
 
+# The disabled query does not even reference the new tables. The enabled query
+# adds family changes and just this person's child acknowledgements.
+_WITH_PURCHASES = _STATEMENT.replace(
+    "select md5(concat_ws('|',",
+    """select md5(concat_ws('|',
+  (select md5(string_agg(row(f.parent_draft_id, f.purchase_index, f.child_draft_id)::text,
+                         ',' order by f.parent_draft_id, f.purchase_index))
+     from public.business_purchase_documents f where f.space_id = %(space)s),
+  (select row(count(*), max(r.seen_at))::text
+     from public.business_purchase_read_states r
+    where r.space_id = %(space)s and r.person_id = %(person)s),""",
+    1,
+)
+
+
 @dataclass(frozen=True)
 class ListState:
     mark: str
@@ -151,14 +162,13 @@ def records_state(
 ) -> ListState:
     with pool.connection() as connection:
         mark, due = connection.execute(
-            _STATEMENT,
+            _WITH_PURCHASES if business_purchase_documents_enabled() else _STATEMENT,
             {
                 "space": space_id,
                 "person": person_id,
                 "now": now,
                 "restorable": PURGE_AFTER,
                 "expired": DeletedDocument.expired_times(now),
-                "purchase_documents_enabled": business_purchase_documents_enabled(),
             },
         ).fetchone()
     today_ends = next_day_start(now)

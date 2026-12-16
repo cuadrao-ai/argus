@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from argus.domain.business.bandeja_group import Attention, bandeja_label
+from argus.domain.business.config import business_purchase_documents_enabled
 from argus.domain.business.contracts.deletion import DeletedDocument, deletion
 from argus.domain.business.contracts.dossier import RecordOrigin
 from argus.domain.business.contracts.facts import BusinessResolution, Known
@@ -90,6 +91,11 @@ READ_REFUSAL_ATTENTION: Mapping[str, Attention] = {
     "not_a_receipt": "not_a_receipt",
     "receipt_requires_review": "check_details",
 }
+
+
+def _legacy_purchase_attention() -> Attention:
+    # Old observations stay reviewable but are not the counted Split parent.
+    return "check_details" if business_purchase_documents_enabled() else "several_purchases"
 
 
 def record_title(counterparty: str | None, filename: str | None) -> str | None:
@@ -224,7 +230,7 @@ class Receipt:
             return "no_purchase_found"
         if blocker == "possible_duplicate":
             return "duplicate"
-        return "several_purchases"
+        return _legacy_purchase_attention()
 
     @property
     def missing_fields(self) -> list[str]:
@@ -280,12 +286,15 @@ def read_attention(event, *, purchase_parent: bool = False) -> dict:  # noqa: AN
     if business is None:
         return {}
     resolution = BusinessResolution.model_validate(business)
-    read = resolution.read_purchases
-    if event.state == "open" and (purchase_parent or read):
+    if event.state == "open" and (purchase_parent or resolution.read_purchases):
+        attention = "several_purchases" if purchase_parent else _legacy_purchase_attention()
         return {
             "status": "needs_attention",
-            "attention": "several_purchases",
-            "error_code": "several_purchases_found",
+            "attention": attention,
+            "error_code": (
+                "several_purchases_found" if attention == "several_purchases"
+                else "receipt_candidate_ambiguous"
+            ),
         }
     if (
         event.state == "open"
@@ -298,7 +307,7 @@ def read_attention(event, *, purchase_parent: bool = False) -> dict:  # noqa: AN
             "error_code": "no_purchase_found",
         }
     if event.state == "accepted" and resolution.unrecorded_purchases():
-        return {"attention": "several_purchases", "error_code": "purchases_unrecorded"}
+        return {"attention": _legacy_purchase_attention(), "error_code": "purchases_unrecorded"}
     return {}
 
 

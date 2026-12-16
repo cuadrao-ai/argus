@@ -1,8 +1,18 @@
 """The default-off creation route is hidden even without a session."""
 
-from uuid import uuid4
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import pytest
+from argus.api import business_drafts, business_receipt_activity
+from argus.domain.business.actions import dossier, listos
+from argus.domain.business.contracts.facts import (
+    BusinessFacts,
+    BusinessResolution,
+    ReadPurchase,
+)
+from argus.domain.business.receipts import draft_row
 from fastapi.testclient import TestClient
 
 SWITCH = "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED"
@@ -33,3 +43,123 @@ def test_create_purchases_does_not_read_anonymous_writes(
         headers={"Idempotency-Key": str(uuid4())},
     )
     assert response.status_code in (401, 403)
+
+
+
+def test_seen_for_a_receipt_opens_no_extra_transaction_when_split_is_off(monkeypatch):
+    monkeypatch.delenv(SWITCH, raising=False)
+    store = object.__new__(business_drafts.GrantImportStore)
+    store.authority = store.context = None
+    context = SimpleNamespace(service=SimpleNamespace(imports=SimpleNamespace(store=store)))
+
+    def unexpected_read(*_):
+        pytest.fail("The ordinary receipt ID does not require another grant read")
+
+    monkeypatch.setattr(business_drafts, "reading", unexpected_read)
+    record_id = str(uuid4())
+    assert business_drafts.seen_receipt_id(context, record_id) == record_id
+
+
+
+@pytest.mark.parametrize("converted", [False, True])
+def test_parent_receipt_only_offers_its_own_actions(monkeypatch, converted):
+    upload, parent, child = [uuid4() for _ in range(3)]
+    now = datetime.now(timezone.utc)
+    base = dict(
+        id=str(upload), status="review_ready", received_at=now, updated_at=now, version=1,
+        preparable=True, enterable=True, personal=True,
+    )
+    resolution = {"business": BusinessResolution(facts=BusinessFacts()).model_dump(mode="json")}
+    parent_row = dict(
+        id=parent, state="open", purchase_parent=True, purchase_count=2,
+        resolution=resolution, activity_id=None, marks={"personal": False},
+        attention=None, updated_at=now, version=1, connection_id=upload,
+    )
+    child_row = dict(
+        parent_row, id=child, parent_draft_id=parent, purchase_index=1,
+        purchase_parent=False,
+    )
+    monkeypatch.setattr(
+        business_drafts, "linked_drafts",
+        lambda *_: {str(upload): [parent_row, child_row] if converted else [parent_row]},
+    )
+
+    def projected(context, views, **_):
+        rows, drafts = business_drafts.overlaid(None, views)
+        return business_receipt_activity._project(
+            rows, {str(upload): {"draft": base}, str(child): {"draft": base}}, now, drafts, {},
+        )
+
+    monkeypatch.setattr(business_receipt_activity, "project", projected)
+    context = SimpleNamespace(
+        record_context=SimpleNamespace(capabilities=("prepare", "approve")),
+        service=SimpleNamespace(imports=SimpleNamespace(
+            store=object.__new__(business_drafts.GrantImportStore),
+        )),
+    )
+    result = business_drafts.bridged(context, [base])
+    shown = next(item for item in result if item["id"] == str(upload))
+    assert "_purchase_parent" not in shown
+    actions = (
+        "personal_editable", "document_type_editable", "enterable",
+        "preparable", "join_available", "restore_available",
+    )
+    assert not any(shown.get(key) for key in actions)
+    assert shown["delete_available"] is (not converted)
+    if converted:
+        assert (
+            shown["status"], shown["attention"], shown["error_code"], shown["bandeja_group"],
+        ) == (None, None, None, None)
+    else:
+        assert shown["status"] == "needs_attention"
+        assert shown["bandeja_group"]["reason"] == "several_purchases"
+
+
+def test_parent_list_drops_a_duplicate_whose_other_document_is_gone(monkeypatch):
+    parent, child, other = (str(uuid4()) for _ in range(3))
+    resolution = {"business": BusinessResolution(facts=BusinessFacts()).model_dump(mode="json")}
+    child_event = SimpleNamespace(
+        id=child, state="open", resolution=resolution,
+        attention="possible_duplicate", possible_duplicates=(other,),
+    )
+    dismissed = SimpleNamespace(id=other, state="dismissed", resolution={})
+    tx = SimpleNamespace(imports=SimpleNamespace(
+        events_of=lambda *_: [child_event],
+        event={child: child_event, other: dismissed}.__getitem__,
+        observations=lambda _: [],
+    ))
+    monkeypatch.setattr(dossier.purchase_evidence, "creations", lambda *_: {1: UUID(child)})
+    monkeypatch.setattr(dossier.purchase_evidence, "create_available", lambda *_, **__: False)
+    monkeypatch.setattr(listos, "draft_standings", lambda *_: {})
+    receipt = SimpleNamespace(merchant=None, occurred_on=None, total=None, currency=None)
+    source = SimpleNamespace(read=SimpleNamespace(purchases=[SimpleNamespace(page=1, receipt=receipt)]))
+    result = dossier._purchase_list(tx, SimpleNamespace(id=parent, state="open"), source)
+    [entry] = result.purchases
+    assert entry.bandeja_group.reason == "check_details"
+
+
+
+@pytest.mark.parametrize("state", ["open", "accepted"])
+def test_legacy_purchases_keep_evidence_without_the_split_reason(monkeypatch, state):
+    read = BusinessResolution(
+        facts=BusinessFacts(), read_total="170.00",
+        read_purchases=(
+            ReadPurchase(index=1, amount="100.00"),
+            ReadPurchase(index=2, amount="70.00"),
+        ),
+    )
+    old = SimpleNamespace(state=state, resolution={"business": read.model_dump(mode="json")})
+    monkeypatch.delenv(SWITCH, raising=False)
+    assert draft_row(old, duplicate=False)["attention"] == "several_purchases"
+
+    monkeypatch.setenv(SWITCH, "true")
+    shown = draft_row(old, duplicate=False)
+    assert shown["attention"] == "check_details"
+    assert shown["status"] == ("needs_attention" if state == "open" else "confirmed")
+    assert shown["error_code"] == (
+        "receipt_candidate_ambiguous" if state == "open" else "purchases_unrecorded"
+    )
+    assert read.unrecorded_purchases() == 2
+    if state == "open":
+        parent = draft_row(old, duplicate=False, purchase_parent=True)
+        assert parent["attention"] == "several_purchases"

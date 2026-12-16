@@ -855,9 +855,10 @@ parent cannot be accepted. This adds no reader, worker, poll or schedule.
 
 A child opens from its own draft in every surface. The parent stays in Search,
 and Historial and Actividad open the same parent list. Child attachments
-keep the same authorized source. The page-only viewer fallback is never
-sent to Unificar. A child with a usable area can use the usual Unificar
-read with only that area's image and the new part. No file or read is copied per child.
+keep the same authorized source. «Agregar otra parte» requires both Varias
+compras and Unificar to be on and a reliable area. The server does not offer
+or accept the action without the area. The page fallback is for viewing only.
+Unificar reads just that area's image and the new part. No file or read is copied per child.
 
 **One owner per fact.** The list row and the dossier read the same owner for a
 shared fact. The pill is `bandeja_group.label`, from the same `group_of` rule

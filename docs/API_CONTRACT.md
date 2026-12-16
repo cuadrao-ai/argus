@@ -2126,18 +2126,27 @@ creation action. Each row carries its index, page, read merchant, date, amount,
 currency and an optional created draft target. Its child status comes from
 the same rule as its Bandeja row. Only the existing roles with `approve`
 can delete the parent before any creation. Lector can read the same list and
-documents and cannot create or delete them. A parent refuses draft commands
-other than creation and allowed deletion.
+documents and cannot create or delete them. Before its first creation,
+the parent uses the existing document deletion and recovery rules. It
+does not offer record edits or approval. With the switch on, a pre-feature
+purchase list with no stored receipt count stays in Por resolver as
+`check_details`. It cannot join a Listos batch, and its legacy evidence
+and remainder still work, with no creation action or automatic reread.
+An inconsistent new ordinary read keeps its observations in the extraction
+batch and uncertain facts in review, without adding a legacy list on its draft.
 
 On a child, the dossier's `purchase_origin` names the parent draft, the
 index and receipt count, and the page and optional normalized area. A shared
 original's Registros result names the child draft, without a receipt ID.
-The parent is not a receipt list row after the first creation; Search
-and Actividad can still open its parent list. Deleting, restoring or purging a
-child follows the existing endpoints with its own draft ID. The last child's
-deletion and grace period also govern the hidden parent. No separate parent
-restore exists. The conversion action in Actividad has a typed count and
-links to the parent. A child's Bandeja row ID is its draft ID. Pass that ID
+The parent is not a receipt list row after the first creation. Search and
+Actividad still open its parent list. A direct receipt-detail answer (or
+a replayed upload summary) for this converted original keeps its identity
+but returns null `status`, `attention`, `error_code` and `bandeja_group`.
+The switch off never emits null `status`. Deleting, restoring or purging
+a child uses the existing endpoints with its own draft ID. Deleting the
+last live child hides the parent until one of its children is restored
+within the grace period. A converted parent cannot be restored directly.
+The conversion action in Actividad has a typed count and links to the parent. A child's Bandeja row ID is its draft ID. Pass that ID
 to the existing receipt read-acknowledgement route with the child's cursor;
 it advances only that child's read state, not a sibling's or the original's.
 

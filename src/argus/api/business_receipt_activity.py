@@ -11,6 +11,7 @@ from argus.domain.business.actions.listos import linked_standings
 from argus.domain.business.bandeja_group import group_of
 from argus.domain.business.receipt_activity import (
     SAVED_STATUSES,
+    ReceiptActivity,
     acknowledge,
     aggregate_activity,
     awaiting_owner,
@@ -54,7 +55,7 @@ def project(
             rows = tx.rows(
                 "select d.connection_id,d.draft,r.completion_cursor from public.financial_document_extractions d"
                 " join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
-                " left join public.business_receipt_read_states r on r.connection_id=d.connection_id and r.space_id=c.owner_space_id and r.person_id=%s and r.draft_id is null"
+                " left join public.business_receipt_read_states r on r.connection_id=d.connection_id and r.space_id=c.owner_space_id and r.person_id=%s"
                 " where c.owner_space_id=%s and c.user_id=%s and c.id=any(%s)"
                 + (" for update of c,d" if acknowledge_id else ""),
                 (person, business, context.scope.person_id, ids),
@@ -65,7 +66,8 @@ def project(
             views, drafts = overlaid(tx, views, intake)
             part_origins = _part_origins(originals, drafts)
             states = {str(row["connection_id"]): row for row in rows}
-            # A child has its own cursor, not a copy of the source's seen mark.
+            # The overlay exposes children only when Split is on. Their
+            # cursors are separate from the original receipt's seen mark.
             children = {
                 key: str(linked[0]["connection_id"])
                 for key, linked in drafts.items()
@@ -74,7 +76,7 @@ def project(
             seen = {
                 str(row["draft_id"]): row["completion_cursor"]
                 for row in tx.rows(
-                    "select draft_id,completion_cursor from public.business_receipt_read_states"
+                    "select draft_id,completion_cursor from public.business_purchase_read_states"
                     " where space_id=%s and person_id=%s and draft_id=any(%s)",
                     (business, person, [UUID(child) for child in children]),
                 )
@@ -103,17 +105,22 @@ def project(
             if acknowledge_id:
                 chosen = next((view for view in result if view["id"] == acknowledge_id), None)
                 if chosen is not None and acknowledge(chosen["activity"], cursor):
-                    tx.rows(
-                        "insert into public.business_receipt_read_states"
-                        "(space_id,person_id,connection_id,draft_id,completion_cursor)"
-                        " values (%s,%s,%s,%s,%s)"
-                        " on conflict (space_id,person_id,connection_id,draft_id)"
-                        " do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
-                        (
-                            business, person, children.get(acknowledge_id, acknowledge_id),
-                            acknowledge_id if acknowledge_id in children else None, cursor,
-                        ),
-                    )
+                    if acknowledge_id in children:
+                        tx.rows(
+                            "insert into public.business_purchase_read_states"
+                            "(space_id,person_id,draft_id,completion_cursor) values (%s,%s,%s,%s)"
+                            " on conflict (space_id,person_id,draft_id)"
+                            " do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
+                            (business, person, acknowledge_id, cursor),
+                        )
+                    else:
+                        tx.rows(
+                            "insert into public.business_receipt_read_states"
+                            "(space_id,person_id,connection_id,completion_cursor) values (%s,%s,%s,%s)"
+                            " on conflict (space_id,person_id,connection_id)"
+                            " do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
+                            (business, person, acknowledge_id, cursor),
+                        )
             return result
     if not hasattr(documents, "receipt_seen"):
         documents.receipt_seen = {}
@@ -163,6 +170,12 @@ def _project(views, states, baseline, drafts=None, standings=None, *,
              part_origins: dict[str, list[dict]] | None = None, joinable: set[str] | None = None):
     output = []
     for view in views:
+        if view.get("_converted_parent"):
+            output.append({
+                **view, "activity": ReceiptActivity("inactive", False, None).wire(),
+                "bandeja": None, "bandeja_group": None, "join_available": False,
+            })
+            continue
         canonical = (drafts or {}).get(view["id"], [])
         only = canonical[0] if len(canonical) == 1 else None
         standing = (standings or {}).get(str(only["id"])) if only else None

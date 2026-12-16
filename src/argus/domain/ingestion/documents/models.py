@@ -59,9 +59,12 @@ def _read_currency(value: object) -> object:
     return code
 
 
+ObservationRow = Annotated[int, Field(ge=1, le=300)]
+
+
 class ExtractedObservation(_Frozen):
     page: int = Field(ge=1, le=MAX_DOCUMENT_PAGES)
-    row: int = Field(ge=1, le=300)
+    row: ObservationRow
     evidence: EvidenceKind
     status: Literal["pending", "posted", "unknown"] = "unknown"
     account: AccountHint = AccountHint()

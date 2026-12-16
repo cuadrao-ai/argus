@@ -4,14 +4,20 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from io import BytesIO
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from argus.domain.business.actions import mutations
+from argus.domain.business.actions.mutations import _due_notice_mark, _purchase_read
 from argus.domain.ingestion.documents import extractor
 from argus.domain.ingestion.documents.config import DocumentExtractionSettings
 from argus.domain.ingestion.documents.models import ReceiptDetails
 from argus.domain.ingestion.documents.preparation import PreparedDocument
+from argus.domain.ingestion.documents.purchase_reader import PurchaseExtractionResult
 from argus.llm.openrouter import openrouter_profile_for_task, openrouter_schema_payload
 from PIL import Image
+from pydantic import ValidationError
 
 from tests.business.receipt_stub import receipt_details, receipt_purchase
 from tests.dgii_qr_support import ENCF, URL, qr_png
@@ -173,20 +179,124 @@ async def test_each_receipt_gets_only_the_qr_inside_its_area(monkeypatch, faker)
     assert tuple(item.ecf_checks.encf for item in batch.purchases) == encfs
 
 
-@pytest.mark.asyncio
-async def test_single_receipt_projects_from_its_entry_even_when_the_side_row_disagrees(
-    monkeypatch, faker,
-):
-    monkeypatch.setenv(SWITCH, "true")
+def _one(faker, *, location=1, observations=None):
     reply, merchant = _many(faker)
     reply["receipts"].pop()
+    reply["receipts"][0]["row"] = location
     reply["receipt_count"] = 1
+    receipt = reply["receipts"][0]
+    observation = {
+        **receipt_purchase(), "merchant": receipt["merchant"], "amount": receipt["total"],
+        "currency": receipt["currency"], "occurred_on": receipt["occurred_on"],
+    }
+    reply["observations"] = observations if observations is not None else [observation]
+    return reply, merchant
+
+
+@pytest.mark.asyncio
+async def test_single_receipt_keeps_the_amount_cross_check(monkeypatch, faker):
+    monkeypatch.setenv(SWITCH, "true")
+    reply, merchant = _one(faker)
+    reply["observations"][0].update(merchant="Observation merchant", amount="1.00")
     _capture(monkeypatch, reply)
     batch = await _extract(many=True)
     assert batch.receipt_count is None
-    assert batch.receipt.merchant == merchant
-    assert batch.receipt.total == "210.51"
+    assert (batch.receipt.merchant, batch.receipt.total) == (merchant, "210.51")
     [observation] = batch.observations
-    assert (observation.merchant, observation.amount, observation.due_on) == (
-        merchant, "210.51", None,
+    assert (observation.merchant, observation.amount) == ("Observation merchant", "1.00")
+    assert "receipt_purchase_ambiguous" in {issue.code for issue in batch.issues}
+
+
+@pytest.mark.asyncio
+async def test_single_unpaid_bill_preserves_the_payable_mark(monkeypatch, faker):
+    monkeypatch.setenv(SWITCH, "true")
+    reply, _ = _one(faker)
+    reply["receipts"][0]["payment_status"] = "pending"
+    reply["observations"].append(
+        {"page": 1, "row": 2, "evidence": "due_notice", "due_on": "2040-01-01"}
     )
+    _capture(monkeypatch, reply)
+    batch = await _extract(many=True)
+    read = _purchase_read(batch)
+    assert _due_notice_mark(
+        batch, bill=read.bill, booked_from_bill=read.booked_from_bill,
+    ) == "Factura por pagar"
+
+
+@pytest.mark.asyncio
+async def test_single_receipt_preserves_uncertainty_and_credit_note_direction(monkeypatch, faker):
+    monkeypatch.setenv(SWITCH, "true")
+    reply, _ = _one(faker)
+    reply["receipts"][0]["ncf"] = "B0400000050"
+    reply["observations"][0].update(
+        direction="inflow", kind_hint="refund", uncertain=["occurred_on"],
+    )
+    _capture(monkeypatch, reply)
+    batch = await _extract(many=True)
+    [candidate] = batch.candidates
+    assert (candidate.direction, candidate.kind_hint) == ("inflow", "refund")
+    assert "occurred_on" in candidate.uncertain
+
+
+@pytest.mark.asyncio
+async def test_single_receipt_with_null_row_keeps_model_observations(monkeypatch, faker):
+    monkeypatch.setenv(SWITCH, "true")
+    reply, merchant = _one(faker, location=None, observations=[
+        {"page": 1, "row": 1, "evidence": "due_notice", "due_on": "2040-01-01"},
+    ])
+    _capture(monkeypatch, reply)
+    batch = await _extract(many=True)
+    assert batch.receipt.merchant == merchant
+    [notice] = batch.observations
+    assert notice.evidence == "due_notice"
+    assert notice.due_on.isoformat() == "2040-01-01"
+
+
+@pytest.mark.parametrize("row", [0, 301])
+def test_receipt_locations_share_observations_row_bounds(faker, row):
+    reply, _ = _one(faker, location=row)
+    with pytest.raises(ValidationError, match=r"receipts\.0\.row"):
+        PurchaseExtractionResult.model_validate(reply)
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("count", "second"), [(1, False), (1, True), (0, True)])
+@pytest.mark.parametrize("split", [False, True])
+async def test_new_ambiguous_read_keeps_raw_observations_not_a_legacy_list(
+    monkeypatch, faker, split, count, second,
+):
+    monkeypatch.setenv(SWITCH, "true" if split else "false")
+    reply, _ = _one(faker)
+    original = reply["observations"][0]
+    original["amount"] = "21.00"
+    if second:
+        reply["observations"].append({**original, "row": 2, "amount": "189.51"})
+    if count == 0:
+        reply["receipts"].clear()
+        reply["receipt_count"] = 0
+    if not split:
+        receipts = reply["receipts"]
+        receipt = (
+            {k: v for k, v in receipts[0].items() if k not in ("page", "row", "box")}
+            if receipts else None
+        )
+        reply = _reply(observations=reply["observations"], receipt=receipt)
+    _capture(monkeypatch, reply)
+    batch = await _extract(many=True)
+    assert len(batch.observations) == 1 + second
+    if count == 1:
+        assert "receipt_purchase_ambiguous" in {issue.code for issue in batch.issues}
+    sent = []
+    monkeypatch.setattr(mutations, "receipt_source", lambda *_: uuid4())
+    monkeypatch.setattr(mutations, "business_tax_id", lambda _: None)
+    monkeypatch.setattr(mutations, "save_revision", lambda *args, **_: sent.append(args))
+
+    tx = SimpleNamespace(context=SimpleNamespace(owner_id=str(uuid4())))
+    draft = SimpleNamespace(connection_id="connection", document_type="recibo")
+    mutations.prepare_attachment(tx, None, batch, draft, None)
+    [arguments] = sent
+    facts, legacy_list, read_total = arguments[3], arguments[7], arguments[8]
+    assert facts.amount.value is None
+    assert read_total == ("210.51" if count else None)
+    assert len(legacy_list) == (0 if split else 1 + second)

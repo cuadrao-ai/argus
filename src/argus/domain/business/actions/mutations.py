@@ -669,6 +669,7 @@ def prepare_attachment(
         event,
         resolution={key: value for key, value in event.resolution.items() if key != "read_group"},
     )
+    from argus.domain.business.config import business_purchase_documents_enabled
     from argus.domain.business.purchase_documents import parent_read
 
     if parent_read(batch):
@@ -677,8 +678,11 @@ def prepare_attachment(
             read_purchases=(),
         )
     read = project_read(tx, event, before, source_id, batch, draft)
+    # A conflicting ordinary read keeps its observations in the saved batch
+    # and its uncertain facts in review. It cannot create the old bundle list.
+    legacy_purchases = () if business_purchase_documents_enabled() else read.purchases
     return save_revision(
-        tx, event, before, read.facts, (source_id,), actor, None, read.purchases,
+        tx, event, before, read.facts, (source_id,), actor, None, legacy_purchases,
         read.total, read.checks, batch.dgii_qr, read.bill_mark,
         document_type=read.document_type, document_type_detected=read.detected,
     )

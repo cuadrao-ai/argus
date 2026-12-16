@@ -363,6 +363,14 @@ def supplier_registry_read(
     return RncRegistrySnapshot({digits: answer.record}), answer.status
 
 
+def pending_receipt_duplicates(tx: ActionTransaction, event: ImportEvent) -> tuple[str, ...]:
+    """The pending repeats with the current Business attachment evidence."""
+
+    from argus.domain.business.actions.duplicate_resolution import attachment_signature
+
+    return pending_duplicates(tx.imports, event, lambda event_id: attachment_signature(tx, event_id))
+
+
 def workflow_blockers(
     tx: ActionTransaction,
     event: ImportEvent,
@@ -383,11 +391,7 @@ def workflow_blockers(
         blocked.append(Blocker(code="business_questions_unresolved"))
     if event.state != "open":
         blocked.append(Blocker(code="business_draft_not_open"))
-    from argus.domain.business.actions.duplicate_resolution import attachment_signature
-
-    duplicate_ids = pending_duplicates(
-        tx.imports, event, lambda event_id: attachment_signature(tx, event_id)
-    )
+    duplicate_ids = pending_receipt_duplicates(tx, event)
     if (
         duplicate_warning(
             event.attention, event.possible_duplicates, lambda: duplicate_ids
@@ -692,7 +696,9 @@ def _purchase_list(
             return None
         group, _ = bandeja_standing(
             {
-                **draft_row(child, duplicate=child.attention is not None),
+                **draft_row(child, duplicate=duplicate_warning(
+                    child.attention, child.possible_duplicates, lambda: pending_receipt_duplicates(tx, child)
+                )),
                 "deleted": deletion(child.state, child.resolution),
             },
             standings.get(child.id),
@@ -971,7 +977,7 @@ def dossier(
     add_part_available = parent is None and event.state == "open" and event.id in parts.joinable(
         tx, {event.id: facts}, adding=True
     )
-    separate_available = parts.separable(
+    separate_available = parent is None and parts.separable(
         tx, event.state, [row["receipt_part"] for row in originals]
     )
     dossier = BusinessDossier(
@@ -992,7 +998,7 @@ def dossier(
             originals,
             origins,
             reading=pending,
-            may_read_again=lambda: parts.may_read_again(tx, event.state),
+            may_read_again=lambda: parent is None and parts.may_read_again(tx, event.state),
         ),
         title=record_title(facts.counterparty.value, origin.filename if origin else None),
         original_connection_id=(primary["connection_id"] if primary and str(primary["id"]) in retained else None),
@@ -1051,7 +1057,7 @@ def dossier(
         unrecorded_purchases=resolution.unrecorded_purchases(),
         ecf_checks=resolution.ecf_checks,
         dgii_qr=resolution.dgii_qr,
-        ecf_checks_panel_available=ecf_checks_panel_enabled(),
+        ecf_checks_panel_available=parent is None and ecf_checks_panel_enabled(),
         bill_mark=shown_bill_mark(resolution),
         dgii=declaration.model_dump(mode="json") if declaration else None,
         dgii_calculated=purchase_calculated(facts, declaration, resolution.fiscal_overrides),

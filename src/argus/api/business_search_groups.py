@@ -177,7 +177,7 @@ def search_groups(
             "id": hit.record_id,
             "kind": kind,
             "title": titles.get(hit.record_id),
-            "label": None if view.get("_converted_parent") else (view.get("bandeja_group") or {}).get("label"),
+            "label": (view.get("bandeja_group") or {}).get("label"),
             "amount": _amount(hit),
             "media_type": media_types.get(receipt_id) if receipt_id else None,
             "currency": hit.currency,

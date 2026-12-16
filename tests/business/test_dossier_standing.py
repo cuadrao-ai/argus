@@ -16,6 +16,7 @@ from argus.domain.business.actions.dossier import bandeja_standing
 from argus.domain.business.bandeja_group import (
     RULE,
     DraftStanding,
+    confirmable_gaps,
     group_of,
     listo_gaps,
     listo_reason,
@@ -26,7 +27,7 @@ from argus.domain.business.contracts.facts import (
     ReadPurchase,
     Unknown,
 )
-from argus.domain.business.receipts import draft_row
+from argus.domain.business.receipts import draft_row, read_attention
 from argus.domain.ingestion.receipt_review import duplicate_warning
 
 from tests.business.test_bandeja_group import (
@@ -315,6 +316,20 @@ def test_a_repeat_shows_first_and_stays_among_the_gaps() -> None:
     assert group.model_dump() == _listed({**OPEN_VIEW, "attention": "duplicate"}, draft)
     assert group.reason == "duplicate"
     assert gaps == ("check_details", "duplicate", "missing_ncf")
+
+
+@pytest.mark.parametrize("old_list", [False, True])
+def test_legacy_attention_stays_out_of_listos_when_split_is_on(monkeypatch, old_list):
+    monkeypatch.setenv("CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED", "true")
+    event = _event("open", "several_purchases" if old_list else None)
+    standing = replace(LISTO, read_attention=read_attention(event).get("attention"))
+    gaps = listo_gaps(standing)
+    if old_list:
+        assert listo_reason(standing) == "check_details"
+        assert confirmable_gaps(gaps) == ("check_details",)
+    else:
+        assert listo_reason(standing) is None
+        assert gaps == ()
 
 
 STATES = ("open", "accepting", "accepted", "dismissed")

@@ -1941,11 +1941,13 @@ every role. Unchecked purchases are not created; there is no warning.
 The first created purchase opens in the existing dossier. Normal tabs, counts,
 arrows, acceptance and duplicate handling apply. «Esta compra» shows the
 purchase's area or, when there is no reliable area, its page. «Original»
-shows the whole page with the purchase outlined. Switching to «Original»
-zooms out in place, with no motion when reduced motion is on. Page, zoom,
-rotate and fit move the outline with the page; another page without the
-purchase stays plain. Hover on another created purchase to see its name.
-Clicking it opens that document. An unticked purchase does nothing here.
+shows the whole page. The purchase is lit with a green ring and the rest
+of the page is dimmed. Switching to «Original» zooms out in place, with no
+motion when reduced motion is on. Page, zoom, rotate and fit move the
+spotlight with the page; another page without the purchase stays plain.
+Nothing shows on other purchases at rest. On hover, another created
+purchase lifts out and shows its name. Clicking it opens that document.
+An unticked purchase does nothing here.
 
 «Viene de {{document}} ({{k}} de {{n}})» at the top of Historial, the parent
 Search result and the Actividad conversion row open the same parent list.
@@ -1955,10 +1957,11 @@ checkbox. The remaining rows can still be selected and created. There is
 no close-out button or separate delete. Each «Crear» records one Actividad
 row with the number made in that action.
 
-On a cut-off purchase, gaps use the usual review. «Agregar otra parte» and
-Separar use Unificar, when the server offers them. The read takes this
-purchase's area with the added part, not the whole scan. The page fallback
-is only for viewing; it is not a read input for a purchase with no area.
+On a cut-off purchase, gaps use the usual review. «Agregar otra parte»
+requires both the Varias compras and Unificar switches and a reliable area.
+The server does not offer it without the area. Separar reuses Unificar where
+the server offers it. The read takes this purchase's area with the added part,
+not the whole scan. The page fallback is only for viewing.
 
 #### Record dossier, built November 23, 2026 (#2317)
 

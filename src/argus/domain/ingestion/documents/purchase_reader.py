@@ -17,6 +17,7 @@ from argus.domain.ingestion.documents.models import (
     DocumentExtractionError,
     ExtractedObservation,
     ExtractionResult,
+    ObservationRow,
     PurchaseEvidence,
     ReceiptDetails,
     _Frozen,
@@ -105,7 +106,7 @@ class _ReceiptPlace(_Frozen):
         description="1-based source page that holds this receipt. For a receipt that "
         "continues on a later page, the page where it starts.",
     )
-    row: int | None = Field(
+    row: ObservationRow | None = Field(
         default=None,
         description="Row of this receipt's purchase observation on that page. Null when "
         "the receipt has no purchase observation.",
@@ -210,27 +211,17 @@ def purchase_evidence(
 def ordinary_result(read: PurchaseExtractionResult) -> ExtractionResult:
     """No bundle: the normal projection reads just the one receipt or notice."""
 
-    if not read.receipts:
-        return ExtractionResult(
-            readable=read.readable, complete=read.complete, pages_read=read.pages_read,
-            observations=read.observations,
-        )
-    [entry] = read.receipts
-    details = _details(entry)
     return ExtractionResult(
         readable=read.readable, complete=read.complete, pages_read=read.pages_read,
-        observations=(
-            (purchase_observation(details, page=entry.page),)
-            if entry.row is not None else ()
-        ),
-        receipt=details,
+        observations=read.observations,
+        receipt=_details(read.receipts[0]) if read.receipts else None,
     )
 
 
 def purchase_observation(
     receipt: ReceiptDetails, *, page: int
 ) -> ExtractedObservation:
-    """The ordinary projection's row, from the receipt entry alone."""
+    """A split purchase's row, from its own receipt entry alone."""
 
     return ExtractedObservation(
         page=page, row=1, evidence="transaction", direction="outflow",

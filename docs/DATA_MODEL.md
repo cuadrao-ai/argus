@@ -2220,8 +2220,8 @@ the scan's headline facts. A deleted child keeps its link until purge.
 The parent has no financial record after reading. After the first creation
 its links replace it in the Bandeja projection, not in the search projection.
 Deleting the last child soft-deletes the parent in the same transaction.
-Restoring the last child can restore the parent. The purge removes the last
-parent and its file only when nothing live or restorable needs them. It
+Restoring any child within its grace period restores the hidden parent.
+The purge removes the parent and its file only when nothing live or restorable needs them. It
 does not rewrite a stored pre-feature resolution.
 
 ### Business receipt parts (#2797)
@@ -2471,10 +2471,15 @@ This table is the only Business reading consent. Two earlier migrations stay in 
 
 `business_receipt_read_states` stores `(space_id,person_id,connection_id)` and the exact server completion cursor. It stores no money, review facts or source text. An acknowledgement under the live read grant locks and rechecks the canonical record before changing only that person's boundary. `business_receipt_activity_baseline` records the migration time. Completions established before it start read without changing receipt content. New completions on old receipts remain unread. Tables have RLS with no direct client grants; only the existing service-role backend mutates them.
 
-Purchase children add the child's `draft_id` to the read-state key. It
-references the draft in the same Business, so purge removes its seen marks.
-An ordinary upload has null `draft_id`; nulls compare equal in the unique
-key, preserving one acknowledgement per person for that upload.
+`business_purchase_read_states` owns the child seen mark, keyed by
+`(space_id, person_id, draft_id)`. It stores the completion cursor and its
+seen time, not the upload ID. The Business, person and same-Business draft
+references cascade, so purging the child drops its mark without changing
+its siblings or the original. Like the ordinary table, it has RLS and no
+direct client grants. The receipt seen table and its original key are
+unchanged. The API and the list version read the new table only with
+Varias compras on, and the receipt acknowledgement writes it only for a
+child under that switch.
 
 ### Business email daily receiving allowance
 

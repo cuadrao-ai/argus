@@ -48,15 +48,25 @@ revoke all on function argus_private.business_purchase_siblings(uuid,uuid,uuid,u
 grant execute on function argus_private.business_purchase_siblings(uuid,uuid,uuid,uuid)
     to service_role;
 
-alter table public.business_receipt_read_states
-    add column draft_id uuid,
-    add foreign key (draft_id, space_id)
-        references public.financial_import_events(id, owner_space_id) on delete cascade,
-    drop constraint business_receipt_read_states_pkey,
-    add constraint business_receipt_read_states_subject
-        unique nulls not distinct (space_id, person_id, connection_id, draft_id);
-create index business_receipt_read_states_draft_idx
-    on public.business_receipt_read_states(draft_id) where draft_id is not null;
+create table public.business_purchase_read_states (
+    space_id uuid not null references public.spaces(id) on delete cascade,
+    person_id uuid not null references auth.users(id) on delete cascade,
+    draft_id uuid not null,
+    completion_cursor text not null check (length(completion_cursor) = 64),
+    seen_at timestamptz not null default clock_timestamp(),
+    primary key (space_id, person_id, draft_id),
+    foreign key (draft_id, space_id)
+        references public.financial_import_events(id, owner_space_id) on delete cascade
+);
+
+create index business_purchase_read_states_draft_idx
+    on public.business_purchase_read_states(draft_id, space_id);
+create index business_purchase_read_states_person_idx
+    on public.business_purchase_read_states(person_id);
+
+alter table public.business_purchase_read_states enable row level security;
+revoke all on public.business_purchase_read_states from public, anon, authenticated, service_role;
+grant select, insert, update on public.business_purchase_read_states to service_role;
 
 -- Extend the existing human command constraint without owning its other names.
 do $migration$

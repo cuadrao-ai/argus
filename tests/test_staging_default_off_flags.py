@@ -206,6 +206,24 @@ def test_document_worker_whatsapp_switches_match_each_environment(environment: s
     assert settings.outbound_enabled is on
 
 
+@pytest.mark.parametrize("environment", ["production", "staging"])
+@pytest.mark.parametrize("label", ["api", "documents_worker"])
+def test_purchase_documents_is_default_off_on_every_reader(label: str, environment: str) -> None:
+    switch = "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED"
+    manifest = load_manifest(MANIFEST_PATH)
+    service = manifest["services"][label]
+    name = (
+        service["production"]["service_name"]
+        if environment == "production"
+        else service["service_name"]
+    )
+    services = yaml.safe_load(RENDER_PATH.read_text(encoding="utf-8"))["services"]
+    declarations = next(s for s in services if s["name"] == name)["envVars"]
+    assert [item["value"] for item in declarations if item["key"] == switch] == ["false"]
+    [setting] = [item for item in service["entries"] if item["name"] == switch]
+    assert rule_for(setting, environment, service) == Rule("value", "false")
+
+
 @pytest.mark.parametrize("api_values", [None, ("true", "false"), ("false", "true"), ("false", "false")])
 def test_staging_worker_inherits_declared_api_switches(
     tmp_path: Path, api_values: tuple[str, str] | None

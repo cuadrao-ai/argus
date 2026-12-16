@@ -2,12 +2,14 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
-from uuid import uuid4
+from threading import Barrier
+from uuid import UUID, uuid4
 
 import pytest
 from argus.domain.ingestion.documents.models import ExtractionBatch
 from faker import Faker
 from psycopg import Connection
+from psycopg.types.json import Jsonb
 
 from tests import test_business_listos_postgres as inbox
 from tests.business.receipt_stub import receipt_date
@@ -45,8 +47,10 @@ def _stub_receipts(world, monkeypatch: pytest.MonkeyPatch, purchases: list[dict]
     monkeypatch.setattr(world.stub, "extract", extract)
 
 
-def _source(world, monkeypatch, faker: Faker, *, last_area=True) -> tuple[str, str, list[str]]:
-    names = [faker.company(), faker.company(), faker.company()]
+def _source(
+    world, monkeypatch, faker: Faker, *, last_area=True, first_merchant: str | None = None,
+) -> tuple[str, str, list[str]]:
+    names = [first_merchant or faker.company(), faker.company(), faker.company()]
     purchases = [
         {
             "page": 1,
@@ -85,10 +89,16 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
     assert [row["merchant"] for row in shown["purchase_list"]["purchases"]] == names
     assert shown["facts"]["amount"]["value"] is None
     assert shown["approval_available"] is False
+    assert shown["delete_available"] is True
+    assert not [
+        key for key, value in shown.items()
+        if key.endswith(("_available", "_editable")) and value and key != "delete_available"
+    ]
     before = _bandeja(rig)
     assert [(row["id"], row["bandeja_group"]["reason"]) for row in before] == [
         (receipt, "several_purchases")
     ]
+    assert before[0].get("personal_editable", False) is False
     arrived = before[0]["received_at"]
     made = _create(rig, parent, shown["version"], [3, 1])
     assert made.status_code == 200, made.text
@@ -96,6 +106,15 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
     updated = _dossier(rig, parent)
     assert updated["purchase_list"]["converted"] is True
     assert updated["delete_available"] is False
+    assert updated["purchase_list"]["create_available"] is True
+    original = inbox._get(rig, f"/business/receipts/{receipt}")
+    assert original["draft_id"] == parent
+    assert (original["status"], original["attention"], original["bandeja_group"]) == (None, None, None)
+    assert original["error_code"] is None
+    assert not [
+        key for key, value in original.items()
+        if key.endswith(("_available", "_editable")) and value
+    ]
     assert [entry["draft_id"] for entry in updated["purchase_list"]["purchases"]] == [
         first, None, third,
     ]
@@ -118,19 +137,25 @@ def test_create_replay_and_another_key_racing_never_create_twice(
 ):
     _, parent, _ = _source(rig, monkeypatch, faker)
     version = _dossier(rig, parent)["version"]
-    key = str(uuid4())
+    keys = (str(uuid4()), str(uuid4()))
+    together = Barrier(2, timeout=8)
+
+    def create_at_once(key):
+        together.wait()
+        return _create(rig, parent, version, [1], key=key)
+
     with ThreadPoolExecutor(max_workers=2) as workers:
-        answers = [
-            future.result(timeout=12)
-            for future in (
-                workers.submit(_create, rig, parent, version, [1], key=key),
-                workers.submit(_create, rig, parent, version, [1], key=key),
-            )
-        ]
-    assert [r.status_code for r in answers] == [200, 200]
-    assert answers[0].json() == answers[1].json()
-    stale = _create(rig, parent, version, [1])
-    assert stale.status_code == 409, stale.text
+        futures = [workers.submit(create_at_once, key) for key in keys]
+        answers = [future.result(timeout=15) for future in futures]
+    assert sorted(r.status_code for r in answers) == [200, 409]
+    winning_key, winner = next(
+        (key, answer)
+        for key, answer in zip(keys, answers, strict=True)
+        if answer.status_code == 200
+    )
+    replayed = _create(rig, parent, version, [1], key=winning_key)
+    assert replayed.status_code == 200
+    assert replayed.json() == winner.json()
     current = _dossier(rig, parent)["version"]
     occupied = _create(rig, parent, current, [1])
     assert occupied.status_code == 422, occupied.text
@@ -138,20 +163,23 @@ def test_create_replay_and_another_key_racing_never_create_twice(
 
 
 @pytest.mark.usefixtures("feature")
-def test_link_has_rls_and_cannot_be_read_by_client_roles(rig, monkeypatch, faker: Faker):
+@pytest.mark.parametrize("table", ["business_purchase_documents", "business_purchase_read_states"])
+def test_split_tables_have_rls_and_no_direct_client_grants(
+    rig, monkeypatch, faker: Faker, table: str
+):
     _, parent, _ = _source(rig, monkeypatch, faker)
     assert _create(rig, parent, _dossier(rig, parent)["version"], [1]).status_code == 200
+    name = "public." + table
     with Connection.connect(inbox.shared.DSN) as db:
         assert db.execute(
-            "select relrowsecurity from pg_class "
-            "where oid='public.business_purchase_documents'::regclass"
+            "select relrowsecurity from pg_class where oid=%s::regclass", (name,)
         ).fetchone() == (True,)
         for role in ("anon", "authenticated"):
-            assert db.execute(
-                "select has_table_privilege(%s, 'public.business_purchase_documents', 'select'),"
-                " has_table_privilege(%s, 'public.business_purchase_documents', 'insert')",
-                (role, role),
-            ).fetchone() == (False, False)
+            for privilege in ("select", "insert", "update", "delete"):
+                assert db.execute(
+                    "select has_table_privilege(%s, %s, %s)",
+                    (role, name, privilege),
+                ).fetchone() == (False,)
 
 
 @pytest.mark.usefixtures("feature")
@@ -162,6 +190,47 @@ def test_an_old_read_is_not_a_parent(rig):
     assert shown.get("purchase_list") is None
     assert _create(rig, parent, shown["version"], [1]).status_code == 404
 
+
+
+@pytest.mark.usefixtures("feature")
+def test_legacy_multi_purchase_draft_waits_for_review_without_a_create_action(rig):
+    receipt = inbox._read(rig)
+    draft = inbox._named_draft(rig, receipt)
+    purchases = [
+        {"index": 1, "amount": "100.00"},
+        {"index": 2, "amount": "70.00"},
+    ]
+    with Connection.connect(inbox.shared.DSN) as db:
+        db.execute(
+            "update public.financial_import_events"
+            " set resolution=jsonb_set(resolution,'{business,read_purchases}',%s)"
+            " where id=%s",
+            (Jsonb(purchases), draft),
+        )
+    detail = _dossier(rig, draft)
+    assert detail.get("purchase_list") is None
+    assert len(detail["read_purchases"]) == detail["unrecorded_purchases"] == 2
+    assert inbox._group(rig, receipt) == ("attention", "check_details")
+    assert detail["bandeja_group"]["reason"] == "check_details"
+    assert _create(rig, draft, detail["version"], [1]).status_code == 404
+    attempted = inbox._approve_many(rig, [{"draft_id": draft, "version": detail["version"]}])
+    assert inbox._results(attempted) == [("refused", "not_listo")]
+
+
+def test_stored_purchase_count_does_not_change_the_dossier_or_bandeja_with_split_off(
+    rig, monkeypatch, faker,
+):
+    monkeypatch.delenv(SWITCH, raising=False)
+    ordinary = inbox._read(rig)
+    receipt, draft, _ = _source(rig, monkeypatch, faker)
+    dossier = _dossier(rig, draft)
+    assert dossier.get("purchase_list") is None and dossier.get("purchase_origin") is None
+    row = inbox._row(rig, receipt)
+    standard = inbox._row(rig, ordinary)
+    assert row["status"] == standard["status"] != "needs_attention"
+    assert row["bandeja_group"]["group"] == standard["bandeja_group"]["group"]
+    assert row["bandeja_group"]["reason"] == standard["bandeja_group"]["reason"]
+    assert {item["id"] for item in _bandeja(rig)} == {ordinary, receipt}
 
 
 def _change(world, draft, action):
@@ -190,7 +259,30 @@ def test_deleting_and_restoring_a_child_only_changes_that_child(rig, monkeypatch
 
 
 @pytest.mark.usefixtures("feature")
-def test_only_last_child_can_restore_the_hidden_parent_before_its_purge(
+def test_parent_list_and_bandeja_agree_after_a_duplicate_warning_is_settled(
+    rig, monkeypatch, faker,
+):
+    merchant = faker.company()
+    previous = inbox._read(rig, {"merchant": merchant, "total": "100.00", "amount": "100.00"})
+    _, parent, _ = _source(rig, monkeypatch, faker, first_merchant=merchant)
+    made = _create(rig, parent, _dossier(rig, parent)["version"], [1])
+    assert made.status_code == 200, made.text
+    [child] = made.json()["draft_ids"]
+
+    def groups():
+        current = _dossier(rig, parent)["purchase_list"]["purchases"][0]["bandeja_group"]
+        bandeja = inbox._row(rig, child)["bandeja_group"]
+        return current, {key: bandeja[key] for key in ("group", "reason", "label")}
+
+    before, row = groups()
+    assert before == row and row["reason"] == "duplicate"
+    assert _change(rig, inbox._named_draft(rig, previous), "delete").status_code == 200
+    after, row = groups()
+    assert after == row and row["reason"] != "duplicate"
+
+
+@pytest.mark.usefixtures("feature")
+def test_restoring_either_child_recovers_the_hidden_parent_before_purge(
     rig, monkeypatch, faker
 ):
     receipt, parent, _ = _source(rig, monkeypatch, faker)
@@ -198,13 +290,17 @@ def test_only_last_child_can_restore_the_hidden_parent_before_its_purge(
     assert result.status_code == 200, result.text
     first, last = result.json()["draft_ids"]
     assert _change(rig, first, "delete").status_code == 200
-    assert _change(rig, first, "purge").status_code == 200
-    assert _dossier(rig, parent)["purchase_list"]["purchases"][0]["draft_id"] is None
     assert _change(rig, last, "delete").status_code == 200
     assert _dossier(rig, parent)["deleted"] is not None
     assert _change(rig, parent, "restore").status_code == 422
+    for child in (first, last):
+        assert _change(rig, child, "restore").status_code == 200
+        assert _dossier(rig, parent)["deleted"] is None
+        assert _change(rig, child, "delete").status_code == 200
+        assert _dossier(rig, parent)["deleted"] is not None
     assert _change(rig, last, "restore").status_code == 200
-    assert _dossier(rig, parent)["deleted"] is None
+    assert _change(rig, first, "purge").status_code == 200
+    assert _dossier(rig, parent)["purchase_list"]["purchases"][0]["draft_id"] is None
     assert _change(rig, last, "delete").status_code == 200
     assert _change(rig, last, "purge").status_code == 200
     for gone in (parent, last):
@@ -273,14 +369,35 @@ def test_an_area_enables_add_part_and_a_page_only_child_cannot_send_its_neighbor
 
 
 
+def test_the_base_seen_writer_runs_unchanged_after_the_split_migration(rig):
+    receipt = inbox._read(rig)
+    with Connection.connect(inbox.shared.DSN) as db:
+        for cursor in ("0" * 64, "1" * 64):
+            # This is the base's upsert, not the implementation being tested.
+            db.execute(
+                "insert into public.business_receipt_read_states"
+                "(space_id,person_id,connection_id,completion_cursor) values (%s,%s,%s,%s)"
+                " on conflict (space_id,person_id,connection_id)"
+                " do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
+                (rig.alice.space_id, rig.alice.id, receipt, cursor),
+            )
+        assert db.execute(
+            "select completion_cursor from public.business_receipt_read_states"
+            " where space_id=%s and person_id=%s and connection_id=%s",
+            (rig.alice.space_id, rig.alice.id, receipt),
+        ).fetchall() == [("1" * 64,)]
+
+
 @pytest.mark.usefixtures("feature")
 def test_each_child_has_an_independent_seen_mark(rig, monkeypatch, faker):
-    _, parent, _ = _source(rig, monkeypatch, faker)
+    receipt, parent, _ = _source(rig, monkeypatch, faker)
     result = _create(rig, parent, _dossier(rig, parent)["version"], [1, 2])
     assert result.status_code == 200, result.text
     first, second = result.json()["draft_ids"]
     before = {row["id"]: row["activity"] for row in _bandeja(rig)}
     assert before[first]["completion_cursor"] is not None
+    url = f"{inbox.API}/business/receipts?view=all"
+    before_mark = rig.client.get(url, headers=rig.alice.headers).headers["etag"]
     reply = rig.client.post(
         f"{inbox.API}/business/receipts/{first}/read",
         json={"completion_cursor": before[first]["completion_cursor"]},
@@ -290,6 +407,19 @@ def test_each_child_has_an_independent_seen_mark(rig, monkeypatch, faker):
     after = {row["id"]: row["activity"] for row in _bandeja(rig)}
     assert before[first] != after[first]
     assert before[second] == after[second]
+    checked = rig.client.get(url, headers={**rig.alice.headers, "If-None-Match": before_mark})
+    assert checked.status_code == 200
+    assert checked.headers["etag"] != before_mark
+    with Connection.connect(inbox.shared.DSN) as db:
+        assert db.execute(
+            "select draft_id from public.business_purchase_read_states where space_id=%s",
+            (rig.alice.space_id,),
+        ).fetchall() == [(UUID(first),)]
+        assert db.execute(
+            "select person_id from public.business_receipt_read_states"
+            " where space_id=%s and connection_id=%s",
+            (rig.alice.space_id, receipt),
+        ).fetchall() == []
 
 
 

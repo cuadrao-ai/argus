@@ -17537,6 +17537,7 @@ components:
             enum:
             - confirmed
             - dismissed
+          - type: 'null'
         error_code:
           anyOf:
           - type: string
@@ -18099,6 +18100,7 @@ components:
             enum:
             - confirmed
             - dismissed
+          - type: 'null'
         error_code:
           anyOf:
           - type: string

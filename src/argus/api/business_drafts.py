@@ -487,14 +487,9 @@ def linked_drafts(
 
 
 def _pending(tx, row: dict) -> tuple[str, ...]:  # noqa: ANN001
-    from argus.domain.business.actions.duplicate_resolution import attachment_signature
-    from argus.domain.business.duplicates import pending_duplicates
+    from argus.domain.business.actions.dossier import pending_receipt_duplicates
 
-    return pending_duplicates(
-        tx.imports,
-        tx.imports.event(str(row["id"])),
-        lambda event_id: attachment_signature(tx, event_id),
-    )
+    return pending_receipt_duplicates(tx, tx.imports.event(str(row["id"])))
 
 
 def overlaid(
@@ -519,6 +514,10 @@ def overlaid(
             output.append({
                 **draft_overlay(_without_legacy_owner(view), [parent]),
                 "_converted_parent": True,
+                "status": None,
+                "attention": None,
+                "error_code": None,
+                "read_pending": False,
             })
             for row in sorted(children, key=lambda child: child["purchase_index"]):
                 key = str(row["id"])
@@ -567,7 +566,10 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
     }
     if row.get("receipt_part"):
         summary["_secondary_part"] = True
-    type_editable = not row.get("purchase_parent") and row["state"] in ("open", "accepted")
+    parent = row.get("purchase_parent", False)
+    if parent:
+        summary["personal_editable"] = False
+    type_editable = not parent and row["state"] in ("open", "accepted")
     resolution = BusinessResolution.model_validate(row["resolution"]["business"])
     counterparty = resolution.facts.counterparty.value
     if "merchant" in summary:
@@ -577,7 +579,7 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
         summary["received_at"] = arrival.received_at
     if "title" in summary:
         summary["title"] = record_title(counterparty, arrival.filename if arrival else summary.get("filename"))
-    if legacy == str(row["id"]):
+    if legacy == str(row["id"]) and not parent:
         if "document_type_editable" in summary:
             summary["document_type_editable"] = type_editable
         return (
@@ -594,7 +596,7 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
         **draft_row(
             SimpleNamespace(state=row["state"], resolution=row["resolution"]),
             duplicate=row["attention"] is not None,
-            purchase_parent=row.get("purchase_parent", False),
+            purchase_parent=parent,
         ),
         "preparable": False,
         "enterable": False,
@@ -675,6 +677,7 @@ def bridged(
             and not view.get("read_pending")
             and (view.get("bandeja_group") or {}).get("group") is not None,
             "restore_available": can_delete
+            and not view.get("_converted_parent")
             and view.get("deleted") is not None
             and view["deleted"].can_restore(),
         }
@@ -691,7 +694,10 @@ def bridged(
     return [
         {
             **view,
-            **({"personal_editable": editable} if "personal" in view else {}),
+            **(
+                {"personal_editable": editable and view.get("personal_editable", True)}
+                if "personal" in view else {}
+            ),
             **(
                 {"document_type_editable": editable and (view["status"] != "confirmed" or can_delete)}
                 if view.get("document_type_editable")
@@ -1046,8 +1052,11 @@ def receipt_detail(context: BusinessContext, receipt) -> dict:
 def seen_receipt_id(context: BusinessContext, record_id: str) -> str:
     """The original source for a child seen action, always inside its own grant."""
 
+    from argus.domain.business.config import business_purchase_documents_enabled
     from argus.domain.business.purchase_documents import child_read
 
+    if not business_purchase_documents_enabled():
+        return record_id
     store = context.service.imports.store
     try:
         key = UUID(record_id)

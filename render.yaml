@@ -121,7 +121,7 @@ services:
       - key: CUADRAO_BUSINESS_TYPED_NOTES_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED
-        value: 'false'
+        value: "false"
       - key: CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED
         value: "true"
       - key: CUADRAO_BUSINESS_READS_PER_DAY
@@ -238,6 +238,8 @@ services:
     envVars:
       - key: APP_ENV
         sync: false
+      - key: CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED
+        value: "false"
       - key: CUADRAO_BUSINESS_READS_PER_DAY
         sync: false
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
@@ -337,7 +339,7 @@ services:
       - key: CUADRAO_BUSINESS_TYPED_NOTES_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED
-        value: 'false'
+        value: "false"
       - key: CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED
         value: "true"
       - key: CUADRAO_BUSINESS_READS_PER_DAY
@@ -486,6 +488,8 @@ services:
     envVars:
       - key: APP_ENV
         sync: false
+      - key: CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED
+        value: "false"
       - key: CUADRAO_BUSINESS_READS_PER_DAY
         sync: false
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
