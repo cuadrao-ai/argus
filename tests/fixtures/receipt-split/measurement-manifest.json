@@ -13,7 +13,7 @@
     {
       "id": "split-side-by-side",
       "path": "tests/fixtures/receipt-split/split-side-by-side.png",
-      "sha256": "8cdd4bce09d0b18a8c5ed025318fd650d3538bf6ac586a3915a2367b49ac0822",
+      "sha256": "11531afd0119f280bc3b6921913dc9a44a59af4a2375dc4ba2be03ce8d3b09fe",
       "kind": "receipt-split",
       "expected": {
         "invoices": [
@@ -53,7 +53,7 @@
     {
       "id": "split-stacked-overlap",
       "path": "tests/fixtures/receipt-split/split-stacked-overlap.png",
-      "sha256": "5ef2797f9f8c1ecb954af9b5bba42ec40635829b9c430e726d1ea5a56feb2205",
+      "sha256": "834f8dcc33b3be4b880f7ee0777cfd2594f948a7896e882fdee58550918564c8",
       "kind": "receipt-split",
       "expected": {
         "invoices": [
@@ -103,7 +103,7 @@
     {
       "id": "split-card-slip",
       "path": "tests/fixtures/receipt-split/split-card-slip.png",
-      "sha256": "17d88dbbd56dd33321b03f3fc389e989d11fc54f3e1f92312b11b08615fd36f4",
+      "sha256": "a0ffbb590ffe4d6e88cb6ae9d5870d135e1d430b39c11f1ab193a7dd6631c4d4",
       "kind": "receipt-split",
       "expected": {
         "invoices": [
@@ -134,7 +134,7 @@
     {
       "id": "split-clipped-edge",
       "path": "tests/fixtures/receipt-split/split-clipped-edge.png",
-      "sha256": "10100a8c1caaa3fafa5324bc2f34394918a5b11cf4e00cda93d9454f9c137447",
+      "sha256": "cd4eac51e8d24b1204e299229b91281140d600a545bad623eff8bab03c58274c",
       "kind": "receipt-split",
       "expected": {
         "invoices": [
@@ -205,7 +205,7 @@
     {
       "id": "split-duplicate",
       "path": "tests/fixtures/receipt-split/split-duplicate.png",
-      "sha256": "a0ef08736dc887e921eee37577e193d1ba23a953cf418cb9b1a7188d3aa909a3",
+      "sha256": "2b558781ca728c2a870dee2780b45b706438d18381c9fb4b12715fa4e904c5c5",
       "kind": "receipt-split",
       "expected": {
         "invoices": [
@@ -236,7 +236,7 @@
     {
       "id": "split-other-buyer",
       "path": "tests/fixtures/receipt-split/split-other-buyer.png",
-      "sha256": "e556ec9ad155c3a9e447b5357498021237a1d479992e6ca51a40f06fd56ad92f",
+      "sha256": "069de8f154aaea1fd2b03b12ed0a4683ccbb6fd296cebf701fb89e1dc82f929c",
       "kind": "receipt-split",
       "expected": {
         "invoices": [
@@ -276,7 +276,7 @@
     {
       "id": "split-single-control",
       "path": "tests/fixtures/receipt-split/split-single-control.png",
-      "sha256": "b600a6dda1cdedd964d68cf0ac7f998936d65d1439d8758ce09fd9ee57882698",
+      "sha256": "82a3447e71cd78f7b681924c35bac24d2f9494d64fecfae456d7e375b4341f1a",
       "kind": "receipt-split",
       "expected": {
         "invoices": [

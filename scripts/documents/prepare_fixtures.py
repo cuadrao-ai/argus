@@ -146,14 +146,13 @@ def _split_photo(layout: dict, expected: dict, lines: list[list[str]]) -> Image.
     ):
         if layout.get("stacked"):
             paper = ImageOps.expand(paper, (0, 100, 0, 0), fill=paper.getpixel((0, 0)))
-        rotated = paper.convert("LA").rotate(angle, Image.Resampling.BICUBIC, expand=True)
+        rotated = paper.convert("LA").rotate(angle, expand=True)
         mask = rotated.getchannel("A")
         canvas.paste(115, (x + 9, y + 12), mask.filter(ImageFilter.GaussianBlur(6)))
         canvas.paste(rotated.getchannel("L"), (x, y), mask)
-    canvas.thumbnail((2400, 2100), Image.Resampling.LANCZOS)
     noise = random.Random(2929).randbytes(canvas.width * canvas.height)
     specks = Image.frombytes("L", canvas.size, noise).point(lambda n: 12 if n < 3 else 0)
-    return ImageChops.subtract(canvas.filter(ImageFilter.GaussianBlur(0.55)), specks)
+    return ImageChops.subtract(canvas.filter(ImageFilter.GaussianBlur(0.8)), specks)
 
 
 def generate_split(output: Path) -> None:
@@ -180,7 +179,7 @@ def generate_split(output: Path) -> None:
                 compress=True,
             )
         else:
-            _split_photo(layout, expected, lines).save(path)
+            _split_photo(layout, expected, lines).save(path, compress_type=zlib.Z_RLE)
         entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     (output / manifest_path.name).write_text(json.dumps(manifest, indent=2) + "\n")
 

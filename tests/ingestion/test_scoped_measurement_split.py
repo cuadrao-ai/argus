@@ -278,8 +278,9 @@ def test_manifest_and_scans_regenerate_byte_for_byte(tmp_path: Path):
             )
     for directory in (tmp_path / "first", tmp_path / "second"):
         prepare_fixtures.generate(directory)
-        for path in [MANIFEST, *(fixture.path for fixture in fixtures)]:
-            assert (directory / ROOT.name / path.name).read_bytes() == path.read_bytes()
+        for path in [*(fixture.path for fixture in fixtures), MANIFEST]:
+            generated = directory / ROOT.name / path.name
+            assert generated.read_bytes() == path.read_bytes(), path.name
 
 
 @pytest.mark.parametrize(
