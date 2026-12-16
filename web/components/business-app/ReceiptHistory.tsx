@@ -7,7 +7,9 @@ import { personName } from "@/lib/person-name";
 import type { BusinessAccount } from "@/lib/business-api";
 import type { DgiiDeclaration, DgiiField, DgiiFields } from "@/lib/business-dgii";
 import { BUSINESS_FISCAL_FIELDS, type BusinessDossier, type BusinessDraftRevision, type BusinessFactField, type BusinessFact, type BusinessFacts, type BusinessFiscalField, type BusinessSupportingFile, type RecordOrigin } from "@/lib/business-dossier";
+import { businessDay } from "@/lib/business-day";
 import { formatDay, formatMoney, formatTimestamp } from "./business-format";
+import { shiftDay } from "./foundation/DatePicker";
 import { DOCUMENT_TYPE_LABELS } from "./receipt-fact-rows";
 import { dossierRowLabel } from "./dossier-attention";
 import { DossierCard } from "./dossier/DossierParts";
@@ -37,12 +39,6 @@ const NO_FORMS: readonly string[] = [];
 
 /** Spanish agrees the participle with the field's name. */
 const FEMININE = new Set<string>(["occurred_on", "currency", "category_id", "kind", "business_share"]);
-
-/** The local calendar day of an instant, as `YYYY-MM-DD`. */
-function localDay(date: Date): string {
-  const two = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-}
 
 /**
  * The Historial tab: what the API already records, newest first, in one card
@@ -257,13 +253,13 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
   }
   const kept = events.filter((event): event is HistoryEvent & { line: string } => event.line !== null);
   if (!kept.length) return null;
-  const today = new Date();
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  const dayName = (day: string) => day === localDay(today) ? t("business.history.today") : day === localDay(yesterday) ? t("business.history.yesterday") : formatDay(day, locale);
+  const today = businessDay();
+  const yesterdayDay = shiftDay(today, -1);
+  const dayName = (day: string) => day === today ? t("business.history.today") : day === yesterdayDay ? t("business.history.yesterday") : formatDay(day, locale);
   const days: { day: string; events: typeof kept }[] = [];
   for (const event of kept) {
     const at = new Date(event.at);
-    const day = Number.isNaN(at.getTime()) ? "" : localDay(at);
+    const day = Number.isNaN(at.getTime()) ? "" : businessDay(at);
     const last = days[days.length - 1];
     if (last?.day === day) last.events.push(event);
     else days.push({ day, events: [event] });

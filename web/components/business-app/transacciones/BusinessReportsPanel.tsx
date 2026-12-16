@@ -19,7 +19,8 @@ import { useRecordsExportJob } from "./records-export-job";
 import { exportPreviewGeneration, exportPreviewKey } from "./records-export-preview";
 import { clearRecordsExportRequest, useRecordsExportRequested } from "./records-export-request";
 import { useRecordsPeriodLabel } from "./RecordsDatePreview";
-import { periodRange, todayIso, type Period } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { periodRange, type Period } from "../business-format";
 import { cardClass, quietButtonClass } from "../business-ui";
 import { EmptyState } from "../foundation/EmptyState";
 import GuideCard from "../foundation/GuideCard";
@@ -51,7 +52,7 @@ type CreateViewCommand = Extract<ReportViewCommand, { kind: "create" }>;
 type EmptyProbe =
   | { answer: ReportAnswer; result: EmptyCause | ReportFailure }
   | { request: ReportRequest; accessFailure: ReportFailure };
-export const reportPeriodFromUi = (period: Period): ReportPeriod => period.key === "all" ? { kind: "all" } : period.key === "this_month" || period.key === "last_month" || period.key === "this_year" ? { kind: period.key } : { kind: "custom", from_date: period.from, to_date: period.to ?? todayIso() };
+export const reportPeriodFromUi = (period: Period): ReportPeriod => period.key === "all" ? { kind: "all" } : period.key === "this_month" || period.key === "last_month" || period.key === "this_year" ? { kind: period.key } : { kind: "custom", from_date: period.from, to_date: period.to ?? businessDay() };
 function periodForUi(period: ReportPeriod, answer?: ReportAnswer): Period {
   if (period.kind === "all") return { key: "all", from: "", to: null };
   if (period.kind === "custom") return { key: "custom", from: period.from_date, to: period.to_date };

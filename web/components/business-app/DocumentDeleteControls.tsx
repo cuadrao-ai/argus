@@ -16,7 +16,8 @@ import type { ReceiptSummary } from "@/lib/business-api";
 import { counterpartyTerm, documentFamily, type RecordFamily } from "@/lib/counterparty-term";
 import { useBusiness, type BusinessPanelState } from "./BusinessWorkspace";
 import { DOCUMENT_REMOVED, useWorkspaceChanged } from "./workspace-changes";
-import { formatDay, formatMoney, todayIso } from "./business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatDay, formatMoney } from "./business-format";
 import { resolveLanguage } from "@/lib/language-features";
 import { secondaryButtonClass, quietButtonClass } from "./business-ui";
 import { CONFIRM_ACTION, FOCUS_RING } from "./foundation/presentation";
@@ -50,7 +51,7 @@ export function documentPurgeDistance(purgeAt: string | null | undefined) {
   if (!purgeAt) return null;
   const deadline = new Date(purgeAt);
   if (!Number.isFinite(deadline.getTime())) return null;
-  return dueDistance(todayIso(deadline), todayIso());
+  return dueDistance(businessDay(deadline), businessDay());
 }
 
 function ThumbnailPdf({ blob }: { blob: Blob }) {

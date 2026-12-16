@@ -628,13 +628,10 @@ test("Registros opens its picker on the current period, on Personalizado only wh
 
 test("at an hour when the UTC day and the Santo Domingo day differ, the picker opens on the month the page shows", async () => {
   setSystemTime(new Date("2026-11-01T01:00:00Z"));
-  const localMonth = new Date().getMonth() + 1;
-  const expected = ({ 10: ["01/10/2026", "31/10/2026"], 11: ["01/11/2026", "30/11/2026"] } as Record<number, string[]>)[localMonth];
-  assert.ok(expected, "October 31 in Santo Domingo, November 1 in UTC");
   const page = await mount({ width: 390, initial: reportRequestSchema.parse({ schema_version: 2, filters: { period: { kind: "this_month" } } }) });
   await page.click(document.querySelector('[data-testid="records-toolbar"] button[aria-haspopup="dialog"]'));
   assert.deepEqual(pressed(), ["Este mes"]);
-  assert.deepEqual(fields(), expected);
+  assert.deepEqual(fields(), ["01/10/2026", "31/10/2026"]);
 });
 
 test("closing the phone Filtros sheet without a choice sends no query", async () => {

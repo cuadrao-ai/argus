@@ -107,7 +107,6 @@ type DateKey = "all" | "today" | "week" | "month";
 const DATE_DAYS: Record<Exclude<DateKey, "all">, number> = { today: 0, week: 7, month: 30 };
 const PAGE = 12;
 
-const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 export default function ActivityDraft() {
@@ -177,10 +176,10 @@ function ActivityHistoryScreen() {
   const liveItems = feed.items;
   const all = useMemo<DraftItem[]>(() => live ? liveItems : mode === "empty" ? [] : mode === "contract" ? toContract(fixtureItems()) : fixtureItems(), [live, liveItems, mode]);
 
-  const today = localDay(new Date().toISOString());
+  const today = businessDay();
   const page = live ? all : all.slice(0, shown);
   const days = page.reduce<{ day: string; items: DraftItem[] }[]>((acc, item) => {
-    const day = localDay(item.occurred_at);
+    const day = businessDay(new Date(item.occurred_at));
     const last = acc[acc.length - 1];
     if (last?.day === day) last.items.push(item); else acc.push({ day, items: [item] });
     return acc;

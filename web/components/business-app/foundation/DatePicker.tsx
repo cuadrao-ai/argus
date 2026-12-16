@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import BottomSheet from "@/components/ui/BottomSheet";
-import { formatDay, todayIso } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatDay } from "../business-format";
 import { quietButtonClass } from "../business-ui";
 import { resolveLanguage } from "@/lib/language-features";
 
@@ -102,7 +103,7 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
   const [seen, setSeen] = useState(value);
   const [focused, setFocused] = useState(false);
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(() => value || todayIso());
+  const [active, setActive] = useState(() => value || businessDay());
   const [view, setView] = useState<CalendarView>("days");
   const { isBelowTablet } = useResponsiveLayout();
   const root = useRef<HTMLDivElement>(null);
@@ -138,7 +139,7 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
 
 
   const show = () => {
-    setActive(typed ?? todayIso());
+    setActive(typed ?? businessDay());
     setView("days");
     focusDay.current = true;
     setOpen(true);
@@ -176,7 +177,7 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
   };
 
   const shownMonth = monthOf(active);
-  const today = todayIso();
+  const today = businessDay();
   const yesterday = shiftDay(today, -1);
   const [year, monthNumber, day] = today.split("-").map(Number);
   const nextMonth = isoOf(year, monthNumber, Math.min(day, new Date(Date.UTC(year, monthNumber + 1, 0)).getUTCDate()));

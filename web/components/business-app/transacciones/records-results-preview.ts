@@ -1,6 +1,7 @@
 import sampleAnswer from "@/test-fixtures/records-default-report-answer.json";
 import { currencyDigits, minorToDecimal } from "@/lib/money-entry";
-import { customPeriod, todayIso, type Period } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { customPeriod, type Period } from "../business-format";
 import type { Money, RecordRow } from "./transacciones-model";
 import type { RecordReadiness } from "@/lib/business-dossier";
 import type { DgiiChoice, Purchase606 } from "@/lib/business-reports-api";
@@ -122,5 +123,5 @@ export function summarizeSettlementPreview(rows: readonly RecordRow[], businessI
 
 export function matchesPreviewPeriod(row: RecordRow, period: Period): boolean {
   if (period.key === "all") return true;
-  return customPeriod(row.occurredOn, row.occurredOn) !== null && row.occurredOn >= period.from && row.occurredOn <= (period.to ?? todayIso());
+  return customPeriod(row.occurredOn, row.occurredOn) !== null && row.occurredOn >= period.from && row.occurredOn <= (period.to ?? businessDay());
 }

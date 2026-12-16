@@ -215,9 +215,7 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
       window.dispatchEvent(new Event("focus"));
     });
     assert.equal(time()?.textContent, "Se borra mañana");
-    const midnight = new Date(later(4));
-    midnight.setHours(24, 0, 0, 0);
-    await runTimerAt(midnight);
+    await runTimerAt(new Date("2026-11-05T04:00:00Z"));
     assert.equal(time()?.textContent, "Se borra hoy");
     await runTimerAt(new Date(later(5)));
     assert.doesNotMatch(card()?.textContent ?? "", /evidencia\.pdf/);
@@ -228,6 +226,39 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
     await showFiles([]);
     assert.doesNotMatch(card()?.textContent ?? "", /evidencia\.pdf/);
     assert.ok(time() === null);
+  } finally {
+    pinTestClock();
+    Object.assign(browserWindow, { setTimeout, clearTimeout });
+    await page.close();
+  }
+});
+
+test("the purge countdown becomes today when the Business midnight timer fires", async () => {
+  const before = new Date("2026-11-05T03:59:00Z");
+  const midnight = new Date("2026-11-05T04:00:00Z");
+  pinTestClock(before);
+  const page = await mount();
+  const dossier = await sample();
+  const file = supporting("evidencia", { state: "unlinked", purge_at: "2026-11-05T15:00:00Z", restore_available: true });
+  const browserWindow = window;
+  const { setTimeout, clearTimeout } = browserWindow;
+  let scheduled: { run: () => void; delay: number } | undefined;
+  browserWindow.setTimeout = ((run: () => void, delay: number) => { scheduled = { run, delay }; return 1; }) as typeof window.setTimeout;
+  browserWindow.clearTimeout = (() => { scheduled = undefined; }) as typeof window.clearTimeout;
+  try {
+    await page.details({
+      dossier: { ...dossier, supporting_files: [file] },
+      onRestore: async () => {},
+      onAppend: async () => {},
+      onUnlink: async () => {},
+    });
+    const time = () => page.host.querySelector('[data-testid="dossier-supporting"] time');
+    assert.equal(time()?.textContent, "Se borra mañana");
+    const timer = scheduled;
+    assert.ok(timer);
+    assert.equal(timer.delay, midnight.getTime() - Date.now());
+    await page.act(async () => { pinTestClock(midnight); timer.run(); });
+    assert.equal(time()?.textContent, "Se borra hoy");
   } finally {
     pinTestClock();
     Object.assign(browserWindow, { setTimeout, clearTimeout });

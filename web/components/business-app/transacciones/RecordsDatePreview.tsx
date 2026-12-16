@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import type { ReportPeriod } from "@/lib/business-reports-api";
-import { formatMonthYear, namedPeriod, periodRange, todayIso, type Period } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatMonthYear, namedPeriod, periodRange, type Period } from "../business-format";
 import { usePeriodLabel } from "../BusinessPeriodControl";
 import { PRESET_KEYS } from "../foundation/range-picker-state";
 import RangePicker, { RangePickerConfirm, useRangePickerDraft } from "../foundation/RangePicker";
@@ -21,11 +22,11 @@ function DateTitle({ title }: DateLabels) {
 
 type DateSessionProps = DateLabels & { period: Period; apply: (period: Period) => void; close: () => void };
 
-const initialRange = (period: Period) => period.key === "all" ? { from: "", to: "" } : { from: period.from || todayIso(), to: period.to ?? todayIso() };
+const initialRange = (period: Period) => period.key === "all" ? { from: "", to: "" } : { from: period.from || businessDay(), to: period.to ?? businessDay() };
 
 function useDateChoice({ period, apply, close }: Pick<DateSessionProps, "period" | "apply" | "close">) {
   const finish = (next: Period) => { apply(next); close(); };
-  return useRangePickerDraft(initialRange(period), (range) => finish(namedPeriod(range, todayIso())), undefined, () => finish(periodRange("all")));
+  return useRangePickerDraft(initialRange(period), (range) => finish(namedPeriod(range, businessDay())), undefined, () => finish(periodRange("all")));
 }
 
 function DesktopDateSession({ title, ...choice }: DateSessionProps) {

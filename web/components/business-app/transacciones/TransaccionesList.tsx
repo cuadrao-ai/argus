@@ -2,7 +2,8 @@
 
 import { MoreVertical } from "lucide-react";
 import ActionMenu from "../ActionMenu";
-import { formatRelativeDay, todayIso } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatRelativeDay } from "../business-format";
 import { headerCurrency, segmentSections, type IgualarView } from "./transacciones-model";
 import { SignedAmount, StateIcon } from "./transacciones-parts";
 import { useRowCommands } from "./transacciones-commands";
@@ -22,7 +23,7 @@ export function TransaccionesList({ controller, view, rowRef }: {
   const { t, locale, stateWord, detail } = useTransaccionesWords();
   const commandsOf = useRowCommands(controller);
   const header = headerCurrency(view.movements, view.accountCurrency);
-  const today = todayIso();
+  const today = businessDay();
   return (
     <div data-testid="transacciones-list" className="overflow-hidden rounded-surface border border-[#DCE0DA] bg-white dark:border-white/10 dark:bg-[#1f2225]">
       {segmentSections(view).map((section) => (

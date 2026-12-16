@@ -1,3 +1,4 @@
+import { businessDay } from "@/lib/business-day";
 import { dueDistance } from "@/lib/business-month-close";
 import { currencyDigits, currencySymbol } from "@/lib/money-entry";
 
@@ -124,11 +125,12 @@ function shortDate(date: Date, locale: string, now: Date): string {
   return formatDate(date, locale, { day: "numeric", month: "short", ...year });
 }
 
-/** A `YYYY-MM-DD` day as "12 Oct", with the year only when it is not this year. */
-export function formatShortDay(day: string, locale: string, now = new Date()): string {
+/** A `YYYY-MM-DD` day as "12 Oct", with the year only when it is not the Business's year. */
+export function formatShortDay(day: string, locale: string, today = businessDay()): string {
   const date = new Date(`${day.slice(0, 10)}T12:00:00`);
   if (Number.isNaN(date.getTime())) return day;
-  return shortDate(date, locale, now);
+  const year = day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" as const };
+  return formatDate(date, locale, { day: "numeric", month: "short", ...year });
 }
 
 /**
@@ -175,7 +177,7 @@ export function formatRelativeDay(day: string, today: string, locale: string): s
   const at = (value: string) => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
   const days = Math.round((at(day) - at(today)) / DAY_MS);
   if (Number.isNaN(days)) return day;
-  if (Math.abs(days) >= RELATIVE_WINDOW_DAYS) return formatShortDay(day, locale, new Date(`${today}T12:00:00`));
+  if (Math.abs(days) >= RELATIVE_WINDOW_DAYS) return formatShortDay(day, locale, today);
   return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day");
 }
 
@@ -197,25 +199,17 @@ export const PERIOD_PRESETS: PeriodKey[] = ["this_month", "last_month", "last_30
 /** "All" starts before any receipt this product can hold. */
 export const ALL_FROM = "2000-01-01";
 
-function isoDay(date: Date): string {
-  const offset = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
-}
-
-export function todayIso(now = new Date()): string {
-  return isoDay(now);
-}
-
 export type WholePeriodKey = "this_month" | "last_month" | "this_year";
 const WHOLE_PERIOD_KEYS: readonly WholePeriodKey[] = ["this_month", "last_month", "this_year"];
+
+const utcDay = (year: number, month: number, day: number) => new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
 
 /** The one definition of a whole period: the days the server resolves for that report kind. */
 export function wholePeriod(key: WholePeriodKey, today: string): { from: string; to: string } {
   const [year, month] = today.split("-").map(Number);
-  const day = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
-  if (key === "this_year") return { from: day(year, 0, 1), to: day(year, 12, 0) };
+  if (key === "this_year") return { from: utcDay(year, 0, 1), to: utcDay(year, 12, 0) };
   const shift = key === "this_month" ? 0 : -1;
-  return { from: day(year, month - 1 + shift, 1), to: day(year, month + shift, 0) };
+  return { from: utcDay(year, month - 1 + shift, 1), to: utcDay(year, month + shift, 0) };
 }
 
 /** The whole period a range is exactly, if it is one. */
@@ -231,13 +225,13 @@ export function namedPeriod(range: { from: string; to: string }, today: string):
 
 export function periodRange(key: PeriodKey, now = new Date()): Period {
   if (key === "all") return { key, from: ALL_FROM, to: null };
-  if (key === "custom") return { key, from: isoDay(new Date(now.getFullYear(), now.getMonth(), 1)), to: isoDay(now) };
-  if (key === "last_30_days") {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 29);
-    return { key, from: isoDay(start), to: null };
+  const today = businessDay(now);
+  if (key === "custom" || key === "last_30_days") {
+    const [year, month, day] = today.split("-").map(Number);
+    if (key === "custom") return { key, from: utcDay(year, month - 1, 1), to: today };
+    return { key, from: utcDay(year, month - 1, day - 29), to: null };
   }
-  return { key, ...wholePeriod(key, todayIso(now)) };
+  return { key, ...wholePeriod(key, today) };
 }
 
 
@@ -259,7 +253,7 @@ export function periodContaining(day: string, now = new Date()): PeriodKey | nul
   return (
     keys.find((key) => {
       const { from, to } = periodRange(key, now);
-      return from <= day && day <= (to ?? isoDay(now));
+      return from <= day && day <= (to ?? businessDay(now));
     }) ?? null
   );
 }

@@ -6,7 +6,8 @@ import { CalendarDays, Check, ChevronDown, Search, X } from "lucide-react";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
-import { customPeriod, PERIOD_PRESETS, todayIso, type Period, type PeriodKey } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { customPeriod, PERIOD_PRESETS, type Period, type PeriodKey } from "../business-format";
 import { usePeriodLabel } from "../BusinessPeriodControl";
 import { RangeCalendar, type DayRange } from "../foundation/RangeCalendar";
 import { ListFilterChips, ListFilterToolbar } from "../foundation/ListFilterToolbar";
@@ -67,7 +68,7 @@ function PeriodChoices({ period, setPeriod, close }: { period: Period; setPeriod
   const { t } = useTransaccionesWords();
   const name = usePeriodLabel();
   const [custom, setCustom] = useState(false);
-  const [draft, setDraft] = useState<DayRange>({ from: period.from, to: period.to ?? todayIso() });
+  const [draft, setDraft] = useState<DayRange>({ from: period.from, to: period.to ?? businessDay() });
   const next = customPeriod(draft.from, draft.to);
   return <>
     <div className={custom ? "mb-3 grid grid-cols-2 gap-1" : "space-y-0.5"}>

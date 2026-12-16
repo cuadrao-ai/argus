@@ -9,7 +9,8 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useBusiness } from "../BusinessWorkspace";
 import { useLendListSearch, useSearchInBar } from "../foundation/list-search";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
-import { formatBusinessName, periodRange, todayIso, type Period } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatBusinessName, periodRange, type Period } from "../business-format";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import RecordsDatePreview from "../transacciones/RecordsDatePreview";
 import { pageLinks } from "../transacciones/records-pagination";
@@ -97,7 +98,7 @@ function InvoiceWorkspace({ scope, business, variant }: { scope: string; busines
   ];
   const createSchedule = () => {
     const template = invoices.find(invoice => invoice.issuance === "draft" && validDraft(invoice) && customers.some(customer => customer.id === invoice.customer.id && customer.status === "active")) ?? newInvoice(crypto.randomUUID(), "");
-    setSchedulePanel({ draft: { id: crypto.randomUUID(), name: "", customerId: template.customer.id, template: structuredClone(template), frequency: "monthly", anchorDate: todayIso(), status: "active", mode: "draft" } });
+    setSchedulePanel({ draft: { id: crypto.randomUUID(), name: "", customerId: template.customer.id, template: structuredClone(template), frequency: "monthly", anchorDate: businessDay(), status: "active", mode: "draft" } });
   };
   return <section className={styles.workspace} data-testid="invoicing-preview">
     {phone ? <h2 className="mb-5 font-display text-[26px] font-medium tracking-tight text-black dark:text-white">{word("title")}</h2> : null}
