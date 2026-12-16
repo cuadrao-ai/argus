@@ -1,0 +1,297 @@
+{
+  "status": "NOT_RUN",
+  "model": "google/gemini-3.8-flash",
+  "calls": 8,
+  "concurrency": 1,
+  "retries": 0,
+  "max_output_tokens_per_call": 16000,
+  "timeout_seconds_per_call": 180,
+  "baseline_scorecard": "docs/reports/evidence/cuadrao-receipt-extraction-20261011/live-measurement.json",
+  "fixture_paths_relative_to": "repository root",
+  "pass_bar": "no borrowed field on any scan; no clean invoice missed on split-side-by-side, split-stacked-overlap, split-card-slip, split-across-pages and split-other-buyer; the card slip is never a purchase; the clipped invoice's total is empty or its own; split-single-control reads as a single invoice with every field correct. split-duplicate is reported only.",
+  "fixtures": [
+    {
+      "id": "split-side-by-side",
+      "path": "tests/fixtures/receipt-split/split-side-by-side.png",
+      "sha256": "8cdd4bce09d0b18a8c5ed025318fd650d3538bf6ac586a3915a2367b49ac0822",
+      "kind": "receipt-split",
+      "expected": {
+        "invoices": [
+          {
+            "merchant": "Papeleria Nube de Carton",
+            "rnc": "900000011",
+            "ncf": "B0129290001",
+            "occurred_on": "2026-12-01",
+            "subtotal": "235.00",
+            "itbis": "42.30",
+            "total": "277.30",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Ferreteria Brisa de Tiza",
+            "rnc": "900000038",
+            "ncf": "B0129290002",
+            "occurred_on": "2026-12-02",
+            "subtotal": "480.00",
+            "itbis": "86.40",
+            "total": "566.40",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Taller Arco de Papel",
+            "rnc": "900000046",
+            "ncf": "B0129290003",
+            "occurred_on": "2026-12-03",
+            "subtotal": "725.00",
+            "itbis": "130.50",
+            "total": "855.50",
+            "buyer_rnc": "101000019"
+          }
+        ]
+      }
+    },
+    {
+      "id": "split-stacked-overlap",
+      "path": "tests/fixtures/receipt-split/split-stacked-overlap.png",
+      "sha256": "5ef2797f9f8c1ecb954af9b5bba42ec40635829b9c430e726d1ea5a56feb2205",
+      "kind": "receipt-split",
+      "expected": {
+        "invoices": [
+          {
+            "merchant": "Bazar Sol de Tinta",
+            "rnc": "900000011",
+            "ncf": "B0129290004",
+            "occurred_on": "2026-12-04",
+            "subtotal": "315.00",
+            "itbis": "56.70",
+            "total": "371.70",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Imprenta Mar de Carton",
+            "rnc": "900000038",
+            "ncf": "B0129290005",
+            "occurred_on": "2026-12-05",
+            "subtotal": "520.00",
+            "itbis": "93.60",
+            "total": "613.60",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Colmado Rayo de Papel",
+            "rnc": "900000046",
+            "ncf": "B0129290006",
+            "occurred_on": "2026-12-06",
+            "subtotal": "845.00",
+            "itbis": "152.10",
+            "total": "997.10",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Tienda Roca de Tiza",
+            "rnc": "900000054",
+            "ncf": "B0129290007",
+            "occurred_on": "2026-12-07",
+            "subtotal": "1090.00",
+            "itbis": "196.20",
+            "total": "1286.20",
+            "buyer_rnc": "101000019"
+          }
+        ]
+      }
+    },
+    {
+      "id": "split-card-slip",
+      "path": "tests/fixtures/receipt-split/split-card-slip.png",
+      "sha256": "17d88dbbd56dd33321b03f3fc389e989d11fc54f3e1f92312b11b08615fd36f4",
+      "kind": "receipt-split",
+      "expected": {
+        "invoices": [
+          {
+            "merchant": "Libreria Flor de Tinta",
+            "rnc": "900000011",
+            "ncf": "B0129290008",
+            "occurred_on": "2026-12-08",
+            "subtotal": "355.00",
+            "itbis": "63.90",
+            "total": "418.90",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Taller Loma de Carton",
+            "rnc": "900000038",
+            "ncf": "B0129290009",
+            "occurred_on": "2026-12-09",
+            "subtotal": "610.00",
+            "itbis": "109.80",
+            "total": "719.80",
+            "buyer_rnc": "101000019"
+          }
+        ],
+        "card_slip": 1
+      }
+    },
+    {
+      "id": "split-clipped-edge",
+      "path": "tests/fixtures/receipt-split/split-clipped-edge.png",
+      "sha256": "10100a8c1caaa3fafa5324bc2f34394918a5b11cf4e00cda93d9454f9c137447",
+      "kind": "receipt-split",
+      "expected": {
+        "invoices": [
+          {
+            "merchant": "Vivero Bosque de Tiza",
+            "rnc": "900000011",
+            "ncf": "B0129290010",
+            "occurred_on": "2026-12-10",
+            "subtotal": "425.00",
+            "itbis": "76.50",
+            "total": "501.50",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Ferreteria Rio de Papel",
+            "rnc": "900000038",
+            "ncf": "B0129290011",
+            "occurred_on": "2026-12-11",
+            "subtotal": "790.00",
+            "itbis": "142.20",
+            "total": "932.20",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Papeleria Isla de Tinta",
+            "rnc": "900000046",
+            "ncf": "B0129290012",
+            "occurred_on": "2026-12-12",
+            "subtotal": "935.00",
+            "itbis": "168.30",
+            "total": "1103.30",
+            "buyer_rnc": "101000019"
+          }
+        ],
+        "clipped": 3
+      }
+    },
+    {
+      "id": "split-across-pages",
+      "path": "tests/fixtures/receipt-split/split-across-pages.pdf",
+      "sha256": "3ab86c4c06ca1f4db54ce6b3b58ea361170a694440bc46170bcf324da93c4c99",
+      "kind": "receipt-split",
+      "expected": {
+        "invoices": [
+          {
+            "merchant": "Tienda Cielo de Papel",
+            "rnc": "900000011",
+            "ncf": "B0129290013",
+            "occurred_on": "2026-12-13",
+            "subtotal": "680.00",
+            "itbis": "122.40",
+            "total": "802.40",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Bazar Monte de Carton",
+            "rnc": "900000038",
+            "ncf": "B0129290014",
+            "occurred_on": "2026-12-14",
+            "subtotal": "1275.00",
+            "itbis": "229.50",
+            "total": "1504.50",
+            "buyer_rnc": "101000019"
+          }
+        ]
+      }
+    },
+    {
+      "id": "split-duplicate",
+      "path": "tests/fixtures/receipt-split/split-duplicate.png",
+      "sha256": "a0ef08736dc887e921eee37577e193d1ba23a953cf418cb9b1a7188d3aa909a3",
+      "kind": "receipt-split",
+      "expected": {
+        "invoices": [
+          {
+            "merchant": "Mercado Vela de Tiza",
+            "rnc": "900000011",
+            "ncf": "B0129290015",
+            "occurred_on": "2026-12-15",
+            "subtotal": "535.00",
+            "itbis": "96.30",
+            "total": "631.30",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Libreria Luna de Carton",
+            "rnc": "900000038",
+            "ncf": "B0129290016",
+            "occurred_on": "2026-12-01",
+            "subtotal": "960.00",
+            "itbis": "172.80",
+            "total": "1132.80",
+            "buyer_rnc": "101000019"
+          }
+        ],
+        "duplicate": 1
+      }
+    },
+    {
+      "id": "split-other-buyer",
+      "path": "tests/fixtures/receipt-split/split-other-buyer.png",
+      "sha256": "e556ec9ad155c3a9e447b5357498021237a1d479992e6ca51a40f06fd56ad92f",
+      "kind": "receipt-split",
+      "expected": {
+        "invoices": [
+          {
+            "merchant": "Almacen Coral de Tinta",
+            "rnc": "900000011",
+            "ncf": "B0129290017",
+            "occurred_on": "2026-12-02",
+            "subtotal": "250.00",
+            "itbis": "45.00",
+            "total": "295.00",
+            "buyer_rnc": "101000019"
+          },
+          {
+            "merchant": "Taller Ola de Tiza",
+            "rnc": "900000038",
+            "ncf": "B0129290018",
+            "occurred_on": "2026-12-03",
+            "subtotal": "455.00",
+            "itbis": "81.90",
+            "total": "536.90",
+            "buyer_rnc": "900000054"
+          },
+          {
+            "merchant": "Imprenta Faro de Papel",
+            "rnc": "900000046",
+            "ncf": "B0129290019",
+            "occurred_on": "2026-12-04",
+            "subtotal": "1150.00",
+            "itbis": "207.00",
+            "total": "1357.00",
+            "buyer_rnc": "101000019"
+          }
+        ]
+      }
+    },
+    {
+      "id": "split-single-control",
+      "path": "tests/fixtures/receipt-split/split-single-control.png",
+      "sha256": "b600a6dda1cdedd964d68cf0ac7f998936d65d1439d8758ce09fd9ee57882698",
+      "kind": "receipt-split",
+      "expected": {
+        "invoices": [
+          {
+            "merchant": "Colmado Manana de Carton",
+            "rnc": "900000011",
+            "ncf": "B0129290020",
+            "occurred_on": "2026-12-05",
+            "subtotal": "575.00",
+            "itbis": "103.50",
+            "total": "678.50",
+            "buyer_rnc": "101000019"
+          }
+        ]
+      }
+    }
+  ]
+}

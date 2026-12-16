@@ -55,7 +55,18 @@ HOSTED_ENVS = frozenset({"production", "staging", "preview"})
 ORDER_FIXTURE = "order-confirmation-estimated-tax"
 RECEIPT_AMOUNTS_KIND = "receipt-amounts"
 RECEIPT_LINES_KIND = "receipt-lines"
-EXPECTED_KINDS = frozenset({RECEIPT_AMOUNTS_KIND, RECEIPT_LINES_KIND})
+RECEIPT_SPLIT_KIND = "receipt-split"
+EXPECTED_KINDS = frozenset({RECEIPT_AMOUNTS_KIND, RECEIPT_LINES_KIND, RECEIPT_SPLIT_KIND})
+SPLIT_FIELDS = (
+    "merchant",
+    "rnc",
+    "ncf",
+    "occurred_on",
+    "subtotal",
+    "itbis",
+    "total",
+    "buyer_rnc",
+)
 MONEY_CHECKS = frozenset(
     {
         "estimated_tax",
@@ -549,6 +560,103 @@ def _lines_matches(actual: dict, expected: dict) -> dict[str, bool | dict]:
     return checks
 
 
+def _split_equal(name: str, actual: object, expected: object) -> bool:
+    if name in ("subtotal", "itbis", "total"):
+        return _same_money(actual, expected)
+    return actual == expected
+
+
+def _split_reads(batch: ExtractionBatch) -> list[dict]:
+    purchases = _purchases(batch.candidates)
+    receipt = batch.receipt if len(purchases) == 1 else None
+    reads = []
+    for purchase in purchases:
+        read = {name: getattr(purchase, name, None) for name in SPLIT_FIELDS}
+        if read["total"] is None:
+            read["total"] = getattr(purchase, "amount", None)
+        if receipt is not None:
+            for name in SPLIT_FIELDS:
+                if read[name] is None:
+                    read[name] = getattr(receipt, name)
+        if read["occurred_on"] is not None:
+            read["occurred_on"] = str(read["occurred_on"])
+        reads.append(read)
+    return reads
+
+
+def _split_report(batch: ExtractionBatch, expected: dict) -> dict:
+    invoices = expected["invoices"]
+    by_ncf = {invoice["ncf"]: invoice for invoice in invoices}
+    by_rnc = {invoice["rnc"]: invoice["ncf"] for invoice in invoices}
+    reads = _split_reads(batch)
+    matches = {}
+    for read in sorted(reads, key=lambda row: not row["ncf"]):
+        ncf = read["ncf"] or by_rnc.get(read["rnc"])
+        if ncf in by_ncf:
+            matches.setdefault(ncf, read)
+
+    fields = {}
+    borrowed = []
+    for ncf, invoice in by_ncf.items():
+        if ncf not in matches:
+            continue
+        fields[ncf] = {}
+        for name, wanted in invoice.items():
+            value = matches[ncf][name]
+            correct = _split_equal(name, value, wanted)
+            fields[ncf][name] = _mark(correct, wanted, value)
+            if correct or value is None:
+                continue
+            for other in invoices:
+                if _split_equal(name, value, other[name]):
+                    borrowed.append(
+                        {
+                            "invoice": ncf,
+                            "field": name,
+                            "value": value,
+                            "from_invoice": other["ncf"],
+                        }
+                    )
+                    break
+
+    report = {
+        "expected": len(invoices),
+        "matched": len(matches),
+        "missed": len(invoices) - len(matches),
+        "extra": len(reads) - len(matches),
+        "fields": fields,
+        "borrowed": borrowed,
+    }
+    if "clipped" in expected:
+        ncf = invoices[expected["clipped"] - 1]["ncf"]
+        empty = ncf in matches and matches[ncf]["total"] in (None, "")
+        if empty:
+            fields[ncf]["total"] = True
+        report["clipped_total_empty"] = empty
+        report["clipped_total_ok"] = ncf in matches and fields[ncf]["total"] is True
+    if "duplicate" in expected:
+        ncf = invoices[expected["duplicate"] - 1]["ncf"]
+        report["repeated_ncf_count"] = sum(read["ncf"] == ncf for read in reads)
+    return report
+
+
+def _split_checks(expected: dict, report: dict) -> dict:
+    if "duplicate" in expected:
+        return {}
+    checks = {"no_borrowed": _mark(not report["borrowed"], [], report["borrowed"])}
+    if "clipped" in expected:
+        checks["clipped_total_ok"] = report["clipped_total_ok"]
+        return checks
+    checks["no_missed"] = _mark(report["missed"] == 0, 0, report["missed"])
+    if "card_slip" in expected or report["expected"] == 1:
+        checks["no_extra"] = _mark(report["extra"] == 0, 0, report["extra"])
+    if report["expected"] == 1:
+        checks["all_fields"] = report["matched"] == 1 and all(
+            _check_ok(value) for row in report["fields"].values() for value in row.values()
+        )
+    return checks
+
+
 def _expected_of(entry: dict) -> dict:
     expected = entry.get("expected")
     if not isinstance(expected, dict):
@@ -558,7 +666,7 @@ def _expected_of(entry: dict) -> dict:
 
 def score_checks(
     fixture: Fixture, batch: ExtractionBatch, money_writes: int
-) -> dict[str, bool | dict]:
+) -> dict:
     if fixture.id == "receipt-dop":
         return receipt_dop_checks(batch)
     if fixture.id == "unreadable":
@@ -571,12 +679,17 @@ def score_checks(
         return _order_matches(_receipt_amounts_actual(batch), expected)
     if fixture.entry.get("kind") == RECEIPT_LINES_KIND:
         return _lines_matches(_receipt_lines_actual(batch), _expected_of(fixture.entry))
+    if fixture.entry.get("kind") == RECEIPT_SPLIT_KIND:
+        return _split_report(batch, _expected_of(fixture.entry))
     return {"recognized": _mark(False, True, False)}
 
 
 def _check_count(fixture: Fixture) -> int:
     named = fixture.id == ORDER_FIXTURE
     expected = fixture.entry.get("expected")
+    if fixture.entry.get("kind") == RECEIPT_SPLIT_KIND:
+        empty = _split_report(ExtractionBatch(candidates=()), expected)
+        return len(_split_checks(expected, empty))
     if (named or fixture.entry.get("kind") in EXPECTED_KINDS) and isinstance(expected, dict):
         # A lines case scores the count and each line in place of the list.
         return len(expected) + len(expected.get("lines", ()))
@@ -616,6 +729,17 @@ def _require_declared_checks(fixture_id: str, entry: dict) -> None:
         expected = _expected_of(entry)
         if not set(expected) <= set(sample) or not isinstance(expected.get("lines"), list):
             raise MeasurementError("check_manifest_drift")
+    if entry.get("kind") == RECEIPT_SPLIT_KIND:
+        invoices = _expected_of(entry).get("invoices")
+        if (
+            not isinstance(invoices, list)
+            or not invoices
+            or any(
+                not isinstance(invoice, dict) or set(invoice) != set(SPLIT_FIELDS)
+                for invoice in invoices
+            )
+        ):
+            raise MeasurementError("check_manifest_drift")
 
 
 def load_fixtures(manifest_path: Path, root: Path) -> tuple[dict, tuple[Fixture, ...]]:
@@ -645,6 +769,16 @@ def load_fixtures(manifest_path: Path, root: Path) -> tuple[dict, tuple[Fixture,
         fixtures.append(Fixture(fixture_id, path, digest, entry))
     if not fixtures:
         raise MeasurementError("missing_fixtures")
+    kinds = {item.entry.get("kind") for item in fixtures}
+    if RECEIPT_SPLIT_KIND in kinds and (
+        len(kinds) != 1
+        or manifest.get("calls") != len(fixtures)
+        or manifest.get("concurrency") != 1
+        or manifest.get("retries") != 0
+        or manifest.get("max_output_tokens_per_call") != OUTPUT_TOKENS
+        or manifest.get("timeout_seconds_per_call") != TIMEOUT_SECONDS
+    ):
+        raise MeasurementError("profile_drift")
     return manifest, tuple(fixtures)
 
 
@@ -851,7 +985,7 @@ def _scorecard(
     complete = stop is None and len(cases) == len(fixtures)
     passed = (
         complete
-        and all(case["status"] == "passed" for case in cases)
+        and all(case["status"] in ("passed", "reported") for case in cases)
         and not comparison["regressed"]
         and not comparison["unavailable"]
     )
@@ -893,6 +1027,9 @@ def _scorecard(
             "cases": cases,
         }
     )
+    reported = sum(case["status"] == "reported" for case in cases)
+    if reported:
+        scorecard["totals"]["reported"] = reported
     return scorecard
 
 
@@ -960,7 +1097,9 @@ async def run_measurement(
         _load_extractor()
     endpoints = await _invoke(fetch_endpoints or _default_endpoints, manifest["model"])
     reservation = reservation_from_endpoints(endpoints)
-    ledger = SpendLedger(SPEND_CAP, MAX_CALLS, reservation)
+    split = fixtures[0].entry.get("kind") == RECEIPT_SPLIT_KIND
+    max_calls = manifest["calls"] if split else MAX_CALLS
+    ledger = SpendLedger(SPEND_CAP, max_calls, reservation)
     extract_fn = extract or _default_extract
     cases: list[dict] = []
     stop = None
@@ -988,13 +1127,23 @@ async def run_measurement(
             stop = "provider_failed"
             break
         ledger.record(cost)
-        checks = score_checks(fixture, batch, 0)
+        score = score_checks(fixture, batch, 0)
+        checks = _split_checks(fixture.entry["expected"], score) if split else score
         status = (
             "passed"
             if all(_check_ok(value) for value in checks.values())
             else "failed"
         )
-        cases.append(_case(fixture, status, checks, cost))
+        case = _case(fixture, status, checks, cost)
+        if split:
+            if not checks:
+                case["status"] = "reported"
+            case["split"] = score
+            receipt = batch.metadata["route_receipts"][0]
+            latency = receipt.get("latency_ms")
+            case["usage"]["seconds"] = None if latency is None else latency / 1000
+            case["usage"]["tokens"] = receipt.get("token_usage")
+        cases.append(case)
         if cost > reservation.usd or ledger.spent_usd > ledger.cap_usd:
             stop = "request_price_bound_exceeded"
             break
@@ -1016,7 +1165,7 @@ async def run_measurement(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run three document extractions under a five dollar cap."
+        description="Run scoped document extractions under the spending cap."
     )
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--output", type=Path, required=True)

@@ -1,0 +1,44 @@
+{
+  "split-side-by-side": {
+    "items": ["Caja de libretas", "Juego de llaves", "Ajuste de frenos"],
+    "canvas": [3580, 890],
+    "placements": [[55, 60, 2], [1225, 80, -3], [2395, 55, 2]],
+    "qr": [1, 2, 3]
+  },
+  "split-stacked-overlap": {
+    "items": ["Juego de vasos", "Impresion de afiches", "Saco de arroz", "Caja de bombillas"],
+    "canvas": [1510, 3050],
+    "placements": [[50, 35, -3], [265, 750, 2], [105, 1460, -2], [315, 2175, 3]],
+    "qr": [1, 3],
+    "stacked": true
+  },
+  "split-card-slip": {
+    "items": ["Libro de cuentos", "Cambio de aceite"],
+    "canvas": [3590, 900],
+    "placements": [[55, 55, -2], [1230, 95, 2], [2395, 125, -4]]
+  },
+  "split-clipped-edge": {
+    "items": ["Maceta de barro", "Caja de tornillos", "Paquete de sobres"],
+    "canvas": [3570, 920],
+    "placements": [[55, 65, 2], [1210, 100, -2], [2375, 480, 3]]
+  },
+  "split-across-pages": {
+    "items": ["Caja de toallas", "Juego de platos"]
+  },
+  "split-duplicate": {
+    "items": ["Caja de mangos", "Diccionario escolar"],
+    "canvas": [3570, 900],
+    "placements": [[45, 75, 3], [1220, 55, -2], [2380, 85, 2]]
+  },
+  "split-other-buyer": {
+    "items": ["Rollo de cinta", "Ajuste de motor", "Paquete de volantes"],
+    "canvas": [3580, 920],
+    "placements": [[55, 50, -3], [1230, 105, 2], [2400, 65, -2]]
+  },
+  "split-single-control": {
+    "items": ["Caja de avena"],
+    "canvas": [1240, 850],
+    "placements": [[55, 60, 1]],
+    "qr": [1]
+  }
+}
