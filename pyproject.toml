@@ -86,7 +86,7 @@ data_file = "temp/coverage/.coverage"
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
-testpaths = ["tests"]
+testpaths = ["tests", "scripts/ops/tests"]
 addopts = "-v --cov=src --cov-report=term-missing --cov-report=html:temp/coverage/html --cov-report=xml:temp/coverage/coverage.xml"
 filterwarnings = [
     "ignore::DeprecationWarning:postgrest.*",
