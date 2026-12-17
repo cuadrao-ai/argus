@@ -137,6 +137,7 @@ from argus.domain.business.rnc_registry import (
 )
 from argus.domain.business.sent_by import member_sender
 from argus.domain.business.transactions import ActionTransaction
+from argus.domain.ingestion.documents.extractor import normalize_receipt_amounts
 from argus.domain.ingestion.documents.store_postgres import reading_sql
 from argus.domain.ingestion.receipt_review import duplicate_warning
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
@@ -735,7 +736,10 @@ def _document_list(
         )
         return group
 
-    observations = map(document_evidence.listed_observation, source.read.receipt_documents)
+    observations = (
+        document_evidence.document_observation(document, normalize_receipt_amounts(document.receipt))
+        for document in source.read.receipt_documents
+    )
     return ReceiptDocumentList(
         create_available=document_evidence.create_available(
             tx, parent.id, source,

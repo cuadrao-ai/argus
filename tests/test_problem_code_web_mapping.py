@@ -84,7 +84,6 @@ PINNED: dict[str, str] = {
     "business_document_reading": "document delete and restore: no web words yet",
     "business_document_restore_expired": "document delete and restore: no web words yet",
     "business_document_settlement_conflict": "month close settlement: no web words yet",
-    "business_draft_not_open": "record draft edits and owner questions: no web words yet",
     "business_draft_not_recorded": "action preparation and binding: no web words yet",
     "business_draft_reference_invalid": "action plans: no web words yet",
     "business_export_column_unavailable": "Registros export file: no web words yet",

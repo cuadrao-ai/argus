@@ -220,21 +220,6 @@ def document_observation(
     )
 
 
-def listed_observation(document: ReceiptDocumentEvidence) -> ExtractedObservation:
-    """The parent list only needs the printed total, not normalized line items."""
-    from argus.domain.ingestion.documents.extractor import (
-        _currency,
-        printed_receipt_amount,
-    )
-
-    receipt = document.receipt
-    currency = _currency(receipt.currency) if receipt.currency else None
-    total = printed_receipt_amount(receipt.total, currency)
-    if total != receipt.total:
-        receipt = receipt.model_copy(update={"total": total})
-    return document_observation(document, receipt)
-
-
 def child_batch(document: ReceiptDocumentEvidence) -> ExtractionBatch:
     """The ordinary projection's input from this document, never the full scan."""
     from argus.domain.ingestion.documents.extractor import normalize_receipt_amounts
