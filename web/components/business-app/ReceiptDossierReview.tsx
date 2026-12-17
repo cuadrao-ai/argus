@@ -154,7 +154,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   useEffect(() => { if (dossier) cache.put(["dossier", dossier.draft_id], dossier); }, [cache, dossier]);
   const landing = useReadLanding(readLanded ? dossier?.draft_id ?? null : null);
   const canDelete = dossier?.delete_available === true && !!source.deleteDocument &&
-    (dossier.document_list !== undefined || chosen?.capabilities.includes("approve") === true);
+    (Boolean(dossier.document_list) || chosen?.capabilities.includes("approve") === true);
   const title = dossier?.title ?? t("business.document_delete.unnamed");
   const files = dossier?.supporting_files ?? [];
   const attachments = dossier?.sources.filter(item => item.kind === "attachment").filter(item => dossier.retained_source_ids.includes(item.id) && !files.some(file => file.source_id === item.id)) ?? [];
@@ -465,11 +465,12 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     if (!receipt || !reviewList) return null;
     const held = heldRows();
     const waiting = records.inbox ? new Set(bandejaReceipts(records.inbox).map((item) => item.id)) : null;
+    const originalStillListed = reviewList.replacing && waiting?.has(reviewList.replacing);
     const after = reviewList.receiptIds.slice(reviewList.receiptIds.indexOf(receipt.id) + 1);
     return after.find(id => {
       const row = held.get(id);
       // The create answer names drafts before the next check can list them. A later list still owns which rows wait.
-      const unseenSibling = !row && isSibling(id) && (reviewList.scope === "batch" || Boolean(reviewList.replacing));
+      const unseenSibling = !row && isSibling(id) && (reviewList.scope === "batch" || originalStillListed);
       if (!(waiting ? waiting.has(id) || unseenSibling : !row?.email_original)) return false;
       const target = targetFor(id, undefined, held);
       const draft = target.kind === "draft" ? target.draftId : row?.bandeja_group?.draft_id;

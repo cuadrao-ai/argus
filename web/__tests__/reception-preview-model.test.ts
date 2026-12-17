@@ -2,7 +2,7 @@ import type { BusinessCapture } from "@/lib/business-api";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
-import { receptionMatches, receptionRows, receptionIndexMatches, receptionDocumentTitle, receptionTarget, listoItem, rowLabel } from "@/components/business-app/recepcion/reception-model";
+import { admitReceptionRows, receptionMatches, receptionRows, receptionIndexMatches, receptionDocumentTitle, receptionTarget, listoItem, rowLabel } from "@/components/business-app/recepcion/reception-model";
 
 async function sample() {
   const source = createFixtureBusinessDataSource();
@@ -173,4 +173,18 @@ test("children with equal arrival times keep their scan order, not their UUID or
     { ...sameTime, id: "r-other" },
   ];
   assert.deepEqual(receptionRows(items, [], []).map(row => row.id), ["r-other", "z-first", "a-second"]);
+});
+
+test("a partial split fills the original row's slot and later children fit in scan order", async () => {
+  const { receipts } = await sample();
+  const seed = { ...receipts[0], email_original: false };
+  const child = (id: string) => ({ ...seed, id, source_receipt_id: "scan" });
+  const lone = (id: string) => ({ ...seed, id });
+  const ids = (values: string[]) => values.map(id => `receipt:${id}`);
+  const first = admitReceptionRows(ids(["ahead", "scan", "after"]), ids(["second"]),
+    receptionRows([lone("ahead"), child("second"), lone("after")], [], []));
+  assert.deepEqual(first, ids(["ahead", "scan", "second", "after"]));
+  assert.deepEqual(admitReceptionRows(first, ids(["third", "first", "new-arrival"]),
+    receptionRows([child("first"), child("second"), child("third"), lone("ahead"), lone("after"), lone("new-arrival")], [], [])),
+    ids(["new-arrival", "ahead", "scan", "first", "second", "third", "after"]));
 });

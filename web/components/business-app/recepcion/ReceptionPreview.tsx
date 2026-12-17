@@ -194,7 +194,7 @@ function ReceptionWorkspace() {
   const latestIds = latestRows.map(rowKey);
   const admissionKey = latestIds.join("|");
   const { fresh, hold, arrived } = useListArrivals(list);
-  const admit = useEffectEvent((held: string[], landed: string[]) => admitReceptionRows(held, landed, latestRows));
+  const rowsToAdmit = useEffectEvent(() => latestRows);
   // Ordinary arrivals go on top. Creating a document family fills the original's slot instead.
   useEffect(() => {
     if (pending || failed) return;
@@ -205,7 +205,8 @@ function ReceptionWorkspace() {
     if (!landed.length) return;
     hold();
     arrived(landed);
-    setAdmittedIds(admit(admittedIds, landed));
+    const listed = rowsToAdmit();
+    setAdmittedIds(current => current === null ? current : admitReceptionRows(current, landed, listed));
   }, [pending, failed, admittedIds, admissionKey, deletedNotes.items, hold, arrived]);
   const byId = new Map(latestRows.map(row => [`${row.kind}:${row.id}`, row]));
   const rows = (admittedIds ?? latestIds).map(id => byId.get(id)).filter((row): row is ReceptionRow => !!row);
