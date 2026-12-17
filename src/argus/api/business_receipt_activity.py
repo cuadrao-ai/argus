@@ -69,9 +69,8 @@ def project(
             # The overlay exposes children only when receipt documents are
             # enabled. Their cursors are separate from the original's seen mark.
             children = {
-                key: str(linked[0]["connection_id"])
-                for key, linked in drafts.items()
-                if key not in originals and len(linked) == 1 and linked[0].get("parent_draft_id")
+                view["id"]: view["source_receipt_id"]
+                for view in views if "source_receipt_id" in view
             }
             seen = {
                 str(row["draft_id"]): row["completion_cursor"]

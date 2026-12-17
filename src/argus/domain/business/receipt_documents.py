@@ -7,6 +7,7 @@ from uuid import UUID
 
 from argus.domain.business.authority import ActionError
 from argus.domain.business.config import business_receipt_documents_enabled
+from argus.domain.business.contracts.dossier import ReceiptDocumentSibling
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
@@ -15,6 +16,7 @@ from argus.domain.ingestion.documents.models import (
     ReceiptDocumentEvidence,
     several_receipts,
 )
+from argus.domain.ingestion.reconcile.store_postgres import listed_event
 
 # A receipt count identifies a family parent only on its own original.
 DOCUMENT_PARENT_COUNT_SQL = (
@@ -144,15 +146,38 @@ class ReceiptDocumentOriginRead:
     count: int
     index: int
     evidence: ReceiptDocumentEvidence
+    siblings: tuple[ReceiptDocumentSibling, ...]
 
 
-def child_read(tx: ActionTransaction, draft_id: UUID | str) -> ReceiptDocumentOriginRead | None:
+# Only the dossier needs the outlines. Read them with the child's authorized
+# original, not from another attachment or a later read of a pair.
+_SIBLINGS = (
+    ", (select jsonb_agg(jsonb_build_object("
+    " 'draft_id',sibling.child_draft_id,'name',doc->'receipt'->'merchant',"
+    " 'page',doc->'page','area',doc->'area') order by sibling.document_index)"
+    " from public.business_receipt_documents sibling"
+    " join public.financial_import_events e"
+    " on e.owner_space_id=sibling.space_id and e.id=sibling.child_draft_id"
+    " join public.business_draft_sources link"
+    " on link.space_id=sibling.space_id and link.draft_id=sibling.child_draft_id"
+    " cross join lateral (select d.batch->'receipt_documents'->(sibling.document_index-1) as doc) entry"
+    " where sibling.space_id=f.space_id and sibling.parent_draft_id=f.parent_draft_id"
+    " and sibling.child_draft_id<>f.child_draft_id and link.source_id=l.source_id"
+    " and not link.receipt_part and e.user_id=c.user_id and e.state<>'dismissed'"
+    f" and {listed_event('e')}) as siblings"
+)
+
+
+def child_read(
+    tx: ActionTransaction, draft_id: UUID | str, *, with_siblings: bool = False
+) -> ReceiptDocumentOriginRead | None:
     if not business_receipt_documents_enabled():
         return None
     rows = tx.rows(
         "select f.parent_draft_id,l.source_id,f.document_index,"
         " (d.batch->>'receipt_count')::int as count,"
         " d.batch->'receipt_documents'->(f.document_index-1) as evidence"
+        + (_SIBLINGS if with_siblings else "")
         + _FILES + " join public.business_receipt_documents f"
         " on f.child_draft_id=l.draft_id and f.space_id=l.space_id"
         + _SCOPE
@@ -167,6 +192,7 @@ def child_read(tx: ActionTransaction, draft_id: UUID | str) -> ReceiptDocumentOr
     return ReceiptDocumentOriginRead(
         row["parent_draft_id"], row["source_id"], row["count"], row["document_index"],
         ReceiptDocumentEvidence.model_validate(row["evidence"]),
+        tuple(ReceiptDocumentSibling.model_validate(item) for item in row.get("siblings") or ()),
     )
 
 

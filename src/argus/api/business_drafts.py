@@ -522,7 +522,7 @@ def overlaid(
                 key = str(row["id"])
                 drafts[key] = [row]
                 output.append(draft_overlay({
-                    **_without_legacy_owner(view), "id": key,
+                    **_without_legacy_owner(view), "id": key, "source_receipt_id": view["id"],
                 }, [row]))
         else:
             output.append(draft_overlay(view, linked))

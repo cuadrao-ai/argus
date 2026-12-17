@@ -743,7 +743,7 @@ def dossier(
         marker.require_available()
     parent = document_evidence.parent_source(tx, draft_id)
     document_list = _document_list(tx, event, parent) if parent else None
-    child = document_evidence.child_read(tx, draft_id) if parent is None else None
+    child = document_evidence.child_read(tx, draft_id, with_siblings=True) if parent is None else None
     facts = facts_of(event)
     questions = review_questions(tx, [draft_id]).get(str(draft_id), ())
     history = tx.rows(
@@ -989,6 +989,7 @@ def dossier(
             count=child.count,
             page=child.evidence.page,
             area=child.evidence.area,
+            siblings=child.siblings,
         ) if child else None,
         add_part_available=add_part_available,
         separate_available=separate_available,

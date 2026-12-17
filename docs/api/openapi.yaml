@@ -17426,6 +17426,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        source_receipt_id:
+          anyOf:
+          - type: string
+          - type: 'null'
         source_text:
           anyOf:
           - type: string
@@ -17669,6 +17673,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ReceiptArea'
           - type: 'null'
+        siblings:
+          items:
+            $ref: '#/components/schemas/ReceiptDocumentSibling'
+          type: array
       additionalProperties: false
       type: object
       required:
@@ -17676,6 +17684,7 @@ components:
       - index
       - count
       - page
+      - siblings
     ReceiptDocumentRow:
       properties:
         index:
@@ -17716,6 +17725,30 @@ components:
       required:
       - index
       - page
+    ReceiptDocumentSibling:
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+        page:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+        area:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptArea'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - draft_id
+      - name
+      - page
+      - area
     ReceiptEvidence:
       properties:
         merchant:
@@ -18068,6 +18101,10 @@ components:
           - whatsapp
           - email
         filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+        source_receipt_id:
           anyOf:
           - type: string
           - type: 'null'

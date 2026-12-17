@@ -110,6 +110,7 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
         (receipt, "several_purchases")
     ]
     assert before[0].get("personal_editable", False) is False
+    assert "source_receipt_id" not in before[0]
     arrived = before[0]["received_at"]
     made = _create(rig, parent, shown["version"], [3, 1])
     assert made.status_code == 200, made.text
@@ -129,16 +130,25 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
     assert [entry["draft_id"] for entry in updated["document_list"]["documents"]] == [
         first, None, third,
     ]
-    assert {row["id"] for row in _bandeja(rig)} == {first, third}
-    assert {row["received_at"] for row in _bandeja(rig)} == {arrived}
+    rows = _bandeja(rig)
+    assert {row["id"] for row in rows} == {first, third}
+    assert {row["source_receipt_id"] for row in rows} == {receipt}
+    assert {row["received_at"] for row in rows} == {arrived}
     first_doc = _dossier(rig, first)
     assert first_doc["facts"]["counterparty"]["value"] == names[0]
     assert Decimal(first_doc["facts"]["amount"]["value"]) == Decimal("100")
     assert first_doc["facts"]["fiscal"]["ncf"]["value"] == "B0100000050"
     assert first_doc["document_origin"]["parent_draft_id"] == parent
+    assert first_doc["document_origin"]["siblings"] == [{
+        "draft_id": third, "name": names[2], "page": 1,
+        "area": {"left": 0.1, "top": 0.5, "right": 0.8, "bottom": 0.75},
+    }]
     assert rig.stub.calls == [receipt]
     later = _create(rig, parent, updated["version"], [2])
     assert later.status_code == 200, later.text
+    [second] = later.json()["draft_ids"]
+    siblings = _dossier(rig, first)["document_origin"]["siblings"]
+    assert [s["draft_id"] for s in siblings] == [second, third]
     assert rig.stub.calls == [receipt]
 
 
@@ -220,6 +230,7 @@ def test_an_old_read_is_not_a_parent(rig):
     parent = inbox._named_draft(rig, receipt)
     shown = _dossier(rig, parent)
     assert shown.get("document_list") is None
+    assert "source_receipt_id" not in inbox._row(rig, receipt)
     assert _create(rig, parent, shown["version"], [1]).status_code == 404
 
 
@@ -282,11 +293,18 @@ def test_deleting_and_restoring_a_child_only_changes_that_child(rig, monkeypatch
     deleted = _change(rig, first, "delete")
     assert deleted.status_code == 200, deleted.text
     assert _dossier(rig, first)["deleted"] is not None
-    assert _dossier(rig, second) == second_before
+    rows = {row["id"]: row for row in _bandeja(rig)}
+    assert rows[first]["deleted"] is not None
+    assert rows[second]["deleted"] is None
+    assert rows[first]["source_receipt_id"] == rows[second]["source_receipt_id"] == receipt
+    assert _dossier(rig, second) == {
+        **second_before, "document_origin": {**second_before["document_origin"], "siblings": []},
+    }
     assert _dossier(rig, parent)["deleted"] is None
     assert _create(rig, parent, _dossier(rig, parent)["version"], [1]).status_code == 422
     assert _change(rig, first, "restore").status_code == 200
     assert _dossier(rig, first)["deleted"] is None
+    assert _dossier(rig, second) == second_before
     assert inbox._get(rig, f"/business/receipts/{receipt}")["id"] == receipt
 
 
@@ -441,6 +459,8 @@ def test_an_area_enables_add_part_and_a_page_only_child_cannot_send_its_neighbor
     result = _create(rig, parent, _dossier(rig, parent)["version"], [1, 3])
     assert result.status_code == 200, result.text
     area, no_area = result.json()["draft_ids"]
+    [sibling] = _dossier(rig, area)["document_origin"]["siblings"]
+    assert (sibling["draft_id"], sibling["page"], sibling["area"]) == (no_area, 1, None)
     assert _dossier(rig, no_area)["document_origin"]["area"] is None
     assert _dossier(rig, no_area)["original_connection_id"] == receipt
     assert not _dossier(rig, no_area)["add_part_available"]
@@ -583,13 +603,21 @@ def test_viewer_reads_the_parent_and_children_but_cannot_create_or_delete(rig, m
     editable = _dossier(rig, parent, editor)
     assert editable["document_list"]["create_available"] is True
     assert editable["delete_available"] is False
-    made = _create(rig, parent, editable["version"], [1], headers=editor)
+    made = _create(rig, parent, editable["version"], [1, 2], headers=editor)
     assert made.status_code == 200, made.text
-    [child] = made.json()["draft_ids"]
-    assert _dossier(rig, child, grant)["document_origin"]["parent_draft_id"] == parent
+    child, other = made.json()["draft_ids"]
+    # Even an identical read on another upload in this Business has a different family.
+    another = inbox._named_draft(rig, inbox._read(rig))
+    created = _create(rig, another, _dossier(rig, another)["version"], [1])
+    assert created.status_code == 200, created.text
+    origin = _dossier(rig, child, grant)["document_origin"]
+    assert origin["parent_draft_id"] == parent
+    assert [s["draft_id"] for s in origin["siblings"]] == [other]
     deny = rig.client.get(f"{inbox.API}/business/drafts/{child}/dossier", headers=rig.bob.headers)
     assert deny.status_code == 404, deny.text
-
+    monkeypatch.delenv(SWITCH)
+    assert "document_origin" not in _dossier(rig, child, grant)
+    assert all("source_receipt_id" not in row for row in _bandeja(rig))
 
 
 @pytest.mark.usefixtures("feature")

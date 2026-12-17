@@ -2141,8 +2141,13 @@ A new one-receipt read whose lines disagree with its total has the same
 review reason and purchase list. It never offers creation.
 
 On a child, the dossier's `document_origin` names the parent draft, the
-index and receipt count, and the page and optional normalized area. A shared
-original's Registros result names the child draft, without a receipt ID.
+index and receipt count, and the page and optional normalized area. Its
+`siblings` lists only the other live documents created from that original,
+in receipt order, under the same Business access check. Each entry has
+`draft_id`, `name` (the original read's merchant or null), `page` and
+`area` (normalized bounds or null). No sibling list is sent with receipt
+documents off. A shared original's Registros result names the child draft,
+without a receipt ID.
 The parent is not a receipt list row after the first creation. Search and
 Actividad still open its parent list. A direct receipt-detail answer (or
 a replayed upload summary) for this converted original keeps its identity
@@ -2151,9 +2156,13 @@ The switch off never emits null `status`. Deleting, restoring or purging
 a child uses the existing endpoints with its own draft ID. Deleting the
 last live child hides the parent until one of its children is restored
 within the grace period. A converted parent cannot be restored directly.
-The conversion action in Actividad has a typed count and links to the parent. A child's Bandeja row ID is its draft ID. Pass that ID
-to the existing receipt read-acknowledgement route with the child's cursor;
-it advances only that child's read state, not a sibling's or the original's.
+The conversion action in Actividad has a typed count and links to the parent.
+Only created-document rows in Bandeja, including Todos and Eliminados, carry
+`source_receipt_id`. Use it for `GET /business/receipts/{id}/preview` of the
+original. The row's `id` is the child draft ID, still the target for delete
+and restore. Pass that ID to the existing receipt read-acknowledgement route
+with the child's cursor; it advances only that child's read state, not a
+sibling's or the original's.
 
 ### Business receipt automatic reading and attention
 

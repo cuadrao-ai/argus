@@ -394,6 +394,8 @@ class ReceiptSummary(ReceiptPreview, _Wire):
     # ``email`` is decided at the API boundary from the email queue.
     channel: Literal["web", "whatsapp", "email"]
     filename: str | None
+    # Only a created document needs a different ID to preview its original.
+    source_receipt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     # The sender's own words sent with the file (a WhatsApp caption), verbatim.
     source_text: str | None = None
     # Who brought it in, whatever the channel; null when nothing stored says.

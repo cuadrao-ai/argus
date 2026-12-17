@@ -100,6 +100,7 @@ def test_parent_receipt_only_offers_its_own_actions(monkeypatch, converted):
     result = business_drafts.bridged(context, [base])
     shown = next(item for item in result if item["id"] == str(upload))
     assert "_document_parent" not in shown
+    assert "source_receipt_id" not in shown
     actions = (
         "personal_editable", "document_type_editable", "enterable",
         "preparable", "join_available", "restore_available",
@@ -107,6 +108,8 @@ def test_parent_receipt_only_offers_its_own_actions(monkeypatch, converted):
     assert not any(shown.get(key) for key in actions)
     assert shown["delete_available"] is (not converted)
     if converted:
+        created = next(item for item in result if item["id"] == str(child))
+        assert created["source_receipt_id"] == str(upload)
         assert (
             shown["status"], shown["attention"], shown["error_code"], shown["bandeja_group"],
         ) == (None, None, None, None)
