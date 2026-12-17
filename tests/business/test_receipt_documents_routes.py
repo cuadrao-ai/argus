@@ -6,7 +6,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from argus.api import business_drafts, business_receipt_activity
-from argus.domain.business.actions import dossier, listos
+from argus.domain.business.actions import dossier, listos, sources
+from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.facts import (
     BusinessFacts,
     BusinessResolution,
@@ -20,6 +21,37 @@ from argus.domain.ingestion.documents.models import (
 from fastapi.testclient import TestClient
 
 SWITCH = "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED"
+
+
+def test_an_attachment_proof_cannot_move_a_source_or_bypass_a_legacy_claim():
+    source, owner, space, legacy = [uuid4() for _ in range(4)]
+    statements = []
+
+    def rows(query, args):
+        statements.append((query, args))
+        if query.startswith("select id "):
+            return [{"id": source}]
+        if query.startswith("select distinct e.id"):
+            return [{"draft_id": str(legacy)}]
+        return []
+
+    tx = SimpleNamespace(
+        context=SimpleNamespace(owner_id=owner, actor=SimpleNamespace(space_id=space)),
+        rows=rows,
+    )
+    proof = sources.prove_attachment(tx, (source,))
+    assert [args for _, args in statements] == [(space, [source]), ([source], space, owner)]
+    other_space = SimpleNamespace(context=SimpleNamespace(actor=SimpleNamespace(space_id=uuid4())))
+    for target, ids in ((other_space, (source,)), (tx, (uuid4(),))):
+        with pytest.raises(ActionError) as refused:
+            sources.attach(target, str(legacy), ids, proof)
+        assert refused.value.code == "business_record_not_found"
+    with pytest.raises(ActionError) as refused:
+        sources.attach(tx, str(uuid4()), (source,), proof)
+    assert refused.value.code == "business_legacy_conversion_unsupported"
+    assert len(statements) == 2
+    sources.attach(tx, str(legacy), (source,), proof)
+    assert statements[-1][0].startswith("insert into public.business_draft_sources")
 
 
 def test_create_documents_is_off_and_uses_no_store(

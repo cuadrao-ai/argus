@@ -4,6 +4,7 @@ from collections import Counter
 
 import pytest
 from loguru import logger
+from psycopg import Connection
 
 from tests import test_business_listos_postgres as inbox
 from tests.business.receipt_stub import receipt_date
@@ -114,16 +115,31 @@ def test_receipt_documents_off_does_not_read_or_send_family_data(rig, monkeypatc
     )
 
 
-def test_create_documents_reads_the_business_and_repeat_candidates_once(rig, monkeypatch):
+def test_create_documents_batches_every_lookup_and_writes_one_revision_per_child(rig, monkeypatch):
     monkeypatch.setenv(SWITCH, "true")
-    _, parent = bundle(rig, 20, repeats=True)
-    version = _dossier(rig, parent)["version"]
-    with watched() as (queries, _):
-        created = send(
-            rig, "POST", f"/business/drafts/{parent}/create-documents",
-            headers=written(rig), json={"version": version, "document_indexes": list(range(1, 21))},
-        )
-    assert created.status == 200, created.body
-    assert len(set(created.body["draft_ids"])) == 20
-    assert sum("select business_rnc from public.spaces" in sql for sql in queries) == 1
-    assert sum("state = any" in sql and "resolution" in sql for sql in queries) == 1
+    counts = {}
+    for size in (1, 20):
+        _, parent = bundle(rig, 21, index=50 + size, repeats=True)
+        version = _dossier(rig, parent)["version"]
+        with watched() as (queries, _):
+            created = send(
+                rig, "POST", f"/business/drafts/{parent}/create-documents",
+                headers=written(rig), json={"version": version, "document_indexes": list(range(1, size + 1))},
+            )
+        assert created.status == 200, created.body
+        ids = created.body["draft_ids"]
+        assert len(set(ids)) == size
+        counts[size] = sum(sql.lower().startswith(("select", "with")) for sql in queries)
+        if size == 20:
+            large = queries
+        with Connection.connect(inbox.shared.DSN) as db:
+            [saved] = db.execute(
+                "select count(*) from public.business_draft_revisions"
+                " where draft_id=any(%s::uuid[]) and part_change->>'action'='document_created'",
+                (ids,),
+            ).fetchone()
+            assert saved == size
+    logger.info("create lookup counts for 1 and 20 children: {}", counts)
+    assert counts[1] == counts[20], counts
+    assert sum("select business_rnc from public.spaces" in sql for sql in large) == 1
+    assert sum("state = any" in sql and "resolution" in sql for sql in large) == 1

@@ -7,7 +7,7 @@ from functools import cache
 from uuid import UUID
 
 from argus.domain.business import receipt_documents as evidence
-from argus.domain.business.actions import mutations, plans
+from argus.domain.business.actions import mutations, plans, sources
 from argus.domain.business.actions.duplicate_resolution import attachment_signatures
 from argus.domain.business.authority import ActionContext, ActionError, BusinessAuthority
 from argus.domain.business.contracts.actions import Applied
@@ -62,9 +62,10 @@ def create(
         def read_tax_id() -> str | None:
             return mutations.business_tax_id(tx)
 
+        source_proof = sources.prove_attachment(tx, (source.source_id,))
         children = []
         for index in command.document_indexes:
-            child = _project(tx, source, documents[index - 1], now, read_tax_id)
+            child = _project(tx, source, documents[index - 1], now, read_tax_id, source_proof)
             evidence.link(tx, parent.id, index, child)
             children.append(child)
         flag_created_duplicates(
@@ -86,6 +87,7 @@ def _project(
     document: ReceiptDocumentEvidence,
     now: datetime,
     read_tax_id: Callable[[], str | None],
+    source_proof: sources.AttachmentProof,
 ) -> UUID:
     event = mutations.new_candidate(tx.context.owner_id, now)
     found = mutations.project_read(
@@ -99,7 +101,7 @@ def _project(
     result = mutations.save_revision(
         tx, event, None, found.facts, (source.source_id,), actor, None,
         found.purchases, found.total, found.checks, document.dgii_qr, found.bill_mark,
-        document_type=found.document_type, document_type_detected=found.detected,
+        document_type=found.document_type, document_type_detected=found.detected, source_proof=source_proof,
         part_change=PartChange(
             action="document_created",
             other_receipt_id=source.document.connection_id,

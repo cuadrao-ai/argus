@@ -178,6 +178,7 @@ def save_revision(
     accepted_accounts: FinancialAccountService | None = None,
     unchanged_version: int | None = None,
     part_change: PartChange | None = None,
+    source_proof: sources.AttachmentProof | None = None,
 ) -> Applied:
     if before is None:
         after = first_read(after, source_ids)
@@ -270,7 +271,7 @@ def save_revision(
         day = None
     event = replace(event, resolution=resolution, anchor_on=day)
     tx.imports.put_event(event)
-    sources.attach(tx, event.id, source_ids)
+    sources.attach(tx, event.id, source_ids, source_proof)
     tx.rows(
         "insert into public.business_draft_revisions"
         " (space_id,draft_id,version,actor,before_facts,after_facts,source_ids,turn_key,"
