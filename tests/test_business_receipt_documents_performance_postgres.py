@@ -1,11 +1,15 @@
 """Statement counts for receipt document families on the real Business routes."""
 
+import hashlib
+import json
+import re
 from collections import Counter
 
 import pytest
 from loguru import logger
 from psycopg import Connection
 
+from tests import test_business_dossier_standing_postgres as standings
 from tests import test_business_listos_postgres as inbox
 from tests.business.receipt_stub import receipt_date
 from tests.test_business_one_read_postgres import watched
@@ -15,11 +19,13 @@ from tests.test_business_receipt_documents_postgres import (
     _dossier,
     _stub_receipts,
 )
+from tests.test_business_receipt_parts_postgres import _join, _pair
 from tests.test_business_request_statements_postgres import send, written
 
 pytestmark = inbox.pytestmark
 people = inbox.people
 rig = inbox.rig
+register = standings.register
 
 
 def bundle(rig, count, *, index=50, repeats=False):
@@ -113,6 +119,79 @@ def test_receipt_documents_off_does_not_read_or_send_family_data(rig, monkeypatc
         for token in ("business_receipt_documents", "business_receipt_document_read_states",
                       "receipt_count", "receipt_documents")
     )
+
+
+_FIXTURE_VALUES = re.compile(
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+    r"|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"
+    r"|(?<=scope-alice-)[0-9a-f]{8}(?=@example\.test)"
+    r'|(?<="completion_cursor":")[0-9a-f]{64}'
+)
+
+
+def _payload_wire(body) -> str:
+    """Mask fixture IDs, times and cursors; keep all wire values and reference links."""
+    if "capabilities" in body:
+        body = {**body, "capabilities": sorted(body["capabilities"])}
+    aliases = {}
+    wire = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    wire = _FIXTURE_VALUES.sub(
+        lambda match: aliases.setdefault(match[0], f"<fixture{len(aliases)}>"), wire
+    )
+    return wire.replace(receipt_date(), "<receipt-date>")
+
+
+@pytest.mark.usefixtures("receipt_parts_on")
+def test_switch_off_matches_the_base_for_duplicates_registry_and_joined_drafts(rig, monkeypatch, register):
+    monkeypatch.delenv(SWITCH, raising=False)
+    register(inbox.SUPPLIER, "ACTIVO")
+    receipts, drafts = _pair(rig)
+    kept = drafts[0]
+    inbox._set_read(rig, 77, {})
+    joined = _join(rig, list(reversed(drafts)))
+    assert joined.status_code == 200, joined.text
+    assert joined.json()["draft_id"] == kept
+    recorded = inbox._approve_alone(
+        rig, {"draft_id": kept, "version": _dossier(rig, kept)["version"]},
+    )
+    assert recorded.status_code == 200, recorded.text
+    inbox._set_read(rig, 77, {"ncf": "B0100000079"})
+    repeated = inbox._upload(rig, inbox.RECEIPT + b"same facts as the joined purchase")
+    assert repeated.status_code == 200, repeated.text
+    repeat = repeated.json()["id"]
+    invalid = inbox._read(rig, {"rnc": inbox.BAD_CHECK_DIGIT})
+    listing, _ = _count(rig, "/business/receipts", params={"view": "all"})
+    rows = {row["id"]: row for row in listing.body["items"]}
+    assert set(rows) == {receipts[0], repeat, invalid}
+    assert rows[receipts[0]]["part_count"] == 2
+    assert rows[repeat]["bandeja_group"]["reason"] == "duplicate"
+    assert rows[invalid]["bandeja_group"]["reason"] == "invalid_rnc"
+
+    dossier = {key: _dossier(rig, draft) for key, draft in (
+        ("joined", kept),
+        ("repeat", inbox._named_draft(rig, repeat)),
+        ("invalid", inbox._named_draft(rig, invalid)),
+    )}
+    assert [part["receipt_id"] for part in dossier["joined"]["parts"]] == list(receipts)
+    assert dossier["joined"]["rnc_registry_status"] == "verificado"
+    assert any(flag["code"] == "rnc_check_digit" for flag in dossier["invalid"]["review_flags"])
+    [candidate] = dossier["repeat"]["duplicate_candidates"]
+    assert candidate["draft_id"] == kept and candidate["basis"] == "read_facts"
+    other = candidate["comparison"]["other"]
+    assert other["file"]["connection_id"] == receipts[0]
+    assert other["approved_at"] == dossier["joined"]["approval_result"]["approved_at"]
+
+    # Full payloads captured at ad201082c with the same synthetic fixture.
+    # The descriptive checks above locate a missing comparison, date or state.
+    expected = {
+        "bandeja": "e9dafc82b7be00ab409fcf5d2cd2a59bbc9b8266dfdd3af359d3d70c4a929b63",
+        "invalid": "6bdd4ddef88f696364d4cfa3b8cc30ca3ff1ee5c4b62bb3357c4ccf8810011c9",
+        "joined": "fd05cce9f9c4d5b3cd51a880a2d932ab06338f9323e15d32e1745cd80c368d37",
+        "repeat": "c618236a7e5ec56a7afa01a16503c6830fdd3c29f838ea4b6858db70324311cf",
+    }
+    for key, payload in {"bandeja": listing.body, **dossier}.items():
+        digest = hashlib.sha256(_payload_wire(payload).encode()).hexdigest()
+        assert digest == expected[key], key
 
 
 def test_create_documents_batches_every_lookup_and_writes_one_revision_per_child(rig, monkeypatch):
