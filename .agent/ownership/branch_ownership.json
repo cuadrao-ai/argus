@@ -1781,7 +1781,6 @@
         "src/argus/domain/business/service.py",
         "src/argus/domain/recording/canonical_groups.py",
         "src/argus/domain/recording/money_reads.py",
-        "src/argus/domain/recording/money_responses.py",
         "src/argus/domain/recording/money_schemas.py",
         "src/argus/domain/recording/money_service.py",
         "src/argus/domain/recording/owner_funds.py",
