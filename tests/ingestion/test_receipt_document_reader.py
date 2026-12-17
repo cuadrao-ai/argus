@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from argus.domain.business.actions import mutations
 from argus.domain.business.actions.mutations import _due_notice_mark, _purchase_read
+from argus.domain.business.receipt_documents import child_batch
 from argus.domain.ingestion.documents import extractor
 from argus.domain.ingestion.documents.config import DocumentExtractionSettings
 from argus.domain.ingestion.documents.models import ReceiptDetails
@@ -155,6 +156,44 @@ async def test_on_uses_the_measured_request_and_only_reads_side_hints_from_the_o
     assert first.complete is True
     assert second.complete is False
     assert second.receipt.total is None and second.receipt.rnc is None
+
+
+@pytest.mark.parametrize(
+    ("printed", "amount", "currency", "code", "line"),
+    [
+        ("7,207.60", "7207.6", "RD$", "DOP", None),
+        ("1.500,00", "1500", "US$", "USD", "900.00"),
+        ("2,000.00", "2000", " dop ", "DOP", "1700.00"),
+        ("1.125", "1.125", "DOP", "DOP", None),
+        ("112.50", "112.5", " usd ", "USD", None),
+        ("1,500", None, "DOP", "DOP", "900.00"),
+        ("-1,500.40", None, "DOP", "DOP", "900.00"),
+        ("1,5.40", None, "DOP", "DOP", None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_created_document_keeps_its_own_total_date_and_currency(
+    monkeypatch, faker, printed, amount, currency, code, line,
+):
+    monkeypatch.setenv(SWITCH, "true")
+    reply, _ = _many(faker)
+    entry = reply["receipts"][0]
+    entry.update(
+        total=printed, currency=currency, subtotal=None, tax=None, itbis=None,
+        items=[{"id": "1", "total": line}] if line else [],
+    )
+    _capture(monkeypatch, reply)
+    batch = await _extract(many=True)
+    document = batch.receipt_documents[0]
+    monkeypatch.setattr(mutations, "business_tax_id", lambda _: None)
+    facts = mutations.project_read(
+        SimpleNamespace(), SimpleNamespace(id=str(uuid4()), resolution={}), None, uuid4(),
+        child_batch(document), SimpleNamespace(document_type="recibo"), selected_document=True,
+    ).facts
+    assert (facts.amount.value, str(facts.occurred_on.value), facts.currency.value) == (
+        amount, entry["occurred_on"], code,
+    )
+    assert document.receipt.total == printed
 
 
 @pytest.mark.parametrize("conflict", ["duplicate_row", "two_receipts_claim_row", "not_a_transaction"])

@@ -196,21 +196,36 @@ def child_read(
     )
 
 
+def document_observation(document: ReceiptDocumentEvidence) -> ExtractedObservation:
+    """The same transaction for the parent list and the created document."""
+    from argus.domain.ingestion.documents.extractor import _currency, plain_amount
+    from argus.domain.ingestion.shortcuts.amounts import parse_amount
+
+    receipt = document.receipt
+    currency = _currency(receipt.currency) if receipt.currency else None
+    amount = receipt.total
+    if amount is not None and not plain_amount(amount):
+        # The receipt can retain printed separators. An unresolved total is
+        # a blank, not a reason to discard the row and book an item instead.
+        parsed = parse_amount(amount, currency_code=currency)
+        amount = parsed.amount if not parsed.uncertain and plain_amount(parsed.amount) else None
+    return ExtractedObservation(
+        page=document.page, row=1, evidence="transaction",
+        direction=document.direction, kind_hint=document.kind_hint,
+        amount=amount, currency=currency,
+        occurred_on=receipt.occurred_on, merchant=receipt.merchant,
+    )
+
+
 def child_batch(document: ReceiptDocumentEvidence) -> ExtractionBatch:
     """The ordinary projection's input from this document, never the full scan."""
 
-    receipt = document.receipt
     return ExtractionBatch(
         readable=True,
         complete=document.complete,
         candidates=(),
-        observations=(ExtractedObservation(
-            page=document.page, row=1, evidence="transaction",
-            direction=document.direction, kind_hint=document.kind_hint,
-            amount=receipt.total, currency=receipt.currency,
-            occurred_on=receipt.occurred_on, merchant=receipt.merchant,
-        ),),
-        receipt=receipt,
+        observations=(document_observation(document),),
+        receipt=document.receipt,
         ecf_checks=document.ecf_checks,
         dgii_qr=document.dgii_qr,
     )

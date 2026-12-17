@@ -13,6 +13,10 @@ from argus.domain.business.contracts.facts import (
     ReadPurchase,
 )
 from argus.domain.business.receipts import draft_row
+from argus.domain.ingestion.documents.models import (
+    ReceiptDetails,
+    ReceiptDocumentEvidence,
+)
 from fastapi.testclient import TestClient
 
 SWITCH = "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED"
@@ -135,11 +139,14 @@ def test_parent_list_drops_a_duplicate_whose_other_document_is_gone(monkeypatch)
     monkeypatch.setattr(dossier.document_evidence, "create_available", lambda *_, **__: False)
     monkeypatch.setattr(dossier, "draft_arrivals", lambda *_: {})
     monkeypatch.setattr(listos, "bandeja_draft_standings", lambda *_: {})
-    receipt = SimpleNamespace(merchant=None, occurred_on=None, total=None, currency=None)
-    source = SimpleNamespace(read=SimpleNamespace(receipt_documents=[SimpleNamespace(page=1, receipt=receipt)]))
+    document = ReceiptDocumentEvidence(
+        page=1, receipt=ReceiptDetails(total="1.500,00", currency=" usd "),
+    )
+    source = SimpleNamespace(read=SimpleNamespace(receipt_documents=[document]))
     result = dossier._document_list(tx, SimpleNamespace(id=parent, state="open"), source)
     [entry] = result.documents
     assert entry.bandeja_group.reason == "check_details"
+    assert (entry.amount, entry.currency) == ("1500.00", "USD")
 
 
 

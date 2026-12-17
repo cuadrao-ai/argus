@@ -707,6 +707,7 @@ def _document_list(
         )
         return group
 
+    observations = map(document_evidence.document_observation, source.read.receipt_documents)
     return ReceiptDocumentList(
         create_available=document_evidence.create_available(
             tx, parent.id, source,
@@ -715,12 +716,12 @@ def _document_list(
         converted=bool(links),
         documents=tuple(
             ReceiptDocumentRow(
-                index=index, page=entry.page, merchant=entry.receipt.merchant,
-                occurred_on=entry.receipt.occurred_on, amount=entry.receipt.total,
-                currency=entry.receipt.currency, draft_id=links.get(index),
+                index=index, page=entry.page, merchant=entry.merchant,
+                occurred_on=entry.occurred_on, amount=entry.amount,
+                currency=entry.currency, draft_id=links.get(index),
                 bandeja_group=child_group(children.get(links.get(index))),
             )
-            for index, entry in enumerate(source.read.receipt_documents, 1)
+            for index, entry in enumerate(observations, 1)
         ),
     )
 
