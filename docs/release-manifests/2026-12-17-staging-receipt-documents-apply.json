@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-17-receipt-documents",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "e7ec4c8ed228d0e2c5101430819fa12df0a2765a",
+  "versions_sha256": "ffe6a1940d911ac5e8d2873d77331ce88d7134e28a24525df5d468e88a0f4034",
+  "issued_at": "2026-12-17T20:50:00Z",
+  "expires_at": "2026-12-20T20:50:00Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-17 in chat (\"Yes, write it\" to the staging plan for the multi-receipt scan milestone: approval record for its database change, resume staging, apply it with the approved script, set CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED on the staging API and worker, deploy e7ec4c8ed in order API, worker, app). Applies 20261216212852 (business_receipt_documents, #2936 for #2933): two new tables with row-level security, their indexes, a sibling lookup function, a search refresh trigger, and the action and revision check constraints rebuilt as supersets that keep every earlier value, so the running API keeps working on it. Merged in integration (ad201082c), candidate e7ec4c8ed. This apply goes before the staging deploy. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
