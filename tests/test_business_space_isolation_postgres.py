@@ -38,7 +38,6 @@ from argus.domain.ingestion.reconcile.store_postgres import PostgresImportStore
 from argus.domain.ingestion.whatsapp.store import Settlement
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.domain.owner_scope import PERSONAL, OwnerScope
-from argus.domain.planning import storage
 from argus.domain.recording import canonical_groups
 from argus.domain.recording.errors import AccountNotFound, IdempotencyConflict
 from argus.domain.recording.money_postgres import load_owner
@@ -328,10 +327,10 @@ def test_personal_keeps_working_after_a_business_expense(world: World) -> None:
         idempotency_key="second-business-expense",
         scope=a.owner,
     )
-    state, accounts = storage.read(world.repository, person)
-    assert accounts == original_personal
-    assert [s.account.id for s in accounts] == [world.account[("a", "personal")]]
-    assert set(state["_canonical_groups"].current) == {world.expense[("a", "personal")]}
+    personal_after_business = world.accounts.list_accounts(user_id=person, scope=PERSONAL)
+    assert personal_after_business == original_personal
+    assert [s.account.id for s in personal_after_business] == [world.account[("a", "personal")]]
+    assert canonical_ids(personal_after_business) == {world.expense[("a", "personal")]}
     second = world.money.write_entered(
         user_id=person,
         request=MoneyRequest(

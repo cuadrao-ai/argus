@@ -1,8 +1,7 @@
 import Foundation
 
-/// Client default for a prepared start date only. `src/argus/domain/planning/recurrence.py`
-/// owns the calendar rule (keep the anchor day, clamp to shorter months); the server
-/// re-validates the schedule and generates every occurrence.
+/// Client default for a prepared start date only. Owns the calendar rule
+/// (keep the anchor day, clamp to shorter months) for the prepared seed.
 public enum FinancialRecurrence {
     public static func calendarDay(of instant: String, timeZone: String) -> String? {
         let parser = ISO8601DateFormatter()
