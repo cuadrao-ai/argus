@@ -425,6 +425,32 @@ def test_departing_member_history_stays_anonymous_and_current_owner_can_read(cus
         ).require("approve")
 
 
+def test_departure_removes_only_the_departing_persons_seen_marks_before_auth_delete(custody):
+    from argus.domain.business.departures import PostgresBusinessDepartures
+
+    w = custody
+    person, space = w["users"]["other"], w["space"]
+    with w["pool"].connection() as db:
+        graph.seed_draft_seen_marks(db, space, w["old"], person)
+        db.execute(
+            "insert into public.business_receipt_read_states"
+            " (space_id,person_id,connection_id,completion_cursor) values(%s,%s,%s,%s)",
+            (space, person, w["cid"], "a" * 64),
+        )
+        assert graph.draft_seen_people(db, space) == {w["old"], person}
+    run, token = graph.claim({**w, "old": person})
+
+    PostgresBusinessDepartures(w["pool"]).detach(user_id=person, run_id=run, claim_id=token)
+
+    with w["pool"].connection() as db:
+        assert db.execute("select 1 from auth.users where id=%s", (person,)).fetchone()
+        assert graph.draft_seen_people(db, space) == {w["old"]}
+        assert db.execute(
+            "select person_id::text from public.business_receipt_read_states where space_id=%s",
+            (space,),
+        ).fetchall() == [(w["old"],)]
+
+
 def test_every_closed_business_moves_before_shared_old_prefix_is_erased(custody):
     from tests.test_business_spaces_migration_postgres import connection, space
 

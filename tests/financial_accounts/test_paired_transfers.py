@@ -301,52 +301,6 @@ def test_changed_destination_conflicts_and_correction_preserves_exact_history(
     )
 
 
-def test_plan_matcher_never_credits_source_summary_for_mixed_pair(scene, monkeypatch):
-    from argus.domain.planning.goal_model import transfer_matches
-    from argus.domain.planning.shared_claims import credit
-
-    monkeypatch.setenv("CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED", "true")
-    source, dest = account(scene, currency="USD"), account(scene, currency="DOP")
-    money, body = command(
-        scene,
-        kind="transfer",
-        source_account_id=source,
-        destination_account_id=dest,
-        amount="1",
-        destination_amount="60",
-    )
-    actual = money.write(
-        user_id=scene[1], request=body, idempotency_key="plan-denied", scope=PERSONAL
-    )["activity"]
-    assert not transfer_matches(actual, source, dest, "USD")
-    assert not transfer_matches(actual, source, dest, "DOP")
-    accepted = dict(
-        currency="USD",
-        kind="transfer",
-        legs=[(leg["role"], leg["account_id"]) for leg in actual["legs"]],
-    )
-    assert credit(actual, accepted, "funding", {}, []) is None
-
-
-def test_existing_personal_plan_envelopes_keep_frozen_hashes():
-    import importlib
-    import json
-    from pathlib import Path
-
-    from argus.domain.idempotency import canonical_hash
-
-    fixtures = json.loads(
-        (
-            Path(__file__).parent / "fixtures/paired_transfer_nested_legacy.json"
-        ).read_text()
-    )
-    for frozen in fixtures:
-        model = getattr(importlib.import_module(frozen["module"]), frozen["name"])
-        serialized = model.model_validate(frozen["input"]).model_dump(mode="json")
-        assert serialized == frozen["serialized"]
-        assert canonical_hash(serialized) == frozen["identity"]
-
-
 @pytest.mark.parametrize("kind", ["card_payment", "debt_payment", "payment_reversal"])
 def test_mixed_payment_pairs_remain_refused(scene, monkeypatch, kind):
     from argus.domain.recording.errors import RecordingInputError

@@ -2201,6 +2201,30 @@ same paths. The erase then removes each path no
 live document or custody copy still references, under the owner's stored-object
 lock, and takes it off `pending_objects`.
 
+### Business receipt documents (#2933, #2934, #2935)
+
+For multiple receipts, the stored `financial_document_extractions.batch`
+owns `receipt_count` and the ordered `receipt_documents` evidence. Each item
+has a page, a normalized area when known, and the receipt evidence tied to
+that area. Its side hints come only from its matching transaction row,
+when unambiguous. A single receipt keeps its normal stored shape. An old
+batch has no count. No migration fills it and no old file is queued again.
+
+`business_receipt_documents` is a private, RLS-enabled link table. Each row
+names its Business, parent draft, 1-based document index and child draft.
+The parent and child must belong to the same Business. A parent/index and a
+child are each unique. The links do not contain duplicate fiscal data, pages,
+area, statuses or files. The source connection and existing draft source links
+retain the original. A child's revision stores its own projected facts, not
+the scan's headline facts. A deleted child keeps its link until purge.
+
+The parent has no financial record after reading. After the first creation
+its links replace it in the Bandeja projection, not in the search projection.
+Deleting the last child soft-deletes the parent in the same transaction.
+Restoring any child within its grace period restores the hidden parent.
+The purge removes the parent and its file only when nothing live or restorable needs them. It
+does not rewrite a stored pre-feature resolution.
+
 ### Business receipt parts (#2797)
 
 Migration `20261213160947_business_receipt_parts.sql` adds no table or client
@@ -2447,6 +2471,17 @@ change to the photo row and profile choice shares one database transaction.
 This table is the only Business reading consent. Two earlier migrations stay in the repo because staging already applied them, so a fresh database and staging run the same files in order and end identical. `20261014090000_business_email_receipt_reading_consent.sql` created a per-address `business_email_ai_consents` table and a unique index `business_email_routes_consent_key` on `business_email_routes(id, space_id, principal_id)`. `20261014120000_business_ai_consents.sql` drops that table, its trigger function and that index, and adds `business_ai_consents`, a per-Business owner setting (service role only, RLS with no policies). No code reads or writes `business_ai_consents`. It is empty, superseded by `business_receipt_reading_consents`, and must not gain a reader.
 
 `business_receipt_read_states` stores `(space_id,person_id,connection_id)` and the exact server completion cursor. It stores no money, review facts or source text. An acknowledgement under the live read grant locks and rechecks the canonical record before changing only that person's boundary. `business_receipt_activity_baseline` records the migration time. Completions established before it start read without changing receipt content. New completions on old receipts remain unread. Tables have RLS with no direct client grants; only the existing service-role backend mutates them.
+
+`business_receipt_document_read_states` owns the child seen mark, keyed by
+`(space_id, person_id, draft_id)`. It stores the completion cursor and its
+seen time, not the upload ID. The Business, person and same-Business draft
+references cascade, so purging the child drops its mark without changing
+its siblings or the original. Like the ordinary table, it has RLS and no
+direct client grants. The receipt seen table and its original key are
+unchanged. The API and the list version read the new table only with
+Varias compras on, and the receipt acknowledgement writes it only for a
+child under that switch. Account departure clears both forms of seen mark
+for that person in the Business, even while the switch is off.
 
 ### Business email daily receiving allowance
 

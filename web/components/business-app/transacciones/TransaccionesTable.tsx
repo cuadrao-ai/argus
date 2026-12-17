@@ -5,7 +5,8 @@ import { ArrowDown, FileText, Landmark, MoreHorizontal, Plus } from "lucide-reac
 import { currencySymbol } from "@/lib/money-entry";
 import pointerAffordances from "@/components/sidebar/pointerAffordances.module.css";
 import ActionMenu from "../ActionMenu";
-import { formatRelativeDay, todayIso } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatRelativeDay } from "../business-format";
 import { DENSITY_ROW_PX, type Density } from "./table-density";
 import { headerCurrency, segmentSections, type IgualarView, type Movement, type Section } from "./transacciones-model";
 import { AccountLabel, amountColumnSize, KeyHint, SignedAmount, StateIcon, Truncated, Unknown } from "./transacciones-parts";
@@ -52,7 +53,7 @@ export function TransaccionesTable({ controller, view, density, onSegmentStep, o
   const rows = sections.flatMap((section) => section.rows);
   const header = headerCurrency(view.movements, view.accountCurrency);
   const amountSize = amountColumnSize(rows.map((row) => row.money), header, locale);
-  const today = todayIso();
+  const today = businessDay();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const table = useRef<HTMLTableElement>(null);
   const lastIndex = useRef(0);

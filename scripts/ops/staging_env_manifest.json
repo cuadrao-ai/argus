@@ -217,6 +217,14 @@
           }
         },
         {
+          "name": "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED",
+          "kind": "plain",
+          "value": "true",
+          "production": {
+            "value": "false"
+          }
+        },
+        {
           "name": "CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED",
           "kind": "plain",
           "value": "true",
@@ -1094,6 +1102,16 @@
           "keep_current": true,
           "production": {
             "copy_from": "CUADRAO_BUSINESS_READS_PER_MONTH",
+            "service": "api"
+          }
+        },
+        {
+          "name": "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED",
+          "kind": "plain",
+          "copy_from": "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED",
+          "service": "api",
+          "production": {
+            "copy_from": "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED",
             "service": "api"
           }
         },

@@ -1,6 +1,6 @@
+import { businessDay } from "@/lib/business-day";
 import { type InvoicePreview, validDraft, validIsoDate } from "./invoice-preview-model";
 import type { BusinessCustomer } from "./customer-preview-model";
-import { todayIso } from "../business-format";
 
 export type InvoiceSchedule = {
   id: string;
@@ -40,7 +40,7 @@ export function scheduleReducer(schedules: InvoiceSchedule[], command: ScheduleC
   return schedules.some(schedule => schedule.id === saved.id) ? schedules.map(schedule => schedule.id === saved.id ? saved : schedule) : [...schedules, saved];
 }
 
-export function nextOccurrence(schedule: InvoiceSchedule, today = todayIso()) {
+export function nextOccurrence(schedule: InvoiceSchedule, today = businessDay()) {
   if (!validIsoDate(schedule.anchorDate) || !validIsoDate(today)) return "";
   const start = new Date(`${schedule.anchorDate}T12:00:00Z`);
   const now = new Date(`${today}T12:00:00Z`);
@@ -49,6 +49,6 @@ export function nextOccurrence(schedule: InvoiceSchedule, today = todayIso()) {
   return occurrenceDate(schedule.anchorDate, schedule.frequency, index);
 }
 
-export function nextCustomerSchedule(schedules: InvoiceSchedule[], customerId: string, today = todayIso()) {
+export function nextCustomerSchedule(schedules: InvoiceSchedule[], customerId: string, today = businessDay()) {
   return schedules.filter(schedule => schedule.customerId === customerId && schedule.status === "active").sort((a, b) => nextOccurrence(a, today).localeCompare(nextOccurrence(b, today)))[0];
 }

@@ -6,17 +6,17 @@ beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz" }); (
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const SIDE = { width: 100, height: 20 };
-async function line(text: string) {
+async function line(text: string, inAction = false) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
-  const Cut = (await import("@/components/business-app/recepcion/ReceptionCutText")).default;
+  const Cut = (await import("@/components/ui/CutText")).default;
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 100 });
   Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => SIDE.width });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 20 });
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => SIDE.height });
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
-  await act(async () => { root.render(<Cut text={text} data-testid="line" />); });
+  await act(async () => { root.render(inAction ? <button type="button"><Cut inAction text={text} data-testid="line" /></button> : <Cut text={text} data-testid="line" />); });
   return { act, node: () => host.querySelector<HTMLElement>('[data-testid="line"]')!, close: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 const tip = () => document.querySelector('[role="tooltip"]');
@@ -61,5 +61,86 @@ test("Bandeja cuts its tooltip lines with a clamp, so Safari adds no second tool
   for (const name of ["title", "sender", "deletedName", "deletedActorName"]) {
     assert.match(clamp ?? "", new RegExp(`\\.${name}[,\\s]`), name);
     for (const rule of css.split("\n").filter(rule => new RegExp(`\\.${name}\\b[^{]*\\{`).test(rule))) assert.doesNotMatch(rule, /text-overflow:ellipsis/, rule);
+  }
+});
+
+test("a file that needs a middle cut keeps its start and extension", async () => {
+  const { middleCutFileName } = await import("@/components/ui/CutText");
+  const name = "a7c3e91b0d4f6e28b5c1907d3a8e6f42c9b0d17e5a3f8c26d4b91e07f6a2c835.pdf";
+  assert.equal(middleCutFileName(name, 21, value => value.length), "a7c3e91b…f6a2c835.pdf");
+  assert.equal(middleCutFileName("recibo.pdf", 10, value => value.length), "recibo.pdf");
+});
+
+test("cut text inside a row uses the row's keyboard focus without adding a tab stop", async () => {
+  const text = "a".repeat(64);
+  SIDE.width = 240; SIDE.height = 20;
+  const page = await line(text, true);
+  const matches = HTMLElement.prototype.matches;
+  HTMLElement.prototype.matches = function (selector: string) { return selector === ":focus-visible" ? true : matches.call(this, selector); };
+  try {
+    assert.equal(page.node().getAttribute("tabindex"), null);
+    await page.act(async () => { page.node().closest("button")?.focus(); });
+    await wait(page.act);
+    assert.equal(tip()?.textContent, text);
+    assert.equal(tip()?.classList.contains("[overflow-wrap:anywhere]"), true);
+  } finally {
+    HTMLElement.prototype.matches = matches;
+    await page.close();
+  }
+});
+
+test("a content-sized file name grows back when its slot widens, then cuts again", async () => {
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const CutText = (await import("@/components/ui/CutText")).default;
+  const filename = "a7c3e91b0d4f6e28b5c1907d3a8e6f42c9b0d17e5a3f8c26d4b91e07f6a2c835.pdf";
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let available = 21;
+  const observers = new Set<{ node: HTMLElement; width: number; update: () => void }>();
+  const fullWidth = (node: HTMLElement) => (node.dataset.cutTextSource ?? node.querySelector<HTMLElement>("[data-cut-text-source]")?.dataset.cutTextSource ?? node.textContent ?? "").length;
+  const width = (node: HTMLElement) => Math.min(available, fullWidth(node));
+  const widthBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth")!;
+  const scrollBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth")!;
+  const originalObserver = globalThis.ResizeObserver;
+  const originalContext = HTMLCanvasElement.prototype.getContext;
+  class Observer {
+    private observed?: { node: HTMLElement; width: number; update: () => void };
+    constructor(private update: () => void) {}
+    observe(node: HTMLElement) {
+      this.observed = { node, width: width(node), update: this.update };
+      observers.add(this.observed);
+    }
+    disconnect() { if (this.observed) observers.delete(this.observed); }
+  }
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return width(this); } });
+  Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get() { return fullWidth(this); } });
+  globalThis.ResizeObserver = Observer as unknown as typeof ResizeObserver;
+  HTMLCanvasElement.prototype.getContext = (() => ({ measureText: (value: string) => ({ width: value.length }) })) as typeof originalContext;
+  const shown = () => host.querySelector('[data-testid="filename"]')?.textContent;
+  const resize = (next: number) => act(async () => {
+    available = next;
+    for (const observation of [...observers]) {
+      const current = width(observation.node);
+      if (current !== observation.width) {
+        observation.width = current;
+        observation.update();
+      }
+    }
+  });
+  try {
+    await act(async () => { root.render(<CutText fileName text={filename} data-testid="filename" style={{ whiteSpace: "nowrap" }} />); });
+    assert.equal(shown(), "a7c3e91b…f6a2c835.pdf");
+    await resize(100);
+    assert.equal(shown(), filename);
+    await resize(21);
+    assert.equal(shown(), "a7c3e91b…f6a2c835.pdf");
+  } finally {
+    await act(async () => { root.unmount(); host.remove(); });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", widthBefore);
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", scrollBefore);
+    globalThis.ResizeObserver = originalObserver;
+    HTMLCanvasElement.prototype.getContext = originalContext;
   }
 });

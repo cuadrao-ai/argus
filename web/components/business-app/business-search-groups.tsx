@@ -5,6 +5,7 @@ import { INDEXED_LIST_KINDS, type BusinessSearchKind, type BusinessSearchResult,
 import type { BusinessPanelState } from "./BusinessWorkspace";
 import { expensePanel } from "./business-expense-target";
 import { formatDay, formatMoney } from "./business-format";
+import { receiptTarget } from "./dossier/held-rows";
 import { BandejaLabelPill } from "./dossier/DossierHeader";
 import { SEARCHABLE_LISTS, type RecordSearchKind, type SearchResultList } from "./foundation/list-search";
 import { DgiiAnswer } from "./transacciones/RecordDgiiCell";
@@ -35,7 +36,7 @@ function target(row: BusinessSearchRow): BusinessPanelState | null {
   switch (row.kind) {
     case "expenses":
     case "ventas": return expensePanel(row);
-    case "documents": return { kind: "receipt", receiptId: row.receipt_id ?? row.id, list: "inbox" };
+    case "documents": return { ...receiptTarget(row.id, row), list: "inbox" };
     case "email_deliveries": return { kind: "email", emailId: row.id };
     case "email_senders": return { kind: "business", tab: "correo" };
     case "accounts": return null;
@@ -50,7 +51,7 @@ function hit({ t, locale, openPanel }: Context, row: BusinessSearchRow): Workspa
   const panel = target(row);
   const record = row.kind === "documents" || row.kind === "expenses" || row.kind === "ventas";
   return {
-    id: row.id, title, amount, icon: row.media_type === "application/pdf" ? FileText : row.media_type?.startsWith("image/") ? ImageIcon : icons[row.kind], badge: t(labels[row.kind][1]),
+    id: row.id, title, titleIsFileName: row.title_is_file_name, amount, icon: row.media_type === "application/pdf" ? FileText : row.media_type?.startsWith("image/") ? ImageIcon : icons[row.kind], badge: t(labels[row.kind][1]),
     detail: [row.label ? t(`business.bandeja.label.${row.label}`) : "", formattedDate].filter(Boolean).join(" · "),
     snippet: row.note_snippet?.highlights.length ? row.note_snippet : undefined,
     open: panel ? () => openPanel(panel) : undefined,

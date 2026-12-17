@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from copy import copy
 from dataclasses import dataclass, replace
-from functools import partial
 from types import SimpleNamespace
 from typing import Annotated, TypeVar
 from uuid import UUID
@@ -75,7 +74,7 @@ from argus.domain.business.transactions import (
     transaction,
 )
 from argus.domain.ingestion.connections import ConnectionNotFound
-from argus.domain.ingestion.receipt_review import duplicate_warning
+from argus.domain.ingestion.receipt_review import RECEIPT_EVENT_STATES, duplicate_warning
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.recording.repository import InMemoryFinancialAccountRepository
 
@@ -283,23 +282,31 @@ def scoped_legacy(request, documents, hub, user_id, scope):
     try:
         receipt_id = request.path_params.get("receipt_id")
         grant_id = UUID(scope.grant_id) if scope and scope.grant_id else None
-        context = (
-            # Pinned to the Business the caller works in: a receipt of another
-            # Business is missing, whatever other grants the caller holds.
-            actions.context_for_receipt(
-                UUID(user_id),
-                UUID(receipt_id),
-                space_id=scope.owner.space_id if scope else None,
+        if receipt_id:
+            # Pinned to the Business the caller works in. A child can use its
+            # draft ID to mark only its own row seen, never to read other APIs.
+            target = UUID(receipt_id)
+            options = {"space_id": scope.owner.space_id if scope else None, "grant_id": grant_id}
+            try:
+                context = actions.context_for_receipt(UUID(user_id), target, **options)
+            except ActionError as error:
+                from argus.domain.business.config import (
+                    business_receipt_documents_enabled,
+                )
+
+                if (
+                    error.code != "business_record_not_found"
+                    or scope is None
+                    or not _needs_only_read(request)
+                    or not business_receipt_documents_enabled()
+                ):
+                    raise
+                context = actions.context_for_draft(UUID(user_id), target, **options)
+        else:
+            context = actions.resolve_actor(
+                TrustedActor(actor_id=user_id, actor_kind="member", space_id=scope.owner.space_id),
                 grant_id=grant_id,
             )
-            if receipt_id
-            else actions.resolve_actor(
-                TrustedActor(
-                    actor_id=user_id, actor_kind="member", space_id=scope.owner.space_id
-                ),
-                grant_id=grant_id,
-            )
-        )
         record = actions.record_context(context)
         capability = _legacy_permission(request)
         if capability not in context.permissions:
@@ -421,8 +428,23 @@ def linked_drafts(
 
     if not connection_ids:
         return {}
+    from argus.domain.business.config import business_receipt_documents_enabled
+    from argus.domain.business.receipt_documents import DOCUMENT_PARENT_COUNT_SQL
+    from argus.domain.ingestion.documents.models import several_receipts
+
+    enabled = business_receipt_documents_enabled()
+    document_columns = (
+        " f.parent_draft_id,f.document_index," + DOCUMENT_PARENT_COUNT_SQL if enabled else ""
+    )
+    document_joins = (
+        " left join public.business_receipt_documents f"
+        " on f.child_draft_id=e.id and f.space_id=e.owner_space_id"
+        " left join public.financial_document_extractions d"
+        " on d.connection_id=s.connection_id and d.user_id=e.user_id"
+        if enabled else ""
+    )
     rows = tx.rows(
-        "select distinct s.connection_id,l.receipt_part,"
+        "select distinct s.connection_id,l.receipt_part," + document_columns +
         " exists(select 1 from public.business_draft_sources p where p.draft_id=e.id and p.receipt_part) as joined,"
         " e.id, e.state, e.version, e.updated_at, e.attention,"
         " e.possible_duplicates, e.activity_id, e.resolution,"
@@ -431,7 +453,7 @@ def linked_drafts(
         + " from public.business_sources s"
         " join public.business_draft_sources l on l.source_id=s.id and l.space_id=s.space_id"
         " join public.financial_import_events e on e.id=l.draft_id and e.owner_space_id=l.space_id"
-        " left join lateral ("
+        + document_joins + " left join lateral ("
         "   select s2.connection_id from public.business_draft_sources l2"
         "   join public.business_sources s2 on s2.id=l2.source_id and s2.space_id=l2.space_id"
         "   where l2.space_id=e.owner_space_id and l2.draft_id=(e.possible_duplicates)[1]"
@@ -446,30 +468,32 @@ def linked_drafts(
             tx.context.owner_id,
         ),
     )
+    from argus.domain.business.actions.duplicate_resolution import (
+        pending_receipt_duplicates_for,
+    )
+
+    pending_ids = {
+        str(row["id"]) for row in rows
+        if row["possible_duplicates"] or row["resolution"].get("different_purchases")
+    }
+    pending = pending_receipt_duplicates_for(
+        tx, tx.imports.events_of(RECEIPT_EVENT_STATES, sorted(pending_ids), [])
+    ) if pending_ids else {}
     found: dict[str, list[dict]] = {}
     markers = marker_people(tx, rows)
     arrivals = draft_arrivals(tx, list({row["id"] for row in rows}), intake)
     for row in rows:
         row["arrival"] = arrivals.get(row["id"])
-        if not duplicate_warning(
-            row["attention"], row["possible_duplicates"], partial(_pending, tx, row)
+        row["document_parent"] = several_receipts(row.get("document_count"))
+        row["pending_duplicates"] = pending.get(str(row["id"]), ())
+        if row["document_parent"] or not duplicate_warning(
+            row["attention"], row["possible_duplicates"], lambda row=row: row["pending_duplicates"]
         ):
             row["attention"] = None
         facts = BusinessResolution.model_validate(row["resolution"]["business"]).facts
         row["marks"] = record_marks(facts, row, markers)
         found.setdefault(str(row["connection_id"]), []).append(row)
     return found
-
-
-def _pending(tx, row: dict) -> tuple[str, ...]:  # noqa: ANN001
-    from argus.domain.business.actions.duplicate_resolution import attachment_signature
-    from argus.domain.business.duplicates import pending_duplicates
-
-    return pending_duplicates(
-        tx.imports,
-        tx.imports.event(str(row["id"])),
-        lambda event_id: attachment_signature(tx, event_id),
-    )
 
 
 def overlaid(
@@ -479,7 +503,39 @@ def overlaid(
     drafts by receipt."""
 
     drafts = linked_drafts(tx, [view["id"] for view in views], intake)
-    return [draft_overlay(view, drafts.get(view["id"], [])) for view in views], drafts
+    output = []
+    for view in views:
+        linked = drafts.get(view["id"], [])
+        parent = next((row for row in linked if row["document_parent"]), None)
+        children = [row for row in linked if row.get("parent_draft_id")]
+        if (
+            parent is not None and children and len(linked) == len(children) + 1
+            and all(row["parent_draft_id"] == parent["id"] for row in children)
+        ):
+            # Only the linked family can turn one upload into multiple rows.
+            # The original's identity is kept for single-receipt reads and Search.
+            drafts[view["id"]] = [parent]
+            output.append({
+                **draft_overlay(_without_legacy_owner(view), [parent]),
+                "_converted_parent": True,
+                "status": None,
+                "attention": None,
+                "error_code": None,
+                "read_pending": False,
+            })
+            for row in sorted(children, key=lambda child: child["document_index"]):
+                key = str(row["id"])
+                drafts[key] = [row]
+                output.append(draft_overlay({
+                    **_without_legacy_owner(view), "id": key, "source_receipt_id": view["id"],
+                }, [row]))
+        else:
+            output.append(draft_overlay(view, linked))
+    return output, drafts
+
+
+def _without_legacy_owner(view: dict) -> dict:
+    return {**view, "draft_id": None} if "draft_id" in view else view
 
 
 def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
@@ -514,7 +570,10 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
     }
     if row.get("receipt_part"):
         summary["_secondary_part"] = True
-    type_editable = row["state"] in ("open", "accepted")
+    parent = row.get("document_parent", False)
+    if parent:
+        summary["personal_editable"] = False
+    type_editable = not parent and row["state"] in ("open", "accepted")
     resolution = BusinessResolution.model_validate(row["resolution"]["business"])
     counterparty = resolution.facts.counterparty.value
     if "merchant" in summary:
@@ -523,8 +582,8 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
     if arrival and "received_at" in summary:
         summary["received_at"] = arrival.received_at
     if "title" in summary:
-        summary["title"] = record_title(counterparty, arrival.filename if arrival else summary.get("filename"))
-    if legacy == str(row["id"]):
+        summary.update(record_title(counterparty, arrival.filename if arrival else summary.get("filename")))
+    if legacy == str(row["id"]) and not parent:
         if "document_type_editable" in summary:
             summary["document_type_editable"] = type_editable
         return (
@@ -541,6 +600,7 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
         **draft_row(
             SimpleNamespace(state=row["state"], resolution=row["resolution"]),
             duplicate=row["attention"] is not None,
+            document_parent=parent,
         ),
         "preparable": False,
         "enterable": False,
@@ -617,9 +677,11 @@ def bridged(
             "delete_available": can_delete
             and view.get("delete_available", True)
             and view["status"] not in ("confirmed", "dismissed")
+            and not view.get("_converted_parent")
             and not view.get("read_pending")
             and (view.get("bandeja_group") or {}).get("group") is not None,
             "restore_available": can_delete
+            and not view.get("_converted_parent")
             and view.get("deleted") is not None
             and view["deleted"].can_restore(),
         }
@@ -636,7 +698,10 @@ def bridged(
     return [
         {
             **view,
-            **({"personal_editable": editable} if "personal" in view else {}),
+            **(
+                {"personal_editable": editable and view.get("personal_editable", True)}
+                if "personal" in view else {}
+            ),
             **(
                 {"document_type_editable": editable and (view["status"] != "confirmed" or can_delete)}
                 if view.get("document_type_editable")
@@ -656,7 +721,8 @@ def _receipt_views(
         items = bridged(context, *_origin_views(context, receipts, detail=detail))
     return [
         item for item in items
-        if (not item.pop("_secondary_part", False) or not list_only)
+        if (not list_only or not item.get("_converted_parent"))
+        and (not item.pop("_secondary_part", False) or not list_only)
         and not (item.get("deleted") and item["deleted"].expired())
     ]
 
@@ -665,6 +731,7 @@ def _one_receipt_view(context: BusinessContext, receipt: Receipt, *, detail: boo
     items = _receipt_views(context, [receipt], detail=detail)
     if not items:
         raise ActionError("not_found", "business_document_purged")
+    items[0].pop("_converted_parent", None)
     return items[0]
 
 
@@ -704,17 +771,19 @@ def _origin_views(
 
 
 def search_receipt_facts(
-    context: BusinessContext, document_ids: set[str], linked_receipt_ids: set[str]
+    context: BusinessContext, document_ids: set[str], linked_receipt_ids: set[str],
+    *, document_uploads: set[str] | None = None,
 ) -> tuple[dict[str, dict], dict[str, str]]:
     """Read the shown receipts once for their Bandeja views and stored types."""
-    ids = document_ids | linked_receipt_ids
+    uploads = document_uploads or document_ids
+    ids = uploads | linked_receipt_ids
     if not ids:
         return {}, {}
     receipts = context.service.receipts(context.scope, sorted(ids))
     views = _receipt_views(
-        context, [receipt for receipt in receipts if receipt.id in document_ids]
+        context, [receipt for receipt in receipts if receipt.id in uploads]
     )
-    return {view["id"]: view for view in views}, {
+    return {view["id"]: view for view in views if view["id"] in document_ids}, {
         receipt.id: receipt.draft.media_type
         for receipt in receipts
         if receipt.draft.source_available
@@ -758,7 +827,10 @@ def _listed_summaries(context: BusinessContext, receipts: list[Receipt]) -> list
     if not views or not isinstance(store, GrantImportStore):
         return views
     with reading(store.authority, store.context) as tx:
-        return [row for row in overlaid(tx, views, intake)[0] if not row.get("_secondary_part")]
+        return [
+            row for row in overlaid(tx, views, intake)[0]
+            if not row.get("_secondary_part") and not row.get("_converted_parent")
+        ]
 
 
 def summaries_and_read_dates(
@@ -822,22 +894,32 @@ def receipt_summary(context: BusinessContext, receipt) -> dict:  # noqa: ANN001
     return _one_receipt_view(context, receipt)
 
 
-def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | None]]:  # noqa: ANN001
+def linked_records(
+    tx, activity_ids: list[str], *, include_title_source: bool = False  # noqa: ANN001
+) -> dict[str, dict[str, str | bool | None]]:
     """Activity id to the bridge draft that recorded it and, when the draft is
     linked to exactly one receipt, that receipt. A draft linked to several
     receipts or to none names no receipt: the person opens the draft."""
 
     if not activity_ids:
         return {}
+    from argus.domain.business.config import business_receipt_documents_enabled
+
+    enabled = business_receipt_documents_enabled()
+    document_columns = " f.child_draft_id is not null as receipt_document," if enabled else ""
+    document_join = (
+        " left join public.business_receipt_documents f"
+        " on f.child_draft_id=e.id and f.space_id=e.owner_space_id" if enabled else ""
+    )
     rows = tx.rows(
         "select e.activity_id, e.id as draft_id, s.connection_id, e.resolution,"
-        + MARKER_COLUMNS
+        + document_columns + MARKER_COLUMNS
         + " from public.financial_import_events e"
         " left join public.business_draft_sources l on l.draft_id=e.id"
         " and l.space_id=e.owner_space_id"
         " left join public.business_sources s on s.id=l.source_id"
         f" and s.space_id=l.space_id and s.connection_id is not null and {OWN_SOURCE_SQL}"
-        + MARKER_JOIN
+        + document_join + MARKER_JOIN
         + " where e.owner_space_id=%s and e.user_id=%s and e.activity_id = any(%s)"
         " and e.resolution ? 'business'"
         # The latest revised draft speaks for its activity, whatever order the rows come in.
@@ -856,16 +938,19 @@ def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | Non
     for row in rows:
         activity = str(row["activity_id"])
         drafts.setdefault(activity, set()).add(str(row["draft_id"]))
-        if row["connection_id"]:
+        if row["connection_id"] and not row.get("receipt_document"):
             receipts.setdefault(activity, set()).add(str(row["connection_id"]))
         typed = (row.get("resolution") or {}).get("business")
         if typed and activity not in marks:
             facts = BusinessResolution.model_validate(typed).facts
             arrival = arrivals.get(row["draft_id"])
+            title = record_title(facts.counterparty.value, arrival.filename if arrival else None)
             marks[activity] = {
                 **record_marks(facts, row, markers),
-                "merchant": record_title(facts.counterparty.value, arrival.filename if arrival else None),
+                "merchant": title["title"],
             }
+            if include_title_source:
+                marks[activity]["title_is_file_name"] = title["title_is_file_name"]
     return {
         activity: {
             "draft_id": ids.pop() if len(ids) == 1 else None,
@@ -978,6 +1063,33 @@ def receipt_detail(context: BusinessContext, receipt) -> dict:
     return detail
 
 
+def seen_receipt_id(context: BusinessContext, record_id: str) -> str:
+    """The original source for a child seen action, always inside its own grant."""
+
+    from argus.domain.business.config import business_receipt_documents_enabled
+    from argus.domain.business.receipt_documents import child_read
+
+    if not business_receipt_documents_enabled():
+        return record_id
+    store = context.service.imports.store
+    try:
+        key = UUID(record_id)
+    except ValueError:
+        return record_id
+    if isinstance(store, GrantImportStore):
+        with reading(store.authority, store.context) as tx:
+            child = child_read(tx, key)
+            if child is not None:
+                source = tx.rows(
+                    "select connection_id from public.business_sources"
+                    " where id=%s and space_id=%s",
+                    (child.source_id, tx.context.actor.space_id),
+                )
+                if source:
+                    return str(source[0]["connection_id"])
+    return record_id
+
+
 def seen_activity(
     context: BusinessContext, receipt: Receipt, receipt_id: str, cursor: str
 ) -> dict:
@@ -987,9 +1099,11 @@ def seen_activity(
     from argus.api.business_receipt_activity import project
 
     views, intake = _origin_views(context, [receipt], detail=True)
-    return project(
-        context, views, acknowledge_id=receipt_id, cursor=cursor, intake=intake
-    )[0]["activity"]
+    result = project(context, views, acknowledge_id=receipt_id, cursor=cursor, intake=intake)
+    view = next((row for row in result if row["id"] == receipt_id), None)
+    if view is None:
+        raise ConnectionNotFound()
+    return view["activity"]
 
 
 def with_review_note(

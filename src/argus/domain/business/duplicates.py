@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+from functools import cache
+from typing import Protocol
 
 from argus.domain.business.contracts.actions import DuplicateDecision
 from argus.domain.business.contracts.facts import BusinessFacts, BusinessResolution, Known
@@ -99,7 +101,42 @@ def event_key(
     return _observed_key(observations(event.id))
 
 
-def evidence_signature(tx: ImportTx, event: ImportEvent) -> str:
+class DuplicateEvidence(Protocol):
+    def event(self, event_id: str) -> ImportEvent: ...
+    def observations(self, event_id: str) -> list[Observation]: ...
+
+
+@dataclass
+class DuplicateSnapshot:
+    """Only the events and observations the existing duplicate rule needs."""
+
+    events: dict[str, ImportEvent]
+    observed: dict[str, list[Observation]]
+    decided: tuple[str, ...]
+
+    @classmethod
+    def read(cls, tx: ImportTx, events: Iterable[ImportEvent]) -> DuplicateSnapshot:
+        chosen = {event.id: event for event in events}
+        decided = {
+            draft_id
+            for event in chosen.values()
+            for other in event.resolution.get("different_purchases", {})
+            if other in chosen
+            for draft_id in (event.id, other)
+        }
+        needed = decided | {event.id for event in chosen.values() if "business" not in event.resolution}
+        return cls(chosen, tx.observations_of(sorted(needed)) if needed else {}, tuple(sorted(decided)))
+
+    def event(self, event_id: str) -> ImportEvent:
+        if event_id not in self.events:
+            raise EventNotFound()
+        return self.events[event_id]
+
+    def observations(self, event_id: str) -> list[Observation]:
+        return self.observed.get(event_id, [])
+
+
+def evidence_signature(tx: DuplicateEvidence, event: ImportEvent) -> str:
     evidence = sorted(
         (
             {
@@ -120,7 +157,7 @@ def evidence_signature(tx: ImportTx, event: ImportEvent) -> str:
 
 
 def different_purchase(
-    tx: ImportTx,
+    tx: DuplicateEvidence,
     event: ImportEvent,
     other: ImportEvent,
     source_signature: Callable[[str], str] | None = None,
@@ -141,36 +178,33 @@ def different_purchase(
     return False
 
 
+def named_duplicates(event: ImportEvent) -> set[str]:
+    return set(event.possible_duplicates) | set(event.resolution.get("different_purchases", {}))
+
+
 def pending_duplicates(
-    tx: ImportTx,
+    tx: DuplicateEvidence,
     event: ImportEvent,
     source_signature: Callable[[str], str] | None = None,
 ) -> tuple[str, ...]:
     """Keep existing warnings and reopen a decided pair when its evidence changes."""
-    pending = set()
-    for candidate_id in event.possible_duplicates:
-        try:
-            candidate = tx.event(candidate_id)
-        except EventNotFound:
-            continue
-        if candidate.state in OPEN_OR_RECORDED:
-            pending.add(candidate_id)
+    pending = []
     decisions = event.resolution.get("different_purchases", {})
-    key = event_key(event, tx.observations)
-    for other_id in set(decisions) | pending:
+    for other_id in named_duplicates(event):
         try:
             other = tx.event(other_id)
         except EventNotFound:
             continue
+        if other.state not in OPEN_OR_RECORDED:
+            continue
         if different_purchase(tx, event, other, source_signature):
-            pending.discard(other.id)
-        elif (
-            other.id in decisions
-            and other.state in OPEN_OR_RECORDED
-            and key is not None
+            continue
+        if other_id in event.possible_duplicates or (
+            other_id in decisions
+            and (key := event_key(event, tx.observations)) is not None
             and event_key(other, tx.observations) == key
         ):
-            pending.add(other.id)
+            pending.append(other_id)
     return tuple(sorted(pending))
 
 
@@ -188,28 +222,15 @@ def flag_receipt_duplicates(
     key = event_key(event, tx.observations)
     if key is None:
         return ()
-    found = []
-    for other in tx.events(OPEN_OR_RECORDED):
-        if other.id == event.id or (
-            not symmetric and event.id in other.possible_duplicates
-        ):
-            continue
-        if event_key(other, tx.observations) == key and not different_purchase(
-            tx, event, other, source_signature
-        ):
-            found.append(other.id)
+    found = _new_repeats(
+        tx, event,
+        tx.events(OPEN_OR_RECORDED), source_signature, symmetric=symmetric,
+        matches=lambda other: event_key(other, tx.observations) == key,
+    )
     if not found:
         return ()
-    flagged = duplicates.flag(
-        event, set(found) | set(event.possible_duplicates) if symmetric else found
-    )
-    if event.attention == "ambiguous_match":
-        # The import layer's bank-match warning outranks a repeat mark; both
-        # are settled by a person, and the repeat is still recorded below.
-        flagged = replace(flagged, attention="ambiguous_match")
-    detail = {"basis": "read_facts", "fields": list(DUPLICATE_FIELDS)}
-    if not symmetric or flagged.attention == "possible_duplicate":
-        flagged = replace(flagged, attention_detail=detail)
+    detail = _repeat_detail()
+    flagged = _flagged(event, found, detail, symmetric=symmetric)
     tx.put_event(flagged)
     if symmetric:
         for other_id in found:
@@ -231,6 +252,63 @@ def flag_receipt_duplicates(
                     )
                 )
     return tuple(flagged.possible_duplicates)
+
+
+def _new_repeats(
+    tx: DuplicateEvidence, event: ImportEvent, candidates: Iterable[ImportEvent],
+    source_signature: Callable[[str], str] | None, *, symmetric: bool = False,
+    matches: Callable[[ImportEvent], bool] | None = None,
+) -> list[str]:
+    return [
+        other.id for other in candidates if other.id != event.id
+        and (symmetric or event.id not in other.possible_duplicates)
+        and (matches is None or matches(other))
+        and not different_purchase(tx, event, other, source_signature)
+    ]
+
+
+def _repeat_detail() -> dict:
+    return {"basis": "read_facts", "fields": list(DUPLICATE_FIELDS)}
+
+
+def _flagged(event: ImportEvent, found: list[str], detail: dict, *, symmetric: bool) -> ImportEvent:
+    ids = set(found) | set(event.possible_duplicates) if symmetric else found
+    flagged = duplicates.flag(event, ids)
+    if event.attention == "ambiguous_match":
+        flagged = replace(flagged, attention="ambiguous_match")
+    if not symmetric or flagged.attention == "possible_duplicate":
+        flagged = replace(flagged, attention_detail=detail)
+    return flagged
+
+
+def flag_created_duplicates(
+    tx: ImportTx,
+    event_ids: Sequence[str],
+    signatures: Callable[[Sequence[str]], Callable[[str], str]],
+) -> None:
+    """Use one candidate read for a batch, in the same order as individual flags."""
+
+    snapshot = DuplicateSnapshot.read(tx, tx.events(OPEN_OR_RECORDED))
+
+    @cache
+    def sources() -> Callable[[str], str]:
+        return signatures(snapshot.decided)
+
+    keys = {event.id: event_key(event, snapshot.observations) for event in snapshot.events.values()}
+    matching: dict[tuple, list[str]] = {}
+    for draft_id, key in keys.items():
+        if key is not None:
+            matching.setdefault(key, []).append(draft_id)
+    for draft_id in event_ids:
+        event = snapshot.event(draft_id)
+        found = _new_repeats(
+            snapshot, event, (snapshot.event(i) for i in matching.get(keys[draft_id], [])),
+            lambda i: sources()(i),
+        )
+        if found:
+            flagged = _flagged(event, found, _repeat_detail(), symmetric=False)
+            tx.put_event(flagged)
+            snapshot.events[draft_id] = flagged
 
 
 def events_of_connection(tx: ImportTx, connection_id: str) -> list[ImportEvent]:

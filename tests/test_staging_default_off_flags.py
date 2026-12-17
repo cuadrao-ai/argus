@@ -22,10 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "scripts" / "ops" / "staging_env_manifest.json"
 RENDER_PATH = ROOT / "render.yaml"
 
-WORKER_SWITCHES = (
+DOCUMENT_SWITCH = "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED"
+WHATSAPP_SWITCHES = (
     "CUADRAO_WHATSAPP_INTAKE_ENABLED",
     "CUADRAO_WHATSAPP_OUTBOUND_ENABLED",
 )
+WORKER_SWITCHES = (*WHATSAPP_SWITCHES, DOCUMENT_SWITCH)
 
 _EMAIL_OFF_IN_PRODUCTION = (
     "Staging keeps in-development features on. Production runs staging's "
@@ -33,6 +35,7 @@ _EMAIL_OFF_IN_PRODUCTION = (
 )
 
 APPROVED_STAGING_OVERRIDES: dict[str, str] = {
+    DOCUMENT_SWITCH: "Lucas approved the staging walk for receipt documents (#2933). Prod stays false.",
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
@@ -164,6 +167,14 @@ def prod_values_other_than_false(
             )
             for item in service.get("envVars", [])
             if item.get("key") == name
+            # This worker inherits the API value (verified below). It must
+            # have no independent default, and its production source is off.
+            and not (
+                name == DOCUMENT_SWITCH
+                and service.get("name") == "cuadrao-documents-worker"
+                and item == {"key": name, "sync": False}
+                and production["services"]["api"]["env"].get(name) == "false"
+            )
         ]
         if any(value != "false" for value in profile_values):
             bad.append(name)
@@ -173,7 +184,7 @@ def prod_values_other_than_false(
 
 
 @pytest.mark.parametrize("environment", ["production", "staging"])
-def test_document_worker_whatsapp_switches_match_each_environment(environment: str) -> None:
+def test_document_worker_switches_match_each_environment(environment: str) -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     worker = manifest["services"]["documents_worker"]
     service_name = (
@@ -185,7 +196,10 @@ def test_document_worker_whatsapp_switches_match_each_environment(environment: s
     service = next(s for s in services if s["name"] == service_name)
     declarations = {item["key"]: item for item in service["envVars"]}
     for name in WORKER_SWITCHES:
-        expected = {"value": "true"} if environment == "production" else {"sync": False}
+        expected = (
+            {"value": "true"} if environment == "production" and name in WHATSAPP_SWITCHES
+            else {"sync": False}
+        )
         assert declarations[name] == {"key": name, **expected}
     defaults = {
         name: item["value"] for name, item in declarations.items() if "value" in item
@@ -194,10 +208,14 @@ def test_document_worker_whatsapp_switches_match_each_environment(environment: s
     if environment == "production":
         worker_entries = {entry["name"]: entry for entry in worker["entries"]}
         fixed_values = production_values(manifest)["services"]
-        for name in WORKER_SWITCHES:
+        for name in WHATSAPP_SWITCHES:
             rule = rule_for(worker_entries[name], environment, worker)
             assert rule == Rule("value", "true")
             assert fixed_values["documents_worker"]["env"][name] == defaults[name]
+        assert rule_for(worker_entries[DOCUMENT_SWITCH], environment, worker) == Rule(
+            "copy_from", DOCUMENT_SWITCH, source="api",
+        )
+        assert fixed_values["api"]["env"][DOCUMENT_SWITCH] == "false"
 
     with patch.dict("os.environ", defaults, clear=True):
         settings = WhatsAppSettings()
@@ -206,13 +224,18 @@ def test_document_worker_whatsapp_switches_match_each_environment(environment: s
     assert settings.outbound_enabled is on
 
 
-@pytest.mark.parametrize("api_values", [None, ("true", "false"), ("false", "true"), ("false", "false")])
+@pytest.mark.parametrize(
+    "api_values", [None, ("true", "false", "true"), ("false", "true", "false"),
+                   ("false", "false", "true")],
+)
 def test_staging_worker_inherits_declared_api_switches(
-    tmp_path: Path, api_values: tuple[str, str] | None
+    tmp_path: Path, api_values: tuple[str, ...] | None
 ) -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     api = {entry["name"]: entry for entry in manifest["services"]["api"]["entries"]}
-    if api_values is not None:
+    if api_values is None:
+        assert api[DOCUMENT_SWITCH]["value"] == "true"
+    else:
         for name, value in zip(WORKER_SWITCHES, api_values, strict=True):
             api[name]["value"] = value
     path = tmp_path / "manifest.json"
@@ -226,7 +249,7 @@ def test_staging_worker_inherits_declared_api_switches(
         with patch.dict("os.environ", plan.final, clear=True):
             settings = WhatsAppSettings()
         assert (settings.intake_enabled, settings.outbound_enabled) == tuple(
-            value == "true" for value in expected.values()
+            expected[name] == "true" for name in WHATSAPP_SWITCHES
         )
 
 
@@ -293,6 +316,19 @@ def test_staging_overrides_stay_false_in_prod() -> None:
         )
         == []
     )
+
+
+def test_worker_copy_does_not_hide_an_independent_production_default() -> None:
+    profile = production_values(json.loads(MANIFEST_PATH.read_text(encoding="utf-8")))
+    render_config = yaml.safe_load(RENDER_PATH.read_text(encoding="utf-8"))
+    worker = next(
+        s for s in render_config["services"] if s["name"] == "cuadrao-documents-worker"
+    )
+    entry = next(e for e in worker["envVars"] if e["key"] == DOCUMENT_SWITCH)
+    entry["value"] = "true"
+    assert prod_values_other_than_false(
+        profile, render_config, APPROVED_STAGING_OVERRIDES
+    ) == [DOCUMENT_SWITCH]
 
 
 def test_production_off_flags_are_not_turned_on_in_staging() -> None:

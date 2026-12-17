@@ -9,11 +9,12 @@ from dataclasses import replace
 from typing import Any, NamedTuple
 from uuid import UUID
 
+from psycopg.rows import dict_row
+
 from argus.domain.business.actions.document_deletion import reading_uploads
 from argus.domain.business.actions.dossier import (
     record_context,
     review_questions,
-    rnc_registry,
     workflow_blockers,
 )
 from argus.domain.business.actions.fiscal import repeated_comprobantes
@@ -26,12 +27,21 @@ from argus.domain.business.bandeja_group import (
     listo_reason,
     upload_year,
 )
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessResolution, fiscal_value
+from argus.domain.business.fiscal_identity import identity_digits, taxpayer_id_validity
+from argus.domain.business.receipt_documents import DOCUMENT_PARENT_COUNT_SQL
 from argus.domain.business.receipts import failure_attention, read_attention
 from argus.domain.business.record_origin import DraftArrival, first_draft_sources
 from argus.domain.business.review_flags import NumberWitness, read_number, review_flags
+from argus.domain.business.rnc_registry import (
+    RncRegistry,
+    UnknownRncRegistry,
+    registry_snapshot,
+)
 from argus.domain.business.transactions import ActionTransaction
+from argus.domain.ingestion.documents.models import several_receipts
 from argus.domain.ingestion.email_intake.store import email_draft_standings
 from argus.domain.ingestion.reconcile.model import ImportEvent
 
@@ -40,6 +50,7 @@ class AttachmentRead(NamedTuple):
     state: ReadState = "none"
     #: The reader's original number (``review_flags.read_number``).
     number: str | None = None
+    document_parent: bool = False
 
 
 def attachment_reads(
@@ -53,12 +64,25 @@ def attachment_reads(
     The reader's revisions come in the same statement: only a read attachment
     writes one."""
 
+    enabled = business_receipt_documents_enabled()
+    relation = (
+        " left join public.business_receipt_documents f on f.child_draft_id=l.draft_id"
+        " and f.space_id=l.space_id" if enabled else ""
+    )
+    evidence = (
+        " f.child_draft_id is not null and not l.receipt_part as child,"
+        + DOCUMENT_PARENT_COUNT_SQL if enabled else ""
+    )
+    outside_family = (
+        " and not argus_private.business_receipt_document_siblings("
+        "l.space_id,s.connection_id,l.draft_id,o.draft_id)" if enabled else ""
+    )
     rows = tx.rows(
         "select l.draft_id,l.receipt_part,s.connection_id,d.draft->>'status' as status,"
         " d.draft->>'error_code' as error_code,coalesce(d.pair_read ? 'landed',false) as landed,"
-        " exists (select 1 from public.business_draft_sources o"
+        + evidence + " exists (select 1 from public.business_draft_sources o"
         "   where o.space_id=l.space_id and o.source_id=l.source_id"
-        "   and o.draft_id<>l.draft_id) as shared,"
+        "   and o.draft_id<>l.draft_id" + outside_family + ") as shared,"
         " (select jsonb_agg(jsonb_build_array(r.actor->>'actor_kind',r.after_facts->'fiscal')"
         "   order by r.version) from public.business_draft_revisions r"
         "   where r.space_id=l.space_id and r.draft_id=l.draft_id"
@@ -66,7 +90,7 @@ def attachment_reads(
         " from public.business_draft_sources l"
         " join public.business_sources s on s.id=l.source_id and s.space_id=l.space_id"
         " left join public.financial_document_extractions d on d.connection_id=s.connection_id"
-        " where l.space_id=%s and l.draft_id=any(%s) and s.kind='attachment'"
+        + relation + " where l.space_id=%s and l.draft_id=any(%s) and s.kind='attachment'"
         f" and {OWN_SOURCE_SQL}",
         (tx.context.actor.space_id, list(draft_ids)),
     )
@@ -77,6 +101,7 @@ def attachment_reads(
         draft_id: AttachmentRead(
             _read_state(rows),
             read_number(tuple(pair) for pair in rows[0]["revisions"] or ()),
+            len(rows) == 1 and several_receipts(rows[0].get("document_count")),
         )
         for draft_id, rows in found.items()
     }
@@ -131,7 +156,7 @@ def _read_state(attachments: list[dict[str, Any]]) -> ReadState:
         return "finished" if part["status"] == "review_ready" and part["landed"] else "unclear"
     if len(attachments) > 1 or attachments[0]["shared"]:
         return "unclear"
-    return "finished" if attachments[0]["status"] == "review_ready" else "unclear"
+    return "finished" if attachments[0].get("child") or attachments[0]["status"] == "review_ready" else "unclear"
 
 
 def _ecf_failed(resolution: BusinessResolution) -> bool:
@@ -157,6 +182,7 @@ def draft_standing(
     repeated: bool,
     uploaded: int | None,
     every_gap: bool,
+    document_parent: bool = False,
 ) -> DraftStanding:
     standing = _standing(
         event,
@@ -166,6 +192,7 @@ def draft_standing(
         read=read,
         repeated=repeated,
         uploaded=uploaded,
+        document_parent=document_parent,
     )
     return _with_senders(tx, {event.id: standing}, every_gap)[event.id]
 
@@ -179,6 +206,7 @@ def _standing(
     read: ReadState,
     repeated: bool,
     uploaded: int | None,
+    document_parent: bool = False,
 ) -> DraftStanding:
     return DraftStanding(
         draft_id=event.id,
@@ -186,7 +214,7 @@ def _standing(
         document_type=resolution.document_type,
         facts=resolution.facts,
         read=read,
-        read_attention=read_attention(event).get("attention"),
+        read_attention=read_attention(event, document_parent=document_parent).get("attention"),
         credit_note=refund_shaped(resolution.facts),
         ecf_failed=_ecf_failed(resolution),
         repeated=repeated,
@@ -227,6 +255,20 @@ def _with_senders(
     }
 
 
+def _registry(tx: ActionTransaction, resolutions: Iterable[BusinessResolution]) -> RncRegistry:
+    empty = UnknownRncRegistry()
+    numbers = {
+        digits for resolution in resolutions
+        if resolution.facts.fiscal is not None
+        if (digits := identity_digits(resolution.facts.fiscal.rnc.value))
+        and taxpayer_id_validity(digits, empty) == "check_digit"
+    }
+    if not numbers:
+        return empty
+    with tx.connection.cursor(row_factory=dict_row) as cursor:
+        return registry_snapshot(cursor, numbers)
+
+
 def draft_standings(
     tx: ActionTransaction,
     events: Iterable[ImportEvent],
@@ -234,6 +276,7 @@ def draft_standings(
     every_gap: bool = False,
     live_siblings: bool = False,
     arrivals: Mapping[UUID, DraftArrival] | None = None,
+    pending: Mapping[str, tuple[str, ...]] | None = None,
 ) -> dict[str, DraftStanding]:
     """The standing of each open Business draft, by id."""
 
@@ -248,14 +291,24 @@ def draft_standings(
     }
     repeated = repeated_comprobantes(tx, drafts.values())
     accounts = record_context(tx).accounts
-    registry = rnc_registry(tx)
+    resolutions = {
+        key: BusinessResolution.model_validate(event.resolution["business"])
+        for key, event in drafts.items()
+    }
+    registry = _registry(tx, resolutions.values())
+    if pending is None:
+        from argus.domain.business.actions.duplicate_resolution import (
+            pending_receipt_duplicates_for,
+        )
+
+        pending = pending_receipt_duplicates_for(tx, drafts.values())
     found = {}
     for draft_id, event in drafts.items():
-        resolution = BusinessResolution.model_validate(event.resolution["business"])
+        resolution = resolutions[draft_id]
         facts = resolution.facts
         read = reads.get(draft_id, AttachmentRead())
         blocked, _ = workflow_blockers(
-            tx, event, facts, accounts, questions.get(event.id, ())
+            tx, event, facts, accounts, questions.get(event.id, ()), pending=pending.get(event.id, ())
         )
         found[event.id] = _standing(
             event, resolution,
@@ -269,6 +322,7 @@ def draft_standings(
             read=read.state,
             repeated=draft_id in repeated,
             uploaded=uploaded.get(draft_id),
+            document_parent=read.document_parent,
         )
     return _with_senders(tx, found, every_gap)
 
@@ -287,13 +341,26 @@ def linked_standings(
     }
     if not wanted:
         return {}
-    return draft_standings(
+    return bandeja_draft_standings(
         tx,
         tx.imports.events_of(("open",), sorted(wanted), []),
-        every_gap=True,
-        live_siblings=True,
-        arrivals={
+        {
             row["id"]: row["arrival"]
             for linked in drafts.values() for row in linked if row.get("arrival")
         },
+        pending={
+            str(row["id"]): row["pending_duplicates"]
+            for linked in drafts.values() for row in linked
+        },
+    )
+
+
+def bandeja_draft_standings(
+    tx: ActionTransaction, events: Iterable[ImportEvent], arrivals: Mapping[UUID, DraftArrival],
+    *, pending: Mapping[str, tuple[str, ...]],
+) -> dict[str, DraftStanding]:
+    """The standing shown by Bandeja and by a parent listing its documents."""
+
+    return draft_standings(
+        tx, events, every_gap=True, live_siblings=True, arrivals=arrivals, pending=pending,
     )

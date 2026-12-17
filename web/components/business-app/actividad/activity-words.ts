@@ -1,11 +1,13 @@
 import type { TFunction } from "i18next";
 import type { BusinessActivityActor } from "@/lib/business-activity-api";
 import { personName } from "@/lib/person-name";
+import { receiptTarget } from "../dossier/held-rows";
 import type { BusinessPanelState } from "../BusinessWorkspace";
 
 type Row = Readonly<{
   actor: BusinessActivityActor | null;
   action: string;
+  count?: number | null;
   object: { kind: string; id: string; label?: string; purged?: boolean } | null;
 }>;
 
@@ -17,9 +19,9 @@ export function activityActorName(t: TFunction, actor: Row["actor"]): string {
 }
 
 /** What a row did, in words. A purged document is "un documento": it has no name. An action with no words yet reads as a change. */
-export function activityPhrase(t: TFunction, item: Pick<Row, "action" | "object">): string {
+export function activityPhrase(t: TFunction, item: Pick<Row, "action" | "object" | "count">): string {
   const document = item.object?.purged ? t("business.document_delete.purged_document") : item.object?.label ?? t("business.document_delete.unnamed");
-  return t([`business.activity_feed.actions.${item.action}`, "business.activity_feed.actions.other"], { document });
+  return t([`business.activity_feed.actions.${item.action}`, "business.activity_feed.actions.other"], { document, count: item.count ?? undefined });
 }
 
 /**
@@ -32,7 +34,8 @@ export function activityTarget(item: Pick<Row, "action" | "object">): BusinessPa
   if (object?.purged) return null;
   if (item.action === "delete_document") return { kind: "inbox", view: "eliminados" };
   const list = item.action === "restore_document" ? { list: "inbox" as const } : {};
-  if (object?.kind === "receipt") return { kind: "receipt", receiptId: object.id, ...list };
-  if (object?.kind === "draft") return { kind: "draft", draftId: object.id, ...list };
+  if (object?.kind === "receipt" || object?.kind === "draft") {
+    return { ...receiptTarget(object.id, { receipt_id: object.kind === "receipt" ? object.id : null, draft_id: object.id }), ...list };
+  }
   return null;
 }

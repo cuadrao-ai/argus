@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { ChevronDown, ChevronUp, List, Maximize2, Minimize2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -83,7 +84,7 @@ export function DossierStatus({ label, deleted = false, problems = [], onProblem
 }
 
 /** One document in the jump card: what the list already says of it, in the list's order. */
-export type JumpRow = { id: string; name: string; label: BandejaLabel | null; unopened: boolean; wait: string; total: string };
+export type JumpRow = { id: string; name: string; fileName?: boolean; label: BandejaLabel | null; unopened: boolean; wait: string; total: string };
 export type DossierPlace = { index: number; total: number; previous?: () => void; next?: () => void };
 
 /** "N de M" with the moves the list allows now. With the list's rows, "N de M" opens the jump card under it. */
@@ -133,7 +134,7 @@ export function DossierPlaceNav({ place, jump }: { place: DossierPlace; jump?: {
             <button key={row.id} type="button" role="option" aria-selected={row.id === jump.current} data-active={index === active || undefined} data-receipt={row.id} className={styles.jumpRow} onClick={() => pick(row.id)}>
               {row.unopened && row.id !== jump.current ? <span className={styles.unopened} role="img" aria-label={t("business.dossier.nav.unopened")} /> : <span />}
               <span className="min-w-0">
-                <span className={styles.jumpName}>{row.name}</span>
+                <CutText wrapOnTouch inAction fileName={row.fileName} text={row.name} className={styles.jumpName} />
                 <span className={styles.jumpMeta}>{row.label ? <BandejaLabelPill label={row.label} small /> : null}<span>{row.wait}</span></span>
               </span>
               <span className={`${styles.jumpTotal} cuadrao-amount`}>{row.total}</span>

@@ -1105,6 +1105,8 @@
         "business_propose_allocation": "propuso cómo repartir un pago",
         "capture_note": "creó un registro desde una nota",
         "change_role": "cambió un rol",
+        "create_receipt_documents_one": "convirtió un documento en 1",
+        "create_receipt_documents_other": "convirtió un documento en {{count}}",
         "decide_606": "decidió si un gasto va al 606",
         "delete_document": "eliminó {{document}}.",
         "document_read": "leyó un documento",
@@ -2033,7 +2035,6 @@
         "fit_width": "Ajustar al ancho",
         "full_screen": "Pantalla completa",
         "open_original": "Abrir original",
-        "rotate_left": "Girar a la izquierda",
         "rotate_right": "Girar a la derecha",
         "zoom_in": "Acercar",
         "zoom_out": "Alejar"
@@ -3125,6 +3126,18 @@
     },
     "reading": {
       "document": "Leyendo el documento"
+    },
+    "receipt_documents": {
+      "create_none": "Crear documentos",
+      "create_one": "Crear 1 documento",
+      "create_other": "Crear {{count}} documentos",
+      "from": "Viene de {{document}} ({{k}} de {{n}})",
+      "original": "Original",
+      "page": "Página {{page}}",
+      "select_all": "Seleccionar todo",
+      "selected_one": "{{count}} seleccionado",
+      "selected_other": "{{count}} seleccionados",
+      "this": "Esta compra"
     },
     "receipts": {
       "duplicate_resolution": {

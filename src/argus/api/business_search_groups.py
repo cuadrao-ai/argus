@@ -18,6 +18,7 @@ from argus.api.email_intake import (
     readable_sender,
 )
 from argus.domain.business import search_index
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.search import parse
 from argus.domain.business.search_index import KINDS, Group, Hit, IndexedList, IndexKind
 from argus.domain.business.transactions import GrantImportStore, reading
@@ -136,7 +137,8 @@ def search_groups(
     space_id = str(context.scope.owner.space_id)
     with reading(store.authority, store.context) as tx:
         found = search_index.find(
-            tx.connection, space_id, query, limit=GROUP_ROWS, kinds=kinds, sender=sender
+            tx.connection, space_id, query, limit=GROUP_ROWS, kinds=kinds, sender=sender,
+            hide_converted_parent=bandeja_only and business_receipt_documents_enabled(),
         )
         noted = [hit for kind in KINDS for hit in found[kind].rows if hit.note]
         spans = dict(
@@ -151,7 +153,7 @@ def search_groups(
         titles = _names(tx, space_id, found)
         records = [hit.record_id for kind in RECORDS for hit in found[kind].rows]
         # A record a draft recorded takes its title from it, through record_title.
-        linked = linked_records(tx, records)
+        linked = linked_records(tx, records, include_title_source=True)
     titles |= {activity: link.get("merchant") for activity, link in linked.items()}
     titles |= _unnamed_records(context, [id_ for id_ in records if id_ not in linked])
     documents = found["documents"].rows
@@ -159,6 +161,7 @@ def search_groups(
         context,
         {hit.record_id for hit in documents},
         {hit.receipt_id for kind in RECORDS for hit in found[kind].rows if hit.receipt_id},
+        document_uploads={hit.receipt_id or hit.record_id for hit in documents},
     )
     titles |= {document_id: view.get("title") for document_id, view in views.items()}
     answers = answers_606(
@@ -168,11 +171,17 @@ def search_groups(
     def row(kind: IndexKind, hit: Hit) -> dict[str, Any]:
         view = views.get(hit.record_id, {})
         activity = hit.record_id if kind in RECORDS else hit.expense_id
-        receipt_id = hit.record_id if kind == "documents" else hit.receipt_id
+        receipt_id = hit.receipt_id or (hit.record_id if kind == "documents" else None)
+        child = kind == "documents" and hit.draft_id == hit.record_id and hit.receipt_id != hit.record_id
         return {
             "id": hit.record_id,
             "kind": kind,
             "title": titles.get(hit.record_id),
+            "title_is_file_name": (
+                view.get("title_is_file_name", False)
+                if kind == "documents"
+                else linked.get(hit.record_id, {}).get("title_is_file_name", False)
+            ),
             "label": (view.get("bandeja_group") or {}).get("label"),
             "amount": _amount(hit),
             "media_type": media_types.get(receipt_id) if receipt_id else None,
@@ -188,7 +197,7 @@ def search_groups(
             }
             if hit.note
             else None,
-            "receipt_id": hit.receipt_id,
+            "receipt_id": None if child else hit.receipt_id,
             "draft_id": hit.draft_id,
             "expense_id": hit.expense_id,
         }

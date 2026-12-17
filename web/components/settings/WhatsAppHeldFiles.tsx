@@ -1,5 +1,7 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
+import { businessDay } from "@/lib/business-day";
 import { Briefcase, Check, ChevronDown, Inbox, LoaderCircle } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +15,6 @@ import { primaryButtonClass, secondaryButtonClass } from "@/components/business-
 import { dismissToast, showToast } from "@/components/business-app/foundation/toasts";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import { ToastViewport } from "@/components/business-app/foundation/ToastViewport";
-import { todayIso } from "@/components/business-app/business-format";
 import { dueDistance } from "@/lib/business-month-close";
 import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
 import { signalReads } from "@/lib/signal-reads";
@@ -37,7 +38,7 @@ const reasonKey: Record<WhatsAppHeldFile["reason"], string> = {
 
 function receivedAt(stamp: string, locale: string) {
   const date = new Date(stamp);
-  const distance = dueDistance(todayIso(date), todayIso());
+  const distance = dueDistance(businessDay(date), businessDay());
   const day = distance && distance.days <= 1 && distance.direction !== "future"
     ? new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-distance.days, "day")
     : date.toLocaleDateString(locale, { day: "numeric", month: "short" });
@@ -45,7 +46,7 @@ function receivedAt(stamp: string, locale: string) {
 }
 
 function expiry(stamp: string, t: TFunction) {
-  const distance = dueDistance(todayIso(new Date(stamp)), todayIso());
+  const distance = dueDistance(businessDay(new Date(stamp)), businessDay());
   if (!distance || distance.direction !== "future") return t("business.dossier.supporting.purge_today");
   if (distance.days === 1) return t("business.dossier.supporting.purge_tomorrow");
   return t("business.dossier.supporting.purge_in", { count: distance.days });
@@ -101,7 +102,7 @@ function BusinessPicker({ businesses, selected, disabled, onChoose }: {
       <button ref={b.space_id === active?.space_id ? initial : undefined} type="button" role="option" aria-selected={b.space_id === selected?.space_id}
         className={`flex w-full items-center gap-3 rounded-item text-left hover:bg-black/[.06] aria-selected:bg-black/[.06] dark:hover:bg-white/[.08] dark:aria-selected:bg-white/[.08] ${isBelowTablet ? "h-14 px-3" : "min-h-11 px-2.5"}`}
         onClick={() => { setOpen(false); onChoose(b); }}>
-        {isBelowTablet && <BusinessIcon />}<span className="min-w-0 flex-1 truncate">{b.name}</span>
+        {isBelowTablet && <BusinessIcon />}<CutText wrapOnTouch inAction text={b.name} className="min-w-0 flex-1 truncate" />
         {selected?.space_id === b.space_id && <Check size={18} aria-hidden="true" className="text-[var(--cuadrao-green)]" />}
       </button>
     </li>)}
@@ -112,7 +113,7 @@ function BusinessPicker({ businesses, selected, disabled, onChoose }: {
     <button ref={trigger} data-held-control="" type="button" aria-label={label} aria-expanded={open} aria-haspopup="listbox" aria-controls={open ? id : undefined}
       className={`flex min-h-11 w-full items-center gap-2 rounded-item border border-[#7d8a84] bg-white px-3 text-left disabled:opacity-50 dark:border-white/25 dark:bg-transparent ${FOCUS_RING}`}
       disabled={disabled} onClick={toggle} onKeyDown={event => { if (event.key === "ArrowDown" && !open) { event.preventDefault(); toggle(); } }}>
-      <span className={`min-w-0 flex-1 truncate ${selected ? "" : "text-[#56635e] dark:text-white/70"}`}>{selected?.name ?? label}</span>
+      <CutText wrapOnTouch inAction text={selected?.name ?? label} className={`min-w-0 flex-1 truncate ${selected ? "" : "text-[#56635e] dark:text-white/70"}`} />
       <ChevronDown size={18} aria-hidden="true" className="shrink-0"/>
     </button>
     {open && (isBelowTablet

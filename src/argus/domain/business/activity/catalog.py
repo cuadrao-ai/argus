@@ -28,7 +28,7 @@ from argus.domain.business.roles import BusinessRole
 
 Audience = Literal["member", "manager"]
 Path = tuple[str | int, ...]
-Detail = Literal["role", "personal", "include", "decision", "channel"]
+Detail = Literal["role", "personal", "include", "decision", "channel", "count"]
 
 
 class EventRow(TypedDict):
@@ -92,6 +92,7 @@ CATALOG: Mapping[str, ActionSpec] = MappingProxyType(
         # Historical receipts remain readable after the command was retired.
         "reopen_draft": ActionSpec("records", "approvals", object=_DRAFT),
         "capture_note": ActionSpec("records", "edits", object=_DRAFT),
+        "create_receipt_documents": ActionSpec("documents", "files", object=_DRAFT, detail="count"),
         "add_part": ActionSpec("documents", "files", object=_DRAFT),
         "join_parts": ActionSpec("documents", "files", object=_DRAFT),
         "separate_parts": ActionSpec("documents", "files", object=_DRAFT),
@@ -169,6 +170,7 @@ _DETAILS: Mapping[Detail, Path] = MappingProxyType(
         "include": ("command", "request", "include"),
         "decision": ("command", "request", "decision"),
         "channel": ("command", "channel"),
+        "count": ("outcome", "draft_ids"),
     }
 )
 
@@ -293,6 +295,8 @@ def _detail(row: EventRow, detail: Detail) -> dict[str, Any]:
             return {}
     if detail == "decision":
         return {"decision": value} if value in get_args(DuplicateDecision) else {}
+    if detail == "count":
+        return {"count": len(value)} if isinstance(value, list) and value else {}
     if detail == "channel":
         return {"channel": value} if value in get_args(UploadChannel) else {}
     return {detail: value} if isinstance(value, bool) else {}

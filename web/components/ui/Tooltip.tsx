@@ -12,6 +12,7 @@ type TooltipProps = {
     React.HTMLAttributes<HTMLElement> & React.RefAttributes<HTMLElement>
   >;
   side?: TooltipSide;
+  focusParent?: boolean;
 };
 
 /** A passing cursor shows nothing; a hover that stays this long does. */
@@ -63,7 +64,7 @@ function passRef(ref: React.Ref<HTMLElement> | undefined, node: HTMLElement | nu
  * and shifts to stay on screen, and leaves on mouse leave, focus out, Escape,
  * a tap outside or a scroll. Keyboard focus shows it; a mouse click does not.
  */
-export function Tooltip({ content, children, side = "right" }: TooltipProps) {
+export function Tooltip({ content, children, side = "right", focusParent = false }: TooltipProps) {
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<TooltipPlacement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,14 +78,26 @@ export function Tooltip({ content, children, side = "right" }: TooltipProps) {
     setOpen(false);
     setPlacement(null);
   }, []);
-  const show = () => {
+  const show = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setOpen(true), TOOLTIP_DELAY_MS);
-  };
+  }, []);
 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
+
+  useEffect(() => {
+    const parent = focusParent ? triggerRef.current?.parentElement?.closest("button, a[href], [tabindex]") : undefined;
+    if (!parent) return;
+    const onFocus = () => { if (parent.matches(":focus-visible")) show(); };
+    parent.addEventListener("focus", onFocus);
+    parent.addEventListener("blur", hide);
+    return () => {
+      parent.removeEventListener("focus", onFocus);
+      parent.removeEventListener("blur", hide);
+    };
+  }, [focusParent, hide, show]);
 
   // Measure the real bubble, then place it; it renders hidden for that one frame.
   useLayoutEffect(() => {
@@ -158,11 +171,11 @@ export function Tooltip({ content, children, side = "right" }: TooltipProps) {
             position: "fixed",
             top: placement?.top ?? 0,
             left: placement?.left ?? 0,
-            maxWidth: TOOLTIP_MAX_WIDTH_PX,
+            maxWidth: `min(${TOOLTIP_MAX_WIDTH_PX}px, calc(100vw - ${EDGE_PX * 2}px))`,
             visibility: placement ? "visible" : "hidden",
             zIndex: 9999,
           }}
-          className="pointer-events-none w-max whitespace-pre-line rounded-item border border-[#DCE0DA] bg-white px-2.5 py-1.5 text-[13px] font-medium leading-[18px] text-[#172b26] dark:border-white/10 dark:bg-[#1f2225] dark:text-white"
+          className="pointer-events-none w-max min-w-0 whitespace-pre-line [overflow-wrap:anywhere] rounded-item border border-[#DCE0DA] bg-white px-2.5 py-1.5 text-[13px] font-medium leading-[18px] text-[#172b26] dark:border-white/10 dark:bg-[#1f2225] dark:text-white"
         >
           {content}
           <span

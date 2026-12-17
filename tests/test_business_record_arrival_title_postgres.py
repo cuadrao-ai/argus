@@ -104,6 +104,8 @@ def test_full_reviewed_title_survives_approval_and_finds_the_saved_record(
     detail = listos._get(rig, f"/business/receipts/{receipt}")
     assert (detail["merchant"], detail["title"]) == (counterparty, counterparty)
     assert [hit["title"] for hit in pending] == [reviewed["title"]] == [counterparty]
+    assert detail["title_is_file_name"] is reviewed["title_is_file_name"] is False
+    assert [hit["title_is_file_name"] for hit in pending] == [False]
     approved = listos._approve_alone(rig, {**item, "version": reviewed["version"]})
     assert approved.status_code == 200, approved.text
     activity = approved.json()["approval_result"]["activity_id"]
@@ -143,12 +145,17 @@ def test_registros_names_a_file_without_making_it_the_supplier(web) -> None:  # 
     assert reviewed.status_code == 200, reviewed.text
     filename = receipt["filename"]
     assert filename and reviewed.json()["title"] == filename
+    assert reviewed.json()["title_is_file_name"] is True
     documents._approve(web, draft, "record_expense")
 
     report = _report(web)
-    assert listos._row(web, receipt["id"])["title"] == filename
+    row = listos._row(web, receipt["id"])
+    assert (row["title"], row["title_is_file_name"]) == (filename, True)
     [saved_hit] = listos._get(web, "/business/search", q=filename)["groups"][0]["rows"]
-    assert saved_hit["title"] == filename
+    assert (saved_hit["title"], saved_hit["title_is_file_name"]) == (filename, True)
+    assert "title_is_file_name" not in report
+    [expense] = listos._get(web, "/business/expenses", **{"from": day, "to": day})["items"]
+    assert "title_is_file_name" not in expense
     assert report["counterparty"] is None
     _, [record], _ = _export(web)
     assert record["Proveedor"] == ""

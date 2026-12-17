@@ -111,3 +111,24 @@ test("the fixture lists uncapped IDs for the same sale matches shown in the pale
   expect(matches?.ventas?.slice(0, 5)).toEqual(sales?.rows.map(({ id }) => id));
   expect(await source.searchListMatches?.("bandeja", "boletin")).toEqual({ documents: [], email_deliveries: ["email-boletin"] });
 });
+
+test("Search opens accepted and deleted children by draft; the parent still opens by upload", async () => {
+  const { searchKindGroups } = await import("@/components/business-app/business-search-groups");
+  const { searchRow } = await import("./fixtures/grouped-business-search");
+  const { translate } = await import("./support/i18n-instance");
+  const i18n = await translate("es-419");
+  const opened: unknown[] = [];
+  const [group] = searchKindGroups({ t: i18n.t, locale: "es-419", openPanel: target => opened.push(target) }, "lote", {
+    groups: [{ kind: "documents", total: 3, rows: [
+      searchRow("documents", "child-accepted", { draft_id: "child-accepted", receipt_id: null, label: "accepted" }),
+      searchRow("documents", "child-deleted", { draft_id: "child-deleted", receipt_id: null }),
+      searchRow("documents", "original-upload", { draft_id: "parent-draft", receipt_id: "original-upload" }),
+    ] }],
+  });
+  group.hits.forEach(hit => hit.open?.());
+  expect(opened).toEqual([
+    { kind: "draft", draftId: "child-accepted", list: "inbox" },
+    { kind: "draft", draftId: "child-deleted", list: "inbox" },
+    { kind: "receipt", receiptId: "original-upload", list: "inbox" },
+  ]);
+});

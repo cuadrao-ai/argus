@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { Check, Eye, File, Loader2, Pencil, Unlink, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,7 +12,8 @@ import { reportFailure } from "@/lib/business-reporting-wire";
 import { personName } from "@/lib/person-name";
 import { resolveLanguage } from "@/lib/language-features";
 import type { DossierDetailsCard } from "../BusinessWorkspace";
-import { formatDate, todayIso } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatDate } from "../business-format";
 import { NOTE_LIMIT, noteLength, withinNoteLimit } from "../NoteCount";
 import { receiptFileAccept, receiptFileWithType } from "../receipt-file";
 import { latestNoteChange } from "./annotation-history";
@@ -111,7 +113,7 @@ export function DossierNoteCard({ busy, dossier, detailsCard, entryVisit = 0, on
   const title = t("business.dossier.note.title");
   const when = latest ? new Date(latest.created_at) : null;
   const name = latest ? personName(t, latest.actor) : "";
-  const today = when?.toDateString() === new Date().toDateString();
+  const today = Boolean(when && !Number.isNaN(when.getTime()) && businessDay(when) === businessDay());
   const date = when && !Number.isNaN(when.getTime()) ? formatDate(when, locale, { day: "numeric", month: "short", year: "numeric" }) : null;
   const meta = date && (
     <time className={styles.cardMeta} dateTime={latest?.created_at}>
@@ -164,7 +166,7 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
   const fromEntry = detailsCard === "support";
   const landing = useCardLanding(fromEntry, entryVisit);
   const now = new Date();
-  const today = todayIso(now);
+  const today = businessDay(now);
   const files = dossier?.supporting_files?.flatMap((file) => {
     const purge = file.state === "unlinked" && file.purge_at ? new Date(file.purge_at) : null;
     return file.state === "linked" || (file.restore_available && purge && purge.getTime() > now.getTime()) ? [{ file, purge }] : [];
@@ -174,8 +176,11 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
     if (!Number.isFinite(nextPurge)) return;
     const refresh = () => setClockTick((tick) => tick + 1);
     const current = new Date();
-    const midnight = new Date(current).setHours(24, 0, 0, 0);
-    const timer = window.setTimeout(refresh, Math.max(0, Math.min(nextPurge, midnight) - current.getTime()));
+    const today = businessDay(current);
+    const [year, month, day] = today.split("-").map(Number);
+    const boundary = new Date(Date.UTC(year, month - 1, day + 1));
+    while (businessDay(boundary) === today) boundary.setUTCHours(boundary.getUTCHours() + 1);
+    const timer = window.setTimeout(refresh, Math.max(0, Math.min(nextPurge, boundary.getTime()) - current.getTime()));
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
@@ -224,14 +229,14 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
           const selected = !purge && selectedSupportingSourceId === file.source_id;
           const action = purge ? "restore" : "unlink";
           const linkChange = purge ? onRestore : file.unlink_available ? onUnlink : undefined;
-          const days = purge ? dueDistance(todayIso(purge), today)?.days : undefined;
+          const days = purge ? dueDistance(businessDay(purge), today)?.days : undefined;
           const deadline = days === 0 ? t("business.dossier.supporting.purge_today")
             : days === 1 ? t("business.dossier.supporting.purge_tomorrow")
             : days !== undefined ? t("business.dossier.supporting.purge_in", { count: days }) : null;
           return (
             <li key={file.source_id} className={`group rounded-item ${annotation.supportFile}`} data-selected={selected || undefined} data-pending-purge={Boolean(purge) || undefined}>
               <File size={16} className={styles.icon} aria-hidden="true" />
-              <span className={annotation.filename} title={name}>{name}</span>
+              <CutText wrapOnTouch fileName text={name} className={annotation.filename} />
               {file.size_bytes != null ? <span className={annotation.status}>{dossierFileSize(file.size_bytes, locale)}</span> : null}
               <span className={purge ? annotation.fileActions : `${annotation.fileActions} ${pointer.rowActions}`}>
                 {viewableFiles?.some(item => item.source_id === file.source_id) && onViewFile ? <button type="button" className={styles.pen} title={t("business.dossier.supporting.view")} aria-label={t("business.dossier.supporting.view_named", { name })} aria-pressed={selected} onClick={() => onViewFile(file.source_id)}><Eye size={16} aria-hidden="true" /></button> : null}

@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 
+from argus.domain.business import receipt_documents
 from argus.domain.business.actions import plans
 from argus.domain.business.actions.facts import facts_of
 from argus.domain.business.annotations import OWN_SOURCE_SQL, save_annotation
@@ -25,7 +26,10 @@ from argus.domain.business.authority import (
     Authorization,
     BusinessAuthority,
 )
-from argus.domain.business.config import business_receipt_parts_enabled
+from argus.domain.business.config import (
+    business_receipt_documents_enabled,
+    business_receipt_parts_enabled,
+)
 from argus.domain.business.contracts.actions import Applied
 from argus.domain.business.contracts.facts import BusinessFacts
 from argus.domain.business.contracts.parts import (
@@ -47,6 +51,7 @@ from argus.domain.ingestion.documents.failures import repeats
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     DocumentExtractionError,
+    several_receipts,
 )
 from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 from argus.domain.ingestion.documents.preparation import require_page_limit, source_pages
@@ -109,23 +114,36 @@ _SCOPED_FILES = (
 )
 
 
-def _alone(tx: ActionTransaction, ids: Sequence[UUID]) -> set[UUID]:
+def _alone(tx: ActionTransaction, ids: Sequence[UUID], *, adding: bool) -> set[UUID]:
     """The records whose document is one stored file of their own that can be
     read with another: a PDF or a photo, with no read running on it, whose
     last read did not end on a code no later read changes."""
 
+    enabled = business_receipt_documents_enabled()
+    family_columns = (
+        " d.batch->'receipt_count' as receipt_count,f.child_draft_id is not null as receipt_document,"
+        if enabled else ""
+    )
+    family_join = (
+        " left join public.business_receipt_documents f"
+        " on f.child_draft_id=l.draft_id and f.space_id=l.space_id" if enabled else ""
+    )
+    keep = (
+        " and not argus_private.business_receipt_document_siblings("
+        "l.space_id,s.connection_id,l.draft_id,o.draft_id)"
+        if enabled and adding else ""
+    )
     found: dict[UUID, list[dict]] = {}
     for row in tx.rows(
-        "select l.draft_id,l.receipt_part,d.draft,"
+        "select l.draft_id,l.receipt_part,d.draft," + family_columns +
         " exists(select 1 from public.business_draft_sources o where o.space_id=l.space_id"
-        " and o.source_id=l.source_id and o.draft_id<>l.draft_id) as shared"
-        + _FROM_FILES + " where l.draft_id=any(%s) and" + _SCOPED_FILES,
+        " and o.source_id=l.source_id and o.draft_id<>l.draft_id" + keep + ") as shared"
+        + _FROM_FILES + family_join + " where l.draft_id=any(%s) and" + _SCOPED_FILES,
         (list(ids), tx.context.actor.space_id, tx.context.owner_id),
     ):
         found.setdefault(row["draft_id"], []).append(row)
-    return {
-        draft_id
-        for draft_id, (row, *others) in found.items()
+    eligible = {
+        draft_id: row for draft_id, (row, *others) in found.items()
         if not others
         and not row["receipt_part"]
         and not row["shared"]
@@ -134,12 +152,23 @@ def _alone(tx: ActionTransaction, ids: Sequence[UUID]) -> set[UUID]:
         and row["draft"]["status"] in ("saved", "review_ready", "needs_attention")
         and not repeats(row["draft"].get("error_code"))
     }
+    children = receipt_documents.child_reads(
+        tx, [key for key, row in eligible.items() if row.get("receipt_document")]
+    ) if adding else {}
+    return {
+        key for key, row in eligible.items()
+        if (
+            str(key) in children and children[str(key)].evidence.area is not None
+            if row.get("receipt_document") else not several_receipts(row.get("receipt_count"))
+        )
+    }
 
 
 def joinable(
     tx: ActionTransaction,
     facts: Mapping[str, BusinessFacts],
     senders: Mapping[str, str | None] | None = None,
+    *, adding: bool = False,
 ) -> set[str]:
     """The records a person may join to another file, of the open records
     whose facts are given. The one rule: the list, the record view and both
@@ -153,7 +182,7 @@ def joinable(
 
     if not facts or not _member(tx) or not reading_on(tx):
         return set()
-    alone = _alone(tx, [UUID(key) for key in facts])
+    alone = _alone(tx, [UUID(key) for key in facts], adding=adding)
     wanted = [
         key
         for key, record in facts.items()
@@ -166,8 +195,10 @@ def joinable(
     return {key for key in wanted if sender_refusal(senders[key]) is None}
 
 
-def require_joinable(tx: ActionTransaction, events: Sequence[ImportEvent]) -> None:
-    allowed = joinable(tx, {event.id: facts_of(event) for event in events})
+def require_joinable(
+    tx: ActionTransaction, events: Sequence[ImportEvent], *, adding: bool = False,
+) -> None:
+    allowed = joinable(tx, {event.id: facts_of(event) for event in events}, adding=adding)
     if any(event.id not in allowed for event in events):
         raise ActionError("invalid_input", "business_parts_unavailable")
 

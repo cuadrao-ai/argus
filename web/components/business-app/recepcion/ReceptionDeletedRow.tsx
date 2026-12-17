@@ -5,7 +5,7 @@ import { personName } from "@/lib/person-name";
 import { formatRelativeTime, formatTimestamp } from "../business-format";
 import { documentPurgeDistance, PurgeDocumentButton, RestoreDocumentButton } from "../DocumentDeleteControls";
 import type { BusinessPanelState } from "../BusinessWorkspace";
-import ReceptionCutText from "./ReceptionCutText";
+import CutText from "@/components/ui/CutText";
 import { receptionTarget, rowDeleteTarget, type ReceptionRow } from "./reception-model";
 import styles from "./reception.module.css";
 
@@ -28,9 +28,9 @@ export default function ReceptionDeletedRow({ row, title, openPanel }: { row: Re
     : lastDay ? t("business.document_delete.purge_today")
     : t("business.document_delete.purge_at", { date: formatTimestamp(deletion.purge_at, locale) });
   return <li className={styles.deletedRow} data-testid="deleted-document-row">
-    <ReceptionCutText text={title} className={styles.deletedName} />
+    <CutText text={title} className={styles.deletedName} />
     <span className={`${styles.deletedMeta} ${styles.deletedPrevious}`}>{t(deletion.previous_state.group ? `business.document_delete.previous.${deletion.previous_state.group}` : "business.nav.transactions")}</span>
-    <span className={styles.deletedActor} data-testid="deleted-actor"><ReceptionCutText text={personName(t, deletion.actor)} className={styles.deletedActorName} /><time className={styles.deletedMeta} dateTime={deletion.at}>{formatRelativeTime(deletion.at, locale)}</time></span>
+    <span className={styles.deletedActor} data-testid="deleted-actor"><CutText text={personName(t, deletion.actor)} className={styles.deletedActorName} /><time className={styles.deletedMeta} dateTime={deletion.at}>{formatRelativeTime(deletion.at, locale)}</time></span>
     <time className={styles.deletedMeta} dateTime={deletion.purge_at} data-testid="purge-countdown" data-last-day={lastDay}><span className={styles.purgeLead}>{t("business.document_delete.columns.purge")} </span>{deadline}</time>
     <span className={styles.deletedActions}><button type="button" className={styles.viewAction} onClick={() => openPanel(target)}>{t("business.document_delete.view")}</button>{document.restore_available ? <RestoreDocumentButton id={row.id} target={target} className={styles.restoreAction} /> : null}{document.restore_available ? <PurgeDocumentButton target={rowDeleteTarget(row, "", title)} className={styles.trashAction} /> : null}</span>
   </li>;

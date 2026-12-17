@@ -1,6 +1,6 @@
+import { businessDay } from "@/lib/business-day";
 import { apiFetch, type AccountRequestOptions } from "@/lib/argus-api-transport";
 import type { BusinessAccount, BusinessExpense, BusinessOverview, BusinessWorkspaceInfo } from "@/lib/business-api";
-import { todayIso } from "../business-format";
 import { expensePanel } from "../business-expense-target";
 import { recordFiscalMark } from "../business-ui";
 import {
@@ -296,7 +296,7 @@ function decisionRequest(decision: Decision): Readonly<{ path: string; method: s
 export function createBankTransaccionesSource(fetchJson: Fetch = apiFetch, records?: TransaccionesSource): TransaccionesSource {
   return {
     async load(request) {
-      const query = new URLSearchParams({ period_start: request.from, period_end: request.to ?? todayIso(), segment: request.segment });
+      const query = new URLSearchParams({ period_start: request.from, period_end: request.to ?? businessDay(), segment: request.segment });
       if (request.currency) query.set("currency", request.currency);
       if (request.limit) query.set("limit", String(request.limit));
       if (request.cursor) query.set("cursor", request.cursor);

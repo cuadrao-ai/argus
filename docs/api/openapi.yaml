@@ -2378,6 +2378,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/create-documents:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReceiptDocuments'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedReceiptDocuments'
+        '403':
+          description: The caller cannot prepare documents in this Business.
+        '404':
+          description: The feature is off or the parent does not exist in this Business.
+        '409':
+          description: The version changed or the key names a different command.
+        '422':
+          description: The selection cannot be made.
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/current-note:
     put:
       tags:
@@ -9117,6 +9178,7 @@ components:
           - restore_document
           - purge_document
           - capture_note
+          - create_receipt_documents
           - prepare_attachment
           - add_part
           - join_parts
@@ -9203,6 +9265,11 @@ components:
           anyOf:
           - type: string
             const: whatsapp
+          - type: 'null'
+        count:
+          anyOf:
+          - type: integer
+            minimum: 1.0
           - type: 'null'
       additionalProperties: false
       type: object
@@ -10439,6 +10506,14 @@ components:
             - approve
           type: array
           uniqueItems: true
+        document_list:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptDocumentList'
+          - type: 'null'
+        document_origin:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptDocumentOrigin'
+          - type: 'null'
         add_part_available:
           type: boolean
           default: false
@@ -10472,6 +10547,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -11796,6 +11875,24 @@ components:
       - nickname
       - type
       - currency
+    CreateReceiptDocuments:
+      properties:
+        version:
+          type: integer
+          minimum: 1.0
+        document_indexes:
+          items:
+            type: integer
+            minimum: 1.0
+          type: array
+          maxItems: 300
+          minItems: 1
+          uniqueItems: true
+      additionalProperties: false
+      type: object
+      required:
+      - version
+      - document_indexes
     CreateView:
       properties:
         name:
@@ -11826,6 +11923,17 @@ components:
       type: object
       required:
       - name
+    CreatedReceiptDocuments:
+      properties:
+        draft_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - draft_ids
     Crop:
       properties:
         mode:
@@ -12490,6 +12598,14 @@ components:
             - approve
           type: array
           uniqueItems: true
+        document_list:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptDocumentList'
+          - type: 'null'
+        document_origin:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptDocumentOrigin'
+          - type: 'null'
         add_part_available:
           type: boolean
           default: false
@@ -12523,6 +12639,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -16491,6 +16611,7 @@ components:
           - added
           - joined
           - separated
+          - document_created
         other_receipt_id:
           type: string
           format: uuid
@@ -17233,6 +17354,32 @@ components:
       - bandeja_listo_count
       - bandeja_attention_count
       - por_igualar_count
+    ReceiptArea:
+      properties:
+        left:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        top:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        right:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        bottom:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+      additionalProperties: false
+      type: object
+      required:
+      - left
+      - top
+      - right
+      - bottom
+      description: A document's bounds in the original, oriented page's coordinates.
     ReceiptDetail:
       properties:
         join_available:
@@ -17265,6 +17412,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         activity:
           anyOf:
           - $ref: '#/components/schemas/ReceiptActivity'
@@ -17284,6 +17435,10 @@ components:
           - whatsapp
           - email
         filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+        source_receipt_id:
           anyOf:
           - type: string
           - type: 'null'
@@ -17316,6 +17471,7 @@ components:
             enum:
             - confirmed
             - dismissed
+          - type: 'null'
         error_code:
           anyOf:
           - type: string
@@ -17494,6 +17650,118 @@ components:
       - evidence
       - missing_fields
       - preview_media_type
+    ReceiptDocumentList:
+      properties:
+        create_available:
+          type: boolean
+        converted:
+          type: boolean
+        documents:
+          items:
+            $ref: '#/components/schemas/ReceiptDocumentRow'
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - create_available
+      - converted
+      - documents
+    ReceiptDocumentOrigin:
+      properties:
+        parent_draft_id:
+          type: string
+          format: uuid
+        index:
+          type: integer
+          minimum: 1.0
+        count:
+          type: integer
+          minimum: 2.0
+        page:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+        area:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptArea'
+          - type: 'null'
+        siblings:
+          items:
+            $ref: '#/components/schemas/ReceiptDocumentSibling'
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - parent_draft_id
+      - index
+      - count
+      - page
+      - siblings
+    ReceiptDocumentRow:
+      properties:
+        index:
+          type: integer
+          minimum: 1.0
+        page:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+        merchant:
+          anyOf:
+          - type: string
+          - type: 'null'
+        occurred_on:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+        amount:
+          anyOf:
+          - type: string
+          - type: 'null'
+        currency:
+          anyOf:
+          - type: string
+          - type: 'null'
+        draft_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        bandeja_group:
+          anyOf:
+          - $ref: '#/components/schemas/BandejaStanding'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - index
+      - page
+    ReceiptDocumentSibling:
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+        name:
+          description: Current counterparty name on the sibling draft, not the original read.
+          anyOf:
+          - type: string
+          - type: 'null'
+        page:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+        area:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptArea'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - draft_id
+      - name
+      - page
+      - area
     ReceiptEvidence:
       properties:
         merchant:
@@ -17827,6 +18095,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         activity:
           anyOf:
           - $ref: '#/components/schemas/ReceiptActivity'
@@ -17846,6 +18118,10 @@ components:
           - whatsapp
           - email
         filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+        source_receipt_id:
           anyOf:
           - type: string
           - type: 'null'
@@ -17878,6 +18154,7 @@ components:
             enum:
             - confirmed
             - dismissed
+          - type: 'null'
         error_code:
           anyOf:
           - type: string
@@ -19746,6 +20023,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         label:
           anyOf:
           - type: string

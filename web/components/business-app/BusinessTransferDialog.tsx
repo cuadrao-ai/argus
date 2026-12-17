@@ -33,7 +33,7 @@ const alertTextClass = "text-[#9e2f39] dark:text-[#ec9aa0]";
 function AcceptTitle({ businessName }: { businessName: string }) {
   const { t } = useTranslation();
   const [before, after = ""] = t("business.lifecycle.transfer.accept_title", { businessName: NAME_SLOT }).split(NAME_SLOT);
-  return <span>{before}<strong className="font-bold">{businessName}</strong>{after}</span>;
+  return <span>{before}<strong className="font-bold [overflow-wrap:anywhere]">{businessName}</strong>{after}</span>;
 }
 
 function Spinner() {

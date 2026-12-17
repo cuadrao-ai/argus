@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterAll, beforeAll, describe, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, mock, setSystemTime, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ReactNode } from "react";
 import type { DateFieldContext } from "@/components/business-app/foundation/DatePicker";
@@ -114,11 +114,12 @@ describe("the single-date picker", () => {
   });
 
   test("Hoy and Ayer choose today and yesterday and close the month", async () => {
-    const { todayIso } = await import("@/components/business-app/business-format");
+    const { businessDay } = await import("@/lib/business-day");
     const changes: (string | null)[] = [];
     const page = await picker("2026-10-14", (iso) => changes.push(iso));
-    const now = new Date();
-    const yesterday = todayIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+    const today = businessDay();
+    const yesterday = new Date(`${today}T00:00:00Z`);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
     await page.act(async () => { page.trigger.click(); });
     const ayer = [...page.dialog()!.querySelectorAll("button")].find((button) => button.textContent === "Ayer")!;
     await page.act(async () => { ayer.click(); });
@@ -126,7 +127,7 @@ describe("the single-date picker", () => {
     await page.act(async () => { page.trigger.click(); });
     const hoy = [...page.dialog()!.querySelectorAll("button")].find((button) => button.textContent === "Hoy")!;
     await page.act(async () => { hoy.click(); });
-    assert.deepEqual(changes, [yesterday, todayIso()]);
+    assert.deepEqual(changes, [yesterday.toISOString().slice(0, 10), today]);
     assert.ok(document.activeElement === page.trigger);
     await page.close();
   });
@@ -334,28 +335,23 @@ describe("the document date offers the upload year when the server says to check
   });
 
   test("near midnight no day shifts", async () => {
-    const originalZone = process.env.TZ;
-    process.env.TZ = "America/Santo_Domingo";
-    try {
-      const changes: (string | null)[] = [];
-      const page = await picker("2024-12-31", (iso) => changes.push(iso), { kind: "document", uploadYear: 2025, yearToCheck: true });
-      await page.act(async () => { page.trigger.click(); });
-      assert.match(note(page)?.textContent ?? "", /Subido en 2025/);
-      await page.act(async () => { buttonNamed(note(page)!, "Usar 31 Dic 2025")!.click(); });
-      assert.deepEqual(changes, ["2025-12-31"]);
-      assert.equal(page.input.value, "31 Dic 2025");
-      await page.act(async () => { page.input.focus(); });
-      await page.type(page.input, "1/1/26");
-      assert.deepEqual(changes.at(-1), "2026-01-01");
-      await page.act(async () => { page.input.blur(); });
-      assert.equal(page.input.value, "1 Ene 2026");
-      await page.act(async () => { page.trigger.click(); });
-      await page.act(async () => { page.day("2026-01-01").click(); });
-      assert.deepEqual(changes.at(-1), "2026-01-01", "picking the first day keeps it");
-      await page.close();
-    } finally {
-      if (originalZone === undefined) delete process.env.TZ; else process.env.TZ = originalZone;
-    }
+    setSystemTime(new Date("2026-01-01T03:59:00Z"));
+    const changes: (string | null)[] = [];
+    const page = await picker("2024-12-31", (iso) => changes.push(iso), { kind: "document", uploadYear: 2025, yearToCheck: true });
+    await page.act(async () => { page.trigger.click(); });
+    assert.match(note(page)?.textContent ?? "", /Subido en 2025/);
+    await page.act(async () => { buttonNamed(note(page)!, "Usar 31 Dic 2025")!.click(); });
+    assert.deepEqual(changes, ["2025-12-31"]);
+    assert.equal(page.input.value, "31 Dic 2025");
+    await page.act(async () => { page.input.focus(); });
+    await page.type(page.input, "1/1/26");
+    assert.deepEqual(changes.at(-1), "2026-01-01");
+    await page.act(async () => { page.input.blur(); });
+    assert.equal(page.input.value, "1 Ene 2026");
+    await page.act(async () => { page.trigger.click(); });
+    await page.act(async () => { page.day("2026-01-01").click(); });
+    assert.deepEqual(changes.at(-1), "2026-01-01", "picking the first day keeps it");
+    await page.close();
   });
 });
 

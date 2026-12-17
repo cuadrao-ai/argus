@@ -162,7 +162,7 @@ export default function BusinessFiscalProfile({ profile, save, saveLegalName, on
             {t("business.settings.profile_use_legal_name_placeholder", { name: offered })}
           </button>
         ) : null}
-        {confirming && kind ? <p data-testid="legal-name-confirm" className="text-[14px] leading-relaxed text-[#56635e] dark:text-white/70">{t(`business.dgii.legal_name.confirm_on_save_${kind}`, { business: shownName })}</p> : null}
+        {confirming && kind ? <p data-testid="legal-name-confirm" className="[overflow-wrap:anywhere] text-[14px] leading-relaxed text-[#56635e] dark:text-white/70">{t(`business.dgii.legal_name.confirm_on_save_${kind}`, { business: shownName })}</p> : null}
         {problem && !problem.field ? (
           <div role="alert" className="flex items-start gap-2 text-[14px] leading-relaxed text-[#9e2f39] dark:text-[#ec9aa0]">
             <AlertCircle className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />

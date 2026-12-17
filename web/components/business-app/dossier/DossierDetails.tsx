@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { useTranslation } from "react-i18next";
 import type { ReceiptPartOrigin, ReceiptSummary } from "@/lib/business-api";
 import type { BusinessDossier, RecordOrigin } from "@/lib/business-dossier";
@@ -19,7 +20,7 @@ function Row({ fact, label, value, icon }: { fact: string; label: string; value:
     <li className={styles.row} data-fact={fact}>
       <span className={styles.label}>{label}</span>
       <span className={styles.slot}>{icon ? <span className={styles.icon}>{icon}</span> : null}</span>
-      <span className={styles.value} data-empty={value ? undefined : true}>{value || t("business.dossier.row.no_data")}</span>
+      <CutText wrapOnTouch fileName={fact === "filename"} className={styles.value} data-empty={value ? undefined : true} text={value || t("business.dossier.row.no_data")} />
       <span className={styles.actions} />
     </li>
   );

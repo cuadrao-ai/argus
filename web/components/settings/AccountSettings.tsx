@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleCheck } from "lucide-react";
@@ -267,7 +268,7 @@ function OwnedBusinesses({ businesses, lifecycleControls, onLeave }: { businesse
         {shown.map((business, index) => (
           <li key={business.business_id} className={index > 0 ? divided : undefined}>
             <a href={href} data-testid="account-owned-business" onClick={(event) => void open(event, business.business_id)} className={rowClass}>
-              <span className="min-w-0 flex-1 truncate">{formatBusinessName(business.business_name, t("business.overview.title", "My business"))}</span>
+              <CutText wrapOnTouch text={formatBusinessName(business.business_name, t("business.overview.title", "My business"))} className="min-w-0 flex-1 truncate" />
               <ChevronRight className={`h-[18px] w-[18px] shrink-0 ${iconMuted}`} aria-hidden="true" />
             </a>
           </li>

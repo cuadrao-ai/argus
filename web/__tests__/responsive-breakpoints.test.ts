@@ -86,7 +86,9 @@ describe("responsive breakpoints", () => {
 const POINTER_AFFORDANCE_PATHS = [
   "components/business-app/dossier/dossier.module.css",
   "components/business-app/recepcion/reception.module.css",
+  "components/business-app/receipt-reading.module.css",
   "components/sidebar/pointerAffordances.module.css",
+  "components/ui/cut-text.module.css",
   "components/business-app/transacciones/transacciones-cells.module.css",
 ] as const;
 const pointerInventory = (paths: readonly string[]) => [...paths].sort();
@@ -97,7 +99,7 @@ describe("pointer capability stays an affordance concern", () => {
     expect(pointerInventory([...POINTER_AFFORDANCE_PATHS, "components/global-pointer.css"])).not.toEqual(pointerInventory(POINTER_AFFORDANCE_PATHS));
   });
 
-  test("only the cleared sidebar and document actions branch on the pointer", () => {
+  test("only the approved affordances branch on the pointer", () => {
     /*
      * Geometry follows the DESIGN.md widths. Pointer capability answers only
      * whether a hover affordance applies, so each one stays in its own CSS
@@ -137,11 +139,20 @@ describe("pointer capability stays an affordance concern", () => {
     const mediaBlocks = (source: string) => source.match(/@media[^{}]*\{(?:[^{}]|\{[^{}]*\})*\}/g)?.map((block) => block.replace(/\s+/g, " ").trim()) ?? [];
     const dossier = readFileSync(join(import.meta.dir, "../components/business-app/dossier/dossier.module.css"), "utf-8");
     expect(mediaBlocks(dossier).filter(block => /hover:|pointer:/.test(block))).toEqual([
+      "@media (hover:hover) { .documentRow:hover { background:var(--d-hover); } }",
       "@media (hover:hover) { button.value:hover { border-color:var(--d-field-line); background:var(--d-field); } }",
     ]);
     const reception = readFileSync(join(import.meta.dir, "../components/business-app/recepcion/reception.module.css"), "utf-8");
     expect(mediaBlocks(reception).filter(block => /hover:|pointer:/.test(block))).toEqual([
       "@media (hover:none) { .trashAction { opacity:1; } }",
+    ]);
+    const cutText = readFileSync(join(import.meta.dir, "../components/ui/cut-text.module.css"), "utf-8");
+    expect(mediaBlocks(cutText)).toEqual([
+      "@media (pointer:coarse) { span.wrapOnTouch { white-space:normal; overflow-wrap:anywhere; text-overflow:clip; } }",
+    ]);
+    const receiptViewer = readFileSync(join(import.meta.dir, "../components/business-app/receipt-reading.module.css"), "utf-8");
+    expect(mediaBlocks(receiptViewer).filter(block => /hover:|pointer:/.test(block))).toEqual([
+      "@media (pointer:coarse) { .mouseControls { display:none; } }",
     ]);
     expect(mediaBlocks(recordCells).filter(block => /hover:|pointer:/.test(block))).toEqual(approved);
     expect(mediaBlocks(recordCells + "\n@media (pointer:fine) { :global(body) { display:none; } }")).not.toEqual(approved);

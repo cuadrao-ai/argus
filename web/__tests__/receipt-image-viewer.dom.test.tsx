@@ -202,6 +202,17 @@ test("focused shortcuts, continuous pointer zoom, and double click respect zoom 
   } finally { await env.cleanup(); }
 });
 
+test("the one rotate button advances 90 degrees and returns to zero after four presses", async () => {
+  const env = await setup("rotate-button-cycle");
+  try {
+    assert.equal(env.well().dataset.rotation, "0");
+    for (const angle of ["90", "180", "270", "0"]) {
+      await env.click("Girar a la derecha");
+      assert.equal(env.well().dataset.rotation, angle);
+    }
+  } finally { await env.cleanup(); }
+});
+
 test("touch pinch follows the moving midpoint and pointer dragging pans oversized images", async () => {
   const env = await setup("touch");
   try {

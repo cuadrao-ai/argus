@@ -388,12 +388,15 @@ class ReceiptSummary(ReceiptPreview, _Wire):
     restore_available: bool = False
     id: str
     title: str | None
+    title_is_file_name: bool = False
     activity: ReceiptActivity | None = None
     bandeja: BandejaMembership | None = None
     bandeja_group: BandejaGroup | None = None
     # ``email`` is decided at the API boundary from the email queue.
     channel: Literal["web", "whatsapp", "email"]
     filename: str | None
+    # Only a created document needs a different ID to preview its original.
+    source_receipt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     # The sender's own words sent with the file (a WhatsApp caption), verbatim.
     source_text: str | None = None
     # Who brought it in, whatever the channel; null when nothing stored says.
@@ -401,7 +404,7 @@ class ReceiptSummary(ReceiptPreview, _Wire):
     media_type: str
     size_bytes: int
     received_at: datetime
-    status: ReceiptStatus
+    status: ReceiptStatus | None  # No receipt status for a converted document parent.
     error_code: str | None
     # Why a needs_attention receipt needs the owner; null otherwise.
     attention: Attention | None
@@ -634,6 +637,7 @@ class SearchRow(_Wire):
     id: str
     kind: IndexKind
     title: str | None
+    title_is_file_name: bool = False
     label: BandejaLabel | None
     amount: str | None
     currency: str | None

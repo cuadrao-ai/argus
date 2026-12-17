@@ -5,7 +5,8 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
 import { resolveLanguage } from "@/lib/language-features";
-import { formatDate, formatDay, todayIso } from "../business-format";
+import { businessDay } from "@/lib/business-day";
+import { formatDate, formatDay } from "../business-format";
 import { isoOf, monthOf, shiftDay, weeks } from "./DatePicker";
 import { createRangeDraft, dateInputFormat, parseRangeInput, PRESET_KEYS, presetRange, previewRange, reduceRangeDraft, shiftMonth, validDraftRange, type DateRange, type RangePreset } from "./range-picker-state";
 import styles from "./range-picker.module.css";
@@ -16,7 +17,7 @@ const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -
 export function useRangePickerDraft(initial: DateRange, onConfirm: (range: DateRange) => void, maxDays = 366, onAll?: () => void) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
-  const [state, dispatch] = useReducer((draft: ReturnType<typeof createRangeDraft>, action: Parameters<typeof reduceRangeDraft>[1]) => reduceRangeDraft(draft, action, locale), initial, (range) => createRangeDraft(range, locale, todayIso()));
+  const [state, dispatch] = useReducer((draft: ReturnType<typeof createRangeDraft>, action: Parameters<typeof reduceRangeDraft>[1]) => reduceRangeDraft(draft, action, locale), initial, (range) => createRangeDraft(range, locale, businessDay()));
   const word = (key: string) => t(`business.date_range.${key}`);
   const invalid = t("business.date_range.invalid_date", { format: dateInputFormat(locale) });
   const checks = useFieldChecks({
@@ -60,7 +61,7 @@ export default function RangePicker({ session, phone = false, embedded = false }
   const [mobileMonths, setMobileMonths] = useState(12);
   const columns = phone ? 1 : width >= 1160 ? 3 : width >= 830 ? 2 : 1;
   const monthCount = phone ? mobileMonths : columns;
-  const today = todayIso();
+  const today = businessDay();
   const preview = previewRange(state);
   const hovering = state.phase === "end" && state.hover !== null;
   useEffect(() => {

@@ -2108,6 +2108,66 @@ the person ID from the session and ignores `X-Business-Grant` for the dismiss
 route. Its response uses `Cache-Control: no-store`. If storage is unavailable,
 it returns 503 `business_guide_unavailable` with a request reference.
 
+### Business receipt documents
+
+`POST /business/drafts/{draft_id}/create-documents` takes
+`{version, document_indexes}` and `Idempotency-Key`. The indexes are one-based
+and unique. The parent must be an open draft with multiple receipts, and the caller
+must have `prepare` (Dueño, Admin or Editor). The response
+`{draft_ids}` names the newly created drafts in selection order.
+The same key and input replay the outcome. The existing version check and
+unique parent/index link prevent a second creation, including in a race.
+A live or restorable child already occupies its index. No tax approval takes
+place here. Each draft takes its printed facts from its own receipt entry.
+Unambiguous printed amount separators are normalized before projecting its
+amounts and item lines; ambiguous values stay blank. The stored read is unchanged.
+Only a uniquely matched transaction row supplies direction and kind hints.
+The type the person named on the original upload with `X-Document-Type` wins
+for each draft, as it does for a single upload. If no type was named, the
+usual detection decides. The type stays editable in review. The route is
+404 when the server switch is off.
+
+Under the switch, `GET /business/drafts/{draft_id}/dossier` can return
+`document_list` for a parent. It names the same original and the available
+creation action. Each row carries its index, page, read merchant, date, amount,
+currency and an optional created draft target. Its child status comes from
+the same rule as its Bandeja row. Only the existing roles with `approve`
+can delete the parent before any creation. Lector can read the same list and
+documents and cannot create or delete them. Before its first creation,
+the parent uses the existing document deletion and recovery rules. It
+does not offer record edits or approval. With the switch on, a pre-feature
+purchase list with no stored receipt count stays in Por resolver as
+`check_details`. It cannot join a Listos batch, and its legacy evidence
+and remainder still work, with no creation action or automatic reread.
+A new one-receipt read whose lines disagree with its total has the same
+review reason and purchase list. It never offers creation.
+
+On a child, the dossier's `document_origin` names the parent draft, the
+index and receipt count, and the page and optional normalized area. Its
+`siblings` lists only the other live documents created from that original,
+in receipt order, under the same Business access check. Each entry has
+`draft_id`, `name` (the child's current counterparty name or null), `page`
+and `area` (normalized bounds or null). No sibling list is sent with receipt
+documents off. A shared original's Registros result names the child draft,
+without a receipt ID.
+The parent is not a receipt list row after the first creation. Search and
+Actividad still open its parent list. Siblings at the same arrival appear
+in receipt order in Bandeja, the parent list and within each Search group.
+Unrelated Search hits keep their places. A direct receipt-detail answer (or
+a replayed upload summary) for this converted original keeps its identity
+but returns null `status`, `attention`, `error_code` and `bandeja_group`.
+The switch off never emits null `status`. Deleting, restoring or purging
+a child uses the existing endpoints with its own draft ID. Deleting the
+last live child hides the parent until one of its children is restored
+within the grace period. A converted parent cannot be restored directly.
+The conversion action in Actividad has a typed count and links to the parent.
+Only created-document rows in Bandeja, including Todos and Eliminados, carry
+`source_receipt_id`. Use it for `GET /business/receipts/{id}/preview` of the
+original. The row's `id` is the child draft ID, still the target for delete
+and restore. Pass that ID to the existing receipt read-acknowledgement route
+with the child's cursor; it advances only that child's read state, not a
+sibling's or the original's.
+
 ### Business receipt automatic reading and attention
 
 A member with `approve` can enable or disable scope version 3 `business_receipt_reading` for email, WhatsApp and upload together. The server stores the consenting member's identity, Business, consent generation and acceptance time. Existing WhatsApp consent does not satisfy it. Turning reading off revokes that generation and prevents new dispatch and result use. Receipt intake still saves the source unread. Reading never approves financial records.
@@ -4953,7 +5013,10 @@ accept path recorded.
   its link runs the check too, without loading the lists. `ETag` is in the
   CORS exposed headers.
 - GET `/api/v1/business/receipts/{id}` returns a `ReceiptDetail`. The summary, detail and
-  search hit include the same nullable `title`, including before a draft exists. `version` is
+  search hit include the same nullable `title`, including before a draft exists.
+  `title_is_file_name` is true only when that title comes from the original file
+  name rather than a counterparty; dossiers use the same rule.
+  `version` is
   the import event's version, and `0` while there is no purchase to review.
   `evidence` is what the receipt says, and corrections never change it.
   `missing_fields` lists the review fields still needed. A receipt nobody has

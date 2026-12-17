@@ -24,6 +24,7 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg.rows import dict_row
 
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.search import SearchQuery, parse
 from argus.domain.home_country import currency_codes
 from argus.domain.recording.currency import currency_exponent
@@ -104,6 +105,7 @@ def _matches(
     query: SearchQuery,
     kinds: Sequence[IndexKind],
     sender: str | None,
+    *, hide_converted_parent: bool = False,
 ) -> tuple[str, list[object]]:
     """The one set of matching rows, before presentation or a row limit."""
 
@@ -141,6 +143,12 @@ def _matches(
         params += [space_id, minor, currencies]
     if not branches:
         return "", []
+    hidden = (
+        "and not (i.kind='documents' and exists("
+        "select 1 from public.business_receipt_documents f"
+        " where f.space_id=i.space_id and f.parent_draft_id=i.draft_id))"
+        if hide_converted_parent else ""
+    )
     statement = f"""
         with matched as ({" union all ".join(branches)}),
         visible as (
@@ -149,6 +157,7 @@ def _matches(
             join {_INDEX} i on i.kind = m.kind and i.record_id = m.record_id
             where i.kind = any(%s)
             and (i.kind <> 'email_deliveries' or %s::text is null or i.sender = %s)
+            {hidden}
         )
     """
     return statement, [*params, list(kinds), sender, sender]
@@ -174,6 +183,23 @@ def matching_ids(
     return result
 
 
+# Put the siblings in scan order in the slots they already occupy. This also
+# works when issue dates differ, without moving unrelated hits across the cap.
+_SCAN_ORDER = """,
+        scan_order as (
+            select *, case when document_index is null then place
+                else (array_agg(place) over (
+                    family order by place rows between unbounded preceding and unbounded following
+                ))[(row_number() over (family order by document_index))::int]
+            end as scan_place
+            from ranked
+            window family as (
+                partition by kind, parent_draft_id,
+                    case when parent_draft_id is null then record_id end, received_at
+            )
+        )"""
+
+
 def find(
     connection: Connection,
     space_id: UUID | str,
@@ -182,6 +208,7 @@ def find(
     limit: int = 5,
     kinds: Sequence[IndexKind] = KINDS,
     sender: str | None = None,
+    hide_converted_parent: bool = False,
 ) -> dict[IndexKind, Group]:
     """Each kind's matches in one Business: how many, and the first ``limit``.
     Only ``kinds`` are found, and only the email deliveries ``sender`` sent
@@ -193,9 +220,19 @@ def find(
     """
 
     groups: dict[IndexKind, Group] = {kind: Group(0, ()) for kind in KINDS}
-    cte, params = _matches(space_id, query, kinds, sender)
+    cte, params = _matches(
+        space_id, query, kinds, sender, hide_converted_parent=hide_converted_parent,
+    )
     if not cte:
         return groups
+    scan_order = business_receipt_documents_enabled()
+    family_columns = ", f.parent_draft_id, f.document_index" if scan_order else ""
+    family_join = (
+        " left join public.business_receipt_documents f"
+        " on f.space_id=i.space_id and f.child_draft_id=i.draft_id"
+        if scan_order else ""
+    )
+    source, place = ("scan_order", "scan_place") if scan_order else ("ranked", "place")
     statement = (
         cte
         + f""",
@@ -207,9 +244,9 @@ def find(
         kept as (
             select i.kind, i.record_id, i.draft_id, i.receipt_id, i.expense_id,
                 h.note_only, case when h.note_matched then i.note end as note,
-                i.amount, i.amount_minor, i.currency, i.occurred_on, i.received_at
+                i.amount, i.amount_minor, i.currency, i.occurred_on, i.received_at{family_columns}
             from hits h
-            join {_INDEX} i on i.kind = h.kind and i.record_id = h.record_id
+            join {_INDEX} i on i.kind = h.kind and i.record_id = h.record_id{family_join}
             where not (
                 i.kind = 'documents' and i.expense_id is not null and exists (
                     select 1 from hits r
@@ -225,10 +262,10 @@ def find(
                         record_id
                 ) as place
             from kept
-        )
+        ){_SCAN_ORDER if scan_order else ""}
         select kind, record_id, draft_id, receipt_id, expense_id, note_only, note,
             amount, amount_minor, currency, occurred_on, received_at, total
-        from ranked where place <= %s order by kind, place
+        from {source} where {place} <= %s order by kind, {place}
     """
     )
     with connection.cursor(row_factory=dict_row) as cursor:

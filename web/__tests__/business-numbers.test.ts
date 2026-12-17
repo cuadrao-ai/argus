@@ -64,7 +64,11 @@ describe("relative time", () => {
     expect(formatRelativeDay("2026-10-14", "2026-10-20", "es-419")).toBe("hace 6 días");
     expect(formatRelativeDay("2026-10-13", "2026-10-20", "es-419")).toBe("13 Oct");
     expect(formatRelativeDay("2026-10-27", "2026-10-20", "es-419")).toBe("27 Oct");
-    expect(formatShortDay("2025-10-02", "es-419", now)).toBe("2 Oct 2025");
+    expect(formatShortDay("2025-10-02", "es-419", "2026-10-20")).toBe("2 Oct 2025");
+  });
+
+  test("a far day keeps its year when today is the next calendar year", () => {
+    expect(formatRelativeDay("2026-12-15", "2027-01-01", "en")).toBe("Dec 15, 2026");
   });
 });
 

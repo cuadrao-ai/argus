@@ -161,7 +161,6 @@
   "tests/financial_accounts/test_owner_funds.py": 0.036713,
   "tests/financial_accounts/test_paired_transfers.py": 0.083293,
   "tests/financial_accounts/test_personal_money.py": 0.057748,
-  "tests/financial_accounts/test_plan_recurrence.py": 0.003935,
   "tests/financial_accounts/test_reference_scenarios.py": 0.147523,
   "tests/financial_accounts/test_repository_twin.py": 0.001023,
   "tests/fiscal/test_ascii_identifiers.py": 0.017717,

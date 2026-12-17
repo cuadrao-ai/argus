@@ -65,7 +65,7 @@ packages with no personal app, `supabase/migrations/`,
 poetry run ruff check src tests workflows scripts
 poetry run python scripts/check_modularity_budget.py
 python scripts/check_cross_folder_links.py
-CUADRAO_OPENROUTER_API_KEY_DEV= poetry run pytest tests -q --no-cov
+CUADRAO_OPENROUTER_API_KEY_DEV= poetry run pytest -q --no-cov
 python scripts/check_config_credentials.py
 python .agent/scripts/ownership/verify_branch_ownership.py
 cd web && bun run lint && bun test && bun run build

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { periodRange, todayIso, wholePeriod, type Period } from "@/components/business-app/business-format";
+import { businessDay } from "@/lib/business-day";
+import { periodRange, wholePeriod, type Period } from "@/components/business-app/business-format";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
 
 await keepOwnListSearch();
@@ -15,7 +16,7 @@ let cleanup = async () => {};
 afterEach(async () => { await cleanup(); (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
 
 const typed = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
-const today = todayIso();
+const today = businessDay();
 const year = today.slice(0, 4);
 const WHOLE = {
   "Este mes": { key: "this_month", ...wholePeriod("this_month", today) },

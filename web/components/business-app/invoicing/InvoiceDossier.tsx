@@ -1,12 +1,12 @@
 "use client";
 
+import { businessDay } from "@/lib/business-day";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Download, Mail, Link2, Plus } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "../business-ui";
-import { todayIso } from "../business-format";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import InvoiceDocument, { InvoiceDate, InvoiceMoney, printInvoiceDocument, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceCorrectionForm, { InvoiceCorrectionHistory } from "./InvoiceCorrections";
@@ -43,13 +43,13 @@ export default function InvoiceDossier({ invoice, business, dispatch, onClose, o
 function Payment({ invoice, onSave }: { invoice: InvoicePreview; onSave: (payment: InvoicePayment) => void }) {
   const { word } = useInvoiceWords();
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(todayIso());
+  const [date, setDate] = useState(businessDay());
   const [method, setMethod] = useState<InvoicePayment["method"]>("transfer");
   const [reference, setReference] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const balance = invoiceSettlement(invoice)?.balance ?? 0;
   const minor = hundredths(amount);
-  const checks = useFieldChecks({ amount: () => minor !== null && minor > 0 && minor <= balance ? null : word("error_payment_amount"), date: () => validIsoDate(date) && date <= todayIso() ? null : word("error_payment_date") }, { amount, date });
+  const checks = useFieldChecks({ amount: () => minor !== null && minor > 0 && minor <= balance ? null : word("error_payment_amount"), date: () => validIsoDate(date) && date <= businessDay() ? null : word("error_payment_date") }, { amount, date });
   useEffect(() => { if (checks.attempt) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [checks.attempt]);
   return <form ref={form} noValidate className={styles.panelBody} onSubmit={event => { event.preventDefault(); if (checks.submit() && minor !== null) onSave({ id: crypto.randomUUID(), amount: minor, date, currency: invoice.currency, method, reference: reference.trim() }); }}>
     <p>{word("balance")}: <InvoiceMoney amount={balance} currency={invoice.currency} /></p>

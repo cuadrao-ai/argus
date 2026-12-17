@@ -23,6 +23,7 @@ from argus.domain.business.contracts.actions import (
 )
 from argus.domain.business.contracts.parts import AddedPart, AddPartCommand, PartChange
 from argus.domain.business.document_type import require_type_kind
+from argus.domain.business.receipt_documents import child_read
 from argus.domain.business.receipt_parts import keep_person_set, person_set
 from argus.domain.business.record_origin import UploadIntake
 from argus.domain.business.transactions import (
@@ -48,7 +49,7 @@ if TYPE_CHECKING:
 def _eligible(tx: ActionTransaction, command: AddPartCommand) -> tuple[ImportEvent, dict]:
     parts.require_part_member(tx.authorization)
     event = parts.open_record(tx, command.draft_id)
-    parts.require_joinable(tx, [event])
+    parts.require_joinable(tx, [event], adding=True)
     return event, parts.files(tx, event.id)[0]
 
 
@@ -135,7 +136,8 @@ async def add(
             validate_source(content, media_type)
             settings = load_document_extraction_settings()
             require_page_limit(
-                parts.part_pages(tx, row, service.documents.store, settings)
+                (1 if child_read(tx, command.draft_id)
+                 else parts.part_pages(tx, row, service.documents.store, settings))
                 + source_pages(content, media_type, settings),
                 settings,
             )
@@ -212,7 +214,6 @@ def land(
     source_id = mutations.receipt_source(tx, draft)
     named = not business.get("document_type_detected", False) or person_set(current.kind)
     read = mutations.project_read(
-        tx,
         event
         if named
         else replace(
@@ -224,6 +225,7 @@ def land(
         batch,
         # The record's type is the record's: the file names none of its own here.
         draft.model_copy(update={"document_type": None}),
+        read_tax_id=lambda: mutations.business_tax_id(tx),
     )
     facts = keep_person_set(mutations.first_read(read.facts, (source_id,)), current)
     require_type_kind(read.document_type, facts)

@@ -1,4 +1,4 @@
-import { test } from "bun:test";
+import { setSystemTime, test } from "bun:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -6,7 +6,7 @@ import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
 import spanish from "@/public/locales/es-419/common.json";
 import english from "@/public/locales/en/common.json";
-import { ALL_FROM, customPeriod, formatDaySpan, namedPeriod, periodRange, wholePeriod, wholePeriodKeyOf } from "@/components/business-app/business-format";
+import { ALL_FROM, customPeriod, formatDaySpan, formatShortDay, namedPeriod, periodContaining, periodRange, wholePeriod, wholePeriodKeyOf } from "@/components/business-app/business-format";
 import OutsidePeriodNote from "@/components/business-app/OutsidePeriodNote";
 
 test("the period presets include everything and a typed range must be two days in order", () => {
@@ -66,6 +66,86 @@ test("a range that is exactly a whole period is named by it, anything else is cu
   assert.equal(wholePeriodKeyOf({ from: "2026-11-01", to: "2026-11-03" }, today), null);
   assert.deepEqual(namedPeriod({ from: "2026-11-01", to: "2026-11-30" }, today), { key: "this_month", from: "2026-11-01", to: "2026-11-30" });
   assert.deepEqual(namedPeriod({ from: "2026-11-01", to: "2026-11-03" }, today), { key: "custom", from: "2026-11-01", to: "2026-11-03" });
+});
+
+const PRE_MIDNIGHT = "2026-12-01T03:30:00Z";
+const POST_MIDNIGHT = "2026-12-01T04:30:00Z";
+
+function presets(now: Date) {
+  return {
+    this_month: periodRange("this_month", now),
+    last_month: periodRange("last_month", now),
+    last_30_days: periodRange("last_30_days", now),
+    custom: periodRange("custom", now),
+  };
+}
+
+test("presets follow the Business's day, not the device's", () => {
+  const before = new Date(PRE_MIDNIGHT);
+  const after = new Date(POST_MIDNIGHT);
+  assert.deepEqual(presets(before), {
+    this_month: { key: "this_month", from: "2026-11-01", to: "2026-11-30" },
+    last_month: { key: "last_month", from: "2026-10-01", to: "2026-10-31" },
+    last_30_days: { key: "last_30_days", from: "2026-11-01", to: null },
+    custom: { key: "custom", from: "2026-11-01", to: "2026-11-30" },
+  });
+  assert.deepEqual(presets(after), {
+    this_month: { key: "this_month", from: "2026-12-01", to: "2026-12-31" },
+    last_month: { key: "last_month", from: "2026-11-01", to: "2026-11-30" },
+    last_30_days: { key: "last_30_days", from: "2026-11-02", to: null },
+    custom: { key: "custom", from: "2026-12-01", to: "2026-12-01" },
+  });
+  setSystemTime(before);
+  assert.deepEqual(periodRange("this_month"), { key: "this_month", from: "2026-11-01", to: "2026-11-30" });
+  setSystemTime(after);
+  assert.deepEqual(periodRange("this_month"), { key: "this_month", from: "2026-12-01", to: "2026-12-31" });
+  assert.equal(periodContaining("2026-11-30", before), "this_month");
+  const sameYear = formatShortDay("2026-12-15", "es-419", "2026-12-31");
+  const nextYear = formatShortDay("2027-01-01", "es-419", "2026-12-31");
+  assert.equal(sameYear.includes("2026"), false);
+  assert.equal(nextYear.includes("2027"), true);
+});
+
+test("presets stay on the Business's day at midnight, a month start and a year start", () => {
+  assert.deepEqual(presets(new Date("2026-12-01T03:59:00Z")), {
+    this_month: { key: "this_month", from: "2026-11-01", to: "2026-11-30" },
+    last_month: { key: "last_month", from: "2026-10-01", to: "2026-10-31" },
+    last_30_days: { key: "last_30_days", from: "2026-11-01", to: null },
+    custom: { key: "custom", from: "2026-11-01", to: "2026-11-30" },
+  });
+  for (const instant of ["2026-12-01T04:00:00Z", "2026-12-01T04:01:00Z"]) {
+    assert.deepEqual(presets(new Date(instant)), {
+      this_month: { key: "this_month", from: "2026-12-01", to: "2026-12-31" },
+      last_month: { key: "last_month", from: "2026-11-01", to: "2026-11-30" },
+      last_30_days: { key: "last_30_days", from: "2026-11-02", to: null },
+      custom: { key: "custom", from: "2026-12-01", to: "2026-12-01" },
+    });
+  }
+  assert.deepEqual(presets(new Date("2026-11-01T03:59:00Z")), {
+    this_month: { key: "this_month", from: "2026-10-01", to: "2026-10-31" },
+    last_month: { key: "last_month", from: "2026-09-01", to: "2026-09-30" },
+    last_30_days: { key: "last_30_days", from: "2026-10-02", to: null },
+    custom: { key: "custom", from: "2026-10-01", to: "2026-10-31" },
+  });
+  assert.deepEqual(presets(new Date("2026-11-01T04:00:00Z")), {
+    this_month: { key: "this_month", from: "2026-11-01", to: "2026-11-30" },
+    last_month: { key: "last_month", from: "2026-10-01", to: "2026-10-31" },
+    last_30_days: { key: "last_30_days", from: "2026-10-03", to: null },
+    custom: { key: "custom", from: "2026-11-01", to: "2026-11-01" },
+  });
+  assert.deepEqual(presets(new Date("2027-01-01T03:59:00Z")), {
+    this_month: { key: "this_month", from: "2026-12-01", to: "2026-12-31" },
+    last_month: { key: "last_month", from: "2026-11-01", to: "2026-11-30" },
+    last_30_days: { key: "last_30_days", from: "2026-12-02", to: null },
+    custom: { key: "custom", from: "2026-12-01", to: "2026-12-31" },
+  });
+  setSystemTime(new Date("2027-01-01T04:00:00Z"));
+  assert.deepEqual(periodRange("this_month"), { key: "this_month", from: "2027-01-01", to: "2027-01-31" });
+  assert.deepEqual(periodRange("last_month"), { key: "last_month", from: "2026-12-01", to: "2026-12-31" });
+  assert.deepEqual(periodRange("last_30_days"), { key: "last_30_days", from: "2026-12-03", to: null });
+  assert.deepEqual(periodRange("custom"), { key: "custom", from: "2027-01-01", to: "2027-01-01" });
+  assert.equal(formatShortDay("2026-12-15", "es-419", "2026-12-31").includes("2026"), false);
+  assert.equal(formatShortDay("2027-01-01", "es-419", "2026-12-31").includes("2027"), true);
 });
 
 test("a span of days reads as months where it covers them whole, with the year once", () => {

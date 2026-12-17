@@ -98,6 +98,7 @@ class ReceiptStub:
         observed_at: datetime,
         prepared: PreparedDocument | None = None,
         before_request: Callable[[], Awaitable[None]] | None = None,
+        receipt_documents: bool = False,
     ) -> ExtractionBatch:
         if before_request is not None:
             await before_request()

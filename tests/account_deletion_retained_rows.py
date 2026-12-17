@@ -46,42 +46,136 @@ def seed_grant(
     )
 
 
+def _frozen_schedule(schedule: dict) -> dict:
+    """Schedule JSON frozen from the deleted planning Schedule.model_dump shape."""
+
+    return {
+        "cadence": schedule["cadence"],
+        "start_date": schedule["start_date"],
+        "end_date": schedule.get("end_date"),
+        "month_days": list(schedule.get("month_days") or []),
+    }
+
+
+def _frozen_plan_body(kind: str, fields: dict, debt_currency=None) -> dict:
+    """Plan body JSON frozen from the deleted planning create builders (2026-12-17)."""
+
+    from uuid import uuid4
+
+    from argus.domain.recording.currency import normalize_currency, parse_minor_units
+
+    fields = dict(fields)
+    if kind != "bill":
+        fields.pop("kind", None)
+    if kind == "budget":
+        currency = normalize_currency(fields["currency"])
+        return {
+            "name": fields["name"].strip(),
+            "currency": currency,
+            "month": fields["month"],
+            "account_ids": sorted(fields["account_ids"]),
+            "category_ids": sorted(fields["category_ids"]),
+            "include_uncategorized": fields["include_uncategorized"],
+            "id": str(uuid4()),
+            "version": 1,
+            "archived": False,
+            "limit_minor": parse_minor_units(fields["limit"], currency),
+        }
+    if kind == "bill":
+        currency = normalize_currency(fields["currency"])
+        account_id = str(fields["account_id"]) if fields.get("account_id") else None
+        return {
+            "id": str(uuid4()),
+            "version": 1,
+            "kind": fields["kind"],
+            "title": fields["title"],
+            "currency": currency,
+            "amount_minor": parse_minor_units(fields["amount"], currency),
+            "archived": False,
+            "segments": [
+                {
+                    "id": str(uuid4()),
+                    "account_id": account_id,
+                    "schedule": _frozen_schedule(fields["schedule"]),
+                    "until": None,
+                }
+            ],
+        }
+    if kind == "goal":
+        currency = normalize_currency(fields["currency"])
+        destination = (
+            str(fields["destination_account_id"])
+            if fields.get("destination_account_id")
+            else None
+        )
+        body = {
+            "name": fields["name"],
+            "currency": currency,
+            "target_date": fields.get("target_date"),
+            "destination_account_id": destination,
+            "id": str(uuid4()),
+            "version": 1,
+            "archived": False,
+            "segments": [],
+            "target_minor": parse_minor_units(fields["target"], currency),
+        }
+        plan = fields.get("contribution_plan")
+        if plan:
+            body["segments"].append(
+                {
+                    "id": str(uuid4()),
+                    "source_account_id": str(plan["source_account_id"]),
+                    "destination_account_id": destination,
+                    "amount_minor": parse_minor_units(plan["amount"], currency),
+                    "schedule": _frozen_schedule(plan["schedule"]),
+                    "until": None,
+                }
+            )
+        return body
+    if kind == "debt":
+        if debt_currency is None:
+            raise ValueError("debt_currency")
+        currency = normalize_currency(debt_currency)
+        debt_account_id = str(fields["debt_account_id"])
+        return {
+            "id": str(uuid4()),
+            "version": 1,
+            "name": fields["name"],
+            "debt_account_id": debt_account_id,
+            "currency": currency,
+            "archived": False,
+            "assumptions": fields.get("assumptions"),
+            "segments": [
+                {
+                    "id": str(uuid4()),
+                    "source_account_id": str(fields["source_account_id"]),
+                    "amount_minor": parse_minor_units(fields["amount"], currency),
+                    "schedule": _frozen_schedule(fields["schedule"]),
+                    "until": None,
+                }
+            ],
+        }
+    raise ValueError(kind)
+
+
 def seed_plan(
     db, records, group, owner, member, kind, fields, participants=(), responsibilities=()
 ):
     from uuid import uuid4
 
     from argus.domain.owner_scope import PERSONAL
-    from argus.domain.planning import budgets, debt_model, goal_model, model, storage
-    from argus.domain.planning.budget_schemas import BudgetCreate
-    from argus.domain.planning.debt_schemas import DebtCreate
-    from argus.domain.planning.goal_schemas import GoalCreate
-    from argus.domain.planning.schemas import ExpectationCreate
     from argus.domain.recording.money_postgres import load_owner
+    from psycopg import sql
     from psycopg.types.json import Jsonb
 
-    accounts = load_owner(records, db, owner, scope=PERSONAL)
-    if kind != "bill":
-        fields = {key: value for key, value in fields.items() if key != "kind"}
-    state = storage.empty()
-    if kind == "budget":
-        request = BudgetCreate.model_validate(fields)
-        body = request.model_dump(mode="json", exclude={"limit"}) | dict(
-            id=str(uuid4()),
-            version=1,
-            archived=False,
-            limit_minor=model.positive(request.limit, request.currency),
+    debt_currency = None
+    if kind == "debt":
+        accounts = load_owner(records, db, owner, scope=PERSONAL)
+        debt = next(
+            s.account for s in accounts if s.account.id == str(fields["debt_account_id"])
         )
-        budgets.validate(body, accounts, state)
-    elif kind == "bill":
-        body = model.create(ExpectationCreate.model_validate(fields), accounts)
-    elif kind == "goal":
-        body = goal_model.create(GoalCreate.model_validate(fields), accounts)
-        body.pop("allocations", None)
-    elif kind == "debt":
-        body = debt_model.create(DebtCreate.model_validate(fields), accounts, state)
-    else:
-        raise ValueError(kind)
+        debt_currency = debt.currency
+    body = _frozen_plan_body(kind, fields, debt_currency=debt_currency)
     table_name, ref = {
         "budget": ("financial_budgets", "budget_id"),
         "bill": ("financial_expectations", "expectation_id"),
@@ -95,16 +189,12 @@ def seed_plan(
             (body["id"], owner, body["debt_account_id"], Jsonb(body)),
         )
     else:
-        from psycopg import sql
-
         db.execute(
             sql.SQL("insert into public.{} (id,user_id,body) values (%s,%s,%s)").format(
                 sql.Identifier(table_name)
             ),
             (body["id"], owner, Jsonb(body)),
         )
-    from psycopg import sql
-
     binding = str(
         db.execute(
             sql.SQL(
@@ -152,8 +242,8 @@ def seed_contribution(
     from uuid import uuid4
 
     from argus.domain.owner_scope import PERSONAL
-    from argus.domain.planning import goal_projection
     from argus.domain.recording import canonical_groups
+    from argus.domain.recording.loop_reads import personal_share
     from argus.domain.recording.money_plan import plan
     from argus.domain.recording.money_postgres import persist
     from argus.domain.recording.money_reads import render_activity
@@ -193,13 +283,17 @@ def seed_contribution(
         treatment="add",
     )
     if target:
+        destination = next(
+            stored.account for stored in canonical.records if stored.account.id == target
+        )
         accepted.update(
             source_account_id=account_id,
             destination_account_id=target,
             destination_owner_id=account_owners[target],
-        )
-        accepted["reviewed_personal_minor"] = goal_projection.contribution_minor(
-            activity, accepted, canonical.records
+            # Frozen from goal_projection.contribution_minor for full-share cash transfers.
+            reviewed_personal_minor=personal_share(
+                activity["amount_minor"], destination.ownership_share_bps
+            ),
         )
     claim = str(uuid4())
     purpose = {"budget": "spending", "bill": "bill_payment", "goal": "goal_saving"}[

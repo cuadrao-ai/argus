@@ -17,6 +17,7 @@ from pydantic import BeforeValidator, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from argus.api.financial_accounts import TRUE_VALUES
+from argus.domain.document_geometry import MAX_DOCUMENT_PAGES
 from argus.domain.ingestion.connections import DEFAULT_LEASE
 from argus.llm.openrouter import openrouter_profile_for_task
 from argus.settings_names import setting_aliases, setting_value
@@ -35,7 +36,6 @@ SOURCE_MEDIA_TYPES = {
     "text/xml": "xml",
     "message/rfc822": "eml",
 }
-_MAX_PAGES = 8
 # A 300-file batch fits in one minute with room for retries.
 _UPLOADS_PER_MINUTE = 360
 # The web sends four files at once; the rest is room for a second tab.
@@ -68,9 +68,9 @@ class DocumentExtractionSettings(BaseSettings):
         validation_alias=setting_aliases("DOCUMENT_EXTRACTION_MAX_BYTES"),
     )
     max_pages: int = Field(
-        default=_MAX_PAGES,
+        default=MAX_DOCUMENT_PAGES,
         ge=1,
-        le=_MAX_PAGES,
+        le=MAX_DOCUMENT_PAGES,
         validation_alias=setting_aliases("DOCUMENT_EXTRACTION_MAX_PAGES"),
     )
     # Web uploads one person may start in a minute. Uploading is cheap; the
@@ -103,7 +103,7 @@ def _disabled_document_extraction_settings() -> DocumentExtractionSettings:
     return DocumentExtractionSettings.model_construct(
         enabled=False,
         max_bytes=SOURCE_MAX_BYTES,
-        max_pages=_MAX_PAGES,
+        max_pages=MAX_DOCUMENT_PAGES,
         uploads_per_minute=_UPLOADS_PER_MINUTE,
         uploads_in_flight=_UPLOADS_IN_FLIGHT,
     )

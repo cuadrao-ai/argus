@@ -61,7 +61,7 @@ const mutedTextClass = "text-[#56635e] dark:text-white/70";
 
 // The name is escaped going into the copy and unescaped after its <strong> is parsed, so any name reads exactly as typed.
 export function NamedCopy({ i18nKey, businessName }: { i18nKey: string; businessName: string }) {
-  return <Trans i18nKey={i18nKey} values={{ businessName }} components={{ strong: <strong className="font-bold" /> }} tOptions={{ interpolation: { escapeValue: true } }} shouldUnescape />;
+  return <Trans i18nKey={i18nKey} values={{ businessName }} components={{ strong: <strong className="font-bold [overflow-wrap:anywhere]" /> }} tOptions={{ interpolation: { escapeValue: true } }} shouldUnescape />;
 }
 
 /**

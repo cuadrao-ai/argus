@@ -18,6 +18,7 @@ from argus.domain.business.fiscal_identity import NoteKind
 from argus.domain.business.receipt_preview import ReceiptPreview
 from argus.domain.business.rnc_registry import RncRegistryStatus
 from argus.domain.business.space_name import GivenName
+from argus.domain.document_geometry import ReceiptArea, ReceiptPage
 
 from .actions import SUPPORTING_FILE_LIMIT, ApprovalAction, DuplicateDecision
 from .authority import ActorView, Capability, PersonName, SentBy
@@ -410,7 +411,46 @@ class ReceiptPart(ReceiptPartOrigin):
     retry_available: bool = False
 
 
+class ReceiptDocumentRow(Contract):
+    index: int = Field(ge=1)
+    page: ReceiptPage
+    merchant: str | None = None
+    occurred_on: date | None = None
+    amount: str | None = None
+    currency: str | None = None
+    draft_id: UUID | None = None
+    bandeja_group: BandejaStanding | None = None
+
+
+class ReceiptDocumentList(Contract):
+    create_available: bool
+    converted: bool
+    documents: tuple[ReceiptDocumentRow, ...]
+
+
+class ReceiptDocumentSibling(Contract):
+    draft_id: UUID
+    name: str | None
+    page: ReceiptPage
+    area: ReceiptArea | None
+
+
+class ReceiptDocumentOrigin(Contract):
+    parent_draft_id: UUID
+    index: int = Field(ge=1)
+    count: int = Field(ge=2)
+    page: ReceiptPage
+    area: ReceiptArea | None = None
+    siblings: tuple[ReceiptDocumentSibling, ...]
+
+
 class BusinessDossier(RecordContext, DetailReadiness):
+    document_list: ReceiptDocumentList | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    document_origin: ReceiptDocumentOrigin | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     add_part_available: bool = False
     separate_available: bool = False
     hand_edits: bool = False
@@ -419,6 +459,7 @@ class BusinessDossier(RecordContext, DetailReadiness):
     original_connection_id: UUID | None = None
     origin: RecordOrigin | None = None
     title: str | None = None
+    title_is_file_name: bool = False
     deleted: DeletedDocument | None = None
     delete_available: bool = False
     restore_available: bool = False

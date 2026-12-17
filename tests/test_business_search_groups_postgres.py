@@ -38,6 +38,7 @@ ROW = {
     "id",
     "kind",
     "title",
+    "title_is_file_name",
     "label",
     "media_type",
     "amount",
@@ -207,6 +208,7 @@ def test_groups_carry_totals_five_rows_and_each_fact_from_its_owner(web) -> None
         assert set(row) == ROW
         shown = _receipt(web, row["id"])
         assert row["label"] == shown["bandeja_group"]["label"] is not None
+        assert row["title_is_file_name"] is shown["title_is_file_name"]
         assert (row["title"], row["amount"], row["currency"], row["date"]) == (
             shown["title"],
             shown["amount"],

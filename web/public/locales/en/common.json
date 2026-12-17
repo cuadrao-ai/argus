@@ -1105,6 +1105,8 @@
         "business_propose_allocation": "proposed how to split a payment",
         "capture_note": "created a record from a note",
         "change_role": "changed a role",
+        "create_receipt_documents_one": "turned a document into 1",
+        "create_receipt_documents_other": "turned a document into {{count}}",
         "decide_606": "decided whether an expense goes in the 606",
         "delete_document": "deleted {{document}}.",
         "document_read": "read a document",
@@ -2033,7 +2035,6 @@
         "fit_width": "Fit to width",
         "full_screen": "Full screen",
         "open_original": "Open original",
-        "rotate_left": "Rotate left",
         "rotate_right": "Rotate right",
         "zoom_in": "Zoom in",
         "zoom_out": "Zoom out"
@@ -3027,6 +3028,18 @@
         "unsupported_media_type": "This file type can't be saved as a document"
       },
       "not_found": "We couldn't find this email."
+    },
+    "receipt_documents": {
+      "create_none": "Create documents",
+      "create_one": "Create 1 document",
+      "create_other": "Create {{count}} documents",
+      "from": "From {{document}} ({{k}} of {{n}})",
+      "original": "Original",
+      "page": "Page {{page}}",
+      "select_all": "Select all",
+      "selected_one": "{{count}} selected",
+      "selected_other": "{{count}} selected",
+      "this": "This purchase"
     },
     "receipts": {
       "duplicate_resolution": {

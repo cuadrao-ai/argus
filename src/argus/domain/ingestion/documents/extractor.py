@@ -17,6 +17,7 @@ from uuid import UUID
 from loguru import logger
 from pydantic import BaseModel, ValidationError
 
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.checks import DgiiQr
 from argus.domain.business.contracts.facts import FiscalFacts
 from argus.domain.business.fiscal_identity import printed_ncf, printed_rnc
@@ -51,11 +52,19 @@ from argus.domain.ingestion.documents.models import (
     ProjectionIssue,
     ReceiptDetails,
     ReceiptItem,
+    several_receipts,
 )
 from argus.domain.ingestion.documents.preparation import (
     PreparedDocument,
     prepare_document,
 )
+from argus.domain.ingestion.documents.receipt_document_reader import (
+    ReceiptDocumentExtractionResult,
+    document_evidence,
+    ordinary_result,
+    receipt_documents_prompt,
+)
+from argus.domain.ingestion.shortcuts.amounts import parse_amount
 from argus.llm.openrouter import (
     begin_openrouter_route_receipt_capture,
     end_openrouter_route_receipt_capture,
@@ -327,6 +336,27 @@ def _amount_fields(model: type[BaseModel]) -> tuple[str, ...]:
 _OBSERVATION_AMOUNTS = _amount_fields(ExtractedObservation)
 _RECEIPT_AMOUNTS = _amount_fields(ReceiptDetails)
 _ITEM_AMOUNTS = _amount_fields(ReceiptItem)
+
+
+def printed_receipt_amount(value: str | None, currency: str | None) -> str | None:
+    """A selected receipt's printed amount in the ordinary projection's format."""
+    if value is None or plain_amount(value):
+        return value
+    parsed = parse_amount(value, currency_code=currency)
+    return parsed.amount if not parsed.uncertain and plain_amount(parsed.amount) else None
+
+
+def normalize_receipt_amounts(receipt: ReceiptDetails) -> ReceiptDetails:
+    """Normalize money before projecting a selected receipt, without altering its evidence."""
+    currency = _currency(receipt.currency) if receipt.currency else None
+
+    def amounts(part: ReceiptDetails | ReceiptItem, fields: tuple[str, ...]) -> dict[str, str | None]:
+        return {name: printed_receipt_amount(getattr(part, name), currency) for name in fields}
+
+    return receipt.model_copy(update={
+        **amounts(receipt, _RECEIPT_AMOUNTS),
+        "items": tuple(item.model_copy(update=amounts(item, _ITEM_AMOUNTS)) for item in receipt.items),
+    })
 
 
 def _priced_currency(
@@ -739,8 +769,8 @@ class DocumentExtractor:
     async def _read(
         self,
         connection_id: str,
-        call: Callable[[], Awaitable[ExtractionResult | None]],
-    ) -> ExtractionResult | None:
+        call: Callable[[], Awaitable[ExtractionResult | ReceiptDocumentExtractionResult | None]],
+    ) -> ExtractionResult | ReceiptDocumentExtractionResult | None:
         """The provider call, made once more when ``read_once_more`` says so: it
         timed out, or the provider broke its answer off. The second call is
         admitted again, so it is charged like the first. Any other failure,
@@ -774,6 +804,8 @@ class DocumentExtractor:
         observed_at: datetime,
         prepared: PreparedDocument | None = None,
         before_request: Callable[[], Awaitable[None]] | None = None,
+        *,
+        receipt_documents: bool = False,
     ) -> ExtractionBatch:
         model, key = self._provider()
         if prepared is None:
@@ -807,6 +839,7 @@ class DocumentExtractor:
                 }
             )
         document_sha256 = hashlib.sha256(content).hexdigest()
+        multi = receipt_documents and business_receipt_documents_enabled()
         token = begin_openrouter_route_receipt_capture()
         failure = refused = None
         result = None
@@ -820,10 +853,10 @@ class DocumentExtractor:
                         document_sha256=document_sha256,
                         model_name=model,
                         messages=[
-                            {"role": "system", "content": _PROMPT},
+                            {"role": "system", "content": receipt_documents_prompt(_PROMPT) if multi else _PROMPT},
                             {"role": "user", "content": blocks},
                         ],
-                        schema_model=ExtractionResult,
+                        schema_model=ReceiptDocumentExtractionResult if multi else ExtractionResult,
                         schema_name="document_observations",
                         before_request=before_request,
                     ),
@@ -882,6 +915,19 @@ class DocumentExtractor:
                     failure.kept = kept.model_copy(update={"metadata": metadata})
             raise failure from None
         assert result is not None
+        if isinstance(result, ReceiptDocumentExtractionResult):
+            if any(entry.page > prepared.pages for entry in result.receipts):
+                raise DocumentExtractionError("document_invalid_extraction")
+            if several_receipts(result.receipt_count):
+                documents = await asyncio.to_thread(
+                    document_evidence, result, prepared, observed_at
+                )
+                return ExtractionBatch(
+                    complete=result.complete, readable=result.readable,
+                    pages_read=result.pages_read, candidates=(), metadata=metadata,
+                    receipt_count=result.receipt_count, receipt_documents=documents,
+                )
+            result = ordinary_result(result)
         batch = batch_from_result(
             result,
             str(metadata["sha256"]),

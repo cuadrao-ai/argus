@@ -66,6 +66,7 @@ export type BusinessDataSource = Readonly<{
   /** The owner returns an approved record to the Bandeja; the server reverses its money row. */
   deleteDocument?: typeof api.deleteBusinessDocument;
   addPart?: typeof api.addBusinessPart;
+  createDocuments?: typeof api.createBusinessDocuments;
   joinParts?: typeof api.joinBusinessParts;
   separateParts?: typeof api.separateBusinessParts;
   restoreDocument?: typeof api.restoreBusinessDocument;
@@ -140,6 +141,7 @@ export const liveBusinessDataSource: BusinessDataSource = {
   settleRemainder: api.settleBusinessRemainder,
   deleteDocument: api.deleteBusinessDocument,
   addPart: api.addBusinessPart,
+  createDocuments: api.createBusinessDocuments,
   joinParts: api.joinBusinessParts,
   separateParts: api.separateBusinessParts,
   restoreDocument: api.restoreBusinessDocument,

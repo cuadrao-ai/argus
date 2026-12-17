@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { resolveLanguage } from "@/lib/language-features";
@@ -116,7 +117,7 @@ export function HomeAttention({ firstDay }: { firstDay: boolean | null }) {
             <button type="button" onClick={() => openPanel(receptionTarget(row))} className={`flex min-h-[62px] w-full items-center gap-3 px-5 py-1.5 text-left transition-colors duration-[80ms] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] ${FOCUS_RING}`}>
               <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[color:var(--surface-divider)] bg-[var(--cuadrao-cream)] text-[#56635e] dark:bg-white/[0.06] dark:text-white/70"><Icon size={16} /></span>
               <span className="min-w-0 flex-1">
-                <span data-testid="home-attention-title" className={`block truncate ${HOME_TYPE.rowTitle} font-medium text-[#172b26] dark:text-white`}>{title(row)}</span>
+                <CutText wrapOnTouch inAction fileName={row.kind === "receipt" && row.receipt.title_is_file_name} text={title(row)} data-testid="home-attention-title" className={`block truncate ${HOME_TYPE.rowTitle} font-medium text-[#172b26] dark:text-white`} />
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   {label ? (
                     <StatusPill tone={BANDEJA_LABEL_TONE[label]} data-testid="status-pill" data-label={label}>

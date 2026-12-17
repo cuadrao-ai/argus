@@ -1,13 +1,15 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ArrowDownToLine, BadgeCheck, ChevronDown, Copy, Paperclip, Pencil, ScanText, Unlink, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { personName } from "@/lib/person-name";
 import type { BusinessAccount } from "@/lib/business-api";
 import type { DgiiDeclaration, DgiiField, DgiiFields } from "@/lib/business-dgii";
 import { BUSINESS_FISCAL_FIELDS, type BusinessDossier, type BusinessDraftRevision, type BusinessFactField, type BusinessFact, type BusinessFacts, type BusinessFiscalField, type BusinessSupportingFile, type RecordOrigin } from "@/lib/business-dossier";
+import { businessDay } from "@/lib/business-day";
 import { formatDay, formatMoney, formatTimestamp } from "./business-format";
+import { shiftDay } from "./foundation/DatePicker";
 import { DOCUMENT_TYPE_LABELS } from "./receipt-fact-rows";
 import { dossierRowLabel } from "./dossier-attention";
 import { DossierCard } from "./dossier/DossierParts";
@@ -23,7 +25,7 @@ import { resolveLanguage } from "@/lib/language-features";
 type FiscalChange = { name: string; field: string; before: string | null; after: string };
 
 /** One thing that happened to the record, as the rail shows it. Only an approval changes the status, so only it gets a status dot. */
-type HistoryEvent = { id: string; at: string; kind?: keyof typeof EVENT_ICON; line: string | null; heading?: string; sub?: string; who: string | null; note?: string; approved?: boolean; testId?: string; diff?: { before: string | null; after: string }; changes?: FiscalChange[] };
+type HistoryEvent = { id: string; at: string; kind?: keyof typeof EVENT_ICON; line: string | null; heading?: string; link?: ReactNode; sub?: string; who: string | null; note?: string; approved?: boolean; testId?: string; diff?: { before: string | null; after: string }; changes?: FiscalChange[] };
 
 const EVENT_ICON = { received: ArrowDownToLine, read: ScanText, edit: Pencil, approved: BadgeCheck, duplicate: Copy, supporting: Paperclip, unlinked: Unlink } satisfies Record<string, LucideIcon>;
 
@@ -38,12 +40,6 @@ const NO_FORMS: readonly string[] = [];
 /** Spanish agrees the participle with the field's name. */
 const FEMININE = new Set<string>(["occurred_on", "currency", "category_id", "kind", "business_share"]);
 
-/** The local calendar day of an instant, as `YYYY-MM-DD`. */
-function localDay(date: Date): string {
-  const two = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-}
-
 /**
  * The Historial tab: what the API already records, newest first, in one card
  * per day ("Hoy", "Ayer", then the date). Its arrival comes from the record origin. The revision that creates the record is one line, never a list of
@@ -53,10 +49,12 @@ function localDay(date: Date): string {
  * from the recorded approval: the one place an accepted record says so. Notes
  * and supporting file changes come from saved revisions.
  */
-export default function ReceiptHistory({ history, accounts, origin, sources = [], approval = null, documentType, dgiiFields = null, salePaymentForms = NO_FORMS, supportingFiles = [] }: {
+export default function ReceiptHistory({ history, accounts, origin, documentOrigin, onParent, sources = [], approval = null, documentType, dgiiFields = null, salePaymentForms = NO_FORMS, supportingFiles = [] }: {
   history: BusinessDraftRevision[];
   documentType?: BusinessDossier["document_type"];
   accounts: BusinessAccount[];
+  documentOrigin?: BusinessDossier["document_origin"];
+  onParent?: (id: string) => void;
   origin?: Pick<RecordOrigin, "channel" | "received_at" | "filename"> | null;
   sources?: BusinessDossier["sources"];
   approval?: BusinessDossier["approval_result"];
@@ -153,7 +151,20 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
     const who = revision.reason ? t("business.history.via_cuadrao", { name }) : name;
     const start = events.length;
     const part = revision.part_change;
-    if (part) {
+    if (part?.action === "document_created" && documentOrigin && onParent) {
+      const filename = origin?.filename ?? t("business.document_delete.unnamed");
+      const [prefix, suffix] = t("business.receipt_documents.from", {
+        document: "\u0001", k: documentOrigin.index, n: documentOrigin.count,
+      }).split("\u0001");
+      events.push({ id: "document-origin", at, kind: "supporting", who: null, line: filename,
+        link: <>{prefix}<a href={`?draft=${encodeURIComponent(documentOrigin.parent_draft_id)}`} className={`text-left underline underline-offset-2 ${FOCUS_RING}`}
+          onClick={event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onParent(documentOrigin.parent_draft_id);
+          }}>{filename}</a>{suffix}</> });
+    }
+    if (part && part.action !== "document_created") {
       const line = (key: string, value?: { document: string }) =>
         events.push({ id: `${revision.version}-part-${events.length}`, at, kind: "supporting", line: t(`business.history.parts.${key}`, value), who });
       const document = revision.part_other_filename ?? t("business.document_delete.unnamed");
@@ -257,13 +268,13 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
   }
   const kept = events.filter((event): event is HistoryEvent & { line: string } => event.line !== null);
   if (!kept.length) return null;
-  const today = new Date();
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  const dayName = (day: string) => day === localDay(today) ? t("business.history.today") : day === localDay(yesterday) ? t("business.history.yesterday") : formatDay(day, locale);
+  const today = businessDay();
+  const yesterdayDay = shiftDay(today, -1);
+  const dayName = (day: string) => day === today ? t("business.history.today") : day === yesterdayDay ? t("business.history.yesterday") : formatDay(day, locale);
   const days: { day: string; events: typeof kept }[] = [];
   for (const event of kept) {
     const at = new Date(event.at);
-    const day = Number.isNaN(at.getTime()) ? "" : localDay(at);
+    const day = Number.isNaN(at.getTime()) ? "" : businessDay(at);
     const last = days[days.length - 1];
     if (last?.day === day) last.events.push(event);
     else days.push({ day, events: [event] });
@@ -279,7 +290,7 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
               return (
                 <li key={event.id} data-testid={event.testId ?? "history-event"} data-approved={event.approved ? "true" : undefined} className={styles.event}>
                   <span className={styles.eventIcon} data-approved={event.approved || undefined} data-testid="history-dot"><Icon size={15} aria-hidden="true" /></span>
-                  <p className={styles.eventTitle}>{event.heading ? <><span aria-hidden="true">{event.heading}</span><span className="sr-only">{event.line}</span></> : event.line}</p>
+                  <p className={styles.eventTitle}>{event.heading ? <><span aria-hidden="true">{event.heading}</span><span className="sr-only">{event.line}</span></> : event.link ?? event.line}</p>
                   <div className={styles.eventWho} data-testid="history-who">{event.who ? <span>{event.who}</span> : null}<time dateTime={event.at}>{formatTimestamp(event.at, locale)}</time></div>
                   {event.sub ? <p className={styles.eventSub} data-testid="history-sub">{event.sub}</p> : null}
                   {/* The sentence says it for every reader; the diff shows it at a glance. */}
