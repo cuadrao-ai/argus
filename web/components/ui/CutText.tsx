@@ -16,6 +16,12 @@ export function useCutOff<T extends HTMLElement>(text: string, middle = false): 
     const measure = () => {
       const style = middle ? getComputedStyle(node) : null;
       if (style?.whiteSpace === "nowrap") {
+        const full = node.querySelector<HTMLElement>("[data-cut-text-source]") ?? node;
+        if (full.scrollWidth <= full.clientWidth) {
+          setShown(text);
+          setCut(false);
+          return;
+        }
         const context = document.createElement("canvas").getContext("2d");
         if (context) {
           context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
@@ -53,8 +59,19 @@ export function middleCutFileName(name: string, width: number, measure: (text: s
 }
 
 /** One line with an ellipsis. Only when it is cut off does it take keyboard focus and show the full text. */
-export default function CutText({ text, fileName = false, inAction = false, wrapOnTouch = false, children, className, ...props }: { text: string; fileName?: boolean; inAction?: boolean; wrapOnTouch?: boolean } & HTMLAttributes<HTMLSpanElement> & { [data: `data-${string}`]: string | boolean | undefined }) {
+export default function CutText({ text, fileName = false, inAction = false, wrapOnTouch = false, children, className, style, ...props }: { text: string; fileName?: boolean; inAction?: boolean; wrapOnTouch?: boolean } & HTMLAttributes<HTMLSpanElement> & { [data: `data-${string}`]: string | boolean | undefined }) {
   const [ref, cut, shown] = useCutOff<HTMLSpanElement>(text, fileName);
-  const line = <span {...props} className={wrapOnTouch ? `${className ?? ""} ${styles.wrapOnTouch}` : className} ref={ref} tabIndex={cut && !inAction ? 0 : undefined} aria-label={shown !== text ? text : undefined}>{shown === text ? children ?? shown : shown}</span>;
+  const middleCut = shown !== text;
+  // The full name still sizes the slot. Only the visible grid layer gets shortened.
+  const line = (
+    <span {...props} className={wrapOnTouch ? `${className ?? ""} ${styles.wrapOnTouch}` : className}
+      style={middleCut ? { ...style, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", textOverflow: "clip" } : style}
+      ref={ref} tabIndex={cut && !inAction ? 0 : undefined} aria-label={middleCut ? text : undefined}>
+      {middleCut ? <>
+        <span aria-hidden="true" className="invisible col-start-1 row-start-1 min-w-0 before:content-[attr(data-cut-text-source)]" data-cut-text-source={text} />
+        <span className="col-start-1 row-start-1 min-w-0">{shown}</span>
+      </> : children ?? shown}
+    </span>
+  );
   return cut ? <Tooltip content={text} side="top" focusParent={inAction}>{line}</Tooltip> : line;
 }

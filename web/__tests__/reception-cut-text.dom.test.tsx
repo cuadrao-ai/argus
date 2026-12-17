@@ -88,3 +88,59 @@ test("cut text inside a row uses the row's keyboard focus without adding a tab s
     await page.close();
   }
 });
+
+test("a content-sized file name grows back when its slot widens, then cuts again", async () => {
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const CutText = (await import("@/components/ui/CutText")).default;
+  const filename = "a7c3e91b0d4f6e28b5c1907d3a8e6f42c9b0d17e5a3f8c26d4b91e07f6a2c835.pdf";
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let available = 21;
+  const observers = new Set<{ node: HTMLElement; width: number; update: () => void }>();
+  const fullWidth = (node: HTMLElement) => (node.dataset.cutTextSource ?? node.querySelector<HTMLElement>("[data-cut-text-source]")?.dataset.cutTextSource ?? node.textContent ?? "").length;
+  const width = (node: HTMLElement) => Math.min(available, fullWidth(node));
+  const widthBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth")!;
+  const scrollBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth")!;
+  const originalObserver = globalThis.ResizeObserver;
+  const originalContext = HTMLCanvasElement.prototype.getContext;
+  class Observer {
+    private observed?: { node: HTMLElement; width: number; update: () => void };
+    constructor(private update: () => void) {}
+    observe(node: HTMLElement) {
+      this.observed = { node, width: width(node), update: this.update };
+      observers.add(this.observed);
+    }
+    disconnect() { if (this.observed) observers.delete(this.observed); }
+  }
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return width(this); } });
+  Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get() { return fullWidth(this); } });
+  globalThis.ResizeObserver = Observer as unknown as typeof ResizeObserver;
+  HTMLCanvasElement.prototype.getContext = (() => ({ measureText: (value: string) => ({ width: value.length }) })) as typeof originalContext;
+  const shown = () => host.querySelector('[data-testid="filename"]')?.textContent;
+  const resize = (next: number) => act(async () => {
+    available = next;
+    for (const observation of [...observers]) {
+      const current = width(observation.node);
+      if (current !== observation.width) {
+        observation.width = current;
+        observation.update();
+      }
+    }
+  });
+  try {
+    await act(async () => { root.render(<CutText fileName text={filename} data-testid="filename" style={{ whiteSpace: "nowrap" }} />); });
+    assert.equal(shown(), "a7c3e91b…f6a2c835.pdf");
+    await resize(100);
+    assert.equal(shown(), filename);
+    await resize(21);
+    assert.equal(shown(), "a7c3e91b…f6a2c835.pdf");
+  } finally {
+    await act(async () => { root.unmount(); host.remove(); });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", widthBefore);
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", scrollBefore);
+    globalThis.ResizeObserver = originalObserver;
+    HTMLCanvasElement.prototype.getContext = originalContext;
+  }
+});
