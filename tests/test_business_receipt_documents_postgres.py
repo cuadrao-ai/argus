@@ -621,7 +621,15 @@ def test_add_part_prepares_only_the_crop_and_keeps_siblings_through_separar(
         assert image.height < added.height
     assert rig.stub.calls[0] == receipt
     assert len(rig.stub.calls) == 2
-    assert _dossier(rig, sibling) == sibling_before
+    supplier = "FERRETERIA 78"
+    assert _dossier(rig, first)["facts"]["counterparty"]["value"] == supplier
+    origin = sibling_before["document_origin"]
+    [outline] = origin["siblings"]
+    assert outline["draft_id"] == first
+    assert _dossier(rig, sibling) == {
+        **sibling_before,
+        "document_origin": {**origin, "siblings": [{**outline, "name": supplier}]},
+    }
     separated = _separate(rig, first)
     assert separated.status_code == 200, separated.text
     assert _dossier(rig, first)["facts"] == before["facts"]

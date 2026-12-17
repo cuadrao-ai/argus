@@ -57,7 +57,7 @@ type StageProps = { file: DossierFile; reading: boolean; read?: ReadReceiptFile;
 function FileStage({ file, reading, read, addedPart, framing }: StageProps) {
   const { current, reload, takeCopy } = useReceiptSource(file, read, addedPart ? reading : undefined);
   return <>
-    <div className={`${styles.docFill} ${motion.stage} ${framing?.separateControls ? compareStyles.frameFill : ""}`} data-testid="receipt-original-source">
+    <div className={`${styles.docFill} ${motion.stage}`} data-separated-controls={framing?.separateControls || undefined} data-testid="receipt-original-source">
       <FilePreview framing={framing} openOriginal={takeCopy} file={file} current={current} reload={reload} reading={reading} />
     </div>
     <DocumentFoot file={file} download={takeCopy} />

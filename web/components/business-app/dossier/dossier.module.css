@@ -68,7 +68,6 @@
 .card { --d-card-start:16px; --d-card-end:8px; background:var(--d-card); border:1px solid var(--d-line); border-radius:var(--radius-surface); padding:0 var(--d-card-end) 0 var(--d-card-start); }
 .documentRows { margin-inline:calc(-1 * var(--d-card-start)) calc(-1 * var(--d-card-end)); }
 .documentRow { padding-inline:var(--d-card-start) calc(var(--d-card-end) * 2); }
-.documentRow:last-child { border-end-start-radius:calc(var(--radius-surface) - 1px); border-end-end-radius:calc(var(--radius-surface) - 1px); }
 .documentRow:hover, .documentRow:focus-within { background:var(--d-hover); }
 /* A card Registros opened the record at marks its own edge for a moment. */
 .card[data-landing] { animation:cardLanding 2.4s ease-out; }
@@ -231,6 +230,7 @@ button.value { cursor:text; }
 .docPartLabel { align-self:flex-start; display:inline-flex; align-items:center; height:22px; margin:0 0 6px 2px; padding:0 8px; border:1px solid var(--d-line); background:var(--d-card); font-size:12px; font-weight:500; color:var(--d-soft); white-space:nowrap; }
 .docPart .docFill { overflow:visible; }
 .docFill { flex:1; min-height:0; overflow:auto; display:flex; align-items:center; justify-content:center; padding:16px; }
+.docFill[data-separated-controls] { align-items:stretch; padding:8px 12px 12px; }
 .docFoot { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; padding:0 14px; border-top:1px solid var(--d-line); font-size:13px; color:var(--d-muted); }
 .docName { display:flex; align-items:center; gap:6px; min-width:0; }
 .docFile { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

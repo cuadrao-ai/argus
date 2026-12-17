@@ -102,7 +102,7 @@ export default function ReceiptDocuments({ dossier, list, file, place, jump, onD
         const child = row.draft_id;
         const label = row.bandeja_group?.label;
         const merchant = row.merchant || noData;
-        return <li key={row.index} className={`${styles.documentRow} flex items-center gap-3 text-[14px]`}>
+        return <li key={row.index} className={`${styles.documentRow} flex items-center gap-3 text-[14px] last:rounded-b-surface`}>
           {canCreate ? child ? <span aria-hidden="true" data-checkbox-slot="" className="w-4 shrink-0" />
             : <input aria-label={merchant} className={checkbox} type="checkbox" checked={selected.includes(row.index)}
                 disabled={disabled} onChange={event => {
