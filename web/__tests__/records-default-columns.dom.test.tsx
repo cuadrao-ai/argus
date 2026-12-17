@@ -143,7 +143,7 @@ for (const layout of ["table", "list", "narrow"] as const) {
     const record = businessReportRow(report);
     const { host } = await mount({ ...forFamily("purchase"), hidden: [] }, [record], layout);
     const rendered = layout === "table" ? cell(host, record.id, "counterparty") : host.querySelector(`li[data-record-id="${record.id}"] button > span:first-child > span:first-child`);
-    assert.equal(rendered?.textContent, "Sin dato");
+    assert.equal(rendered?.textContent, "-");
     assert.equal(host.textContent?.includes(filename), false);
   });
 }
