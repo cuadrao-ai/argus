@@ -1776,7 +1776,7 @@ the label to a tone in `ReceptionStatus.tsx` and decides no label of its own.
   in a tooltip on hover and keyboard focus. Phone cards wrap instead. The cut is
   a one-line clamp, not `text-overflow`, so Safari adds no tooltip of its own.
   Owner: the clamp rule in `reception.module.css` and `useCutOff` in
-  `ReceptionCutText.tsx`.
+  `web/components/ui/CutText.tsx`.
 - An email opens like a record: beside the list on a desktop, a full page
   with a way back on a phone. A receipt that came by email says "Llegó por
   correo · Ver correo", which opens the same email.

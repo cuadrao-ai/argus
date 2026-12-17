@@ -129,7 +129,6 @@ class ReportRecord(DetailReadiness):
     money_effect: Literal["known", "unknown", "unsupported"] = "known"
     adjustment_effect: Literal["known", "unknown", "unsupported"] | None = None
     title: str | None = None
-    title_is_file_name: bool = False
     counterparty: str | None = None
     #: The normalized RNC or cédula Registros groups and filters by: None for
     #: a number of neither length.

@@ -153,7 +153,7 @@ def search_groups(
         titles = _names(tx, space_id, found)
         records = [hit.record_id for kind in RECORDS for hit in found[kind].rows]
         # A record a draft recorded takes its title from it, through record_title.
-        linked = linked_records(tx, records)
+        linked = linked_records(tx, records, include_title_source=True)
     titles |= {activity: link.get("merchant") for activity, link in linked.items()}
     titles |= _unnamed_records(context, [id_ for id_ in records if id_ not in linked])
     documents = found["documents"].rows

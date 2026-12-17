@@ -19180,10 +19180,6 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-        title_is_file_name:
-          type: boolean
-          default: false
-          description: The displayed title comes from the original file name.
         counterparty:
           anyOf:
           - type: string

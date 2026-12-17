@@ -94,7 +94,7 @@ export const reportRecordSchema = z.object({
   inheritance: z.record(z.string(), inheritedValueSchema).optional(),
   itbis_amount: decimal.nullable().optional(), goods_amount: decimal.nullable().optional(), services_amount: decimal.nullable().optional(),
   recorded_amount: decimal.nullable(), recorded_currency: z.string().nullable(), proposed_amount: decimal.nullable(), money_kind: z.string(),
-  money_effect: effect, adjustment_effect: effect.nullable(), title: z.string().nullable(), title_is_file_name: z.boolean().optional(), counterparty: z.string().nullable(), counterparty_key: z.string().nullable(), counterparty_id: z.string().nullable().optional(),
+  money_effect: effect, adjustment_effect: effect.nullable(), title: z.string().nullable(), counterparty: z.string().nullable(), counterparty_key: z.string().nullable(), counterparty_id: z.string().nullable().optional(),
   category_key: z.string(), funding_key: z.string().nullable(), funding_label: z.string().nullable(), funding_kind: z.string().nullable(),
   attachment_count: z.number().int().nonnegative(), has_document: z.boolean(), personal: z.boolean().optional(), dgii_606: purchase606Schema.nullable().optional(), document_kind: documentKind, fiscal_classification: z.string(), fiscal_number: z.string().nullable(),
   note: z.string().nullable(), settlement_status: z.string().nullable(), dependency_fingerprint: z.string(),

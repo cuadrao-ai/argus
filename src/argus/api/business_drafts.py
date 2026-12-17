@@ -894,7 +894,9 @@ def receipt_summary(context: BusinessContext, receipt) -> dict:  # noqa: ANN001
     return _one_receipt_view(context, receipt)
 
 
-def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | bool | None]]:  # noqa: ANN001
+def linked_records(
+    tx, activity_ids: list[str], *, include_title_source: bool = False  # noqa: ANN001
+) -> dict[str, dict[str, str | bool | None]]:
     """Activity id to the bridge draft that recorded it and, when the draft is
     linked to exactly one receipt, that receipt. A draft linked to several
     receipts or to none names no receipt: the person opens the draft."""
@@ -946,8 +948,9 @@ def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | boo
             marks[activity] = {
                 **record_marks(facts, row, markers),
                 "merchant": title["title"],
-                "title_is_file_name": title["title_is_file_name"],
             }
+            if include_title_source:
+                marks[activity]["title_is_file_name"] = title["title_is_file_name"]
     return {
         activity: {
             "draft_id": ids.pop() if len(ids) == 1 else None,
@@ -977,9 +980,7 @@ def _with_records(context: BusinessContext, expenses: list[dict]) -> list[dict]:
             **{
                 key: value
                 for key, value in found.get(item["id"], {}).items()
-                if key == "merchant" or (
-                    key != "title_is_file_name" and item.get(key) is None and value is not None
-                )
+                if key == "merchant" or (item.get(key) is None and value is not None)
             },
         }
         for item in expenses

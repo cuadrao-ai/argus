@@ -5015,7 +5015,7 @@ accept path recorded.
 - GET `/api/v1/business/receipts/{id}` returns a `ReceiptDetail`. The summary, detail and
   search hit include the same nullable `title`, including before a draft exists.
   `title_is_file_name` is true only when that title comes from the original file
-  name rather than a counterparty; dossiers and Registros rows use the same rule.
+  name rather than a counterparty; dossiers use the same rule.
   `version` is
   the import event's version, and `0` while there is no purchase to review.
   `evidence` is what the receipt says, and corrections never change it.

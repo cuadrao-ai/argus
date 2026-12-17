@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { recordedReportAnswer } from "./fixtures/recorded-report-answer";
+import { businessReportRow } from "@/lib/business-reporting-wire";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
@@ -67,18 +69,19 @@ const row = (id: string, name: string | null, taxpayer: string | null, saved = t
   report: { family: "purchase", ready: true, missing: [], stage: "ready_for_export", currency: "DOP", gross_amount: "1250000.00", net_amount: "1059322.03", itbis_amount: "190677.97", counterparty: name, counterparty_key: taxpayer, counterparty_id: saved, fiscal_number: fiscalNumber, dgii_606: null, workflow_blockers: [] } as unknown as RecordRow["report"],
 });
 
-async function mount(preferences: RecordsViewPreferences) {
+async function mount(preferences: RecordsViewPreferences, records: readonly RecordRow[] = [row("known", "Ferretería Ozama", "101001577"), row("person", "Ana Pérez", "00100000001"), row("none", "Colmado Sin RNC", null), row("wrong", "Colmado RNC Corto", null, "9535437", "B0123189"), row("foreign", "Cliente Extranjero", null, "XZ9876543")], layout: "table" | "list" | "narrow" = "table") {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
   const i18n = (await import("i18next")).default.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } }, interpolation: { escapeValue: false } });
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
-  const { RecordsTable } = await import("@/components/business-app/transacciones/TransaccionesRecords");
+  const { RecordsTable, RecordsList, RecordsNarrowList } = await import("@/components/business-app/transacciones/TransaccionesRecords");
   const value = { chosen: { space_id: "fixture-space", capabilities: ["read"] }, records: { workspace: { receipt_limits: { max_bytes: 100, media_types: ["application/pdf"] } } }, panel: { kind: "transactions" }, openPanel: () => {} } as unknown as BusinessContextValue;
-  const records = [row("known", "Ferretería Ozama", "101001577"), row("person", "Ana Pérez", "00100000001"), row("none", "Colmado Sin RNC", null), row("wrong", "Colmado RNC Corto", null, "9535437", "B0123189"), row("foreign", "Cliente Extranjero", null, "XZ9876543")];
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={value}><RecordsTable records={records} preferences={preferences} density="normal" rowRef={() => {}} /></BusinessContext.Provider></I18nextProvider>));
+  const rowRef = () => {};
+  const view = layout === "table" ? <RecordsTable records={records} preferences={preferences} density="normal" rowRef={rowRef} /> : layout === "list" ? <RecordsList records={records} rowRef={rowRef} /> : <RecordsNarrowList records={records} rowRef={rowRef} />;
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={value}>{view}</BusinessContext.Provider></I18nextProvider>));
   cleanup = async () => { await act(async () => root.unmount()); };
   return { act, host };
 }
@@ -132,3 +135,15 @@ test("the frozen cells follow the first column: the date freezes once it leads",
   assert.equal(cell(moved.host, "known", "counterparty_id").dataset.pinned, undefined);
   assert.equal(moved.host.querySelector<HTMLElement>('thead th[data-col="date"]')?.dataset.pinned, "top left");
 });
+
+for (const layout of ["table", "list", "narrow"] as const) {
+  test(`a file name does not replace an unknown supplier in the ${layout}`, async () => {
+    const filename = "synthetic-record.pdf";
+    const report = { ...recordedReportAnswer.items[0], row_id: "draft:unknown-supplier", draft_id: "unknown-supplier", linked_activity_ids: [], title: filename, counterparty: null };
+    const record = businessReportRow(report);
+    const { host } = await mount({ ...forFamily("purchase"), hidden: [] }, [record], layout);
+    const rendered = layout === "table" ? cell(host, record.id, "counterparty") : host.querySelector(`li[data-record-id="${record.id}"] button > span:first-child > span:first-child`);
+    assert.equal(rendered?.textContent, "Sin dato");
+    assert.equal(host.textContent?.includes(filename), false);
+  });
+}

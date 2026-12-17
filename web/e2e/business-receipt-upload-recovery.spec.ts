@@ -74,8 +74,9 @@ for (const width of [1280, 390]) {
       await page.screenshot({ path: testInfo.outputPath(`receipt-upload-unsupported-${width}.png`) });
       await dialog.getByRole("button", { name: "Elegir otro archivo", exact: true }).click();
       await picker.setInputFiles({ name: "replacement.png", mimeType: "image/png", buffer: Buffer.from("synthetic fixture") });
-      await expect(dialog.getByTestId("receipt-upload-queue")).toContainText("replacement.png");
-      await expect(dialog.getByTestId("receipt-upload-queue")).not.toContainText("synthetic.jpg");
+      const queue = dialog.getByTestId("receipt-upload-queue");
+      await expect(queue.getByRole("button", { name: "Quitar replacement.png de esta lista", exact: true })).toBeVisible();
+      await expect(queue.getByRole("button", { name: "Quitar synthetic.jpg de esta lista", exact: true })).toHaveCount(0);
       // A chosen file uploads at once, under a key of its own.
       await expect.poll(() => attempts.length).toBe(3);
       expect(attempts[2].key).not.toBe(attempts[0].key);

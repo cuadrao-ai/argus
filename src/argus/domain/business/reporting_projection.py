@@ -302,10 +302,10 @@ def project(
         money_kind=recorded.row.kind,
         money_effect=effect,
         adjustment_effect=adjustment,
-        **record_title(
+        title=record_title(
             draft.facts.counterparty.value if draft else counterparty,
             draft.original_filename if draft else None,
-        ),
+        )["title"],
         counterparty=counterparty,
         counterparty_key=identity,
         counterparty_id=identity_digits(saved_identity) or saved_identity,

@@ -153,7 +153,9 @@ def test_registros_names_a_file_without_making_it_the_supplier(web) -> None:  # 
     assert (row["title"], row["title_is_file_name"]) == (filename, True)
     [saved_hit] = listos._get(web, "/business/search", q=filename)["groups"][0]["rows"]
     assert (saved_hit["title"], saved_hit["title_is_file_name"]) == (filename, True)
-    assert report["title_is_file_name"] is True
+    assert "title_is_file_name" not in report
+    [expense] = listos._get(web, "/business/expenses", **{"from": day, "to": day})["items"]
+    assert "title_is_file_name" not in expense
     assert report["counterparty"] is None
     _, [record], _ = _export(web)
     assert record["Proveedor"] == ""
