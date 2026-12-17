@@ -1,6 +1,7 @@
 """One stored read becomes ordinary receipt drafts, over the Business API."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from decimal import Decimal
 from threading import Barrier
 from uuid import UUID, uuid4
@@ -12,7 +13,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from tests import test_business_listos_postgres as inbox
-from tests.business.receipt_stub import receipt_date
+from tests.business.receipt_stub import receipt_date, receipt_day
 from tests.test_business_receipt_parts_postgres import _dossier
 
 pytestmark = inbox.pytestmark
@@ -49,7 +50,7 @@ def _stub_receipts(world, monkeypatch: pytest.MonkeyPatch, documents: list[dict]
 
 def _source(
     world, monkeypatch, faker: Faker, *, last_area=True, first_merchant: str | None = None,
-    document_type: str | None = None,
+    document_type: str | None = None, issued_days: tuple[int, int, int] = (0, 0, 0),
 ) -> tuple[str, str, list[str]]:
     names = [first_merchant or faker.company(), faker.company(), faker.company()]
     documents = [
@@ -58,7 +59,7 @@ def _source(
             "area": {"left": 0.1, "top": index/4, "right": 0.8, "bottom": (index+1)/4},
             "receipt": {
                 "merchant": name,
-                "occurred_on": receipt_date(),
+                "occurred_on": (receipt_day() + timedelta(days=issued_days[index])).isoformat(),
                 "total": f"{(index+1)*100}.00",
                 "currency": "DOP",
                 "rnc": inbox.SUPPLIER,
@@ -150,6 +151,67 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
     siblings = _dossier(rig, first)["document_origin"]["siblings"]
     assert [s["draft_id"] for s in siblings] == [second, third]
     assert rig.stub.calls == [receipt]
+
+
+@pytest.mark.usefixtures("feature")
+def test_sibling_outline_names_follow_the_sibling_current_merchant(rig, monkeypatch, faker):
+    _, parent, names = _source(rig, monkeypatch, faker)
+    made = _create(rig, parent, _dossier(rig, parent)["version"], [1, 3])
+    assert made.status_code == 200, made.text
+    first, third = made.json()["draft_ids"]
+    [before] = _dossier(rig, first)["document_origin"]["siblings"]
+    assert (before["draft_id"], before["name"]) == (third, names[2])
+    corrected = f"{names[2]} corregido"
+    inbox._review(
+        rig, {"draft_id": third, "version": _dossier(rig, third)["version"]},
+        {"facts": {"counterparty": {"state": "known", "value": corrected}}},
+    )
+    assert _dossier(rig, third)["facts"]["counterparty"]["value"] == corrected
+    assert _dossier(rig, first)["document_origin"]["siblings"] == [{**before, "name": corrected}]
+
+
+@pytest.mark.usefixtures("feature")
+def test_same_arrival_siblings_keep_scan_order_in_bandeja_parent_and_search(rig, monkeypatch, faker):
+    unrelated = []
+    for days in (0, -2, -4):
+        unrelated.append(inbox._read(rig, {
+            "merchant": f"Recibo suelto {days}",
+            "occurred_on": (receipt_day() + timedelta(days=days)).isoformat(),
+        }))
+    receipt, parent, _ = _source(rig, monkeypatch, faker, issued_days=(-5, -3, -1))
+    made = _create(rig, parent, _dossier(rig, parent)["version"], [3, 1, 2])
+    assert made.status_code == 200, made.text
+    third, first, second = made.json()["draft_ids"]
+    scan_order = [first, second, third]
+
+    parent_list = _dossier(rig, parent)["document_list"]["documents"]
+    assert [row["draft_id"] for row in parent_list] == scan_order
+    rows = [row for row in _bandeja(rig) if row.get("source_receipt_id") == receipt]
+    assert [row["id"] for row in rows] == scan_order
+    assert len({row["received_at"] for row in rows}) == 1
+
+    def search(**scope):
+        return {group["kind"]: group for group in inbox._get(
+            rig, "/business/search", q="recibo", **scope,
+        )["groups"]}
+
+    # The first and last sibling would be reversed by issue date. The first
+    # sibling would even miss the cap. Unrelated results keep their places.
+    scoped = search(scope="bandeja")["documents"]
+    assert scoped["total"] == 6
+    assert [row["id"] for row in scoped["rows"]] == [
+        unrelated[0], first, unrelated[1], second, unrelated[2],
+    ]
+    assert [row["id"] for row in search()["documents"]["rows"]] == [
+        row["id"] for row in scoped["rows"]
+    ]
+
+    for draft in (third, first):
+        accepted = inbox._approve_alone(
+            rig, {"draft_id": draft, "version": _dossier(rig, draft)["version"]},
+        )
+        assert accepted.status_code == 200, accepted.text
+    assert [row["draft_id"] for row in search()["expenses"]["rows"]] == [first, third]
 
 
 @pytest.mark.usefixtures("feature")

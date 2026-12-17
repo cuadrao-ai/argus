@@ -2119,6 +2119,8 @@ The same key and input replay the outcome. The existing version check and
 unique parent/index link prevent a second creation, including in a race.
 A live or restorable child already occupies its index. No tax approval takes
 place here. Each draft takes its printed facts from its own receipt entry.
+Unambiguous printed amount separators are normalized before projecting its
+amounts and item lines; ambiguous values stay blank. The stored read is unchanged.
 Only a uniquely matched transaction row supplies direction and kind hints.
 The type the person named on the original upload with `X-Document-Type` wins
 for each draft, as it does for a single upload. If no type was named, the
@@ -2144,12 +2146,14 @@ On a child, the dossier's `document_origin` names the parent draft, the
 index and receipt count, and the page and optional normalized area. Its
 `siblings` lists only the other live documents created from that original,
 in receipt order, under the same Business access check. Each entry has
-`draft_id`, `name` (the original read's merchant or null), `page` and
-`area` (normalized bounds or null). No sibling list is sent with receipt
+`draft_id`, `name` (the child's current counterparty name or null), `page`
+and `area` (normalized bounds or null). No sibling list is sent with receipt
 documents off. A shared original's Registros result names the child draft,
 without a receipt ID.
 The parent is not a receipt list row after the first creation. Search and
-Actividad still open its parent list. A direct receipt-detail answer (or
+Actividad still open its parent list. Siblings at the same arrival appear
+in receipt order in Bandeja, the parent list and within each Search group.
+Unrelated Search hits keep their places. A direct receipt-detail answer (or
 a replayed upload summary) for this converted original keeps its identity
 but returns null `status`, `attention`, `error_code` and `bandeja_group`.
 The switch off never emits null `status`. Deleting, restoring or purging

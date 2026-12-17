@@ -17731,6 +17731,7 @@ components:
           type: string
           format: uuid
         name:
+          description: Current counterparty name on the sibling draft, not the original read.
           anyOf:
           - type: string
           - type: 'null'

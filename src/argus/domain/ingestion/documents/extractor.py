@@ -64,6 +64,7 @@ from argus.domain.ingestion.documents.receipt_document_reader import (
     ordinary_result,
     receipt_documents_prompt,
 )
+from argus.domain.ingestion.shortcuts.amounts import parse_amount
 from argus.llm.openrouter import (
     begin_openrouter_route_receipt_capture,
     end_openrouter_route_receipt_capture,
@@ -335,6 +336,27 @@ def _amount_fields(model: type[BaseModel]) -> tuple[str, ...]:
 _OBSERVATION_AMOUNTS = _amount_fields(ExtractedObservation)
 _RECEIPT_AMOUNTS = _amount_fields(ReceiptDetails)
 _ITEM_AMOUNTS = _amount_fields(ReceiptItem)
+
+
+def printed_receipt_amount(value: str | None, currency: str | None) -> str | None:
+    """A selected receipt's printed amount in the ordinary projection's format."""
+    if value is None or plain_amount(value):
+        return value
+    parsed = parse_amount(value, currency_code=currency)
+    return parsed.amount if not parsed.uncertain and plain_amount(parsed.amount) else None
+
+
+def normalize_receipt_amounts(receipt: ReceiptDetails) -> ReceiptDetails:
+    """Normalize money before projecting a selected receipt, without altering its evidence."""
+    currency = _currency(receipt.currency) if receipt.currency else None
+
+    def amounts(part: ReceiptDetails | ReceiptItem, fields: tuple[str, ...]) -> dict[str, str | None]:
+        return {name: printed_receipt_amount(getattr(part, name), currency) for name in fields}
+
+    return receipt.model_copy(update={
+        **amounts(receipt, _RECEIPT_AMOUNTS),
+        "items": tuple(item.model_copy(update=amounts(item, _ITEM_AMOUNTS)) for item in receipt.items),
+    })
 
 
 def _priced_currency(

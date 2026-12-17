@@ -154,7 +154,8 @@ class ReceiptDocumentOriginRead:
 # original, not from another attachment or a later read of a pair.
 _SIBLINGS = (
     ", (select jsonb_agg(jsonb_build_object("
-    " 'draft_id',sibling.child_draft_id,'name',doc->'receipt'->'merchant',"
+    " 'draft_id',sibling.child_draft_id,'name',argus_private.business_search_known("
+    " e.resolution->'business'->'facts'->'counterparty'),"
     " 'page',doc->'page','area',doc->'area') order by sibling.document_index)"
     " from public.business_receipt_documents sibling"
     " join public.financial_import_events e"
@@ -206,34 +207,32 @@ def child_reads(
 
 def document_observation(document: ReceiptDocumentEvidence) -> ExtractedObservation:
     """The same transaction for the parent list and the created document."""
-    from argus.domain.ingestion.documents.extractor import _currency, plain_amount
-    from argus.domain.ingestion.shortcuts.amounts import parse_amount
+    from argus.domain.ingestion.documents.extractor import (
+        _currency,
+        printed_receipt_amount,
+    )
 
     receipt = document.receipt
     currency = _currency(receipt.currency) if receipt.currency else None
-    amount = receipt.total
-    if amount is not None and not plain_amount(amount):
-        # The receipt can retain printed separators. An unresolved total is
-        # a blank, not a reason to discard the row and book an item instead.
-        parsed = parse_amount(amount, currency_code=currency)
-        amount = parsed.amount if not parsed.uncertain and plain_amount(parsed.amount) else None
     return ExtractedObservation(
         page=document.page, row=1, evidence="transaction",
         direction=document.direction, kind_hint=document.kind_hint,
-        amount=amount, currency=currency,
+        amount=printed_receipt_amount(receipt.total, currency), currency=currency,
         occurred_on=receipt.occurred_on, merchant=receipt.merchant,
     )
 
 
 def child_batch(document: ReceiptDocumentEvidence) -> ExtractionBatch:
     """The ordinary projection's input from this document, never the full scan."""
+    from argus.domain.ingestion.documents.extractor import normalize_receipt_amounts
 
+    receipt = normalize_receipt_amounts(document.receipt)
     return ExtractionBatch(
         readable=True,
         complete=document.complete,
         candidates=(),
         observations=(document_observation(document),),
-        receipt=document.receipt,
+        receipt=receipt,
         ecf_checks=document.ecf_checks,
         dgii_qr=document.dgii_qr,
     )

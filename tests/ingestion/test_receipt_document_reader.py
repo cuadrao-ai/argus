@@ -159,21 +159,21 @@ async def test_on_uses_the_measured_request_and_only_reads_side_hints_from_the_o
 
 
 @pytest.mark.parametrize(
-    ("printed", "amount", "currency", "code", "line"),
+    ("printed", "amount", "currency", "code", "line", "separators"),
     [
-        ("7,207.60", "7207.6", "RD$", "DOP", None),
-        ("1.500,00", "1500", "US$", "USD", "900.00"),
-        ("2,000.00", "2000", " dop ", "DOP", "1700.00"),
-        ("1.125", "1.125", "DOP", "DOP", None),
-        ("112.50", "112.5", " usd ", "USD", None),
-        ("1,500", None, "DOP", "DOP", "900.00"),
-        ("-1,500.40", None, "DOP", "DOP", "900.00"),
-        ("1,5.40", None, "DOP", "DOP", None),
+        ("7,207.60", "7207.6", "RD$", "DOP", None, (",", ".")),
+        ("1.500,00", "1500", "US$", "USD", "900.00", (".", ",")),
+        ("2,000.00", "2000", " dop ", "DOP", "1700.00", None),
+        ("1.125", "1.125", "DOP", "DOP", None, None),
+        ("112.50", "112.5", " usd ", "USD", None, None),
+        ("1,500", None, "DOP", "DOP", "900.00", None),
+        ("-1,500.40", None, "DOP", "DOP", "900.00", None),
+        ("1,5.40", None, "DOP", "DOP", None, None),
     ],
 )
 @pytest.mark.asyncio
 async def test_created_document_keeps_its_own_total_date_and_currency(
-    monkeypatch, faker, printed, amount, currency, code, line,
+    monkeypatch, faker, printed, amount, currency, code, line, separators,
 ):
     monkeypatch.setenv(SWITCH, "true")
     reply, _ = _many(faker)
@@ -182,18 +182,47 @@ async def test_created_document_keeps_its_own_total_date_and_currency(
         total=printed, currency=currency, subtotal=None, tax=None, itbis=None,
         items=[{"id": "1", "total": line}] if line else [],
     )
+    if separators:
+        group, dot = separators
+        entry.update(
+            itbis=f"1{group}099{dot}47", subtotal=f"6{group}108{dot}13", discount=f"1{group}000{dot}00",
+            tip=f"1{group}234{dot}56", service=f"1{group}567{dot}89",
+            tax=f"2{group}002{dot}03", estimated_tax=f"3{group}004{dot}05",
+            items=[
+                {"id": "1", "kind": "good", "total": f"5{group}000{dot}00",
+                 "unit_price": f"2{group}500{dot}00", "quantity": "2"},
+                {"id": "2", "kind": "service", "total": f"1{group}108{dot}13"},
+            ],
+        )
     _capture(monkeypatch, reply)
     batch = await _extract(many=True)
     document = batch.receipt_documents[0]
+    child = child_batch(document)
     facts = mutations.project_read(
         SimpleNamespace(id=str(uuid4()), resolution={}), None, uuid4(),
-        child_batch(document), SimpleNamespace(document_type="recibo"),
+        child, SimpleNamespace(document_type="recibo"),
         read_tax_id=lambda: None, selected_document=True,
     ).facts
     assert (facts.amount.value, str(facts.occurred_on.value), facts.currency.value) == (
         amount, entry["occurred_on"], code,
     )
     assert document.receipt.total == printed
+    if separators:
+        assert (
+            facts.fiscal.itbis.value, facts.net_amount.value,
+            facts.discount.value, facts.legal_tip.value,
+        ) == ("1099.47", "6108.13", "1000", "1567.89")
+        assert facts.lines.value is not None
+        assert [(line.kind, line.amount) for line in facts.lines.value] == [
+            ("good", "5000"), ("service", "1108.13"),
+        ]
+        assert (
+            Decimal(child.receipt.tax), Decimal(child.receipt.estimated_tax),
+            Decimal(child.receipt.tip), Decimal(child.receipt.items[0].unit_price),
+            child.receipt.items[0].quantity,
+        ) == (*map(Decimal, ("2002.03", "3004.05", "1234.56", "2500.00")), "2")
+        assert document.receipt.itbis == entry["itbis"]
+        assert document.receipt.items[0].total == entry["items"][0]["total"]
 
 
 @pytest.mark.parametrize("conflict", ["duplicate_row", "two_receipts_claim_row", "not_a_transaction"])
