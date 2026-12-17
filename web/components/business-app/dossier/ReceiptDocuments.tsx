@@ -78,7 +78,7 @@ export default function ReceiptDocuments({ dossier, list, file, place, jump, onD
     } catch (error) {
       if (getChosenGrant() !== grant || !shown(id)) return;
       const { code, status } = (error ?? {}) as { code?: string; status?: number };
-      const stale = code === "stale_version";
+      const stale = code === "stale_version" || code === "business_draft_not_open";
       setFailure(t(stale ? STALE_PART_WORD : "business.dossier.refused"));
       if (stale) changed(RECORD_SAVED);
       if (stale || status === 401 || status === 403 || status === 404) refresh();

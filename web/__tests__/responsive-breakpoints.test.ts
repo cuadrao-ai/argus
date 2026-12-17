@@ -137,6 +137,7 @@ describe("pointer capability stays an affordance concern", () => {
     const mediaBlocks = (source: string) => source.match(/@media[^{}]*\{(?:[^{}]|\{[^{}]*\})*\}/g)?.map((block) => block.replace(/\s+/g, " ").trim()) ?? [];
     const dossier = readFileSync(join(import.meta.dir, "../components/business-app/dossier/dossier.module.css"), "utf-8");
     expect(mediaBlocks(dossier).filter(block => /hover:|pointer:/.test(block))).toEqual([
+      "@media (hover:hover) { .documentRow:hover { background:var(--d-hover); } }",
       "@media (hover:hover) { button.value:hover { border-color:var(--d-field-line); background:var(--d-field); } }",
     ]);
     const reception = readFileSync(join(import.meta.dir, "../components/business-app/recepcion/reception.module.css"), "utf-8");

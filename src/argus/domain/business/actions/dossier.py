@@ -735,7 +735,7 @@ def _document_list(
         )
         return group
 
-    observations = map(document_evidence.document_observation, source.read.receipt_documents)
+    observations = map(document_evidence.listed_observation, source.read.receipt_documents)
     return ReceiptDocumentList(
         create_available=document_evidence.create_available(
             tx, parent.id, source,

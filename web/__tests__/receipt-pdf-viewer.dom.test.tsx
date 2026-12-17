@@ -203,3 +203,33 @@ test("open original closes the tab if the download differs from the server's pre
     assert.deepEqual(env.saved, []);
   } finally { window.open = previous; await env.cleanup(); }
 });
+
+test("the sibling name follows the hovered area across a quarter-turn", async () => {
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { default: ReceiptSpotlight } = await import("@/components/business-app/dossier/ReceiptSpotlight");
+  const name = "Papelería del Este Comercial";
+  const origin = {
+    parent_draft_id: "bundle", page: 1, index: 1, count: 2,
+    area: { left: .1, top: .2, right: .4, bottom: .8 },
+    siblings: [{ draft_id: "sibling", name, page: 1, area: { left: .6, top: .2, right: .8, bottom: .6 } }],
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (turns: number) => act(async () => root.render(<ReceiptSpotlight origin={origin} open={() => {}} turns={turns} size={{ width: 400, height: 600 }} />));
+  const labelPosition = () => {
+    const label = host.querySelector<HTMLElement>("[data-receipt-sibling-label]");
+    return [label?.textContent, Math.round(parseFloat(label?.style.left ?? "")), Math.round(parseFloat(label?.style.top ?? ""))];
+  };
+  try {
+    await render(0);
+    await act(async () => host.querySelector(`button[aria-label="${name}"]`)?.dispatchEvent(new Event("focusin", { bubbles: true })));
+    assert.deepEqual(labelPosition(), [name, 280, 240]);
+    await render(1);
+    assert.deepEqual(labelPosition(), [name, 360, 280]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

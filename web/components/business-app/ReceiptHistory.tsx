@@ -157,7 +157,12 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
         document: "\u0001", k: documentOrigin.index, n: documentOrigin.count,
       }).split("\u0001");
       events.push({ id: "document-origin", at, kind: "supporting", who: null, line: filename,
-        link: <>{prefix}<button type="button" className={`underline underline-offset-2 ${FOCUS_RING}`} onClick={() => onParent(documentOrigin.parent_draft_id)}>{filename}</button>{suffix}</> });
+        link: <>{prefix}<a href={`?draft=${encodeURIComponent(documentOrigin.parent_draft_id)}`} className={`text-left underline underline-offset-2 ${FOCUS_RING}`}
+          onClick={event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onParent(documentOrigin.parent_draft_id);
+          }}>{filename}</a>{suffix}</> });
     }
     if (part && part.action !== "document_created") {
       const line = (key: string, value?: { document: string }) =>

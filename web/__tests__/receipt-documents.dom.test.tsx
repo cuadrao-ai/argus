@@ -175,7 +175,9 @@ test("the first created document remains an ordinary dossier with a single file,
   assert.equal((ui.opened.at(-1) as { draftId: string }).draftId, "next");
   await ui.click(ui.button("Historial"));
   assert.match(ui.text(), /Viene de lote\.pdf \(1 de 3\).*Leído.*Llegó por/);
-  await ui.click(ui.button(filename));
+  const parentLink = ui.all('a[href="?draft=scan"]')[0];
+  assert.equal(parentLink?.textContent, filename);
+  await ui.click(parentLink);
   assert.equal((ui.opened.at(-1) as { draftId: string }).draftId, "scan");
 });
 
@@ -228,7 +230,7 @@ test("creating from a standalone link reviews the new drafts in scan order", asy
 });
 
 test("a refused Crear keeps the person's choices and does not reread the record as if it were stale", async () => {
-  const ui = await mount({ document_list: parent }, undefined, "batch", { status: 422, code: "business_draft_not_open" });
+  const ui = await mount({ document_list: parent }, undefined, "batch", { status: 422, code: "business_action_unsettled" });
   await ui.click(ui.checkboxes()[1]);
   await ui.click(ui.button("Crear 2 documentos"));
   assert.match(ui.text(), /No se pudo completar esta acción\. Consulta el registro actual antes de intentarlo de nuevo\./);
@@ -237,8 +239,11 @@ test("a refused Crear keeps the person's choices and does not reread the record 
   assert.deepEqual(ui.openedDossiers, ["scan"]);
 });
 
-test("a stale Crear uses the Unificar conflict line and rereads the record", async () => {
-  const ui = await mount({ document_list: parent }, undefined, "batch", { status: 409, code: "stale_version" });
+test.each([
+  { status: 409, code: "stale_version" },
+  { status: 422, code: "business_draft_not_open" },
+])("a stale Crear uses the Unificar conflict line and rereads the record: $code", async (error) => {
+  const ui = await mount({ document_list: parent }, undefined, "batch", error);
   await ui.click(ui.button("Crear 3 documentos"));
   assert.match(ui.text(), /Este registro cambió/);
   assert.deepEqual(ui.openedDossiers, ["scan", "scan"]);

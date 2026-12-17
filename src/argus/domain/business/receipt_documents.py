@@ -207,25 +207,32 @@ def child_reads(
 
 
 def document_observation(
-    document: ReceiptDocumentEvidence, *, normalized_receipt: ReceiptDetails | None = None,
+    document: ReceiptDocumentEvidence, receipt: ReceiptDetails,
 ) -> ExtractedObservation:
-    """The same transaction for the parent list and the created document."""
+    """The transaction from the receipt the caller already prepared."""
+    from argus.domain.ingestion.documents.extractor import _currency
+
+    return ExtractedObservation(
+        page=document.page, row=1, evidence="transaction",
+        direction=document.direction, kind_hint=document.kind_hint,
+        amount=receipt.total, currency=_currency(receipt.currency) if receipt.currency else None,
+        occurred_on=receipt.occurred_on, merchant=receipt.merchant,
+    )
+
+
+def listed_observation(document: ReceiptDocumentEvidence) -> ExtractedObservation:
+    """The parent list only needs the printed total, not normalized line items."""
     from argus.domain.ingestion.documents.extractor import (
         _currency,
         printed_receipt_amount,
     )
 
-    receipt = normalized_receipt if normalized_receipt is not None else document.receipt
+    receipt = document.receipt
     currency = _currency(receipt.currency) if receipt.currency else None
-    amount = receipt.total
-    if normalized_receipt is None:
-        amount = printed_receipt_amount(amount, currency)
-    return ExtractedObservation(
-        page=document.page, row=1, evidence="transaction",
-        direction=document.direction, kind_hint=document.kind_hint,
-        amount=amount, currency=currency,
-        occurred_on=receipt.occurred_on, merchant=receipt.merchant,
-    )
+    total = printed_receipt_amount(receipt.total, currency)
+    if total != receipt.total:
+        receipt = receipt.model_copy(update={"total": total})
+    return document_observation(document, receipt)
 
 
 def child_batch(document: ReceiptDocumentEvidence) -> ExtractionBatch:
@@ -237,7 +244,7 @@ def child_batch(document: ReceiptDocumentEvidence) -> ExtractionBatch:
         readable=True,
         complete=document.complete,
         candidates=(),
-        observations=(document_observation(document, normalized_receipt=receipt),),
+        observations=(document_observation(document, receipt),),
         receipt=receipt,
         ecf_checks=document.ecf_checks,
         dgii_qr=document.dgii_qr,
