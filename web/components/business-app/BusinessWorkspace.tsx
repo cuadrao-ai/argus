@@ -757,7 +757,7 @@ function BusinessWorkspaceContent({
         clearPendingListSearch();
         if (search?.query !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, search.query, search.kind);
         if (search) writePanelToUrl(next, true);
-        clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : undefined);
+        clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : next.kind === "draft" ? next.draftId : undefined);
         setPanel(next);
         bridge?.showWorkspace();
       };

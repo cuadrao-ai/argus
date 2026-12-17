@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { withViewportPortal } from "@/components/ui/withViewportPortal";
 import { ChevronLeft, ChevronRight, ExternalLink, Maximize, Minimize, RotateCcw, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { loadReceiptPdf, type ReceiptPdf } from "./receipt-pdf-renderer";
 import { DelayedSourceWell } from "./business-skeletons";
 import { FOCUS_RING } from "./foundation/presentation";
+import ReceiptSpotlight, { type ReceiptFraming } from "./dossier/ReceiptSpotlight";
 import motion from "./receipt-reading.module.css";
 
 type Size = { width: number; height: number };
@@ -54,13 +55,13 @@ function ViewerControl({ label, keys, children, onClick, disabled = false }: { l
   return <Tooltip content={`${label}${keys ? ` (${keys})` : ""}`} side="top"><button type="button" className={CONTROL_CLASS} aria-label={label} data-viewer-focus={label} disabled={disabled} onClick={onClick}>{children}</button></Tooltip>;
 }
 
-type ViewerProps = { src: string; blob: Blob; sourceId: string; alt: string; pdf?: boolean; reading?: boolean; original?: "local" | (() => void) };
+type ViewerProps = { framing?: ReceiptFraming; src: string; blob: Blob; sourceId: string; alt: string; pdf?: boolean; reading?: boolean; original?: "local" | (() => void) };
 
 export default function ReceiptImageZoom(props: ViewerProps) {
   return <ReceiptViewer key={props.sourceId} {...props} />;
 }
 
-function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false, original }: ViewerProps) {
+function ReceiptViewer({ framing, src, blob, sourceId, alt, pdf = false, reading = false, original }: ViewerProps) {
   const { t } = useTranslation();
   const label = (key: string) => t(`business.dossier.viewer.${key}`);
   const [zoom, setZoom] = useState<Zoom>({ kind: "fit-page" });
@@ -71,7 +72,13 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false,
   const [originalUrl, setOriginalUrl] = useState<string>();
   const [dragging, setDragging] = useState(false);
   const [pdfDocument, setPdfDocument] = useState<ReceiptPdf | null>(null);
-  const [page, setPage] = useState(1);
+  const [ownPage, setOwnPage] = useState(1);
+  const page = framing?.page ?? ownPage;
+  const setPage = framing?.onPage ?? setOwnPage;
+  const area = framing?.crop;
+  const imageBounds = useMemo(() => area ? {
+    width: image.width * (area.right - area.left), height: image.height * (area.bottom - area.top),
+  } : image, [area, image]);
   const [drawnPage, setDrawnPage] = useState(0);
   const [pdfError, setPdfError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -85,11 +92,11 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false,
   const returnFocusRef = useRef<HTMLElement>(null);
   const openerKey = useRef("fullscreen");
   const overlay = presentation === "overlay";
-  const scale = receiptScale(zoom, image, viewport, turns);
-  const fitScale = receiptScale({ kind: "fit-page" }, image, viewport, turns);
+  const scale = receiptScale(zoom, imageBounds, viewport, turns);
+  const fitScale = receiptScale({ kind: "fit-page" }, imageBounds, viewport, turns);
   const rotated = Math.abs(turns % 2) === 1;
-  const width = (rotated ? image.height : image.width) * scale;
-  const height = (rotated ? image.width : image.height) * scale;
+  const width = (rotated ? imageBounds.height : imageBounds.width) * scale;
+  const height = (rotated ? imageBounds.width : imageBounds.height) * scale;
   const oversize = width > viewport.width || height > viewport.height;
   const closeOverlay = useCallback(() => setPresentation("inline"), []);
 
@@ -100,7 +107,7 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false,
     setPdfDocument(null);
     setPdfError(false);
     setDrawnPage(0);
-    setPage(1);
+    setOwnPage(1);
     void loadReceiptPdf(blob, controller.signal).then(value => {
       loaded = value;
       if (controller.signal.aborted) { void value.destroy(); return; }
@@ -150,10 +157,10 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false,
     if (next.kind === "manual") {
       if (next.scale === scale) next = zoom;
       else if (next.scale < scale && scale <= 0.25 && fitScale < 0.25) next = { kind: "fit-page" };
-      else next = { kind: "manual", scale: receiptScale(next, image, viewport, turns) };
+      else next = { kind: "manual", scale: receiptScale(next, imageBounds, viewport, turns) };
     }
     const well = wellRef.current;
-    if (receiptScale(next, image, viewport, turns) === scale) {
+    if (receiptScale(next, imageBounds, viewport, turns) === scale) {
       if (well && point && destination) {
         well.scrollLeft -= destination.x - point.x;
         well.scrollTop -= destination.y - point.y;
@@ -168,7 +175,7 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false,
       anchor.current = { point: destination ? { x: destination.x - box.left, y: destination.y - box.top } : position, x: (well.scrollLeft + position.x - Math.max(0, (well.clientWidth - width) / 2)) / scale, y: (well.scrollTop + position.y - Math.max(0, (well.clientHeight - height) / 2)) / scale };
     }
     setZoom(next);
-  }, [width, height, scale, image, viewport, turns, fitScale, zoom]);
+  }, [width, height, scale, imageBounds, viewport, turns, fitScale, zoom]);
 
   useLayoutEffect(() => {
     const well = wellRef.current;
@@ -250,13 +257,26 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false,
   };
   const paperStyle = { left: "50%", top: "50%", width: image.width * scale, height: image.height * scale, maxWidth: "none", transform: `translate(-50%, -50%) rotate(${turns * 90}deg)` };
   const paperClass = "absolute select-none transition-transform duration-150 motion-reduce:transition-none";
+  // Only the window changes. One image/canvas, one preview, one transform for both framings.
+  const framed = Boolean(framing);
+  const transition = "motion-safe:transition-[width,height,left,top,transform] motion-safe:duration-200 motion-safe:ease-out";
+  const pixels = framed ? {
+    width: image.width * scale, height: image.height * scale, maxWidth: "none",
+    left: -(area?.left ?? 0) * image.width * scale, top: -(area?.top ?? 0) * image.height * scale,
+  } : paperStyle;
+  const pageClass = framed ? `absolute select-none ${transition}` : paperClass;
+  const paper = pdf
+    ? <canvas ref={canvasRef} role="img" aria-label={t("business.transactions.pagination.page", { page })} data-page={drawnPage} className={pageClass} style={{ ...pixels, visibility: drawnPage === page && !pdfError ? "visible" : "hidden" }} />
+    : <Image unoptimized draggable={false} src={src} width={image.width} height={image.height} alt={alt} onLoad={(event) => { const loaded = event.currentTarget; setImage({ width: loaded.naturalWidth, height: loaded.naturalHeight }); }} className={pageClass} style={pixels} />;
   const content = (
     <div ref={surfaceRef} role={overlay ? "dialog" : undefined} aria-modal={overlay ? true : undefined} aria-label={alt} tabIndex={-1} onKeyDown={shortcut} className={overlay ? "fixed inset-0 z-[9000] bg-black/90 p-3" : "relative w-full"} data-testid={overlay ? "receipt-viewer-overlay" : "receipt-viewer"}>
       <div ref={wellRef} data-viewer-focus="well" data-testid="receipt-image-zoom" data-zoom={scale} data-rotation={((turns % 4) + 4) % 4 * 90} data-fit={zoom.kind} tabIndex={0} aria-label={alt} className={`${overlay ? "h-[calc(100dvh-84px)]" : "h-[300px] desktop:h-[520px]"} w-full overflow-auto overscroll-contain rounded-item ${FOCUS_RING}`} style={{ touchAction: "none", cursor: oversize ? dragging ? "grabbing" : "grab" : "default" }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={cancelGesture} onLostPointerCapture={pointerEnd} onDoubleClick={(event) => changeZoom(scale >= 5 ? { kind: "fit-page" } : { kind: "manual", scale: Math.min(5, scale * 2) }, { x: event.clientX, y: event.clientY })}>
         <div style={{ width: Math.max(width, viewport.width), height: Math.max(height, viewport.height), position: "relative" }}>
-          {pdf
-            ? <canvas ref={canvasRef} role="img" aria-label={t("business.transactions.pagination.page", { page })} data-page={drawnPage} className={paperClass} style={{ ...paperStyle, visibility: drawnPage === page && !pdfError ? "visible" : "hidden" }} />
-            : <Image unoptimized draggable={false} src={src} width={image.width} height={image.height} alt={alt} onLoad={(event) => { const loaded = event.currentTarget; setImage({ width: loaded.naturalWidth, height: loaded.naturalHeight }); }} className={paperClass} style={paperStyle} />}
+          {framed ? <div className={`absolute overflow-hidden ${transition}`} style={{ ...paperStyle, width: imageBounds.width * scale, height: imageBounds.height * scale }}>
+            {paper}
+            {framing?.original && page === framing.original.page && (!pdf || drawnPage === page && !pdfError)
+              ? <ReceiptSpotlight origin={framing.original} open={framing.onSibling} turns={turns} /> : null}
+          </div> : paper}
           {reading && (!pdf || drawnPage === page && !pdfError) ? (
             <div aria-hidden="true" className={`${paperClass} pointer-events-none overflow-hidden`} style={paperStyle}>
               <span className={motion.scan} data-testid="receipt-reading-band" />
@@ -269,9 +289,9 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false,
       </div> : null}
       <div className="absolute bottom-2 left-1/2 flex max-w-[calc(100%-8px)] -translate-x-1/2 items-center overflow-x-auto rounded-full border border-[#DCE0DA] bg-[#FFFEFA] p-1 dark:border-white/10 dark:bg-[#1f2225]" data-testid="receipt-viewer-toolbar">
         {pdfDocument && pdfDocument.pageCount > 1 ? <>
-          <ViewerControl label={t("business.transactions.pagination.previous")} keys="" disabled={page === 1} onClick={() => setPage(value => value - 1)}><ChevronLeft size={18} aria-hidden="true" /></ViewerControl>
+          <ViewerControl label={t("business.transactions.pagination.previous")} keys="" disabled={page === 1} onClick={() => setPage(page - 1)}><ChevronLeft size={18} aria-hidden="true" /></ViewerControl>
           <span className="shrink-0 text-[14px] tabular-nums" aria-live="polite">{page}/{pdfDocument.pageCount}</span>
-          <ViewerControl label={t("business.transactions.pagination.next")} keys="" disabled={page === pdfDocument.pageCount} onClick={() => setPage(value => value + 1)}><ChevronRight size={18} aria-hidden="true" /></ViewerControl>
+          <ViewerControl label={t("business.transactions.pagination.next")} keys="" disabled={page === pdfDocument.pageCount} onClick={() => setPage(page + 1)}><ChevronRight size={18} aria-hidden="true" /></ViewerControl>
         </> : null}
         <ViewerControl label={label("rotate_left")} keys="Shift+R" onClick={() => rotate(-1)}><RotateCcw size={18} aria-hidden="true" /></ViewerControl>
         <ViewerControl label={label("rotate_right")} keys="R" onClick={() => rotate(1)}><RotateCw size={18} aria-hidden="true" /></ViewerControl>

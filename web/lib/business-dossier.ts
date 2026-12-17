@@ -95,7 +95,7 @@ export type BusinessReviewQuestion = {
 export type EditableDossierField = BusinessFactField | "rnc" | "fiscal_number" | "itbis" | "document_type" | "due_on" | "modified_ncf" | "actual_refund";
 
 export type BusinessDraftRevision = {
-  part_change?: { action: "added" | "joined" | "separated"; other_receipt_id: string; hand_edits_lost: boolean } | null;
+  part_change?: { action: "added" | "joined" | "separated" | "document_created"; other_receipt_id: string; hand_edits_lost: boolean } | null;
   part_other_filename?: string | null;
   before_document_type?: NonNullable<BusinessDossier["document_type"]> | null;
   after_document_type?: NonNullable<BusinessDossier["document_type"]> | null;
@@ -227,6 +227,19 @@ export type RecordOrigin = Required<Pick<ReceiptSummary, "sent_by" | "received_a
   size_bytes: number | null;
 };
 
+export type ReceiptArea = { left: number; top: number; right: number; bottom: number };
+export type ReceiptDocumentOrigin = {
+  parent_draft_id: string; index: number; count: number; page: number; area: ReceiptArea | null;
+  siblings: readonly { draft_id: string; name: string | null; page: number; area: ReceiptArea | null }[];
+};
+export type ReceiptDocumentList = {
+  create_available: boolean;
+  converted: boolean;
+  documents: readonly (Omit<BusinessReadPurchase, "kind_hint"> & {
+    page: number; draft_id?: string | null; bandeja_group?: Pick<BandejaGroup, "group" | "reason" | "label"> | null;
+  })[];
+};
+
 export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & RecordReadiness & {
   /** Where the record stands in the Bandeja, by the rule the receipt list reads. An accepted record has the label `accepted`; a deleted one has none. */
   bandeja_group?: Pick<BandejaGroup, "group" | "reason" | "label"> | null;
@@ -294,6 +307,8 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   include_606?: boolean | null;
   /** Who gave the 606 answer, while one applies. */
   include_606_by?: PersonName | null;
+  document_list?: ReceiptDocumentList;
+  document_origin?: ReceiptDocumentOrigin;
   read_purchases?: BusinessReadPurchase[];
   /** The receipt total the read showed, and how many read purchases this record leaves unrecorded (0 once settled). */
   read_total?: string | null;

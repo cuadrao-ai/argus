@@ -6,6 +6,7 @@ import type { BusinessPanelState } from "../BusinessWorkspace";
 type Row = Readonly<{
   actor: BusinessActivityActor | null;
   action: string;
+  count?: number | null;
   object: { kind: string; id: string; label?: string; purged?: boolean } | null;
 }>;
 
@@ -17,9 +18,9 @@ export function activityActorName(t: TFunction, actor: Row["actor"]): string {
 }
 
 /** What a row did, in words. A purged document is "un documento": it has no name. An action with no words yet reads as a change. */
-export function activityPhrase(t: TFunction, item: Pick<Row, "action" | "object">): string {
+export function activityPhrase(t: TFunction, item: Pick<Row, "action" | "object" | "count">): string {
   const document = item.object?.purged ? t("business.document_delete.purged_document") : item.object?.label ?? t("business.document_delete.unnamed");
-  return t([`business.activity_feed.actions.${item.action}`, "business.activity_feed.actions.other"], { document });
+  return t([`business.activity_feed.actions.${item.action}`, "business.activity_feed.actions.other"], { document, count: item.count ?? undefined });
 }
 
 /**

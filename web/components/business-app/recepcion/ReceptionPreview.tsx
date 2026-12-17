@@ -225,7 +225,7 @@ function ReceptionWorkspace() {
   const listedReceipts = matched.flatMap(row => row.kind === "receipt" ? [row.id] : []).join("|");
   const reviewList = panel.kind === "receipt" || panel.kind === "draft" ? panel.reviewList : undefined;
   const openedFrom = reviewList?.scope === "inbox" ? reviewList.receiptIds : undefined;
-  const openReceipt = panel.kind === "receipt" ? panel.receiptId : null;
+  const openReceipt = panel.kind === "receipt" ? panel.receiptId : panel.kind === "draft" ? panel.draftId : null;
   useEffect(() => {
     if (pending || failed || !openedFrom) return;
     const followed = followedReceipts(openReceipt, openedFrom, listedReceipts ? listedReceipts.split("|") : []);
@@ -322,7 +322,7 @@ function ReceptionWorkspace() {
           <div className={styles.bulkSlot}>{selectionCount ? <ReceptionBulkBar count={selectionCount} approve={choosingListos ? () => approval.ask(selected) : undefined} join={selectedParts.length === 2 ? () => void joinParts() : undefined} clear={() => setSelectedIds([])} /> : null}</div>
         </>}
         {(query && !searchInBar) || (!searchOnly && period.key !== "all") ? <button className={quietButtonClass} onClick={clear}>{word("clear")}</button> : null}
-        <div className={styles.tools}>{reviewNext && !searchOnly ? <button type="button" data-testid="business-primary-review" className={`${styles.quietAction} rounded-full`} onClick={() => navigateFrom({ kind: "receipt", receiptId: reviewNext.id, list: "inbox" })}>{t("business.inbox.review_receipts")}</button> : null}{allListos.length && !selected.length ? <button type="button" data-testid="reception-approve-all" className={`${styles.quietAction} rounded-full`} onClick={() => approval.ask(allListos)}><Check size={16} aria-hidden="true" />{word("placeholder.approve_all")}</button> : null}<ReceptionAddMenu key={scope} addInBar={barTools} />{searchOnly ? <span className={styles.settingsSlot} aria-hidden="true" /> : <ReceptionSettings value={preferences} onChange={setPreferences} />}</div>
+        <div className={styles.tools}>{reviewNext && !searchOnly ? <button type="button" data-testid="business-primary-review" className={`${styles.quietAction} rounded-full`} onClick={() => navigateFrom(receptionTarget(reviewNext))}>{t("business.inbox.review_receipts")}</button> : null}{allListos.length && !selected.length ? <button type="button" data-testid="reception-approve-all" className={`${styles.quietAction} rounded-full`} onClick={() => approval.ask(allListos)}><Check size={16} aria-hidden="true" />{word("placeholder.approve_all")}</button> : null}<ReceptionAddMenu key={scope} addInBar={barTools} />{searchOnly ? <span className={styles.settingsSlot} aria-hidden="true" /> : <ReceptionSettings value={preferences} onChange={setPreferences} />}</div>
       </ListFilterToolbar>
       <ReceiptReadingControl pending={waiting} />
       {choosingParts && joinProblem?.scope === scope ? <p className={styles.error} role="alert">{t([joinProblem.word, "business.reception_preview.error"])}</p> : null}

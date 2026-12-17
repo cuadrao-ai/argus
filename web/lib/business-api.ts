@@ -122,6 +122,8 @@ export type ReceiptPartOrigin = {
 
 export type ReceiptSummary = ReceiptReviewFields & DocumentDeleteAccess & {
   id: string;
+  /** For a created document only, the shared upload that serves its preview. The row ID remains the draft ID. */
+  source_receipt_id?: string;
   title: string | null;
   activity?: ReceiptActivity | null;
   /** The server's Bandeja membership; absent from servers older than #1353, which reads as in no bucket. */
@@ -822,6 +824,12 @@ async function sendBusinessUpload<T>(path: string, body: File | FormData, size: 
 }
 
 export type AddedReceiptPart = { draft_id: string; version: number; receipt_id: string };
+
+export function createBusinessDocuments(draftId: string, version: number, indexes: readonly number[], key: string) {
+  return apiFetch<{ draft_ids: string[] }>(`/business/drafts/${encodeURIComponent(draftId)}/create-documents`, {
+    method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ version, document_indexes: indexes }),
+  });
+}
 
 export function joinBusinessParts(draftIds: readonly string[], key: string) {
   return apiFetch("/business/drafts/join", { method: "POST", body: JSON.stringify({ draft_ids: draftIds }), headers: { "Idempotency-Key": key } });

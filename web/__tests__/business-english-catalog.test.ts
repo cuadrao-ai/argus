@@ -11,6 +11,7 @@ const SHARED_CONTEXTS = new Map([
   ["business.invoicing_preview.document_customer_ced", "CED: {{id}}"],
   ["business.invoicing_preview.document_customer_rnc", "RNC: {{id}}"],
   ["business.invoicing_preview.subtotal", "Subtotal"],
+  ["business.receipt_documents.original", "Original"],
   ["business.reception_preview.source_whatsapp", "WhatsApp"],
   ["business.notifications.times.recent", "5 min"],
   ["business.dossier.section.fiscal", "Fiscal"],

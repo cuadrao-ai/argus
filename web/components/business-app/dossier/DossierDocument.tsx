@@ -3,7 +3,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { BusinessSupportingFile, RecordOrigin } from "@/lib/business-dossier";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import type { ReceiptFraming } from "./ReceiptSpotlight";
+import type { BusinessSupportingFile, ReceiptDocumentOrigin, RecordOrigin } from "@/lib/business-dossier";
 import type { ReceiptSummary } from "@/lib/business-api";
 import { useBusiness } from "../BusinessWorkspace";
 import { useReceivingChannels } from "../business-context";
@@ -33,7 +35,8 @@ function ImageViewer(props: Parameters<Viewer>[0]) {
   return <Shown {...props} />;
 }
 
-function FilePreview({ file, current, reload, reading, openOriginal }: {
+function FilePreview({ file, current, reload, reading, openOriginal, framing }: {
+  framing?: ReceiptFraming;
   file: DossierFile; current: ReceiptSourceState; openOriginal?: () => void; reload: () => void; reading: boolean;
 }) {
   const { t } = useTranslation();
@@ -45,16 +48,17 @@ function FilePreview({ file, current, reload, reading, openOriginal }: {
         <button type="button" className={`${secondaryButtonClass} mt-3`} onClick={reload}><RotateCcw className="h-4 w-4" aria-hidden="true" />{t("business.dossier.retry_source", "Try opening again")}</button>
       </div>
     ) : current.kind === "loading" ? <DelayedSourceWell />
-      : current.kind === "ready" ? <Suspense fallback={<DelayedSourceWell />}><ImageViewer original={openOriginal} reading={reading} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={current.blob.type === "application/pdf"} alt={file.supporting ? file.filename ?? t("business.document_delete.unnamed") : t("business.review.source", "Original receipt")} /></Suspense>
+      : current.kind === "ready" ? <Suspense fallback={<DelayedSourceWell />}><ImageViewer framing={framing} original={openOriginal} reading={reading} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={current.blob.type === "application/pdf"} alt={file.supporting ? file.filename ?? t("business.document_delete.unnamed") : t("business.review.source", "Original receipt")} /></Suspense>
       : <p className={styles.note}>{t("business.dossier.download_source", "Download the original to read this file.")}</p>}
   </>;
 }
 
-function FileStage({ file, reading, read, addedPart }: { file: DossierFile; reading: boolean; read?: ReadReceiptFile; addedPart?: boolean }) {
+type StageProps = { file: DossierFile; reading: boolean; read?: ReadReceiptFile; addedPart?: boolean; framing?: ReceiptFraming };
+function FileStage({ file, reading, read, addedPart, framing }: StageProps) {
   const { current, reload, takeCopy } = useReceiptSource(file, read, addedPart ? reading : undefined);
   return <>
     <div className={`${styles.docFill} ${motion.stage}`} data-testid="receipt-original-source">
-      <FilePreview openOriginal={takeCopy} file={file} current={current} reload={reload} reading={reading} />
+      <FilePreview framing={framing} openOriginal={takeCopy} file={file} current={current} reload={reload} reading={reading} />
     </div>
     <DocumentFoot file={file} download={takeCopy} />
   </>;
@@ -124,11 +128,34 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
   </>;
 }
 
-export function DossierCompareDocument({ files, side, noFile }: {
-  files: Record<CompareSide, DossierFile | null>;
-  side: CompareSide;
-  noFile: ReactNode;
-}) {
+type TwoDocuments = { files: Record<CompareSide, DossierFile | null>; side: CompareSide; noFile: ReactNode };
+type OneDocument = StageProps & { origin: ReceiptDocumentOrigin; onSibling?: (draftId: string) => void };
+
+export function DossierCompareDocument(props: TwoDocuments | OneDocument) {
+  return "files" in props ? <CompareFiles {...props} /> : <CompareFrames {...props} />;
+}
+
+/** Two framings of a single preview. Keep the mounted viewer through a change of side. */
+function CompareFrames({ origin, onSibling, ...stage }: OneDocument) {
+  const { t } = useTranslation();
+  const [side, setSide] = useState<CompareSide>("document");
+  const [page, setPage] = useState(origin.page);
+  return <div className={`${compareStyles.document} flex-1`}>
+    <div className={`rounded-full ${compareStyles.sides}`}>
+      <SegmentedControl label={t("business.dossier.document.region")} value={side} onChange={next => { setSide(next); setPage(origin.page); }} segments={[
+        { key: "document" as const, label: t("business.receipt_documents.this") },
+        { key: "other" as const, label: t("business.receipt_documents.original") },
+      ]} />
+    </div>
+    <FileStage {...stage} framing={{
+      page, onPage: setPage, onSibling,
+      original: side === "other" ? origin : undefined,
+      crop: side === "document" && page === origin.page ? origin.area : undefined,
+    }} />
+  </div>;
+}
+
+function CompareFiles({ files, side, noFile }: TwoDocuments) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<Partial<Record<CompareSide, ComparePreviewStatus>>>({});
   const onSettled = useCallback((key: CompareSide, outcome: ComparePreviewStatus) =>
@@ -187,7 +214,10 @@ function DocumentFoot({ file, download }: { file: DossierFile; download?: (name:
  * and its file line. `children` shows in its place when the record has no file
  * (a message, or the line that says there is none), and `extra` follows the file.
  */
-export default function DossierDocument({ file, parts = [], children, extra, reading = false, supporting = [], selected, onPick, readSupport }: {
+export default function DossierDocument({ file, parts = [], children, extra, reading = false, supporting = [], selected, onPick, readSupport, framing, documentOrigin, onSibling }: {
+  framing?: ReceiptFraming;
+  documentOrigin?: ReceiptDocumentOrigin;
+  onSibling?: (draftId: string) => void;
   parts?: readonly { file: DossierFile; reading: boolean }[];
   readSupport?: ReadReceiptFile;
   supporting?: BusinessSupportingFile[];
@@ -196,6 +226,9 @@ export default function DossierDocument({ file, parts = [], children, extra, rea
   const { t } = useTranslation();
   const channelLabel = useChannelLabel();
   const { savedPart } = useBusiness();
+  const stage = (props: StageProps) => documentOrigin && props.file.id === file?.id
+    ? <DossierCompareDocument key={props.file.id} {...props} origin={documentOrigin} onSibling={onSibling} />
+    : <FileStage key={props.file.id} {...props} framing={framing} />;
   const displayed: DossierFile | null | undefined = selected ? {
     id: selected.receipt_id, filename: selected.filename,
     preview_media_type: selected.preview_media_type, supporting: true,
@@ -210,9 +243,9 @@ export default function DossierDocument({ file, parts = [], children, extra, rea
       {!selected && parts.length > 1 ? <div className={styles.docParts} data-testid="dossier-document-parts">
         {parts.map(({ file: part, reading: isReading }, index) => <div className={styles.docPart} key={part.id}>
           <p className={`${styles.docPartLabel} rounded-full`}>{t("business.dossier.parts.label", { n: index + 1, channel: part.channel ? channelLabel(part.channel) : "" })}</p>
-          <FileStage file={part} reading={isReading} addedPart={savedPart?.receipt_id === part.id} />
+          {stage({ file: part, reading: isReading, addedPart: savedPart?.receipt_id === part.id })}
         </div>)}
-      </div> : displayed ? <FileStage key={displayed.id} file={displayed} reading={reading} read={selected ? readSupport : undefined} /> : null}
+      </div> : displayed ? stage({ file: displayed, reading, read: selected ? readSupport : undefined }) : null}
       <div className={styles.docStage} data-beside-file={file ? true : undefined}>{!selected && <>{children}{extra}</>}</div>
     </section>
   );

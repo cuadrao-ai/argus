@@ -10,7 +10,10 @@ import { useShownRecord } from "./useShownRecord";
 import { showToast } from "./foundation/toasts";
 import { useBusiness } from "./BusinessWorkspace";
 
-type ReceiptFile = { id: string; preview_media_type?: string | null };
+type ReceiptFile = { id: string; preview_media_type?: string | null; source_receipt_id?: string };
+export function previewFile(file: ReceiptFile): ReceiptFile {
+  return file.source_receipt_id ? { id: file.source_receipt_id, preview_media_type: file.preview_media_type } : file;
+}
 export type ReadReceiptFile = (id: string, signal: AbortSignal, purpose: ReceiptFilePurpose) => Promise<Blob>;
 export type ReceiptSourceState = { kind: "loading" } | { kind: "download" } | { kind: "ready"; url: string; blob: Blob; sourceId: string } | { kind: "failed" };
 
@@ -27,7 +30,8 @@ export function receiptPreviewKey(userId: string | null | undefined, grant: Gran
 }
 
 /** Starts a record's preview before its viewer mounts: opening a row and a neighbour ask for it beside the dossier. */
-export function preloadReceiptPreview(source: BusinessDataSource, userId: string | null | undefined, grant: GrantedSpace | null, file: ReceiptFile): Promise<unknown> | null {
+export function preloadReceiptPreview(source: BusinessDataSource, userId: string | null | undefined, grant: GrantedSpace | null, row: ReceiptFile): Promise<unknown> | null {
+  const file = previewFile(row);
   if (receiptFilePurpose(grant, file.preview_media_type) !== "preview") return null;
   return loadReceiptPreview(receiptPreviewKey(userId, grant, file), () => source.receiptSource(file.id, { purpose: "preview" })).catch(() => undefined);
 }

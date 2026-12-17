@@ -3,6 +3,7 @@ import type { BusinessEmailDelivery } from "@/lib/business-email";
 import type { SentBy } from "@/lib/sent-by";
 import type { BusinessPanelState } from "../BusinessWorkspace";
 import { receiptDeleteTarget, type DeleteDocumentTarget } from "../DocumentDeleteControls";
+import { receiptTarget } from "../dossier/held-rows";
 import { bandejaReceipts } from "../bandeja-order";
 import { bandejaEmails, openNotesByDraft, type BandejaEmail, type OpenNote } from "../inbox-count";
 
@@ -68,7 +69,7 @@ export function listoItem(row: ReceptionRow): ListoItem | null {
 
 /** The one thing every row does: it opens its own record. */
 export function receptionTarget(row: ReceptionRow): BusinessPanelState {
-  if (row.kind === "receipt") return { kind: "receipt", receiptId: row.id, list: "inbox" };
+  if (row.kind === "receipt") return { ...receiptTarget(row.id, row.receipt), list: "inbox" };
   if (row.kind === "note") return { kind: "draft", draftId: row.id, list: "inbox" };
   return { kind: "email", emailId: row.id };
 }

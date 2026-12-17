@@ -21,6 +21,7 @@ const groups = ["files", "reviews", "approvals", "settings"] as const;
 
 // Vary the response independently of the action, so a web-side lookup cannot pass.
 const items = [...actions, "untranslated_action"].map((action, i) => ({
+  count: action === "create_receipt_documents" ? 3 : null,
   id: String(i), occurred_at: "2026-11-25T10:00:00Z", action,
   actor: { kind: "member", shown_as: "name", display_name: i === 0 ? "Paola Díaz" : i === 1 ? "Ana Peña" : `[row ${i}]`, photo_url: i === 0 ? "https://example.test/paola.webp" : null },
   object: null, area: areas[i % areas.length], group: groups[i % groups.length],
@@ -95,6 +96,7 @@ test("every feed action uses the supplied area and managers-only mark", async ()
     assert.equal(!!row.querySelector(`[aria-label="${copy.managers_only}"]`), item.restricted, item.action);
   });
   for (const [action, expected] of Object.entries({
+    create_receipt_documents: "convirtió un documento en 3",
     add_part: "agregó una parte a un documento", join_parts: "unió dos partes en un documento", separate_parts: "separó las partes de un documento",
   })) {
     const index = items.findIndex(item => item.action === action);

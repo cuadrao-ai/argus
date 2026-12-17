@@ -102,6 +102,46 @@ const inboxReady = (page: Awaited<ReturnType<typeof mount>>) =>
 const failureOf = (page: { host: HTMLElement }) => page.host.querySelector<HTMLElement>('[role="alert"]');
 const FAILED = "No pudimos cargar tus notas ni tus correos.";
 
+test("two created documents keep independent rows; the draft owns the open and delete while the upload owns the preview", async () => {
+  const calls: string[] = [];
+  const page = await mount({ panel: { kind: "inbox" }, overrides: fixture => ({
+    receiptPage: async () => {
+      const base = await fixture.receipt("rcpt-confirmed");
+      const items = ["Primero", "Segundo"].map((title, i) => ({
+        ...base, title, id: `child-${i}`, source_receipt_id: "shared", filename: "lote.pdf",
+        bandeja_group: { group: null, reason: null, label: "accepted" as const, draft_id: null, version: null },
+      }));
+      return { items, activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0, ready_to_review_count: 0, bandeja_attention_count: 0, bandeja_listo_count: 0, confirmed_count: 2, dismissed_count: 0 } };
+    },
+    emailDeliveries: async () => [],
+    receipt: async id => { calls.push(id); return fixture.receipt("rcpt-confirmed"); },
+    dossier: async id => ({ ...await fixture.dossier((await fixture.receipt("rcpt-confirmed")).draft_id!), draft_id: id }),
+  }) });
+  await inboxReady(page);
+  assert.deepEqual(page.names().sort(), ["Primero", "Segundo"]);
+  const control = [...page.host.querySelectorAll("button")].find(b => b.textContent?.includes("Segundo"));
+  if (!control) throw new Error("missing document");
+  await page.act(async () => control.click());
+  const panel = page.api().panel;
+  assert.equal(panel.kind, "draft", JSON.stringify(panel));
+  assert.equal(panel.draftId, "child-1");
+  assert.deepEqual(calls, []);
+  const { receiptDeleteTarget } = await import("@/components/business-app/DocumentDeleteControls");
+  const { preloadReceiptPreview } = await import("@/components/business-app/useReceiptSource");
+  const row = { id: "child-1", source_receipt_id: "shared", preview_media_type: "image/png" } as ReceiptSummary;
+  const target = receiptDeleteTarget(row, null, "");
+  assert.equal(target.id, "child-1");
+  assert.equal(target.receipt?.id, "shared");
+  const source = { ...page.api().source, receiptSource: async (id: string) => {
+    calls.push(id);
+    return new Blob(["image"]);
+  } };
+  await Promise.all([row, { ...row, id: "child-0" }].map(item =>
+    preloadReceiptPreview(source, "member", page.api().chosen, item),
+  ));
+  assert.deepEqual(calls, ["shared"]);
+});
+
 describe("the Bandeja views", () => {
   test("the evidence selectors keep a confirmed receipt reachable from Todos after an empty review view", async () => {
     const page = await mount({

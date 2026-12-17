@@ -18,6 +18,7 @@ export type BusinessActivityItem = {
   /** null when the source recorded no actor. */
   actor: BusinessActivityActor | null;
   action: string;
+  count?: number | null;
   area?: BusinessActivityArea | null;
   group?: BusinessActivityActionGroup | null;
   restricted?: boolean;

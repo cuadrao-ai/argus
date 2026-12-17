@@ -1,0 +1,131 @@
+"use client";
+
+import { useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import type { BusinessDossier, ReceiptDocumentList } from "@/lib/business-dossier";
+import { getChosenGrant } from "@/lib/business-grant";
+import { resolveLanguage } from "@/lib/language-features";
+import { randomId } from "@/lib/random-id";
+import { handTitleFocus } from "../bandeja-order";
+import { formatDay, formatMoney } from "../business-format";
+import { primaryButtonClass } from "../business-ui";
+import { useBusiness } from "../BusinessWorkspace";
+import ReceiptReviewFrame, { type ReceiptJump, type ReceiptPlace } from "../ReceiptReviewFrame";
+import { useShownRecord } from "../useShownRecord";
+import { RECORD_SAVED, useWorkspaceChanged } from "../workspace-changes";
+import DossierDocument, { type DossierFile } from "./DossierDocument";
+import { BandejaLabelPill, DossierStatus } from "./DossierHeader";
+import { DossierCard } from "./DossierParts";
+import { ReadStateDelete } from "./DossierReadFailure";
+
+const words = "business.receipt_documents";
+const checkbox = "h-4 w-4 shrink-0 cursor-pointer accent-[#265d47] dark:accent-[#98dcb1]";
+
+/** The upload has evidence, not editable facts. Only its unanswered indexes are selectable. */
+export default function ReceiptDocuments({ dossier, list, file, place, jump, onDelete, confirmBar, blocked, refresh }: {
+  dossier: BusinessDossier; list: ReceiptDocumentList; file: DossierFile | null;
+  place: ReceiptPlace | null; jump: ReceiptJump | null; onDelete?: () => void;
+  confirmBar: ReactNode; blocked: boolean; refresh: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const { source, openPanel } = useBusiness();
+  const locale = i18n.resolvedLanguage ?? resolveLanguage({});
+  const changed = useWorkspaceChanged();
+  const shown = useShownRecord(dossier.draft_id);
+  const [page, setPage] = useState(list.documents[0]?.page ?? 1);
+  const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const sending = useRef(false);
+  const replay = useRef<{ body: string; key: string } | null>(null);
+  const available = list.documents.filter(row => !row.draft_id).map(row => row.index);
+  const selected = available.filter(index => !excluded.has(index));
+  const count = selected.length;
+  const canCreate = list.create_available && !!source.createDocuments;
+  const disabled = saving || blocked;
+  const noData = t("business.dossier.row.no_data");
+  const name = file?.filename ?? dossier.title ?? t("business.document_delete.unnamed");
+  const openChild = (draftId: string, receiptIds?: string[]) => {
+    handTitleFocus(draftId);
+    openPanel({ kind: "draft", draftId, list: "inbox", ...(receiptIds && { reviewList: { scope: "batch", receiptIds } }) });
+  };
+  const create = async () => {
+    if (!source.createDocuments || !canCreate || !count || sending.current || disabled) return;
+    const grant = getChosenGrant();
+    const { draft_id: id, version } = dossier;
+    const body = JSON.stringify([id, version, selected]);
+    if (replay.current?.body !== body) replay.current = { body, key: randomId() };
+    sending.current = true;
+    setSaving(true);
+    setFailure(null);
+    try {
+      const { draft_ids: ids } = await source.createDocuments(id, version, selected, replay.current.key);
+      if (getChosenGrant() !== grant) return;
+      changed(RECORD_SAVED);
+      if (shown(id) && ids.length) openChild(ids[0], ids);
+    } catch (error) {
+      if (getChosenGrant() !== grant || !shown(id)) return;
+      const { status, code } = (error ?? {}) as { status?: number; code?: string };
+      const stale = code === "stale_version" || status === 409 || status === 422;
+      setFailure(t(stale ? "business.dossier.stale" : "business.reception_preview.error"));
+      if (stale || status === 401 || status === 403 || status === 404) refresh();
+    } finally {
+      sending.current = false;
+      setSaving(false);
+    }
+  };
+  const body = <DossierCard title={t("business.dossier.read_purchases_title")}>
+    {canCreate ? <div className="flex min-h-11 items-center justify-between gap-2 border-b border-black/[0.06] text-[13px] dark:border-white/10">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3">
+        <input type="checkbox" className={checkbox} checked={count === available.length}
+          ref={box => { if (box) box.indeterminate = count > 0 && count < available.length; }}
+          disabled={disabled} onChange={event => setExcluded(new Set(event.target.checked ? [] : available))} />
+        {t(`${words}.select_all`)}
+      </label>
+      <span aria-live="polite" className="tabular-nums text-black/55 dark:text-white/65">{t(`${words}.selected`, { count })}</span>
+    </div> : null}
+    <ul className="divide-y divide-black/[0.06] dark:divide-white/10">
+      {list.documents.map(row => {
+        const child = row.draft_id;
+        const label = row.bandeja_group?.label;
+        const merchant = row.merchant || noData;
+        return <li key={row.index} className="flex items-center gap-3 text-[14px]">
+          {canCreate && !child ? <input aria-label={merchant} className={checkbox} type="checkbox" checked={!excluded.has(row.index)}
+            disabled={disabled} onChange={event => {
+              const next = new Set(excluded);
+              if (event.target.checked) next.delete(row.index); else next.add(row.index);
+              setExcluded(next);
+              setPage(row.page);
+            }} /> : null}
+          <button type="button" disabled={disabled} onClick={() => child ? openChild(child) : setPage(row.page)}
+            className="flex min-h-14 min-w-0 flex-1 items-center justify-between gap-2 rounded-item py-2 text-left text-[#172b26] hover:bg-black/[0.025] dark:text-white dark:hover:bg-white/[0.05]">
+            <span className="min-w-0">
+              <span className="block truncate font-medium" title={merchant}>{merchant}</span>
+              <span className="block text-[13px] text-black/55 dark:text-white/65">{formatDay(row.occurred_on, locale) || noData} · {t(`${words}.page`, { page: row.page })}</span>
+            </span>
+            <span className="flex shrink-0 flex-col items-end gap-1">
+              <span className="cuadrao-amount tabular-nums">{formatMoney(row.amount, row.currency, locale) || noData}</span>
+              {label ? <BandejaLabelPill label={label} small /> : row.bandeja_group?.group === "eliminados" ? t("business.document_delete.deleted_state") : null}
+            </span>
+          </button>
+        </li>;
+      })}
+    </ul>
+  </DossierCard>;
+  const reason = dossier.bandeja_group?.reason;
+  const remove = !list.converted && onDelete;
+  return <ReceiptReviewFrame recordId={place ? file?.id ?? dossier.draft_id : dossier.draft_id} back="inbox" title={name}
+    status={list.converted ? null : <DossierStatus label={dossier.bandeja_group?.label}>
+      {reason ? <span className="text-[13px] text-[#56635e] dark:text-white/70">{t(`business.attention_short.${reason}`)}</span> : null}
+    </DossierStatus>}
+    place={list.converted || saving ? null : place} jump={list.converted ? null : jump}
+    tab="general" onTab={() => {}} tabs={[{ key: "general", content: body }]}
+    notices={failure ? <p role="alert">{failure}</p> : null}
+    documentBelow document={<DossierDocument file={file} framing={{ page, onPage: setPage }} />}
+    footer={confirmBar ?? (canCreate || remove ? <div className="flex items-center justify-between gap-2">
+      {remove ? <ReadStateDelete onClick={remove} disabled={disabled} /> : null}
+      {canCreate ? <button type="button" data-review-primary="" className={`${primaryButtonClass} ml-auto`} aria-busy={saving} disabled={!count || disabled} onClick={() => void create()}>
+        {count ? t(`${words}.create`, { count }) : t(`${words}.create_none`)}
+      </button> : null}
+    </div> : null)} />;
+}

@@ -15,6 +15,7 @@ import { documentFamily } from "@/lib/counterparty-term";
 import type { DgiiFields } from "@/lib/business-dgii";
 import FiscalDeclarationEditor from "./FiscalDeclarationEditor";
 import DossierDetails from "./dossier/DossierDetails";
+import ReceiptDocuments from "./dossier/ReceiptDocuments";
 import DossierDocument from "./dossier/DossierDocument";
 import ReceiptPartNotice from "./dossier/ReceiptPartNotice";
 import ReceiptPartActions from "./dossier/ReceiptPartActions";
@@ -28,7 +29,7 @@ import { readDossier, useNeighborPrefetch, useReadEpoch } from "./dossier/dossie
 import { acceptInBackground, acceptStillOut, forgetBackgroundAccept, useAcceptOut } from "./dossier/background-accepts";
 import { deletedSince, showRecordGone } from "./dossier/deleted-since";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
-import { useHeldRows } from "./dossier/held-rows";
+import { receiptTarget, useHeldRows } from "./dossier/held-rows";
 import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions, type BusinessCaptureInput } from "@/lib/business-api";
 import ManualCaptureDialog from "./ManualCaptureDialog";
 import { randomId } from "@/lib/random-id";
@@ -140,7 +141,7 @@ export default function ReceiptDossierReview(props: DossierReviewProps) {
 }
 
 /** The prepared record. `tabs` comes from whoever opened the record, so the open tab outlives the views before this one. */
-export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, notice, readLanded, tabs: { tab, picked, setTab } }: DossierReviewProps & { tabs: DossierTabs }) {
+export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upload, notice, readLanded, tabs: { tab, picked, setTab } }: DossierReviewProps & { tabs: DossierTabs }) {
   const { t } = useTranslation();
   const primaryKeys = usePrimaryKeys();
   const { source, records, openPanel, guardPanel, panel, panelNow, chosen, savedPart } = useBusiness();
@@ -300,6 +301,11 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     error => setProblem({ text: t("business.dossier.supporting.restore_error"), reference: referenceCode(error) }));
   const jumpList = useJumpRows(receiptIds);
   const heldRows = useHeldRows();
+  // A created document has a row and a seen cursor of its own, never the shared upload's.
+  const childRow = dossier?.document_origin ? heldRows().get(draftId) : undefined;
+  const receipt = upload ?? (dossier?.document_origin || dossier?.document_list && receiptIds.includes(draftId)
+    ? { id: draftId, activity: childRow?.activity, draftVersion: childRow?.bandeja_group?.version ?? dossier.version }
+    : undefined);
   useNeighborPrefetch(receipt?.id, receiptIds, dossier !== null);
   // Open, this record's own dossier says where it stands, so the line about its approval goes.
   useEffect(() => { forgetBackgroundAccept(draftId); }, [draftId, acceptOut]);
@@ -441,9 +447,11 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     return () => { pageOpen.current = false; };
   }, []);
 
+  const createdRun = Boolean(dossier?.document_origin && reviewList?.scope === "batch");
   const openReceipt = (receiptId: string) => {
     handTitleFocus(receiptId);
-    openPanel({ kind: "receipt", receiptId, ...(reviewList ? { list: origin?.list, reviewList } : {}) });
+    const target = createdRun ? { kind: "draft" as const, draftId: receiptId } : receiptTarget(receiptId, heldRows().get(receiptId));
+    openPanel({ ...target, ...(reviewList ? { list: origin?.list, reviewList } : {}) });
   };
 
   /**
@@ -453,10 +461,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const nextWaiting = (): string | null => {
     if (!receipt || !reviewList) return null;
     const held = heldRows();
-    const waiting = records.inbox ? new Set(bandejaReceipts(records.inbox).map((item) => item.id)) : null;
+    const waiting = !createdRun && records.inbox ? new Set(bandejaReceipts(records.inbox).map((item) => item.id)) : null;
     const after = reviewList.receiptIds.slice(reviewList.receiptIds.indexOf(receipt.id) + 1);
     const accepted = (draftId: string | null | undefined) => acceptStillOut(draftId) || (draftId ? cache.kept<BusinessDossier>(["dossier", draftId])?.review_state === "accepted" : false);
-    return after.find((id) => (waiting ? waiting.has(id) : !held.get(id)?.email_original) && !accepted(held.get(id)?.bandeja_group?.draft_id)) ?? null;
+    return after.find((id) => (waiting ? waiting.has(id) : !held.get(id)?.email_original) && !accepted(createdRun ? id : held.get(id)?.bandeja_group?.draft_id)) ?? null;
   };
 
   const approveAndNext = async (request: ApprovalSend) => {
@@ -470,7 +478,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       acceptInBackground({ draftId, receiptId: receipt.id, title }, () => source.approveDraft(draftId, version, randomId(), approval, options), (recorded, goneHere) => {
         if (goneHere) {
           const now = panelNow();
-          return dropGone(now.kind === "receipt" && now.receiptId === next);
+          return dropGone(now.kind === "receipt" ? now.receiptId === next : now.kind === "draft" && now.draftId === next);
         }
         changed(RECORD_SAVED);
         if (recorded) cache.put(["dossier", draftId], recorded);
@@ -589,6 +597,18 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const canMove = settled && !autosave.busy && !advancing && !settling;
   const moves = canMove && receipt ? receiptNavigationActions(receipt.id, receiptIds, openReceipt) : {};
   const position = receipt ? receiptPlace(receipt.id, receiptIds) : null;
+  const place = position ? { ...position, previous: moves.previous, next: moves.next } : null;
+  const jump = position ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: canMove ? openReceipt : () => {} } : null;
+  const originalFile = original ? { id: original.connection_id, filename: dossier.origin?.filename ?? null, preview_media_type: original.preview_media_type, channel: dossier.origin?.channel, email_delivery_ids: original.email_delivery_ids } : null;
+  const seen = receipt ? <ReceiptSeenBoundary receipt={receipt} hydrated={dossier.draft_id === draftId && dossier.version === receipt.draftVersion} /> : null;
+  if (dossier.document_list) return <ContentFade><>
+    {!dossier.document_list.converted ? <ReceiptShortcutRegistration actions={moves} /> : null}
+    <ReceiptDocuments key={draftId} dossier={dossier} list={dossier.document_list} file={originalFile}
+      place={place} jump={jump} onDelete={canDelete ? deletion.ask : undefined} confirmBar={deletion.confirmBar}
+      blocked={busy || deletion.busy} refresh={() => void refresh()} />
+    {deletion.dialog}
+    {seen}
+  </></ContentFade>;
   // "Aceptar y siguiente" needs a next one: the last document of a run, and a record opened with no list, have the one verb.
   const hasNext = position !== null && position.index < position.total;
   // Accepting the last of a run leaves the run; with no list there is nowhere to move on to, so the record stays open.
@@ -728,8 +748,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     }} />
     <ReceiptReviewFrame
       {...head}
-      place={position ? { ...position, previous: moves.previous, next: moves.next } : null}
-      jump={position ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: canMove ? openReceipt : () => {} } : null}
+      place={place}
+      jump={jump}
       tab={tab}
       onTab={setTab}
       notices={notices}
@@ -770,7 +790,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
         { key: "detalles", content: <DossierDetails entryVisit={entry.visit} dossier={dossier} detailsCard={detailsCard} selectedSupportingSourceId={viewed?.source_id} receiptLimits={records.workspace?.receipt_limits} busy={annotations.busy || annotationBlocked}
           onSaveNote={annotations.onSaveNote} onNoteDirty={setNoteDirty} onAppend={annotations.onAppend} onUnlink={removeFile} onRestore={annotations.onRestore}
           viewableFiles={viewableFiles} onViewFile={sourceId => { pickFile(sourceId); if (!tray || tray.narrow) setTab("documento"); }} /> },
-        { key: "historial", content: <ReceiptHistory origin={dossier.origin} supportingFiles={files} documentType={dossier.document_type} history={dossier.history} accounts={accounts} sources={dossier.sources} approval={dossier.approval_result} dgiiFields={fields} salePaymentForms={dossier.sale_payment?.options} /> },
+        { key: "historial", content: <ReceiptHistory documentOrigin={dossier.document_origin} onParent={id => openPanel({ kind: "draft", draftId: id, list: "inbox" })} origin={dossier.origin} supportingFiles={files} documentType={dossier.document_type} history={dossier.history} accounts={accounts} sources={dossier.sources} approval={dossier.approval_result} dgiiFields={fields} salePaymentForms={dossier.sale_payment?.options} /> },
       ]}
       document={
         <DossierDocument
@@ -785,7 +805,9 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
           supporting={viewableFiles}
           selected={viewed}
           onPick={pickFile}
-          file={original ? { id: original.connection_id, filename: dossier.origin?.filename ?? null, preview_media_type: original.preview_media_type, channel: dossier.origin?.channel, email_delivery_ids: original.email_delivery_ids } : null}
+          file={originalFile}
+          documentOrigin={dossier.document_origin}
+          onSibling={id => receiptIds.includes(id) ? openReceipt(id) : openPanel({ kind: "draft", draftId: id, list: "inbox" })}
           extra={supporting.length || !noSource && !original || dossier.sources.some((item) => item.kind !== "attachment") ? <>
             {supporting.map((attachment) => <ReceiptSourcePreview key={attachment.id} initialExpanded detail={{ id: attachment.connection_id, filename: attachment.filename, preview_media_type: attachment.preview_media_type, received_at: attachment.received_at, channel: attachment.channel, email_delivery_ids: attachment.email_delivery_ids }} />)}
             <ReceiptMessages sources={dossier.sources} highlight={highlight} />
@@ -808,7 +830,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
             canDelete ? <DeleteDocumentMenuItem key="delete" disabled={busy || holdsEdits || fiscalBusy || deletion.busy} onClick={deletion.ask} /> : null,
           ]} />}
         actions={<>
-          {dossier.restore_available ? <RestoreDocumentButton id={draftId} onRestored={() => void refresh()} target={receipt ? { kind: "receipt", receiptId: receipt.id, list: "inbox" } : { kind: "draft", draftId, list: "inbox" }} /> : null}
+          {dossier.restore_available ? <RestoreDocumentButton id={draftId} onRestored={() => void refresh()} target={upload ? { kind: "receipt", receiptId: upload.id, list: "inbox" } : { kind: "draft", draftId, list: "inbox" }} /> : null}
           {newPart?.retry_available ? <button type="button" data-testid="receipt-part-retry" data-review-primary="" aria-busy={readingAgain} className={`${primaryButtonClass} whitespace-nowrap`} disabled={busy || readingAgain || holdsEdits || fiscalBusy || deletion.busy} onClick={() => void readAgain(newPart.receipt_id)}><RotateCcw className="h-4 w-4" aria-hidden="true" />{t("business.review.retry")}</button> : null}
           {!recorded && !dossier.deleted && canApprove && !newPart ? hasNext ? <>
             <button type="button" ref={acceptButton} aria-busy={operation.kind === "approving" && !advancing} className={`${secondaryButtonClass} whitespace-nowrap`} aria-describedby={acceptAria} disabled={!canRequestApproval} onClick={(event) => acceptClick(event, () => requestApproval())}>{operation.kind === "approving" && !advancing ? accepting : approvalLabel}</button>
@@ -830,7 +852,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       onCancel={() => answerRetype(false)}
       onConfirm={() => answerRetype(true)}
     /> : null}
-    {receipt ? <ReceiptSeenBoundary receipt={receipt} hydrated={dossier.draft_id === draftId && dossier.version === receipt.draftVersion} /> : null}
+    {seen}
   </></ContentFade>
     {/* Every branch returns a fragment holding the keyed note dialog, so a denied save that hides the record keeps the typed text. */}
     {captureDialog}
