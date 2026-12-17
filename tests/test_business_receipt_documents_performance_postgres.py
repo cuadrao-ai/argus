@@ -1,9 +1,9 @@
 """Statement counts for receipt document families on the real Business routes."""
 
-import hashlib
 import json
 import re
 from collections import Counter
+from pathlib import Path
 
 import pytest
 from loguru import logger
@@ -129,7 +129,7 @@ _FIXTURE_VALUES = re.compile(
 )
 
 
-def _payload_wire(body) -> str:
+def _masked_payload(body: dict) -> dict:
     """Mask fixture IDs, times and cursors; keep all wire values and reference links."""
     if "capabilities" in body:
         body = {**body, "capabilities": sorted(body["capabilities"])}
@@ -138,7 +138,7 @@ def _payload_wire(body) -> str:
     wire = _FIXTURE_VALUES.sub(
         lambda match: aliases.setdefault(match[0], f"<fixture{len(aliases)}>"), wire
     )
-    return wire.replace(receipt_date(), "<receipt-date>")
+    return json.loads(wire.replace(receipt_date(), "<receipt-date>"))
 
 
 @pytest.mark.usefixtures("receipt_parts_on")
@@ -181,17 +181,13 @@ def test_switch_off_matches_the_base_for_duplicates_registry_and_joined_drafts(r
     assert other["file"]["connection_id"] == receipts[0]
     assert other["approved_at"] == dossier["joined"]["approval_result"]["approved_at"]
 
-    # Full payloads captured at ad201082c with the same synthetic fixture.
-    # The descriptive checks above locate a missing comparison, date or state.
-    expected = {
-        "bandeja": "e9dafc82b7be00ab409fcf5d2cd2a59bbc9b8266dfdd3af359d3d70c4a929b63",
-        "invalid": "6bdd4ddef88f696364d4cfa3b8cc30ca3ff1ee5c4b62bb3357c4ccf8810011c9",
-        "joined": "fd05cce9f9c4d5b3cd51a880a2d932ab06338f9323e15d32e1745cd80c368d37",
-        "repeat": "c618236a7e5ec56a7afa01a16503c6830fdd3c29f838ea4b6858db70324311cf",
-    }
-    for key, payload in {"bandeja": listing.body, **dossier}.items():
-        digest = hashlib.sha256(_payload_wire(payload).encode()).hexdigest()
-        assert digest == expected[key], key
+    # Full payloads captured at ad201082c6d2a2aa14d3dd98f15be8e3c4507ca8.
+    fixture = Path(__file__).parent / "business/fixtures/receipt_documents_off.json"
+    expected = json.loads(fixture.read_text(encoding="utf-8"))
+    actual = {"bandeja": listing.body, **dossier}
+    assert actual.keys() == expected.keys()
+    for name, payload in actual.items():
+        assert _masked_payload(payload) == expected[name], name
 
 
 def test_create_documents_batches_every_lookup_and_writes_one_revision_per_child(rig, monkeypatch):

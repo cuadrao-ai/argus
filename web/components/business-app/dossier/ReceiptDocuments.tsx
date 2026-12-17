@@ -6,7 +6,7 @@ import type { BusinessDossier, ReceiptDocumentList } from "@/lib/business-dossie
 import { getChosenGrant } from "@/lib/business-grant";
 import { resolveLanguage } from "@/lib/language-features";
 import { randomId } from "@/lib/random-id";
-import { receiptPartFailure, STALE_PART_WORD } from "@/lib/receipt-part-errors";
+import { STALE_PART_WORD } from "@/lib/receipt-part-errors";
 import { handTitleFocus } from "../bandeja-order";
 import { formatDay, formatMoney } from "../business-format";
 import { primaryButtonClass } from "../business-ui";
@@ -57,7 +57,8 @@ export default function ReceiptDocuments({ dossier, list, file, place, jump, onD
       ...run,
       receiptIds: run.receiptIds.flatMap(id => id === recordId ? made : [id]),
       ...(run.scope === "inbox" && { replacing: recordId }),
-    } : run?.receiptIds.includes(draftId) ? run : undefined;
+    } : run?.receiptIds.includes(draftId) ? run
+      : !run && made && made.length > 1 ? { scope: "batch" as const, receiptIds: made } : undefined;
     openPanel({ ...receiptTarget(draftId, { receipt_id: null, draft_id: draftId }), list: from?.list ?? "inbox", ...(reviewList && { reviewList }) });
   };
   const create = async () => {
@@ -76,12 +77,11 @@ export default function ReceiptDocuments({ dossier, list, file, place, jump, onD
       if (shown(id) && ids.length) openChild(ids[0], ids);
     } catch (error) {
       if (getChosenGrant() !== grant || !shown(id)) return;
-      const failure = receiptPartFailure(error);
-      const fallback = "business.dossier.refused";
-      setFailure(t(failure ? [failure, fallback] : fallback));
-      const { status } = (error ?? {}) as { status?: number };
-      if (failure === STALE_PART_WORD) changed(RECORD_SAVED);
-      if (failure === STALE_PART_WORD || status === 401 || status === 403 || status === 404) refresh();
+      const { code, status } = (error ?? {}) as { code?: string; status?: number };
+      const stale = code === "stale_version";
+      setFailure(t(stale ? STALE_PART_WORD : "business.dossier.refused"));
+      if (stale) changed(RECORD_SAVED);
+      if (stale || status === 401 || status === 403 || status === 404) refresh();
     } finally {
       sending.current = false;
       setSaving(false);

@@ -221,10 +221,10 @@ test("the parent delete is offered only by the dossier, not the converted marker
   assert.equal(ui.button("Eliminar documento")?.getAttribute("aria-label"), "Eliminar documento");
 });
 
-test("creating from a standalone link does not invent a batch", async () => {
+test("creating from a standalone link reviews the new drafts in scan order", async () => {
   const ui = await mount({ document_list: parent });
   await ui.click(ui.button("Crear 3 documentos"));
-  assert.deepEqual(ui.opened, [{ kind: "draft", draftId: "first", list: "inbox" }]);
+  assert.deepEqual(ui.opened, [{ kind: "draft", draftId: "first", list: "inbox", reviewList: { scope: "batch", receiptIds: ["first", "next"] } }]);
 });
 
 test("a refused Crear keeps the person's choices and does not reread the record as if it were stale", async () => {
@@ -244,10 +244,13 @@ test("a stale Crear uses the Unificar conflict line and rereads the record", asy
   assert.deepEqual(ui.openedDossiers, ["scan", "scan"]);
 });
 
-test("Crear uses the Unificar words for a named part error", async () => {
-  const ui = await mount({ document_list: parent }, undefined, "batch", { status: 422, code: "business_parts_file_already_linked" });
-  await ui.click(ui.button("Crear 3 documentos"));
-  const i18n = await translate("es-419");
-  assert.equal(ui.all('[role="alert"]')[0]?.textContent, i18n.t("business.intake.replayed"));
-  assert.deepEqual(ui.openedDossiers, ["scan"]);
-});
+test.each(["business_parts_file_already_linked", "email_sender_blocked", "business_parts_record_not_open"])(
+  "Crear does not borrow another action's words or reread for %s",
+  async (code) => {
+    const ui = await mount({ document_list: parent }, undefined, "batch", { status: 422, code });
+    await ui.click(ui.button("Crear 3 documentos"));
+    const i18n = await translate("es-419");
+    assert.equal(ui.all('[role="alert"]')[0]?.textContent, i18n.t("business.dossier.refused"));
+    assert.deepEqual(ui.openedDossiers, ["scan"]);
+  },
+);

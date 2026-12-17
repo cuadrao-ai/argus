@@ -12,6 +12,7 @@ import { loadReceiptPdf, type ReceiptPdf } from "./receipt-pdf-renderer";
 import { DelayedSourceWell } from "./business-skeletons";
 import { FOCUS_RING } from "./foundation/presentation";
 import ReceiptSpotlight, { type ReceiptFraming } from "./dossier/ReceiptSpotlight";
+import dossierStyles from "./dossier/dossier.module.css";
 import motion from "./receipt-reading.module.css";
 
 type Size = { width: number; height: number };
@@ -290,7 +291,7 @@ function ReceiptViewer({ framing, src, blob, sourceId, alt, pdf = false, reading
       {pdf && (pdfError || drawnPage !== page) ? <div className="pointer-events-none absolute inset-x-0 top-0 flex h-[calc(100%-64px)] items-center justify-center p-5 text-center">
         {pdfError ? <div className="pointer-events-auto"><p role="alert">{t("business.review.source_error")}</p><button type="button" className="min-h-11 underline" onClick={() => setAttempt(value => value + 1)}>{t("business.dossier.retry_source")}</button></div> : <DelayedSourceWell />}
       </div> : null}
-      <div className={`${splitControls ? "mx-auto mt-2 max-w-full shrink-0" : "absolute bottom-2 left-1/2 max-w-[calc(100%-8px)] -translate-x-1/2"} flex items-center overflow-x-auto rounded-full border border-[#DCE0DA] bg-[#FFFEFA] p-1 dark:border-white/10 dark:bg-[#1f2225]`} data-testid="receipt-viewer-toolbar">
+      <div className={`${splitControls ? `mx-auto mt-2 w-[calc(100%-8px)] shrink-0 justify-center ${dossierStyles.receiptToolbar}` : "absolute bottom-2 left-1/2 max-w-[calc(100%-8px)] -translate-x-1/2 overflow-x-auto"} flex items-center rounded-full border border-[#DCE0DA] bg-[#FFFEFA] p-1 dark:border-white/10 dark:bg-[#1f2225]`} data-testid="receipt-viewer-toolbar">
         {pdfDocument && pdfDocument.pageCount > 1 ? <>
           <ViewerControl label={t("business.transactions.pagination.previous")} keys="" disabled={page === 1} onClick={() => setPage(page - 1)}><ChevronLeft size={18} aria-hidden="true" /></ViewerControl>
           <span className="shrink-0 text-[14px] tabular-nums" aria-live="polite">{page}/{pdfDocument.pageCount}</span>

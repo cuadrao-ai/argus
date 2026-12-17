@@ -14,6 +14,7 @@ from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     ExtractedObservation,
     ExtractionBatch,
+    ReceiptDetails,
     ReceiptDocumentEvidence,
     several_receipts,
 )
@@ -205,19 +206,24 @@ def child_reads(
     }
 
 
-def document_observation(document: ReceiptDocumentEvidence) -> ExtractedObservation:
+def document_observation(
+    document: ReceiptDocumentEvidence, *, normalized_receipt: ReceiptDetails | None = None,
+) -> ExtractedObservation:
     """The same transaction for the parent list and the created document."""
     from argus.domain.ingestion.documents.extractor import (
         _currency,
         printed_receipt_amount,
     )
 
-    receipt = document.receipt
+    receipt = normalized_receipt if normalized_receipt is not None else document.receipt
     currency = _currency(receipt.currency) if receipt.currency else None
+    amount = receipt.total
+    if normalized_receipt is None:
+        amount = printed_receipt_amount(amount, currency)
     return ExtractedObservation(
         page=document.page, row=1, evidence="transaction",
         direction=document.direction, kind_hint=document.kind_hint,
-        amount=printed_receipt_amount(receipt.total, currency), currency=currency,
+        amount=amount, currency=currency,
         occurred_on=receipt.occurred_on, merchant=receipt.merchant,
     )
 
@@ -231,7 +237,7 @@ def child_batch(document: ReceiptDocumentEvidence) -> ExtractionBatch:
         readable=True,
         complete=document.complete,
         candidates=(),
-        observations=(document_observation(document),),
+        observations=(document_observation(document, normalized_receipt=receipt),),
         receipt=receipt,
         ecf_checks=document.ecf_checks,
         dgii_qr=document.dgii_qr,

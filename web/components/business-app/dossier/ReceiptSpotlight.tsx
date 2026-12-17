@@ -28,7 +28,8 @@ export default function ReceiptSpotlight({ origin, open, turns }: {
   const mask = useId().replaceAll(":", "");
   const [lifted, lift] = useState<string | null>(null);
   const others = origin.siblings.filter(row => row.page === origin.page && row.area);
-  const highlight = others.find(row => row.draft_id === lifted)?.area;
+  const sibling = others.find(row => row.draft_id === lifted);
+  const highlight = sibling?.area;
   return <div className="pointer-events-none absolute inset-0 overflow-hidden">
     {origin.area ? <>
       <svg aria-hidden="true" className="absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none">
@@ -48,10 +49,12 @@ export default function ReceiptSpotlight({ origin, open, turns }: {
         onPointerDown={event => event.stopPropagation()}
         onPointerEnter={() => lift(row.draft_id)} onPointerLeave={() => lift(null)}
         onFocus={() => lift(row.draft_id)} onBlur={() => lift(null)}
-        className="pointer-events-auto absolute cursor-pointer rounded-mark focus-visible:outline-2 hover:shadow-lg">
-        {lifted === row.draft_id ? <span className="inline-block max-w-full truncate rounded-full bg-[#172b26] px-3 py-1 text-[13px] font-medium text-white shadow-md"
-          style={{ transform: `rotate(${-turns * 90}deg)` }}>{name}</span> : null}
-      </button>;
+        className="pointer-events-auto absolute cursor-pointer rounded-mark focus-visible:outline-2 hover:shadow-lg" />;
     }) : null}
+    {open && highlight ? <div aria-hidden="true" className="absolute inset-x-2 flex -translate-y-1/2 justify-center"
+      style={{ top: `${(highlight.top + highlight.bottom) * 50}%` }}>
+      <span className="max-w-full break-words rounded-full bg-[#172b26] px-3 py-1 text-center text-[13px] font-medium text-white shadow-md"
+        style={{ transform: `rotate(${-turns * 90}deg)` }}>{sibling?.name ?? t("business.dossier.row.no_data")}</span>
+    </div> : null}
   </div>;
 }
