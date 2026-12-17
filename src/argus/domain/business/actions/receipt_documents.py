@@ -1,12 +1,14 @@
 """The existing draft transaction creates one draft per selected document."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import cache
 from uuid import UUID
 
 from argus.domain.business import receipt_documents as evidence
 from argus.domain.business.actions import mutations, plans
-from argus.domain.business.actions.duplicate_resolution import attachment_signature
+from argus.domain.business.actions.duplicate_resolution import attachment_signatures
 from argus.domain.business.authority import ActionContext, ActionError, BusinessAuthority
 from argus.domain.business.contracts.actions import Applied
 from argus.domain.business.contracts.parts import PartChange
@@ -14,7 +16,7 @@ from argus.domain.business.contracts.receipt_documents import (
     CreatedReceiptDocuments,
     CreateReceiptDocumentsCommand,
 )
-from argus.domain.business.duplicates import flag_receipt_duplicates
+from argus.domain.business.duplicates import flag_created_duplicates
 from argus.domain.business.transactions import ActionTransaction, transaction
 from argus.domain.ingestion.documents.models import ReceiptDocumentEvidence
 from argus.domain.ingestion.reconcile.model import EventNotFound
@@ -56,15 +58,18 @@ def create(
 
         plans.start_receipt(tx, key, command)
         now = datetime.now(timezone.utc)
+        @cache
+        def read_tax_id() -> str | None:
+            return mutations.business_tax_id(tx)
+
         children = []
         for index in command.document_indexes:
-            child = _project(tx, source, documents[index - 1], now)
+            child = _project(tx, source, documents[index - 1], now, read_tax_id)
             evidence.link(tx, parent.id, index, child)
             children.append(child)
-        for child in children:
-            flag_receipt_duplicates(
-                tx.imports, str(child), lambda event_id: attachment_signature(tx, event_id)
-            )
+        flag_created_duplicates(
+            tx.imports, list(map(str, children)), lambda ids: attachment_signatures(tx, ids)
+        )
         tx.imports.put_event(replace(parent, updated_at=now, version=parent.version + 1))
         plans.finish_receipt(tx, key, Applied(
             outcome="applied",
@@ -80,12 +85,13 @@ def _project(
     source: evidence.ReceiptDocumentSource,
     document: ReceiptDocumentEvidence,
     now: datetime,
+    read_tax_id: Callable[[], str | None],
 ) -> UUID:
     event = mutations.new_candidate(tx.context.owner_id, now)
     found = mutations.project_read(
-        tx, event, None, source.source_id, evidence.child_batch(document),
+        event, None, source.source_id, evidence.child_batch(document),
         source.document,
-        selected_document=True,
+        read_tax_id=read_tax_id, selected_document=True,
     )
     actor = tx.authorization.provenance.model_copy(
         update={"actor_kind": "extractor"}

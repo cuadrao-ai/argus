@@ -187,9 +187,9 @@ def senders(monkeypatch):  # noqa: ANN001, ANN201
         "_upload_years": lambda tx, ids: {},
         "repeated_comprobantes": lambda tx, events: {},
         "record_context": lambda tx: SimpleNamespace(accounts=()),
-        "rnc_registry": lambda tx: None,
+        "_registry": lambda *args: None,
         "review_flags": lambda *args, **more: (),
-        "workflow_blockers": lambda *args: ([], ()),
+        "workflow_blockers": lambda *args, **kwargs: ([], ()),
         "email_draft_standings": read,
     }.items():
         monkeypatch.setattr(listos, name, answer)
@@ -210,7 +210,7 @@ def _read_standing(draft: DraftStanding, **more: object) -> DraftStanding:
         read_only=False,
         context=SimpleNamespace(actor=SimpleNamespace(space_id=uuid4())),
     )
-    return listos.draft_standings(tx, [event], **more)[event.id]
+    return listos.draft_standings(tx, [event], pending={}, **more)[event.id]
 
 
 #: The reasons a draft's facts alone give, each read before the sender.

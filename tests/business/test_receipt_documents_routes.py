@@ -129,16 +129,13 @@ def test_parent_list_drops_a_duplicate_whose_other_document_is_gone(monkeypatch)
         id=child, state="open", resolution=resolution,
         attention="possible_duplicate", possible_duplicates=(other,),
     )
-    dismissed = SimpleNamespace(id=other, state="dismissed", resolution={})
     tx = SimpleNamespace(imports=SimpleNamespace(
-        events_of=lambda *_: [child_event],
-        event={child: child_event, other: dismissed}.__getitem__,
-        observations=lambda _: [],
+        events_of=lambda _, ids, __: [child_event] if child in ids else [],
     ))
     monkeypatch.setattr(dossier.document_evidence, "creations", lambda *_: {1: UUID(child)})
     monkeypatch.setattr(dossier.document_evidence, "create_available", lambda *_, **__: False)
     monkeypatch.setattr(dossier, "draft_arrivals", lambda *_: {})
-    monkeypatch.setattr(listos, "bandeja_draft_standings", lambda *_: {})
+    monkeypatch.setattr(listos, "bandeja_draft_standings", lambda *_, **__: {})
     document = ReceiptDocumentEvidence(
         page=1, receipt=ReceiptDetails(total="1.500,00", currency=" usd "),
     )

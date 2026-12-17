@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from copy import copy
 from dataclasses import dataclass, replace
-from functools import partial
 from types import SimpleNamespace
 from typing import Annotated, TypeVar
 from uuid import UUID
@@ -75,7 +74,7 @@ from argus.domain.business.transactions import (
     transaction,
 )
 from argus.domain.ingestion.connections import ConnectionNotFound
-from argus.domain.ingestion.receipt_review import duplicate_warning
+from argus.domain.ingestion.receipt_review import RECEIPT_EVENT_STATES, duplicate_warning
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.recording.repository import InMemoryFinancialAccountRepository
 
@@ -469,26 +468,32 @@ def linked_drafts(
             tx.context.owner_id,
         ),
     )
+    from argus.domain.business.actions.duplicate_resolution import (
+        pending_receipt_duplicates_for,
+    )
+
+    pending_ids = {
+        str(row["id"]) for row in rows
+        if row["possible_duplicates"] or row["resolution"].get("different_purchases")
+    }
+    pending = pending_receipt_duplicates_for(
+        tx, tx.imports.events_of(RECEIPT_EVENT_STATES, sorted(pending_ids), [])
+    ) if pending_ids else {}
     found: dict[str, list[dict]] = {}
     markers = marker_people(tx, rows)
     arrivals = draft_arrivals(tx, list({row["id"] for row in rows}), intake)
     for row in rows:
         row["arrival"] = arrivals.get(row["id"])
         row["document_parent"] = several_receipts(row.get("document_count"))
+        row["pending_duplicates"] = pending.get(str(row["id"]), ())
         if row["document_parent"] or not duplicate_warning(
-            row["attention"], row["possible_duplicates"], partial(_pending, tx, row)
+            row["attention"], row["possible_duplicates"], lambda row=row: row["pending_duplicates"]
         ):
             row["attention"] = None
         facts = BusinessResolution.model_validate(row["resolution"]["business"]).facts
         row["marks"] = record_marks(facts, row, markers)
         found.setdefault(str(row["connection_id"]), []).append(row)
     return found
-
-
-def _pending(tx, row: dict) -> tuple[str, ...]:  # noqa: ANN001
-    from argus.domain.business.actions.dossier import pending_receipt_duplicates
-
-    return pending_receipt_duplicates(tx, tx.imports.event(str(row["id"])))
 
 
 def overlaid(
@@ -896,15 +901,23 @@ def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | Non
 
     if not activity_ids:
         return {}
+    from argus.domain.business.config import business_receipt_documents_enabled
+
+    enabled = business_receipt_documents_enabled()
+    document_columns = " f.child_draft_id is not null as receipt_document," if enabled else ""
+    document_join = (
+        " left join public.business_receipt_documents f"
+        " on f.child_draft_id=e.id and f.space_id=e.owner_space_id" if enabled else ""
+    )
     rows = tx.rows(
         "select e.activity_id, e.id as draft_id, s.connection_id, e.resolution,"
-        + MARKER_COLUMNS
+        + document_columns + MARKER_COLUMNS
         + " from public.financial_import_events e"
         " left join public.business_draft_sources l on l.draft_id=e.id"
         " and l.space_id=e.owner_space_id"
         " left join public.business_sources s on s.id=l.source_id"
         f" and s.space_id=l.space_id and s.connection_id is not null and {OWN_SOURCE_SQL}"
-        + MARKER_JOIN
+        + document_join + MARKER_JOIN
         + " where e.owner_space_id=%s and e.user_id=%s and e.activity_id = any(%s)"
         " and e.resolution ? 'business'"
         # The latest revised draft speaks for its activity, whatever order the rows come in.
@@ -915,9 +928,6 @@ def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | Non
             [UUID(activity_id) for activity_id in activity_ids],
         ),
     )
-    from argus.domain.business.receipt_documents import document_child_ids
-
-    children = document_child_ids(tx, list({row["draft_id"] for row in rows}))
     drafts: dict[str, set[str]] = {}
     receipts: dict[str, set[str]] = {}
     marks: dict[str, dict] = {}
@@ -926,7 +936,7 @@ def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | Non
     for row in rows:
         activity = str(row["activity_id"])
         drafts.setdefault(activity, set()).add(str(row["draft_id"]))
-        if row["connection_id"] and row["draft_id"] not in children:
+        if row["connection_id"] and not row.get("receipt_document"):
             receipts.setdefault(activity, set()).add(str(row["connection_id"]))
         typed = (row.get("resolution") or {}).get("business")
         if typed and activity not in marks:

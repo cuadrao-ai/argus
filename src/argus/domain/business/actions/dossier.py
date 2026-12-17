@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from datetime import datetime
 from typing import Any, get_args
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from pydantic import TypeAdapter
 from argus.domain.business import receipt_documents as document_evidence
 from argus.domain.business.actions import accepted_edit, document_ledger
 from argus.domain.business.actions.duplicate_comparison import (
-    compare,
+    compare_many,
     duplicate_revisions,
 )
 from argus.domain.business.actions.facts import facts_of
@@ -91,7 +92,6 @@ from argus.domain.business.contracts.facts import (
 from argus.domain.business.dgii_snapshot import account_types
 from argus.domain.business.dgii_validation import purchase_calculated
 from argus.domain.business.document_type import DocumentType, direction, kind_disagrees
-from argus.domain.business.duplicates import pending_duplicates
 from argus.domain.business.fact_blockers import blockers, comprobante_type, record_note
 from argus.domain.business.fiscal_identity import identity_digits
 from argus.domain.business.people import (
@@ -242,10 +242,10 @@ def approval_of(
 
 
 #: The receipts of a draft's approvals, in a Business and draft given in that order.
+_APPROVAL_ACTION = "a.command->>'action' in ('approve_expense','approve_income','approve_refund')"
 _APPROVAL_RECEIPTS = (
-    " from public.business_action_receipts a where a.space_id=%s"
-    " and a.command->>'action' in ('approve_expense','approve_income','approve_refund')"
-    " and a.command->>'draft_id'=%s"
+    " from public.business_action_receipts a where a.space_id=%s and "
+    + _APPROVAL_ACTION + " and a.command->>'draft_id'=%s"
 )
 
 
@@ -277,6 +277,26 @@ def approval_revisions(tx: ActionTransaction, draft_id: UUID) -> frozenset[int]:
     return frozenset(row["version"] for row in rows)
 
 
+def _approval_dates(tx: ActionTransaction, events: Sequence[ImportEvent]) -> dict[str, datetime]:
+    accepted = [event for event in events if event.state == "accepted"]
+    if not accepted:
+        return {}
+    pointers = [event.resolution.get("approval_receipt") or {} for event in accepted]
+    return {
+        row["draft_id"]: row["created_at"] for row in tx.rows(
+            "select distinct on (wanted.draft_id) wanted.draft_id,a.created_at"
+            " from public.business_action_receipts a join"
+            " unnest(%s::text[],%s::uuid[],%s::text[]) wanted(draft_id,actor,key)"
+            " on a.command->>'draft_id'=wanted.draft_id"
+            " where a.space_id=%s and " + _APPROVAL_ACTION
+            + " and (wanted.actor is null or (a.actor_id=wanted.actor and a.idempotency_key=wanted.key))"
+            " order by wanted.draft_id,a.created_at desc",
+            ([event.id for event in accepted], [p.get("actor_id") for p in pointers],
+             [p.get("key") for p in pointers], tx.context.actor.space_id),
+        )
+    }
+
+
 def duplicate_candidates(
     tx: ActionTransaction,
     event: ImportEvent,
@@ -302,14 +322,18 @@ def duplicate_candidates(
     )
     read = pending if warned else ()
     fiscal = tuple(str(i) for i in repeated)
+    ids = list(dict.fromkeys((*read, *fiscal)))
+    if not ids:
+        return ()
+    found = {
+        other.id: other for other in tx.imports.events_of(("open", "accepted"), ids, [])
+        if "business" in other.resolution
+    }
+    others = [found[other_id] for other_id in ids if other_id in found]
+    comparisons = compare_many(tx, event, others, _approval_dates(tx, others), intake)
     candidates = []
-    for other_id in dict.fromkeys((*read, *fiscal)):
-        try:
-            other = tx.imports.event(other_id)
-        except EventNotFound:
-            continue
-        if other.state not in ("open", "accepted") or "business" not in other.resolution:
-            continue
+    for other in others:
+        other_id = other.id
         decisions: tuple[DuplicateDecision, ...] = ()
         if other_id in read and other_id not in fiscal and can_prepare:
             decisions += ("different_purchase",)
@@ -321,13 +345,7 @@ def duplicate_candidates(
                 version=other.version,
                 basis="fiscal_number" if other_id in fiscal else "read_facts",
                 decisions=decisions,
-                comparison=compare(
-                    tx,
-                    event,
-                    other,
-                    approval_receipts(tx, other) if other.state == "accepted" else [],
-                    intake,
-                ),
+                comparison=comparisons[other_id],
             )
         )
     return tuple(candidates)
@@ -366,9 +384,11 @@ def supplier_registry_read(
 def pending_receipt_duplicates(tx: ActionTransaction, event: ImportEvent) -> tuple[str, ...]:
     """The pending repeats with the current Business attachment evidence."""
 
-    from argus.domain.business.actions.duplicate_resolution import attachment_signature
+    from argus.domain.business.actions.duplicate_resolution import (
+        pending_receipt_duplicates_for,
+    )
 
-    return pending_duplicates(tx.imports, event, lambda event_id: attachment_signature(tx, event_id))
+    return pending_receipt_duplicates_for(tx, [event]).get(event.id, ())
 
 
 def workflow_blockers(
@@ -377,6 +397,8 @@ def workflow_blockers(
     facts: BusinessFacts,
     accounts: tuple[AccountChoice, ...],
     questions: tuple[ReviewQuestion, ...],
+    *,
+    pending: tuple[str, ...] | None = None,
 ) -> tuple[list[Blocker], tuple[str, ...]]:
     """Shared fact, question and duplicate readiness, independent of reader role."""
     blocked = blockers(facts, accounts)
@@ -391,7 +413,7 @@ def workflow_blockers(
         blocked.append(Blocker(code="business_questions_unresolved"))
     if event.state != "open":
         blocked.append(Blocker(code="business_draft_not_open"))
-    duplicate_ids = pending_receipt_duplicates(tx, event)
+    duplicate_ids = pending_receipt_duplicates(tx, event) if pending is None else pending
     if (
         duplicate_warning(
             event.attention, event.possible_duplicates, lambda: duplicate_ids
@@ -678,6 +700,9 @@ def _editable_fields(
 def _document_list(
     tx: ActionTransaction, parent: ImportEvent, source: document_evidence.ReceiptDocumentSource
 ) -> ReceiptDocumentList:
+    from argus.domain.business.actions.duplicate_resolution import (
+        pending_receipt_duplicates_for,
+    )
     from argus.domain.business.actions.listos import bandeja_draft_standings
 
     links = document_evidence.creations(tx, parent.id)
@@ -690,7 +715,10 @@ def _document_list(
         )
     } if links else {}
     opened = {key: event for key, event in children.items() if event.state == "open"}
-    standings = bandeja_draft_standings(tx, opened.values(), draft_arrivals(tx, list(opened)))
+    pending = pending_receipt_duplicates_for(tx, children.values())
+    standings = bandeja_draft_standings(
+        tx, opened.values(), draft_arrivals(tx, list(opened)), pending=pending
+    )
 
     def child_group(child: ImportEvent | None) -> BandejaStanding | None:
         if child is None:
@@ -698,7 +726,7 @@ def _document_list(
         group, _ = bandeja_standing(
             {
                 **draft_row(child, duplicate=duplicate_warning(
-                    child.attention, child.possible_duplicates, lambda: pending_receipt_duplicates(tx, child)
+                    child.attention, child.possible_duplicates, lambda: pending.get(child.id, ())
                 )),
                 "deleted": deletion(child.state, child.resolution),
             },

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -676,7 +677,7 @@ def prepare_attachment(
             tx, event, before, BusinessFacts(), (source_id,), actor, None,
             read_purchases=(),
         )
-    read = project_read(tx, event, before, source_id, batch, draft)
+    read = project_read(event, before, source_id, batch, draft, read_tax_id=lambda: business_tax_id(tx))
     return save_revision(
         tx, event, before, read.facts, (source_id,), actor, None, read.purchases,
         read.total, read.checks, batch.dgii_qr, read.bill_mark,
@@ -713,8 +714,9 @@ def receipt_source(tx: ActionTransaction, draft: DocumentDraft) -> UUID:
 
 
 def project_read(
-    tx: ActionTransaction, event: ImportEvent, before: BusinessFacts | None, source_id: UUID,
-    batch: ExtractionBatch, draft: DocumentDraft, *, selected_document: bool = False,
+    event: ImportEvent, before: BusinessFacts | None, source_id: UUID,
+    batch: ExtractionBatch, draft: DocumentDraft, *,
+    read_tax_id: Callable[[], str | None], selected_document: bool = False,
 ) -> AttachmentProjection:
     """The original reading, by the same projection a newly captured file uses."""
     from argus.domain.ingestion.documents.extractor import (
@@ -764,10 +766,11 @@ def project_read(
     uncertain = set(candidate.uncertain)
     _fill_unknown_currency(values, uncertain, batch)
     issuer, buyer = _parties(batch)
-    document_type, detected = _read_document_type(tx, event, draft, batch, issuer, buyer)
+    own = read_tax_id()
+    document_type, detected = _read_document_type(event, draft, batch, issuer, buyer, own)
     receipt = batch.receipt
     other = counterparty(
-        document_type, issuer=issuer, buyer=buyer, business_tax_id=business_tax_id(tx)
+        document_type, issuer=issuer, buyer=buyer, business_tax_id=own
     )
     values["counterparty"] = other.name
     uncertain.discard("counterparty")
@@ -843,7 +846,7 @@ def project_read(
     if document_type == "venta":
         read_rnc = after.fiscal.rnc if after.fiscal is not None else None
         after = typed_facts(
-            after, "venta", (source_id,), typed_origin, business_tax_id(tx)
+            after, "venta", (source_id,), typed_origin, own
         )
         if isinstance(read_rnc, Known) and not isinstance(after.fiscal.rnc, Known):
             logger.info("business_venta_issuer_rnc_cleared detected={}", detected)
@@ -860,12 +863,12 @@ def project_read(
 
 
 def _read_document_type(
-    tx: ActionTransaction,
     event: ImportEvent,
     draft: DocumentDraft,
     batch: ExtractionBatch,
     issuer: Party,
     buyer: Party,
+    own: str | None,
 ) -> tuple[DocumentType, bool]:
     """The type the upload named wins. A later document on a draft keeps the
     draft's type. Otherwise the side the Business is on decides, ``issuer``
@@ -877,7 +880,6 @@ def _read_document_type(
         return previous.get("document_type", "recibo"), previous.get(
             "document_type_detected", False
         )
-    own = business_tax_id(tx)
     document_type, detected = resolved_document_type(
         draft.document_type, issuer.tax_id, own, buyer_tax_id=buyer.tax_id
     )

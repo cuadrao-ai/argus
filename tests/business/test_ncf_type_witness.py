@@ -318,8 +318,8 @@ class TestTheBandejaList:
                 "_upload_years": lambda tx, ids: {},
                 "repeated_comprobantes": lambda tx, events: {},
                 "record_context": lambda tx: SimpleNamespace(accounts=()),
-                "rnc_registry": lambda tx: None,
-                "workflow_blockers": lambda *args: ([], ()),
+                "_registry": lambda *args: None,
+                "workflow_blockers": lambda *args, **kwargs: ([], ()),
                 "email_draft_standings": lambda *args, **more: {},
             }
             for name, answer in stubs.items():
@@ -329,7 +329,7 @@ class TestTheBandejaList:
                 read_only=False,
                 context=SimpleNamespace(actor=SimpleNamespace(space_id=uuid4())),
             )
-            return listos.draft_standings(tx, [event])[event.id]
+            return listos.draft_standings(tx, [event], pending={})[event.id]
 
         return judged
 

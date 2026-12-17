@@ -185,10 +185,10 @@ async def test_created_document_keeps_its_own_total_date_and_currency(
     _capture(monkeypatch, reply)
     batch = await _extract(many=True)
     document = batch.receipt_documents[0]
-    monkeypatch.setattr(mutations, "business_tax_id", lambda _: None)
     facts = mutations.project_read(
-        SimpleNamespace(), SimpleNamespace(id=str(uuid4()), resolution={}), None, uuid4(),
-        child_batch(document), SimpleNamespace(document_type="recibo"), selected_document=True,
+        SimpleNamespace(id=str(uuid4()), resolution={}), None, uuid4(),
+        child_batch(document), SimpleNamespace(document_type="recibo"),
+        read_tax_id=lambda: None, selected_document=True,
     ).facts
     assert (facts.amount.value, str(facts.occurred_on.value), facts.currency.value) == (
         amount, entry["occurred_on"], code,
@@ -354,11 +354,11 @@ async def test_new_ambiguous_ordinary_read_keeps_its_observations_and_purchase_l
         assert "receipt_purchase_ambiguous" in {issue.code for issue in batch.issues}
     sent = []
     monkeypatch.setattr(mutations, "receipt_source", lambda *_: uuid4())
-    monkeypatch.setattr(mutations, "business_tax_id", lambda _: None)
     monkeypatch.setattr(mutations, "save_revision", lambda *args, **_: sent.append(args))
 
     tx = SimpleNamespace(context=SimpleNamespace(owner_id=str(uuid4())))
     draft = SimpleNamespace(connection_id="connection", document_type="recibo")
+    monkeypatch.setattr(mutations, "business_tax_id", lambda _: None)
     mutations.prepare_attachment(tx, None, batch, draft, None)
     [arguments] = sent
     facts, legacy_list, read_total = arguments[3], arguments[7], arguments[8]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -34,11 +35,11 @@ _FILES = (
     " join public.financial_document_extractions d"
     " on d.connection_id=c.id and d.user_id=c.user_id"
 )
-_SCOPE = (
-    " where l.space_id=%s and c.user_id=%s and l.draft_id=%s"
+_ORIGINAL_FILE = (
     " and s.kind='attachment' and s.source_key='attachment:'||s.connection_id::text"
     " and not l.receipt_part and c.status<>'disconnected'"
 )
+_SCOPE = " where l.space_id=%s and c.user_id=%s and l.draft_id=%s" + _ORIGINAL_FILE
 
 def parent_read(batch: ExtractionBatch) -> bool:
     return business_receipt_documents_enabled() and several_receipts(batch.receipt_count)
@@ -171,29 +172,36 @@ _SIBLINGS = (
 def child_read(
     tx: ActionTransaction, draft_id: UUID | str, *, with_siblings: bool = False
 ) -> ReceiptDocumentOriginRead | None:
-    if not business_receipt_documents_enabled():
-        return None
+    return child_reads(tx, [draft_id], with_siblings=with_siblings).get(str(draft_id))
+
+
+def child_reads(
+    tx: ActionTransaction, draft_ids: Sequence[UUID | str], *, with_siblings: bool = False,
+) -> dict[str, ReceiptDocumentOriginRead]:
+    if not draft_ids or not business_receipt_documents_enabled():
+        return {}
     rows = tx.rows(
-        "select f.parent_draft_id,l.source_id,f.document_index,"
+        "select l.draft_id,f.parent_draft_id,l.source_id,f.document_index,"
         " (d.batch->>'receipt_count')::int as count,"
         " d.batch->'receipt_documents'->(f.document_index-1) as evidence"
         + (_SIBLINGS if with_siblings else "")
         + _FILES + " join public.business_receipt_documents f"
         " on f.child_draft_id=l.draft_id and f.space_id=l.space_id"
-        + _SCOPE
+        + " where l.space_id=%s and c.user_id=%s and l.draft_id=any(%s::uuid[])"
+        + _ORIGINAL_FILE
         + " and exists (select 1 from public.business_draft_sources original"
         " where original.space_id=l.space_id and original.source_id=l.source_id"
         " and original.draft_id=f.parent_draft_id)",
-        (tx.context.actor.space_id, tx.context.owner_id, draft_id),
+        (tx.context.actor.space_id, tx.context.owner_id, list(map(str, draft_ids))),
     )
-    if not rows:
-        return None
-    [row] = rows
-    return ReceiptDocumentOriginRead(
-        row["parent_draft_id"], row["source_id"], row["count"], row["document_index"],
-        ReceiptDocumentEvidence.model_validate(row["evidence"]),
-        tuple(ReceiptDocumentSibling.model_validate(item) for item in row.get("siblings") or ()),
-    )
+    return {
+        str(row["draft_id"]): ReceiptDocumentOriginRead(
+            row["parent_draft_id"], row["source_id"], row["count"], row["document_index"],
+            ReceiptDocumentEvidence.model_validate(row["evidence"]),
+            tuple(ReceiptDocumentSibling.model_validate(item) for item in row.get("siblings") or ()),
+        )
+        for row in rows
+    }
 
 
 def document_observation(document: ReceiptDocumentEvidence) -> ExtractedObservation:
