@@ -3,6 +3,7 @@
 from collections import Counter
 
 import pytest
+from loguru import logger
 
 from tests import test_business_listos_postgres as inbox
 from tests.business.receipt_stub import receipt_date
@@ -77,10 +78,11 @@ def test_receipt_document_reads_stay_flat_with_more_children(rig, monkeypatch):
         measured.append([(found.statements, trace) for found, trace in (
             (listed, list_queries), (shown, parent_queries), (child_dossier, child_queries),
         )])
-    for name, (before, from_sql), (after, to_sql) in zip(
+    counts = {name: (before, after) for name, (before, _), (after, _) in zip(
         ("Bandeja", "parent dossier", "child dossier"), *measured, strict=True,
-    ):
-        assert before == after, (name, before, after, to_sql - from_sql)
+    )}
+    logger.info("receipt document counts at 1 and 20: {}", counts)
+    assert all(one == twenty for one, twenty in counts.values()), counts
 
 
 def test_receipt_documents_off_does_not_read_or_send_family_data(rig, monkeypatch):

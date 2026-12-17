@@ -260,19 +260,3 @@ def child_family(
         (space_id, child),
     )
     return (result[0]["parent_draft_id"], result[0]["others"]) if result else None
-
-
-def document_child_ids(
-    tx: ActionTransaction, draft_ids: list[UUID]
-) -> set[UUID]:
-    """Which targets are children, batched for reports and receipt projection."""
-
-    if not draft_ids or not business_receipt_documents_enabled():
-        return set()
-    return {
-        row["child_draft_id"] for row in tx.rows(
-            "select child_draft_id from public.business_receipt_documents"
-            " where space_id=%s and child_draft_id=any(%s)",
-            (tx.context.actor.space_id, draft_ids),
-        )
-    }
