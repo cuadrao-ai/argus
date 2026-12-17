@@ -2,7 +2,7 @@ import type { BusinessCapture } from "@/lib/business-api";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
-import { receptionMatches, receptionRows, receptionIndexMatches, receptionDocumentTitle, receptionTarget, listoItem, rowLabel } from "@/components/business-app/recepcion/reception-model";
+import { admitReceptionRows, receptionMatches, receptionRows, receptionIndexMatches, receptionDocumentTitle, receptionTarget, listoItem, rowLabel } from "@/components/business-app/recepcion/reception-model";
 
 async function sample() {
   const source = createFixtureBusinessDataSource();
@@ -162,4 +162,29 @@ test("delivery exception uses its sole filename when the subject is absent", asy
   const delivery = { ...row.email.delivery, subject: null, parts: [{ id: "unsupported", filename: "pedido.zip", media_type: "application/zip", state: "rejected" as const, document_id: null, error_code: "unsupported" }] };
   assert.equal(receptionDocumentTitle({ ...row, email: { ...row.email, delivery } }, labels), "pedido.zip");
   assert.equal(receptionDocumentTitle({ ...row, email: { standing: "no_receipt", delivery: { ...delivery, parts: [] } } }, labels), "Correo recibido");
+});
+
+test("children with equal arrival times keep their scan order, not their UUID order", async () => {
+  const { receipts } = await sample();
+  const sameTime = { ...receipts[0], email_original: false, received_at: "2026-12-16T13:00:00Z" };
+  const items = [
+    { ...sameTime, id: "z-first", source_receipt_id: "scan" },
+    { ...sameTime, id: "a-second", source_receipt_id: "scan" },
+    { ...sameTime, id: "r-other" },
+  ];
+  assert.deepEqual(receptionRows(items, [], []).map(row => row.id), ["r-other", "z-first", "a-second"]);
+});
+
+test("a partial split fills the original row's slot and later children fit in scan order", async () => {
+  const { receipts } = await sample();
+  const seed = { ...receipts[0], email_original: false };
+  const child = (id: string) => ({ ...seed, id, source_receipt_id: "scan" });
+  const lone = (id: string) => ({ ...seed, id });
+  const ids = (values: string[]) => values.map(id => `receipt:${id}`);
+  const first = admitReceptionRows(ids(["ahead", "scan", "after"]), ids(["second"]),
+    receptionRows([lone("ahead"), child("second"), lone("after")], [], []));
+  assert.deepEqual(first, ids(["ahead", "scan", "second", "after"]));
+  assert.deepEqual(admitReceptionRows(first, ids(["third", "first", "new-arrival"]),
+    receptionRows([child("first"), child("second"), child("third"), lone("ahead"), lone("after"), lone("new-arrival")], [], [])),
+    ids(["new-arrival", "ahead", "scan", "first", "second", "third", "after"]));
 });

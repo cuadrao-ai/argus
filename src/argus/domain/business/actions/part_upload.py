@@ -214,7 +214,6 @@ def land(
     source_id = mutations.receipt_source(tx, draft)
     named = not business.get("document_type_detected", False) or person_set(current.kind)
     read = mutations.project_read(
-        tx,
         event
         if named
         else replace(
@@ -226,6 +225,7 @@ def land(
         batch,
         # The record's type is the record's: the file names none of its own here.
         draft.model_copy(update={"document_type": None}),
+        read_tax_id=lambda: mutations.business_tax_id(tx),
     )
     facts = keep_person_set(mutations.first_read(read.facts, (source_id,)), current)
     require_type_kind(read.document_type, facts)

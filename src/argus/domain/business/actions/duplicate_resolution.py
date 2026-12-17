@@ -3,9 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import cache
 from uuid import UUID, uuid4
 
 from argus.domain.business.actions import document_deletion, mutations, plans, sources
@@ -22,9 +23,12 @@ from argus.domain.business.contracts.actions import (
 from argus.domain.business.contracts.deletion import deletion
 from argus.domain.business.contracts.dossier import WebActionSource, web_action_text
 from argus.domain.business.duplicates import (
+    OPEN_OR_RECORDED,
+    DuplicateSnapshot,
     different_purchase,
     event_key,
     evidence_signature,
+    named_duplicates,
     pending_duplicates,
 )
 from argus.domain.business.transactions import ActionTransaction, transaction
@@ -33,33 +37,69 @@ from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
 
 
 def attachment_signature(tx: ActionTransaction, draft_id: str) -> str:
-    evidence = tx.rows(
-        "select s.id,s.connection_id,coalesce(d.source_sha256,d.draft->>'sha256') as source_sha256,"
+    return attachment_signatures(tx, (draft_id,))(draft_id)
+
+
+def attachment_signatures(tx: ActionTransaction, draft_ids: Sequence[str]) -> Callable[[str], str]:
+    from argus.domain.business.receipt_documents import child_reads
+
+    children = child_reads(tx, draft_ids)
+    grouped: dict[str, list[dict]] = {}
+    for row in tx.rows(
+        "select l.draft_id,s.id,s.connection_id,coalesce(d.source_sha256,d.draft->>'sha256') as source_sha256,"
         f"{reading_sql('d')} as batch"
         " from public.business_draft_sources l join public.business_sources s"
         " on s.id=l.source_id and s.space_id=l.space_id"
         " join public.financial_document_extractions d on d.connection_id=s.connection_id"
         " join public.financial_source_connections c on c.id=s.connection_id"
         " and c.owner_space_id=s.space_id"
-        " where l.space_id=%s and l.draft_id=%s and s.kind='attachment' and c.user_id=%s"
+        " where l.space_id=%s and l.draft_id=any(%s::uuid[]) and s.kind='attachment' and c.user_id=%s"
         f" and {OWN_SOURCE_SQL}"
         " order by s.id",
-        (tx.context.actor.space_id, draft_id, tx.context.owner_id),
-    )
-    from argus.domain.business.receipt_documents import child_read
+        (tx.context.actor.space_id, list(draft_ids), tx.context.owner_id),
+    ) if draft_ids else ():
+        draft_id = str(row.pop("draft_id"))
+        child = children.get(draft_id)
+        if child is not None and row["id"] == child.source_id:
+            row["batch"] = child.evidence.model_dump(mode="json")
+            row["document_index"] = child.index
+        grouped.setdefault(draft_id, []).append(row)
 
-    if (child := child_read(tx, draft_id)) is not None:
-        for row in evidence:
-            if row["id"] == child.source_id:
-                row["batch"] = child.evidence.model_dump(mode="json")
-                row["document_index"] = child.index
-    if any(
-        not re.fullmatch(r"[0-9a-f]{64}", row["source_sha256"] or "") for row in evidence
-    ):
-        raise ActionError("invalid_input", "duplicate_evidence_unavailable")
-    return hashlib.sha256(
-        json.dumps(evidence, sort_keys=True, default=str, separators=(",", ":")).encode()
-    ).hexdigest()
+    @cache
+    def signature(draft_id: str) -> str:
+        evidence = grouped.get(draft_id, [])
+        if any(
+            not re.fullmatch(r"[0-9a-f]{64}", row["source_sha256"] or "") for row in evidence
+        ):
+            raise ActionError("invalid_input", "duplicate_evidence_unavailable")
+        return hashlib.sha256(
+            json.dumps(evidence, sort_keys=True, default=str, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    return signature
+
+
+def pending_receipt_duplicates_for(
+    tx: ActionTransaction, events: Iterable[ImportEvent],
+) -> dict[str, tuple[str, ...]]:
+    """Load the evidence of every named repeat once, under the same grant."""
+
+    chosen = {event.id: event for event in events}
+    asked = {event.id for event in chosen.values() if named_duplicates(event)}
+    named = set().union(*(named_duplicates(chosen[draft_id]) for draft_id in asked))
+    if not named:
+        return {}
+    others = tx.imports.events_of(OPEN_OR_RECORDED, sorted(named - chosen.keys()), []) if named - chosen.keys() else []
+    snapshot = DuplicateSnapshot.read(tx.imports, (*chosen.values(), *others))
+
+    @cache
+    def sources() -> Callable[[str], str]:
+        return attachment_signatures(tx, snapshot.decided)
+
+    return {
+        draft_id: pending_duplicates(snapshot, chosen[draft_id], lambda i: sources()(i))
+        for draft_id in asked
+    }
 
 
 def _other_at(tx: ActionTransaction, request: ResolveDuplicate) -> ImportEvent:

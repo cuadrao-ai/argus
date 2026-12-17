@@ -120,39 +120,47 @@ def _alone(tx: ActionTransaction, ids: Sequence[UUID], *, adding: bool) -> set[U
     last read did not end on a code no later read changes."""
 
     enabled = business_receipt_documents_enabled()
-    read_count = " d.batch->'receipt_count' as receipt_count," if enabled else ""
+    family_columns = (
+        " d.batch->'receipt_count' as receipt_count,f.child_draft_id is not null as receipt_document,"
+        if enabled else ""
+    )
+    family_join = (
+        " left join public.business_receipt_documents f"
+        " on f.child_draft_id=l.draft_id and f.space_id=l.space_id" if enabled else ""
+    )
     keep = (
         " and not argus_private.business_receipt_document_siblings("
         "l.space_id,s.connection_id,l.draft_id,o.draft_id)"
         if enabled and adding else ""
     )
-    children = receipt_documents.document_child_ids(tx, list(ids)) if enabled else set()
     found: dict[UUID, list[dict]] = {}
     for row in tx.rows(
-        "select l.draft_id,l.receipt_part,d.draft," + read_count +
+        "select l.draft_id,l.receipt_part,d.draft," + family_columns +
         " exists(select 1 from public.business_draft_sources o where o.space_id=l.space_id"
         " and o.source_id=l.source_id and o.draft_id<>l.draft_id" + keep + ") as shared"
-        + _FROM_FILES + " where l.draft_id=any(%s) and" + _SCOPED_FILES,
+        + _FROM_FILES + family_join + " where l.draft_id=any(%s) and" + _SCOPED_FILES,
         (list(ids), tx.context.actor.space_id, tx.context.owner_id),
     ):
         found.setdefault(row["draft_id"], []).append(row)
-    return {
-        draft_id
-        for draft_id, (row, *others) in found.items()
+    eligible = {
+        draft_id: row for draft_id, (row, *others) in found.items()
         if not others
         and not row["receipt_part"]
         and not row["shared"]
-        and (
-            (adding and (
-                (child := receipt_documents.child_read(tx, draft_id)) is not None
-                and child.evidence.area is not None
-            ))
-            if draft_id in children else not several_receipts(row.get("receipt_count"))
-        )
         and row["draft"]["media_type"] in PART_MEDIA_TYPES
         and row["draft"].get("source_available")
         and row["draft"]["status"] in ("saved", "review_ready", "needs_attention")
         and not repeats(row["draft"].get("error_code"))
+    }
+    children = receipt_documents.child_reads(
+        tx, [key for key, row in eligible.items() if row.get("receipt_document")]
+    ) if adding else {}
+    return {
+        key for key, row in eligible.items()
+        if (
+            str(key) in children and children[str(key)].evidence.area is not None
+            if row.get("receipt_document") else not several_receipts(row.get("receipt_count"))
+        )
     }
 
 

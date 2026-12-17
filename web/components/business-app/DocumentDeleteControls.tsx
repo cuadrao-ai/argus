@@ -24,6 +24,7 @@ import { CONFIRM_ACTION, FOCUS_RING } from "./foundation/presentation";
 import { showToast } from "./foundation/toasts";
 import { Unknown } from "./transacciones/transacciones-parts";
 import { MenuItem, useCloseMoreMenu } from "./ReceiptReviewFooter";
+import { previewFile } from "./useReceiptSource";
 import { loadReceiptPdf } from "./receipt-pdf-renderer";
 
 export type DeleteDocumentTarget = {
@@ -44,7 +45,7 @@ export type DeleteDocumentTarget = {
 };
 
 export function receiptDeleteTarget(receipt: ReceiptSummary, state: string | null, unnamed: string): DeleteDocumentTarget {
-  return { id: receipt.id, name: receipt.title ?? unnamed, merchant: receipt.merchant, family: documentFamily(receipt.document_type), date: receipt.occurred_on, amount: receipt.amount, currency: receipt.currency, filename: receipt.filename, partCount: receipt.part_count, state, accepted: receipt.bandeja_group?.label === "accepted", receipt };
+  return { id: receipt.id, name: receipt.title ?? unnamed, merchant: receipt.merchant, family: documentFamily(receipt.document_type), date: receipt.occurred_on, amount: receipt.amount, currency: receipt.currency, filename: receipt.filename, partCount: receipt.part_count, state, accepted: receipt.bandeja_group?.label === "accepted", receipt: previewFile(receipt) };
 }
 
 export function documentPurgeDistance(purgeAt: string | null | undefined) {

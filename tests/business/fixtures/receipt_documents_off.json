@@ -1,0 +1,3347 @@
+{
+  "bandeja": {
+    "activity": {
+      "bandeja_attention_count": 2,
+      "bandeja_eliminados_count": 0,
+      "bandeja_listo_count": 0,
+      "confirmed_count": 1,
+      "dismissed_count": 0,
+      "pending_review_count": 2,
+      "por_igualar_count": null,
+      "presentation": "unread",
+      "reading_count": 0,
+      "ready_to_review_count": 2,
+      "unread_count": 2
+    },
+    "due_at": "<fixture0>",
+    "items": [
+      {
+        "account_id": null,
+        "activity": {
+          "completion_cursor": "<fixture1>",
+          "state": "ready",
+          "unread": true
+        },
+        "amount": "1001",
+        "attention": null,
+        "bandeja": {
+          "con_problema": false,
+          "leyendo": false,
+          "por_revisar": true
+        },
+        "bandeja_group": {
+          "draft_id": "<fixture2>",
+          "group": "attention",
+          "label": "needs_attention",
+          "reason": "invalid_rnc",
+          "version": 1
+        },
+        "category_id": null,
+        "channel": "web",
+        "currency": "DOP",
+        "delete_available": true,
+        "deleted": null,
+        "document_type": "recibo",
+        "document_type_detected": true,
+        "document_type_editable": true,
+        "duplicate_of": null,
+        "email_delivery_ids": [],
+        "email_original": false,
+        "enterable": false,
+        "error_code": null,
+        "expense_id": null,
+        "filename": "recibo.png",
+        "fiscal_known": true,
+        "fiscal_value": "ncf",
+        "id": "<fixture3>",
+        "join_available": true,
+        "media_type": "image/png",
+        "merchant": "FERRETERIA 1",
+        "occurred_on": "<receipt-date>",
+        "part_count": 1,
+        "part_origins": [],
+        "personal_editable": true,
+        "preparable": false,
+        "preview_media_type": "image/jpeg",
+        "read_pending": false,
+        "received_at": "<fixture4>",
+        "replayed": false,
+        "restore_available": false,
+        "sent_by": {
+          "address": null,
+          "id": "member:<fixture5>",
+          "kind": "member",
+          "person": {
+            "display_name": null,
+            "email": "scope-alice-<fixture6>@example.test",
+            "shown_as": "email"
+          },
+          "phone_last4": null
+        },
+        "size_bytes": 5908,
+        "source_text": null,
+        "status": "review_ready",
+        "title": "FERRETERIA 1"
+      },
+      {
+        "account_id": null,
+        "activity": {
+          "completion_cursor": "<fixture7>",
+          "state": "ready",
+          "unread": true
+        },
+        "amount": "1077",
+        "attention": "duplicate",
+        "bandeja": {
+          "con_problema": true,
+          "leyendo": false,
+          "por_revisar": true
+        },
+        "bandeja_group": {
+          "draft_id": "<fixture8>",
+          "group": "attention",
+          "label": "needs_attention",
+          "reason": "duplicate",
+          "version": 1
+        },
+        "category_id": null,
+        "channel": "web",
+        "currency": "DOP",
+        "delete_available": true,
+        "deleted": null,
+        "document_type": "recibo",
+        "document_type_detected": true,
+        "document_type_editable": true,
+        "duplicate_of": "<fixture9>",
+        "email_delivery_ids": [],
+        "email_original": false,
+        "enterable": false,
+        "error_code": "possible_duplicate",
+        "expense_id": null,
+        "filename": "recibo.png",
+        "fiscal_known": true,
+        "fiscal_value": "ncf",
+        "id": "<fixture10>",
+        "join_available": true,
+        "media_type": "image/png",
+        "merchant": "FERRETERIA 77",
+        "occurred_on": "<receipt-date>",
+        "part_count": 1,
+        "part_origins": [],
+        "personal_editable": true,
+        "preparable": false,
+        "preview_media_type": "image/jpeg",
+        "read_pending": false,
+        "received_at": "<fixture11>",
+        "replayed": false,
+        "restore_available": false,
+        "sent_by": {
+          "address": null,
+          "id": "member:<fixture5>",
+          "kind": "member",
+          "person": {
+            "display_name": null,
+            "email": "scope-alice-<fixture6>@example.test",
+            "shown_as": "email"
+          },
+          "phone_last4": null
+        },
+        "size_bytes": 5937,
+        "source_text": null,
+        "status": "needs_attention",
+        "title": "FERRETERIA 77"
+      },
+      {
+        "account_id": null,
+        "activity": {
+          "completion_cursor": null,
+          "state": "inactive",
+          "unread": false
+        },
+        "amount": "1077",
+        "attention": null,
+        "bandeja": {
+          "con_problema": false,
+          "leyendo": false,
+          "por_revisar": false
+        },
+        "bandeja_group": {
+          "draft_id": null,
+          "group": null,
+          "label": "accepted",
+          "reason": null,
+          "version": null
+        },
+        "category_id": null,
+        "channel": "web",
+        "currency": "DOP",
+        "delete_available": false,
+        "deleted": null,
+        "document_type": "recibo",
+        "document_type_detected": true,
+        "document_type_editable": true,
+        "duplicate_of": null,
+        "email_delivery_ids": [],
+        "email_original": false,
+        "enterable": false,
+        "error_code": null,
+        "expense_id": "<fixture12>",
+        "filename": "recibo.png",
+        "fiscal_known": true,
+        "fiscal_value": "ncf",
+        "id": "<fixture9>",
+        "join_available": false,
+        "media_type": "image/png",
+        "merchant": "FERRETERIA 77",
+        "occurred_on": "<receipt-date>",
+        "part_count": 2,
+        "part_origins": [
+          {
+            "channel": "web",
+            "display_fields": [
+              "channel",
+              "sent_by"
+            ],
+            "sent_by": {
+              "address": null,
+              "id": "member:<fixture5>",
+              "kind": "member",
+              "person": {
+                "display_name": null,
+                "email": "scope-alice-<fixture6>@example.test",
+                "shown_as": "email"
+              },
+              "phone_last4": null
+            }
+          },
+          {
+            "channel": "web",
+            "display_fields": [],
+            "sent_by": {
+              "address": null,
+              "id": "member:<fixture5>",
+              "kind": "member",
+              "person": {
+                "display_name": null,
+                "email": "scope-alice-<fixture6>@example.test",
+                "shown_as": "email"
+              },
+              "phone_last4": null
+            }
+          }
+        ],
+        "personal_editable": true,
+        "preparable": false,
+        "preview_media_type": "image/jpeg",
+        "read_pending": false,
+        "received_at": "<fixture13>",
+        "replayed": false,
+        "restore_available": false,
+        "sent_by": {
+          "address": null,
+          "id": "member:<fixture5>",
+          "kind": "member",
+          "person": {
+            "display_name": null,
+            "email": "scope-alice-<fixture6>@example.test",
+            "shown_as": "email"
+          },
+          "phone_last4": null
+        },
+        "size_bytes": 5905,
+        "source_text": null,
+        "status": "confirmed",
+        "title": "FERRETERIA 77"
+      }
+    ]
+  },
+  "invalid": {
+    "accounts": [],
+    "add_part_available": true,
+    "amounts_check": {
+      "difference": null,
+      "state": "adds_up"
+    },
+    "annotation_unavailable_reason": null,
+    "approval_action": "record_expense",
+    "approval_available": true,
+    "approval_result": null,
+    "bandeja_group": {
+      "group": "attention",
+      "label": "needs_attention",
+      "reason": "invalid_rnc"
+    },
+    "bill_mark": null,
+    "blockers": [],
+    "capabilities": [
+      "approve",
+      "prepare",
+      "read"
+    ],
+    "comprobante_type": "B01",
+    "confirmable": [
+      "invalid_rnc"
+    ],
+    "current_note": null,
+    "declaration_editable": true,
+    "declaration_suggestions": {
+      "amount_side": null,
+      "category": null,
+      "payment_method": null
+    },
+    "delete_available": true,
+    "deleted": null,
+    "dgii": {
+      "actual_refund": false,
+      "category": null,
+      "category_suggested": false,
+      "form": "606",
+      "goods_amount": null,
+      "id_type": "1",
+      "income_perceived": null,
+      "income_withheld": null,
+      "income_withholding_type": null,
+      "itbis": "18.00",
+      "itbis_cost": null,
+      "itbis_perceived": null,
+      "itbis_proportionality": null,
+      "itbis_withheld": null,
+      "legal_tip": null,
+      "modified_ncf": null,
+      "other_taxes": null,
+      "paid_on": null,
+      "payment_method": null,
+      "purchase_activity_id": null,
+      "selective_tax": null,
+      "services_amount": null
+    },
+    "dgii_calculated": {
+      "billed_amount": "0.00",
+      "itbis_advance": "18.00"
+    },
+    "dgii_qr": null,
+    "document_type": "recibo",
+    "document_type_detected": true,
+    "document_type_editable": true,
+    "draft_id": "<fixture0>",
+    "due_on": null,
+    "duplicate_candidates": [],
+    "ecf_checks": null,
+    "ecf_checks_panel_available": false,
+    "editable_fields": [
+      "business_share",
+      "receipt_state",
+      "rnc",
+      "itbis",
+      "net_amount",
+      "legal_tip",
+      "discount",
+      "due_on",
+      "actual_refund",
+      "fiscal_number",
+      "modified_ncf",
+      "kind",
+      "amount",
+      "currency",
+      "occurred_on",
+      "counterparty",
+      "funding",
+      "category_id",
+      "document_type"
+    ],
+    "facts": {
+      "amount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "known",
+        "value": "1001",
+        "verified": false
+      },
+      "business_share": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "category_id": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "counterparty": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "known",
+        "value": "FERRETERIA 1",
+        "verified": false
+      },
+      "currency": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "known",
+        "value": "DOP",
+        "verified": false
+      },
+      "discount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "fiscal": {
+        "ecf": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture1>"
+          ],
+          "state": "unknown",
+          "value": null,
+          "verified": false
+        },
+        "include_606": {
+          "origin": null,
+          "source_ids": [],
+          "state": "unknown",
+          "value": null,
+          "verified": false
+        },
+        "itbis": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture1>"
+          ],
+          "state": "known",
+          "value": "18",
+          "verified": false
+        },
+        "ncf": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture1>"
+          ],
+          "state": "known",
+          "value": "B0100000001",
+          "verified": false
+        },
+        "rnc": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture1>"
+          ],
+          "state": "known",
+          "value": "199990022",
+          "verified": false
+        }
+      },
+      "funding": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "kind": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "known",
+        "value": "expense",
+        "verified": false
+      },
+      "legal_tip": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "lines": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "net_amount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "occurred_on": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "state": "known",
+        "value": "<receipt-date>",
+        "verified": false
+      },
+      "receipt_state": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      }
+    },
+    "facts_editable": true,
+    "fiscal_inclusion_available": false,
+    "fiscal_known": true,
+    "fiscal_question_applies": false,
+    "fiscal_value": "ncf",
+    "hand_edits": false,
+    "history": [
+      {
+        "actor": {
+          "actor_id": "<fixture2>",
+          "actor_kind": "extractor",
+          "display_name": null,
+          "email": "scope-alice-<fixture3>@example.test",
+          "grant_id": "<fixture4>",
+          "issuer_display_name": null,
+          "issuer_email": "scope-alice-<fixture3>@example.test",
+          "issuer_id": "<fixture2>",
+          "issuer_shown_as": "email",
+          "shown_as": "email"
+        },
+        "after": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "known",
+            "value": "1001",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 1",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture1>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture1>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture1>"
+              ],
+              "state": "known",
+              "value": "B0100000001",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture1>"
+              ],
+              "state": "known",
+              "value": "199990022",
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture1>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "after_current_note": null,
+        "after_dgii": null,
+        "after_document_type": "recibo",
+        "after_due_on": null,
+        "after_net_amount": {
+          "amount": "983.00",
+          "calculated": "983.00",
+          "source": "calculated"
+        },
+        "approval": false,
+        "before": null,
+        "before_current_note": null,
+        "before_dgii": null,
+        "before_document_type": null,
+        "before_due_on": null,
+        "before_net_amount": null,
+        "created_at": "<fixture5>",
+        "draft_id": "<fixture0>",
+        "duplicate": null,
+        "part_change": null,
+        "part_other_filename": null,
+        "reason": null,
+        "reviewed_declaration_fields": null,
+        "reviewed_fact_fields": null,
+        "source_ids": [
+          "<fixture1>"
+        ],
+        "supporting_change": null,
+        "supporting_filename": null,
+        "turn_key": null,
+        "version": 1
+      }
+    ],
+    "include_606": null,
+    "include_606_by": null,
+    "inheritance": {
+      "goods_amount": {
+        "field": "net_amount",
+        "inherited": true,
+        "paired_with": [
+          "services_amount"
+        ],
+        "value": null
+      },
+      "id_type": {
+        "field": "rnc",
+        "inherited": true,
+        "paired_with": [],
+        "value": "1"
+      },
+      "itbis": {
+        "field": "itbis",
+        "inherited": true,
+        "paired_with": [],
+        "value": "18"
+      },
+      "legal_tip": {
+        "field": "legal_tip",
+        "inherited": true,
+        "paired_with": [],
+        "value": null
+      },
+      "paid_on": {
+        "field": "occurred_on",
+        "inherited": true,
+        "paired_with": [],
+        "value": null
+      },
+      "services_amount": {
+        "field": "net_amount",
+        "inherited": true,
+        "paired_with": [
+          "goods_amount"
+        ],
+        "value": null
+      }
+    },
+    "kept_off_606": false,
+    "listo_gaps": [
+      "invalid_rnc"
+    ],
+    "missing": [],
+    "net_amount": {
+      "amount": "983.00",
+      "calculated": "983.00",
+      "source": "calculated"
+    },
+    "note_edit_available": true,
+    "note_kind": null,
+    "origin": {
+      "channel": "web",
+      "filename": "recibo.png",
+      "received_at": "<fixture6>",
+      "sent_by": {
+        "address": null,
+        "id": "member:<fixture2>",
+        "kind": "member",
+        "person": {
+          "display_name": null,
+          "email": "scope-alice-<fixture3>@example.test",
+          "shown_as": "email"
+        },
+        "phone_last4": null
+      },
+      "size_bytes": 5908
+    },
+    "original_connection_id": "<fixture7>",
+    "parts": [
+      {
+        "channel": "web",
+        "display_fields": [
+          "channel",
+          "sent_by",
+          "filename",
+          "size_bytes"
+        ],
+        "filename": "recibo.png",
+        "media_type": "image/png",
+        "read_state": "read",
+        "receipt_id": "<fixture7>",
+        "received_at": "<fixture6>",
+        "retry_available": false,
+        "sent_by": {
+          "address": null,
+          "id": "member:<fixture2>",
+          "kind": "member",
+          "person": {
+            "display_name": null,
+            "email": "scope-alice-<fixture3>@example.test",
+            "shown_as": "email"
+          },
+          "phone_last4": null
+        },
+        "size_bytes": 5908
+      }
+    ],
+    "payment_split_editable": false,
+    "personal": false,
+    "personal_marked_by": null,
+    "questions": [],
+    "read_purchases": [],
+    "read_total": null,
+    "reasons": {
+      "invalid_rnc": {
+        "field": "rnc",
+        "words": "business.transactions.layout.workflow.missing.invalid_rnc"
+      }
+    },
+    "refund_candidates": [],
+    "restore_available": false,
+    "retained_source_ids": [
+      "<fixture1>"
+    ],
+    "review_flags": [
+      {
+        "code": "rnc_check_digit",
+        "confirm": true,
+        "field": "rnc"
+      }
+    ],
+    "review_note": null,
+    "review_state": "open",
+    "rnc_registry_status": "not_found",
+    "sale_payment": null,
+    "separate_available": false,
+    "sin_comprobante": false,
+    "source_owned_fields": [
+      "id_type",
+      "legal_tip"
+    ],
+    "sources": [
+      {
+        "channel": "web",
+        "connection_id": "<fixture7>",
+        "email_delivery_ids": [],
+        "filename": "recibo.png",
+        "id": "<fixture1>",
+        "kind": "attachment",
+        "media_type": "image/png",
+        "preview_media_type": "image/jpeg",
+        "received_at": "<fixture6>"
+      }
+    ],
+    "space_id": "<fixture8>",
+    "space_name": "Negocio de scope-alice-<fixture3>@example.test",
+    "supporting_append_available": true,
+    "supporting_file_limit": 3,
+    "supporting_files": [],
+    "supporting_limit_reached": false,
+    "title": "FERRETERIA 1",
+    "unrecorded_purchases": 0,
+    "upload_year": 2026,
+    "version": 1,
+    "year_to_check": false
+  },
+  "joined": {
+    "accounts": [],
+    "add_part_available": false,
+    "amounts_check": {
+      "difference": null,
+      "state": "adds_up"
+    },
+    "annotation_unavailable_reason": null,
+    "approval_action": null,
+    "approval_available": false,
+    "approval_result": {
+      "activity_id": "<fixture0>",
+      "actor": {
+        "actor_id": "<fixture1>",
+        "actor_kind": "member",
+        "display_name": null,
+        "email": "scope-alice-<fixture2>@example.test",
+        "grant_id": "<fixture3>",
+        "issuer_display_name": null,
+        "issuer_email": "scope-alice-<fixture2>@example.test",
+        "issuer_id": "<fixture1>",
+        "issuer_shown_as": "email",
+        "shown_as": "email"
+      },
+      "approved_at": "<fixture4>",
+      "approved_revision": 3,
+      "reviewed_version": 3,
+      "status": "recorded"
+    },
+    "bandeja_group": {
+      "group": null,
+      "label": "accepted",
+      "reason": null
+    },
+    "bill_mark": null,
+    "blockers": [
+      {
+        "code": "business_draft_not_open",
+        "field": null
+      }
+    ],
+    "capabilities": [
+      "approve",
+      "prepare",
+      "read"
+    ],
+    "comprobante_type": "B01",
+    "confirmable": [],
+    "current_note": null,
+    "declaration_editable": true,
+    "declaration_suggestions": {
+      "amount_side": null,
+      "category": null,
+      "payment_method": null
+    },
+    "delete_available": true,
+    "deleted": null,
+    "dgii": {
+      "actual_refund": false,
+      "category": null,
+      "category_suggested": false,
+      "form": "606",
+      "goods_amount": null,
+      "id_type": "1",
+      "income_perceived": null,
+      "income_withheld": null,
+      "income_withholding_type": null,
+      "itbis": "18.00",
+      "itbis_cost": null,
+      "itbis_perceived": null,
+      "itbis_proportionality": null,
+      "itbis_withheld": null,
+      "legal_tip": null,
+      "modified_ncf": null,
+      "other_taxes": null,
+      "paid_on": null,
+      "payment_method": null,
+      "purchase_activity_id": null,
+      "selective_tax": null,
+      "services_amount": null
+    },
+    "dgii_calculated": {
+      "billed_amount": "0.00",
+      "itbis_advance": "18.00"
+    },
+    "dgii_qr": null,
+    "document_type": "recibo",
+    "document_type_detected": true,
+    "document_type_editable": true,
+    "draft_id": "<fixture5>",
+    "due_on": null,
+    "duplicate_candidates": [],
+    "ecf_checks": null,
+    "ecf_checks_panel_available": false,
+    "editable_fields": [
+      "business_share",
+      "receipt_state",
+      "rnc",
+      "itbis",
+      "net_amount",
+      "legal_tip",
+      "discount",
+      "due_on",
+      "fiscal_number",
+      "modified_ncf",
+      "amount",
+      "occurred_on",
+      "counterparty",
+      "currency",
+      "kind",
+      "document_type"
+    ],
+    "facts": {
+      "amount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "known",
+        "value": "1077",
+        "verified": false
+      },
+      "business_share": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "category_id": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "counterparty": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "known",
+        "value": "FERRETERIA 77",
+        "verified": false
+      },
+      "currency": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "known",
+        "value": "DOP",
+        "verified": false
+      },
+      "discount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "fiscal": {
+        "ecf": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture6>"
+          ],
+          "state": "unknown",
+          "value": null,
+          "verified": false
+        },
+        "include_606": {
+          "origin": null,
+          "source_ids": [],
+          "state": "unknown",
+          "value": null,
+          "verified": false
+        },
+        "itbis": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture6>"
+          ],
+          "state": "known",
+          "value": "18",
+          "verified": false
+        },
+        "ncf": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture6>"
+          ],
+          "state": "known",
+          "value": "B0100000077",
+          "verified": false
+        },
+        "rnc": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture6>"
+          ],
+          "state": "known",
+          "value": "199990021",
+          "verified": false
+        }
+      },
+      "funding": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "kind": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "known",
+        "value": "expense",
+        "verified": false
+      },
+      "legal_tip": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "lines": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "net_amount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "occurred_on": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "state": "known",
+        "value": "<receipt-date>",
+        "verified": false
+      },
+      "receipt_state": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      }
+    },
+    "facts_editable": true,
+    "fiscal_inclusion_available": false,
+    "fiscal_known": true,
+    "fiscal_question_applies": false,
+    "fiscal_value": "ncf",
+    "hand_edits": false,
+    "history": [
+      {
+        "actor": {
+          "actor_id": "<fixture1>",
+          "actor_kind": "extractor",
+          "display_name": null,
+          "email": "scope-alice-<fixture2>@example.test",
+          "grant_id": "<fixture3>",
+          "issuer_display_name": null,
+          "issuer_email": "scope-alice-<fixture2>@example.test",
+          "issuer_id": "<fixture1>",
+          "issuer_shown_as": "email",
+          "shown_as": "email"
+        },
+        "after": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "1021",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 21",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "B0100000021",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "after_current_note": null,
+        "after_dgii": null,
+        "after_document_type": "recibo",
+        "after_due_on": null,
+        "after_net_amount": {
+          "amount": "1003.00",
+          "calculated": "1003.00",
+          "source": "calculated"
+        },
+        "approval": false,
+        "before": null,
+        "before_current_note": null,
+        "before_dgii": null,
+        "before_document_type": null,
+        "before_due_on": null,
+        "before_net_amount": null,
+        "created_at": "<fixture8>",
+        "draft_id": "<fixture5>",
+        "duplicate": null,
+        "part_change": null,
+        "part_other_filename": null,
+        "reason": null,
+        "reviewed_declaration_fields": null,
+        "reviewed_fact_fields": null,
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "supporting_change": null,
+        "supporting_filename": null,
+        "turn_key": null,
+        "version": 1
+      },
+      {
+        "actor": {
+          "actor_id": "<fixture1>",
+          "actor_kind": "member",
+          "display_name": null,
+          "email": "scope-alice-<fixture2>@example.test",
+          "grant_id": "<fixture3>",
+          "issuer_display_name": null,
+          "issuer_email": "scope-alice-<fixture2>@example.test",
+          "issuer_id": "<fixture1>",
+          "issuer_shown_as": "email",
+          "shown_as": "email"
+        },
+        "after": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "1021",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 21",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "B0100000021",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "after_current_note": null,
+        "after_dgii": null,
+        "after_document_type": null,
+        "after_due_on": null,
+        "after_net_amount": {
+          "amount": "1003.00",
+          "calculated": "1003.00",
+          "source": "calculated"
+        },
+        "approval": false,
+        "before": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "1021",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 21",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "B0100000021",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "before_current_note": null,
+        "before_dgii": null,
+        "before_document_type": null,
+        "before_due_on": null,
+        "before_net_amount": {
+          "amount": "1003.00",
+          "calculated": "1003.00",
+          "source": "calculated"
+        },
+        "created_at": "<fixture9>",
+        "draft_id": "<fixture5>",
+        "duplicate": null,
+        "part_change": {
+          "action": "joined",
+          "hand_edits_lost": false,
+          "other_receipt_id": "<fixture10>"
+        },
+        "part_other_filename": "recibo.png",
+        "reason": null,
+        "reviewed_declaration_fields": null,
+        "reviewed_fact_fields": null,
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "supporting_change": null,
+        "supporting_filename": null,
+        "turn_key": null,
+        "version": 2
+      },
+      {
+        "actor": {
+          "actor_id": "<fixture1>",
+          "actor_kind": "extractor",
+          "display_name": null,
+          "email": "scope-alice-<fixture2>@example.test",
+          "grant_id": "<fixture3>",
+          "issuer_display_name": null,
+          "issuer_email": "scope-alice-<fixture2>@example.test",
+          "issuer_id": "<fixture1>",
+          "issuer_shown_as": "email",
+          "shown_as": "email"
+        },
+        "after": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "1077",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 77",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "B0100000077",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "199990021",
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "after_current_note": null,
+        "after_dgii": null,
+        "after_document_type": "recibo",
+        "after_due_on": null,
+        "after_net_amount": {
+          "amount": "1059.00",
+          "calculated": "1059.00",
+          "source": "calculated"
+        },
+        "approval": false,
+        "before": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "1021",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 21",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "B0100000021",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "before_current_note": null,
+        "before_dgii": null,
+        "before_document_type": "recibo",
+        "before_due_on": null,
+        "before_net_amount": {
+          "amount": "1003.00",
+          "calculated": "1003.00",
+          "source": "calculated"
+        },
+        "created_at": "<fixture11>",
+        "draft_id": "<fixture5>",
+        "duplicate": null,
+        "part_change": null,
+        "part_other_filename": null,
+        "reason": null,
+        "reviewed_declaration_fields": null,
+        "reviewed_fact_fields": null,
+        "source_ids": [
+          "<fixture6>"
+        ],
+        "supporting_change": null,
+        "supporting_filename": null,
+        "turn_key": null,
+        "version": 3
+      },
+      {
+        "actor": {
+          "actor_id": "<fixture1>",
+          "actor_kind": "member",
+          "display_name": null,
+          "email": "scope-alice-<fixture2>@example.test",
+          "grant_id": "<fixture3>",
+          "issuer_display_name": null,
+          "issuer_email": "scope-alice-<fixture2>@example.test",
+          "issuer_id": "<fixture1>",
+          "issuer_shown_as": "email",
+          "shown_as": "email"
+        },
+        "after": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "1077",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 77",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "B0100000077",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "199990021",
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "after_current_note": null,
+        "after_dgii": {
+          "actual_refund": false,
+          "category": null,
+          "category_suggested": false,
+          "form": "606",
+          "goods_amount": null,
+          "id_type": "1",
+          "income_perceived": null,
+          "income_withheld": null,
+          "income_withholding_type": null,
+          "itbis": "18.00",
+          "itbis_cost": null,
+          "itbis_perceived": null,
+          "itbis_proportionality": null,
+          "itbis_withheld": null,
+          "legal_tip": null,
+          "modified_ncf": null,
+          "other_taxes": null,
+          "paid_on": null,
+          "payment_method": null,
+          "purchase_activity_id": null,
+          "selective_tax": null,
+          "services_amount": null
+        },
+        "after_document_type": "recibo",
+        "after_due_on": null,
+        "after_net_amount": {
+          "amount": "1059.00",
+          "calculated": "1059.00",
+          "source": "calculated"
+        },
+        "approval": true,
+        "before": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "1077",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 77",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "B0100000077",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture6>"
+              ],
+              "state": "known",
+              "value": "199990021",
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture6>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "before_current_note": null,
+        "before_dgii": {
+          "actual_refund": false,
+          "category": null,
+          "category_suggested": false,
+          "form": "606",
+          "goods_amount": null,
+          "id_type": "1",
+          "income_perceived": null,
+          "income_withheld": null,
+          "income_withholding_type": null,
+          "itbis": "18.00",
+          "itbis_cost": null,
+          "itbis_perceived": null,
+          "itbis_proportionality": null,
+          "itbis_withheld": null,
+          "legal_tip": null,
+          "modified_ncf": null,
+          "other_taxes": null,
+          "paid_on": null,
+          "payment_method": null,
+          "purchase_activity_id": null,
+          "selective_tax": null,
+          "services_amount": null
+        },
+        "before_document_type": "recibo",
+        "before_due_on": null,
+        "before_net_amount": {
+          "amount": "1059.00",
+          "calculated": "1059.00",
+          "source": "calculated"
+        },
+        "created_at": "<fixture4>",
+        "draft_id": "<fixture5>",
+        "duplicate": null,
+        "part_change": null,
+        "part_other_filename": null,
+        "reason": null,
+        "reviewed_declaration_fields": null,
+        "reviewed_fact_fields": null,
+        "source_ids": [],
+        "supporting_change": null,
+        "supporting_filename": null,
+        "turn_key": null,
+        "version": 4
+      }
+    ],
+    "include_606": null,
+    "include_606_by": null,
+    "inheritance": {
+      "goods_amount": {
+        "field": "net_amount",
+        "inherited": true,
+        "paired_with": [
+          "services_amount"
+        ],
+        "value": null
+      },
+      "itbis": {
+        "field": "itbis",
+        "inherited": true,
+        "paired_with": [],
+        "value": "18"
+      },
+      "legal_tip": {
+        "field": "legal_tip",
+        "inherited": true,
+        "paired_with": [],
+        "value": null
+      },
+      "services_amount": {
+        "field": "net_amount",
+        "inherited": true,
+        "paired_with": [
+          "goods_amount"
+        ],
+        "value": null
+      }
+    },
+    "kept_off_606": false,
+    "listo_gaps": [],
+    "missing": [
+      "expense_type_missing",
+      "payment_method_missing",
+      "billed_amount_zero"
+    ],
+    "net_amount": {
+      "amount": "1059.00",
+      "calculated": "1059.00",
+      "source": "calculated"
+    },
+    "note_edit_available": true,
+    "note_kind": null,
+    "origin": {
+      "channel": "web",
+      "filename": "recibo.png",
+      "received_at": "<fixture12>",
+      "sent_by": {
+        "address": null,
+        "id": "member:<fixture1>",
+        "kind": "member",
+        "person": {
+          "display_name": null,
+          "email": "scope-alice-<fixture2>@example.test",
+          "shown_as": "email"
+        },
+        "phone_last4": null
+      },
+      "size_bytes": 5905
+    },
+    "original_connection_id": "<fixture13>",
+    "parts": [
+      {
+        "channel": "web",
+        "display_fields": [
+          "channel",
+          "sent_by",
+          "filename",
+          "size_bytes"
+        ],
+        "filename": "recibo.png",
+        "media_type": "image/png",
+        "read_state": "read",
+        "receipt_id": "<fixture13>",
+        "received_at": "<fixture12>",
+        "retry_available": false,
+        "sent_by": {
+          "address": null,
+          "id": "member:<fixture1>",
+          "kind": "member",
+          "person": {
+            "display_name": null,
+            "email": "scope-alice-<fixture2>@example.test",
+            "shown_as": "email"
+          },
+          "phone_last4": null
+        },
+        "size_bytes": 5905
+      },
+      {
+        "channel": "web",
+        "display_fields": [],
+        "filename": "recibo.png",
+        "media_type": "image/png",
+        "read_state": "read",
+        "receipt_id": "<fixture10>",
+        "received_at": "<fixture14>",
+        "retry_available": false,
+        "sent_by": {
+          "address": null,
+          "id": "member:<fixture1>",
+          "kind": "member",
+          "person": {
+            "display_name": null,
+            "email": "scope-alice-<fixture2>@example.test",
+            "shown_as": "email"
+          },
+          "phone_last4": null
+        },
+        "size_bytes": 5905
+      }
+    ],
+    "payment_split_editable": false,
+    "personal": false,
+    "personal_marked_by": null,
+    "questions": [],
+    "read_purchases": [],
+    "read_total": null,
+    "reasons": {
+      "billed_amount_zero": {
+        "field": "billed_amount",
+        "words": "business.transactions.layout.workflow.missing.billed_amount_zero"
+      },
+      "expense_type_missing": {
+        "field": "category",
+        "words": "business.transactions.layout.workflow.missing.expense_type_missing"
+      },
+      "payment_method_missing": {
+        "field": "payment_method",
+        "words": "business.transactions.layout.workflow.missing.payment_method_missing"
+      }
+    },
+    "refund_candidates": [],
+    "restore_available": false,
+    "retained_source_ids": [
+      "<fixture7>",
+      "<fixture6>"
+    ],
+    "review_flags": [],
+    "review_note": null,
+    "review_state": "accepted",
+    "rnc_registry_status": "verificado",
+    "sale_payment": null,
+    "separate_available": false,
+    "sin_comprobante": false,
+    "source_owned_fields": [
+      "id_type",
+      "legal_tip"
+    ],
+    "sources": [
+      {
+        "channel": "web",
+        "connection_id": "<fixture13>",
+        "email_delivery_ids": [],
+        "filename": "recibo.png",
+        "id": "<fixture7>",
+        "kind": "attachment",
+        "media_type": "image/png",
+        "preview_media_type": "image/jpeg",
+        "received_at": "<fixture12>"
+      },
+      {
+        "channel": "web",
+        "connection_id": "<fixture10>",
+        "email_delivery_ids": [],
+        "filename": "recibo.png",
+        "id": "<fixture6>",
+        "kind": "attachment",
+        "media_type": "image/png",
+        "preview_media_type": "image/jpeg",
+        "received_at": "<fixture14>"
+      }
+    ],
+    "space_id": "<fixture15>",
+    "space_name": "Negocio de scope-alice-<fixture2>@example.test",
+    "supporting_append_available": true,
+    "supporting_file_limit": 3,
+    "supporting_files": [],
+    "supporting_limit_reached": false,
+    "title": "FERRETERIA 77",
+    "unrecorded_purchases": 0,
+    "upload_year": 2026,
+    "version": 5,
+    "year_to_check": false
+  },
+  "repeat": {
+    "accounts": [],
+    "add_part_available": true,
+    "amounts_check": {
+      "difference": null,
+      "state": "adds_up"
+    },
+    "annotation_unavailable_reason": null,
+    "approval_action": null,
+    "approval_available": false,
+    "approval_result": null,
+    "bandeja_group": {
+      "group": "attention",
+      "label": "needs_attention",
+      "reason": "duplicate"
+    },
+    "bill_mark": null,
+    "blockers": [
+      {
+        "code": "possible_duplicate",
+        "field": null
+      }
+    ],
+    "capabilities": [
+      "approve",
+      "prepare",
+      "read"
+    ],
+    "comprobante_type": "B01",
+    "confirmable": [
+      "duplicate"
+    ],
+    "current_note": null,
+    "declaration_editable": true,
+    "declaration_suggestions": {
+      "amount_side": null,
+      "category": null,
+      "payment_method": null
+    },
+    "delete_available": true,
+    "deleted": null,
+    "dgii": {
+      "actual_refund": false,
+      "category": null,
+      "category_suggested": false,
+      "form": "606",
+      "goods_amount": null,
+      "id_type": "1",
+      "income_perceived": null,
+      "income_withheld": null,
+      "income_withholding_type": null,
+      "itbis": "18.00",
+      "itbis_cost": null,
+      "itbis_perceived": null,
+      "itbis_proportionality": null,
+      "itbis_withheld": null,
+      "legal_tip": null,
+      "modified_ncf": null,
+      "other_taxes": null,
+      "paid_on": null,
+      "payment_method": null,
+      "purchase_activity_id": null,
+      "selective_tax": null,
+      "services_amount": null
+    },
+    "dgii_calculated": {
+      "billed_amount": "0.00",
+      "itbis_advance": "18.00"
+    },
+    "dgii_qr": null,
+    "document_type": "recibo",
+    "document_type_detected": true,
+    "document_type_editable": true,
+    "draft_id": "<fixture0>",
+    "due_on": null,
+    "duplicate_candidates": [
+      {
+        "basis": "read_facts",
+        "comparison": {
+          "differences": [
+            "fiscal_number",
+            "file"
+          ],
+          "document": {
+            "amount": "1077",
+            "approved_at": null,
+            "counterparty": "FERRETERIA 77",
+            "currency": "DOP",
+            "draft_id": "<fixture0>",
+            "file": {
+              "channel": "web",
+              "connection_id": "<fixture1>",
+              "filename": "recibo.png",
+              "media_type": "image/png",
+              "preview_media_type": "image/jpeg",
+              "received_at": "<fixture2>"
+            },
+            "fiscal_number": "B0100000079",
+            "occurred_on": "<receipt-date>",
+            "received_at": "<fixture2>",
+            "state": "open"
+          },
+          "other": {
+            "amount": "1077",
+            "approved_at": "<fixture3>",
+            "counterparty": "FERRETERIA 77",
+            "currency": "DOP",
+            "draft_id": "<fixture4>",
+            "file": {
+              "channel": "web",
+              "connection_id": "<fixture5>",
+              "filename": "recibo.png",
+              "media_type": "image/png",
+              "preview_media_type": "image/jpeg",
+              "received_at": "<fixture6>"
+            },
+            "fiscal_number": "B0100000077",
+            "occurred_on": "<receipt-date>",
+            "received_at": "<fixture6>",
+            "state": "accepted"
+          },
+          "recommendation": "different_purchase"
+        },
+        "decisions": [
+          "different_purchase",
+          "same_purchase"
+        ],
+        "draft_id": "<fixture4>",
+        "version": 5
+      }
+    ],
+    "ecf_checks": null,
+    "ecf_checks_panel_available": false,
+    "editable_fields": [
+      "business_share",
+      "receipt_state",
+      "rnc",
+      "itbis",
+      "net_amount",
+      "legal_tip",
+      "discount",
+      "due_on",
+      "actual_refund",
+      "fiscal_number",
+      "modified_ncf",
+      "kind",
+      "amount",
+      "currency",
+      "occurred_on",
+      "counterparty",
+      "funding",
+      "category_id",
+      "document_type"
+    ],
+    "facts": {
+      "amount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "known",
+        "value": "1077",
+        "verified": false
+      },
+      "business_share": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "category_id": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "counterparty": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "known",
+        "value": "FERRETERIA 77",
+        "verified": false
+      },
+      "currency": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "known",
+        "value": "DOP",
+        "verified": false
+      },
+      "discount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "fiscal": {
+        "ecf": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture7>"
+          ],
+          "state": "unknown",
+          "value": null,
+          "verified": false
+        },
+        "include_606": {
+          "origin": null,
+          "source_ids": [],
+          "state": "unknown",
+          "value": null,
+          "verified": false
+        },
+        "itbis": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture7>"
+          ],
+          "state": "known",
+          "value": "18",
+          "verified": false
+        },
+        "ncf": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture7>"
+          ],
+          "state": "known",
+          "value": "B0100000079",
+          "verified": false
+        },
+        "rnc": {
+          "origin": "extracted",
+          "source_ids": [
+            "<fixture7>"
+          ],
+          "state": "known",
+          "value": "199990021",
+          "verified": false
+        }
+      },
+      "funding": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "kind": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "known",
+        "value": "expense",
+        "verified": false
+      },
+      "legal_tip": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "lines": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "net_amount": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      },
+      "occurred_on": {
+        "origin": "extracted",
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "state": "known",
+        "value": "<receipt-date>",
+        "verified": false
+      },
+      "receipt_state": {
+        "origin": null,
+        "source_ids": [],
+        "state": "unknown",
+        "value": null,
+        "verified": false
+      }
+    },
+    "facts_editable": true,
+    "fiscal_inclusion_available": false,
+    "fiscal_known": true,
+    "fiscal_question_applies": false,
+    "fiscal_value": "ncf",
+    "hand_edits": false,
+    "history": [
+      {
+        "actor": {
+          "actor_id": "<fixture8>",
+          "actor_kind": "extractor",
+          "display_name": null,
+          "email": "scope-alice-<fixture9>@example.test",
+          "grant_id": "<fixture10>",
+          "issuer_display_name": null,
+          "issuer_email": "scope-alice-<fixture9>@example.test",
+          "issuer_id": "<fixture8>",
+          "issuer_shown_as": "email",
+          "shown_as": "email"
+        },
+        "after": {
+          "amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "1077",
+            "verified": false
+          },
+          "business_share": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "category_id": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "counterparty": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "FERRETERIA 77",
+            "verified": false
+          },
+          "currency": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "DOP",
+            "verified": false
+          },
+          "discount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "fiscal": {
+            "ecf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "include_606": {
+              "origin": null,
+              "source_ids": [],
+              "state": "unknown",
+              "value": null,
+              "verified": false
+            },
+            "itbis": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "18",
+              "verified": false
+            },
+            "ncf": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "B0100000079",
+              "verified": false
+            },
+            "rnc": {
+              "origin": "extracted",
+              "source_ids": [
+                "<fixture7>"
+              ],
+              "state": "known",
+              "value": "199990021",
+              "verified": false
+            }
+          },
+          "funding": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "kind": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "expense",
+            "verified": false
+          },
+          "legal_tip": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "lines": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "net_amount": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          },
+          "occurred_on": {
+            "origin": "extracted",
+            "source_ids": [
+              "<fixture7>"
+            ],
+            "state": "known",
+            "value": "<receipt-date>",
+            "verified": false
+          },
+          "receipt_state": {
+            "origin": null,
+            "source_ids": [],
+            "state": "unknown",
+            "value": null,
+            "verified": false
+          }
+        },
+        "after_current_note": null,
+        "after_dgii": null,
+        "after_document_type": "recibo",
+        "after_due_on": null,
+        "after_net_amount": {
+          "amount": "1059.00",
+          "calculated": "1059.00",
+          "source": "calculated"
+        },
+        "approval": false,
+        "before": null,
+        "before_current_note": null,
+        "before_dgii": null,
+        "before_document_type": null,
+        "before_due_on": null,
+        "before_net_amount": null,
+        "created_at": "<fixture11>",
+        "draft_id": "<fixture0>",
+        "duplicate": null,
+        "part_change": null,
+        "part_other_filename": null,
+        "reason": null,
+        "reviewed_declaration_fields": null,
+        "reviewed_fact_fields": null,
+        "source_ids": [
+          "<fixture7>"
+        ],
+        "supporting_change": null,
+        "supporting_filename": null,
+        "turn_key": null,
+        "version": 1
+      }
+    ],
+    "include_606": null,
+    "include_606_by": null,
+    "inheritance": {
+      "goods_amount": {
+        "field": "net_amount",
+        "inherited": true,
+        "paired_with": [
+          "services_amount"
+        ],
+        "value": null
+      },
+      "id_type": {
+        "field": "rnc",
+        "inherited": true,
+        "paired_with": [],
+        "value": "1"
+      },
+      "itbis": {
+        "field": "itbis",
+        "inherited": true,
+        "paired_with": [],
+        "value": "18"
+      },
+      "legal_tip": {
+        "field": "legal_tip",
+        "inherited": true,
+        "paired_with": [],
+        "value": null
+      },
+      "paid_on": {
+        "field": "occurred_on",
+        "inherited": true,
+        "paired_with": [],
+        "value": null
+      },
+      "services_amount": {
+        "field": "net_amount",
+        "inherited": true,
+        "paired_with": [
+          "goods_amount"
+        ],
+        "value": null
+      }
+    },
+    "kept_off_606": false,
+    "listo_gaps": [
+      "duplicate"
+    ],
+    "missing": [],
+    "net_amount": {
+      "amount": "1059.00",
+      "calculated": "1059.00",
+      "source": "calculated"
+    },
+    "note_edit_available": true,
+    "note_kind": null,
+    "origin": {
+      "channel": "web",
+      "filename": "recibo.png",
+      "received_at": "<fixture2>",
+      "sent_by": {
+        "address": null,
+        "id": "member:<fixture8>",
+        "kind": "member",
+        "person": {
+          "display_name": null,
+          "email": "scope-alice-<fixture9>@example.test",
+          "shown_as": "email"
+        },
+        "phone_last4": null
+      },
+      "size_bytes": 5937
+    },
+    "original_connection_id": "<fixture1>",
+    "parts": [
+      {
+        "channel": "web",
+        "display_fields": [
+          "channel",
+          "sent_by",
+          "filename",
+          "size_bytes"
+        ],
+        "filename": "recibo.png",
+        "media_type": "image/png",
+        "read_state": "read",
+        "receipt_id": "<fixture1>",
+        "received_at": "<fixture2>",
+        "retry_available": false,
+        "sent_by": {
+          "address": null,
+          "id": "member:<fixture8>",
+          "kind": "member",
+          "person": {
+            "display_name": null,
+            "email": "scope-alice-<fixture9>@example.test",
+            "shown_as": "email"
+          },
+          "phone_last4": null
+        },
+        "size_bytes": 5937
+      }
+    ],
+    "payment_split_editable": false,
+    "personal": false,
+    "personal_marked_by": null,
+    "questions": [],
+    "read_purchases": [],
+    "read_total": null,
+    "reasons": {
+      "duplicate": {
+        "field": null,
+        "words": "business.transactions.layout.workflow.missing.duplicate"
+      }
+    },
+    "refund_candidates": [],
+    "restore_available": false,
+    "retained_source_ids": [
+      "<fixture7>"
+    ],
+    "review_flags": [],
+    "review_note": null,
+    "review_state": "open",
+    "rnc_registry_status": "verificado",
+    "sale_payment": null,
+    "separate_available": false,
+    "sin_comprobante": false,
+    "source_owned_fields": [
+      "id_type",
+      "legal_tip"
+    ],
+    "sources": [
+      {
+        "channel": "web",
+        "connection_id": "<fixture1>",
+        "email_delivery_ids": [],
+        "filename": "recibo.png",
+        "id": "<fixture7>",
+        "kind": "attachment",
+        "media_type": "image/png",
+        "preview_media_type": "image/jpeg",
+        "received_at": "<fixture2>"
+      }
+    ],
+    "space_id": "<fixture12>",
+    "space_name": "Negocio de scope-alice-<fixture9>@example.test",
+    "supporting_append_available": true,
+    "supporting_file_limit": 3,
+    "supporting_files": [],
+    "supporting_limit_reached": false,
+    "title": "FERRETERIA 77",
+    "unrecorded_purchases": 0,
+    "upload_year": 2026,
+    "version": 1,
+    "year_to_check": false
+  }
+}

@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
 from argus.domain.business.authority import ActionError
 from argus.domain.business.config import business_receipt_documents_enabled
+from argus.domain.business.contracts.dossier import ReceiptDocumentSibling
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     ExtractedObservation,
     ExtractionBatch,
+    ReceiptDetails,
     ReceiptDocumentEvidence,
     several_receipts,
 )
+from argus.domain.ingestion.reconcile.store_postgres import listed_event
 
 # A receipt count identifies a family parent only on its own original.
 DOCUMENT_PARENT_COUNT_SQL = (
@@ -32,11 +36,11 @@ _FILES = (
     " join public.financial_document_extractions d"
     " on d.connection_id=c.id and d.user_id=c.user_id"
 )
-_SCOPE = (
-    " where l.space_id=%s and c.user_id=%s and l.draft_id=%s"
+_ORIGINAL_FILE = (
     " and s.kind='attachment' and s.source_key='attachment:'||s.connection_id::text"
     " and not l.receipt_part and c.status<>'disconnected'"
 )
+_SCOPE = " where l.space_id=%s and c.user_id=%s and l.draft_id=%s" + _ORIGINAL_FILE
 
 def parent_read(batch: ExtractionBatch) -> bool:
     return business_receipt_documents_enabled() and several_receipts(batch.receipt_count)
@@ -144,46 +148,88 @@ class ReceiptDocumentOriginRead:
     count: int
     index: int
     evidence: ReceiptDocumentEvidence
+    siblings: tuple[ReceiptDocumentSibling, ...]
 
 
-def child_read(tx: ActionTransaction, draft_id: UUID | str) -> ReceiptDocumentOriginRead | None:
-    if not business_receipt_documents_enabled():
-        return None
+# Only the dossier needs the outlines. Read them with the child's authorized
+# original, not from another attachment or a later read of a pair.
+_SIBLINGS = (
+    ", (select jsonb_agg(jsonb_build_object("
+    " 'draft_id',sibling.child_draft_id,'name',argus_private.business_search_known("
+    " e.resolution->'business'->'facts'->'counterparty'),"
+    " 'page',doc->'page','area',doc->'area') order by sibling.document_index)"
+    " from public.business_receipt_documents sibling"
+    " join public.financial_import_events e"
+    " on e.owner_space_id=sibling.space_id and e.id=sibling.child_draft_id"
+    " join public.business_draft_sources link"
+    " on link.space_id=sibling.space_id and link.draft_id=sibling.child_draft_id"
+    " cross join lateral (select d.batch->'receipt_documents'->(sibling.document_index-1) as doc) entry"
+    " where sibling.space_id=f.space_id and sibling.parent_draft_id=f.parent_draft_id"
+    " and sibling.child_draft_id<>f.child_draft_id and link.source_id=l.source_id"
+    " and not link.receipt_part and e.user_id=c.user_id and e.state<>'dismissed'"
+    f" and {listed_event('e')}) as siblings"
+)
+
+
+def child_read(
+    tx: ActionTransaction, draft_id: UUID | str, *, with_siblings: bool = False
+) -> ReceiptDocumentOriginRead | None:
+    return child_reads(tx, [draft_id], with_siblings=with_siblings).get(str(draft_id))
+
+
+def child_reads(
+    tx: ActionTransaction, draft_ids: Sequence[UUID | str], *, with_siblings: bool = False,
+) -> dict[str, ReceiptDocumentOriginRead]:
+    if not draft_ids or not business_receipt_documents_enabled():
+        return {}
     rows = tx.rows(
-        "select f.parent_draft_id,l.source_id,f.document_index,"
+        "select l.draft_id,f.parent_draft_id,l.source_id,f.document_index,"
         " (d.batch->>'receipt_count')::int as count,"
         " d.batch->'receipt_documents'->(f.document_index-1) as evidence"
+        + (_SIBLINGS if with_siblings else "")
         + _FILES + " join public.business_receipt_documents f"
         " on f.child_draft_id=l.draft_id and f.space_id=l.space_id"
-        + _SCOPE
+        + " where l.space_id=%s and c.user_id=%s and l.draft_id=any(%s::uuid[])"
+        + _ORIGINAL_FILE
         + " and exists (select 1 from public.business_draft_sources original"
         " where original.space_id=l.space_id and original.source_id=l.source_id"
         " and original.draft_id=f.parent_draft_id)",
-        (tx.context.actor.space_id, tx.context.owner_id, draft_id),
+        (tx.context.actor.space_id, tx.context.owner_id, list(map(str, draft_ids))),
     )
-    if not rows:
-        return None
-    [row] = rows
-    return ReceiptDocumentOriginRead(
-        row["parent_draft_id"], row["source_id"], row["count"], row["document_index"],
-        ReceiptDocumentEvidence.model_validate(row["evidence"]),
+    return {
+        str(row["draft_id"]): ReceiptDocumentOriginRead(
+            row["parent_draft_id"], row["source_id"], row["count"], row["document_index"],
+            ReceiptDocumentEvidence.model_validate(row["evidence"]),
+            tuple(ReceiptDocumentSibling.model_validate(item) for item in row.get("siblings") or ()),
+        )
+        for row in rows
+    }
+
+
+def document_observation(
+    document: ReceiptDocumentEvidence, receipt: ReceiptDetails,
+) -> ExtractedObservation:
+    """The transaction from the receipt the caller already prepared."""
+    from argus.domain.ingestion.documents.extractor import _currency
+
+    return ExtractedObservation(
+        page=document.page, row=1, evidence="transaction",
+        direction=document.direction, kind_hint=document.kind_hint,
+        amount=receipt.total, currency=_currency(receipt.currency) if receipt.currency else None,
+        occurred_on=receipt.occurred_on, merchant=receipt.merchant,
     )
 
 
 def child_batch(document: ReceiptDocumentEvidence) -> ExtractionBatch:
     """The ordinary projection's input from this document, never the full scan."""
+    from argus.domain.ingestion.documents.extractor import normalize_receipt_amounts
 
-    receipt = document.receipt
+    receipt = normalize_receipt_amounts(document.receipt)
     return ExtractionBatch(
         readable=True,
         complete=document.complete,
         candidates=(),
-        observations=(ExtractedObservation(
-            page=document.page, row=1, evidence="transaction",
-            direction=document.direction, kind_hint=document.kind_hint,
-            amount=receipt.total, currency=receipt.currency,
-            occurred_on=receipt.occurred_on, merchant=receipt.merchant,
-        ),),
+        observations=(document_observation(document, receipt),),
         receipt=receipt,
         ecf_checks=document.ecf_checks,
         dgii_qr=document.dgii_qr,
@@ -211,19 +257,3 @@ def child_family(
         (space_id, child),
     )
     return (result[0]["parent_draft_id"], result[0]["others"]) if result else None
-
-
-def document_child_ids(
-    tx: ActionTransaction, draft_ids: list[UUID]
-) -> set[UUID]:
-    """Which targets are children, batched for reports and receipt projection."""
-
-    if not draft_ids or not business_receipt_documents_enabled():
-        return set()
-    return {
-        row["child_draft_id"] for row in tx.rows(
-            "select child_draft_id from public.business_receipt_documents"
-            " where space_id=%s and child_draft_id=any(%s)",
-            (tx.context.actor.space_id, draft_ids),
-        )
-    }

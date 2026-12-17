@@ -9,11 +9,12 @@ from dataclasses import replace
 from typing import Any, NamedTuple
 from uuid import UUID
 
+from psycopg.rows import dict_row
+
 from argus.domain.business.actions.document_deletion import reading_uploads
 from argus.domain.business.actions.dossier import (
     record_context,
     review_questions,
-    rnc_registry,
     workflow_blockers,
 )
 from argus.domain.business.actions.fiscal import repeated_comprobantes
@@ -29,10 +30,16 @@ from argus.domain.business.bandeja_group import (
 from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessResolution, fiscal_value
+from argus.domain.business.fiscal_identity import identity_digits, taxpayer_id_validity
 from argus.domain.business.receipt_documents import DOCUMENT_PARENT_COUNT_SQL
 from argus.domain.business.receipts import failure_attention, read_attention
 from argus.domain.business.record_origin import DraftArrival, first_draft_sources
 from argus.domain.business.review_flags import NumberWitness, read_number, review_flags
+from argus.domain.business.rnc_registry import (
+    RncRegistry,
+    UnknownRncRegistry,
+    registry_snapshot,
+)
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.documents.models import several_receipts
 from argus.domain.ingestion.email_intake.store import email_draft_standings
@@ -248,6 +255,20 @@ def _with_senders(
     }
 
 
+def _registry(tx: ActionTransaction, resolutions: Iterable[BusinessResolution]) -> RncRegistry:
+    empty = UnknownRncRegistry()
+    numbers = {
+        digits for resolution in resolutions
+        if resolution.facts.fiscal is not None
+        if (digits := identity_digits(resolution.facts.fiscal.rnc.value))
+        and taxpayer_id_validity(digits, empty) == "check_digit"
+    }
+    if not numbers:
+        return empty
+    with tx.connection.cursor(row_factory=dict_row) as cursor:
+        return registry_snapshot(cursor, numbers)
+
+
 def draft_standings(
     tx: ActionTransaction,
     events: Iterable[ImportEvent],
@@ -255,6 +276,7 @@ def draft_standings(
     every_gap: bool = False,
     live_siblings: bool = False,
     arrivals: Mapping[UUID, DraftArrival] | None = None,
+    pending: Mapping[str, tuple[str, ...]] | None = None,
 ) -> dict[str, DraftStanding]:
     """The standing of each open Business draft, by id."""
 
@@ -269,14 +291,24 @@ def draft_standings(
     }
     repeated = repeated_comprobantes(tx, drafts.values())
     accounts = record_context(tx).accounts
-    registry = rnc_registry(tx)
+    resolutions = {
+        key: BusinessResolution.model_validate(event.resolution["business"])
+        for key, event in drafts.items()
+    }
+    registry = _registry(tx, resolutions.values())
+    if pending is None:
+        from argus.domain.business.actions.duplicate_resolution import (
+            pending_receipt_duplicates_for,
+        )
+
+        pending = pending_receipt_duplicates_for(tx, drafts.values())
     found = {}
     for draft_id, event in drafts.items():
-        resolution = BusinessResolution.model_validate(event.resolution["business"])
+        resolution = resolutions[draft_id]
         facts = resolution.facts
         read = reads.get(draft_id, AttachmentRead())
         blocked, _ = workflow_blockers(
-            tx, event, facts, accounts, questions.get(event.id, ())
+            tx, event, facts, accounts, questions.get(event.id, ()), pending=pending.get(event.id, ())
         )
         found[event.id] = _standing(
             event, resolution,
@@ -316,12 +348,19 @@ def linked_standings(
             row["id"]: row["arrival"]
             for linked in drafts.values() for row in linked if row.get("arrival")
         },
+        pending={
+            str(row["id"]): row["pending_duplicates"]
+            for linked in drafts.values() for row in linked
+        },
     )
 
 
 def bandeja_draft_standings(
     tx: ActionTransaction, events: Iterable[ImportEvent], arrivals: Mapping[UUID, DraftArrival],
+    *, pending: Mapping[str, tuple[str, ...]],
 ) -> dict[str, DraftStanding]:
     """The standing shown by Bandeja and by a parent listing its documents."""
 
-    return draft_standings(tx, events, every_gap=True, live_siblings=True, arrivals=arrivals)
+    return draft_standings(
+        tx, events, every_gap=True, live_siblings=True, arrivals=arrivals, pending=pending,
+    )

@@ -94,7 +94,12 @@ import { clearPendingListSearch, requestListSearch, type RecordSearchKind, type 
 import { loadFailure, type BandejaSource, type LoadFailure } from "./bandeja-sources";
 import { beginBusinessAppearance, clearBusinessAppearance, failBusinessAppearance, getBusinessProfile, publishBusinessAppearance } from "@/lib/business-profile-api";
 
-type ReceiptReviewList = Readonly<{ scope: "batch" | "inbox"; receiptIds: readonly string[] }>;
+type ReceiptReviewList = Readonly<{
+  scope: "batch" | "inbox";
+  receiptIds: readonly string[];
+  /** While the list still has this original, its create answer stands in the original's slot. */
+  replacing?: string;
+}>;
 
 export type DossierDetailsCard = "note" | "support";
 
@@ -757,7 +762,7 @@ function BusinessWorkspaceContent({
         clearPendingListSearch();
         if (search?.query !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, search.query, search.kind);
         if (search) writePanelToUrl(next, true);
-        clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : undefined);
+        clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : next.kind === "draft" ? next.draftId : undefined);
         setPanel(next);
         bridge?.showWorkspace();
       };
@@ -769,7 +774,7 @@ function BusinessWorkspaceContent({
   const followReceiptList = useCallback((receiptIds: readonly string[]) => {
     setPanel((current) => {
       if ((current.kind !== "receipt" && current.kind !== "draft") || current.reviewList?.scope !== "inbox") return current;
-      return { ...current, reviewList: { ...current.reviewList, receiptIds } };
+      return { ...current, reviewList: { scope: "inbox", receiptIds } };
     });
   }, []);
 

@@ -21,7 +21,7 @@ import DossierDocument, { preloadImageViewer } from "./dossier/DossierDocument";
 import { DossierStatus } from "./dossier/DossierHeader";
 import { DossierBare } from "./dossier/DossierParts";
 import { useJumpRows } from "./dossier/jump-rows";
-import { rowRecord, useHeldRows } from "./dossier/held-rows";
+import { receiptTarget, rowRecord, useHeldRows } from "./dossier/held-rows";
 import { showRecordGone } from "./dossier/deleted-since";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { preloadReceiptPreview } from "./useReceiptSource";
@@ -185,7 +185,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   }
   const openReceipt = (id: string) => {
     handTitleFocus(id);
-    openPanel({ kind: "receipt", receiptId: id, ...(reviewList ? { list: origin?.list, reviewList } : {}) });
+    openPanel({ ...receiptTarget(id, heldRows().get(id)), ...(reviewList ? { list: origin?.list, reviewList } : {}) });
   };
   const position = receiptPlace(receiptId, receiptIds);
   const moves = busy ? {} : receiptNavigationActions(receiptId, receiptIds, openReceipt);
@@ -434,7 +434,7 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
 
 /** The one dossier, whatever a record was opened by: its receipt, its draft, or its own id. */
 export default function ReceiptReviewPanel({ target, detailsCard }: { detailsCard?: DossierDetailsCard; target: { kind: "receipt" | "draft" | "expense"; id: string } }) {
-  if (target.kind === "draft") return <ReceiptDossierReview detailsCard={detailsCard} draftId={target.id} />;
+  if (target.kind === "draft") return <ReceiptDossierReview key={target.id} detailsCard={detailsCard} draftId={target.id} />;
   if (target.kind === "expense") return <ExpenseEntry key={target.id} detailsCard={detailsCard} expenseId={target.id} />;
   return <ReceiptEntry key={target.id} detailsCard={detailsCard} receiptId={target.id} />;
 }

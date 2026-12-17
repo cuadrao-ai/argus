@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from argus.domain.business.authority import ActionError
@@ -61,18 +62,36 @@ def record_source(tx: ActionTransaction, key: str, evidence: SourceEvidence) -> 
     return evidence.id
 
 
-def attach(tx: ActionTransaction, draft_id: str, sources: tuple[UUID, ...]) -> None:
-    require_sources(tx, sources)
+@dataclass(frozen=True)
+class AttachmentProof:
+    transaction: ActionTransaction
+    source_ids: tuple[UUID, ...]
+    legacy_drafts: frozenset[str]
+
+
+def prove_attachment(tx: ActionTransaction, source_ids: tuple[UUID, ...]) -> AttachmentProof:
+    require_sources(tx, source_ids)
+    found = tx.rows(
+        "select distinct e.id::text as draft_id from public.business_sources s"
+        " join public.financial_import_observations o on o.connection_id=s.connection_id"
+        " join public.financial_import_events e on e.id=o.event_id and e.owner_space_id=s.space_id"
+        " where s.id=any(%s::uuid[]) and s.space_id=%s and e.user_id=%s"
+        " and not (e.resolution ? 'business')",
+        (list(source_ids), tx.context.actor.space_id, tx.context.owner_id),
+    ) if source_ids else []
+    return AttachmentProof(tx, source_ids, frozenset(row["draft_id"] for row in found))
+
+
+def attach(
+    tx: ActionTransaction, draft_id: str, sources: tuple[UUID, ...],
+    proof: AttachmentProof | None = None,
+) -> None:
+    checked = proof if proof is not None else prove_attachment(tx, sources)
+    if checked.transaction is not tx or checked.source_ids != sources:
+        raise ActionError("not_found", "business_record_not_found")
+    if checked.legacy_drafts - {draft_id}:
+        raise ActionError("invalid_input", "business_legacy_conversion_unsupported")
     for source_id in sources:
-        if tx.rows(
-            "select e.id from public.business_sources s"
-            " join public.financial_import_observations o on o.connection_id=s.connection_id"
-            " join public.financial_import_events e on e.id=o.event_id and e.owner_space_id=s.space_id"
-            " where s.id=%s and s.space_id=%s and e.user_id=%s and e.id<>%s"
-            " and not (e.resolution ? 'business') limit 1",
-            (source_id, tx.context.actor.space_id, tx.context.owner_id, draft_id),
-        ):
-            raise ActionError("invalid_input", "business_legacy_conversion_unsupported")
         tx.rows(
             "insert into public.business_draft_sources(space_id,draft_id,source_id)"
             " values (%s,%s,%s) on conflict (draft_id,source_id) do nothing",

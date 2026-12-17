@@ -6,8 +6,8 @@ import type { BusinessContextValue } from "@/components/business-app/BusinessWor
 // The DOM runner has no canvas renderer or worker. Keep the viewer and source
 // selection real; provide two differently sized pages at the rendering boundary.
 mock.module("@/components/business-app/receipt-pdf-renderer", () => ({
-  loadReceiptPdf: async () => ({
-    pageCount: 2,
+  loadReceiptPdf: async (blob: Blob) => ({
+    pageCount: await blob.text() === "single" ? 1 : 2,
     drawPage: async (page: number, canvas: HTMLCanvasElement) => {
       canvas.width = page === 1 ? 600 : 400;
       canvas.height = 800;
@@ -71,7 +71,8 @@ test("a live PDF source uses our controls without a browser iframe", async () =>
   try {
     assert.equal(env.host.querySelectorAll("iframe").length, 0);
     assert.equal(env.host.querySelectorAll('[data-testid="receipt-viewer-toolbar"]').length, 1);
-    for (const name of ["Girar a la izquierda", "Girar a la derecha", "Alejar", "Acercar", "Pantalla completa"]) assert.ok(env.button(name), name);
+    for (const name of ["Girar a la derecha", "Alejar", "Acercar", "Pantalla completa"]) assert.ok(env.button(name) !== null, name);
+    assert.equal(env.button("Girar a la izquierda") === null, true);
     assert.ok(env.button("Abrir original"));
     assert.deepEqual(env.requests, ["preview"]);
     const save = env.host.querySelector<HTMLButtonElement>("[data-receipt-download]");
@@ -90,6 +91,21 @@ test("an image source keeps the existing image and viewer controls", async () =>
     assert.equal(env.host.querySelectorAll('[data-testid="receipt-viewer-toolbar"]').length, 1);
     assert.ok(env.button("Girar a la derecha"));
     assert.ok(env.button("Página siguiente") === null);
+  } finally { await env.cleanup(); }
+});
+
+for (const [name, mime, pageCount] of [
+  ["photo", "image/png", 1], ["one-page PDF", "application/pdf", 1], ["multi-page PDF", "application/pdf", 2],
+] as const) test(`toolbar has the exact mouse and touch controls for a ${name}`, async () => {
+  const env = await setup(mime, ["read", "download"], async () => new Blob([pageCount === 1 ? "single" : "multi"], { type: mime }));
+  try {
+    const controls = [...env.host.querySelectorAll<HTMLElement>('[data-testid="receipt-viewer-toolbar"] button')];
+    const names = (touch: boolean) => controls
+      .filter(control => !touch || !control.closest("[data-receipt-mouse-controls]"))
+      .map(control => control.getAttribute("aria-label"));
+    const pages = pageCount > 1 ? ["Página anterior", "Página siguiente"] : [];
+    assert.deepEqual(names(false), [...pages, "Girar a la derecha", "Alejar", "Ajustar al ancho", "Acercar", "Pantalla completa", "Abrir original"]);
+    assert.deepEqual(names(true), [...pages, "Girar a la derecha", "Pantalla completa", "Abrir original"]);
   } finally { await env.cleanup(); }
 });
 
@@ -202,4 +218,36 @@ test("open original closes the tab if the download differs from the server's pre
     assert.equal(visited, false);
     assert.deepEqual(env.saved, []);
   } finally { window.open = previous; await env.cleanup(); }
+});
+
+test("the sibling name follows the hovered area across quarter- and half-turns", async () => {
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { default: ReceiptSpotlight } = await import("@/components/business-app/dossier/ReceiptSpotlight");
+  const name = "Papelería del Este Comercial";
+  const origin = {
+    parent_draft_id: "bundle", page: 1, index: 1, count: 2,
+    area: { left: .1, top: .2, right: .4, bottom: .8 },
+    siblings: [{ draft_id: "sibling", name, page: 1, area: { left: .6, top: .2, right: .8, bottom: .6 } }],
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (turns: number) => act(async () => root.render(<ReceiptSpotlight origin={origin} open={() => {}} turns={turns} size={{ width: 400, height: 600 }} />));
+  const labelPosition = () => {
+    const label = host.querySelector<HTMLElement>("[data-receipt-sibling-label]");
+    return [label?.textContent, Math.round(parseFloat(label?.style.left ?? "")), Math.round(parseFloat(label?.style.top ?? ""))];
+  };
+  try {
+    await render(0);
+    await act(async () => host.querySelector(`button[aria-label="${name}"]`)?.dispatchEvent(new Event("focusin", { bubbles: true })));
+    assert.deepEqual(labelPosition(), [name, 280, 240]);
+    await render(1);
+    assert.deepEqual(labelPosition(), [name, 360, 280]);
+    await render(2);
+    assert.deepEqual(labelPosition(), [name, 120, 360]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

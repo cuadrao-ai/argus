@@ -75,12 +75,6 @@ def _event(business: dict | None = None) -> ImportEvent:
     )
 
 
-def _tx(own: str | None):
-    return SimpleNamespace(
-        context=SimpleNamespace(actor=SimpleNamespace(space_id=uuid4())),
-        rows=Mock(return_value=[{"business_rnc": own}]),
-    )
-
 
 @pytest.mark.parametrize(
     "named,printed,qr,previous,expected",
@@ -109,11 +103,10 @@ def test_the_named_type_wins_then_the_draft_then_the_issuer(
     own = QR_ISSUER if qr else OWN
     batch = _batch(printed, qr)
     found = mutations._read_document_type(
-        _tx(own),
         _event(previous),
         _draft(document_type=named),
         batch,
-        *mutations._parties(batch),
+        *mutations._parties(batch), own,
     )
     assert found == expected
 
@@ -121,7 +114,7 @@ def test_the_named_type_wins_then_the_draft_then_the_issuer(
 def test_the_issuer_from_the_qr_outranks_a_printed_own_rnc():
     batch = _batch(OWN, qr=True)
     found = mutations._read_document_type(
-        _tx(OWN), _event(), _draft(), batch, *mutations._parties(batch)
+        _event(), _draft(), batch, *mutations._parties(batch), OWN
     )
     assert found == ("recibo", True)
 

@@ -428,12 +428,20 @@ class ReceiptDocumentList(Contract):
     documents: tuple[ReceiptDocumentRow, ...]
 
 
+class ReceiptDocumentSibling(Contract):
+    draft_id: UUID
+    name: str | None
+    page: ReceiptPage
+    area: ReceiptArea | None
+
+
 class ReceiptDocumentOrigin(Contract):
     parent_draft_id: UUID
     index: int = Field(ge=1)
     count: int = Field(ge=2)
     page: ReceiptPage
     area: ReceiptArea | None = None
+    siblings: tuple[ReceiptDocumentSibling, ...]
 
 
 class BusinessDossier(RecordContext, DetailReadiness):

@@ -3,6 +3,7 @@ import type { BusinessEmailDelivery } from "@/lib/business-email";
 import type { SentBy } from "@/lib/sent-by";
 import type { BusinessPanelState } from "../BusinessWorkspace";
 import { receiptDeleteTarget, type DeleteDocumentTarget } from "../DocumentDeleteControls";
+import { receiptTarget } from "../dossier/held-rows";
 import { bandejaReceipts } from "../bandeja-order";
 import { bandejaEmails, openNotesByDraft, type BandejaEmail, type OpenNote } from "../inbox-count";
 
@@ -23,7 +24,43 @@ export function receptionRows(receipts: readonly ReceiptSummary[], captures: rea
     ...openNotesByDraft(captures, true).map((note): ReceptionRow => ({ kind: "note", id: note.draftId, receivedAt: note.receivedAt, source: "note", note })),
     ...bandejaEmails(emails).map((email): ReceptionRow => ({ kind: "email", id: email.delivery.id, receivedAt: email.delivery.received_at, source: "email", email })),
   ];
-  return rows.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || a.id.localeCompare(b.id));
+  // A tied family keeps the index order already chosen by the server.
+  return rows.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) ||
+    (original(a) ?? a.id).localeCompare(original(b) ?? b.id));
+}
+
+export const receptionRowKey = (row: ReceptionRow) => `${row.kind}:${row.id}`;
+
+function original(row: ReceptionRow): string | undefined {
+  return row.kind === "receipt" ? row.receipt.source_receipt_id : undefined;
+}
+
+/** A created family replaces the original in its existing slot, not above unrelated rows. */
+export function admitReceptionRows(held: readonly string[], landed: readonly string[], listed: readonly ReceptionRow[]): string[] {
+  const families = new Map<string, string[]>();
+  const parentOf = new Map<string, string>();
+  for (const row of listed) {
+    const parent = original(row);
+    if (!parent) continue;
+    const key = receptionRowKey(row);
+    const anchor = `receipt:${parent}`;
+    parentOf.set(key, anchor);
+    const children = families.get(anchor);
+    if (children) children.push(key);
+    else families.set(anchor, [key]);
+  }
+  const heldFamilies = new Set(held.map(id => parentOf.get(id) ?? id));
+  const top = landed.filter(id => !heldFamilies.has(parentOf.get(id) ?? id));
+  const placed = new Set<string>();
+  return [...top, ...held].flatMap(id => {
+    const anchor = parentOf.get(id) ?? id;
+    const family = families.get(anchor);
+    if (!family) return [id];
+    if (placed.has(anchor)) return [];
+    placed.add(anchor);
+    // Keep the parent's slot if it ever comes back, but draw its live children in scan order.
+    return [anchor, ...family];
+  });
 }
 
 /** What the server said of this row's place in the Bandeja: its group and its label. */
@@ -68,7 +105,7 @@ export function listoItem(row: ReceptionRow): ListoItem | null {
 
 /** The one thing every row does: it opens its own record. */
 export function receptionTarget(row: ReceptionRow): BusinessPanelState {
-  if (row.kind === "receipt") return { kind: "receipt", receiptId: row.id, list: "inbox" };
+  if (row.kind === "receipt") return { ...receiptTarget(row.id, row.receipt), list: "inbox" };
   if (row.kind === "note") return { kind: "draft", draftId: row.id, list: "inbox" };
   return { kind: "email", emailId: row.id };
 }

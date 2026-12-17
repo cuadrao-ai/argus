@@ -390,7 +390,6 @@ def test_with_no_business_rnc_a_receipt_is_the_reads_choice_and_ready_to_approve
     event = _event("recibo", resolution.facts)
     event.resolution["business"] = saved
     monkeypatch.setattr(dossier_actions, "blockers", lambda *args: [])
-    monkeypatch.setattr(dossier_actions, "pending_duplicates", lambda *args: {})
     blocked, _ids = dossier_actions.workflow_blockers(
         _tx(None), event, resolution.facts, (), ()
     )
