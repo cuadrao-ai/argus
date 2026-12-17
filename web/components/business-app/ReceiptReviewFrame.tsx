@@ -123,7 +123,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
     return (
       <section aria-labelledby="receipt-review-title" data-testid="business-record-review" data-presentation="tray" data-size={narrow ? "narrow" : "regular"} className={`${styles.scope} absolute inset-0`}>
         {status ? <TraySlot slot="summary">{status}</TraySlot> : null}
-        <TraySlot slot="headerActions"><div className="flex items-center gap-2">{nav}<DossierSizeButton /></div></TraySlot>
+        <TraySlot slot="headerActions"><div className="flex shrink-0 items-center gap-2">{nav}<DossierSizeButton /></div></TraySlot>
         {body}
         {footer ? <TrayFooter><div data-testid="receipt-review-footer">{footer}</div></TrayFooter> : null}
       </section>
@@ -140,7 +140,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
           </button>
           {nav}
         </div>
-        <h2 id="receipt-review-title" ref={heading} tabIndex={-1} className={`mt-1 min-w-0 break-words rounded-mark font-display text-[22px] font-medium leading-7 text-[#172b26] focus:outline-none ${FOCUS_RING} dark:text-white`}>{title ?? DOSSIER_TITLE_BAR}</h2>
+        <h2 id="receipt-review-title" ref={heading} tabIndex={-1} className={`mt-1 min-w-0 [overflow-wrap:anywhere] rounded-mark font-display text-[22px] font-medium leading-7 text-[#172b26] focus:outline-none ${FOCUS_RING} dark:text-white`}>{title ?? DOSSIER_TITLE_BAR}</h2>
         {status ? <div className="mt-1">{status}</div> : null}
       </header>
       <div className="-mx-4 tablet:-mx-8">{body}</div>

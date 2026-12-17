@@ -25,7 +25,9 @@ afterEach(async () => {
   resetOverlayStack();
 });
 
-async function mount({ modal, width = 1280 }: { modal: boolean; width?: number }) {
+async function mount({ modal, width = 1280, title = "Ferretería La Esquina", centered = false, onNavigate }: {
+  modal: boolean; width?: number; title?: string; centered?: boolean; onNavigate?: () => void;
+}) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act, useRef, useState } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -33,6 +35,7 @@ async function mount({ modal, width = 1280 }: { modal: boolean; width?: number }
   const { I18nextProvider } = await import("react-i18next");
   const spanish = (await import("@/public/locales/es-419/common.json")).default;
   const AdaptivePanel = (await import("@/components/ui/AdaptivePanel")).default;
+  const CenteredDialog = (await import("@/components/ui/CenteredDialog")).default;
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
 
@@ -49,8 +52,8 @@ async function mount({ modal, width = 1280 }: { modal: boolean; width?: number }
         <div data-testid="page-blank"><p data-testid="page-text">Bandeja</p></div>
         <button type="button" data-testid="page-control">Filtrar</button>
         {asking ? <p data-testid="asking">¿Descartar los cambios?</p> : null}
-        {open ? (
-          <AdaptivePanel modal={modal} width="record" title="Ferretería La Esquina" closeLabel="Cerrar" onClose={close} returnFocusRef={opener} snaps={["full"]} initialSnap="full">
+        {open && centered ? <CenteredDialog title={title} closeLabel="Cerrar" onClose={close}><p>Confirmation</p></CenteredDialog> : open ? (
+          <AdaptivePanel modal={modal} width="record" title={title} summary={title} headerActions={onNavigate ? <button type="button" data-testid="next-record" onClick={onNavigate}>Next</button> : undefined} closeLabel="Cerrar" onClose={close} returnFocusRef={opener} snaps={["full"]} initialSnap="full">
             <label>Nombre <input data-testid="draft" value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
             <p data-testid="panel-text">RNC 101-00000-1</p>
           </AdaptivePanel>
@@ -282,3 +285,23 @@ describe("a dossier on a phone", () => {
     assert.ok(page.panel(), "and keeps the sheet");
   });
 });
+
+const LONG_NAME = "a".repeat(64);
+
+for (const [shell, width, centered] of [["AdaptivePanel", 1280, false], ["BottomSheet", 320, false], ["CenteredDialog", 1280, true]] as const) {
+  test(`${shell} wraps a 64-character name and keeps close and navigation reachable`, async () => {
+    let navigated = 0;
+    const view = await mount({ modal: !centered, width, title: LONG_NAME, centered, onNavigate: width === 1280 && !centered ? () => { navigated++; } : undefined });
+    await view.open();
+    const title = view.panel()?.querySelector("h2");
+    assert.equal(title?.textContent, LONG_NAME);
+    assert.equal(title?.classList.contains("[overflow-wrap:anywhere]"), true);
+    if (width === 1280 && !centered) {
+      await view.press(view.get("next-record"));
+      assert.equal(navigated, 1);
+    }
+    assert.equal(view.closeButton()?.disabled, false);
+    await view.press(view.closeButton());
+    assert.equal(view.panel() === null, true);
+  });
+}

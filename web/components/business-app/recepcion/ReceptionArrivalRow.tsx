@@ -4,7 +4,7 @@ import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { Images, Trash2 } from "lucide-react";
 import { ChatCircle } from "@phosphor-icons/react";
 import { Tooltip } from "@/components/ui/Tooltip";
-import ReceptionCutText, { useCutOff } from "./ReceptionCutText";
+import CutText, { useCutOff } from "@/components/ui/CutText";
 import ReceptionStatus from "./ReceptionStatus";
 import { CHANNEL_ICON } from "../foundation/channel-icons";
 import { PartChannels } from "../foundation/PartChannels";
@@ -93,7 +93,7 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
       ? <PartChannels parts={origins} label={value => t(receptionChannelKey(value))} />
       : <><SourceIcon size={15} aria-hidden="true" /><span className={styles.channelText}>{t(receptionChannelKey(mainChannel))}</span></>}
   </span> : null;
-  const from = (cell?: CellProps) => !has("sender") ? null : sender ? <ReceptionCutText text={sender} className={styles.sender} data-known="true" {...cell} /> : <span className={styles.sender} data-known="false" {...cell}>{t("business.dossier.row.no_data")}</span>;
+  const from = (cell?: CellProps) => !has("sender") ? null : sender ? <CutText text={sender} className={styles.sender} data-known="true" {...cell} /> : <span className={styles.sender} data-known="false" {...cell}>{t("business.dossier.row.no_data")}</span>;
   // Below 940px Canal, Enviado por and the phone's arrival share one cell, in the order they read there. A wide table hides it and draws each at its own place.
   const origin = <span className={styles.source} style={places.shared} data-info={has("source") || has("sender")} data-testid="reception-source">
     {from()}{channel()}

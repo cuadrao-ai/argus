@@ -88,6 +88,7 @@ const POINTER_AFFORDANCE_PATHS = [
   "components/business-app/recepcion/reception.module.css",
   "components/business-app/receipt-reading.module.css",
   "components/sidebar/pointerAffordances.module.css",
+  "components/ui/cut-text.module.css",
   "components/business-app/transacciones/transacciones-cells.module.css",
 ] as const;
 const pointerInventory = (paths: readonly string[]) => [...paths].sort();
@@ -144,6 +145,10 @@ describe("pointer capability stays an affordance concern", () => {
     const reception = readFileSync(join(import.meta.dir, "../components/business-app/recepcion/reception.module.css"), "utf-8");
     expect(mediaBlocks(reception).filter(block => /hover:|pointer:/.test(block))).toEqual([
       "@media (hover:none) { .trashAction { opacity:1; } }",
+    ]);
+    const cutText = readFileSync(join(import.meta.dir, "../components/ui/cut-text.module.css"), "utf-8");
+    expect(mediaBlocks(cutText)).toEqual([
+      "@media (pointer:coarse) { span.wrapOnTouch { white-space:normal; overflow-wrap:anywhere; text-overflow:clip; } }",
     ]);
     const receiptViewer = readFileSync(join(import.meta.dir, "../components/business-app/receipt-reading.module.css"), "utf-8");
     expect(mediaBlocks(receiptViewer).filter(block => /hover:|pointer:/.test(block))).toEqual([

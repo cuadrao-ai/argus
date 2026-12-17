@@ -11,6 +11,7 @@ export type BusinessSearchRow = {
   id: string;
   kind: BusinessSearchKind;
   title: string | null;
+  title_is_file_name?: boolean;
   label: BandejaLabel | null;
   media_type: string | null;
   amount: string | null;

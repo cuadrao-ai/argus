@@ -51,7 +51,7 @@ function hit({ t, locale, openPanel }: Context, row: BusinessSearchRow): Workspa
   const panel = target(row);
   const record = row.kind === "documents" || row.kind === "expenses" || row.kind === "ventas";
   return {
-    id: row.id, title, amount, icon: row.media_type === "application/pdf" ? FileText : row.media_type?.startsWith("image/") ? ImageIcon : icons[row.kind], badge: t(labels[row.kind][1]),
+    id: row.id, title, titleIsFileName: row.title_is_file_name, amount, icon: row.media_type === "application/pdf" ? FileText : row.media_type?.startsWith("image/") ? ImageIcon : icons[row.kind], badge: t(labels[row.kind][1]),
     detail: [row.label ? t(`business.bandeja.label.${row.label}`) : "", formattedDate].filter(Boolean).join(" · "),
     snippet: row.note_snippet?.highlights.length ? row.note_snippet : undefined,
     open: panel ? () => openPanel(panel) : undefined,

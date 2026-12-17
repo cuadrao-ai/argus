@@ -169,7 +169,7 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
 
   const supplierLines = dgii?.rnc_suppliers.map((supplier) => <li key={supplier.rnc}>
     <div className="flex items-start justify-between gap-3">
-      <span className="min-w-0">{supplier.name}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{supplier.name}</span>
       <span className="shrink-0"><DgiiRegistryTag status={supplier.status === "rnc_inactive" ? "inactive" : "unverified"} /></span>
     </div>
     <span className="block font-mono">{supplier.rnc}</span>

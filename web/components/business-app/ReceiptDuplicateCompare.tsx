@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -76,7 +77,7 @@ function ComparisonTable({ rows, caption, origin = false }: { rows: Row[]; capti
     </tr></thead>
     <tbody>{rows.map(({ field, label, values, different, wraps }) => <tr key={field} data-testid={origin ? undefined : "duplicate-compare-row"} data-field={field} data-state={different == null ? undefined : different ? "different" : "same"}>
       <th scope="row">{label}</th>
-      {values.map((value, side) => <td key={side} title={value} data-wrap={wraps || undefined} data-highlight={!origin && different || undefined}>{value}</td>)}
+      {values.map((value, side) => <td key={side} title={field === "file" ? undefined : value} data-wrap={wraps || undefined} data-highlight={!origin && different || undefined}>{field === "file" ? <CutText wrapOnTouch fileName text={value} className="block truncate" /> : value}</td>)}
       <td className={styles.marker}>{different == null ? null : different
         ? <StatusPill tone={origin ? "neutral" : "caution"} data-compare-marker="different">{t(`${KEYS}.different`)}</StatusPill>
         : <Check size={16} role="img" aria-label={t(`${KEYS}.same`)} data-compare-marker="same" />}</td>

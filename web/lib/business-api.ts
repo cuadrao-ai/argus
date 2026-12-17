@@ -125,6 +125,7 @@ export type ReceiptSummary = ReceiptReviewFields & DocumentDeleteAccess & {
   /** For a created document only, the shared upload that serves its preview. The row ID remains the draft ID. */
   source_receipt_id?: string;
   title: string | null;
+  title_is_file_name?: boolean;
   activity?: ReceiptActivity | null;
   /** The server's Bandeja membership; absent from servers older than #1353, which reads as in no bucket. */
   bandeja?: BandejaMembership | null;

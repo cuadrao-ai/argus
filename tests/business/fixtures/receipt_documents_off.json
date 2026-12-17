@@ -81,7 +81,8 @@
         "size_bytes": 5908,
         "source_text": null,
         "status": "review_ready",
-        "title": "FERRETERIA 1"
+        "title": "FERRETERIA 1",
+        "title_is_file_name": false
       },
       {
         "account_id": null,
@@ -149,7 +150,8 @@
         "size_bytes": 5937,
         "source_text": null,
         "status": "needs_attention",
-        "title": "FERRETERIA 77"
+        "title": "FERRETERIA 77",
+        "title_is_file_name": false
       },
       {
         "account_id": null,
@@ -251,7 +253,8 @@
         "size_bytes": 5905,
         "source_text": null,
         "status": "confirmed",
-        "title": "FERRETERIA 77"
+        "title": "FERRETERIA 77",
+        "title_is_file_name": false
       }
     ]
   },
@@ -871,6 +874,7 @@
     "supporting_files": [],
     "supporting_limit_reached": false,
     "title": "FERRETERIA 1",
+    "title_is_file_name": false,
     "unrecorded_purchases": 0,
     "upload_year": 2026,
     "version": 1,
@@ -2664,6 +2668,7 @@
     "supporting_files": [],
     "supporting_limit_reached": false,
     "title": "FERRETERIA 77",
+    "title_is_file_name": false,
     "unrecorded_purchases": 0,
     "upload_year": 2026,
     "version": 5,
@@ -3339,6 +3344,7 @@
     "supporting_files": [],
     "supporting_limit_reached": false,
     "title": "FERRETERIA 77",
+    "title_is_file_name": false,
     "unrecorded_purchases": 0,
     "upload_year": 2026,
     "version": 1,

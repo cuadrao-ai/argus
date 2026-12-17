@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { History, ListFilter, Loader2, MessageSquareWarning, X } from "lucide-react";
 import type { WorkspaceSearch, WorkspaceSearchGroup, WorkspaceSearchHit, WorkspaceSearchPage } from "@/components/chat/ChatWorkspace";
@@ -184,7 +185,7 @@ function HitBody({ hit, query = "" }: { hit: WorkspaceSearchHit; query?: string 
   return <>
     <Icon className={`h-4 w-4 shrink-0 ${MUTED_CLASS}`} aria-hidden="true" />
     <span className="min-w-0 flex-1">
-      <span className="block truncate text-[14px] font-medium text-[#172b26] dark:text-white"><Highlight text={hit.title} spans={titleSpans(hit.title, query)} /></span>
+      <CutText wrapOnTouch inAction={Boolean(hit.open)} fileName={hit.titleIsFileName} text={hit.title} className="block truncate text-[14px] font-medium text-[#172b26] dark:text-white"><Highlight text={hit.title} spans={titleSpans(hit.title, query)} /></CutText>
       {hit.snippet ? <span className={`block truncate text-[12px] ${MUTED_CLASS}`}><Highlight text={hit.snippet.text} spans={hit.snippet.highlights} /></span> : null}
       {hit.detail ? <span className={`block truncate text-[12px] ${MUTED_CLASS}`}>{hit.detail}</span> : null}
     </span>

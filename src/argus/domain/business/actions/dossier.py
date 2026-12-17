@@ -1035,7 +1035,7 @@ def dossier(
             reading=pending,
             may_read_again=lambda: parent is None and parts.may_read_again(tx, event.state),
         ),
-        title=record_title(facts.counterparty.value, origin.filename if origin else None),
+        **record_title(facts.counterparty.value, origin.filename if origin else None),
         original_connection_id=(primary["connection_id"] if primary and str(primary["id"]) in retained else None),
         retained_source_ids=tuple(item.id for item in evidence if str(item.id) in retained),
         deleted=deleted,

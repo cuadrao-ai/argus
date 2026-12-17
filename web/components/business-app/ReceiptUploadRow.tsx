@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import Image from "next/image";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Clock, FileText, X } from "lucide-react";
@@ -74,7 +75,7 @@ export default function ReceiptUploadRow({ item, stage, size, problem, restoreCo
     <li data-testid="receipt-upload-row" data-status={item.status} data-stage={stage.kind} className="grid min-h-[60px] grid-cols-[40px_minmax(0,1fr)_auto_40px] items-center gap-x-3 border-b border-[#ECEAE3] py-2 last:border-b-0 dark:border-white/[0.07]">
       <FileThumb file={item.file} bad={bad} />
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-[14px] font-medium text-[#172b26] dark:text-white" title={name}>{name}</span>
+        <CutText wrapOnTouch fileName text={name} className="block truncate text-[14px] font-medium text-[#172b26] dark:text-white" />
         {error
           ? <span role="alert" className={`text-[12.5px] leading-[17px] ${DANGER}`}>{error}</span>
           : <span data-testid="receipt-upload-detail" className={`text-[12.5px] leading-[17px] tabular-nums ${MUTED}`}>{detail}</span>}

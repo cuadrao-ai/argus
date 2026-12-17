@@ -262,13 +262,13 @@ export function BottomSheetSurface({
               </button>
             ) : null}
             <div className="min-w-0 flex-1 pt-2">
-              <h2 id={headingId} className={titleHidden ? "sr-only" : `flex items-center gap-2 font-display ${headerSize === "large" ? "text-[21px]" : "text-[17px]"} font-medium tracking-tight text-black dark:text-white`}>
+              <h2 id={headingId} className={titleHidden ? "sr-only" : `flex min-w-0 items-center gap-2 [overflow-wrap:anywhere] font-display ${headerSize === "large" ? "text-[21px]" : "text-[17px]"} font-medium tracking-tight text-black dark:text-white`}>
                 {titleIcon && !titleHidden ? <span aria-hidden="true" className="flex shrink-0">{titleIcon}</span> : null}
                 {title}
               </h2>
               {/* A div: a caller may pass a slot element, which a paragraph cannot hold. */}
               {description ? (
-                <div id={descriptionId} className={`mt-1 ${headerSize === "large" ? "text-[14px]" : "text-[13px]"} leading-relaxed text-[#56635e] dark:text-white/70`}>
+                <div id={descriptionId} className={`mt-1 min-w-0 [overflow-wrap:anywhere] ${headerSize === "large" ? "text-[14px]" : "text-[13px]"} leading-relaxed text-[#56635e] dark:text-white/70`}>
                   {description}
                 </div>
               ) : null}

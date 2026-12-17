@@ -292,7 +292,7 @@ test("receipt, draft, expense, search and deep links show the dossier's own orig
       }
       assert.deepEqual([...new Set(asked)], [draftId], route);
       const foot = document.querySelector('[data-testid="dossier-document-foot"]');
-      assert.equal(foot?.querySelector("[title]")?.getAttribute("title"), origin.filename, route);
+      assert.equal(foot?.textContent?.includes(origin.filename), true, route);
       const download = foot?.querySelector<HTMLButtonElement>("[data-receipt-download]");
       assert.equal(download?.dataset.receiptDownload, origin.filename, route);
       assert.equal(foot?.querySelector('[data-testid="receipt-source-channel"]')?.textContent, "Carga web", route);

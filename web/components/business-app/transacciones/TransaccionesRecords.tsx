@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { Fragment, useContext, useState, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
 import { currencySymbol } from "@/lib/money-entry";
@@ -26,7 +27,8 @@ import type { RecordsSort } from "./records-pagination";
 import { CELL, COLUMNS, PIN_CLASS, RECORDS_FRAME, RECORDS_TITLE } from "./TransaccionesTable";
 import { useTransaccionesWords } from "./transacciones-words";
 
-const nameOf = (row: RecordRow) => row.counterparty ?? UNKNOWN_VALUE;
+const recordFileName = (row: RecordRow) => !row.counterparty && row.report?.title_is_file_name === true;
+const nameOf = (row: RecordRow) => row.counterparty ?? (recordFileName(row) ? row.report?.title : null) ?? UNKNOWN_VALUE;
 /** A frozen cell: the open row keeps its green edge on the left one. */
 const PINNED = { left: `${PIN_CLASS.left} group-aria-selected:shadow-[inset_2px_0_0_var(--cuadrao-green),inset_-1px_0_0_#DCE0DA]`, right: PIN_CLASS.right } as const;
 export { recordRowKey } from "./records-row-preview";
@@ -104,8 +106,8 @@ export function RecordsTable({ records, density, rowRef, order: controlledOrder,
             const open = opens ? isOpenRecord(panel, opens) : false;
             const taxpayer = row.report?.counterparty_id ?? null;
             const cells = {
-              counterparty_id: (<td {...at("counterparty_id", "whitespace-nowrap text-left font-mono text-[13px] tabular-nums")}>{taxpayer ? row.report?.counterparty ? <Tooltip content={row.report.counterparty} side="top"><span data-taxpayer-id>{taxpayerIdText(taxpayer)}<span className="sr-only">, {row.report.counterparty}</span></span></Tooltip> : <span data-taxpayer-id>{taxpayerIdText(taxpayer)}</span> : <Unknown />}</td>),
-              counterparty: (<td {...at("counterparty", "text-left")}><Truncated text={nameOf(row)} className="font-medium" /></td>),
+              counterparty_id: (<td {...at("counterparty_id", "whitespace-nowrap text-left font-mono text-[13px] tabular-nums")}>{taxpayer ? row.report?.counterparty ? <Tooltip content={row.report.counterparty} side="top"><span data-taxpayer-id tabIndex={0}>{taxpayerIdText(taxpayer)}<span className="sr-only">, {row.report.counterparty}</span></span></Tooltip> : <span data-taxpayer-id>{taxpayerIdText(taxpayer)}</span> : <Unknown />}</td>),
+              counterparty: (<td {...at("counterparty", "text-left")}><CutText wrapOnTouch text={nameOf(row)} fileName={recordFileName(row)} className="block min-w-0 truncate font-medium" /></td>),
               date: (<td {...at("date", "whitespace-nowrap text-left text-[#56635e] dark:text-white/65")}>{preferences ? formatRecordActivityDate(row.occurredOn, locale) : formatRelativeDay(row.occurredOn, today, locale)}</td>),
               gross_amount: (<td {...at("gross_amount", "text-right font-medium tabular-nums")}>{row.report && (row.report.gross_amount === null || row.report.currency === null) ? <Unknown /> : preferences ? <span className="cuadrao-amount whitespace-nowrap">{formatAmount(row.report ? row.money.amount : magnitude(row.money).amount, row.money.currency, locale)}</span> : <SignedAmount money={row.money} header={header} />}</td>),
               fiscal_number: (<td {...at("fiscal_number", "text-left")}>{row.report?.fiscal_number ? <Truncated text={row.report.fiscal_number} /> : <Unknown />}</td>),
@@ -161,7 +163,7 @@ export function RecordsList({ records, rowRef }: { records: readonly RecordRow[]
         const body = (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-medium text-[#172b26] dark:text-white">{nameOf(row)}</span>
+              <CutText wrapOnTouch text={nameOf(row)} fileName={recordFileName(row)} inAction={Boolean(opens)} className="block min-w-0 truncate text-[15px] font-medium text-[#172b26] dark:text-white" />
               <span className="mt-0.5 block truncate text-[13px] text-[#56635e] dark:text-white/65">{formatRelativeDay(row.occurredOn, today, locale)} · {t(`business.transactions.records.detail.${row.kind}`)}</span>
             </span>
             <span className="shrink-0 text-right text-[15px] font-medium text-[#172b26] dark:text-white"><SignedAmount money={row.money} header={header} /></span>
@@ -196,7 +198,7 @@ export function RecordsNarrowList({ records, rowRef }: { records: readonly Recor
   return <ul className={pageStyles.list} data-testid="transacciones-records">
     {records.map((row) => {
       const opens = row.opens;
-      const body = <><span className={pageStyles.top}><Truncated text={nameOf(row)} className={pageStyles.name} /><span className={pageStyles.amount}>{row.report && (row.report.gross_amount === null || row.report.currency === null) ? <Unknown /> : row.report ? <span className="cuadrao-amount whitespace-nowrap tabular-nums">{formatMoney(row.money.amount, row.money.currency, locale)}</span> : <PlainAmount money={row.money} />}</span></span>
+      const body = <><span className={pageStyles.top}><CutText wrapOnTouch text={nameOf(row)} fileName={recordFileName(row)} inAction={Boolean(opens)} className={pageStyles.name} /><span className={pageStyles.amount}>{row.report && (row.report.gross_amount === null || row.report.currency === null) ? <Unknown /> : row.report ? <span className="cuadrao-amount whitespace-nowrap tabular-nums">{formatMoney(row.money.amount, row.money.currency, locale)}</span> : <PlainAmount money={row.money} />}</span></span>
         <span className={pageStyles.meta}><span className={pageStyles.marks}>{row.report?.family === null ? <Unknown /> : t(`business.transactions.records.detail.${row.kind}`)}<RecordStatusCell row={row} /></span><span className={pageStyles.date}>{formatRecordActivityDate(row.occurredOn, locale)}</span></span></>;
       return <li key={recordRowKey(row)} data-record-id={row.id} data-record-key={recordRowKey(row)} data-kind={row.kind} data-arrived={arrived.has(recordRowKey(row))} aria-current={opens && isOpenRecord(panel, opens) ? "true" : undefined} className={pageStyles.narrowRecord}>
         {opens ? <RecordStatusControl row={row}><button type="button" ref={(node) => rowRef(recordRowKey(row), node)} className={pageStyles.row} onClick={() => { if (openGlance) openGlance(row); else openPanel(opens); }}>{body}</button></RecordStatusControl> : <div className={pageStyles.row}>{body}</div>}

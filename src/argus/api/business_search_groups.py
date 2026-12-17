@@ -177,6 +177,11 @@ def search_groups(
             "id": hit.record_id,
             "kind": kind,
             "title": titles.get(hit.record_id),
+            "title_is_file_name": (
+                view.get("title_is_file_name", False)
+                if kind == "documents"
+                else linked.get(hit.record_id, {}).get("title_is_file_name", False)
+            ),
             "label": (view.get("bandeja_group") or {}).get("label"),
             "amount": _amount(hit),
             "media_type": media_types.get(receipt_id) if receipt_id else None,

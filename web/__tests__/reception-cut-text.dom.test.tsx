@@ -6,17 +6,17 @@ beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz" }); (
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const SIDE = { width: 100, height: 20 };
-async function line(text: string) {
+async function line(text: string, inAction = false) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
-  const Cut = (await import("@/components/business-app/recepcion/ReceptionCutText")).default;
+  const Cut = (await import("@/components/ui/CutText")).default;
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 100 });
   Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => SIDE.width });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 20 });
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => SIDE.height });
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
-  await act(async () => { root.render(<Cut text={text} data-testid="line" />); });
+  await act(async () => { root.render(inAction ? <button type="button"><Cut inAction text={text} data-testid="line" /></button> : <Cut text={text} data-testid="line" />); });
   return { act, node: () => host.querySelector<HTMLElement>('[data-testid="line"]')!, close: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 const tip = () => document.querySelector('[role="tooltip"]');
@@ -61,5 +61,30 @@ test("Bandeja cuts its tooltip lines with a clamp, so Safari adds no second tool
   for (const name of ["title", "sender", "deletedName", "deletedActorName"]) {
     assert.match(clamp ?? "", new RegExp(`\\.${name}[,\\s]`), name);
     for (const rule of css.split("\n").filter(rule => new RegExp(`\\.${name}\\b[^{]*\\{`).test(rule))) assert.doesNotMatch(rule, /text-overflow:ellipsis/, rule);
+  }
+});
+
+test("a file that needs a middle cut keeps its start and extension", async () => {
+  const { middleCutFileName } = await import("@/components/ui/CutText");
+  const name = "a7c3e91b0d4f6e28b5c1907d3a8e6f42c9b0d17e5a3f8c26d4b91e07f6a2c835.pdf";
+  assert.equal(middleCutFileName(name, 21, value => value.length), "a7c3e91b…f6a2c835.pdf");
+  assert.equal(middleCutFileName("recibo.pdf", 10, value => value.length), "recibo.pdf");
+});
+
+test("cut text inside a row uses the row's keyboard focus without adding a tab stop", async () => {
+  const text = "a".repeat(64);
+  SIDE.width = 240; SIDE.height = 20;
+  const page = await line(text, true);
+  const matches = HTMLElement.prototype.matches;
+  HTMLElement.prototype.matches = function (selector: string) { return selector === ":focus-visible" ? true : matches.call(this, selector); };
+  try {
+    assert.equal(page.node().getAttribute("tabindex"), null);
+    await page.act(async () => { page.node().closest("button")?.focus(); });
+    await wait(page.act);
+    assert.equal(tip()?.textContent, text);
+    assert.equal(tip()?.classList.contains("[overflow-wrap:anywhere]"), true);
+  } finally {
+    HTMLElement.prototype.matches = matches;
+    await page.close();
   }
 });

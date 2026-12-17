@@ -331,6 +331,7 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   original_connection_id: string | null;
   origin: RecordOrigin | null;
   title: string | null;
+  title_is_file_name?: boolean;
   sources: BusinessSourceEvidence[];
   questions: BusinessReviewQuestion[];
   history: BusinessDraftRevision[];
