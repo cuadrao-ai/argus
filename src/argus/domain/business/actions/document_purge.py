@@ -256,7 +256,7 @@ def purge(
     if retired is not None:
         events.append(retired)
     uploads = [str(row["connection_id"]) for row in attachments]
-    from argus.domain.business.purchase_documents import child_family
+    from argus.domain.business.receipt_documents import child_family
 
     family = child_family(rows, space_id, event.id) if event is not None else None
     if family is not None:
@@ -409,12 +409,12 @@ class DocumentExpiry:
     def _due(
         self, now: datetime, after: tuple[UUID, UUID] | None
     ) -> list[tuple[UUID, str, UUID]]:
-        from argus.domain.business.config import business_purchase_documents_enabled
+        from argus.domain.business.config import business_receipt_documents_enabled
 
         parents = (
-            " and not exists(select 1 from public.business_purchase_documents f"
+            " and not exists(select 1 from public.business_receipt_documents f"
             " where f.parent_draft_id=e.id and f.space_id=e.owner_space_id)"
-            if business_purchase_documents_enabled() else ""
+            if business_receipt_documents_enabled() else ""
         )
         with self.pool.connection() as db:
             return db.execute(

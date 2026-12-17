@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 
-from argus.domain.business import purchase_documents as purchases
+from argus.domain.business import receipt_documents
 from argus.domain.business.actions import plans
 from argus.domain.business.actions.facts import facts_of
 from argus.domain.business.annotations import OWN_SOURCE_SQL, save_annotation
@@ -27,7 +27,7 @@ from argus.domain.business.authority import (
     BusinessAuthority,
 )
 from argus.domain.business.config import (
-    business_purchase_documents_enabled,
+    business_receipt_documents_enabled,
     business_receipt_parts_enabled,
 )
 from argus.domain.business.contracts.actions import Applied
@@ -119,14 +119,14 @@ def _alone(tx: ActionTransaction, ids: Sequence[UUID], *, adding: bool) -> set[U
     read with another: a PDF or a photo, with no read running on it, whose
     last read did not end on a code no later read changes."""
 
-    enabled = business_purchase_documents_enabled()
+    enabled = business_receipt_documents_enabled()
     read_count = " d.batch->'receipt_count' as receipt_count," if enabled else ""
     keep = (
-        " and not argus_private.business_purchase_siblings("
+        " and not argus_private.business_receipt_document_siblings("
         "l.space_id,s.connection_id,l.draft_id,o.draft_id)"
         if enabled and adding else ""
     )
-    children = purchases.purchase_child_ids(tx, list(ids)) if enabled else set()
+    children = receipt_documents.document_child_ids(tx, list(ids)) if enabled else set()
     found: dict[UUID, list[dict]] = {}
     for row in tx.rows(
         "select l.draft_id,l.receipt_part,d.draft," + read_count +
@@ -144,7 +144,7 @@ def _alone(tx: ActionTransaction, ids: Sequence[UUID], *, adding: bool) -> set[U
         and not row["shared"]
         and (
             (adding and (
-                (child := purchases.child_read(tx, draft_id)) is not None
+                (child := receipt_documents.child_read(tx, draft_id)) is not None
                 and child.evidence.area is not None
             ))
             if draft_id in children else not several_receipts(row.get("receipt_count"))

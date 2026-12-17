@@ -1938,9 +1938,9 @@ with no «Más». Lector can view the same list and documents, without
 checkboxes, «Crear» or delete. The server supplies action availability in
 every role. Unchecked purchases are not created; there is no warning.
 
-The first created purchase opens in the existing dossier. Normal tabs, counts,
-arrows, acceptance and duplicate handling apply. «Esta compra» shows the
-purchase's area or, when there is no reliable area, its page. «Original»
+The first created document opens in the existing dossier. Normal tabs, counts,
+arrows, type detection and editing, acceptance and duplicate handling apply.
+«Esta compra» shows the document's area or, when there is no reliable area, its page. «Original»
 shows the whole page. The purchase is lit with a green ring and the rest
 of the page is dimmed. Switching to «Original» zooms out in place, with no
 motion when reduced motion is on. Page, zoom, rotate and fit move the
@@ -1957,10 +1957,10 @@ checkbox. The remaining rows can still be selected and created. There is
 no close-out button or separate delete. Each «Crear» records one Actividad
 row with the number made in that action.
 
-On a cut-off purchase, gaps use the usual review. «Agregar otra parte»
+On a cut-off document, gaps use the usual review. «Agregar otra parte»
 requires both the Varias compras and Unificar switches and a reliable area.
 The server does not offer it without the area. Separar reuses Unificar where
-the server offers it. The read takes this purchase's area with the added part,
+the server offers it. The read takes this document's area with the added part,
 not the whole scan. The page fallback is only for viewing.
 
 #### Record dossier, built November 23, 2026 (#2317)

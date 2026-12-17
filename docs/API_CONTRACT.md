@@ -2108,20 +2108,23 @@ the person ID from the session and ignores `X-Business-Grant` for the dismiss
 route. Its response uses `Cache-Control: no-store`. If storage is unavailable,
 it returns 503 `business_guide_unavailable` with a request reference.
 
-### Business purchase documents
+### Business receipt documents
 
-`POST /business/drafts/{draft_id}/create-purchases` takes
-`{version, purchase_indexes}` and `Idempotency-Key`. The indexes are one-based
-and unique. The parent must be an open several-purchase draft, and the caller
+`POST /business/drafts/{draft_id}/create-documents` takes
+`{version, document_indexes}` and `Idempotency-Key`. The indexes are one-based
+and unique. The parent must be an open draft with multiple receipts, and the caller
 must have `prepare` (Dueño, Admin or Editor). The response
 `{draft_ids}` names the newly created drafts in selection order.
 The same key and input replay the outcome. The existing version check and
 unique parent/index link prevent a second creation, including in a race.
 A live or restorable child already occupies its index. No tax approval takes
-place here. The route is 404 when the server switch is off.
+place here. Each draft takes its printed facts from its own receipt entry.
+Only a uniquely matched transaction row supplies direction and kind hints.
+The same detection and type edits as a single upload apply; there is no
+purchase default on the child. The route is 404 when the server switch is off.
 
 Under the switch, `GET /business/drafts/{draft_id}/dossier` can return
-`purchase_list` for a parent. It names the same original and the available
+`document_list` for a parent. It names the same original and the available
 creation action. Each row carries its index, page, read merchant, date, amount,
 currency and an optional created draft target. Its child status comes from
 the same rule as its Bandeja row. Only the existing roles with `approve`
@@ -2132,10 +2135,10 @@ does not offer record edits or approval. With the switch on, a pre-feature
 purchase list with no stored receipt count stays in Por resolver as
 `check_details`. It cannot join a Listos batch, and its legacy evidence
 and remainder still work, with no creation action or automatic reread.
-An inconsistent new ordinary read keeps its observations in the extraction
-batch and uncertain facts in review, without adding a legacy list on its draft.
+A new one-receipt read whose lines disagree with its total has the same
+review reason and purchase list. It never offers creation.
 
-On a child, the dossier's `purchase_origin` names the parent draft, the
+On a child, the dossier's `document_origin` names the parent draft, the
 index and receipt count, and the page and optional normalized area. A shared
 original's Registros result names the child draft, without a receipt ID.
 The parent is not a receipt list row after the first creation. Search and

@@ -1,4 +1,4 @@
-"""One stored read becomes ordinary purchase drafts, over the Business API."""
+"""One stored read becomes ordinary receipt drafts, over the Business API."""
 
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -18,7 +18,7 @@ from tests.test_business_receipt_parts_postgres import _dossier
 pytestmark = inbox.pytestmark
 people = inbox.people
 rig = inbox.rig
-SWITCH = "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED"
+SWITCH = "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED"
 
 
 @pytest.fixture
@@ -28,20 +28,20 @@ def feature(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _create(world, parent: str, version: int, indexes: list[int], *, key=None, headers=None):
     return world.client.post(
-        f"{inbox.API}/business/drafts/{parent}/create-purchases",
-        json={"version": version, "purchase_indexes": indexes},
+        f"{inbox.API}/business/drafts/{parent}/create-documents",
+        json={"version": version, "document_indexes": indexes},
         headers={**(headers or world.alice.headers), "Idempotency-Key": key or str(uuid4())},
     )
 
 
-def _stub_receipts(world, monkeypatch: pytest.MonkeyPatch, purchases: list[dict]) -> None:
+def _stub_receipts(world, monkeypatch: pytest.MonkeyPatch, documents: list[dict]) -> None:
     old = world.stub.extract
 
     async def extract(**request) -> ExtractionBatch:
         ordinary = await old(**request)
         stored = ordinary.model_dump(mode="json")
         return ExtractionBatch.model_validate({
-            **stored, "receipt_count": len(purchases), "purchases": purchases,
+            **stored, "receipt_count": len(documents), "receipt_documents": documents,
         })
 
     monkeypatch.setattr(world.stub, "extract", extract)
@@ -51,9 +51,9 @@ def _source(
     world, monkeypatch, faker: Faker, *, last_area=True, first_merchant: str | None = None,
 ) -> tuple[str, str, list[str]]:
     names = [first_merchant or faker.company(), faker.company(), faker.company()]
-    purchases = [
+    documents = [
         {
-            "page": 1,
+            "page": 1, "direction": "outflow", "kind_hint": "expense",
             "area": {"left": 0.1, "top": index/4, "right": 0.8, "bottom": (index+1)/4},
             "receipt": {
                 "merchant": name,
@@ -68,8 +68,8 @@ def _source(
         for index, name in enumerate(names)
     ]
     if not last_area:
-        purchases[-1]["area"] = None
-    _stub_receipts(world, monkeypatch, purchases)
+        documents[-1]["area"] = None
+    _stub_receipts(world, monkeypatch, documents)
     inbox._set_read(world, 47, {})
     receipt = inbox._upload(world, inbox.RECEIPT).json()["id"]
     return receipt, inbox._named_draft(world, receipt), names
@@ -85,8 +85,8 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
 ):
     receipt, parent, names = _source(rig, monkeypatch, faker)
     shown = _dossier(rig, parent)
-    assert shown["purchase_list"]["create_available"] is True
-    assert [row["merchant"] for row in shown["purchase_list"]["purchases"]] == names
+    assert shown["document_list"]["create_available"] is True
+    assert [row["merchant"] for row in shown["document_list"]["documents"]] == names
     assert shown["facts"]["amount"]["value"] is None
     assert shown["approval_available"] is False
     assert shown["delete_available"] is True
@@ -104,9 +104,9 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
     assert made.status_code == 200, made.text
     third, first = made.json()["draft_ids"]
     updated = _dossier(rig, parent)
-    assert updated["purchase_list"]["converted"] is True
+    assert updated["document_list"]["converted"] is True
     assert updated["delete_available"] is False
-    assert updated["purchase_list"]["create_available"] is True
+    assert updated["document_list"]["create_available"] is True
     original = inbox._get(rig, f"/business/receipts/{receipt}")
     assert original["draft_id"] == parent
     assert (original["status"], original["attention"], original["bandeja_group"]) == (None, None, None)
@@ -115,7 +115,7 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
         key for key, value in original.items()
         if key.endswith(("_available", "_editable")) and value
     ]
-    assert [entry["draft_id"] for entry in updated["purchase_list"]["purchases"]] == [
+    assert [entry["draft_id"] for entry in updated["document_list"]["documents"]] == [
         first, None, third,
     ]
     assert {row["id"] for row in _bandeja(rig)} == {first, third}
@@ -124,7 +124,7 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
     assert first_doc["facts"]["counterparty"]["value"] == names[0]
     assert Decimal(first_doc["facts"]["amount"]["value"]) == Decimal("100")
     assert first_doc["facts"]["fiscal"]["ncf"]["value"] == "B0100000050"
-    assert first_doc["purchase_origin"]["parent_draft_id"] == parent
+    assert first_doc["document_origin"]["parent_draft_id"] == parent
     assert rig.stub.calls == [receipt]
     later = _create(rig, parent, updated["version"], [2])
     assert later.status_code == 200, later.text
@@ -163,8 +163,8 @@ def test_create_replay_and_another_key_racing_never_create_twice(
 
 
 @pytest.mark.usefixtures("feature")
-@pytest.mark.parametrize("table", ["business_purchase_documents", "business_purchase_read_states"])
-def test_split_tables_have_rls_and_no_direct_client_grants(
+@pytest.mark.parametrize("table", ["business_receipt_documents", "business_receipt_document_read_states"])
+def test_receipt_document_tables_have_rls_and_no_direct_client_grants(
     rig, monkeypatch, faker: Faker, table: str
 ):
     _, parent, _ = _source(rig, monkeypatch, faker)
@@ -187,7 +187,7 @@ def test_an_old_read_is_not_a_parent(rig):
     receipt = inbox._read(rig)
     parent = inbox._named_draft(rig, receipt)
     shown = _dossier(rig, parent)
-    assert shown.get("purchase_list") is None
+    assert shown.get("document_list") is None
     assert _create(rig, parent, shown["version"], [1]).status_code == 404
 
 
@@ -208,7 +208,7 @@ def test_legacy_multi_purchase_draft_waits_for_review_without_a_create_action(ri
             (Jsonb(purchases), draft),
         )
     detail = _dossier(rig, draft)
-    assert detail.get("purchase_list") is None
+    assert detail.get("document_list") is None
     assert len(detail["read_purchases"]) == detail["unrecorded_purchases"] == 2
     assert inbox._group(rig, receipt) == ("attention", "check_details")
     assert detail["bandeja_group"]["reason"] == "check_details"
@@ -217,14 +217,14 @@ def test_legacy_multi_purchase_draft_waits_for_review_without_a_create_action(ri
     assert inbox._results(attempted) == [("refused", "not_listo")]
 
 
-def test_stored_purchase_count_does_not_change_the_dossier_or_bandeja_with_split_off(
+def test_stored_document_count_does_not_change_the_dossier_or_bandeja_with_receipt_documents_off(
     rig, monkeypatch, faker,
 ):
     monkeypatch.delenv(SWITCH, raising=False)
     ordinary = inbox._read(rig)
     receipt, draft, _ = _source(rig, monkeypatch, faker)
     dossier = _dossier(rig, draft)
-    assert dossier.get("purchase_list") is None and dossier.get("purchase_origin") is None
+    assert dossier.get("document_list") is None and dossier.get("document_origin") is None
     row = inbox._row(rig, receipt)
     standard = inbox._row(rig, ordinary)
     assert row["status"] == standard["status"] != "needs_attention"
@@ -263,22 +263,72 @@ def test_parent_list_and_bandeja_agree_after_a_duplicate_warning_is_settled(
     rig, monkeypatch, faker,
 ):
     merchant = faker.company()
-    previous = inbox._read(rig, {"merchant": merchant, "total": "100.00", "amount": "100.00"})
+    inbox._set_read(rig, 88, {
+        "merchant": merchant, "occurred_on": receipt_date(), "total": "100.00",
+        "currency": "DOP", "rnc": inbox.SUPPLIER, "ncf": "B0100000050",
+    })
+    rig.stub.rows[0]["amount"] = "100.00"
+    previous_receipt = inbox._upload(rig, inbox.RECEIPT + b"repeat comprobante").json()["id"]
+    previous = inbox._named_draft(rig, previous_receipt)
+    prior = _dossier(rig, previous)
+    assert prior["facts"]["fiscal"]["ncf"]["value"] == "B0100000050"
+    assert prior["facts"]["fiscal"]["rnc"]["value"] == inbox.SUPPLIER
+    assert prior["facts"]["occurred_on"]["value"] == receipt_date()
     _, parent, _ = _source(rig, monkeypatch, faker, first_merchant=merchant)
     made = _create(rig, parent, _dossier(rig, parent)["version"], [1])
     assert made.status_code == 200, made.text
     [child] = made.json()["draft_ids"]
 
     def groups():
-        current = _dossier(rig, parent)["purchase_list"]["purchases"][0]["bandeja_group"]
+        current = _dossier(rig, parent)["document_list"]["documents"][0]["bandeja_group"]
         bandeja = inbox._row(rig, child)["bandeja_group"]
         return current, {key: bandeja[key] for key in ("group", "reason", "label")}
 
     before, row = groups()
     assert before == row and row["reason"] == "duplicate"
-    assert _change(rig, inbox._named_draft(rig, previous), "delete").status_code == 200
+    assert {item["draft_id"] for item in _dossier(rig, child)["duplicate_candidates"]} == {previous}
+    assert _change(rig, previous, "delete").status_code == 200
     after, row = groups()
     assert after == row and row["reason"] != "duplicate"
+
+
+@pytest.mark.usefixtures("feature", "receipt_parts_on")
+def test_parent_and_bandeja_show_the_same_child_while_its_part_is_read(
+    rig, monkeypatch, faker,
+):
+    import asyncio
+
+    from tests import document_reads_support as reads
+    from tests.test_business_receipt_parts_postgres import _add
+
+    _, parent, _ = _source(rig, monkeypatch, faker)
+    version = _dossier(rig, parent)["version"]
+    made = _create(rig, parent, version, [1])
+    assert made.status_code == 200, made.text
+    [child] = made.json()["draft_ids"]
+    pending = []
+    normal_read = reads.read_receipt
+
+    async def remember(*args):
+        pending.append(args)
+
+    inbox._set_read(rig, 89, {})
+    with monkeypatch.context() as paused:
+        paused.setattr(reads, "read_receipt", remember)
+        answer = _add(rig, child, inbox.RECEIPT + b"synthetic part still reading")
+        assert answer.status_code == 200, answer.text
+    [arguments] = pending
+
+    def standings():
+        on_parent = _dossier(rig, parent)["document_list"]["documents"][0]["bandeja_group"]
+        on_list = inbox._row(rig, child)["bandeja_group"]
+        return on_parent, {key: on_list[key] for key in ("group", "reason", "label")}
+
+    reading = {"group": "reading", "reason": "reading", "label": "reading"}
+    assert standings() == (reading, reading)
+    asyncio.run(normal_read(*arguments))
+    on_parent, on_list = standings()
+    assert on_parent == on_list and on_list["group"] != "reading"
 
 
 @pytest.mark.usefixtures("feature")
@@ -300,7 +350,7 @@ def test_restoring_either_child_recovers_the_hidden_parent_before_purge(
         assert _dossier(rig, parent)["deleted"] is not None
     assert _change(rig, last, "restore").status_code == 200
     assert _change(rig, first, "purge").status_code == 200
-    assert _dossier(rig, parent)["purchase_list"]["purchases"][0]["draft_id"] is None
+    assert _dossier(rig, parent)["document_list"]["documents"][0]["draft_id"] is None
     assert _change(rig, last, "delete").status_code == 200
     assert _change(rig, last, "purge").status_code == 200
     for gone in (parent, last):
@@ -324,14 +374,14 @@ def test_conversion_activity_names_the_parent_and_only_the_created_count(
     result = _create(rig, parent, _dossier(rig, parent)["version"], [2])
     assert result.status_code == 200, result.text
     events = [item for item in inbox._get(rig, "/business/activity")["items"]
-              if item["action"] == "create_purchase_documents"]
+              if item["action"] == "create_receipt_documents"]
     assert [(event["object"]["id"], event["count"]) for event in events] == [
         (parent, 1), (parent, 2),
     ]
 
 
 @pytest.mark.usefixtures("feature")
-def test_search_keeps_the_file_and_opens_each_purchase_by_its_draft(rig, monkeypatch, faker):
+def test_search_keeps_the_file_and_opens_each_document_by_its_draft(rig, monkeypatch, faker):
     receipt, parent, _ = _source(rig, monkeypatch, faker)
     result = _create(rig, parent, _dossier(rig, parent)["version"], [1, 2])
     assert result.status_code == 200, result.text
@@ -359,7 +409,7 @@ def test_an_area_enables_add_part_and_a_page_only_child_cannot_send_its_neighbor
     result = _create(rig, parent, _dossier(rig, parent)["version"], [1, 3])
     assert result.status_code == 200, result.text
     area, no_area = result.json()["draft_ids"]
-    assert _dossier(rig, no_area)["purchase_origin"]["area"] is None
+    assert _dossier(rig, no_area)["document_origin"]["area"] is None
     assert _dossier(rig, no_area)["original_connection_id"] == receipt
     assert not _dossier(rig, no_area)["add_part_available"]
     refusal = _add(rig, no_area, inbox.RECEIPT + b"not read")
@@ -412,7 +462,7 @@ def test_each_child_has_an_independent_seen_mark(rig, monkeypatch, faker):
     assert checked.headers["etag"] != before_mark
     with Connection.connect(inbox.shared.DSN) as db:
         assert db.execute(
-            "select draft_id from public.business_purchase_read_states where space_id=%s",
+            "select draft_id from public.business_receipt_document_read_states where space_id=%s",
             (rig.alice.space_id,),
         ).fetchall() == [(UUID(first),)]
         assert db.execute(
@@ -492,19 +542,19 @@ def test_viewer_reads_the_parent_and_children_but_cannot_create_or_delete(rig, m
     grant = inbox._as(rig.bob, rig.grant_a)
     _, parent, names = _source(rig, monkeypatch, faker)
     read = _dossier(rig, parent, grant)
-    assert [row["merchant"] for row in read["purchase_list"]["purchases"]] == names
+    assert [row["merchant"] for row in read["document_list"]["documents"]] == names
     assert read["delete_available"] is False
-    assert read["purchase_list"]["create_available"] is False
+    assert read["document_list"]["create_available"] is False
     answer = _create(rig, parent, read["version"], [1], headers=grant)
     assert answer.status_code == 403, answer.text
     editor = inbox._as(rig.dave, rig.grant_d)
     editable = _dossier(rig, parent, editor)
-    assert editable["purchase_list"]["create_available"] is True
+    assert editable["document_list"]["create_available"] is True
     assert editable["delete_available"] is False
     made = _create(rig, parent, editable["version"], [1], headers=editor)
     assert made.status_code == 200, made.text
     [child] = made.json()["draft_ids"]
-    assert _dossier(rig, child, grant)["purchase_origin"]["parent_draft_id"] == parent
+    assert _dossier(rig, child, grant)["document_origin"]["parent_draft_id"] == parent
     deny = rig.client.get(f"{inbox.API}/business/drafts/{child}/dossier", headers=rig.bob.headers)
     assert deny.status_code == 404, deny.text
 
@@ -576,7 +626,7 @@ def test_accepted_child_is_the_only_record_and_its_report_target_is_its_draft(
 
 
 @pytest.mark.usefixtures("feature")
-def test_two_equal_purchases_in_one_file_are_marked_as_possible_duplicates(
+def test_two_equal_receipts_in_one_file_are_marked_as_possible_duplicates(
     rig, monkeypatch, faker
 ):
     merchant = faker.company()
@@ -584,7 +634,10 @@ def test_two_equal_purchases_in_one_file_are_marked_as_possible_duplicates(
         "merchant": merchant, "occurred_on": receipt_date(), "total": "80.00",
         "currency": "DOP", "rnc": inbox.SUPPLIER, "ncf": "B0100000065", "itbis": "0.00",
     }
-    _stub_receipts(rig, monkeypatch, [{"page": 1, "receipt": fields} for _ in range(2)])
+    _stub_receipts(rig, monkeypatch, [
+        {"page": 1, "receipt": fields, "direction": "outflow", "kind_hint": "expense"}
+        for _ in range(2)
+    ])
     receipt = inbox._upload(rig, inbox.RECEIPT).json()["id"]
     parent = inbox._named_draft(rig, receipt)
     created = _create(rig, parent, _dossier(rig, parent)["version"], [1, 2])
@@ -626,15 +679,61 @@ def test_full_export_omits_the_converted_parent_and_keeps_one_shared_original(
 
 
 @pytest.mark.usefixtures("feature")
+def test_one_receipt_with_conflicting_lines_waits_for_review_with_its_old_list(
+    rig, monkeypatch, faker,
+):
+    from argus.domain.ingestion.documents.config import DocumentExtractionSettings
+    from argus.domain.ingestion.documents.extractor import DocumentExtractor
+
+    from tests.ingestion.test_receipt_document_reader import _capture, _one
+
+    reply, _ = _one(faker)
+    first = reply["observations"][0]
+    first["amount"] = "120.00"
+    reply["observations"].append({**first, "row": 2, "amount": "70.00"})
+    calls = _capture(monkeypatch, reply)
+    monkeypatch.setattr(
+        rig.documents, "extractor", DocumentExtractor(DocumentExtractionSettings(enabled=True)),
+    )
+
+    saved = inbox._upload(rig, inbox.RECEIPT)
+    assert saved.status_code == 200, saved.text
+    receipt = saved.json()["id"]
+    draft = inbox._named_draft(rig, receipt)
+    detail = _dossier(rig, draft)
+    assert inbox._group(rig, receipt) == ("attention", "check_details")
+    assert detail["bandeja_group"]["reason"] == "check_details"
+    assert [Decimal(item["amount"]) for item in detail["read_purchases"]] == [Decimal(120), Decimal(70)]
+    assert detail["read_total"] == "210.51" and detail["unrecorded_purchases"] == 2
+    assert detail.get("document_list") is None
+    assert _create(rig, draft, detail["version"], [1]).status_code == 404
+    assert len(calls) == 1
+
+
+@pytest.mark.usefixtures("feature")
 def test_bundle_creation_uses_the_existing_worker_and_its_actual_reader(
     rig, monkeypatch, faker,
 ):
     from argus.domain.ingestion.documents.config import DocumentExtractionSettings
     from argus.domain.ingestion.documents.extractor import DocumentExtractor
 
-    from tests.ingestion.test_purchase_reader import _capture, _many
+    from tests.ingestion.test_receipt_document_reader import _capture, _many
+    from tests.tax_id_support import business_rnc
 
+    own_rnc = business_rnc()
+    profile = inbox._get(rig, "/business/fiscal-profile")
+    saved = rig.client.patch(
+        f"{inbox.API}/business/fiscal-profile",
+        json={
+            "name": profile["name"], "previous_name": profile["name"],
+            "tax_id": {"type": "rnc", "value": own_rnc}, "previous_tax_id": None,
+        },
+        headers={**rig.alice.headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert saved.status_code == 200, saved.text
     reply, merchant = _many(faker)
+    buyer = faker.company()
+    reply["receipts"][0].update(rnc=own_rnc, buyer_rnc=inbox.SUPPLIER, buyer_name=buyer)
     calls = _capture(monkeypatch, reply)
     monkeypatch.setattr(
         rig.documents, "extractor", DocumentExtractor(DocumentExtractionSettings(enabled=True))
@@ -643,19 +742,31 @@ def test_bundle_creation_uses_the_existing_worker_and_its_actual_reader(
     assert uploaded.status_code == 200, uploaded.text
     parent = inbox._named_draft(rig, uploaded.json()["id"])
     initial = _dossier(rig, parent)
-    assert initial["purchase_list"]["purchases"][0]["merchant"] == merchant
+    assert initial["document_list"]["documents"][0]["merchant"] == merchant
     made = _create(rig, parent, initial["version"], [1, 2])
     assert made.status_code == 200, made.text
     first, second = (_dossier(rig, child) for child in made.json()["draft_ids"])
     assert first["facts"]["amount"]["value"] == "210.51"
     assert first["due_on"] is None
+    assert (first["document_type"], first["document_type_detected"]) == ("venta", True)
+    assert first["facts"]["kind"]["value"] == "income"
+    assert first["facts"]["counterparty"]["value"] == buyer
     assert second["facts"]["amount"]["value"] is None
+    assert second["facts"]["kind"]["value"] is None
     assert second["due_on"] is None
+    sold, _ = made.json()["draft_ids"]
+    reviewed = inbox._review(rig, {"draft_id": sold, "version": first["version"]}, {
+        "document_type": "recibo",
+    })
+    assert (reviewed["document_type"], reviewed["document_type_detected"]) == ("recibo", False)
+    assert reviewed["facts"]["kind"]["value"] == "expense"
+    assert reviewed["facts"]["kind"]["origin"] == "member_set"
+    assert reviewed["facts"]["counterparty"]["value"] == merchant
     assert len(calls) == 1
 
 
 @pytest.mark.usefixtures("feature")
-def test_a_source_shared_with_an_unrelated_record_cannot_make_a_purchase_family(
+def test_a_source_shared_with_an_unrelated_record_cannot_make_a_receipt_document_family(
     rig, monkeypatch, faker,
 ):
     _, parent, _ = _source(rig, monkeypatch, faker)
@@ -667,6 +778,6 @@ def test_a_source_shared_with_an_unrelated_record_cannot_make_a_purchase_family(
             (other, parent),
         )
     dossier = _dossier(rig, parent)
-    assert dossier["purchase_list"]["create_available"] is False
+    assert dossier["document_list"]["create_available"] is False
     answer = _create(rig, parent, dossier["version"], [1])
     assert answer.status_code == 422, answer.text

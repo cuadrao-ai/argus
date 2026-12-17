@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from argus.domain.document_geometry import PurchaseCrop
+from argus.domain.document_geometry import ReceiptDocumentCrop
 from argus.domain.ingestion.connections import DEFAULT_LEASE
 from argus.domain.ingestion.documents.config import call_lease
 from argus.domain.ingestion.documents.models import (
@@ -113,11 +113,11 @@ class PostgresDocumentStore:
         row = self._reading(
             user_id, connection_id,
             "d.pair_read, case when d.pair_read is not null then ("
-            "select coalesce(original.batch->'purchases'->(f.purchase_index-1),'{}')"
+            "select coalesce(original.batch->'receipt_documents'->(f.document_index-1),'{}')"
             " from public.business_sources s"
             " join public.business_draft_sources l"
             " on l.source_id=s.id and l.space_id=s.space_id and l.receipt_part"
-            " join public.business_purchase_documents f"
+            " join public.business_receipt_documents f"
             " on f.child_draft_id=l.draft_id and f.space_id=l.space_id"
             " left join public.financial_source_connections c0"
             " on c0.id=(d.pair_read->>'other')::uuid"
@@ -130,7 +130,7 @@ class PostgresDocumentStore:
         if not row or row[0] is None:
             return None
         try:
-            crop = PurchaseCrop.model_validate({
+            crop = ReceiptDocumentCrop.model_validate({
                 key: row[1].get(key) for key in ("page", "area")
             }) if row[1] is not None else None
         except ValidationError:

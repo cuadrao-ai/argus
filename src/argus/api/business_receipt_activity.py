@@ -76,7 +76,7 @@ def project(
             seen = {
                 str(row["draft_id"]): row["completion_cursor"]
                 for row in tx.rows(
-                    "select draft_id,completion_cursor from public.business_purchase_read_states"
+                    "select draft_id,completion_cursor from public.business_receipt_document_read_states"
                     " where space_id=%s and person_id=%s and draft_id=any(%s)",
                     (business, person, [UUID(child) for child in children]),
                 )
@@ -107,7 +107,7 @@ def project(
                 if chosen is not None and acknowledge(chosen["activity"], cursor):
                     if acknowledge_id in children:
                         tx.rows(
-                            "insert into public.business_purchase_read_states"
+                            "insert into public.business_receipt_document_read_states"
                             "(space_id,person_id,draft_id,completion_cursor) values (%s,%s,%s,%s)"
                             " on conflict (space_id,person_id,draft_id)"
                             " do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",

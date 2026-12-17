@@ -88,11 +88,11 @@ def target(
                 raise ActionError("invalid_input", "business_document_ambiguous")
         elif linked:
             event = imports.event(str(linked[0]["id"]))
-    from argus.domain.business.config import business_purchase_documents_enabled
+    from argus.domain.business.config import business_receipt_documents_enabled
 
-    purchases_enabled = business_purchase_documents_enabled()
-    if purchases_enabled and event is not None and rows(
-        "select 1 from public.business_purchase_documents"
+    documents_enabled = business_receipt_documents_enabled()
+    if documents_enabled and event is not None and rows(
+        "select 1 from public.business_receipt_documents"
         " where space_id=%s and parent_draft_id=%s limit 1",
         (space_id, event.id),
     ):
@@ -125,23 +125,23 @@ def target(
             "select 1 from public.business_draft_sources l"
             " join public.business_sources s on s.id=l.source_id and s.space_id=l.space_id"
             " where l.space_id=%s and s.connection_id=any(%s) and l.draft_id<>%s"
-            + (" and not argus_private.business_purchase_siblings("
-               "l.space_id,s.connection_id,l.draft_id,%s)" if purchases_enabled else "")
+            + (" and not argus_private.business_receipt_document_siblings("
+               "l.space_id,s.connection_id,l.draft_id,%s)" if documents_enabled else "")
             + " union select 1 from public.financial_import_observations o"
             " join public.financial_import_events e on e.id=o.event_id and e.user_id=o.user_id"
             " where e.owner_space_id=%s and e.user_id=%s and o.connection_id=any(%s) and e.id<>%s"
-            + (" and not argus_private.business_purchase_siblings("
-               "e.owner_space_id,o.connection_id,e.id,%s)" if purchases_enabled else "") + " limit 1",
+            + (" and not argus_private.business_receipt_document_siblings("
+               "e.owner_space_id,o.connection_id,e.id,%s)" if documents_enabled else "") + " limit 1",
             (
                 space_id,
                 [row["connection_id"] for row in attachments],
                 event.id,
-                *((event.id,) if purchases_enabled else ()),
+                *((event.id,) if documents_enabled else ()),
                 space_id,
                 owner_id,
                 [row["connection_id"] for row in attachments],
                 event.id,
-                *((event.id,) if purchases_enabled else ()),
+                *((event.id,) if documents_enabled else ()),
             ),
         )
     ):
@@ -154,7 +154,7 @@ def target(
 def _parent_lifetime(
     tx: ActionTransaction, child: str, deleting: bool, marker: DeletedDocument, now: datetime
 ) -> None:
-    from argus.domain.business.purchase_documents import child_family
+    from argus.domain.business.receipt_documents import child_family
 
     family = child_family(tx.rows, tx.context.actor.space_id, child, live_only=True)
     if family is None:

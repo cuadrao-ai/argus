@@ -26,7 +26,7 @@ class SeparatePartsCommand(Contract):
 
 
 class PartChange(Contract):
-    action: Literal["added", "joined", "separated", "purchase_created"]
+    action: Literal["added", "joined", "separated", "document_created"]
     other_receipt_id: UUID
     hand_edits_lost: bool = False
 

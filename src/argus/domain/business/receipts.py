@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from argus.domain.business.bandeja_group import Attention, bandeja_label
-from argus.domain.business.config import business_purchase_documents_enabled
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.deletion import DeletedDocument, deletion
 from argus.domain.business.contracts.dossier import RecordOrigin
 from argus.domain.business.contracts.facts import BusinessResolution, Known
@@ -95,7 +95,7 @@ READ_REFUSAL_ATTENTION: Mapping[str, Attention] = {
 
 def _legacy_purchase_attention() -> Attention:
     # Old observations stay reviewable but are not the counted Split parent.
-    return "check_details" if business_purchase_documents_enabled() else "several_purchases"
+    return "check_details" if business_receipt_documents_enabled() else "several_purchases"
 
 
 def record_title(counterparty: str | None, filename: str | None) -> str | None:
@@ -277,7 +277,7 @@ class Receipt:
         }
 
 
-def read_attention(event, *, purchase_parent: bool = False) -> dict:  # noqa: ANN001
+def read_attention(event, *, document_parent: bool = False) -> dict:  # noqa: ANN001
     """Why a prepared receipt still needs a person, from what the read left on
     the draft: several purchases, none it could settle, or purchases the
     recorded expense does not cover (until a person records or settles them)."""
@@ -286,8 +286,8 @@ def read_attention(event, *, purchase_parent: bool = False) -> dict:  # noqa: AN
     if business is None:
         return {}
     resolution = BusinessResolution.model_validate(business)
-    if event.state == "open" and (purchase_parent or resolution.read_purchases):
-        attention = "several_purchases" if purchase_parent else _legacy_purchase_attention()
+    if event.state == "open" and (document_parent or resolution.read_purchases):
+        attention = "several_purchases" if document_parent else _legacy_purchase_attention()
         return {
             "status": "needs_attention",
             "attention": attention,
@@ -320,7 +320,7 @@ _DRAFT_STATUS = {
 }
 
 
-def draft_row(event, *, duplicate: bool, purchase_parent: bool = False) -> dict[str, Any]:  # noqa: ANN001
+def draft_row(event, *, duplicate: bool, document_parent: bool = False) -> dict[str, Any]:  # noqa: ANN001
     """The status, attention and error code a draft gives the receipt row
     linked to it alone. The receipt list and the dossier both read the row
     here. ``duplicate``: the draft carries a duplicate warning nobody settled;
@@ -330,7 +330,7 @@ def draft_row(event, *, duplicate: bool, purchase_parent: bool = False) -> dict[
         "status": _DRAFT_STATUS.get(event.state, "review_ready"),
         "attention": None,
         "error_code": None,
-        **read_attention(event, purchase_parent=purchase_parent),
+        **read_attention(event, document_parent=document_parent),
     }
     if event.state == "open" and duplicate:
         row.update(

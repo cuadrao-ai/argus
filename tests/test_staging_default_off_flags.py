@@ -22,10 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "scripts" / "ops" / "staging_env_manifest.json"
 RENDER_PATH = ROOT / "render.yaml"
 
-WORKER_SWITCHES = (
+DOCUMENT_SWITCH = "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED"
+WHATSAPP_SWITCHES = (
     "CUADRAO_WHATSAPP_INTAKE_ENABLED",
     "CUADRAO_WHATSAPP_OUTBOUND_ENABLED",
 )
+WORKER_SWITCHES = (*WHATSAPP_SWITCHES, DOCUMENT_SWITCH)
 
 _EMAIL_OFF_IN_PRODUCTION = (
     "Staging keeps in-development features on. Production runs staging's "
@@ -173,7 +175,7 @@ def prod_values_other_than_false(
 
 
 @pytest.mark.parametrize("environment", ["production", "staging"])
-def test_document_worker_whatsapp_switches_match_each_environment(environment: str) -> None:
+def test_document_worker_switches_match_each_environment(environment: str) -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     worker = manifest["services"]["documents_worker"]
     service_name = (
@@ -185,7 +187,10 @@ def test_document_worker_whatsapp_switches_match_each_environment(environment: s
     service = next(s for s in services if s["name"] == service_name)
     declarations = {item["key"]: item for item in service["envVars"]}
     for name in WORKER_SWITCHES:
-        expected = {"value": "true"} if environment == "production" else {"sync": False}
+        expected = (
+            {"value": "true"} if environment == "production" and name in WHATSAPP_SWITCHES
+            else {"sync": False}
+        )
         assert declarations[name] == {"key": name, **expected}
     defaults = {
         name: item["value"] for name, item in declarations.items() if "value" in item
@@ -194,10 +199,14 @@ def test_document_worker_whatsapp_switches_match_each_environment(environment: s
     if environment == "production":
         worker_entries = {entry["name"]: entry for entry in worker["entries"]}
         fixed_values = production_values(manifest)["services"]
-        for name in WORKER_SWITCHES:
+        for name in WHATSAPP_SWITCHES:
             rule = rule_for(worker_entries[name], environment, worker)
             assert rule == Rule("value", "true")
             assert fixed_values["documents_worker"]["env"][name] == defaults[name]
+        assert rule_for(worker_entries[DOCUMENT_SWITCH], environment, worker) == Rule(
+            "copy_from", DOCUMENT_SWITCH, source="api",
+        )
+        assert fixed_values["api"]["env"][DOCUMENT_SWITCH] == "false"
 
     with patch.dict("os.environ", defaults, clear=True):
         settings = WhatsAppSettings()
@@ -206,27 +215,12 @@ def test_document_worker_whatsapp_switches_match_each_environment(environment: s
     assert settings.outbound_enabled is on
 
 
-@pytest.mark.parametrize("environment", ["production", "staging"])
-@pytest.mark.parametrize("label", ["api", "documents_worker"])
-def test_purchase_documents_is_default_off_on_every_reader(label: str, environment: str) -> None:
-    switch = "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED"
-    manifest = load_manifest(MANIFEST_PATH)
-    service = manifest["services"][label]
-    name = (
-        service["production"]["service_name"]
-        if environment == "production"
-        else service["service_name"]
-    )
-    services = yaml.safe_load(RENDER_PATH.read_text(encoding="utf-8"))["services"]
-    declarations = next(s for s in services if s["name"] == name)["envVars"]
-    assert [item["value"] for item in declarations if item["key"] == switch] == ["false"]
-    [setting] = [item for item in service["entries"] if item["name"] == switch]
-    assert rule_for(setting, environment, service) == Rule("value", "false")
-
-
-@pytest.mark.parametrize("api_values", [None, ("true", "false"), ("false", "true"), ("false", "false")])
+@pytest.mark.parametrize(
+    "api_values", [None, ("true", "false", "true"), ("false", "true", "false"),
+                   ("false", "false", "true")],
+)
 def test_staging_worker_inherits_declared_api_switches(
-    tmp_path: Path, api_values: tuple[str, str] | None
+    tmp_path: Path, api_values: tuple[str, ...] | None
 ) -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     api = {entry["name"]: entry for entry in manifest["services"]["api"]["entries"]}
@@ -244,7 +238,7 @@ def test_staging_worker_inherits_declared_api_switches(
         with patch.dict("os.environ", plan.final, clear=True):
             settings = WhatsAppSettings()
         assert (settings.intake_enabled, settings.outbound_enabled) == tuple(
-            value == "true" for value in expected.values()
+            expected[name] == "true" for name in WHATSAPP_SWITCHES
         )
 
 

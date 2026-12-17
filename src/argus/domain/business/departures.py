@@ -13,6 +13,7 @@ from argus.domain.business.custody_graph import (
     PostgresBusinessCustodyGraph,
     _hash,
     _identity,
+    clear_receipt_read_states,
 )
 
 
@@ -70,10 +71,7 @@ class PostgresBusinessDepartures:
                     "delete from public.business_client_grants where space_id=%s and grantee_id=%s",
                     (space, user_id),
                 )
-                db.execute(
-                    "delete from public.business_receipt_read_states where space_id=%s and person_id=%s",
-                    (space, user_id),
-                )
+                clear_receipt_read_states(db, space, user_id)
                 db.execute(
                     "update public.business_ownership_transfers set status='cancelled',resolved_at=clock_timestamp() where space_id=%s and status='pending' and (owner_id=%s or target_id=%s)",
                     (space, user_id, user_id),

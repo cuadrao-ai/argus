@@ -23,7 +23,7 @@ from argus.domain.business.contracts.actions import (
 )
 from argus.domain.business.contracts.parts import AddedPart, AddPartCommand, PartChange
 from argus.domain.business.document_type import require_type_kind
-from argus.domain.business.purchase_documents import child_read
+from argus.domain.business.receipt_documents import child_read
 from argus.domain.business.receipt_parts import keep_person_set, person_set
 from argus.domain.business.record_origin import UploadIntake
 from argus.domain.business.transactions import (

@@ -526,7 +526,7 @@ The first file or message sets the arrival shown in Bandeja, the dossier and Ini
   `web/lib/business-api.ts`. Notes saved before still list.
 - **Several purchases in one file.** The receipt count on the stored read
   identifies parents, only under the default-off
-  `CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED` switch. Legacy reads have no
+  `CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED` switch. Legacy reads have no
   count and do not become parents. While off, listing, counts and receipt
   preparation keep their existing behavior. The receipt projection lists the
   parent before the first creation, and only its children afterward. Each
@@ -843,14 +843,16 @@ The payload fields that the dossier screen reads:
 | `approval_available`, `approval_action`, `delete_available`, `restore_available` | The actions the caller may take now. | `dossier` |
 
 **Several purchases in one file (off by default).** The reader stores the
-count and each purchase's page, normalized area and own evidence on
+count and each document's page, normalized area and own evidence on
 the existing extraction batch. The parent list reads those values and the
 parent-to-child links. It does not invent fiscal values from the file's
 header. The creation command checks the same availability as the dossier,
 runs under the existing owner lock, checks the draft version and saves an
 idempotency receipt. The link alone owns which indexes have a draft.
 Each child's evidence goes through normal receipt projection and duplicate
-checking. Ordinary drafts own their reviewed facts and tax reporting; the
+checking. The reading hints preserve the matching row's direction and kind,
+not its amounts, dates, currency or merchant. The same side detection as a
+single upload decides the type. Ordinary drafts own their facts and tax reporting; the
 parent cannot be accepted. This adds no reader, worker, poll or schedule.
 
 A child opens from its own draft in every surface. The parent stays in Search,

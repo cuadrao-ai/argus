@@ -2201,16 +2201,17 @@ same paths. The erase then removes each path no
 live document or custody copy still references, under the owner's stored-object
 lock, and takes it off `pending_objects`.
 
-### Business purchase documents (#2933, #2934, #2935)
+### Business receipt documents (#2933, #2934, #2935)
 
 For multiple receipts, the stored `financial_document_extractions.batch`
-owns `receipt_count` and the ordered `purchases` evidence. Each item has a
-page, a normalized area when known, and the receipt evidence tied to that
-area. A single receipt keeps its normal stored shape. An old batch has no
-count. No migration fills it and no old file is queued again.
+owns `receipt_count` and the ordered `receipt_documents` evidence. Each item
+has a page, a normalized area when known, and the receipt evidence tied to
+that area. Its side hints come only from its matching transaction row,
+when unambiguous. A single receipt keeps its normal stored shape. An old
+batch has no count. No migration fills it and no old file is queued again.
 
-`business_purchase_documents` is a private, RLS-enabled link table. Each row
-names its Business, parent draft, 1-based purchase index and child draft.
+`business_receipt_documents` is a private, RLS-enabled link table. Each row
+names its Business, parent draft, 1-based document index and child draft.
 The parent and child must belong to the same Business. A parent/index and a
 child are each unique. The links do not contain duplicate fiscal data, pages,
 area, statuses or files. The source connection and existing draft source links
@@ -2471,7 +2472,7 @@ This table is the only Business reading consent. Two earlier migrations stay in 
 
 `business_receipt_read_states` stores `(space_id,person_id,connection_id)` and the exact server completion cursor. It stores no money, review facts or source text. An acknowledgement under the live read grant locks and rechecks the canonical record before changing only that person's boundary. `business_receipt_activity_baseline` records the migration time. Completions established before it start read without changing receipt content. New completions on old receipts remain unread. Tables have RLS with no direct client grants; only the existing service-role backend mutates them.
 
-`business_purchase_read_states` owns the child seen mark, keyed by
+`business_receipt_document_read_states` owns the child seen mark, keyed by
 `(space_id, person_id, draft_id)`. It stores the completion cursor and its
 seen time, not the upload ID. The Business, person and same-Business draft
 references cascade, so purging the child drops its mark without changing
@@ -2479,7 +2480,8 @@ its siblings or the original. Like the ordinary table, it has RLS and no
 direct client grants. The receipt seen table and its original key are
 unchanged. The API and the list version read the new table only with
 Varias compras on, and the receipt acknowledgement writes it only for a
-child under that switch.
+child under that switch. Account departure clears both forms of seen mark
+for that person in the Business, even while the switch is off.
 
 ### Business email daily receiving allowance
 

@@ -3,6 +3,7 @@
 import hashlib
 import json
 from datetime import datetime, timezone
+from decimal import Decimal
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
@@ -14,7 +15,9 @@ from argus.domain.ingestion.documents import extractor
 from argus.domain.ingestion.documents.config import DocumentExtractionSettings
 from argus.domain.ingestion.documents.models import ReceiptDetails
 from argus.domain.ingestion.documents.preparation import PreparedDocument
-from argus.domain.ingestion.documents.purchase_reader import PurchaseExtractionResult
+from argus.domain.ingestion.documents.receipt_document_reader import (
+    ReceiptDocumentExtractionResult,
+)
 from argus.llm.openrouter import openrouter_profile_for_task, openrouter_schema_payload
 from PIL import Image
 from pydantic import ValidationError
@@ -24,7 +27,7 @@ from tests.dgii_qr_support import ENCF, URL, qr_png
 from tests.tax_id_support import fake_rnc
 from tests.test_openrouter_request_policy import _READER_MODEL
 
-SWITCH = "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED"
+SWITCH = "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED"
 BASE_PROMPT = "a97a68acf0c65690542f12610d54daa1aed1836318ee1e94f7e0bca4cfd14085"
 BASE_SCHEMA = "d0db2cd6c1ab3646a164ea35fed29a1551679855b3cc248d56ffdb87c2d2814d"
 MEASURED_PROMPT = "89d24edffef47de280f7b806da5ebf2f5811b41ebb9dca18309ced74822ab77d"
@@ -79,7 +82,7 @@ def _reply(**changes) -> dict:
 
 
 async def _extract(*, many: bool = False, prepared: PreparedDocument | None = None):
-    args = {"purchase_documents": True} if many else {}
+    args = {"receipt_documents": True} if many else {}
     return await extractor.DocumentExtractor(DocumentExtractionSettings(enabled=True)).extract(
         b"synthetic receipt evidence", "receipt.png", "image/png", "connection",
         datetime.now(timezone.utc), prepared=prepared or PreparedDocument(pages=1, images=()),
@@ -114,7 +117,8 @@ def _many(faker) -> tuple[dict, str]:
         "pages_read": [1],
         "observations": [
             {**receipt_purchase(), "merchant": "Not the receipt entry", "amount": "1.00",
-             "due_on": "2040-01-01"},
+             "occurred_on": "2040-01-01", "currency": "USD",
+             "direction": "inflow", "kind_hint": "income", "due_on": "2040-01-01"},
         ],
         "receipt_count": 2,
         "receipts": [
@@ -131,7 +135,7 @@ def _many(faker) -> tuple[dict, str]:
 
 
 @pytest.mark.asyncio
-async def test_on_uses_the_measured_request_and_not_the_side_rows(monkeypatch, faker):
+async def test_on_uses_the_measured_request_and_only_reads_side_hints_from_the_own_row(monkeypatch, faker):
     monkeypatch.setenv(SWITCH, "true")
     response, merchant = _many(faker)
     calls = _capture(monkeypatch, response)
@@ -140,13 +144,35 @@ async def test_on_uses_the_measured_request_and_not_the_side_rows(monkeypatch, f
     assert _wire(sent) == (MEASURED_PROMPT, MEASURED_SCHEMA)
     assert batch.receipt_count == 2 and not batch.candidates
     assert batch.receipt is None and batch.observations == ()
-    first, second = batch.purchases
+    first, second = batch.receipt_documents
+    assert (first.direction, first.kind_hint) == ("inflow", "income")
     assert (first.receipt.merchant, first.receipt.total) == (merchant, "210.51")
+    assert str(first.receipt.occurred_on) == receipt_details()["occurred_on"]
+    assert first.receipt.currency == receipt_details()["currency"]
     assert "due_on" not in first.model_dump()
+    assert (second.direction, second.kind_hint) == ("unknown", "unknown")
     assert (first.area.left, first.area.bottom) == (0, 0.45)
     assert first.complete is True
     assert second.complete is False
     assert second.receipt.total is None and second.receipt.rnc is None
+
+
+@pytest.mark.parametrize("conflict", ["duplicate_row", "two_receipts_claim_row", "not_a_transaction"])
+@pytest.mark.asyncio
+async def test_no_side_is_taken_from_an_ambiguous_or_nontransaction_row(
+    monkeypatch, faker, conflict,
+):
+    monkeypatch.setenv(SWITCH, "true")
+    reply, _ = _many(faker)
+    if conflict == "duplicate_row":
+        reply["observations"].append({**reply["observations"][0], "direction": "outflow"})
+    elif conflict == "two_receipts_claim_row":
+        reply["receipts"][1]["row"] = 1
+    else:
+        reply["observations"][0]["evidence"] = "due_notice"
+    _capture(monkeypatch, reply)
+    batch = await _extract(many=True)
+    assert all((item.direction, item.kind_hint) == ("unknown", "unknown") for item in batch.receipt_documents)
 
 
 @pytest.mark.asyncio
@@ -157,7 +183,7 @@ async def test_overlapping_boxes_are_not_read_as_child_crops(monkeypatch, faker)
     _capture(monkeypatch, reply)
     batch = await _extract(many=True)
     assert batch.receipt_count == 2
-    assert [purchase.area for purchase in batch.purchases] == [None, None]
+    assert [purchase.area for purchase in batch.receipt_documents] == [None, None]
 
 
 @pytest.mark.asyncio
@@ -175,8 +201,8 @@ async def test_each_receipt_gets_only_the_qr_inside_its_area(monkeypatch, faker)
     prepared = extractor.prepare_document(image.getvalue(), "image/jpeg")
     batch = await _extract(many=True, prepared=prepared)
     assert batch.dgii_qr is None
-    assert tuple(item.dgii_qr.encf for item in batch.purchases) == encfs
-    assert tuple(item.ecf_checks.encf for item in batch.purchases) == encfs
+    assert tuple(item.dgii_qr.encf for item in batch.receipt_documents) == encfs
+    assert tuple(item.ecf_checks.encf for item in batch.receipt_documents) == encfs
 
 
 def _one(faker, *, location=1, observations=None):
@@ -256,14 +282,14 @@ async def test_single_receipt_with_null_row_keeps_model_observations(monkeypatch
 def test_receipt_locations_share_observations_row_bounds(faker, row):
     reply, _ = _one(faker, location=row)
     with pytest.raises(ValidationError, match=r"receipts\.0\.row"):
-        PurchaseExtractionResult.model_validate(reply)
+        ReceiptDocumentExtractionResult.model_validate(reply)
 
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("count", "second"), [(1, False), (1, True), (0, True)])
 @pytest.mark.parametrize("split", [False, True])
-async def test_new_ambiguous_read_keeps_raw_observations_not_a_legacy_list(
+async def test_new_ambiguous_ordinary_read_keeps_its_observations_and_purchase_list(
     monkeypatch, faker, split, count, second,
 ):
     monkeypatch.setenv(SWITCH, "true" if split else "false")
@@ -299,4 +325,6 @@ async def test_new_ambiguous_read_keeps_raw_observations_not_a_legacy_list(
     facts, legacy_list, read_total = arguments[3], arguments[7], arguments[8]
     assert facts.amount.value is None
     assert read_total == ("210.51" if count else None)
-    assert len(legacy_list) == (0 if split else 1 + second)
+    assert [Decimal(item.amount) for item in legacy_list] == [
+        Decimal(row.amount) for row in batch.observations
+    ]

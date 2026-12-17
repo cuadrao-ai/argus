@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from datetime import datetime
 from functools import lru_cache
 from itertools import combinations
@@ -18,8 +19,8 @@ from argus.domain.ingestion.documents.models import (
     ExtractedObservation,
     ExtractionResult,
     ObservationRow,
-    PurchaseEvidence,
     ReceiptDetails,
+    ReceiptDocumentEvidence,
     _Frozen,
 )
 from argus.domain.ingestion.documents.preparation import PreparedDocument, crop_image
@@ -84,10 +85,10 @@ _PROMPT_CHANGES = (
 
 
 @lru_cache(maxsize=1)
-def purchase_prompt(original: str) -> str:
+def receipt_documents_prompt(original: str) -> str:
     for before, after in _PROMPT_CHANGES:
         if original.count(before) != 1:
-            raise ValueError("The measured purchase prompt needs its original anchor")
+            raise ValueError("The measured receipt documents prompt needs its original anchor")
         original = original.replace(before, after, 1)
     return original
 
@@ -122,7 +123,7 @@ class ReceiptRead(ReceiptDetails, _ReceiptPlace):
     value printed inside this receipt's own box or null."""
 
 
-class PurchaseExtractionResult(_Frozen):
+class ReceiptDocumentExtractionResult(_Frozen):
     model_config = ConfigDict(title="SplitExtractionResult")
 
     complete: bool = Field(
@@ -153,7 +154,7 @@ class PurchaseExtractionResult(_Frozen):
     )
 
     @model_validator(mode="after")
-    def _count(self) -> PurchaseExtractionResult:
+    def _count(self) -> ReceiptDocumentExtractionResult:
         if len(self.receipts) != self.receipt_count:
             raise ValueError("receipt count does not match the entries")
         return self
@@ -188,11 +189,23 @@ def _areas(reads: tuple[ReceiptRead, ...]) -> list[ReceiptArea | None]:
     return [None if i in rejected else box for i, box in enumerate(boxes)]
 
 
-def purchase_evidence(
-    read: PurchaseExtractionResult, prepared: PreparedDocument, observed_at: datetime
-) -> tuple[PurchaseEvidence, ...]:
+def document_evidence(
+    read: ReceiptDocumentExtractionResult, prepared: PreparedDocument, observed_at: datetime
+) -> tuple[ReceiptDocumentEvidence, ...]:
+    observations: dict[tuple[int, int], list[ExtractedObservation]] = defaultdict(list)
+    for row in read.observations:
+        if row.evidence == "transaction":
+            observations[row.page, row.row].append(row)
+    claims = Counter((receipt.page, receipt.row) for receipt in read.receipts)
     found = []
     for entry, area in zip(read.receipts, _areas(read.receipts), strict=True):
+        # Only the unique transaction on this receipt supplies side hints. All
+        # printed facts still come from the receipt entry itself.
+        matches = (
+            observations.get((entry.page, entry.row), ())
+            if entry.row is not None and claims[entry.page, entry.row] == 1 else ()
+        )
+        side = matches[0] if len(matches) == 1 else None
         qr = None
         if area is not None and prepared.images:
             try:
@@ -201,30 +214,20 @@ def purchase_evidence(
                 area = None
             else:
                 qr = read_dgii_qr((pixels,))
-        found.append(PurchaseEvidence(
+        found.append(ReceiptDocumentEvidence(
             page=entry.page, area=area, receipt=_details(entry),
+            direction=side.direction if side else "unknown",
+            kind_hint=side.kind_hint if side else "unknown",
             dgii_qr=qr, ecf_checks=with_qr(None, qr, observed_at),
         ))
     return tuple(found)
 
 
-def ordinary_result(read: PurchaseExtractionResult) -> ExtractionResult:
+def ordinary_result(read: ReceiptDocumentExtractionResult) -> ExtractionResult:
     """No bundle: the normal projection reads just the one receipt or notice."""
 
     return ExtractionResult(
         readable=read.readable, complete=read.complete, pages_read=read.pages_read,
         observations=read.observations,
         receipt=_details(read.receipts[0]) if read.receipts else None,
-    )
-
-
-def purchase_observation(
-    receipt: ReceiptDetails, *, page: int
-) -> ExtractedObservation:
-    """A split purchase's row, from its own receipt entry alone."""
-
-    return ExtractedObservation(
-        page=page, row=1, evidence="transaction", direction="outflow",
-        kind_hint="expense", amount=receipt.total, currency=receipt.currency,
-        occurred_on=receipt.occurred_on, merchant=receipt.merchant,
     )

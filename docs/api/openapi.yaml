@@ -2378,7 +2378,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/v1/business/drafts/{draft_id}/create-purchases:
+  /api/v1/business/drafts/{draft_id}/create-documents:
     post:
       tags:
       - financial-accounts
@@ -2415,14 +2415,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreatePurchaseDocuments'
+              $ref: '#/components/schemas/CreateReceiptDocuments'
       responses:
         '200':
           description: Successful Response
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CreatedPurchaseDocuments'
+                $ref: '#/components/schemas/CreatedReceiptDocuments'
         '403':
           description: The caller cannot prepare documents in this Business.
         '404':
@@ -9178,7 +9178,7 @@ components:
           - restore_document
           - purge_document
           - capture_note
-          - create_purchase_documents
+          - create_receipt_documents
           - prepare_attachment
           - add_part
           - join_parts
@@ -10506,13 +10506,13 @@ components:
             - approve
           type: array
           uniqueItems: true
-        purchase_list:
+        document_list:
           anyOf:
-          - $ref: '#/components/schemas/PurchaseDocumentList'
+          - $ref: '#/components/schemas/ReceiptDocumentList'
           - type: 'null'
-        purchase_origin:
+        document_origin:
           anyOf:
-          - $ref: '#/components/schemas/PurchaseOrigin'
+          - $ref: '#/components/schemas/ReceiptDocumentOrigin'
           - type: 'null'
         add_part_available:
           type: boolean
@@ -11871,12 +11871,12 @@ components:
       - nickname
       - type
       - currency
-    CreatePurchaseDocuments:
+    CreateReceiptDocuments:
       properties:
         version:
           type: integer
           minimum: 1.0
-        purchase_indexes:
+        document_indexes:
           items:
             type: integer
             minimum: 1.0
@@ -11888,7 +11888,7 @@ components:
       type: object
       required:
       - version
-      - purchase_indexes
+      - document_indexes
     CreateView:
       properties:
         name:
@@ -11919,7 +11919,7 @@ components:
       type: object
       required:
       - name
-    CreatedPurchaseDocuments:
+    CreatedReceiptDocuments:
       properties:
         draft_ids:
           items:
@@ -12594,13 +12594,13 @@ components:
             - approve
           type: array
           uniqueItems: true
-        purchase_list:
+        document_list:
           anyOf:
-          - $ref: '#/components/schemas/PurchaseDocumentList'
+          - $ref: '#/components/schemas/ReceiptDocumentList'
           - type: 'null'
-        purchase_origin:
+        document_origin:
           anyOf:
-          - $ref: '#/components/schemas/PurchaseOrigin'
+          - $ref: '#/components/schemas/ReceiptDocumentOrigin'
           - type: 'null'
         add_part_available:
           type: boolean
@@ -16603,7 +16603,7 @@ components:
           - added
           - joined
           - separated
-          - purchase_created
+          - document_created
         other_receipt_id:
           type: string
           format: uuid
@@ -17069,88 +17069,6 @@ components:
       - income_withheld
       - income_perceived
       - payment_method
-    PurchaseDocumentList:
-      properties:
-        create_available:
-          type: boolean
-        converted:
-          type: boolean
-        purchases:
-          items:
-            $ref: '#/components/schemas/PurchaseDocumentRow'
-          type: array
-      additionalProperties: false
-      type: object
-      required:
-      - create_available
-      - converted
-      - purchases
-    PurchaseDocumentRow:
-      properties:
-        index:
-          type: integer
-          minimum: 1.0
-        page:
-          type: integer
-          maximum: 8.0
-          minimum: 1.0
-        merchant:
-          anyOf:
-          - type: string
-          - type: 'null'
-        occurred_on:
-          anyOf:
-          - type: string
-            format: date
-          - type: 'null'
-        amount:
-          anyOf:
-          - type: string
-          - type: 'null'
-        currency:
-          anyOf:
-          - type: string
-          - type: 'null'
-        draft_id:
-          anyOf:
-          - type: string
-            format: uuid
-          - type: 'null'
-        bandeja_group:
-          anyOf:
-          - $ref: '#/components/schemas/BandejaStanding'
-          - type: 'null'
-      additionalProperties: false
-      type: object
-      required:
-      - index
-      - page
-    PurchaseOrigin:
-      properties:
-        parent_draft_id:
-          type: string
-          format: uuid
-        index:
-          type: integer
-          minimum: 1.0
-        count:
-          type: integer
-          minimum: 2.0
-        page:
-          type: integer
-          maximum: 8.0
-          minimum: 1.0
-        area:
-          anyOf:
-          - $ref: '#/components/schemas/ReceiptArea'
-          - type: 'null'
-      additionalProperties: false
-      type: object
-      required:
-      - parent_draft_id
-      - index
-      - count
-      - page
     PurchaseReview:
       properties:
         id_type:
@@ -17453,7 +17371,7 @@ components:
       - top
       - right
       - bottom
-      description: A purchase's bounds in the original, oriented page's coordinates.
+      description: A document's bounds in the original, oriented page's coordinates.
     ReceiptDetail:
       properties:
         join_available:
@@ -17716,6 +17634,88 @@ components:
       - evidence
       - missing_fields
       - preview_media_type
+    ReceiptDocumentList:
+      properties:
+        create_available:
+          type: boolean
+        converted:
+          type: boolean
+        documents:
+          items:
+            $ref: '#/components/schemas/ReceiptDocumentRow'
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - create_available
+      - converted
+      - documents
+    ReceiptDocumentOrigin:
+      properties:
+        parent_draft_id:
+          type: string
+          format: uuid
+        index:
+          type: integer
+          minimum: 1.0
+        count:
+          type: integer
+          minimum: 2.0
+        page:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+        area:
+          anyOf:
+          - $ref: '#/components/schemas/ReceiptArea'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - parent_draft_id
+      - index
+      - count
+      - page
+    ReceiptDocumentRow:
+      properties:
+        index:
+          type: integer
+          minimum: 1.0
+        page:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+        merchant:
+          anyOf:
+          - type: string
+          - type: 'null'
+        occurred_on:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+        amount:
+          anyOf:
+          - type: string
+          - type: 'null'
+        currency:
+          anyOf:
+          - type: string
+          - type: 'null'
+        draft_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        bandeja_group:
+          anyOf:
+          - $ref: '#/components/schemas/BandejaStanding'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - index
+      - page
     ReceiptEvidence:
       properties:
         merchant:

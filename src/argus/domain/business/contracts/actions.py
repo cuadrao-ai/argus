@@ -37,7 +37,7 @@ from .facts import (
     Funding,
     MontosReview,
 )
-from .purchase_documents import CreatePurchaseDocumentsCommand
+from .receipt_documents import CreateReceiptDocumentsCommand
 
 
 class ExistingDraft(Contract):
@@ -418,7 +418,7 @@ Command = (
     | MarkPersonalCommand
     | DecideFiscalInclusionCommand
     | DocumentCommand
-    | CreatePurchaseDocumentsCommand
+    | CreateReceiptDocumentsCommand
 )
 
 

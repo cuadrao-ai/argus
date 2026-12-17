@@ -18,7 +18,7 @@ from argus.api.email_intake import (
     readable_sender,
 )
 from argus.domain.business import search_index
-from argus.domain.business.config import business_purchase_documents_enabled
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.search import parse
 from argus.domain.business.search_index import KINDS, Group, Hit, IndexedList, IndexKind
 from argus.domain.business.transactions import GrantImportStore, reading
@@ -138,7 +138,7 @@ def search_groups(
     with reading(store.authority, store.context) as tx:
         found = search_index.find(
             tx.connection, space_id, query, limit=GROUP_ROWS, kinds=kinds, sender=sender,
-            hide_converted_parent=bandeja_only and business_purchase_documents_enabled(),
+            hide_converted_parent=bandeja_only and business_receipt_documents_enabled(),
         )
         noted = [hit for kind in KINDS for hit in found[kind].rows if hit.note]
         spans = dict(

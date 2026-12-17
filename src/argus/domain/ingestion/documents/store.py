@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Protocol
 
-from argus.domain.document_geometry import PurchaseCrop
+from argus.domain.document_geometry import ReceiptDocumentCrop
 from argus.domain.ingestion.connections import (
     DEFAULT_LEASE,
     LIVE,
@@ -48,7 +48,7 @@ class PairRead:
     id: str
     other: str
     leads: bool
-    crop: PurchaseCrop | None = None
+    crop: ReceiptDocumentCrop | None = None
 
 
 class DocumentTypeConflict(Exception):

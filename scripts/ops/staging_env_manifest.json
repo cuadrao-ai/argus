@@ -217,7 +217,7 @@
           }
         },
         {
-          "name": "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED",
+          "name": "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED",
           "kind": "plain",
           "value": "false",
           "production": {
@@ -1088,11 +1088,13 @@
           }
         },
         {
-          "name": "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED",
+          "name": "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "copy_from": "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED",
+          "service": "api",
           "production": {
-            "value": "false"
+            "copy_from": "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED",
+            "service": "api"
           }
         },
         {

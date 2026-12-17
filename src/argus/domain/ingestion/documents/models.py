@@ -19,8 +19,8 @@ from argus.domain.business.dgii_codes import EXPENSE_TYPES, PAYMENT_FORMS
 from argus.domain.business.document_type import DocumentType
 from argus.domain.document_geometry import (
     MAX_DOCUMENT_PAGES,
-    PurchasePage,
     ReceiptArea,
+    ReceiptPage,
 )
 from argus.domain.ingestion.contract import (
     AccountHint,
@@ -279,12 +279,14 @@ def several_receipts(count: object) -> bool:
     return isinstance(count, int) and count > 1
 
 
-class PurchaseEvidence(_Frozen):
-    """Stored evidence for one purchase, not a response schema for the reader."""
+class ReceiptDocumentEvidence(_Frozen):
+    """Stored evidence for one document, not a response schema for the reader."""
 
-    page: PurchasePage = Field(strict=True)
+    page: ReceiptPage = Field(strict=True)
     area: ReceiptArea | None = None
     receipt: ReceiptDetails
+    direction: Direction = "unknown"
+    kind_hint: KindHint = "unknown"
     ecf_checks: EcfVerification | None = None
     dgii_qr: DgiiQr | None = None
 
@@ -314,17 +316,19 @@ class ExtractionBatch(_Frozen):
     receipt_count: int | None = Field(
         default=None, ge=0, strict=True, exclude_if=lambda value: value is None
     )
-    purchases: tuple[PurchaseEvidence, ...] = Field(
+    receipt_documents: tuple[ReceiptDocumentEvidence, ...] = Field(
         default=(), max_length=300, exclude_if=lambda value: not value
     )
 
     @model_validator(mode="after")
-    def purchase_evidence(self) -> "ExtractionBatch":
-        if len(self.purchases) != (self.receipt_count or 0):
-            raise ValueError("receipt count does not match the purchase evidence")
+    def document_evidence(self) -> "ExtractionBatch":
+        if len(self.receipt_documents) != (self.receipt_count or 0):
+            raise ValueError("receipt count does not match the document evidence")
         pages = self.metadata.get("pages")
-        if isinstance(pages, int) and not isinstance(pages, bool) and any(purchase.page > pages for purchase in self.purchases):
-            raise ValueError("purchase page is outside the source")
+        if isinstance(pages, int) and not isinstance(pages, bool) and any(
+            document.page > pages for document in self.receipt_documents
+        ):
+            raise ValueError("document page is outside the source")
         return self
 
 

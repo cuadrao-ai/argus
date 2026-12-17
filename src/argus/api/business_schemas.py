@@ -401,7 +401,7 @@ class ReceiptSummary(ReceiptPreview, _Wire):
     media_type: str
     size_bytes: int
     received_at: datetime
-    status: ReceiptStatus | None  # No receipt status for a converted purchase parent.
+    status: ReceiptStatus | None  # No receipt status for a converted document parent.
     error_code: str | None
     # Why a needs_attention receipt needs the owner; null otherwise.
     attention: Attention | None

@@ -470,9 +470,9 @@ def test_the_statement_reads_only_the_tables_it_names():
     from argus.domain.business import list_version as owner
 
     read = r"\b(?:from|join)\s+(\S+)"
-    all_tables = set(re.findall(read, owner._WITH_PURCHASES))
+    all_tables = set(re.findall(read, owner._WITH_RECEIPT_DOCUMENTS))
     assert all_tables == set(LIST_VERSION_TABLES)
     assert set(re.findall(read, owner._STATEMENT)) == all_tables - {
-        "public.business_purchase_documents",
-        "public.business_purchase_read_states",
+        "public.business_receipt_documents",
+        "public.business_receipt_document_read_states",
     }

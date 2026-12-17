@@ -26,9 +26,10 @@ from argus.domain.business.bandeja_group import (
     listo_reason,
     upload_year,
 )
-from argus.domain.business.config import business_purchase_documents_enabled
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessResolution, fiscal_value
+from argus.domain.business.receipt_documents import DOCUMENT_PARENT_COUNT_SQL
 from argus.domain.business.receipts import failure_attention, read_attention
 from argus.domain.business.record_origin import DraftArrival, first_draft_sources
 from argus.domain.business.review_flags import NumberWitness, read_number, review_flags
@@ -42,7 +43,7 @@ class AttachmentRead(NamedTuple):
     state: ReadState = "none"
     #: The reader's original number (``review_flags.read_number``).
     number: str | None = None
-    purchase_parent: bool = False
+    document_parent: bool = False
 
 
 def attachment_reads(
@@ -56,19 +57,17 @@ def attachment_reads(
     The reader's revisions come in the same statement: only a read attachment
     writes one."""
 
-    enabled = business_purchase_documents_enabled()
+    enabled = business_receipt_documents_enabled()
     relation = (
-        " left join public.business_purchase_documents f on f.child_draft_id=l.draft_id"
+        " left join public.business_receipt_documents f on f.child_draft_id=l.draft_id"
         " and f.space_id=l.space_id" if enabled else ""
     )
     evidence = (
         " f.child_draft_id is not null and not l.receipt_part as child,"
-        " case when f.child_draft_id is null and not l.receipt_part"
-        " then d.batch->'receipt_count' end as purchase_count,"
-        if enabled else ""
+        + DOCUMENT_PARENT_COUNT_SQL if enabled else ""
     )
     outside_family = (
-        " and not argus_private.business_purchase_siblings("
+        " and not argus_private.business_receipt_document_siblings("
         "l.space_id,s.connection_id,l.draft_id,o.draft_id)" if enabled else ""
     )
     rows = tx.rows(
@@ -95,7 +94,7 @@ def attachment_reads(
         draft_id: AttachmentRead(
             _read_state(rows),
             read_number(tuple(pair) for pair in rows[0]["revisions"] or ()),
-            len(rows) == 1 and several_receipts(rows[0].get("purchase_count")),
+            len(rows) == 1 and several_receipts(rows[0].get("document_count")),
         )
         for draft_id, rows in found.items()
     }
@@ -176,7 +175,7 @@ def draft_standing(
     repeated: bool,
     uploaded: int | None,
     every_gap: bool,
-    purchase_parent: bool = False,
+    document_parent: bool = False,
 ) -> DraftStanding:
     standing = _standing(
         event,
@@ -186,7 +185,7 @@ def draft_standing(
         read=read,
         repeated=repeated,
         uploaded=uploaded,
-        purchase_parent=purchase_parent,
+        document_parent=document_parent,
     )
     return _with_senders(tx, {event.id: standing}, every_gap)[event.id]
 
@@ -200,7 +199,7 @@ def _standing(
     read: ReadState,
     repeated: bool,
     uploaded: int | None,
-    purchase_parent: bool = False,
+    document_parent: bool = False,
 ) -> DraftStanding:
     return DraftStanding(
         draft_id=event.id,
@@ -208,7 +207,7 @@ def _standing(
         document_type=resolution.document_type,
         facts=resolution.facts,
         read=read,
-        read_attention=read_attention(event, purchase_parent=purchase_parent).get("attention"),
+        read_attention=read_attention(event, document_parent=document_parent).get("attention"),
         credit_note=refund_shaped(resolution.facts),
         ecf_failed=_ecf_failed(resolution),
         repeated=repeated,
@@ -291,7 +290,7 @@ def draft_standings(
             read=read.state,
             repeated=draft_id in repeated,
             uploaded=uploaded.get(draft_id),
-            purchase_parent=read.purchase_parent,
+            document_parent=read.document_parent,
         )
     return _with_senders(tx, found, every_gap)
 
@@ -310,13 +309,19 @@ def linked_standings(
     }
     if not wanted:
         return {}
-    return draft_standings(
+    return bandeja_draft_standings(
         tx,
         tx.imports.events_of(("open",), sorted(wanted), []),
-        every_gap=True,
-        live_siblings=True,
-        arrivals={
+        {
             row["id"]: row["arrival"]
             for linked in drafts.values() for row in linked if row.get("arrival")
         },
     )
+
+
+def bandeja_draft_standings(
+    tx: ActionTransaction, events: Iterable[ImportEvent], arrivals: Mapping[UUID, DraftArrival],
+) -> dict[str, DraftStanding]:
+    """The standing shown by Bandeja and by a parent listing its documents."""
+
+    return draft_standings(tx, events, every_gap=True, live_siblings=True, arrivals=arrivals)

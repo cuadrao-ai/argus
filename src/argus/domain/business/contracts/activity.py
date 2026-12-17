@@ -36,7 +36,7 @@ ActivityAction = Literal[
     "restore_document",
     "purge_document",
     "capture_note",
-    "create_purchase_documents",
+    "create_receipt_documents",
     "prepare_attachment",
     "add_part",
     "join_parts",

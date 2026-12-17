@@ -1025,7 +1025,7 @@ class BusinessActions:
             from argus.domain.business.actions.duplicate_resolution import (
                 attachment_signature,
             )
-            from argus.domain.business.purchase_documents import parent_read
+            from argus.domain.business.receipt_documents import parent_read
 
             if pair is not None or not parent_read(batch):
                 flag_receipt_duplicates(

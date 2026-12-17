@@ -287,18 +287,19 @@ def scoped_legacy(request, documents, hub, user_id, scope):
             # Pinned to the Business the caller works in. A child can use its
             # draft ID to mark only its own row seen, never to read other APIs.
             target = UUID(receipt_id)
-            options = {"space_id": scope.owner.space_id, "grant_id": grant_id}
+            options = {"space_id": scope.owner.space_id if scope else None, "grant_id": grant_id}
             try:
                 context = actions.context_for_receipt(UUID(user_id), target, **options)
             except ActionError as error:
                 from argus.domain.business.config import (
-                    business_purchase_documents_enabled,
+                    business_receipt_documents_enabled,
                 )
 
                 if (
                     error.code != "business_record_not_found"
+                    or scope is None
                     or not _needs_only_read(request)
-                    or not business_purchase_documents_enabled()
+                    or not business_receipt_documents_enabled()
                 ):
                     raise
                 context = actions.context_for_draft(UUID(user_id), target, **options)
@@ -428,25 +429,23 @@ def linked_drafts(
 
     if not connection_ids:
         return {}
-    from argus.domain.business.config import business_purchase_documents_enabled
+    from argus.domain.business.config import business_receipt_documents_enabled
+    from argus.domain.business.receipt_documents import DOCUMENT_PARENT_COUNT_SQL
     from argus.domain.ingestion.documents.models import several_receipts
 
-    purchasing = business_purchase_documents_enabled()
-    purchase_columns = (
-        " f.parent_draft_id,f.purchase_index,"
-        " case when f.child_draft_id is null and not l.receipt_part"
-        " then d.batch->'receipt_count' end as purchase_count,"
-        if purchasing else ""
+    enabled = business_receipt_documents_enabled()
+    document_columns = (
+        " f.parent_draft_id,f.document_index," + DOCUMENT_PARENT_COUNT_SQL if enabled else ""
     )
-    purchase_joins = (
-        " left join public.business_purchase_documents f"
+    document_joins = (
+        " left join public.business_receipt_documents f"
         " on f.child_draft_id=e.id and f.space_id=e.owner_space_id"
         " left join public.financial_document_extractions d"
         " on d.connection_id=s.connection_id and d.user_id=e.user_id"
-        if purchasing else ""
+        if enabled else ""
     )
     rows = tx.rows(
-        "select distinct s.connection_id,l.receipt_part," + purchase_columns +
+        "select distinct s.connection_id,l.receipt_part," + document_columns +
         " exists(select 1 from public.business_draft_sources p where p.draft_id=e.id and p.receipt_part) as joined,"
         " e.id, e.state, e.version, e.updated_at, e.attention,"
         " e.possible_duplicates, e.activity_id, e.resolution,"
@@ -455,7 +454,7 @@ def linked_drafts(
         + " from public.business_sources s"
         " join public.business_draft_sources l on l.source_id=s.id and l.space_id=s.space_id"
         " join public.financial_import_events e on e.id=l.draft_id and e.owner_space_id=l.space_id"
-        + purchase_joins + " left join lateral ("
+        + document_joins + " left join lateral ("
         "   select s2.connection_id from public.business_draft_sources l2"
         "   join public.business_sources s2 on s2.id=l2.source_id and s2.space_id=l2.space_id"
         "   where l2.space_id=e.owner_space_id and l2.draft_id=(e.possible_duplicates)[1]"
@@ -475,8 +474,8 @@ def linked_drafts(
     arrivals = draft_arrivals(tx, list({row["id"] for row in rows}), intake)
     for row in rows:
         row["arrival"] = arrivals.get(row["id"])
-        row["purchase_parent"] = several_receipts(row.get("purchase_count"))
-        if row["purchase_parent"] or not duplicate_warning(
+        row["document_parent"] = several_receipts(row.get("document_count"))
+        if row["document_parent"] or not duplicate_warning(
             row["attention"], row["possible_duplicates"], partial(_pending, tx, row)
         ):
             row["attention"] = None
@@ -502,7 +501,7 @@ def overlaid(
     output = []
     for view in views:
         linked = drafts.get(view["id"], [])
-        parent = next((row for row in linked if row["purchase_parent"]), None)
+        parent = next((row for row in linked if row["document_parent"]), None)
         children = [row for row in linked if row.get("parent_draft_id")]
         if (
             parent is not None and children and len(linked) == len(children) + 1
@@ -519,7 +518,7 @@ def overlaid(
                 "error_code": None,
                 "read_pending": False,
             })
-            for row in sorted(children, key=lambda child: child["purchase_index"]):
+            for row in sorted(children, key=lambda child: child["document_index"]):
                 key = str(row["id"])
                 drafts[key] = [row]
                 output.append(draft_overlay({
@@ -566,7 +565,7 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
     }
     if row.get("receipt_part"):
         summary["_secondary_part"] = True
-    parent = row.get("purchase_parent", False)
+    parent = row.get("document_parent", False)
     if parent:
         summary["personal_editable"] = False
     type_editable = not parent and row["state"] in ("open", "accepted")
@@ -596,7 +595,7 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
         **draft_row(
             SimpleNamespace(state=row["state"], resolution=row["resolution"]),
             duplicate=row["attention"] is not None,
-            purchase_parent=parent,
+            document_parent=parent,
         ),
         "preparable": False,
         "enterable": False,
@@ -916,9 +915,9 @@ def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | Non
             [UUID(activity_id) for activity_id in activity_ids],
         ),
     )
-    from argus.domain.business.purchase_documents import purchase_child_ids
+    from argus.domain.business.receipt_documents import document_child_ids
 
-    children = purchase_child_ids(tx, list({row["draft_id"] for row in rows}))
+    children = document_child_ids(tx, list({row["draft_id"] for row in rows}))
     drafts: dict[str, set[str]] = {}
     receipts: dict[str, set[str]] = {}
     marks: dict[str, dict] = {}
@@ -1052,10 +1051,10 @@ def receipt_detail(context: BusinessContext, receipt) -> dict:
 def seen_receipt_id(context: BusinessContext, record_id: str) -> str:
     """The original source for a child seen action, always inside its own grant."""
 
-    from argus.domain.business.config import business_purchase_documents_enabled
-    from argus.domain.business.purchase_documents import child_read
+    from argus.domain.business.config import business_receipt_documents_enabled
+    from argus.domain.business.receipt_documents import child_read
 
-    if not business_purchase_documents_enabled():
+    if not business_receipt_documents_enabled():
         return record_id
     store = context.service.imports.store
     try:

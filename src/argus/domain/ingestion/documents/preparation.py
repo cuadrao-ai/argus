@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image
 
 from argus.domain.business.contracts.checks import DgiiQr
-from argus.domain.document_geometry import PurchaseCrop, ReceiptArea
+from argus.domain.document_geometry import ReceiptArea, ReceiptDocumentCrop
 from argus.domain.ingestion.documents.config import (
     DocumentExtractionSettings,
     load_document_extraction_settings,
@@ -69,7 +69,7 @@ def prepare_document(
     settings: DocumentExtractionSettings | None = None,
     *,
     rebuilt_image: bytes | None = None,
-    crop: PurchaseCrop | None = None,
+    crop: ReceiptDocumentCrop | None = None,
 ) -> PreparedDocument:
     return _prepare(
         content,
@@ -99,7 +99,7 @@ def _prepare(
     *,
     count_only: bool = False,
     rebuilt_image: bytes | None = None,
-    crop: PurchaseCrop | None = None,
+    crop: ReceiptDocumentCrop | None = None,
 ) -> PreparedDocument:
     if not content:
         raise DocumentExtractionError("empty_document")

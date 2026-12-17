@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
 
-from argus.domain.business.config import business_purchase_documents_enabled
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.document_type import DocumentType
 from argus.domain.business.fiscal_identity import printed_tax_id
 from argus.domain.business.read_budget import HELD_READ_REFUSAL, READ_BUDGET_REFUSALS
-from argus.domain.document_geometry import PurchaseCrop
+from argus.domain.document_geometry import ReceiptDocumentCrop
 from argus.domain.ingestion.connections import (
     LIVE,
     ConnectionNotFound,
@@ -160,7 +160,7 @@ class Extractor(Protocol):
         observed_at: datetime,
         prepared: PreparedDocument | None = None,
         before_request: Callable[[], Awaitable[None]] | None = None,
-        purchase_documents: bool = False,
+        receipt_documents: bool = False,
     ) -> ExtractionBatch: ...
 
 
@@ -966,10 +966,10 @@ class DocumentsService:
                 sent_at = self.hub.clock()
                 # The one place an admitted call ends at the breaker: however
                 # ``extract`` returns, the call that is out is told once.
-                purchase_documents = (
+                receipt_documents = (
                     business and pair is None
                     and (draft.media_type == "application/pdf" or draft.media_type in IMAGE_MEDIA_TYPES)
-                    and business_purchase_documents_enabled()
+                    and business_receipt_documents_enabled()
                 )
                 try:
                     batch = await self.extractor.extract(
@@ -980,7 +980,7 @@ class DocumentsService:
                         observed_at=self.hub.clock(),
                         prepared=prepared,
                         before_request=before_request,
-                        **({"purchase_documents": True} if purchase_documents else {}),
+                        **({"receipt_documents": True} if receipt_documents else {}),
                     )
                 except Exception as error:
                     answered_at = self.hub.clock()
@@ -1161,7 +1161,7 @@ class DocumentsService:
         )
 
     def _prepare_file(
-        self, user_id: str, draft: DocumentDraft, content: bytes, *, crop: PurchaseCrop | None = None
+        self, user_id: str, draft: DocumentDraft, content: bytes, *, crop: ReceiptDocumentCrop | None = None
     ) -> PreparedDocument:
         rebuilt_image = None
         if draft.media_type in IMAGE_MEDIA_TYPES:

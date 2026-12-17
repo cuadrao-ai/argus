@@ -265,7 +265,6 @@ def test_settings_tool_emits_the_production_pairs_the_audit_reads() -> None:
     worker_pairs = _settings_tool("print", "production", "documents_worker")
     assert worker_pairs.returncode == 0, worker_pairs.stderr
     assert worker_pairs.stdout.splitlines() == [
-        "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED=false",
         "CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS=210",
         "CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS=5",
         "CUADRAO_DOCUMENT_JOBS_MAX_READS=6",

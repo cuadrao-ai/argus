@@ -144,7 +144,7 @@ def _matches(
         return "", []
     hidden = (
         "and not (i.kind='documents' and exists("
-        "select 1 from public.business_purchase_documents f"
+        "select 1 from public.business_receipt_documents f"
         " where f.space_id=i.space_id and f.parent_draft_id=i.draft_id))"
         if hide_converted_parent else ""
     )

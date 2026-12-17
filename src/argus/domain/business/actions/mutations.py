@@ -121,7 +121,7 @@ def event_at(
         event = tx.imports.event(str(ref.draft_id))
     except EventNotFound:
         raise ActionError("not_found", "business_record_not_found") from None
-    from argus.domain.business.purchase_documents import require_record
+    from argus.domain.business.receipt_documents import require_record
 
     require_record(tx, event.id)
     if event.version != ref.version:
@@ -669,8 +669,7 @@ def prepare_attachment(
         event,
         resolution={key: value for key, value in event.resolution.items() if key != "read_group"},
     )
-    from argus.domain.business.config import business_purchase_documents_enabled
-    from argus.domain.business.purchase_documents import parent_read
+    from argus.domain.business.receipt_documents import parent_read
 
     if parent_read(batch):
         return save_revision(
@@ -678,11 +677,8 @@ def prepare_attachment(
             read_purchases=(),
         )
     read = project_read(tx, event, before, source_id, batch, draft)
-    # A conflicting ordinary read keeps its observations in the saved batch
-    # and its uncertain facts in review. It cannot create the old bundle list.
-    legacy_purchases = () if business_purchase_documents_enabled() else read.purchases
     return save_revision(
-        tx, event, before, read.facts, (source_id,), actor, None, legacy_purchases,
+        tx, event, before, read.facts, (source_id,), actor, None, read.purchases,
         read.total, read.checks, batch.dgii_qr, read.bill_mark,
         document_type=read.document_type, document_type_detected=read.detected,
     )
@@ -718,7 +714,7 @@ def receipt_source(tx: ActionTransaction, draft: DocumentDraft) -> UUID:
 
 def project_read(
     tx: ActionTransaction, event: ImportEvent, before: BusinessFacts | None, source_id: UUID,
-    batch: ExtractionBatch, draft: DocumentDraft, *, selected_purchase: bool = False,
+    batch: ExtractionBatch, draft: DocumentDraft, *, selected_document: bool = False,
 ) -> AttachmentProjection:
     """The original reading, by the same projection a newly captured file uses."""
     from argus.domain.ingestion.documents.extractor import (
@@ -729,7 +725,7 @@ def project_read(
     candidates = [
         candidate for candidate in batch.candidates if candidate.evidence == "transaction"
     ]
-    refusal = None if selected_purchase else read_refusal(batch)
+    refusal = None if selected_document else read_refusal(batch)
     if refusal is not None:
         raise ActionError("invalid_input", refusal)
     if any(

@@ -15,17 +15,17 @@ from argus.domain.business.contracts.facts import (
 from argus.domain.business.receipts import draft_row
 from fastapi.testclient import TestClient
 
-SWITCH = "CUADRAO_BUSINESS_PURCHASE_DOCUMENTS_ENABLED"
+SWITCH = "CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED"
 
 
-def test_create_purchases_is_off_and_uses_no_store(
+def test_create_documents_is_off_and_uses_no_store(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(SWITCH, raising=False)
 
     response = client.post(
-        f"/api/v1/business/drafts/{uuid4()}/create-purchases",
-        json={"version": 1, "purchase_indexes": [1]},
+        f"/api/v1/business/drafts/{uuid4()}/create-documents",
+        json={"version": 1, "document_indexes": [1]},
         headers={"Idempotency-Key": str(uuid4())},
     )
     assert response.status_code == 404
@@ -33,13 +33,13 @@ def test_create_purchases_is_off_and_uses_no_store(
     assert response.headers["cache-control"] == "no-store"
 
 
-def test_create_purchases_does_not_read_anonymous_writes(
+def test_create_documents_does_not_read_anonymous_writes(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(SWITCH, "true")
     response = client.post(
-        f"/api/v1/business/drafts/{uuid4()}/create-purchases",
-        json={"version": 1, "purchase_indexes": [1]},
+        f"/api/v1/business/drafts/{uuid4()}/create-documents",
+        json={"version": 1, "document_indexes": [1]},
         headers={"Idempotency-Key": str(uuid4())},
     )
     assert response.status_code in (401, 403)
@@ -71,13 +71,13 @@ def test_parent_receipt_only_offers_its_own_actions(monkeypatch, converted):
     )
     resolution = {"business": BusinessResolution(facts=BusinessFacts()).model_dump(mode="json")}
     parent_row = dict(
-        id=parent, state="open", purchase_parent=True, purchase_count=2,
+        id=parent, state="open", document_parent=True, document_count=2,
         resolution=resolution, activity_id=None, marks={"personal": False},
         attention=None, updated_at=now, version=1, connection_id=upload,
     )
     child_row = dict(
-        parent_row, id=child, parent_draft_id=parent, purchase_index=1,
-        purchase_parent=False,
+        parent_row, id=child, parent_draft_id=parent, document_index=1,
+        document_parent=False,
     )
     monkeypatch.setattr(
         business_drafts, "linked_drafts",
@@ -99,7 +99,7 @@ def test_parent_receipt_only_offers_its_own_actions(monkeypatch, converted):
     )
     result = business_drafts.bridged(context, [base])
     shown = next(item for item in result if item["id"] == str(upload))
-    assert "_purchase_parent" not in shown
+    assert "_document_parent" not in shown
     actions = (
         "personal_editable", "document_type_editable", "enterable",
         "preparable", "join_available", "restore_available",
@@ -128,13 +128,14 @@ def test_parent_list_drops_a_duplicate_whose_other_document_is_gone(monkeypatch)
         event={child: child_event, other: dismissed}.__getitem__,
         observations=lambda _: [],
     ))
-    monkeypatch.setattr(dossier.purchase_evidence, "creations", lambda *_: {1: UUID(child)})
-    monkeypatch.setattr(dossier.purchase_evidence, "create_available", lambda *_, **__: False)
-    monkeypatch.setattr(listos, "draft_standings", lambda *_: {})
+    monkeypatch.setattr(dossier.document_evidence, "creations", lambda *_: {1: UUID(child)})
+    monkeypatch.setattr(dossier.document_evidence, "create_available", lambda *_, **__: False)
+    monkeypatch.setattr(dossier, "draft_arrivals", lambda *_: {})
+    monkeypatch.setattr(listos, "bandeja_draft_standings", lambda *_: {})
     receipt = SimpleNamespace(merchant=None, occurred_on=None, total=None, currency=None)
-    source = SimpleNamespace(read=SimpleNamespace(purchases=[SimpleNamespace(page=1, receipt=receipt)]))
-    result = dossier._purchase_list(tx, SimpleNamespace(id=parent, state="open"), source)
-    [entry] = result.purchases
+    source = SimpleNamespace(read=SimpleNamespace(receipt_documents=[SimpleNamespace(page=1, receipt=receipt)]))
+    result = dossier._document_list(tx, SimpleNamespace(id=parent, state="open"), source)
+    [entry] = result.documents
     assert entry.bandeja_group.reason == "check_details"
 
 
@@ -161,5 +162,5 @@ def test_legacy_purchases_keep_evidence_without_the_split_reason(monkeypatch, st
     )
     assert read.unrecorded_purchases() == 2
     if state == "open":
-        parent = draft_row(old, duplicate=False, purchase_parent=True)
+        parent = draft_row(old, duplicate=False, document_parent=True)
         assert parent["attention"] == "several_purchases"
