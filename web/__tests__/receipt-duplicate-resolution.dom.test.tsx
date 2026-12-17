@@ -315,7 +315,7 @@ test("Detalles compares channel, sender, arrival and file from both receipts", a
     await ui.flush();
     const rows = [...ui.host.querySelectorAll('[data-testid="duplicate-origin"] tbody tr')];
     assert.deepEqual(rows.map(row => row.querySelector("th")?.textContent), ["Canal", "Enviado por", "Llegada", "Archivo"]);
-    const values = (index: number) => [...rows[index].querySelectorAll("td[title]")].map(cell => cell.getAttribute("title"));
+    const values = (index: number) => [...rows[index].querySelectorAll("td")].slice(0, 2).map(cell => cell.textContent);
     assert.deepEqual(values(0), ["Carga web", "WhatsApp"]);
     assert.deepEqual(values(1), ["nueva@example.test", "anterior@example.test"]);
     assert.deepEqual(values(2), ["2026-11-04T12:00:00Z", "2026-11-03T12:00:00Z"].map(stamp => formatTimestamp(stamp, "es-419")));

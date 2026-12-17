@@ -36,6 +36,7 @@ export type WorkspaceSearchHit = Readonly<{
   id: string;
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   title: string;
+  titleIsFileName?: boolean;
   detail: string;
   amount: string | null;
   /** What the hit is, in a word on the row. */

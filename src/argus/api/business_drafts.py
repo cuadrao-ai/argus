@@ -582,7 +582,7 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
     if arrival and "received_at" in summary:
         summary["received_at"] = arrival.received_at
     if "title" in summary:
-        summary["title"] = record_title(counterparty, arrival.filename if arrival else summary.get("filename"))
+        summary.update(record_title(counterparty, arrival.filename if arrival else summary.get("filename")))
     if legacy == str(row["id"]) and not parent:
         if "document_type_editable" in summary:
             summary["document_type_editable"] = type_editable
@@ -894,7 +894,9 @@ def receipt_summary(context: BusinessContext, receipt) -> dict:  # noqa: ANN001
     return _one_receipt_view(context, receipt)
 
 
-def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | None]]:  # noqa: ANN001
+def linked_records(
+    tx, activity_ids: list[str], *, include_title_source: bool = False  # noqa: ANN001
+) -> dict[str, dict[str, str | bool | None]]:
     """Activity id to the bridge draft that recorded it and, when the draft is
     linked to exactly one receipt, that receipt. A draft linked to several
     receipts or to none names no receipt: the person opens the draft."""
@@ -942,10 +944,13 @@ def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | Non
         if typed and activity not in marks:
             facts = BusinessResolution.model_validate(typed).facts
             arrival = arrivals.get(row["draft_id"])
+            title = record_title(facts.counterparty.value, arrival.filename if arrival else None)
             marks[activity] = {
                 **record_marks(facts, row, markers),
-                "merchant": record_title(facts.counterparty.value, arrival.filename if arrival else None),
+                "merchant": title["title"],
             }
+            if include_title_source:
+                marks[activity]["title_is_file_name"] = title["title_is_file_name"]
     return {
         activity: {
             "draft_id": ids.pop() if len(ids) == 1 else None,

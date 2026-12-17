@@ -388,6 +388,7 @@ class ReceiptSummary(ReceiptPreview, _Wire):
     restore_available: bool = False
     id: str
     title: str | None
+    title_is_file_name: bool = False
     activity: ReceiptActivity | None = None
     bandeja: BandejaMembership | None = None
     bandeja_group: BandejaGroup | None = None
@@ -636,6 +637,7 @@ class SearchRow(_Wire):
     id: str
     kind: IndexKind
     title: str | None
+    title_is_file_name: bool = False
     label: BandejaLabel | None
     amount: str | None
     currency: str | None

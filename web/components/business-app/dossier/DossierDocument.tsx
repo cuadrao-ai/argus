@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -202,7 +203,7 @@ function DocumentFoot({ file, download }: { file: DossierFile; download?: (name:
       <span className={styles.docName}>
         {file.supporting ? <><span>{t("business.dossier.supporting.document_label")}</span><span aria-hidden="true">·</span></> : null}
         {Icon && file.channel ? <><Icon size={15} aria-hidden="true" className="shrink-0" /><span className="whitespace-nowrap" data-testid="receipt-source-channel">{file.channel === "email" ? t("business.dossier.arrived_by_email", "Arrived by email") : channelLabel(file.channel)}{file.channel === "email" && firstEmail ? <>{" · "}{seeEmail(t("business.dossier.see_email", "See email"), "receipt-see-email")}</> : null}</span><span aria-hidden="true">·</span></> : null}
-        <span className={styles.docFile} title={name}>{name}</span>
+        <CutText wrapOnTouch fileName text={name} className={styles.docFile} />
       </span>
       {download ? <button type="button" data-receipt-download={name} onClick={() => download(name)} className={styles.docLink} aria-label={t("business.dossier.document.download", { name })}><Download size={16} aria-hidden="true" />{t("business.review.download", "Download")}</button> : null}
     </div>
@@ -238,7 +239,7 @@ export default function DossierDocument({ file, parts = [], children, extra, rea
       {supporting.length > 0 && onPick ? <div role="group" aria-label={t("business.dossier.supporting.document_selector")} className={`${styles.docStrip} [&_button]:rounded-item`}>
         <button type="button" aria-pressed={!selected} onClick={() => onPick(null)}>{t("business.dossier.supporting.receipt_label")}</button>
         {supporting.map(item => <button type="button" key={item.source_id} aria-pressed={selected?.source_id === item.source_id}
-          title={item.filename ?? undefined} onClick={() => onPick(item.source_id)}>{item.filename ?? t("business.document_delete.unnamed")}</button>)}
+          onClick={() => onPick(item.source_id)}><CutText wrapOnTouch inAction fileName text={item.filename ?? t("business.document_delete.unnamed")} className="block truncate" /></button>)}
       </div> : null}
       {!selected && parts.length > 1 ? <div className={styles.docParts} data-testid="dossier-document-parts">
         {parts.map(({ file: part, reading: isReading }, index) => <div className={styles.docPart} key={part.id}>

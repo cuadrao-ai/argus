@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 
 from argus.domain.business.bandeja_group import Attention, bandeja_label
 from argus.domain.business.config import business_receipt_documents_enabled
@@ -98,8 +98,13 @@ def _legacy_purchase_attention() -> Attention:
     return "check_details" if business_receipt_documents_enabled() else "several_purchases"
 
 
-def record_title(counterparty: str | None, filename: str | None) -> str | None:
-    return counterparty or filename
+class RecordTitle(TypedDict):
+    title: str | None
+    title_is_file_name: bool
+
+
+def record_title(counterparty: str | None, filename: str | None) -> RecordTitle:
+    return {"title": counterparty or filename, "title_is_file_name": bool(filename and not counterparty)}
 
 
 def failure_attention(code: str) -> Attention | None:
@@ -242,7 +247,7 @@ class Receipt:
         read = (self.review.evidence or {}).get("receipt")
         return {
             "id": self.id,
-            "title": record_title(read.get("merchant") if read else None, origin.filename),
+            **record_title(read.get("merchant") if read else None, origin.filename),
             **origin.model_dump(),
             "email_delivery_ids": list(self.email_delivery_ids),
             "email_original": self.email_original,

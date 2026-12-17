@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import { Check, Eye, File, Loader2, Pencil, Unlink, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -235,7 +236,7 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
           return (
             <li key={file.source_id} className={`group rounded-item ${annotation.supportFile}`} data-selected={selected || undefined} data-pending-purge={Boolean(purge) || undefined}>
               <File size={16} className={styles.icon} aria-hidden="true" />
-              <span className={annotation.filename} title={name}>{name}</span>
+              <CutText wrapOnTouch fileName text={name} className={annotation.filename} />
               {file.size_bytes != null ? <span className={annotation.status}>{dossierFileSize(file.size_bytes, locale)}</span> : null}
               <span className={purge ? annotation.fileActions : `${annotation.fileActions} ${pointer.rowActions}`}>
                 {viewableFiles?.some(item => item.source_id === file.source_id) && onViewFile ? <button type="button" className={styles.pen} title={t("business.dossier.supporting.view")} aria-label={t("business.dossier.supporting.view_named", { name })} aria-pressed={selected} onClick={() => onViewFile(file.source_id)}><Eye size={16} aria-hidden="true" /></button> : null}

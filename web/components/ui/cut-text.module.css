@@ -1,0 +1,3 @@
+@media (pointer:coarse) {
+  span.wrapOnTouch { white-space:normal; overflow-wrap:anywhere; text-overflow:clip; }
+}

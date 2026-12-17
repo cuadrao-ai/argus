@@ -10547,6 +10547,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -12635,6 +12639,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -17404,6 +17412,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         activity:
           anyOf:
           - $ref: '#/components/schemas/ReceiptActivity'
@@ -18083,6 +18095,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         activity:
           anyOf:
           - $ref: '#/components/schemas/ReceiptActivity'
@@ -20007,6 +20023,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        title_is_file_name:
+          type: boolean
+          default: false
+          description: The displayed title comes from the original file name.
         label:
           anyOf:
           - type: string

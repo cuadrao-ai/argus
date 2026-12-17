@@ -390,9 +390,9 @@ function DrawerPanel({
           </button>
         ) : null}
         <div className={bare ? "sr-only" : "min-w-0 flex-1 pt-2.5"}>
-          <h2 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className={`${titleClassName ?? ""} rounded-mark font-display ${headerSize === "large" ? "text-[21px]" : "text-[17px]"} font-medium text-black focus:outline-none ${FOCUS_RING} dark:text-white ${titleIcon ? "flex items-center gap-2" : ""}`}>{titleIcon ? <span aria-hidden="true" className="flex shrink-0">{titleIcon}</span> : null}{title}</h2>
+          <h2 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className={`${titleClassName ?? ""} min-w-0 [overflow-wrap:anywhere] rounded-mark font-display ${headerSize === "large" ? "text-[21px]" : "text-[17px]"} font-medium text-black focus:outline-none ${FOCUS_RING} dark:text-white ${titleIcon ? "flex items-center gap-2" : ""}`}>{titleIcon ? <span aria-hidden="true" className="flex shrink-0">{titleIcon}</span> : null}{title}</h2>
           {/* A summary slot another component portals into takes no room while it is empty. */}
-          {summary ? <div className={`mt-1 ${headerSize === "large" ? "text-[14px]" : "text-[13px]"} text-[#56635e] has-[>[data-header-slot]:empty]:hidden dark:text-white/70`}>{summary}</div> : null}
+          {summary ? <div className={`mt-1 min-w-0 [overflow-wrap:anywhere] ${headerSize === "large" ? "text-[14px]" : "text-[13px]"} text-[#56635e] has-[>[data-header-slot]:empty]:hidden dark:text-white/70`}>{summary}</div> : null}
         </div>
         {headerActions}
         {expansion ? (

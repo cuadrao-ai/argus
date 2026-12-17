@@ -20,7 +20,7 @@ export default function ReceptionApprovalFailure({ failed, attempted, onRetry, o
   const why = ({ kind, code }: ListoFailure) => word(`refused.${kind === "unknown" ? "unknown" : REFUSAL_KEY[code ?? ""] ?? "other"}`);
   return <div className={styles.approvalFailure} role="alert" data-testid="reception-approval-failure">
     <p>{word("approve_failed", { count: failed.length, total: attempted })}{reference ? <span className="ml-2 inline-flex align-middle"><ReferenceCode reference={reference} /></span> : null}</p>
-    <ul>{failed.map(failure => <li key={failure.target.rowId} data-testid="reception-approval-failed-row"><span>{failure.target.title}</span><span className={styles.approvalWhy}>{why(failure)}</span></li>)}</ul>
+    <ul>{failed.map(failure => <li key={failure.target.rowId} data-testid="reception-approval-failed-row"><span className="min-w-0 [overflow-wrap:anywhere]">{failure.target.title}</span><span className={styles.approvalWhy}>{why(failure)}</span></li>)}</ul>
     <div className={styles.approvalFailureActions}>
       {failed.some(failure => failure.kind === "unknown") ? <button type="button" className={quietButtonClass} onClick={onRetry}>{t("common.retry")}</button> : null}
       <button type="button" className={quietButtonClass} onClick={onDismiss}>{t("common.close")}</button>

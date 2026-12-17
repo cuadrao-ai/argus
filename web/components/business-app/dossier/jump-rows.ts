@@ -40,6 +40,7 @@ export function useJumpRows(receiptIds: readonly string[]): { rows: JumpRow[] | 
       return receipt ? [{
         id,
         name: receipt.title ?? t("business.document_delete.unnamed"),
+        fileName: receipt.title_is_file_name,
         label: receipt.bandeja_group?.label ?? null,
         unopened: receipt.activity?.unread === true,
         wait: formatRelativeTime(receipt.received_at, locale),

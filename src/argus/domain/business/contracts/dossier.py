@@ -459,6 +459,7 @@ class BusinessDossier(RecordContext, DetailReadiness):
     original_connection_id: UUID | None = None
     origin: RecordOrigin | None = None
     title: str | None = None
+    title_is_file_name: bool = False
     deleted: DeletedDocument | None = None
     delete_available: bool = False
     restore_available: bool = False

@@ -1,5 +1,6 @@
 "use client";
 
+import CutText from "@/components/ui/CutText";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { profileSubmenuClass } from "@/components/sidebar/profileMenuPlacement";
@@ -237,7 +238,7 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, ch
         {badge}
         {collapsed ? <span className="sr-only" data-testid="business-current-name">{name}</span> : (
           <span className="min-w-0 flex-1">
-            <span data-testid="business-current-name" className="block truncate whitespace-nowrap text-[16px] font-medium leading-6 text-[#172b26] dark:text-white">{name}</span>
+            <CutText wrapOnTouch inAction text={name} data-testid="business-current-name" className="block truncate whitespace-nowrap text-[16px] font-medium leading-6 text-[#172b26] dark:text-white" />
           </span>
         )}
       </button></Tooltip> : (
@@ -254,7 +255,7 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, ch
         {badge}
         {collapsed ? <span className="sr-only" data-testid="business-current-name">{name}</span> : (
           <span className="min-w-0 flex-1">
-            <span data-testid="business-current-name" className="block truncate whitespace-nowrap text-[16px] font-medium leading-6 text-[#172b26] dark:text-white">{name}</span>
+            <CutText wrapOnTouch inAction text={name} data-testid="business-current-name" className="block truncate whitespace-nowrap text-[16px] font-medium leading-6 text-[#172b26] dark:text-white" />
           </span>
         )}
       </button>
@@ -277,5 +278,5 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, ch
 }
 
 function ClosedRow({ space, name, onChoose }: { space: ClosedGrantedSpace; name: string; onChoose: () => void }) {
-  return <button type="button" role="menuitem" onClick={onChoose} className="block min-h-11 w-full rounded-item px-2 py-2 text-left text-[14px] text-[#56635e] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49] dark:text-white/70 dark:hover:bg-white/5">{name}<span className="block text-[12px]">{useClosedDeadline(space)}</span></button>;
+  return <button type="button" role="menuitem" onClick={onChoose} className="block min-h-11 w-full rounded-item px-2 py-2 text-left text-[14px] text-[#56635e] [overflow-wrap:anywhere] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49] dark:text-white/70 dark:hover:bg-white/5">{name}<span className="block text-[12px]">{useClosedDeadline(space)}</span></button>;
 }

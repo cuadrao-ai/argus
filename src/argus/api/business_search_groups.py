@@ -153,7 +153,7 @@ def search_groups(
         titles = _names(tx, space_id, found)
         records = [hit.record_id for kind in RECORDS for hit in found[kind].rows]
         # A record a draft recorded takes its title from it, through record_title.
-        linked = linked_records(tx, records)
+        linked = linked_records(tx, records, include_title_source=True)
     titles |= {activity: link.get("merchant") for activity, link in linked.items()}
     titles |= _unnamed_records(context, [id_ for id_ in records if id_ not in linked])
     documents = found["documents"].rows
@@ -177,6 +177,11 @@ def search_groups(
             "id": hit.record_id,
             "kind": kind,
             "title": titles.get(hit.record_id),
+            "title_is_file_name": (
+                view.get("title_is_file_name", False)
+                if kind == "documents"
+                else linked.get(hit.record_id, {}).get("title_is_file_name", False)
+            ),
             "label": (view.get("bandeja_group") or {}).get("label"),
             "amount": _amount(hit),
             "media_type": media_types.get(receipt_id) if receipt_id else None,
