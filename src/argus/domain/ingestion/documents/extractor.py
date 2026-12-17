@@ -165,6 +165,7 @@ Follow these steps in order.
      at most 12, and a Spanish month name, full or abbreviated, in any letter case,
      is the month. When the parts do not decide it, the order is day/month/year,
      the normal order on Dominican receipts.
+   - A Spanish month abbreviation followed by D/YYYY (e.g. "abr. 1/2026") means day D of that month in that year.
    - A two-digit year "yy" means 20yy. Read the year exactly as printed. Never
      assume a year and never default to the current year.
 

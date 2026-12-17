@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 from argus.domain.ingestion.documents.extractor import (
+    _PROMPT,
     batch_from_result,
     candidates_from_result,
 )
@@ -9,6 +10,14 @@ from argus.domain.ingestion.documents.models import (
     DocumentExtractionError,
     ExtractionResult,
 )
+
+
+def test_issue_date_prompt_reads_month_abbreviation_before_day_and_year():
+    issue_date = _PROMPT.split("5. Issue date.", 1)[1].split("6. Amounts.", 1)[0]
+    assert (
+        'A Spanish month abbreviation followed by D/YYYY (e.g. "abr. 1/2026") '
+        "means day D of that month in that year."
+    ) in issue_date
 
 
 def result(**changes):
