@@ -18,7 +18,8 @@ export type BackgroundAccept = Readonly<{
   session: number;
   grant: string | null;
   draftId: string;
-  receiptId: string;
+  /** Null when this review went to a draft directly, not to the original upload. */
+  receiptId: string | null;
   title: string;
   /** Null while the approval is out; otherwise the existing line that says why it did not record. */
   failure: null | { text: "business.dossier.approval_failed" | "business.dossier.outcome_unknown"; reference?: string };

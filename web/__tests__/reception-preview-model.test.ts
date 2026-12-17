@@ -163,3 +163,14 @@ test("delivery exception uses its sole filename when the subject is absent", asy
   assert.equal(receptionDocumentTitle({ ...row, email: { ...row.email, delivery } }, labels), "pedido.zip");
   assert.equal(receptionDocumentTitle({ ...row, email: { standing: "no_receipt", delivery: { ...delivery, parts: [] } } }, labels), "Correo recibido");
 });
+
+test("children with equal arrival times keep their scan order, not their UUID order", async () => {
+  const { receipts } = await sample();
+  const sameTime = { ...receipts[0], email_original: false, received_at: "2026-12-16T13:00:00Z" };
+  const items = [
+    { ...sameTime, id: "z-first", source_receipt_id: "scan" },
+    { ...sameTime, id: "a-second", source_receipt_id: "scan" },
+    { ...sameTime, id: "r-other" },
+  ];
+  assert.deepEqual(receptionRows(items, [], []).map(row => row.id), ["r-other", "z-first", "a-second"]);
+});

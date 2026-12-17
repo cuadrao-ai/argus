@@ -46,7 +46,7 @@ const parent = {
   ],
 };
 
-async function mount(over: Partial<BusinessDossier> = {}, draftIds?: string[]) {
+async function mount(over: Partial<BusinessDossier> = {}, draftIds?: string[], scope: "batch" | "inbox" = "batch", refusal?: { status: number; code: string }) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
@@ -72,11 +72,11 @@ async function mount(over: Partial<BusinessDossier> = {}, draftIds?: string[]) {
       mode: "live", dossier: async (id: string) => { openedDossiers.push(id); return dossier; }, receipts: async () => [],
       receiptSource: async (id: string) => { requested.push(id); return new Blob(["pdf"], { type: "application/pdf" }); },
       dgiiFields: async () => ({ "606": [], "607": [] }), deleteDocument: async () => {}, addReceiptPart: async () => {},
-      createDocuments: async (...args: unknown[]) => { sent.push(args); return { draft_ids: ["first", "next"] }; },
+      createDocuments: async (...args: unknown[]) => { sent.push(args); if (refusal) throw refusal; return { draft_ids: ["first", "next"] }; },
     },
     records: { inbox: [], workspace: null }, guardPanel: () => () => undefined, reload: () => undefined,
     openPanel: (p: BusinessPanelState) => opened.push(p),
-    panel: { kind: "draft", draftId: dossier.draft_id, list: "inbox", reviewList: draftIds ? { scope: "batch", receiptIds: draftIds } : undefined },
+    panel: { kind: "draft", draftId: dossier.draft_id, list: "inbox", reviewList: draftIds ? { scope, receiptIds: draftIds } : undefined },
     userId: "member", revision: 0,
     chosen: { grant_id: "owner", role: "owner", space_id: dossier.space_id, permissions: ["read", "download"], capabilities: ["read", "prepare", "approve"] },
     actions: { create: [] },
@@ -103,7 +103,7 @@ test("a scan before creation uses the frame, selects all, leaves missing date an
   assert.match(ui.text(), /Varias compras en un documento/);
   assert.match(ui.text(), /1 de 2/);
   assert.equal(ui.all('[role="tab"]').length, 0);
-  assert.equal(Boolean(ui.button("Eliminar documento")), true);
+  assert.equal(ui.button("Eliminar documento")?.getAttribute("aria-label"), "Eliminar documento");
   assert.equal(Boolean(ui.button("Más") || ui.button("Aceptar")), false);
   assert.equal(ui.text().match(/Sin dato/g)?.length, 2);
   assert.deepEqual(ui.checkboxes().map(b => b.checked), [true, true, true, true]);
@@ -114,8 +114,8 @@ test("a scan before creation uses the frame, selects all, leaves missing date an
   assert.deepEqual(ui.requested, ["original"]);
 });
 
-test("none, one and several selected; only intended row indexes are sent and returned drafts own the run", async () => {
-  const ui = await mount({ document_list: parent });
+test("none, one and several selected; only intended row indexes are sent and the opening list keeps its neighbours", async () => {
+  const ui = await mount({ document_list: parent }, ["ahead", "scan", "behind"], "inbox");
   await ui.click(ui.checkboxes()[0]);
   assert.equal(ui.button("Crear documentos")?.hasAttribute("disabled"), true);
   await ui.click(ui.checkboxes()[1]);
@@ -125,7 +125,7 @@ test("none, one and several selected; only intended row indexes are sent and ret
   assert.equal(ui.sent.length, 1);
   assert.deepEqual(ui.sent[0].slice(0, 3), ["scan", 7, [1, 3]]);
   assert.equal(typeof ui.sent[0][3], "string");
-  assert.deepEqual(ui.opened, [{ kind: "draft", draftId: "first", list: "inbox", reviewList: { scope: "batch", receiptIds: ["first", "next"] } }]);
+  assert.deepEqual(ui.opened, [{ kind: "draft", draftId: "first", list: "inbox", reviewList: { scope: "inbox", receiptIds: ["ahead", "first", "next", "behind"], replacing: "scan" } }]);
 });
 
 test("read-only answers still show all purchases and allow moving between pages without selection or actions", async () => {
@@ -146,8 +146,11 @@ test("the converted parent links created documents and only still-available rows
   assert.doesNotMatch(ui.text(), /Necesita atención|Eliminar documento|1 de 2/);
   assert.match(ui.text(), /Aceptado/);
   assert.match(ui.text(), /Listo para aceptar/);
-  assert.match(ui.text(), /Crear 1 documento/);
-  assert.equal(ui.checkboxes().length, 2);
+  assert.equal(ui.button("Crear documentos")?.hasAttribute("disabled"), true);
+  assert.deepEqual(ui.checkboxes().map(b => b.checked), [false, false]);
+  assert.equal(ui.all('li [data-checkbox-slot]').length, 2);
+  await ui.click(ui.checkboxes()[1]);
+  assert.equal(ui.button("Crear 1 documento")?.hasAttribute("disabled"), false);
   await ui.click(ui.buttons().find(b => b.textContent?.includes("Uno")));
   assert.equal(ui.opened.at(-1)?.kind, "draft");
   assert.equal((ui.opened.at(-1) as { draftId: string }).draftId, "first");
@@ -160,9 +163,11 @@ test("the first created document remains an ordinary dossier with a single file,
   assert.match(ui.text(), /Venta/);
   assert.equal(pages.at(-1), 2);
   assert.equal(Boolean(ui.button("Esta compra")), true);
+  assert.equal(ui.all('[data-testid="receipt-viewer-toolbar"]')[0]?.classList.contains("absolute"), false);
   await ui.click(ui.button("Original"));
   assert.deepEqual(ui.requested, ["original"]);
   assert.equal(ui.all("[data-receipt-spotlight]").length, 1);
+  assert.equal(ui.button("Dos")?.className.includes("hover:ring-"), false);
   await ui.click(ui.button("Página anterior"));
   assert.equal(ui.all("[data-receipt-spotlight]").length, 0);
   await ui.click(ui.button("Página siguiente"));
@@ -209,4 +214,40 @@ test("the ordinary list still renders with no create action when the dossier car
   assert.match(ui.text(), /Compras leídas en este documento/);
   assert.match(ui.text(), /Uno/);
   assert.doesNotMatch(ui.text(), /Crear|Esta compra/);
+});
+
+test("the parent delete is offered only by the dossier, not the converted marker", async () => {
+  const ui = await mount({ document_list: { ...parent, converted: true }, delete_available: true });
+  assert.equal(ui.button("Eliminar documento")?.getAttribute("aria-label"), "Eliminar documento");
+});
+
+test("creating from a standalone link does not invent a batch", async () => {
+  const ui = await mount({ document_list: parent });
+  await ui.click(ui.button("Crear 3 documentos"));
+  assert.deepEqual(ui.opened, [{ kind: "draft", draftId: "first", list: "inbox" }]);
+});
+
+test("a refused Crear keeps the person's choices and does not reread the record as if it were stale", async () => {
+  const ui = await mount({ document_list: parent }, undefined, "batch", { status: 422, code: "business_draft_not_open" });
+  await ui.click(ui.checkboxes()[1]);
+  await ui.click(ui.button("Crear 2 documentos"));
+  assert.match(ui.text(), /No se pudo completar esta acción\. Consulta el registro actual antes de intentarlo de nuevo\./);
+  assert.doesNotMatch(ui.text(), /Este registro cambió|No pudimos cargar todo el contenido/);
+  assert.deepEqual(ui.checkboxes().slice(1).map(box => box.checked), [false, true, true]);
+  assert.deepEqual(ui.openedDossiers, ["scan"]);
+});
+
+test("a stale Crear uses the Unificar conflict line and rereads the record", async () => {
+  const ui = await mount({ document_list: parent }, undefined, "batch", { status: 409, code: "stale_version" });
+  await ui.click(ui.button("Crear 3 documentos"));
+  assert.match(ui.text(), /Este registro cambió/);
+  assert.deepEqual(ui.openedDossiers, ["scan", "scan"]);
+});
+
+test("Crear uses the Unificar words for a named part error", async () => {
+  const ui = await mount({ document_list: parent }, undefined, "batch", { status: 422, code: "business_parts_file_already_linked" });
+  await ui.click(ui.button("Crear 3 documentos"));
+  const i18n = await translate("es-419");
+  assert.equal(ui.all('[role="alert"]')[0]?.textContent, i18n.t("business.intake.replayed"));
+  assert.deepEqual(ui.openedDossiers, ["scan"]);
 });

@@ -57,7 +57,7 @@ type StageProps = { file: DossierFile; reading: boolean; read?: ReadReceiptFile;
 function FileStage({ file, reading, read, addedPart, framing }: StageProps) {
   const { current, reload, takeCopy } = useReceiptSource(file, read, addedPart ? reading : undefined);
   return <>
-    <div className={`${styles.docFill} ${motion.stage}`} data-testid="receipt-original-source">
+    <div className={`${styles.docFill} ${motion.stage} ${framing?.separateControls ? compareStyles.frameFill : ""}`} data-testid="receipt-original-source">
       <FilePreview framing={framing} openOriginal={takeCopy} file={file} current={current} reload={reload} reading={reading} />
     </div>
     <DocumentFoot file={file} download={takeCopy} />
@@ -141,14 +141,14 @@ function CompareFrames({ origin, onSibling, ...stage }: OneDocument) {
   const [side, setSide] = useState<CompareSide>("document");
   const [page, setPage] = useState(origin.page);
   return <div className={`${compareStyles.document} flex-1`}>
-    <div className={`rounded-full ${compareStyles.sides}`}>
+    <div className={`rounded-full ${compareStyles.frameSides}`}>
       <SegmentedControl label={t("business.dossier.document.region")} value={side} onChange={next => { setSide(next); setPage(origin.page); }} segments={[
         { key: "document" as const, label: t("business.receipt_documents.this") },
         { key: "other" as const, label: t("business.receipt_documents.original") },
       ]} />
     </div>
     <FileStage {...stage} framing={{
-      page, onPage: setPage, onSibling,
+      page, onPage: setPage, onSibling, separateControls: true,
       original: side === "other" ? origin : undefined,
       crop: side === "document" && page === origin.page ? origin.area : undefined,
     }} />

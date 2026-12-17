@@ -37,9 +37,10 @@ type Options = {
   hold?: "approval" | "bandeja" | "next-dossier";
   nextUnavailable?: "dossier";
   bandejaFails?: boolean;
+  bundle?: boolean;
 };
 
-async function mount({ width = 800, strict = false, role = "owner", refuse = null, unrecorded, hold, bandejaFails = false, nextUnavailable }: Options = {}) {
+async function mount({ width = 800, strict = false, role = "owner", refuse = null, unrecorded, hold, bandejaFails = false, nextUnavailable, bundle = false }: Options = {}) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act, StrictMode, Fragment } = await import("react");
   const Boundary = strict ? StrictMode : Fragment;
@@ -86,6 +87,20 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
       { ...structuredClone(ready), draft_id: item.draft_id!, title: item.merchant, capabilities: capabilities as BusinessDossier["capabilities"], facts: { ...ready.facts, counterparty: { ...ready.facts.counterparty, state: "known", value: item.merchant! } } as BusinessDossier["facts"] },
     ]),
   );
+  const bundleId = "rcpt-dos";
+  const parentDraft = "draft-rcpt-dos";
+  const childIds = ["child-z", "child-a"];
+  const namesInScan = ["Compra primera", "Compra segunda"];
+  const draftsInScan = namesInScan.map((merchant, index) => ({
+    index: index + 1, page: 1, merchant, amount: "200", currency: "DOP", occurred_on: "2026-12-14",
+  }));
+  if (bundle) {
+    receipts = receipts.map(item => ({
+      ...item, received_at: item.id === "rcpt-uno" ? "2026-12-16T11:00:00Z" : item.id === bundleId ? "2026-12-16T10:00:00Z" : "2026-12-16T09:00:00Z",
+    }));
+    const original = dossiers.get(parentDraft)!;
+    dossiers.set(parentDraft, { ...original, origin: null, title: "Dos", document_list: { create_available: true, converted: false, documents: draftsInScan } });
+  }
   const removed = new Map<string, "eliminados" | "purged">();
   const pending = () => receipts.filter((item) => item.status !== "confirmed" && !removed.has(item.draft_id ?? ""));
   const approvals: [string, number, string][] = [];
@@ -129,6 +144,26 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
       if (id === "draft-rcpt-dos" && nextUnavailable === "dossier") throw Object.assign(new Error("unavailable"), { status: 503 });
       if (removed.get(id) === "purged") throw Object.assign(new Error("gone"), { status: 404, code: "business_record_not_found" });
       return structuredClone(dossiers.get(id)!);
+    },
+    createDocuments: async (id: string, _version: number, indexes: number[]) => {
+      assert.equal(id, parentDraft);
+      assert.deepEqual(indexes, [1, 2]);
+      const parent = receipts.find(item => item.id === bundleId)!;
+      const children = draftsInScan.map((entry, index) => {
+        const draftId = childIds[index];
+        const peer = 1 - index;
+        dossiers.set(draftId, {
+          ...structuredClone(ready), draft_id: draftId, title: entry.merchant,
+          document_origin: {
+            parent_draft_id: parentDraft, page: entry.page, index: entry.index, count: 2, area: null,
+            siblings: [{ draft_id: childIds[peer], name: namesInScan[peer], page: entry.page, area: null }],
+          },
+        });
+        return { ...parent, id: draftId, draft_id: draftId, title: entry.merchant, merchant: entry.merchant, source_receipt_id: bundleId,
+          bandeja_group: { ...parent.bandeja_group!, draft_id: draftId, version: ready.version } };
+      });
+      receipts = receipts.flatMap(item => item.id === bundleId ? children : [item]);
+      return { draft_ids: childIds };
     },
     approveDraft: async (id: string, version: number, key: string) => {
       approvals.push([id, version, key]);
@@ -211,9 +246,9 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
       const current = dossiers.get(draftId)!;
       if (how === "eliminados") dossiers.set(draftId, { ...current, version: current.version + 1, deleted: { actor: { actor_id: "b", display_name: "Marta", shown_as: "name" }, at: "2026-12-05T10:00:00Z", purge_at: "2027-01-04T10:00:00Z", key: "k", previous_state: { state: "open", group: "attention" } } } as BusinessDossier);
     },
-    release: async () => {
+    release: async (done: () => boolean = () => false) => {
       await act(async () => release());
-      await settle(() => false);
+      await settle(done);
     },
   };
 }
@@ -681,4 +716,39 @@ describe("opening and moving between records from the list on screen", () => {
       assert.equal(page.pageReads(), lists, "the card asked the server for nothing");
     } finally { await page.act(async () => page.root.unmount()); }
   });
+});
+
+test("Crear keeps the Bandeja position, arrows and Aceptar y siguiente; a refusal opens the failed child", async () => {
+  const page = await mount({ width: 390, bundle: true, refuse: { status: 422, code: "unresolved_facts" }, hold: "approval" });
+  const place = () => page.host.querySelector('[data-testid="receipt-place"]')?.textContent?.trim();
+  const go = (key: string) => [...page.host.querySelectorAll<HTMLButtonElement>('[data-testid="receipt-place"] button')]
+    .find(button => button.getAttribute("aria-keyshortcuts")?.includes(key));
+  try {
+    await page.act(async () => page.workspace().openPanel({ kind: "inbox" }));
+    await page.settle(() => receptionRows(page.host).length === 3);
+    const parent = receptionRows(page.host).find(row => row.textContent?.includes("Dos"));
+    const open = parent?.querySelector("button");
+    if (!open) throw new Error("the parent row is not on screen");
+    await page.act(async () => open.click());
+    await page.settle(() => page.button("Crear 2 documentos") !== null);
+    assert.equal(place(), "2 de 3");
+    await page.click("Crear 2 documentos", () => page.heading() === "Compra primera");
+    assert.equal(place(), "2 de 4");
+    assert.equal(go("ArrowUp")?.disabled, false);
+    assert.equal(go("ArrowDown")?.disabled, false);
+    const reads = page.receiptReads();
+    await page.click("Aceptar y siguiente", () => page.heading() === "Compra segunda");
+    assert.equal(place(), "3 de 4");
+    assert.equal(page.approvals[0][0], "child-z");
+    const failure = () => page.host.querySelector('[data-testid="accept-failed"]');
+    await page.release(() => Boolean(failure()));
+    assert.match(failure()?.textContent ?? "", /Compra primera/);
+    const returnToFailed = [...(failure()?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Abrir registro");
+    if (!returnToFailed) throw new Error("the failed document has no open button");
+    await page.act(async () => returnToFailed.click());
+    await page.settle(() => page.heading() === "Compra primera");
+    const target = page.panel();
+    assert.equal(target.kind === "draft" && target.draftId, "child-z");
+    assert.equal(page.receiptReads(), reads, "neither child opened through a receipt read");
+  } finally { await page.act(async () => page.root.unmount()); }
 });

@@ -15,6 +15,7 @@ import ReceiptReviewFrame from "./ReceiptReviewFrame";
 import { DossierCompareDocument, type CompareSide } from "./dossier/DossierDocument";
 import { DossierCard } from "./dossier/DossierParts";
 import { sentByName, type SentBy } from "@/lib/sent-by";
+import { receiptTarget } from "./dossier/held-rows";
 import { useBusiness } from "./BusinessWorkspace";
 import { DOCUMENT_REMOVED, useWorkspaceChanged } from "./workspace-changes";
 import type { DossierTab } from "./dossier-attention";
@@ -185,7 +186,7 @@ export function ReceiptDuplicateCompare({ dossier, candidate, busy = false, onBa
             changed(DOCUMENT_REMOVED);
             showToast({ kind: "success", text: t("business.document_delete.restored") });
           } catch {
-            openPanel({ kind: "draft", draftId: next.draft_id });
+            openPanel(receiptTarget(next.draft_id, { receipt_id: null, draft_id: next.draft_id }));
           }
         } : undefined;
         onDeleted(next);

@@ -6,6 +6,7 @@ import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { useBusiness } from "../BusinessWorkspace";
 import { secondaryButtonClass } from "../business-ui";
 import { SURFACE_CARD } from "../foundation/surfaces";
+import { receiptTarget } from "./held-rows";
 import { useAcceptFailures } from "./background-accepts";
 
 /**
@@ -27,7 +28,7 @@ export function useAcceptFailureNotice(openDraftId: string | null): ReactNode {
       <button
         type="button"
         className={`${secondaryButtonClass} mt-3`}
-        onClick={() => openPanel({ kind: "receipt", receiptId: accept.receiptId, ...(origin?.reviewList ? { list: origin.list, reviewList: origin.reviewList } : {}) })}
+        onClick={() => openPanel({ ...receiptTarget(accept.draftId, { receipt_id: accept.receiptId, draft_id: accept.draftId }), ...(origin?.reviewList ? { list: origin.list, reviewList: origin.reviewList } : {}) })}
       >{t("business.search.open_record")}</button>
     </div>
   ));

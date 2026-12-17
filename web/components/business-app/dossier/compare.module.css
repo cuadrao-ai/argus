@@ -39,6 +39,10 @@
 }
 /* Where the segmented control floats over the original; the backing keeps its track solid over a page. */
 .sides { position:absolute; top:14px; left:50%; transform:translateX(-50%); z-index:2; display:flex; max-width:calc(100% - 28px); background:var(--d-card); box-shadow:0 4px 14px #172b261a; }
+/* One file seen in two framings: neither control can cover the fitted receipt. */
+.frameSides { align-self:center; flex:none; display:flex; max-width:calc(100% - 28px); margin-top:12px; background:var(--d-card); box-shadow:0 4px 14px #172b261a; }
+.frameFill { align-items:stretch; padding:8px 12px 12px; }
+
 @media (max-width:519px) {
   .table thead td:last-child { width:24%; }
   .table:not([data-origin]) td[title] { white-space:normal; overflow-wrap:anywhere; }

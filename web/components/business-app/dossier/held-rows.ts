@@ -19,8 +19,14 @@ export function useHeldRows(): () => ReadonlyMap<string, ReceiptSummary> {
 /** What the dossier needs from a row to open its prepared record: the draft and version an approval names, and the seen cursor. */
 export type RowRecord = Readonly<{ draftId: string; version: number; activity: ReceiptActivity | null }>;
 
-/** A created document opens its own dossier, even without a standing (accepted or deleted). */
-export function receiptTarget(id: string, row: ReceiptSummary | undefined) {
+type ReceiptAddress = { receipt_id: string | null; draft_id?: string | null };
+
+/** The answer names a draft or upload. A child's source receipt is a preview, never its address. */
+export function receiptTarget(id: string, row?: Pick<ReceiptSummary, "source_receipt_id"> | ReceiptAddress) {
+  if (row && "receipt_id" in row) {
+    if (row.receipt_id === null && row.draft_id) return { kind: "draft" as const, draftId: row.draft_id };
+    return { kind: "receipt" as const, receiptId: row.receipt_id ?? id };
+  }
   return row?.source_receipt_id ? { kind: "draft" as const, draftId: id } : { kind: "receipt" as const, receiptId: id };
 }
 

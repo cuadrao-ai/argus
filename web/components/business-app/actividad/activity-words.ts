@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { BusinessActivityActor } from "@/lib/business-activity-api";
 import { personName } from "@/lib/person-name";
+import { receiptTarget } from "../dossier/held-rows";
 import type { BusinessPanelState } from "../BusinessWorkspace";
 
 type Row = Readonly<{
@@ -33,7 +34,8 @@ export function activityTarget(item: Pick<Row, "action" | "object">): BusinessPa
   if (object?.purged) return null;
   if (item.action === "delete_document") return { kind: "inbox", view: "eliminados" };
   const list = item.action === "restore_document" ? { list: "inbox" as const } : {};
-  if (object?.kind === "receipt") return { kind: "receipt", receiptId: object.id, ...list };
-  if (object?.kind === "draft") return { kind: "draft", draftId: object.id, ...list };
+  if (object?.kind === "receipt" || object?.kind === "draft") {
+    return { ...receiptTarget(object.id, { receipt_id: object.kind === "receipt" ? object.id : null, draft_id: object.id }), ...list };
+  }
   return null;
 }

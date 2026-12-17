@@ -39,7 +39,7 @@ import ReceptionFilters, { ReceptionFilterChips } from "./ReceptionFilters";
 import { emptyReceptionFilters, receptionFilterMatches, receptionArrivedInPeriod, type SenderOption, type ReceptionFiltersValue } from "./reception-filters";
 import ReceptionEmptyState from "./ReceptionEmptyState";
 import { canAddRecords, quietButtonClass } from "../business-ui";
-import { listoItem, receptionDocumentTitle, receptionMatches, receptionRows, receptionIndexMatches, receptionSentBy, receptionTarget, rowDeleteTarget, rowLabel, type ReceptionRow, type ReceptionView } from "./reception-model";
+import { listoItem, receptionDocumentTitle, receptionMatches, receptionRows, admitReceptionRows, receptionRowKey as rowKey, receptionIndexMatches, receptionSentBy, receptionTarget, rowDeleteTarget, rowLabel, type ReceptionRow, type ReceptionView } from "./reception-model";
 import { bandejaAttentionCount, bandejaListoCount } from "../inbox-count";
 import ReceptionArrivalRow, { ReceptionPendingRow } from "./ReceptionArrivalRow";
 import ReceptionDeletedRow, { DeletedColumns } from "./ReceptionDeletedRow";
@@ -191,10 +191,11 @@ function ReceptionWorkspace() {
   const sourcesLine = records.notesFailure && records.emailsFailure ? "failed_notes_emails" : records.notesFailure ? "failed_notes" : "failed_emails";
   const emailUnavailable = !canRetry && records.emailsFailure?.refused;
   const latestRows = receptionRows(arrivals?.items ?? [], [...(records.notes ?? []), ...(deletedNotes.items ?? [])], records.emails ?? []);
-  const latestIds = latestRows.map(row => `${row.kind}:${row.id}`);
+  const latestIds = latestRows.map(rowKey);
   const admissionKey = latestIds.join("|");
   const { fresh, hold, arrived } = useListArrivals(list);
-  // Rows the server sends later land at the top on their own. The rows already shown keep their order, so nothing the person is looking at moves.
+  const admit = useEffectEvent((held: string[], landed: string[]) => admitReceptionRows(held, landed, latestRows));
+  // Ordinary arrivals go on top. Creating a document family fills the original's slot instead.
   useEffect(() => {
     if (pending || failed) return;
     const latest = admissionKey ? admissionKey.split("|") : [];
@@ -204,7 +205,7 @@ function ReceptionWorkspace() {
     if (!landed.length) return;
     hold();
     arrived(landed);
-    setAdmittedIds(current => current === null ? current : [...landed.filter(id => !current.includes(id)), ...current]);
+    setAdmittedIds(admit(admittedIds, landed));
   }, [pending, failed, admittedIds, admissionKey, deletedNotes.items, hold, arrived]);
   const byId = new Map(latestRows.map(row => [`${row.kind}:${row.id}`, row]));
   const rows = (admittedIds ?? latestIds).map(id => byId.get(id)).filter((row): row is ReceptionRow => !!row);
@@ -224,12 +225,14 @@ function ReceptionWorkspace() {
   // Receipts opened from the Bandeja follow the list as the server last answered it.
   const listedReceipts = matched.flatMap(row => row.kind === "receipt" ? [row.id] : []).join("|");
   const reviewList = panel.kind === "receipt" || panel.kind === "draft" ? panel.reviewList : undefined;
-  const openedFrom = reviewList?.scope === "inbox" ? reviewList.receiptIds : undefined;
+  const openedFrom = reviewList?.scope === "inbox" ? reviewList : undefined;
   const openReceipt = panel.kind === "receipt" ? panel.receiptId : panel.kind === "draft" ? panel.draftId : null;
   useEffect(() => {
     if (pending || failed || !openedFrom) return;
-    const followed = followedReceipts(openReceipt, openedFrom, listedReceipts ? listedReceipts.split("|") : []);
-    if (followed.join("|") !== openedFrom.join("|")) followReceiptList(followed);
+    const listed = listedReceipts ? listedReceipts.split("|") : [];
+    if (openedFrom.replacing && listed.includes(openedFrom.replacing)) return;
+    const followed = followedReceipts(openReceipt, openedFrom.receiptIds, listed);
+    if (openedFrom.replacing || followed.join("|") !== openedFrom.receiptIds.join("|")) followReceiptList(followed);
   }, [pending, failed, openedFrom, openReceipt, listedReceipts, followReceiptList]);
   const navigateFrom = (next: Parameters<typeof openPanel>[0]) => {
     dossierReturns.set(source, { scope, filters, query, page: currentPage, pageSize, period, admittedIds, selectedIds });
@@ -237,7 +240,6 @@ function ReceptionWorkspace() {
       ? { ...next, reviewList: { scope: "inbox", receiptIds: listedReceipts ? listedReceipts.split("|") : [] } }
       : next);
   };
-  const rowKey = (row: ReceptionRow) => `${row.kind}:${row.id}`;
   const titleOf = (row: ReceptionRow) => receptionDocumentTitle(row, { untitled: t("business.document_delete.unnamed"), pending: word("intake_pending"), exception: word("intake_exception"), text: word("text_intake") });
   const target = (row: ReceptionRow): ListoTarget[] => { const item = listoItem(row); return item ? [{ ...item, rowId: rowKey(row), title: titleOf(row) }] : []; };
   // A row that stops being Listos leaves the count and comes back if it returns; a poll never touches `selectedIds`.

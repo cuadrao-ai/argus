@@ -92,6 +92,9 @@ function ReceiptViewer({ framing, src, blob, sourceId, alt, pdf = false, reading
   const returnFocusRef = useRef<HTMLElement>(null);
   const openerKey = useRef("fullscreen");
   const overlay = presentation === "overlay";
+  const splitControls = framing?.separateControls === true;
+  const wellHeight = overlay ? "h-[calc(100dvh-84px)]"
+    : splitControls ? "h-60 min-h-24 shrink desktop:h-[460px]" : "h-[300px] desktop:h-[520px]";
   const scale = receiptScale(zoom, imageBounds, viewport, turns);
   const fitScale = receiptScale({ kind: "fit-page" }, imageBounds, viewport, turns);
   const rotated = Math.abs(turns % 2) === 1;
@@ -269,10 +272,10 @@ function ReceiptViewer({ framing, src, blob, sourceId, alt, pdf = false, reading
     ? <canvas ref={canvasRef} role="img" aria-label={t("business.transactions.pagination.page", { page })} data-page={drawnPage} className={pageClass} style={{ ...pixels, visibility: drawnPage === page && !pdfError ? "visible" : "hidden" }} />
     : <Image unoptimized draggable={false} src={src} width={image.width} height={image.height} alt={alt} onLoad={(event) => { const loaded = event.currentTarget; setImage({ width: loaded.naturalWidth, height: loaded.naturalHeight }); }} className={pageClass} style={pixels} />;
   const content = (
-    <div ref={surfaceRef} role={overlay ? "dialog" : undefined} aria-modal={overlay ? true : undefined} aria-label={alt} tabIndex={-1} onKeyDown={shortcut} className={overlay ? "fixed inset-0 z-[9000] bg-black/90 p-3" : "relative w-full"} data-testid={overlay ? "receipt-viewer-overlay" : "receipt-viewer"}>
-      <div ref={wellRef} data-viewer-focus="well" data-testid="receipt-image-zoom" data-zoom={scale} data-rotation={((turns % 4) + 4) % 4 * 90} data-fit={zoom.kind} tabIndex={0} aria-label={alt} className={`${overlay ? "h-[calc(100dvh-84px)]" : "h-[300px] desktop:h-[520px]"} w-full overflow-auto overscroll-contain rounded-item ${FOCUS_RING}`} style={{ touchAction: "none", cursor: oversize ? dragging ? "grabbing" : "grab" : "default" }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={cancelGesture} onLostPointerCapture={pointerEnd} onDoubleClick={(event) => changeZoom(scale >= 5 ? { kind: "fit-page" } : { kind: "manual", scale: Math.min(5, scale * 2) }, { x: event.clientX, y: event.clientY })}>
+    <div ref={surfaceRef} role={overlay ? "dialog" : undefined} aria-modal={overlay ? true : undefined} aria-label={alt} tabIndex={-1} onKeyDown={shortcut} className={overlay ? "fixed inset-0 z-[9000] bg-black/90 p-3" : splitControls ? "relative flex min-h-0 w-full flex-1 flex-col" : "relative w-full"} data-testid={overlay ? "receipt-viewer-overlay" : "receipt-viewer"}>
+      <div ref={wellRef} data-viewer-focus="well" data-testid="receipt-image-zoom" data-zoom={scale} data-rotation={((turns % 4) + 4) % 4 * 90} data-fit={zoom.kind} tabIndex={0} aria-label={alt} className={`${wellHeight} w-full overflow-auto overscroll-contain rounded-item ${FOCUS_RING}`} style={{ touchAction: "none", cursor: oversize ? dragging ? "grabbing" : "grab" : "default" }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={cancelGesture} onLostPointerCapture={pointerEnd} onDoubleClick={(event) => changeZoom(scale >= 5 ? { kind: "fit-page" } : { kind: "manual", scale: Math.min(5, scale * 2) }, { x: event.clientX, y: event.clientY })}>
         <div style={{ width: Math.max(width, viewport.width), height: Math.max(height, viewport.height), position: "relative" }}>
-          {framed ? <div className={`absolute overflow-hidden ${transition}`} style={{ ...paperStyle, width: imageBounds.width * scale, height: imageBounds.height * scale }}>
+          {framed ? <div data-receipt-framing="" className={`absolute overflow-hidden ${transition}`} style={{ ...paperStyle, width: imageBounds.width * scale, height: imageBounds.height * scale }}>
             {paper}
             {framing?.original && page === framing.original.page && (!pdf || drawnPage === page && !pdfError)
               ? <ReceiptSpotlight origin={framing.original} open={framing.onSibling} turns={turns} /> : null}
@@ -287,7 +290,7 @@ function ReceiptViewer({ framing, src, blob, sourceId, alt, pdf = false, reading
       {pdf && (pdfError || drawnPage !== page) ? <div className="pointer-events-none absolute inset-x-0 top-0 flex h-[calc(100%-64px)] items-center justify-center p-5 text-center">
         {pdfError ? <div className="pointer-events-auto"><p role="alert">{t("business.review.source_error")}</p><button type="button" className="min-h-11 underline" onClick={() => setAttempt(value => value + 1)}>{t("business.dossier.retry_source")}</button></div> : <DelayedSourceWell />}
       </div> : null}
-      <div className="absolute bottom-2 left-1/2 flex max-w-[calc(100%-8px)] -translate-x-1/2 items-center overflow-x-auto rounded-full border border-[#DCE0DA] bg-[#FFFEFA] p-1 dark:border-white/10 dark:bg-[#1f2225]" data-testid="receipt-viewer-toolbar">
+      <div className={`${splitControls ? "mx-auto mt-2 max-w-full shrink-0" : "absolute bottom-2 left-1/2 max-w-[calc(100%-8px)] -translate-x-1/2"} flex items-center overflow-x-auto rounded-full border border-[#DCE0DA] bg-[#FFFEFA] p-1 dark:border-white/10 dark:bg-[#1f2225]`} data-testid="receipt-viewer-toolbar">
         {pdfDocument && pdfDocument.pageCount > 1 ? <>
           <ViewerControl label={t("business.transactions.pagination.previous")} keys="" disabled={page === 1} onClick={() => setPage(page - 1)}><ChevronLeft size={18} aria-hidden="true" /></ViewerControl>
           <span className="shrink-0 text-[14px] tabular-nums" aria-live="polite">{page}/{pdfDocument.pageCount}</span>
@@ -303,7 +306,7 @@ function ReceiptViewer({ framing, src, blob, sourceId, alt, pdf = false, reading
       </div>
     </div>
   );
-  return <div ref={inlineRef} tabIndex={-1} className="w-full">{overlay ? <FullWindow surfaceRef={surfaceRef} initialFocusRef={fullScreenRef} returnFocusRef={returnFocusRef} onDismiss={closeOverlay}>{content}</FullWindow> : content}</div>;
+  return <div ref={inlineRef} tabIndex={-1} className={splitControls ? "flex min-h-0 w-full flex-col justify-center" : "w-full"}>{overlay ? <FullWindow surfaceRef={surfaceRef} initialFocusRef={fullScreenRef} returnFocusRef={returnFocusRef} onDismiss={closeOverlay}>{content}</FullWindow> : content}</div>;
 }
 
 const FullWindow = withViewportPortal(function FullWindow({ children, surfaceRef, initialFocusRef, returnFocusRef, onDismiss }: { children: React.ReactNode; surfaceRef: React.RefObject<HTMLDivElement | null>; initialFocusRef: React.RefObject<HTMLButtonElement | null>; returnFocusRef: React.RefObject<HTMLElement | null>; onDismiss: () => void }) {

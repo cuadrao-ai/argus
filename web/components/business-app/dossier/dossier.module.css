@@ -65,7 +65,11 @@
 .notices { flex:none; display:flex; flex-direction:column; gap:12px; max-height:40%; overflow:auto; padding:12px 20px; border-bottom:1px solid var(--d-line); background:var(--d-tint); }
 .stack { display:flex; flex-direction:column; gap:12px; }
 
-.card { background:var(--d-card); border:1px solid var(--d-line); border-radius:var(--radius-surface); padding:0 8px 0 16px; }
+.card { --d-card-start:16px; --d-card-end:8px; background:var(--d-card); border:1px solid var(--d-line); border-radius:var(--radius-surface); padding:0 var(--d-card-end) 0 var(--d-card-start); }
+.documentRows { margin-inline:calc(-1 * var(--d-card-start)) calc(-1 * var(--d-card-end)); }
+.documentRow { padding-inline:var(--d-card-start) calc(var(--d-card-end) * 2); }
+.documentRow:last-child { border-end-start-radius:calc(var(--radius-surface) - 1px); border-end-end-radius:calc(var(--radius-surface) - 1px); }
+.documentRow:hover, .documentRow:focus-within { background:var(--d-hover); }
 /* A card Registros opened the record at marks its own edge for a moment. */
 .card[data-landing] { animation:cardLanding 2.4s ease-out; }
 @keyframes cardLanding { from, 70% { border-color:var(--d-green); box-shadow:0 0 0 3px var(--d-ring); } }

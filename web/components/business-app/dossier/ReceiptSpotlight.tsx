@@ -9,6 +9,7 @@ export type ReceiptFraming = {
   onPage: (page: number) => void;
   original?: ReceiptDocumentOrigin;
   crop?: ReceiptArea | null;
+  separateControls?: boolean;
   onSibling?: (draftId: string) => void;
 };
 
@@ -47,7 +48,7 @@ export default function ReceiptSpotlight({ origin, open, turns }: {
         onPointerDown={event => event.stopPropagation()}
         onPointerEnter={() => lift(row.draft_id)} onPointerLeave={() => lift(null)}
         onFocus={() => lift(row.draft_id)} onBlur={() => lift(null)}
-        className="pointer-events-auto absolute cursor-pointer rounded-mark focus-visible:outline-2 hover:shadow-lg hover:ring-2 hover:ring-inset hover:ring-[#28915f]">
+        className="pointer-events-auto absolute cursor-pointer rounded-mark focus-visible:outline-2 hover:shadow-lg">
         {lifted === row.draft_id ? <span className="inline-block max-w-full truncate rounded-full bg-[#172b26] px-3 py-1 text-[13px] font-medium text-white shadow-md"
           style={{ transform: `rotate(${-turns * 90}deg)` }}>{name}</span> : null}
       </button>;
