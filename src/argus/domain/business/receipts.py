@@ -94,7 +94,7 @@ READ_REFUSAL_ATTENTION: Mapping[str, Attention] = {
 
 
 def _legacy_purchase_attention() -> Attention:
-    # Old observations stay reviewable but are not the counted Split parent.
+    # Observation lists stay reviewable but never identify a receipt-document parent.
     return "check_details" if business_receipt_documents_enabled() else "several_purchases"
 
 

@@ -2120,8 +2120,10 @@ unique parent/index link prevent a second creation, including in a race.
 A live or restorable child already occupies its index. No tax approval takes
 place here. Each draft takes its printed facts from its own receipt entry.
 Only a uniquely matched transaction row supplies direction and kind hints.
-The same detection and type edits as a single upload apply; there is no
-purchase default on the child. The route is 404 when the server switch is off.
+The type the person named on the original upload with `X-Document-Type` wins
+for each draft, as it does for a single upload. If no type was named, the
+usual detection decides. The type stays editable in review. The route is
+404 when the server switch is off.
 
 Under the switch, `GET /business/drafts/{draft_id}/dossier` can return
 `document_list` for a parent. It names the same original and the available

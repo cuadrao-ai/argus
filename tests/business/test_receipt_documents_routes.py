@@ -46,7 +46,7 @@ def test_create_documents_does_not_read_anonymous_writes(
 
 
 
-def test_seen_for_a_receipt_opens_no_extra_transaction_when_split_is_off(monkeypatch):
+def test_seen_for_a_receipt_opens_no_extra_transaction_when_receipt_documents_are_off(monkeypatch):
     monkeypatch.delenv(SWITCH, raising=False)
     store = object.__new__(business_drafts.GrantImportStore)
     store.authority = store.context = None
@@ -141,7 +141,7 @@ def test_parent_list_drops_a_duplicate_whose_other_document_is_gone(monkeypatch)
 
 
 @pytest.mark.parametrize("state", ["open", "accepted"])
-def test_legacy_purchases_keep_evidence_without_the_split_reason(monkeypatch, state):
+def test_legacy_purchases_keep_evidence_without_the_receipt_document_reason(monkeypatch, state):
     read = BusinessResolution(
         facts=BusinessFacts(), read_total="170.00",
         read_purchases=(

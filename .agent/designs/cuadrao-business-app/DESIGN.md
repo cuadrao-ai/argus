@@ -1940,6 +1940,8 @@ every role. Unchecked purchases are not created; there is no warning.
 
 The first created document opens in the existing dossier. Normal tabs, counts,
 arrows, type detection and editing, acceptance and duplicate handling apply.
+If the person chose a type when uploading, each created document starts with
+that type. It is not taken from the file's header.
 «Esta compra» shows the document's area or, when there is no reliable area, its page. «Original»
 shows the whole page. The purchase is lit with a green ring and the rest
 of the page is dimmed. Switching to «Original» zooms out in place, with no

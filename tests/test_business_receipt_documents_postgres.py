@@ -49,6 +49,7 @@ def _stub_receipts(world, monkeypatch: pytest.MonkeyPatch, documents: list[dict]
 
 def _source(
     world, monkeypatch, faker: Faker, *, last_area=True, first_merchant: str | None = None,
+    document_type: str | None = None,
 ) -> tuple[str, str, list[str]]:
     names = [first_merchant or faker.company(), faker.company(), faker.company()]
     documents = [
@@ -71,7 +72,17 @@ def _source(
         documents[-1]["area"] = None
     _stub_receipts(world, monkeypatch, documents)
     inbox._set_read(world, 47, {})
-    receipt = inbox._upload(world, inbox.RECEIPT).json()["id"]
+    headers = {
+        **world.alice.headers, "Content-Type": "image/png",
+        "Idempotency-Key": str(uuid4()), "X-Document-Filename": "recibo.png",
+    }
+    if document_type is not None:
+        headers["X-Document-Type"] = document_type
+    uploaded = world.client.post(
+        f"{inbox.API}/business/receipts", content=inbox.RECEIPT, headers=headers,
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    receipt = uploaded.json()["id"]
     return receipt, inbox._named_draft(world, receipt), names
 
 
@@ -128,6 +139,27 @@ def test_parent_has_no_fiscal_facts_and_selected_children_replace_its_row(
     assert rig.stub.calls == [receipt]
     later = _create(rig, parent, updated["version"], [2])
     assert later.status_code == 200, later.text
+    assert rig.stub.calls == [receipt]
+
+
+@pytest.mark.usefixtures("feature")
+def test_named_sale_at_upload_reaches_every_created_document_without_header_facts(
+    rig, monkeypatch, faker,
+):
+    assert inbox._get(rig, "/business/fiscal-profile")["tax_id"] is None
+    receipt, parent, _ = _source(rig, monkeypatch, faker, document_type="venta")
+
+    made = _create(rig, parent, _dossier(rig, parent)["version"], [1, 2])
+    assert made.status_code == 200, made.text
+    children = [_dossier(rig, draft) for draft in made.json()["draft_ids"]]
+    assert [(child["document_type"], child["document_type_detected"]) for child in children] == [
+        ("venta", False), ("venta", False),
+    ]
+    assert [child["facts"]["kind"]["value"] for child in children] == ["income", "income"]
+    assert [Decimal(child["facts"]["amount"]["value"]) for child in children] == [100, 200]
+    assert [child["facts"]["fiscal"]["ncf"]["value"] for child in children] == [
+        "B0100000050", "B0100000051",
+    ]
     assert rig.stub.calls == [receipt]
 
 
@@ -259,7 +291,7 @@ def test_deleting_and_restoring_a_child_only_changes_that_child(rig, monkeypatch
 
 
 @pytest.mark.usefixtures("feature")
-def test_parent_list_and_bandeja_agree_after_a_duplicate_warning_is_settled(
+def test_parent_list_and_bandeja_clear_duplicate_warning_when_the_earlier_record_is_deleted(
     rig, monkeypatch, faker,
 ):
     merchant = faker.company()
@@ -419,7 +451,7 @@ def test_an_area_enables_add_part_and_a_page_only_child_cannot_send_its_neighbor
 
 
 
-def test_the_base_seen_writer_runs_unchanged_after_the_split_migration(rig):
+def test_the_base_seen_writer_runs_unchanged_after_the_receipt_documents_migration(rig):
     receipt = inbox._read(rig)
     with Connection.connect(inbox.shared.DSN) as db:
         for cursor in ("0" * 64, "1" * 64):

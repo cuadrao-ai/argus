@@ -319,7 +319,7 @@ def test_a_repeat_shows_first_and_stays_among_the_gaps() -> None:
 
 
 @pytest.mark.parametrize("old_list", [False, True])
-def test_legacy_attention_stays_out_of_listos_when_split_is_on(monkeypatch, old_list):
+def test_legacy_attention_stays_out_of_listos_when_receipt_documents_are_on(monkeypatch, old_list):
     monkeypatch.setenv("CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED", "true")
     event = _event("open", "several_purchases" if old_list else None)
     standing = replace(LISTO, read_attention=read_attention(event).get("attention"))

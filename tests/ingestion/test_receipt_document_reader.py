@@ -1,4 +1,4 @@
-"""Locked split-reader request and local projection, without a provider call."""
+"""Measured receipt-documents request and projection, without a provider call."""
 
 import hashlib
 import json
@@ -288,11 +288,11 @@ def test_receipt_locations_share_observations_row_bounds(faker, row):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("count", "second"), [(1, False), (1, True), (0, True)])
-@pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize("receipt_documents_enabled", [False, True])
 async def test_new_ambiguous_ordinary_read_keeps_its_observations_and_purchase_list(
-    monkeypatch, faker, split, count, second,
+    monkeypatch, faker, receipt_documents_enabled, count, second,
 ):
-    monkeypatch.setenv(SWITCH, "true" if split else "false")
+    monkeypatch.setenv(SWITCH, "true" if receipt_documents_enabled else "false")
     reply, _ = _one(faker)
     original = reply["observations"][0]
     original["amount"] = "21.00"
@@ -301,7 +301,7 @@ async def test_new_ambiguous_ordinary_read_keeps_its_observations_and_purchase_l
     if count == 0:
         reply["receipts"].clear()
         reply["receipt_count"] = 0
-    if not split:
+    if not receipt_documents_enabled:
         receipts = reply["receipts"]
         receipt = (
             {k: v for k, v in receipts[0].items() if k not in ("page", "row", "box")}

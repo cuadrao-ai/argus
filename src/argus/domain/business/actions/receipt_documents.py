@@ -84,7 +84,7 @@ def _project(
     event = mutations.new_candidate(tx.context.owner_id, now)
     found = mutations.project_read(
         tx, event, None, source.source_id, evidence.child_batch(document),
-        source.document.model_copy(update={"document_type": None}),
+        source.document,
         selected_document=True,
     )
     actor = tx.authorization.provenance.model_copy(

@@ -66,8 +66,8 @@ def project(
             views, drafts = overlaid(tx, views, intake)
             part_origins = _part_origins(originals, drafts)
             states = {str(row["connection_id"]): row for row in rows}
-            # The overlay exposes children only when Split is on. Their
-            # cursors are separate from the original receipt's seen mark.
+            # The overlay exposes children only when receipt documents are
+            # enabled. Their cursors are separate from the original's seen mark.
             children = {
                 key: str(linked[0]["connection_id"])
                 for key, linked in drafts.items()
