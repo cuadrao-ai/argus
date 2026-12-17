@@ -38,7 +38,6 @@ from argus.domain.ingestion.reconcile.store_postgres import PostgresImportStore
 from argus.domain.ingestion.whatsapp.store import Settlement
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.domain.owner_scope import PERSONAL, OwnerScope
-from argus.domain.planning import storage
 from argus.domain.recording import canonical_groups
 from argus.domain.recording.errors import AccountNotFound, IdempotencyConflict
 from argus.domain.recording.money_postgres import load_owner
@@ -174,7 +173,11 @@ def world() -> Iterator[World]:
             world.objects.delete(owner_prefix(person))
         with pool.connection() as connection:
             people = list(world.people.values())
-            delete_spaces(connection, "created_by = any(%s) or current_owner_id = any(%s)", (people, people))
+            delete_spaces(
+                connection,
+                "created_by = any(%s) or current_owner_id = any(%s)",
+                (people, people),
+            )
             connection.execute(
                 "delete from auth.users where id = any(%s)",
                 (people,),
@@ -328,10 +331,12 @@ def test_personal_keeps_working_after_a_business_expense(world: World) -> None:
         idempotency_key="second-business-expense",
         scope=a.owner,
     )
-    state, accounts = storage.read(world.repository, person)
-    assert accounts == original_personal
-    assert [s.account.id for s in accounts] == [world.account[("a", "personal")]]
-    assert set(state["_canonical_groups"].current) == {world.expense[("a", "personal")]}
+    personal_after_business = world.accounts.list_accounts(user_id=person, scope=PERSONAL)
+    assert personal_after_business == original_personal
+    assert [s.account.id for s in personal_after_business] == [
+        world.account[("a", "personal")]
+    ]
+    assert canonical_ids(personal_after_business) == {world.expense[("a", "personal")]}
     second = world.money.write_entered(
         user_id=person,
         request=MoneyRequest(
@@ -481,9 +486,7 @@ def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> No
         ).destination_owner_id
         == person
     )
-    destination = DocumentsDestination(
-        world.documents, store
-    )
+    destination = DocumentsDestination(world.documents, store)
     captured = asyncio.run(
         destination.capture(
             owner_id=person,
@@ -571,12 +574,18 @@ def test_a_job_for_a_business_receipt_keeps_its_space(world: World) -> None:
 
 def test_a_business_account_cannot_be_resolved_in_personal_scope(world: World) -> None:
     person = world.people["a"]
-    assert world.repository.get_account(
-        user_id=person, account_id=world.account[("a", "business")], scope=PERSONAL
-    ) is None
-    assert world.repository.get_account(
-        user_id=person, account_id=world.account[("a", "personal")], scope=PERSONAL
-    ) is not None
+    assert (
+        world.repository.get_account(
+            user_id=person, account_id=world.account[("a", "business")], scope=PERSONAL
+        )
+        is None
+    )
+    assert (
+        world.repository.get_account(
+            user_id=person, account_id=world.account[("a", "personal")], scope=PERSONAL
+        )
+        is not None
+    )
 
 
 def test_an_account_key_replayed_from_the_other_side_conflicts(world: World) -> None:
@@ -623,5 +632,7 @@ def test_starting_a_space_is_idempotent_under_concurrency_and_owned_by_one_perso
         assert resolve_business_scope(world.spaces, str(uuid4())) is None
     finally:
         with world.pool.connection() as connection:
-            delete_spaces(connection, "created_by = %s or current_owner_id = %s", (person, person))
+            delete_spaces(
+                connection, "created_by = %s or current_owner_id = %s", (person, person)
+            )
             connection.execute("delete from auth.users where id = %s", (person,))
