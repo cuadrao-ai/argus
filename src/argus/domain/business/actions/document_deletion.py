@@ -88,6 +88,16 @@ def target(
                 raise ActionError("invalid_input", "business_document_ambiguous")
         elif linked:
             event = imports.event(str(linked[0]["id"]))
+    from argus.domain.business.config import business_receipt_documents_enabled
+
+    documents_enabled = business_receipt_documents_enabled()
+    if documents_enabled and event is not None and rows(
+        "select 1 from public.business_receipt_documents"
+        " where space_id=%s and parent_draft_id=%s limit 1",
+        (space_id, event.id),
+    ):
+        raise ActionError("invalid_input", "business_document_ambiguous")
+
     attachments = rows(
         "select d.connection_id,d.draft,c.lease_until from public.financial_document_extractions d"
         " join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
@@ -115,17 +125,23 @@ def target(
             "select 1 from public.business_draft_sources l"
             " join public.business_sources s on s.id=l.source_id and s.space_id=l.space_id"
             " where l.space_id=%s and s.connection_id=any(%s) and l.draft_id<>%s"
-            " union select 1 from public.financial_import_observations o"
+            + (" and not argus_private.business_receipt_document_siblings("
+               "l.space_id,s.connection_id,l.draft_id,%s)" if documents_enabled else "")
+            + " union select 1 from public.financial_import_observations o"
             " join public.financial_import_events e on e.id=o.event_id and e.user_id=o.user_id"
-            " where e.owner_space_id=%s and e.user_id=%s and o.connection_id=any(%s) and e.id<>%s limit 1",
+            " where e.owner_space_id=%s and e.user_id=%s and o.connection_id=any(%s) and e.id<>%s"
+            + (" and not argus_private.business_receipt_document_siblings("
+               "e.owner_space_id,o.connection_id,e.id,%s)" if documents_enabled else "") + " limit 1",
             (
                 space_id,
                 [row["connection_id"] for row in attachments],
                 event.id,
+                *((event.id,) if documents_enabled else ()),
                 space_id,
                 owner_id,
                 [row["connection_id"] for row in attachments],
                 event.id,
+                *((event.id,) if documents_enabled else ()),
             ),
         )
     ):
@@ -133,6 +149,34 @@ def target(
     if event is None and not attachments:
         raise ActionError("not_found", "business_record_not_found")
     return event, attachments, candidates
+
+
+def _parent_lifetime(
+    tx: ActionTransaction, child: str, deleting: bool, marker: DeletedDocument, now: datetime
+) -> None:
+    from argus.domain.business.receipt_documents import child_family
+
+    family = child_family(tx.rows, tx.context.actor.space_id, child, live_only=True)
+    if family is None:
+        return
+    parent_id, others = family
+    parent = tx.imports.event(str(parent_id))
+    standing = deletion(parent.state, parent.resolution)
+    resolution = dict(parent.resolution)
+    if deleting and not others and standing is None:
+        resolution["deleted"] = marker.model_copy(update={
+            "previous_state": PreviousDocumentState(state=parent.state, group="attention"),
+        }).stored()
+        state = "dismissed"
+    elif not deleting and standing is not None:
+        resolution.pop("deleted")
+        state = standing.previous_state.state
+    else:
+        return
+    tx.imports.put_event(replace(
+        parent, state=state, resolution=resolution, version=parent.version + 1,
+        updated_at=now,
+    ))
 
 
 def reading_uploads(tx: ActionTransaction, attachments: list[dict]) -> set[UUID]:
@@ -268,6 +312,7 @@ def _change(
                 updated_at=now,
             )
         )
+        _parent_lifetime(tx, event.id, deleting, marker, now)
         if not deleting:
             _recheck_duplicates(tx, (event.id,))
         return Applied(

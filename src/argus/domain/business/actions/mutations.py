@@ -62,6 +62,7 @@ from argus.domain.business.contracts.facts import (
     Unknown,
     read_fills,
 )
+from argus.domain.business.contracts.parts import PartChange
 from argus.domain.business.document_type import (
     TYPE_OF_KIND,
     DocumentType,
@@ -120,6 +121,9 @@ def event_at(
         event = tx.imports.event(str(ref.draft_id))
     except EventNotFound:
         raise ActionError("not_found", "business_record_not_found") from None
+    from argus.domain.business.receipt_documents import require_record
+
+    require_record(tx, event.id)
     if event.version != ref.version:
         raise ActionError("stale_version", "stale_version")
     if event.state == "accepted" and not recorded_ok:
@@ -172,6 +176,7 @@ def save_revision(
     reason: RevisionReason | None = None,
     accepted_accounts: FinancialAccountService | None = None,
     unchanged_version: int | None = None,
+    part_change: PartChange | None = None,
 ) -> Applied:
     if before is None:
         after = first_read(after, source_ids)
@@ -268,8 +273,8 @@ def save_revision(
     tx.rows(
         "insert into public.business_draft_revisions"
         " (space_id,draft_id,version,actor,before_facts,after_facts,source_ids,turn_key,"
-        "before_dgii,after_dgii,before_due_on,after_due_on,reason,before_document_type,after_document_type)"
-        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "before_dgii,after_dgii,before_due_on,after_due_on,reason,before_document_type,after_document_type,part_change)"
+        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             tx.context.actor.space_id,
             event.id,
@@ -288,6 +293,7 @@ def save_revision(
             reason,
             previous.get("document_type", "recibo") if before is not None else None,
             document_type,
+            Jsonb(part_change.model_dump(mode="json")) if part_change else None,
         ),
     )
     return Applied(outcome="applied", draft_id=event.id, version=event.version, activity_id=activity_id)
@@ -663,6 +669,13 @@ def prepare_attachment(
         event,
         resolution={key: value for key, value in event.resolution.items() if key != "read_group"},
     )
+    from argus.domain.business.receipt_documents import parent_read
+
+    if parent_read(batch):
+        return save_revision(
+            tx, event, before, BusinessFacts(), (source_id,), actor, None,
+            read_purchases=(),
+        )
     read = project_read(tx, event, before, source_id, batch, draft)
     return save_revision(
         tx, event, before, read.facts, (source_id,), actor, None, read.purchases,
@@ -701,7 +714,7 @@ def receipt_source(tx: ActionTransaction, draft: DocumentDraft) -> UUID:
 
 def project_read(
     tx: ActionTransaction, event: ImportEvent, before: BusinessFacts | None, source_id: UUID,
-    batch: ExtractionBatch, draft: DocumentDraft,
+    batch: ExtractionBatch, draft: DocumentDraft, *, selected_document: bool = False,
 ) -> AttachmentProjection:
     """The original reading, by the same projection a newly captured file uses."""
     from argus.domain.ingestion.documents.extractor import (
@@ -712,7 +725,7 @@ def project_read(
     candidates = [
         candidate for candidate in batch.candidates if candidate.evidence == "transaction"
     ]
-    refusal = read_refusal(batch)
+    refusal = None if selected_document else read_refusal(batch)
     if refusal is not None:
         raise ActionError("invalid_input", refusal)
     if any(

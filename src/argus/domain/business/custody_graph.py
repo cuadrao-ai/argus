@@ -114,6 +114,18 @@ def _hash(command: dict[str, Any]) -> str:
     return canonical_input_hash(TypeAdapter(Command).validate_python(command))
 
 
+def clear_receipt_read_states(db: Any, space_id: str, person_id: str) -> None:
+    db.execute(
+        "delete from public.business_receipt_read_states where space_id=%s and person_id=%s",
+        (space_id, person_id),
+    )
+    db.execute(
+        "delete from public.business_receipt_document_read_states"
+        " where space_id=%s and person_id=%s",
+        (space_id, person_id),
+    )
+
+
 def retained_dependencies(connection: Any, departing_user_id: str) -> tuple[str, ...]:
     """Deletion must stop before Storage/Auth erase while any Business depends on U."""
     dependencies = []
@@ -608,10 +620,7 @@ class PostgresBusinessCustodyGraph:
                 ).format(sql.Identifier(table)),
                 (scope["connections"],),
             )
-        db.execute(
-            "delete from public.business_receipt_read_states where space_id=%s and person_id=%s",
-            (scope["s"], user),
-        )
+        clear_receipt_read_states(db, scope["s"], user)
         db.execute(
             "delete from public.business_sender_leases where space_id=%s", (scope["s"],)
         )

@@ -169,6 +169,7 @@ Every uuid column whose name marks a person or a membership, or that has a forei
 | `business_email_routes.principal_id` | no | `auth.users` CASCADE |
 | `business_client_grants.issuer_id` | no | `auth.users` CASCADE |
 | `business_receipt_consent_commands.owner_id` | no | `auth.users` CASCADE |
+| `business_receipt_document_read_states.person_id` | no | `auth.users` CASCADE |
 | `business_receipt_read_states.person_id` | no | `auth.users` CASCADE |
 | `business_receipt_reading_consents.owner_id` | no | `auth.users` CASCADE |
 | `business_search_opens.user_id` | no | `auth.users` CASCADE |
@@ -437,6 +438,11 @@ The October 10 C0 catalog adds sixteen foreign keys, all nondeferrable `ON DELET
 | `business_questions` | `draft_id, space_id` | `financial_import_events` | CASCADE | NO ACTION | no | No re-key in the first Business slice. | Catalog only. Household and guest probes had no rows here. | Goes with its canonical import event; no orphaned question. |
 | `business_read_daily_usage` | `business_id` | `spaces` | CASCADE | NO ACTION | no | No owner column; the budget belongs to the Business. | Disposable catalog with all 205 migrations applied. | Goes with its Business space at step 7; never transfer a read count to a custody alias. |
 | `business_receipt_consent_commands` | `space_id` | `spaces` | CASCADE | NO ACTION | no | No re-key: consent and personal attention belong to the actual person and Business. | Catalog only. Household and guest probes had no rows here. | Goes with its Business space at step 7. |
+| `business_receipt_document_read_states` | `draft_id, space_id` | `financial_import_events` | CASCADE | NO ACTION | no | The seen mark is not a record owner. | Disposable Postgres census. | Goes with its draft; do not change sibling marks. |
+| `business_receipt_document_read_states` | `person_id` | `auth.users` | CASCADE | NO ACTION | no | The mark belongs to its actual viewer; never re-key. | Disposable Postgres census. | Clear for the departing person before identity deletion, even with the switch off. |
+| `business_receipt_document_read_states` | `space_id` | `spaces` | CASCADE | NO ACTION | no | The mark stays within its Business. | Disposable Postgres census. | Goes with its Business space at step 7. |
+| `business_receipt_documents` | `child_draft_id, space_id` | `financial_import_events` | CASCADE | NO ACTION | no | The relationship holds draft and Business IDs, not a person's ID. | Disposable Postgres census. | Goes with the child draft when purged. |
+| `business_receipt_documents` | `parent_draft_id, space_id` | `financial_import_events` | CASCADE | NO ACTION | no | The relationship holds draft and Business IDs, not a person's ID. | Disposable Postgres census. | Goes with the parent draft when purged. |
 | `business_receipt_read_states` | `connection_id` | `financial_source_connections` | CASCADE | NO ACTION | no | No re-key: consent and personal attention belong to the actual person and Business. | Catalog only. Household and guest probes had no rows here. | Goes with its receipt source when that source is deleted. |
 | `business_receipt_read_states` | `person_id` | `auth.users` | CASCADE | NO ACTION | no | No re-key: consent and personal attention belong to the actual person and Business. | Catalog only. Household and guest probes had no rows here. | The personal read boundary goes with its actual viewer at step 7; do not transfer it to another person. |
 | `business_receipt_read_states` | `space_id` | `spaces` | CASCADE | NO ACTION | no | No re-key: consent and personal attention belong to the actual person and Business. | Catalog only. Household and guest probes had no rows here. | Goes with its Business space at step 7. |

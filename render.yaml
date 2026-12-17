@@ -120,6 +120,8 @@ services:
         value: "false"
       - key: CUADRAO_BUSINESS_TYPED_NOTES_ENABLED
         value: "false"
+      - key: CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED
+        value: "false"
       - key: CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED
         value: "true"
       - key: CUADRAO_BUSINESS_READS_PER_DAY
@@ -240,6 +242,8 @@ services:
         sync: false
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
         sync: false
+      - key: CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED
+        sync: false
       - key: CUADRAO_DOCUMENT_EXTRACTION_ENABLED
         sync: false
       - key: CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS
@@ -333,6 +337,8 @@ services:
       - key: CUADRAO_BUSINESS_SETTLEMENT_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_TYPED_NOTES_ENABLED
+        value: "false"
+      - key: CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_RECEIPT_PARTS_ENABLED
         value: "true"
@@ -485,6 +491,8 @@ services:
       - key: CUADRAO_BUSINESS_READS_PER_DAY
         sync: false
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
+        sync: false
+      - key: CUADRAO_BUSINESS_RECEIPT_DOCUMENTS_ENABLED
         sync: false
       - key: CUADRAO_DOCUMENT_EXTRACTION_ENABLED
         sync: false

@@ -200,6 +200,8 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "public.business_read_daily_usage",
         "public.business_receipt_activity_baseline",
         "public.business_receipt_consent_commands",
+        "public.business_receipt_document_read_states",
+        "public.business_receipt_documents",
         "public.business_receipt_read_states",
         "public.business_receipt_reading_consents",
         "public.business_search_index",

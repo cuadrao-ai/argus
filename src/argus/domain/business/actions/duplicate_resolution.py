@@ -46,6 +46,13 @@ def attachment_signature(tx: ActionTransaction, draft_id: str) -> str:
         " order by s.id",
         (tx.context.actor.space_id, draft_id, tx.context.owner_id),
     )
+    from argus.domain.business.receipt_documents import child_read
+
+    if (child := child_read(tx, draft_id)) is not None:
+        for row in evidence:
+            if row["id"] == child.source_id:
+                row["batch"] = child.evidence.model_dump(mode="json")
+                row["document_index"] = child.index
     if any(
         not re.fullmatch(r"[0-9a-f]{64}", row["source_sha256"] or "") for row in evidence
     ):

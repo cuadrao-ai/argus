@@ -11,6 +11,7 @@ from argus.domain.business.actions.listos import linked_standings
 from argus.domain.business.bandeja_group import group_of
 from argus.domain.business.receipt_activity import (
     SAVED_STATUSES,
+    ReceiptActivity,
     acknowledge,
     aggregate_activity,
     awaiting_owner,
@@ -65,6 +66,25 @@ def project(
             views, drafts = overlaid(tx, views, intake)
             part_origins = _part_origins(originals, drafts)
             states = {str(row["connection_id"]): row for row in rows}
+            # The overlay exposes children only when receipt documents are
+            # enabled. Their cursors are separate from the original's seen mark.
+            children = {
+                key: str(linked[0]["connection_id"])
+                for key, linked in drafts.items()
+                if key not in originals and len(linked) == 1 and linked[0].get("parent_draft_id")
+            }
+            seen = {
+                str(row["draft_id"]): row["completion_cursor"]
+                for row in tx.rows(
+                    "select draft_id,completion_cursor from public.business_receipt_document_read_states"
+                    " where space_id=%s and person_id=%s and draft_id=any(%s)",
+                    (business, person, [UUID(child) for child in children]),
+                )
+            } if children else {}
+            states.update({
+                key: {**states[upload], "completion_cursor": seen.get(key)}
+                for key, upload in children.items()
+            })
             baseline = tx.rows(
                 "select established_at from public.business_receipt_activity_baseline where singleton=true"
             )[0]["established_at"]
@@ -83,13 +103,24 @@ def project(
                 ),
             )
             if acknowledge_id:
-                chosen = next(view for view in result if view["id"] == acknowledge_id)
-                activity = chosen["activity"]
-                if acknowledge(activity, cursor):
-                    tx.rows(
-                        "insert into public.business_receipt_read_states(space_id,person_id,connection_id,completion_cursor) values (%s,%s,%s,%s) on conflict (space_id,person_id,connection_id) do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
-                        (business, person, acknowledge_id, cursor),
-                    )
+                chosen = next((view for view in result if view["id"] == acknowledge_id), None)
+                if chosen is not None and acknowledge(chosen["activity"], cursor):
+                    if acknowledge_id in children:
+                        tx.rows(
+                            "insert into public.business_receipt_document_read_states"
+                            "(space_id,person_id,draft_id,completion_cursor) values (%s,%s,%s,%s)"
+                            " on conflict (space_id,person_id,draft_id)"
+                            " do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
+                            (business, person, acknowledge_id, cursor),
+                        )
+                    else:
+                        tx.rows(
+                            "insert into public.business_receipt_read_states"
+                            "(space_id,person_id,connection_id,completion_cursor) values (%s,%s,%s,%s)"
+                            " on conflict (space_id,person_id,connection_id)"
+                            " do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
+                            (business, person, acknowledge_id, cursor),
+                        )
             return result
     if not hasattr(documents, "receipt_seen"):
         documents.receipt_seen = {}
@@ -119,9 +150,9 @@ def _part_origins(
     originals: dict[str, dict], drafts: dict[str, list[dict]]
 ) -> dict[str, list[dict]]:
     joined: dict[str, list[dict]] = {}
-    for receipt_id, linked in drafts.items():
+    for linked in drafts.values():
         if len(linked) == 1 and linked[0]["joined"]:
-            joined.setdefault(str(linked[0]["id"]), []).append(originals[receipt_id])
+            joined.setdefault(str(linked[0]["id"]), []).append(originals[str(linked[0]["connection_id"])])
     projected = {}
     for key, rows in joined.items():
         if len(rows) != 2:
@@ -139,6 +170,12 @@ def _project(views, states, baseline, drafts=None, standings=None, *,
              part_origins: dict[str, list[dict]] | None = None, joinable: set[str] | None = None):
     output = []
     for view in views:
+        if view.get("_converted_parent"):
+            output.append({
+                **view, "activity": ReceiptActivity("inactive", False, None).wire(),
+                "bandeja": None, "bandeja_group": None, "join_available": False,
+            })
+            continue
         canonical = (drafts or {}).get(view["id"], [])
         only = canonical[0] if len(canonical) == 1 else None
         standing = (standings or {}).get(str(only["id"])) if only else None

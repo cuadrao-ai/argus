@@ -23,6 +23,7 @@ from argus.domain.business.contracts.actions import (
 )
 from argus.domain.business.contracts.parts import AddedPart, AddPartCommand, PartChange
 from argus.domain.business.document_type import require_type_kind
+from argus.domain.business.receipt_documents import child_read
 from argus.domain.business.receipt_parts import keep_person_set, person_set
 from argus.domain.business.record_origin import UploadIntake
 from argus.domain.business.transactions import (
@@ -48,7 +49,7 @@ if TYPE_CHECKING:
 def _eligible(tx: ActionTransaction, command: AddPartCommand) -> tuple[ImportEvent, dict]:
     parts.require_part_member(tx.authorization)
     event = parts.open_record(tx, command.draft_id)
-    parts.require_joinable(tx, [event])
+    parts.require_joinable(tx, [event], adding=True)
     return event, parts.files(tx, event.id)[0]
 
 
@@ -135,7 +136,8 @@ async def add(
             validate_source(content, media_type)
             settings = load_document_extraction_settings()
             require_page_limit(
-                parts.part_pages(tx, row, service.documents.store, settings)
+                (1 if child_read(tx, command.draft_id)
+                 else parts.part_pages(tx, row, service.documents.store, settings))
                 + source_pages(content, media_type, settings),
                 settings,
             )

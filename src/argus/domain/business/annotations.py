@@ -128,6 +128,9 @@ def eligible(
         event = tx.imports.event(str(draft_id))
     except EventNotFound:
         raise ActionError("not_found", "business_record_not_found") from None
+    from argus.domain.business.receipt_documents import require_record
+
+    require_record(tx, event.id)
     if "business" not in event.resolution:
         raise ActionError("invalid_input", "business_annotation_unsupported")
     if not annotation_available(tx.authorization, event):

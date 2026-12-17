@@ -242,7 +242,11 @@ class Gap(NamedTuple):
 
 RULE: tuple[Gap, ...] = (
     Gap("not_read", True, lambda draft: draft.read == "none"),
-    Gap("check_details", True, lambda draft: draft.read == "unclear"),
+    Gap(
+        "check_details",
+        True,
+        lambda draft: draft.read == "unclear" or draft.read_attention == "check_details",
+    ),
     Gap(
         "several_purchases",
         True,

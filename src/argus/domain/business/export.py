@@ -14,6 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import xlsxwriter
 
+from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.dgii import PurchaseDeclaration, money_text
 from argus.domain.business.contracts.facts import (
     BusinessFacts,
@@ -667,9 +668,15 @@ def _export_snapshot(
             )
             if len(activities) > MAX_ROWS:
                 raise ExportLimit("export_record_limit")
+            visible = (
+                " and not exists (select 1 from public.business_receipt_documents f"
+                " where f.parent_draft_id=e.id and f.space_id=e.owner_space_id)"
+                if business_receipt_documents_enabled() else ""
+            )
             cursor.execute(
-                "select id,version,state,activity_id,resolution from public.financial_import_events"
-                f" where user_id=%s and owner_space_id=%s and {listed_event()} order by created_at,id limit %s",
+                "select id,version,state,activity_id,resolution from public.financial_import_events e"
+                f" where user_id=%s and owner_space_id=%s and {listed_event('e')}"
+                + visible + " order by created_at,id limit %s",
                 (context.owner_id, context.actor.space_id, MAX_ROWS + 1),
             )
             drafts = cursor.fetchall()

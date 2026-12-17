@@ -301,6 +301,26 @@ def _seed_financial(db, old, space, cid):
     )
 
 
+def seed_draft_seen_marks(db, space, *people):
+    [draft] = db.execute(
+        "select id from public.financial_import_events where owner_space_id=%s order by id limit 1",
+        (space,),
+    ).fetchone()
+    for person in people:
+        db.execute(
+            "insert into public.business_receipt_document_read_states"
+            " (space_id,person_id,draft_id,completion_cursor) values(%s,%s,%s,%s)",
+            (space, person, draft, "a" * 64),
+        )
+
+
+def draft_seen_people(db, space):
+    return {person for (person,) in db.execute(
+        "select person_id::text from public.business_receipt_document_read_states where space_id=%s",
+        (space,),
+    )}
+
+
 def _seed_transport(db, old, space, cid, grant):
     digest = "b" * 64
     route = Jsonb({"provider": "synthetic", "model": "local-only"})
@@ -412,7 +432,10 @@ def test_receipt_graph_survives_closed_or_transferred_custodian_deletion(
     custody, transferred
 ):
     w = custody
+    remaining = w["users"]["other"]
     with w["pool"].connection() as db:
+        seed_draft_seen_marks(db, w["space"], w["old"], remaining)
+        assert draft_seen_people(db, w["space"]) == {w["old"], remaining}
         before = db.execute(
             "select source_sha256,rebuilt_sha256,batch,draft,source_bytes from public.financial_document_extractions where connection_id=%s",
             (w["cid"],),
@@ -531,6 +554,11 @@ def test_receipt_graph_survives_closed_or_transferred_custodian_deletion(
     assert writer.detach(**args).moved
     assert not writer.detach(**args).moved
     with w["pool"].connection() as db:
+        assert draft_seen_people(db, w["space"]) == {remaining}
+        assert not db.execute(
+            "select 1 from public.business_receipt_read_states where space_id=%s and person_id=%s",
+            (w["space"], w["old"]),
+        ).fetchone()
         assert not retained_dependencies(db, w["old"])
         after = db.execute(
             "select source_sha256,rebuilt_sha256,batch,draft,source_bytes from public.financial_document_extractions where connection_id=%s",

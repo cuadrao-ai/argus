@@ -59,6 +59,7 @@ domain/business/export.py:_export_snapshot stored.account.user_id == context.own
 domain/business/lifecycle.py:_command SQL select current_owner_id with (space_id,)
 domain/business/lifecycle.py:_command SQL where current_owner_id=%s with (connection.execute('select current_owner_id from public.spaces where id=%s', (space_id,)).fetchone()[0], space_id, space_id)
 domain/business/lifecycle.py:_export_history SQL select created_by with (space_id,)
+domain/business/receipt_documents.py:create_available tx.rows('select 1 from public.business_draft_sources l join public.business_sources s on s.id=l.source_id and s.space_id=l.space_id where l.space_id=%s and s.connection_id=%s and l.draft_id<>%s and not argus_private.business_receipt_document_siblings(l.space_id,s.connection_id,l.draft_id,%s) union all select 1 from public.financial_import_observations o join public.financial_import_events e on e.id=o.event_id and e.user_id=o.user_id where e.owner_space_id=%s and e.user_id=%s and o.connection_id=%s and e.id<>%s and not argus_private.business_receipt_document_siblings(e.owner_space_id,o.connection_id,e.id,%s) limit 1', (space_id, upload, parent_id, parent_id, space_id, tx.context.owner_id, upload, parent_id, parent_id))
 domain/business/receipt_consent.py:set SQL select created_by, where created_by=%s with (space_id, owner_id)
 domain/business/receipt_consent.py:status_on_connection SQL select created_by, where created_by=%s with (space_id, owner_id)
 domain/business/reporting_store.py:_recorded_activities stored.account.user_id == context.owner_id

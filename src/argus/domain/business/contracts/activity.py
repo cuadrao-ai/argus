@@ -8,7 +8,13 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BeforeValidator, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from argus.domain.business.contracts.actions import DuplicateDecision
 from argus.domain.business.contracts.authority import (
@@ -30,6 +36,7 @@ ActivityAction = Literal[
     "restore_document",
     "purge_document",
     "capture_note",
+    "create_receipt_documents",
     "prepare_attachment",
     "add_part",
     "join_parts",
@@ -146,6 +153,7 @@ class ActivityItem(Contract):
     decision: DuplicateDecision | None = None
     #: ``None`` on a web upload and on every other action.
     channel: UploadChannel | None = None
+    count: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
 
 
 class ActivityFacetActor(Contract):

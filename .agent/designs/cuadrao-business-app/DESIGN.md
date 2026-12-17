@@ -1628,6 +1628,22 @@ Bandeja is the one place receipts wait. Novedades folded into it on October 20,
 2026: its rows were the same receipts, and its one extra fact (what is new)
 is now an unread dot.
 
+#### Varias compras (behind a switch, off by default)
+
+A file with several purchases is one row until the first «Crear». The title is
+the file name. It sits in «Por resolver» as «Necesita atención», with the reason
+«Varias compras en un documento» in the panel. It can never be accepted.
+
+After «Crear», the parent leaves Bandeja and every count for good. Created
+documents sit together where the file was, with their own read marks and status.
+«Por resolver», «Listos» and Registros use their usual rules. Search still opens
+the parent's list from its file name. The parent is not an Eliminados row.
+
+Deleting or restoring a child never changes its siblings. The parent follows
+its last child into and out of the existing grace period. Only the child can be
+restored. A deleted purchase is restored, not created again. Purging one
+child leaves the file for every other child that still needs it.
+
 #### Tabs
 
 Every row sits in the tab that its server group names. The web decides no tab
@@ -1906,6 +1922,48 @@ shortcut. A value a person typed stays. No notice compares one file with the
 other.
 
 Every receipt that Cuadrao sorted automatically shows why it was sorted that way.
+
+#### Varias compras (behind a switch, off by default)
+
+Before the first «Crear», the existing frame shows the file name, «Necesita
+atención», «Varias compras en un documento», «N de M» and the usual arrows.
+No tabs or editable facts. «Compras leídas en este documento» lists each
+purchase's merchant, date, page and amount. An unread date or amount says
+«Sin dato». Choosing a row moves the existing viewer to its page.
+
+Dueño, Admin and Editor select purchases and use one «Crear» button. It is
+disabled when nothing is selected. Dueño and Admin see «Eliminar documento»
+on the left when the server allows it. It opens the existing delete dialog,
+with no «Más». Lector can view the same list and documents, without
+checkboxes, «Crear» or delete. The server supplies action availability in
+every role. Unchecked purchases are not created; there is no warning.
+
+The first created document opens in the existing dossier. Normal tabs, counts,
+arrows, type detection and editing, acceptance and duplicate handling apply.
+If the person chose a type when uploading, each created document starts with
+that type. It is not taken from the file's header.
+«Esta compra» shows the document's area or, when there is no reliable area, its page. «Original»
+shows the whole page. The purchase is lit with a green ring and the rest
+of the page is dimmed. Switching to «Original» zooms out in place, with no
+motion when reduced motion is on. Page, zoom, rotate and fit move the
+spotlight with the page; another page without the purchase stays plain.
+Nothing shows on other purchases at rest. On hover, another created
+purchase lifts out and shows its name. Clicking it opens that document.
+An unticked purchase does nothing here.
+
+«Viene de {{document}} ({{k}} de {{n}})» at the top of Historial, the parent
+Search result and the Actividad conversion row open the same parent list.
+The parent now shows just the file name, without a status or «N de M». A
+created row has the document's status and opens that document, with no
+checkbox. The remaining rows can still be selected and created. There is
+no close-out button or separate delete. Each «Crear» records one Actividad
+row with the number made in that action.
+
+On a cut-off document, gaps use the usual review. «Agregar otra parte»
+requires both the Varias compras and Unificar switches and a reliable area.
+The server does not offer it without the area. Separar reuses Unificar where
+the server offers it. The read takes this document's area with the added part,
+not the whole scan. The page fallback is only for viewing.
 
 #### Record dossier, built November 23, 2026 (#2317)
 
