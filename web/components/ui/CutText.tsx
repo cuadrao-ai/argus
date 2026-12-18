@@ -63,13 +63,14 @@ export default function CutText({ text, fileName = false, inAction = false, wrap
   const [ref, cut, shown] = useCutOff<HTMLSpanElement>(text, fileName);
   const middleCut = shown !== text;
   // The full name still sizes the slot. Only the visible grid layer gets shortened.
+  // useCutOff reads the hidden layer's overflow, so its rules live in this component's stylesheet.
   const line = (
     <span {...props} className={wrapOnTouch ? `${className ?? ""} ${styles.wrapOnTouch}` : className}
       style={middleCut ? { ...style, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", textOverflow: "clip" } : style}
       ref={ref} tabIndex={cut && !inAction ? 0 : undefined} aria-label={middleCut ? text : undefined}>
       {middleCut ? <>
-        <span aria-hidden="true" className="invisible col-start-1 row-start-1 min-w-0 before:content-[attr(data-cut-text-source)]" data-cut-text-source={text} />
-        <span className="col-start-1 row-start-1 min-w-0">{shown}</span>
+        <span aria-hidden="true" className={styles.full} data-cut-text-source={text} />
+        <span className={styles.shown}>{shown}</span>
       </> : children ?? shown}
     </span>
   );
