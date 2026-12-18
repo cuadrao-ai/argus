@@ -23,14 +23,21 @@ class SenderBusinesses:
     tax_id: Callable[[str], TaxId | None]
     reading_status: Callable[[GrantedSpace], dict]
 
-    def eligible_businesses(self, person_id: str) -> tuple[GrantedSpace, ...]:
-        return tuple(grant for grant, _ in self.with_tax_ids(person_id))
+    def eligible_businesses(
+        self, person_id: str, only: str | None = None
+    ) -> tuple[GrantedSpace, ...]:
+        return tuple(grant for grant, _ in self.with_tax_ids(person_id, only))
 
-    def with_tax_ids(self, person_id: str) -> tuple[tuple[GrantedSpace, TaxId], ...]:
+    def with_tax_ids(
+        self, person_id: str, only: str | None = None
+    ) -> tuple[tuple[GrantedSpace, TaxId], ...]:
+        """``only`` asks about that one Business and checks no other."""
+
         return tuple(
             (grant, tax_id)
             for grant in preparing_businesses(self.access, person_id)
-            if (tax_id := self.tax_id(grant.space_id)) is not None
+            if only in (None, grant.space_id)
+            and (tax_id := self.tax_id(grant.space_id)) is not None
             and "prepare" in self.access.capabilities(grant.space_id, person_id)
             and self.reading_status(grant)["enabled"]
         )

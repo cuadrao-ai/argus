@@ -8,7 +8,7 @@ must use BoundPool inside assignment before settling the held row once.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -256,7 +256,10 @@ class PostgresHeldFiles:
         business_id: str,
         connection_id: str,
         now: datetime,
+        proven: Collection[str] = (),
     ) -> bool:
+        """``proven`` names the stored objects the caller found in the bucket
+        under this assignment's locks; any other is asked for here."""
         with self.assignment(user_id, held_id) as (db, row):
             if row is None or row.state != "held":
                 return False
@@ -267,7 +270,10 @@ class PostgresHeldFiles:
             if source is None or source[0] is not None and source[0] > now:
                 return False
             # External erasure cannot roll back with SQL. A partial erase cannot assign.
-            if any(path and self.store.objects.get(path) is None for path in source[1:]):
+            if any(
+                path and path not in proven and not self.store.objects.exists(path)
+                for path in source[1:]
+            ):
                 return False
             db.execute(
                 "update public.whatsapp_held_files set state='assigned',assigned_space_id=%s,assigned_connection_id=%s,settled_at=%s where id=%s",

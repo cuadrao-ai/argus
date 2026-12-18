@@ -10,6 +10,7 @@ import hashlib
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol
 
 from loguru import logger
@@ -40,6 +41,62 @@ def owner_prefix(user_id: str) -> str:
 
 class SourceStorageUnavailable(RuntimeError):
     """Storage could not be reached or refused the call; retrying may succeed."""
+
+
+class StoredObjectMissing(RuntimeError):
+    """A stored object a row names is not in the bucket."""
+
+
+@dataclass(frozen=True)
+class StoredObject:
+    """Bytes the bucket already holds: where they are, their digest and size
+    as the row that owns them recorded them."""
+
+    path: str
+    sha256: str
+    size_bytes: int
+
+
+#: A document's bytes in hand, or the object that already holds them.
+Content = bytes | StoredObject
+#: What a copy did: it made the destination, found it there, or had no source.
+Copied = Literal["created", "present", "missing"]
+
+
+def measure(content: Content) -> tuple[str, int]:
+    """The content's digest and size, without reading a stored object."""
+
+    if isinstance(content, StoredObject):
+        return content.sha256, content.size_bytes
+    return hashlib.sha256(content).hexdigest(), len(content)
+
+
+def carry(
+    objects: SourceObjects, stored: StoredObject, path: str
+) -> tuple[StoredObject, bool]:
+    """The same bytes proven to be at ``path``, and whether this call created
+    that object. They are copied inside the bucket and never read; when
+    ``path`` is already theirs they are only proven to be there. Their digest
+    is checked when they are read."""
+
+    if stored.path == path:
+        copied: Copied = "present" if objects.exists(path) else "missing"
+    else:
+        copied = objects.copy(stored.path, path)
+    if copied == "missing":
+        raise StoredObjectMissing(stored.path)
+    return replace(stored, path=path), copied == "created"
+
+
+def place(objects: SourceObjects, path: str, content: Content, media_type: str) -> None:
+    """Make ``path`` hold the content. Bytes in hand are uploaded. A stored
+    object is one its caller proved under the owner's lock, so at its own
+    path nothing is asked, and to another path it is carried."""
+
+    if not isinstance(content, StoredObject):
+        objects.put(path, content, media_type)
+    elif content.path != path:
+        carry(objects, content, path)
 
 
 def same_digest(found: str, sha256: str) -> None:
@@ -84,6 +141,15 @@ class SourceObjects(Protocol):
         """The object's bytes, or None when it does not exist."""
         ...
 
+    def exists(self, path: str) -> bool:
+        """Whether the object is there, asked without moving its bytes."""
+        ...
+
+    def copy(self, source: str, destination: str) -> Copied:
+        """Copy an object inside the bucket; its bytes never reach the caller.
+        A destination already there is kept: a path names one content."""
+        ...
+
     def delete(self, prefix: str) -> None:
         """Remove every object under ``prefix``, which ends with ``/``.
         Nothing there is not an error."""
@@ -111,6 +177,19 @@ class InMemorySourceObjects:
     def get(self, path: str) -> bytes | None:
         with self._lock:
             return _original(path, self.objects.get(path))
+
+    def exists(self, path: str) -> bool:
+        with self._lock:
+            return path in self.objects
+
+    def copy(self, source: str, destination: str) -> Copied:
+        with self._lock:
+            if source not in self.objects:
+                return "missing"
+            if destination in self.objects:
+                return "present"
+            self.objects[destination] = self.objects[source]
+            return "created"
 
     def delete(self, prefix: str) -> None:
         prefixes = _delete_prefixes(prefix)
@@ -159,6 +238,33 @@ class SupabaseSourceObjects:
                 if str(error.status) == "404":
                     return None
                 raise
+
+    def exists(self, path: str) -> bool:
+        from storage3.exceptions import StorageApiError
+
+        with _unavailable():
+            try:
+                self._bucket.info(path)
+            except StorageApiError as error:
+                if str(error.status) == "404":
+                    return False
+                raise
+            return True
+
+    def copy(self, source: str, destination: str) -> Copied:
+        from storage3.exceptions import StorageApiError
+
+        with _unavailable():
+            try:
+                self._bucket.copy(source, destination)
+            except StorageApiError as error:
+                if str(error.status) == "404":
+                    return "missing"
+                if str(error.status) != "409" and error.code != "Duplicate":
+                    raise
+                # A refused copy does not say that its source is there.
+                return "present" if self.exists(source) else "missing"
+            return "created"
 
     def delete(self, prefix: str) -> None:
         with _unavailable():

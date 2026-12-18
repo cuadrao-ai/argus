@@ -7,7 +7,6 @@ serialize shared object writes with last-reference deletion.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -27,9 +26,14 @@ from argus.domain.ingestion.documents.models import (
     PreparationJob,
 )
 from argus.domain.ingestion.documents.objects import (
+    Content,
     SourceObjects,
     SourceStorageUnavailable,
+    StoredObject,
     connection_prefix,
+    measure,
+    place,
+    same_digest,
     source_path,
     verify_content,
 )
@@ -243,21 +247,41 @@ class PostgresDocumentStore:
         content = verify_content(self.objects.get(path), digest)
         return (media_type, content) if content is not None else None
 
+    def stored(
+        self, *, user_id: str, connection_id: str
+    ) -> tuple[StoredObject | None, tuple[str, StoredObject] | None]:
+        """The objects a document's row names, unread: its source, and its
+        rebuilt image with its media type. No source when the row keeps none
+        in the bucket or says it is not available."""
+
+        row = self._read(
+            user_id, connection_id, "draft", "source_path", "source_sha256",
+            "source_size_bytes", "rebuilt_path", "rebuilt_media_type",
+            "rebuilt_sha256", "rebuilt_size_bytes",
+        )  # fmt: skip
+        if row is None:
+            return None, None
+        draft, path, digest, size, rebuilt, media_type, rebuilt_digest, rebuilt_size = row
+        return (
+            StoredObject(path, digest, size)
+            if path is not None and (draft or {}).get("source_available", True)
+            else None,
+            (media_type, StoredObject(rebuilt, rebuilt_digest, rebuilt_size))
+            if rebuilt is not None
+            else None,
+        )
+
     def save_rebuilt(
-        self, *, user_id: str, connection_id: str, content: bytes, media_type: str
+        self, *, user_id: str, connection_id: str, content: Content, media_type: str
     ) -> bool:
         from argus.domain.ingestion.documents.config import (
             SOURCE_MAX_BYTES,
             SOURCE_MEDIA_TYPES,
         )
 
-        if (
-            not content
-            or len(content) > SOURCE_MAX_BYTES
-            or media_type not in SOURCE_MEDIA_TYPES
-        ):
+        digest, size = measure(content)
+        if not size or size > SOURCE_MAX_BYTES or media_type not in SOURCE_MEDIA_TYPES:
             raise ValueError("invalid rebuilt copy")
-        digest = hashlib.sha256(content).hexdigest()
         with self._locked(user_id) as connection:
             if not self._live(connection, user_id, connection_id):
                 return False
@@ -280,7 +304,7 @@ class PostgresDocumentStore:
                     self.objects.bucket,
                     path,
                     media_type,
-                    len(content),
+                    size,
                     digest,
                     user_id,
                     connection_id,
@@ -296,7 +320,7 @@ class PostgresDocumentStore:
             ).fetchone()
             if retained is None:
                 return False
-            self.objects.put(path, content, media_type)
+            place(self.objects, path, content, media_type)
         return True
 
     def capture(
@@ -304,12 +328,12 @@ class PostgresDocumentStore:
         *,
         user_id: str,
         draft: DocumentDraft,
-        content: bytes,
+        content: Content,
         on_capture: CaptureHook | None = None,
     ) -> bool:
         connection_id = draft.connection_id
-        digest = hashlib.sha256(content).hexdigest()
-        verify_content(content, draft.sha256)
+        digest, size = measure(content)
+        same_digest(digest, draft.sha256)
         path = source_path(user_id=user_id, sha256=digest)
         # Commit the reference before the external write so disconnect can find
         # a copy left by a process crash. Availability stays false until upload.
@@ -346,7 +370,7 @@ class PostgresDocumentStore:
                     self.objects.bucket,
                     path,
                     draft.media_type,
-                    len(content),
+                    size,
                     digest,
                     connection_id,
                 ),
@@ -363,8 +387,8 @@ class PostgresDocumentStore:
             if row is None:
                 return False
             if row[0] is not None:
-                verify_content(content, row[2])
-                self.objects.put(row[0], content, draft.media_type)
+                same_digest(digest, row[2])
+                place(self.objects, row[0], content, draft.media_type)
             if on_capture is not None:
                 on_capture(connection, connection_id)
             if draft.source_available:

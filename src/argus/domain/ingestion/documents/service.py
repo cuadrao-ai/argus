@@ -58,8 +58,12 @@ from argus.domain.ingestion.documents.models import (
 )
 from argus.domain.ingestion.documents.objects import (
     IMAGE_MEDIA_TYPES,
+    Content,
     SourceStorageUnavailable,
+    StoredObject,
+    StoredObjectMissing,
     connection_prefix,
+    measure,
 )
 from argus.domain.ingestion.documents.preparation import (
     PreparedDocument,
@@ -525,7 +529,7 @@ class DocumentsService:
         self,
         *,
         user_id: str,
-        content: bytes,
+        content: Content,
         filename: str,
         media_type: str,
         consent: bool,
@@ -538,8 +542,10 @@ class DocumentsService:
         namespace: str | None = None,
         defer_capture: bool = False,
     ) -> DocumentOutcome:
-        validate_source(content, media_type)
-        digest = hashlib.sha256(content).hexdigest()
+        if isinstance(content, bytes):
+            # A stored object passed this check when its bytes arrived.
+            validate_source(content, media_type)
+        digest, size = measure(content)
         external_ref = document_ref(user_id, scope, digest, namespace)
         replayed = False
         try:
@@ -564,7 +570,7 @@ class DocumentsService:
             proposal=proposal or DraftProposal(),
             sha256=digest,
             resolution={MARK: True} if namespace == MARK and scope == PERSONAL else {},
-            size_bytes=len(content),
+            size_bytes=size,
             consent=queue_read,
             business_reading_consent_id=consent_id,
             source_text=source_text,
@@ -1633,8 +1639,8 @@ class DocumentsService:
         ):
             raise DocumentServiceError("whatsapp_unavailable")
         with PostgresHeldFiles(self.store).assignment(user_id, held_id) as (db, row):
-            grants = postgres_senders(db).eligible_businesses(user_id)
-            grant = next((g for g in grants if g.space_id == business_id), None)
+            grants = postgres_senders(db).eligible_businesses(user_id, only=business_id)
+            grant = next(iter(grants), None)
             if grant is None:
                 raise DocumentServiceError("business_permission_denied")
             if row is None or row.state == "expired":
@@ -1677,7 +1683,6 @@ class DocumentsService:
             record_whatsapp_upload,
             whatsapp_uploader,
         )
-        from argus.domain.ingestion.documents.objects import source_path
         from argus.domain.ingestion.documents.store_postgres import lock_sources
 
         user, original = row.user_id, row.connection_id
@@ -1691,15 +1696,12 @@ class DocumentsService:
         scope = BusinessSpace(grant.space_id)
         lock_owner(db, grant.owner_id)
         lock_sources(db, grant.owner_id)
-        source = self._read_source(user, original)
-        rebuilt = self._rebuilt_copy(user, draft)
-        paths = [source_path(user_id=grant.owner_id, sha256=draft.sha256)]
-        if rebuilt:
-            paths.append(
-                source_path(user_id=grant.owner_id, sha256=draft.sha256, kind="rebuilt")
-            )
-        new_paths = [path for path in paths if self.store.objects.get(path) is None]
+        # Copies this assignment made in the Business owner's folder.
+        created: list[str] = []
         try:
+            source, rebuilt, proven = self._carry_held(
+                user, draft, grant.owner_id, created
+            )
             with db.transaction():
                 if batch is not None:
                     self._settle_held_charge(db, connection, draft, grant.space_id, now)
@@ -1725,6 +1727,7 @@ class DocumentsService:
                         business_id=scope.space_id,
                         connection_id=result.connection_id,
                         now=now,
+                        proven=proven,
                     ):
                         raise DocumentServiceError("held_file_unavailable")
                     moved = db.execute(
@@ -1742,7 +1745,7 @@ class DocumentsService:
         except Exception:
             # The SQL savepoint rolled back. Only remove unpublished copies while
             # still holding the custodian's object lock. Other receipts can share them.
-            for path in new_paths:
+            for path in created:
                 referenced = db.execute(
                     "select 1 from public.financial_document_extractions where source_path=%s"
                     " or rebuilt_path=%s union all select 1 from argus_private.business_custody_objects"
@@ -1753,6 +1756,57 @@ class DocumentsService:
                     self.store.objects.remove(path)
             raise
         return result, draft
+
+    def _carry_held(
+        self, user: str, draft: DocumentDraft, owner: str, created: list[str]
+    ) -> tuple[Content, tuple[str, Content] | None, frozenset[str]]:
+        """The held file's source and rebuilt image in the Business owner's
+        folder, with the held objects this proved are in the bucket. Nothing
+        is downloaded: each object is copied inside the bucket, or only asked
+        for when the sender owns the Business and the path is already its own.
+        ``created`` gains each copy made, as it is made."""
+        from argus.domain.ingestion.documents.objects import (
+            carry,
+            same_digest,
+            source_path,
+        )
+
+        held, image = self.store.stored(user_id=user, connection_id=draft.connection_id)
+        origin = self._rebuilt_origin(user, draft)
+        if origin != draft.connection_id:
+            _, image = self.store.stored(user_id=user, connection_id=origin)
+        if held is None:
+            # A row that keeps its bytes inline has no object to copy.
+            return (
+                self._read_source(user, draft.connection_id),
+                self._rebuilt_copy(user, draft),
+                frozenset(),
+            )
+        placed: list[StoredObject] = []
+        try:
+            same_digest(held.sha256, draft.sha256)
+            same_digest(held.path.rsplit("/", 1)[-1], draft.sha256)
+            for stored, kind in ((held, "sealed"), (image and image[1], "rebuilt")):
+                if stored is None:
+                    continue
+                path = source_path(user_id=owner, sha256=draft.sha256, kind=kind)
+                copy, made = carry(self.store.objects, stored, path)
+                if made:
+                    created.append(path)
+                placed.append(copy)
+        except StoredObjectMissing:
+            raise DocumentServiceError(
+                "held_file_unavailable" if placed else "document_source_unavailable"
+            ) from None
+        except SourceStorageUnavailable:
+            raise DocumentServiceError(
+                "document_storage_unavailable", retryable=True
+            ) from None
+        return (
+            placed[0],
+            (image[0], placed[1]) if image else None,
+            frozenset(stored.path for stored in (held, image and image[1]) if stored),
+        )
 
     def _settle_held_charge(
         self,
@@ -1826,8 +1880,8 @@ class DocumentsService:
         self,
         grant: GrantedSpace,
         original: DocumentDraft,
-        source: bytes,
-        rebuilt: tuple[str, bytes] | None,
+        source: Content,
+        rebuilt: tuple[str, Content] | None,
         batch: ExtractionBatch | None,
     ) -> DocumentOutcome:
         from argus.api.documents import record_dispatch_preparation
