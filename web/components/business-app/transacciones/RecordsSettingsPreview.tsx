@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, GripVertical, SlidersHorizontal } from "lucide-reac
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import RecordsPreviewPopover from "./RecordsPreviewPopover";
-import { DENSITIES } from "./table-density";
+import { DENSITIES, type Density } from "./table-density";
 import { isLastShownColumn, moveRecordsColumn, recordsColumnSettings, toggleRecordsColumn, type ColumnLayout } from "./records-view-preferences";
 import { useTransaccionesWords } from "./transacciones-words";
 import styles from "./records-filter-preview.module.css";
@@ -65,7 +65,18 @@ function Settings<V extends ColumnLayout>({ value, onChange, onRestore, register
         }}><GripVertical size={18} aria-hidden="true" /></button></>}
       </li>)}</ul>
       <span className={styles.srOnly} role="status" aria-live="polite">{message}</span>
-    </section> : <section aria-label={word("height")}>{DENSITIES.map((density) => <label className={styles.choice} key={density}><input type="radio" name="records-preview-density" checked={value.density === density} onChange={() => onChange({ ...value, density })} /><span>{t(`business.transactions.density.${density}`)}</span></label>)}</section>}
+    </section> : <section aria-label={word("height")}><RecordsRowHeightChoices value={value.density} onChange={(density) => onChange({ ...value, density })} /></section>}
     <div className={styles.settingsFooter}><button type="button" className={styles.clear} onClick={() => { before.current = null; setGrabbed(null); setDragging(null); setDropTarget(null); onRestore(); }}>{word("restore")}</button></div>
   </div>;
+}
+
+/** One choice list of the settings menu: each choice a radio row. */
+export function RecordsSettingsChoices<K extends string>({ name, value, choices, onChange }: { name: string; value: K; choices: readonly { key: K; label: string }[]; onChange: (key: K) => void }) {
+  return <>{choices.map((choice) => <label className={styles.choice} key={choice.key}><input type="radio" name={name} checked={value === choice.key} onChange={() => onChange(choice.key)} /><span>{choice.label}</span></label>)}</>;
+}
+
+/** The row heights of a list in the settings menu. */
+export function RecordsRowHeightChoices({ value, onChange }: { value: Density; onChange: (density: Density) => void }) {
+  const { t } = useTransaccionesWords();
+  return <RecordsSettingsChoices name="records-preview-density" value={value} choices={DENSITIES.map((density) => ({ key: density, label: t(`business.transactions.density.${density}`) }))} onChange={onChange} />;
 }

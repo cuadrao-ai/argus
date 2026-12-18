@@ -12,7 +12,7 @@ await keepOwnListSearch();
 
 beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
-async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; losePrepare?: boolean; holdCreate?: boolean; entry?: boolean; selectedGrant?: string | null; missingActor?: boolean; missingPermissions?: boolean; directory?: "loading" | "failed"; checkTaxId?: boolean; customerRecords?: SavedCustomer[]; rejectCustomerTax?: boolean; holdReads?: boolean; readFailure?: number; noPrepare?: boolean; refuse?: "prepare" | "customer"; issuanceOff?: boolean; issue?: boolean; fiscalOff?: boolean; loseCustomerCreate?: boolean; rejectFirstInvoiceCreate?: boolean } = {}) {
+async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; losePrepare?: boolean; holdCreate?: boolean; entry?: boolean; selectedGrant?: string | null; missingActor?: boolean; missingPermissions?: boolean; directory?: "loading" | "failed"; checkTaxId?: boolean; customerRecords?: SavedCustomer[]; rejectCustomerTax?: boolean; holdReads?: boolean; readFailure?: number; noPrepare?: boolean; refuse?: "prepare" | "customer"; issuanceOff?: boolean; issue?: boolean; fiscalOff?: boolean; loseCustomerCreate?: boolean; rejectFirstInvoiceCreate?: boolean; /** The list holds this many invoices until a search is typed, which matches none. */ total?: number } = {}) {
   const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
@@ -38,7 +38,8 @@ async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; los
       if (options.holdReads) return new Promise<Response>(() => {});
       if (options.readFailure) return Response.json({ code: "synthetic_read_failure" }, { status: options.readFailure });
     }
-    if (url.pathname.endsWith("/business/invoices") && method === "GET") return Response.json({ items: record ? [record] : [], total: record ? 1 : 0, page: 1, page_size: 25, stage_counts: { draft: record && !record.operation ? 1 : 0, issued: record?.operation?.state.legal === "ACCEPTED" ? 1 : 0, uncertain: record?.operation?.state.submission === "unknown" ? 1 : 0 }, summaries: [], query_version: "synthetic-version", issuance_available: !options.issuanceOff });
+    const listed = options.total !== undefined && url.searchParams.get("search") ? null : record;
+    if (url.pathname.endsWith("/business/invoices") && method === "GET") return Response.json({ items: listed ? [listed] : [], total: listed ? options.total ?? 1 : 0, page: 1, page_size: 25, stage_counts: { draft: record && !record.operation ? 1 : 0, issued: record?.operation?.state.legal === "ACCEPTED" ? 1 : 0, uncertain: record?.operation?.state.submission === "unknown" ? 1 : 0 }, summaries: [], query_version: "synthetic-version", issuance_available: !options.issuanceOff });
     if (url.pathname.endsWith("/business/customers") && method === "GET") return Response.json({ items: createdCustomers, total: createdCustomers.length, page: 1, page_size: 25 });
     if (options.refuse === "customer" && url.pathname.includes("/business/customers") && method === "POST") return Response.json({ code: "business_unavailable", request_id: "customer-ref-0001" }, { status: 404 });
     if (options.refuse === "prepare" && url.pathname.endsWith("/prepare")) return Response.json({ code: "business_record_not_found", request_id: "prepare-ref-0001" }, { status: 404 });
@@ -70,10 +71,10 @@ async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; los
     return new Response(null, { status: 404 });
   };
   const source = createFixtureBusinessDataSource();
-  const context: BusinessContextValue = { invoicing: "available", userId: options.missingActor ? null : invoiceScope.userId, source, records: { workspace: null, inbox: [], notes: [], notesTruncated: false, emails: [], error: false }, spaces: [], chosen: { space_id: invoiceScope.businessId, grant_id: invoiceScope.grantId!, name: "Synthetic Business", role: "owner", capabilities: ["read", "prepare", "approve"], permissions: options.missingPermissions ? undefined : ["read", "prepare", "approve", "download"], access_seen: true }, chooseBusiness: () => undefined, markAccessSeen: async () => undefined, revision: 0, reload: () => undefined, refresh: async () => "updated", period: periodRange("all"), setPeriod: () => undefined, panel: { kind: "invoicing" }, openPanel: () => undefined, guardPanel: () => () => undefined, actions: { create: [], composer: [], starterEntries: [] }, bridge: null, attachedReceipt: null, clearAttachedReceipt: () => undefined, emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false }, retrySources: () => undefined };
+  const context: BusinessContextValue = { invoicing: "available", userId: options.missingActor ? null : invoiceScope.userId, source, records: { workspace: await source.workspace(), inbox: [], notes: [], notesTruncated: false, emails: [], error: false }, spaces: [], chosen: { space_id: invoiceScope.businessId, grant_id: invoiceScope.grantId!, name: "Synthetic Business", role: "owner", capabilities: ["read", "prepare", "approve"], permissions: options.missingPermissions ? undefined : ["read", "prepare", "approve", "download"], access_seen: true }, chooseBusiness: () => undefined, markAccessSeen: async () => undefined, revision: 0, reload: () => undefined, refresh: async () => "updated", period: periodRange("all"), setPeriod: () => undefined, panel: { kind: "invoicing" }, openPanel: () => undefined, guardPanel: () => () => undefined, actions: { create: [], composer: [], starterEntries: [] }, bridge: null, attachedReceipt: null, clearAttachedReceipt: () => undefined, emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false }, retrySources: () => undefined };
   let currentContext: BusinessContextValue = options.directory ? { ...context, chosen: null, directoryStatus: options.directory } : context;
   const host = document.createElement("div"); document.body.append(host); let root = createRoot(host);
-  const render = async () => { await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={currentContext}>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Synthetic Business" capabilities={{ prepare: !options.noPrepare, issue: Boolean(options.issue), download: true }} />}</BusinessContext.Provider></I18nextProvider></StrictMode>); }); };
+  const render = async () => { await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={currentContext}>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Synthetic Business" capabilities={{ prepare: !options.noPrepare, issue: Boolean(options.issue), download: true }} currency="DOP" />}</BusinessContext.Provider></I18nextProvider></StrictMode>); }); };
   await render();
   const button = (text: string) => { const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(node => node.textContent?.trim() === text && !node.closest("[hidden]")); assert.ok(found, `missing button ${text}`); return found; };
   const click = async (text: string) => { await act(async () => button(text).click()); };
@@ -369,7 +370,7 @@ test("filtered and archived empty results stay compact and never claim the first
 });
 
 test("empty invoice reset clears real filters and period while preserving stage and page size", async () => {
-  const page = await mount();
+  const page = await mount({ record: savedInvoice(), total: 60 });
   try {
     const draft = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent?.startsWith("Draft"));
     assert.ok(draft); await page.act(async () => draft.click());
@@ -378,13 +379,13 @@ test("empty invoice reset clears real filters and period while preserving stage 
     const date = [...document.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')].find(button => button.textContent?.trim() === "All dates");
     assert.ok(date); await page.act(async () => date.click());
     await page.click("This month"); await page.click("Confirm period");
-    await page.click("All currencies"); await page.click("USD");
+    await page.click("DOP"); await page.click("USD");
     await page.fill('input[aria-label="Search customer, invoice or note…"]', "unmatched");
     const before = new URLSearchParams(page.calls.filter(call => call.path.endsWith("/business/invoices") && call.method === "GET").at(-1)!.query);
     assert.equal(before.get("currency"), "USD"); assert.ok(before.get("date_from")); assert.ok(before.get("date_to"));
     await page.click("Clear filters");
     const after = new URLSearchParams(page.calls.filter(call => call.path.endsWith("/business/invoices") && call.method === "GET").at(-1)!.query);
-    assert.equal(after.get("search"), ""); assert.equal(after.get("currency"), null); assert.equal(after.get("date_from"), null); assert.equal(after.get("date_to"), null);
+    assert.equal(after.get("search"), ""); assert.equal(after.get("currency"), "DOP"); assert.equal(after.get("date_from"), null); assert.equal(after.get("date_to"), null);
     assert.equal(after.get("page"), "1"); assert.equal(after.get("page_size"), "50"); assert.equal(after.get("stage"), "draft"); assert.equal(after.get("sort"), before.get("sort"));
     assert.ok([...document.querySelectorAll("button")].some(button => button.textContent?.trim() === "All dates" && button.hasAttribute("aria-haspopup")));
     assert.equal([...document.querySelectorAll("button")].some(button => button.textContent?.trim() === "Clear filters"), false);
@@ -573,14 +574,16 @@ test("Settings sets row height on the table and sends the newest or oldest sort 
     const sorts = () => page.calls.filter(call => call.method === "GET" && call.path.endsWith("/business/invoices")).map(call => new URLSearchParams(call.query).get("sort"));
     assert.equal(sorts().at(-1), "newest");
     const frame = () => document.querySelector('[class*="tableFrame"]'); assert.equal(frame()?.getAttribute("data-density"), "normal");
-    await page.click("Settings");
-    const radio = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="radio"], button')].find(node => node.textContent?.trim() === name); 
-    const compact = radio("Compact"); assert.ok(compact); await page.act(async () => compact.click());
-    assert.equal(frame()?.getAttribute("data-density"), "compact");
+    const settings = document.querySelector<HTMLButtonElement>('button[aria-label="View options"]'); assert.ok(settings !== null, "the Registros settings trigger");
+    await page.act(async () => settings.click());
+    const choose = async (name: string) => { const input = [...document.querySelectorAll("label")].find(node => node.textContent?.trim() === name)?.querySelector("input"); assert.ok(input !== null && input !== undefined, `missing choice ${name}`); await page.act(async () => input.click()); };
+    await choose("Compact");
+    assert.equal(frame()?.getAttribute("data-density"), "compacto");
     assert.equal(page.calls.filter(call => call.method !== "GET").length, 0, "density is client-only");
-    const oldest = radio("Oldest"); assert.ok(oldest); await page.act(async () => oldest.click());
+    await page.click("Sort");
+    await choose("Oldest");
     assert.equal(sorts().at(-1), "oldest");
-    const newest = radio("Newest"); assert.ok(newest); await page.act(async () => newest.click());
+    await choose("Newest");
     assert.equal(sorts().at(-1), "newest");
   } finally { await page.close(); }
 });

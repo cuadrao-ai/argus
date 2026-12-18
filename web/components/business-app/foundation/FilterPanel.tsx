@@ -57,7 +57,7 @@ export function FilterPanel<K extends string>({ count, height, ref, children }: 
   const title = t("business.transactions.layout.filters.title");
   const editor = opened ? <Fragment key={opened.section ?? ""}>{children({ phone, section: opened.section, close })}</Fragment> : null;
   return <>
-    <button type="button" className={styles.trigger} aria-haspopup="dialog" aria-expanded={open} aria-controls={open && !phone ? id : undefined} onClick={(event) => openFrom(event.currentTarget)}><ListFilter size={17} aria-hidden="true" /><span>{title}</span>{count > 0 ? <span className={styles.count}>{count}</span> : null}<ChevronDown size={16} aria-hidden="true" className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`} /></button>
+    <button type="button" className={`${styles.trigger} ${styles.filterText}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open && !phone ? id : undefined} onClick={(event) => openFrom(event.currentTarget)}><ListFilter size={17} aria-hidden="true" /><span>{title}</span>{count > 0 ? <span className={styles.count}>{count}</span> : null}<ChevronDown size={16} aria-hidden="true" className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`} /></button>
     {editor && !phone ? createPortal(<div ref={panel} id={id} role="dialog" aria-label={title} className={styles.popover} style={position}>{editor}</div>, document.body) : editor}
   </>;
 }
