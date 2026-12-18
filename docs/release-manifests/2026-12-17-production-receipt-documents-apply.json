@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-17-receipt-documents",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "e7ec4c8ed228d0e2c5101430819fa12df0a2765a",
+  "versions_sha256": "ffe6a1940d911ac5e8d2873d77331ce88d7134e28a24525df5d468e88a0f4034",
+  "issued_at": "2026-12-17T22:50:00Z",
+  "expires_at": "2026-12-18T22:50:00Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-17 in chat (\"ok im ready for promotion to prod\") the promotion of e7ec4c8ed and the production apply of 20261216212852 (business_receipt_documents, #2936 for #2933: two new tables with row-level security, their indexes, a sibling lookup function, a search refresh trigger, and the action and revision check constraints rebuilt as supersets that keep every earlier value) to production lgdhvepyrzbnscqssgqq, before the production deploy. Applied to staging first (record #2946, 2026-12-17) and walked there. Check-only first, then a real apply. The feature's switch stays off in production."
+}
