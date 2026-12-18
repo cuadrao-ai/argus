@@ -2929,7 +2929,8 @@ still needs, first fix first, a missing value before a wrong one:
 `expense_type_missing`, `income_type_missing`, `missing_rnc`, `invalid_rnc`,
 `invalid_ncf`, `missing_date`, `missing_ncf`, `payment_method_missing`,
 `payment_date_missing`, `duplicate_document`, `own_rnc_required`,
-`billed_amount_zero`, `fiscal_split_over_net`, `itbis_cost_over_itbis`, `payment_after_month`,
+`billed_amount_zero`, `fiscal_split_over_net`, `fiscal_split_under_net`,
+`itbis_cost_over_itbis`, `payment_after_month`,
 `credit_note_reference`, `credit_note_too_late`, `credit_note_payment_form`,
 `modified_ncf_not_allowed`, `modified_ncf_invalid`, `date_in_future`,
 `date_too_old`, `payment_date_in_future`, `payment_before_invoice`,
@@ -3211,10 +3212,13 @@ add up to the net and neither is negative. A side held apart with no amount
 moves nothing to the other. A later Montos edit can lower the net below a
 saved side. The edit succeeds, the typed amount stays, and the other side is
 null. The 606 holds the record with `fiscal_split_over_net` on `billed_amount`
-even for a one-cent overrun. Registros names that reason in `missing` and
-identifies the `net_amount` column in `missing_fields`. The 606 still checks
-the sum of saved sides against the net within one cent and checks the gross
-against Total with `fiscal_invoice_total_conflict`.
+even for a one-cent overrun. The sum of saved sides still has a one-cent
+tolerance. On older records with both sides typed, a positive sum more than
+one cent below the net gives `fiscal_split_under_net` on `billed_amount`.
+Saving either side fills the remainder and clears that reason. Registros
+names either split reason in `missing` and identifies the `net_amount` column
+in `missing_fields`. A gross amount that differs from Total by more than a
+cent still gives `fiscal_invoice_total_conflict`.
 
 The rule for the two sides is `purchase_review.side_amounts`, from the side
 the record follows. An open review follows `declaration_suggestions.amount_side`;

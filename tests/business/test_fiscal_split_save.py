@@ -11,6 +11,7 @@ from argus.api.dependencies import request_id_middleware
 from argus.api.routers.business_drafts import router
 from argus.domain.business.actions import BusinessActions
 from argus.domain.business.actions.amounts_preview import preview_amounts
+from argus.domain.business.amount_inheritance import inherit_amounts
 from argus.domain.business.contracts.amounts import AmountsPreviewRequest
 from argus.domain.business.contracts.facts import BusinessResolution
 from fastapi import FastAPI, HTTPException
@@ -199,6 +200,35 @@ def test_montos_can_lower_the_net_and_only_an_overrun_holds_the_606(review_comma
         assert row.reasons["fiscal_split_over_net"].words == "business.transactions.layout.workflow.missing.fiscal_split_over_net"
     else:
         assert (row.ready, row.missing) == (True, ())
+
+
+@pytest.mark.parametrize("side,expected", [
+    ("services_amount", ("400.00", "600.00")),
+    ("goods_amount", ("800.00", "200.00")),
+])
+def test_saving_either_side_clears_a_legacy_shortfall(review_command, side, expected):  # noqa: F811
+    _, tx, event, _ = review_command
+    record = table.legacy_split("200.00")
+    current = BusinessResolution(
+        facts=record.facts,
+        dgii=inherit_amounts(record.facts, record.declaration, record.fiscal_overrides),
+        fiscal_overrides=record.fiscal_overrides,
+    )
+    event.resolution["business"] = current.model_dump(mode="json")
+    row = judged((record,))
+    assert (row.ready, row.missing, row.missing_fields) == (False, ("fiscal_split_under_net",), ("net_amount",))
+    reason = row.reasons["fiscal_split_under_net"]
+    assert reason.field == "billed_amount"
+    assert reason.words == "business.dossier.confirm.placeholder.amounts_mismatch"
+
+    response = review_route(tx, event, fiscal_body(current, side, getattr(current.dgii, side)))
+    assert response.status_code == 200
+    result = saved(tx)
+    assert result.fiscal_overrides == (side,)
+    assert (result.dgii.services_amount, result.dgii.goods_amount) == expected
+    after = replace(record, facts=result.facts, declaration=result.dgii, fiscal_overrides=result.fiscal_overrides)
+    corrected = judged((after,))
+    assert (corrected.ready, corrected.missing, corrected.missing_fields) == (True, (), ())
 
 
 @pytest.mark.parametrize("editor", ["purchase", "fiscal"])

@@ -90,6 +90,7 @@ ISSUE_REASON = {
     ("fiscal_supplier_must_match_filer", "rnc"): "own_rnc_required",
     ("fiscal_billed_amount_must_be_positive", "billed_amount"): "billed_amount_zero",
     ("fiscal_split_over_net", "billed_amount"): "fiscal_split_over_net",
+    ("fiscal_split_under_net", "billed_amount"): "fiscal_split_under_net",
     ("fiscal_itbis_cost_exceeds_tax", "itbis_cost"): "itbis_cost_over_itbis",
     ("fiscal_payment_date_after_period", "paid_on"): "payment_after_month",
     ("fiscal_credit_settlement_required", "purchase_activity_id"): "credit_note_reference",

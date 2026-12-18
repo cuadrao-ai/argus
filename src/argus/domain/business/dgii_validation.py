@@ -36,7 +36,11 @@ from argus.domain.business.fiscal_identity import (
     normalized_taxpayer_id,
     valid_foreign_id,
 )
-from argus.domain.business.purchase_review import adds_up, net_after_discount
+from argus.domain.business.purchase_review import (
+    AMOUNT_SIDES,
+    adds_up,
+    net_after_discount,
+)
 
 
 @dataclass(frozen=True)
@@ -402,14 +406,18 @@ def record_issues(
     if isinstance(declaration, PurchaseDeclaration):
         net = net_after_discount(record.facts, declaration)
         base = amount_or_zero(declaration.services_amount) + amount_or_zero(declaration.goods_amount)
-        # A typed side has a hard ceiling. Older saved sums keep the cent
-        # tolerance, and a shortfall cannot be described as an overrun.
+        # A typed side has a hard ceiling. Older saved sums keep the cent tolerance.
         over_net = split_over_net(declaration, record.fiscal_overrides, net)
         if not issues and not over_net and net is not None:
             split_mismatch = not billed_is_net(declaration.services_amount, declaration.goods_amount, net)
             over_net = split_mismatch and base > 0 and base > Decimal(net)
         if over_net:
             issue("fiscal_split_over_net", "billed_amount")
+        elif split_mismatch and base > 0 and all(
+            side in (record.fiscal_overrides or ()) and getattr(declaration, side) is not None
+            for side in AMOUNT_SIDES
+        ):
+            issue("fiscal_split_under_net", "billed_amount")
     else:
         base = amount_or_zero(declaration.billed_amount)
     if not issues:

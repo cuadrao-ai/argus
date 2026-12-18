@@ -190,6 +190,14 @@ def own(ncf: str, **changes) -> FiscalRecord:
     return record(ncf=ncf, party=FILER, **({"itbis": "0.00"} | changes))
 
 
+def legacy_split(goods: str) -> FiscalRecord:
+    """A purchase with a net of 1,000 saved when both sides could be typed."""
+    return replace(
+        record(services_amount="400.00", goods_amount=goods, itbis="0.00"),
+        fiscal_overrides=("services_amount", "goods_amount"),
+    )
+
+
 HELD = (
     # C4 and G7: DGII's sequence starts at 1.
     held(
@@ -363,6 +371,12 @@ NAMED = (
         record(goods_amount="1.00"),
     ),
     held(
+        "the two typed sides fall short of the net",
+        "fiscal_split_under_net",
+        "fiscal_split_under_net",
+        legacy_split("599.98"),
+    ),
+    held(
         "B12 same RNC and NCF twice",
         "fiscal_duplicate_document",
         "duplicate_document",
@@ -461,6 +475,7 @@ NAMED = (
 )
 
 ACCEPTED = (
+    listo("the two typed sides are one cent short", legacy_split("599.99")),
     listo("clean B01", record()),
     listo("C4 sequence 1", record(ncf="B0100000001")),
     listo("B5 invoice dated today", record(occurred=TODAY)),
@@ -564,6 +579,21 @@ class TestEveryRule:
     def test_an_edge_dgii_accepts_stays_listo(self, case):
         assert issue_codes(case) == set()
         assert verdict(case) is None
+
+    def test_a_matching_typed_split_does_not_hide_a_gross_mismatch(self):
+        subject = legacy_split("599.98")
+        facts = subject.facts.model_copy(update={"net_amount": known("999.98")})
+        subject = replace(subject, facts=facts)
+        lines = line_assessments((subject,), rnc=FILER, captured_on=TODAY)
+        line = lines[subject.activity_id]
+        assert line.issues == (
+            {
+                "code": "fiscal_invoice_total_conflict",
+                "field": "amount",
+                "activity_id": subject.activity_id,
+            },
+        )
+        assert line.missing == (DETAIL_MISSING,)
 
     def test_every_rule_in_the_table_has_a_held_case(self):
         assert {rule.id for rule in RULES} == {case.code for case in HELD}

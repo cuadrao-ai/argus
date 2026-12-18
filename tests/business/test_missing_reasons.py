@@ -51,11 +51,7 @@ def words_at(language: str, path: str):
 
 
 def registros_codes() -> set[str]:
-    return {
-        code
-        for code, reason in REASONS.items()
-        if reason.words == f"{REGISTROS_WORDS}.{code}"
-    }
+    return {code for code, reason in REASONS.items() if not reason.bandeja_only}
 
 
 def judged(records, *, blockers: tuple[str, ...] = ()) -> ReportRecord:
@@ -148,7 +144,11 @@ class TestTheRegistry:
 
     @pytest.mark.parametrize("language", LOCALES)
     def test_the_registros_words_hold_no_reason_the_registry_lacks(self, language):
-        assert set(words_at(language, REGISTROS_WORDS)) == registros_codes()
+        prefix = f"{REGISTROS_WORDS}."
+        paths = {REASONS[code].words for code in registros_codes()}
+        assert {prefix + key for key in words_at(language, REGISTROS_WORDS)} == {
+            path for path in paths if path.startswith(prefix)
+        }
 
     def test_every_registros_word_is_one_the_server_sends(self):
         assert sent_by_the_server() == registros_codes()
@@ -162,6 +162,14 @@ class TestTheRegistry:
     def test_the_server_reads_the_words_the_locale_holds(self):
         assert missing_reasons.words("missing_rnc", "es-419") == "Falta el RNC"
         assert missing_reasons.words("missing_rnc", "en") == "RNC is missing"
+
+    @pytest.mark.parametrize("language", LOCALES)
+    def test_export_reads_each_reason_at_its_registered_path(self, language):
+        generated = generate_records_file_words.locale_words(language)
+        for code in registros_codes():
+            path = REASONS[code].words
+            expected = words_at(language, path)
+            assert generated[path] == missing_reasons.words(code, language) == expected
 
 
 class TestADateTheBusinessAcceptsCanBeTooOldForItsNcf:
