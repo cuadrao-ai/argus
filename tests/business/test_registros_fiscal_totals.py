@@ -308,13 +308,15 @@ def test_projection_sales_take_export_tax_without_inventing_goods_or_services():
     "currency,amount,expected",
     [
         ("DOP", "1.2300", 123),
+        ("DOP", "1.234", 123),
+        ("DOP", "1.245", 125),
         ("JPY", "100.00", 100),
         ("BHD", "1.234000", 1234),
         ("DOP", "0.0000", 0),
         ("JPY", "0.00", 0),
     ],
 )
-def test_fiscal_trailing_zero_precision_is_normalized_exactly(
+def test_fiscal_totals_round_to_cents_and_keep_the_read_precision(
     field, currency, amount, expected
 ):
     row = balanced(
@@ -337,9 +339,9 @@ def test_fiscal_trailing_zero_precision_is_normalized_exactly(
 @pytest.mark.parametrize("field", ["itbis", "goods", "services"])
 @pytest.mark.parametrize(
     "currency,amount,scale",
-    [("DOP", "1.234", 100), ("JPY", "100.01", 1), ("BHD", "1.2345", 1000)],
+    [("DOP", "9" * 36 + ".125", 100), ("JPY", "100.01", 1), ("BHD", "1.2345", 1000)],
 )
-def test_fiscal_real_extra_precision_is_unsupported_without_affecting_other_records(
+def test_unsupported_fiscal_amounts_do_not_affect_other_records(
     field, currency, amount, scale
 ):
     rows = [
@@ -407,15 +409,15 @@ def test_itbis_precision_rules_apply_to_both_sales_and_purchases(family, kind):
             counterparty_key="exact",
         ),
         record(
-            "unsupported",
+            "rounded",
             family=family,
             money_kind=kind,
             itbis_amount="1.234",
-            counterparty="unsupported",
+            counterparty="rounded",
         ),
     ]
     all_rows = totals(run(rows))["DOP", kind, "itbis"]
-    assert (all_rows.known_amount_minor, all_rows.unsupported_count) == (123, 1)
+    assert (all_rows.known_amount_minor, all_rows.unsupported_count) == (246, 0)
     exact = run(rows, ReportFilters(counterparties=("exact",)))
     assert exact.matching_count == 1
     assert totals(exact)["DOP", kind, "itbis"].amount_minor == 123
