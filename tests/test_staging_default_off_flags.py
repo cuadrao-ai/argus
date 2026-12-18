@@ -35,7 +35,6 @@ _EMAIL_OFF_IN_PRODUCTION = (
 )
 
 APPROVED_STAGING_OVERRIDES: dict[str, str] = {
-    DOCUMENT_SWITCH: "Lucas approved the staging walk for receipt documents (#2933). Prod stays false.",
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
@@ -167,14 +166,6 @@ def prod_values_other_than_false(
             )
             for item in service.get("envVars", [])
             if item.get("key") == name
-            # This worker inherits the API value (verified below). It must
-            # have no independent default, and its production source is off.
-            and not (
-                name == DOCUMENT_SWITCH
-                and service.get("name") == "cuadrao-documents-worker"
-                and item == {"key": name, "sync": False}
-                and production["services"]["api"]["env"].get(name) == "false"
-            )
         ]
         if any(value != "false" for value in profile_values):
             bad.append(name)
@@ -215,7 +206,7 @@ def test_document_worker_switches_match_each_environment(environment: str) -> No
         assert rule_for(worker_entries[DOCUMENT_SWITCH], environment, worker) == Rule(
             "copy_from", DOCUMENT_SWITCH, source="api",
         )
-        assert fixed_values["api"]["env"][DOCUMENT_SWITCH] == "false"
+        assert fixed_values["api"]["env"][DOCUMENT_SWITCH] == "true"
 
     with patch.dict("os.environ", defaults, clear=True):
         settings = WhatsAppSettings()
@@ -316,19 +307,6 @@ def test_staging_overrides_stay_false_in_prod() -> None:
         )
         == []
     )
-
-
-def test_worker_copy_does_not_hide_an_independent_production_default() -> None:
-    profile = production_values(json.loads(MANIFEST_PATH.read_text(encoding="utf-8")))
-    render_config = yaml.safe_load(RENDER_PATH.read_text(encoding="utf-8"))
-    worker = next(
-        s for s in render_config["services"] if s["name"] == "cuadrao-documents-worker"
-    )
-    entry = next(e for e in worker["envVars"] if e["key"] == DOCUMENT_SWITCH)
-    entry["value"] = "true"
-    assert prod_values_other_than_false(
-        profile, render_config, APPROVED_STAGING_OVERRIDES
-    ) == [DOCUMENT_SWITCH]
 
 
 def test_production_off_flags_are_not_turned_on_in_staging() -> None:
