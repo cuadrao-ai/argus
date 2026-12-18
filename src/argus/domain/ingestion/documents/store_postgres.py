@@ -39,6 +39,7 @@ from argus.domain.ingestion.documents.store import (
     download_source,
     keep_named_type,
 )
+from argus.domain.postgres_batch import send
 
 _LIVE_DOCUMENTS = (
     "public.financial_document_extractions d "
@@ -53,7 +54,8 @@ def lock_sources(connection, user_id: str) -> None:
     An erase of the owner's source objects takes it, and so does every write
     that is not a capture."""
 
-    connection.execute(
+    send(
+        connection,
         "select pg_advisory_xact_lock(hashtextextended(%s,0))",
         (f"document_sources:{user_id}",),
     )
@@ -64,7 +66,8 @@ def lock_source(connection, user_id: str, path: str) -> None:
     ends, in one round trip. Captures of different files run together; an
     erase, which takes the owner's lock alone, waits for them and they for it."""
 
-    connection.execute(
+    send(
+        connection,
         "select pg_advisory_xact_lock_shared(hashtextextended(%s,0)),"
         " pg_advisory_xact_lock(hashtextextended(%s,0))",
         (f"document_sources:{user_id}", f"document_source:{path}"),

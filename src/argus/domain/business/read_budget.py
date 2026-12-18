@@ -18,6 +18,7 @@ from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from argus.domain.ingestion.email_intake.budget import BUSINESS_ZONE, business_day
+from argus.domain.postgres_batch import send
 from argus.settings_names import setting_aliases
 
 HELD_READ_REFUSAL = "whatsapp_held_read_budget_day"
@@ -134,7 +135,8 @@ def _charge_business(
 ) -> ReadBudgetRefusal | None:
     # One charge per Business at a time, so the count read here still
     # holds when the row is written.
-    connection.execute(
+    send(
+        connection,
         "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
         (f"business_read_budget:{business_id}",),
     )
@@ -230,7 +232,8 @@ class PostgresHeldReadBudget:
 
     @staticmethod
     def _lock(db: Any, user_id: str) -> None:
-        db.execute(
+        send(
+            db,
             "select pg_advisory_xact_lock(hashtextextended(%s,0))",
             (f"whatsapp_held_read_budget:{user_id}",),
         )

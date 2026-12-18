@@ -19,6 +19,7 @@ from argus.domain.business.contracts.authority import (
 from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole, Permission
 from argus.domain.owner_scope import BusinessSpace
+from argus.domain.postgres_batch import send
 from argus.domain.request_reads import keeps
 
 
@@ -152,8 +153,10 @@ def authorize(
     actor: TrustedActor,
     grant_id: UUID | None = None,
 ) -> Authorization:
-    connection.execute(
-        "select id from public.spaces where id=%s for share", (actor.space_id,)
+    send(
+        connection,
+        "select id from public.spaces where id=%s for share",
+        (actor.space_id,),
     )
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(

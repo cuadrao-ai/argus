@@ -87,6 +87,7 @@ from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 from argus.domain.ingestion.whatsapp.held import MARK, PostgresHeldFiles, is_held
 from argus.domain.owner_scope import PERSONAL, BusinessSpace, OwnerScope, space_id
+from argus.domain.postgres_batch import AfterFlush
 
 if TYPE_CHECKING:
     from psycopg import Connection
@@ -428,7 +429,7 @@ class DocumentsService:
         scoped = copy(self)
         scoped.hub = copy(self.hub)
         scoped.hub.connections = PostgresConnectionRepository(pool)
-        scoped.store = PostgresDocumentStore(pool, self.store.objects)
+        scoped.store = PostgresDocumentStore(pool, AfterFlush(self.store.objects, db))
         if self.business_actions is not None:
             scoped.business_actions = BusinessActions(pool, self.business_actions.imports)
         if self.business_receipt_consent is not None:

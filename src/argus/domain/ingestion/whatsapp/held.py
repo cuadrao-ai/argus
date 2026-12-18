@@ -34,6 +34,7 @@ from argus.domain.ingestion.documents.store_postgres import (
 )
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 from argus.domain.owner_scope import space_id
+from argus.domain.postgres_batch import batched
 
 MARK = "whatsapp_held"
 Reason = Literal[
@@ -234,8 +235,9 @@ class PostgresHeldFiles:
     def assignment(
         self, user_id: str, held_id: str
     ) -> Iterator[tuple[Any, HeldFile | None]]:
-        """W9 adopts and settles in this transaction; expiry takes the same locks."""
-        with self.pool.connection() as db, db.transaction():
+        """W9 adopts and settles in this transaction; expiry takes the same locks.
+        Its statements travel as one batch."""
+        with self.pool.connection() as db, db.transaction(), batched(db):
             lock_owner(db, user_id)
             lock_sources(db, user_id)
             with db.cursor(row_factory=dict_row) as cursor:

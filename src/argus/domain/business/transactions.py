@@ -25,6 +25,7 @@ from argus.domain.business.contracts.recovery import SenderLease
 from argus.domain.business.transactions_legacy import LegacyImportTransaction
 from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
 from argus.domain.owner_scope import OwnerScope
+from argus.domain.postgres_batch import send
 from argus.domain.request_reads import writing
 
 
@@ -71,7 +72,8 @@ def lock_owner(connection: Connection, owner_id: str, *, read_only: bool = False
     after a waiting write behind it, so writes do not starve. The setting
     ends with the transaction, never on the connection."""
 
-    connection.execute(
+    send(
+        connection,
         "select pg_advisory_xact_lock_shared(hashtextextended(%s, 0)),"
         " set_config('transaction_read_only', 'on', true)"
         if read_only

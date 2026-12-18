@@ -21,6 +21,7 @@ import pytest
 from argus.api.request_identity import read_one_row
 from argus.domain.connection_budget import IDENTITY_STATEMENT_TIMEOUT_MS, TRANSACTION
 from argus.domain.db_timing import CappedReadPool, TimedConnectionPool
+from argus.domain.postgres_batch import batched, send
 
 POOLER = os.getenv("CUADRAO_DISPOSABLE_POOLER_URL", "").strip()
 TURNS = 8
@@ -66,6 +67,34 @@ def test_the_business_pool_repeats_its_hot_statements_behind_the_pooler() -> Non
                 "select pg_advisory_xact_lock(hashtextextended(%s, 0))", (owner,)
             )
             connection.execute("select %s::int + 1", (turn,)).fetchone()
+
+    with TimedConnectionPool(POOLER, TRANSACTION.business) as pool, ExitStack() as stack:
+        connections = [stack.enter_context(pool.connection()) for _ in range(2)]
+
+        assert (
+            _taking_turns(
+                [lambda turn, one=one: statements(one, turn) for one in connections]
+            )
+            is None
+        )
+
+
+def test_a_batched_transaction_repeats_behind_the_pooler() -> None:
+    owner = str(uuid4())
+
+    def statements(connection: Any, turn: int) -> None:
+        with connection.transaction(), batched(connection):
+            send(connection, "select pg_advisory_xact_lock(hashtextextended(%s, 0))", (owner,))
+            with connection.transaction():
+                assert connection.execute("select %s::int + 1", (turn,)).fetchone() == (
+                    turn + 1,
+                )
+            try:
+                with connection.transaction():
+                    connection.execute("select 1 / (%s::int - %s::int)", (turn, turn))
+            except psycopg.errors.DivisionByZero:
+                pass
+            assert connection.execute("select %s::int", (turn,)).fetchone() == (turn,)
 
     with TimedConnectionPool(POOLER, TRANSACTION.business) as pool, ExitStack() as stack:
         connections = [stack.enter_context(pool.connection()) for _ in range(2)]
