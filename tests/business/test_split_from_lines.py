@@ -104,6 +104,22 @@ def test_lines_with_itbis_round_once_and_still_add_up_to_the_net():
     )
 
 
+@pytest.mark.parametrize(
+    ("total", "tax", "service", "good", "expected"),
+    [
+        ("15.13", "0.00", "10.125", "5.005", ("10.13", "5.00", "15.13")),
+        ("20.00", "3.50", "5.00", "15.00", ("4.13", "12.37", "16.50")),
+    ],
+    ids=["lines before ITBIS", "share of lines including ITBIS"],
+)
+def test_half_cent_services_round_up_and_leave_the_remainder_to_goods(
+    total, tax, service, good, expected
+):
+    facts = with_lines(receipt(total, tax), ("service", service, None), ("good", good, None))
+    result = shown(facts)
+    assert (result["services_amount"], result["goods_amount"], result["billed"]) == expected
+
+
 def test_a_16_percent_line_reconciles_before_itbis():
     facts = with_lines(receipt("948.00", "148.00"), ("service", "348.00", "16"), ("good", "600.00", "18"))
     assert line_split(facts, "808.47") == ("300.00", "508.47")

@@ -173,4 +173,4 @@ def test_a_long_net_keeps_every_place_until_the_money_boundary():
 
     shown = sides(long, edited, overrides)
     assert shown["links"]["goods_amount"][1] == "700.005"
-    assert shown["goods_amount"] == "700.00"
+    assert shown["goods_amount"] == "700.01"
