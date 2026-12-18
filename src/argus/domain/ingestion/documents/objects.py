@@ -42,10 +42,15 @@ class SourceStorageUnavailable(RuntimeError):
     """Storage could not be reached or refused the call; retrying may succeed."""
 
 
-def verify_content(content: bytes | None, sha256: str) -> bytes | None:
-    if content is not None and hashlib.sha256(content).hexdigest() != sha256:
+def same_digest(found: str, sha256: str) -> None:
+    if found != sha256:
         logger.error("document_source_integrity_failed")
         raise SourceStorageUnavailable("document_source_integrity_failed")
+
+
+def verify_content(content: bytes | None, sha256: str) -> bytes | None:
+    if content is not None:
+        same_digest(hashlib.sha256(content).hexdigest(), sha256)
     return content
 
 

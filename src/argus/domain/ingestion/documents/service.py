@@ -306,20 +306,24 @@ class DocumentsService:
         *,
         ensure: bool = False,
     ) -> tuple[str, bytes] | None:
-        connection_id = draft.connection_id
-        previous = draft.resolution.get("held_image_source")
-        if previous is not None and is_held(draft):
-            # The rebuilt image is keyed by sender and digest. Keep its original
-            # owner so an independently expiring resend never pins that path.
-            origin = self.get(user_id=user_id, connection_id=previous, scope=PERSONAL)
-            if not is_held(origin) or origin.sha256 != draft.sha256:
-                raise DocumentServiceError("document_source_changed")
-            connection_id = origin.connection_id
+        connection_id = self._rebuilt_origin(user_id, draft)
         if ensure:
             ensure_rebuilt_image(
                 store=self.store, user_id=user_id, connection_id=connection_id
             )
         return self.store.rebuilt(user_id=user_id, connection_id=connection_id)
+
+    def _rebuilt_origin(self, user_id: str, draft: DocumentDraft) -> str:
+        """The connection whose row names this file's rebuilt image."""
+        previous = draft.resolution.get("held_image_source")
+        if previous is None or not is_held(draft):
+            return draft.connection_id
+        # The rebuilt image is keyed by sender and digest. Keep its original
+        # owner so an independently expiring resend never pins that path.
+        origin = self.get(user_id=user_id, connection_id=previous, scope=PERSONAL)
+        if not is_held(origin) or origin.sha256 != draft.sha256:
+            raise DocumentServiceError("document_source_changed")
+        return origin.connection_id
 
     def source_bytes(
         self, *, user_id: str, connection_id: str, scope: OwnerScope
