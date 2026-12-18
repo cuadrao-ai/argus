@@ -8,7 +8,6 @@
 .create { margin-left:auto; }
 .option { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:44px; padding:8px 12px; border-radius:8px; text-align:left; font-size:15px; }
 .option:hover { background:color-mix(in srgb,var(--fg) 6%,transparent); }
-.settings { padding:8px; display:grid; gap:12px; }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
 .chips button { display:flex; gap:8px; align-items:center; padding:6px 12px; border-radius:999px; background:color-mix(in srgb,var(--fg) 6%,transparent); min-height:36px; font-size:13px; }
 .tableFrame { overflow:auto; border:1px solid color-mix(in srgb,var(--fg) 12%,transparent); background:var(--cuadrao-menu-surface); border-radius:16px; }
@@ -22,8 +21,8 @@
 .table td { cursor:pointer; }
 .table .numeric { text-align:right; font-variant-numeric:tabular-nums; }
 .rowLink { font-weight:500; min-height:32px; }
-[data-density="compact"] .table td { height:40px; padding-top:4px; padding-bottom:4px; }
-[data-density="comfortable"] .table td { height:56px; }
+.table td { height:var(--row-height,48px); }
+[data-density="compacto"] .table td { padding-top:4px; padding-bottom:4px; }
 .badge { display:inline-flex; padding:4px 8px; border-radius:4px; font-size:12px; color:inherit; background:color-mix(in srgb,var(--fg) 6%,transparent); white-space:nowrap; }
 .badge[data-state="paid"] { color:#2f5a49; background:#dae5db; }
 .badge[data-state="overdue"],.badge[data-state="uncertain"] { color:#7b3826; background:#f6d9ce; }

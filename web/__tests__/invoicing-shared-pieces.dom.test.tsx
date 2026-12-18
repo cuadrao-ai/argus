@@ -218,3 +218,68 @@ test("the invoice list pages with the Registros footer: its count, its page size
     assert.deepEqual(state(connected), { count: "1–50 de 60 facturas", page: "1", sizes: 1, pages: "Páginas" });
   } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
 });
+
+test("the currency pill carries the text size of the other filter pills", async () => {
+  const { default: styles } = await import("@/components/business-app/transacciones/records-filter-preview.module.css");
+  const page = await mount(async () => {
+    const InvoicingPreview = await sample();
+    return <><InvoicingPreview currency="DOP" />{await registrosToolbar()}</>;
+  });
+  try {
+    const pill = (icon: string) => document.querySelector(`#registros button > svg.lucide-${icon}`)?.parentElement;
+    const sized = (button: Element | null | undefined) => button?.classList.contains(styles.filterText) ?? null;
+    const registros = { views: sized(pill("bookmark")), period: sized(datePill("#registros")), currency: sized(currencyPill("#registros")), filters: sized(pill("list-filter")) };
+    assert.deepEqual(registros, { views: true, period: true, currency: true, filters: true }, "Vistas, Período, Moneda and Filtros share one text size class");
+    assert.equal(sized(currencyPill('[data-testid="invoicing-preview"]')), true, "Facturación's currency pill too");
+  } finally { await page.unmount(); }
+});
+
+test("Facturación's settings are the Registros settings button and menu, with row height and order", async () => {
+  const previousGrant = getChosenGrant();
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  const page = await mount(async () => {
+    const InvoicingPreview = await sample();
+    const api = await import("@/lib/business-invoices-api");
+    const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
+    const { default: RecordsSettingsPreview } = await import("@/components/business-app/transacciones/RecordsSettingsPreview");
+    const { sampleRecordsPreferences } = await import("@/components/business-app/transacciones/sample-records-preferences");
+    const transport: InvoiceWorkspaceTransport = {
+      ...api,
+      listInvoices: async (_scope, query) => ({ items: [savedInvoice()], total: 1, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }),
+      listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
+    };
+    return <><InvoicingPreview currency="DOP" /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} currency="DOP" transport={transport} /><div id="registros-settings"><RecordsSettingsPreview value={sampleRecordsPreferences()} onChange={() => undefined} onRestore={() => undefined} /></div></>;
+  });
+  try {
+    await page.act(async () => {});
+    const sampleList = '[data-testid="invoicing-preview"]';
+    const trigger = (within: string) => document.querySelector<HTMLButtonElement>(`${within} [data-testid="transacciones-view-options"]`);
+    const reference = trigger("#registros-settings")?.outerHTML;
+    assert.equal(trigger("#registros-settings")?.getAttribute("aria-label"), "Opciones de vista");
+    for (const within of [sampleList, '[data-testid="connected-invoicing-workspace"]']) {
+      assert.ok(trigger(within)?.outerHTML === reference, `${within}: the same icon-only trigger as Registros`);
+      const pills = [...document.querySelectorAll(`${within} button`)].filter(button => button.textContent?.trim() === "Ajustes" || button.getAttribute("aria-label")?.startsWith("Ajustes"));
+      assert.equal(pills.length, 0, `${within}: no «Ajustes» pill`);
+    }
+
+    const menu = () => document.querySelector('[role="dialog"][aria-label="Opciones de vista"]');
+    const heights = () => document.querySelector('[role="dialog"] section[aria-label="Altura de filas"]')?.outerHTML;
+    await page.press(trigger("#registros-settings"), "Registros");
+    const registrosMenu = { surface: menu()?.className, body: menu()?.firstElementChild?.className };
+    await page.click("Altura de filas", menu()!);
+    const registrosHeights = heights();
+    await page.press(trigger("#registros-settings"), "Registros");
+    assert.ok(menu() === null, "the Registros menu closed");
+
+    await page.press(trigger(sampleList), "Opciones de vista");
+    assert.deepEqual({ surface: menu()?.className, body: menu()?.firstElementChild?.className }, registrosMenu, "the same popover and spacing as Registros");
+    assert.ok(registrosHeights !== undefined && heights() === registrosHeights, "the Registros row heights");
+    const choose = async (name: string) => { const input = [...menu()!.querySelectorAll("label")].find(label => label.textContent === name)?.querySelector("input"); assert.ok(input !== null && input !== undefined, `missing choice ${name}`); await page.act(async () => input.click()); };
+    await choose("Compacto");
+    assert.equal(document.querySelector(`${sampleList} [data-density]`)?.getAttribute("data-density"), "compacto");
+    await page.click("Ordenar", menu()!);
+    assert.deepEqual([...menu()!.querySelectorAll("label")].map(label => label.textContent), ["Recientes", "Antiguas", "Cliente"]);
+    await choose("Cliente");
+    assert.deepEqual([...document.querySelectorAll(`${sampleList} tbody tr td:first-child`)].map(cell => cell.textContent), ["M-004", "M-002", "M-003", "M-001"], "ordered by customer");
+  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
+});

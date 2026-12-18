@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowDown, BriefcaseBusiness, FilePenLine, Plus, Search, SlidersHorizontal, UserPlus, X } from "lucide-react";
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { ArrowDown, BriefcaseBusiness, FilePenLine, Plus, Search, UserPlus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { RecordsCurrency } from "@/lib/business-reports-api";
 import { currencySymbol } from "@/lib/money-entry";
@@ -12,7 +12,8 @@ import { useLendListSearch, useSearchInBar } from "../foundation/list-search";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { businessDay } from "@/lib/business-day";
 import { formatBusinessName, periodRange, type Period } from "../business-format";
-import { RecordsCurrencyPicker, ToolbarPicker } from "../transacciones/RecordsToolbar";
+import { RecordsCurrencyPicker } from "../transacciones/RecordsToolbar";
+import { DEFAULT_DENSITY, DENSITY_ROW_PX, type Density } from "../transacciones/table-density";
 import RecordsDatePreview from "../transacciones/RecordsDatePreview";
 import RecordsPaginationControls from "../transacciones/RecordsPaginationControls";
 import { INITIAL_PAGINATION, type PaginationState } from "../transacciones/records-pagination";
@@ -23,6 +24,7 @@ import { invoiceSettlement, invoicePreviewSeed, invoiceReducer, invoiceState, ma
 import CustomersView from "./CustomersView";
 import CustomerDossier from "./CustomerDossier";
 import { customerReducer, seedCustomers, type BusinessCustomer } from "./customer-preview-model";
+import InvoiceListSettings from "./InvoiceListSettings";
 import InvoiceStageTabs from "./InvoiceStageTabs";
 import InvoiceResultsSummary from "./InvoiceResultsSummary";
 import { summarizeInvoiceResults } from "./invoice-results-summary";
@@ -65,7 +67,7 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
   const [period, setPeriod] = useState<Period>(() => periodRange("all"));
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PaginationState["pageSize"]>(INITIAL_PAGINATION.pageSize);
-  const [density, setDensity] = useState<"compact" | "normal" | "comfortable">("normal");
+  const [density, setDensity] = useState<Density>(DEFAULT_DENSITY);
   const [sort, setSort] = useState<"newest" | "oldest" | "customer">("newest");
   const search = useRef<HTMLInputElement>(null);
   const searchInBar = useSearchInBar();
@@ -116,11 +118,11 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
       <RecordsDatePreview period={period} value={period} onChange={value => { setPeriod(value); setPage(1); }} />
       <RecordsCurrencyPicker value={currency} onChange={value => { setCurrency(value); setPage(1); }} />
       <button className={`${primaryButtonClass} ${styles.create}`} aria-label={word("create")} onClick={create}><Plus size={18} /><span>{word("create")}</span></button>
-      <ToolbarPicker label={word("settings")} value={word("settings")} icon={<SlidersHorizontal size={16} />} flip wide>{() => <div className={styles.settings}><p>{word("row_height")}</p><SegmentedControl label={word("row_height")} value={density} onChange={setDensity} fill segments={(["compact", "normal", "comfortable"] as const).map(key => ({ key, label: word(key) }))} /><p>{word("sort")}</p><SegmentedControl label={word("sort")} value={sort} onChange={value => { setSort(value); setPage(1); }} fill segments={(["newest", "oldest", "customer"] as const).map(key => ({ key, label: word(key) }))} /></div>}</ToolbarPicker>
+      <InvoiceListSettings density={density} onDensity={setDensity} sort={sort} sorts={["newest", "oldest", "customer"]} onSort={value => { setSort(value); setPage(1); }} />
     </div>
     {filter === "outstanding" ? <div className={styles.chips}><button aria-pressed={overdueOnly} onClick={() => { setOverdueOnly(!overdueOnly); setPage(1); }}>{word("overdue")} <span>{listed.filter(invoice => matchesInvoice(invoice, "overdue")).length}</span>{overdueOnly ? <X size={14} aria-hidden="true" /> : null}</button></div> : null}
     {filter === "all" ? <InvoiceResultsSummary key={summary.currencies.map(group => group.currency).join(",")} currencies={summary.currencies} /> : null}
-    <div className={styles.tableFrame} data-density={density}>
+    <div className={styles.tableFrame} data-density={density} style={{ "--row-height": `${DENSITY_ROW_PX[density]}px` } as CSSProperties}>
       <table className={styles.table}><thead><tr><th>{word("invoice")}</th><th><button onClick={() => { setSort("customer"); setPage(1); }}>{word("customer")}{sort === "customer" ? <ArrowDown size={13} /> : null}</button></th><th><button onClick={() => { setSort(sort === "newest" ? "oldest" : "newest"); setPage(1); }}>{word("issue_date")}{sort !== "customer" ? <ArrowDown size={13} className={sort === "oldest" ? "rotate-180" : ""} /> : null}</button></th><th>{word("due_date")}</th><th>{word("currency")}</th><th className={styles.numeric}>{word("document_total")}</th><th className={styles.numeric}>{word("balance")}</th><th>{word("status")}</th></tr></thead><tbody>{rows.map(invoice => { const amount = invoiceSettlement(invoice); return <tr key={invoice.id} data-selected={selectedId === invoice.id} tabIndex={-1} onClick={() => setSelectedId(invoice.id)} onKeyDown={event => { if (event.key === "Enter" && event.target === event.currentTarget) setSelectedId(invoice.id); }}><td><button className={styles.rowLink} onClick={() => setSelectedId(invoice.id)}>{invoice.reference}</button></td><td title={invoice.customer.name}>{invoice.customer.name || "-"}</td><td><InvoiceDate date={invoice.issuedOn} /></td><td><InvoiceDate date={invoice.dueOn} /></td><td>{currencySymbol(invoice.currency)}</td><td className={styles.numeric}>{amount ? <InvoiceMoney numberOnly amount={amount.total} currency={invoice.currency} /> : "-"}</td><td className={styles.numeric}>{invoice.issuance === "issued" && amount ? <InvoiceMoney numberOnly amount={amount.balance} currency={invoice.currency} /> : "-"}</td><td><span className={styles.badge} data-state={invoiceState(invoice)}>{word(`state_${invoiceState(invoice)}`)}</span></td></tr>; })}</tbody></table>
       <div className={styles.phoneList}>{rows.map(invoice => { const amount = invoiceSettlement(invoice); return <button key={invoice.id} onClick={() => setSelectedId(invoice.id)}><strong>{invoice.customer.name || word("customer_placeholder")}</strong><span>{amount ? <InvoiceMoney amount={amount.total} currency={invoice.currency} /> : "-"}</span><span><span className={styles.badge} data-state={invoiceState(invoice)}>{word(`state_${invoiceState(invoice)}`)}</span></span><small>{word("due_short")} <InvoiceDate date={invoice.dueOn} /></small></button>; })}</div>
       {!rows.length ? <WorkspaceEmptyState compact art="invoice" title={word(emptyKind === "stage" ? `empty_stage_${filter}` : "no_results")} description={word(emptyKind === "stage" ? `empty_stage_${filter}_help` : "no_results_help")} action={emptyKind === "filtered" && (query || overdueOnly || currency !== startCurrency || period.key !== "all") ? <button className={quietButtonClass} onClick={() => { setQuery(""); setCurrency(startCurrency); setOverdueOnly(false); setPage(1); setPeriod(periodRange("all")); }}>{word("clear_filters")}</button> : undefined} /> : null}
