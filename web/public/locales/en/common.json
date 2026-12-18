@@ -1432,6 +1432,7 @@
             "date_too_old": "The date is not valid for this NCF",
             "duplicate_document": "This NCF is already recorded this month",
             "duplicate": "Looks repeated",
+            "fiscal_split_over_net": "Services + Goods is more than the subtotal",
             "income_type_missing": "Income type is missing",
             "itbis_cost_over_itbis": "ITBIS carried to cost is more than the ITBIS",
             "itbis_over_limit": "The ITBIS is too high for this amount",

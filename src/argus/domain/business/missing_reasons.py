@@ -54,6 +54,7 @@ REASONS: dict[str, MissingReason] = {
         _registros("duplicate_document", "ncf"),
         _registros("own_rnc_required", "rnc"),
         _registros("billed_amount_zero", "billed_amount"),
+        _registros("fiscal_split_over_net", "billed_amount"),
         _registros("itbis_cost_over_itbis", "itbis_cost"),
         _registros("payment_after_month", "paid_on"),
         _registros("credit_note_reference", "modified_ncf"),

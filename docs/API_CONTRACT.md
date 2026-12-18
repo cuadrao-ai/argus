@@ -2593,6 +2593,11 @@ command evidence is unavailable, or when older evidence without that marker
 cannot tell an omitted answer from a cleared one; an empty array means no
 explicit declaration changes.
 
+`inherited_declaration_fields` lists the 606 sides that moved automatically
+with the subtotal or the other side. Historial shows each change with its
+source. The list is empty when no side followed a change or the saved
+command cannot establish it. The revision keeps its original `reason`.
+
 `reviewed_fact_fields` names, from the same saved command, the changed facts the
 person submitted: patched facts, typed subtotal or legal tip, and the fiscal
 facts of a fiscal review. It is null when the revision has no command
@@ -2600,7 +2605,7 @@ evidence. A document type switch displays one type change, plus only the fact
 and declaration fields these lists name; the activity kind the type sets is not
 a second change. Without a fact list, the switch also displays every other
 changed fact. The switch replaces the other form's declaration, so a null
-declaration list adds no declaration change. These four display fields are
+declaration list adds no declaration change. These display fields are
 excluded from the model-facing dossier.
 
 A revision that writes a declaration records as `before_dgii` the declaration
@@ -2788,18 +2793,14 @@ and `Idempotency-Key`. The body's `purchase` carries the 606 fields a person
 confirms (`PurchaseReview`: every field of the 606 declaration but `form`, so
 `id_type`, `modified_ncf`, the amounts, the taxes, the withholdings, the tip,
 `category`, `payment_method`, `paid_on`, `actual_refund` and
-`purchase_activity_id`); absent fields stay as they were, and a confirmed
-`category` with neither amount fills the services or goods side from the total
-less ITBIS, selective tax, other taxes and tip, the tip and taxes of the same
-write included. An amount filled this way stays the server's: every later
-revision works it out again from the current total, ITBIS, taxes, tip and
-`category`, on the side the `category` names, whichever write moved them, and it
-reads null while the total or the `category` is unknown or the result does not
-fit a 606 amount. A person's amount ends that, on `purchase` or as a change to the amounts in
-`dgii.declaration`: it is not rewritten, and on `purchase` that holds even when it
-equals the rule's result. An unchanged amount sent in `dgii.declaration` stays
-derived. The export holds a split that misses the total by more than a cent with
-`fiscal_invoice_total_conflict`. `purchase` on a record that takes no 606 (a `venta`, with a
+`purchase_activity_id`). Absent answers keep their values or follow their
+sources. Saving `services_amount` or `goods_amount` in `purchase` gives that
+side the typed value, even when it equals the value shown. The other side
+follows the remainder of the subtotal after discount. In `dgii.declaration`,
+an unchanged amount keeps its link unless named in `montos.override_inherited`.
+A typed side above the net after discount returns 422 `fiscal_split_over_net`
+without saving a revision. A fiscal split never changes the subtotal.
+`purchase` on a record that takes no 606 (a `venta`, with a
 607 or with nothing), open or approved, is 422 `fiscal_direction_unsupported`
 and writes nothing. A `dgii.declaration` whose `form` is not the type's own
 is the same 422. A declaration saved for the other form is no declaration of
@@ -2928,7 +2929,7 @@ still needs, first fix first, a missing value before a wrong one:
 `expense_type_missing`, `income_type_missing`, `missing_rnc`, `invalid_rnc`,
 `invalid_ncf`, `missing_date`, `missing_ncf`, `payment_method_missing`,
 `payment_date_missing`, `duplicate_document`, `own_rnc_required`,
-`billed_amount_zero`, `itbis_cost_over_itbis`, `payment_after_month`,
+`billed_amount_zero`, `fiscal_split_over_net`, `itbis_cost_over_itbis`, `payment_after_month`,
 `credit_note_reference`, `credit_note_too_late`, `credit_note_payment_form`,
 `modified_ncf_not_allowed`, `modified_ncf_invalid`, `date_in_future`,
 `date_too_old`, `payment_date_in_future`, `payment_before_invoice`,
@@ -3197,15 +3198,23 @@ mapping is
 | `services_amount` (606), by the side followed | `net_amount`, less `discount` |
 
 An explicit override stops inheritance even when the typed value equals the
-source. Goods and services are overridden one at a time and restored together.
-While one side is held apart with an amount and the other is not, the other
+source. Saving one side of a 606 replaces the previous side's override, even
+on an older record with both overrides. Restoring either restores both.
+The last side in `override_inherited` takes precedence over an echoed amount.
+If a request changes both sides without a marker, the server uses the
+populated side when the other is null or zero. With both populated, the last
+field in 606 order (`goods_amount`) wins.
+While one side is held apart with an amount, the other
 follows `net_amount_remainder`: the net after discount less the typed side
 (`purchase_review.remaining_amount`), or null when nothing is left, so the two
-add up to the net and neither is negative. A typed side larger than the net
-leaves the other null and the 606 check `fiscal_invoice_total_conflict`
-reports it. A side held apart with no amount moves nothing to the other.
-Holding both apart keeps both as typed. Restoring either restores both sides
-to their rule. Their sum must be within a cent of the net amount before export.
+add up to the net and neither is negative. A side held apart with no amount
+moves nothing to the other. A later Montos edit can lower the net below a
+saved side. The edit succeeds, the typed amount stays, and the other side is
+null. The 606 holds the record with `fiscal_split_over_net` on `billed_amount`
+even for a one-cent overrun. Registros names that reason in `missing` and
+identifies the `net_amount` column in `missing_fields`. The 606 still checks
+the sum of saved sides against the net within one cent and checks the gross
+against Total with `fiscal_invoice_total_conflict`.
 
 The rule for the two sides is `purchase_review.side_amounts`, from the side
 the record follows. An open review follows `declaration_suggestions.amount_side`;

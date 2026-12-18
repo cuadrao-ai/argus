@@ -22,7 +22,7 @@ import { dgiiOptionLabel, presentBusinessFact, presentDgiiValue, presentFiscalFa
 import { resolveLanguage } from "@/lib/language-features";
 
 /** One DGII field a fiscal save changed: `before` is null when the field had no value to strike. */
-type FiscalChange = { name: string; field: string; before: string | null; after: string };
+type FiscalChange = { name: string; field: string; before: string | null; after: string; inherited?: boolean };
 
 /** One thing that happened to the record, as the rail shows it. Only an approval changes the status, so only it gets a status dot. */
 type HistoryEvent = { id: string; at: string; kind?: keyof typeof EVENT_ICON; line: string | null; heading?: string; link?: ReactNode; sub?: string; who: string | null; note?: string; approved?: boolean; testId?: string; diff?: { before: string | null; after: string }; changes?: FiscalChange[] };
@@ -106,7 +106,7 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
     return { line: changed(key, before, after), heading: diff ? fieldName(key) : undefined, diff };
   };
   /** The dictionary's fields a save changed, in its order, named and worded as Datos fiscales shows them; a field the earlier declaration lacked has nothing to strike. A sale's ways to pay are one line, where the first of them sorts, named as General names them. */
-  const fiscalChanges = (before: DgiiDeclaration | null | undefined, after: DgiiDeclaration, facts: BusinessFacts, reviewed?: readonly string[] | null): FiscalChange[] | null => {
+  const fiscalChanges = (before: DgiiDeclaration | null | undefined, after: DgiiDeclaration, facts: BusinessFacts, reviewed?: readonly string[] | null, inherited: readonly string[] = []): FiscalChange[] | null => {
     if (!dgiiFields) return null;
     const shown = (field: DgiiField, value: DgiiDeclaration[string] | undefined) => presentDgiiValue(field, value, facts, locale, t, t("business.dossier.row.no_data"));
     const forms = after.form === "607" ? salePaymentForms : NO_FORMS;
@@ -116,7 +116,8 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
     // The ways to pay are one line, so a person's edit to any of them names the whole group.
     const named = (name: string) => !reviewed || (forms.includes(name) ? forms : [name]).some((each) => reviewed.includes(each));
     return dgiiFields[after.form].flatMap((field): FiscalChange[] => {
-      if (!named(field.name)) return [];
+      const linked = inherited.includes(field.name);
+      if (!linked && !named(field.name)) return [];
       if (forms.includes(field.name)) {
         if (field.name !== firstForm || payment.before === payment.after) return [];
         return [{ name: "sale_payment", field: dossierRowLabel(t, "sale_payment", { document_type: documentType }), before: payment.before || null, after: payment.after || t("business.dossier.row.no_data") }];
@@ -124,6 +125,7 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
       if ((before?.[field.name] ?? null) === (after[field.name] ?? null)) return [];
       return [{
         name: field.name,
+        inherited: linked,
         field: fiscalFieldLabel(t, after.form, field.name),
         before: before && field.name in before ? shown(field, before[field.name]) : null,
         after: shown(field, after[field.name]),
@@ -250,7 +252,7 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
     }
     if (revision.after_dgii) {
       const named = reviewed ? reviewed.declaration : revision.reviewed_declaration_fields;
-      const changes = fiscalChanges(revision.before_dgii, revision.after_dgii, revision.after, named);
+      const changes = fiscalChanges(revision.before_dgii, revision.after_dgii, revision.after, named, revision.inherited_declaration_fields);
       // Until the dictionary loads, any difference is a save; then only a field it names counts.
       if (changes ? changes.length : named?.length === 0 ? false : !same(revision.before_dgii, revision.after_dgii)) {
         events.push({ id: `${revision.version}-dgii`, at, line: t("business.history.fiscal_saved", { form: revision.after_dgii.form }), who, changes: changes ?? undefined });
@@ -324,6 +326,7 @@ function FiscalChanges({ changes }: { changes: FiscalChange[] }) {
             <span className="text-[#56635e] dark:text-white/70">{change.field}</span>
             {change.before === null ? null : <><del className={STRUCK}>{change.before}</del><span aria-hidden="true" className={ARROW}>→</span></>}
             <ins className={ADDED}>{change.after}</ins>
+            {change.inherited ? <span className={styles.eventSub}>{t("business.dossier.fiscal.source.net_amount")}</span> : null}
           </li>
         ))}
       </ul>

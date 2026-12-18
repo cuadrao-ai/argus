@@ -12,13 +12,20 @@ from argus.domain.business.amount_inheritance import (
     inherit_amounts,
     inheritance_overrides,
     inheritance_state,
+    split_over_net,
     written_from,
 )
-from argus.domain.business.contracts.dgii import DgiiDeclaration, SalePaymentSplit
+from argus.domain.business.authority import ActionError
+from argus.domain.business.contracts.dgii import (
+    DgiiDeclaration,
+    PurchaseDeclaration,
+    SalePaymentSplit,
+)
 from argus.domain.business.contracts.facts import BusinessFacts
 from argus.domain.business.purchase_review import (
     apply_payment_split,
     kept_sources,
+    net_after_discount,
     payment_following_total,
     stated_id_type,
 )
@@ -74,6 +81,7 @@ def saved_declaration_links(
     written: bool,
     venta: bool,
     amount_derived: bool,
+    side_edited: bool = False,
 ) -> tuple[DgiiDeclaration | None, tuple[str, ...]]:
     """The declaration a revision saves and its overrides. One a person did
     not just write (``written``) is the draft's own, as the draft showed it."""
@@ -104,4 +112,7 @@ def saved_declaration_links(
             }
             overrides = tuple(sorted(set(overrides) | manual))
     overrides = held_apart(after, getattr(declaration, "form", None), overrides)
+    if side_edited and isinstance(declaration, PurchaseDeclaration):
+        if split_over_net(declaration, overrides, net_after_discount(after, declaration)):
+            raise ActionError("invalid_input", "fiscal_split_over_net")
     return stated_id_type(after, inherit_amounts(after, declaration, overrides, linked)), overrides

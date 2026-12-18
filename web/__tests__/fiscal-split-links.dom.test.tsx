@@ -8,7 +8,7 @@ import FiscalDeclarationEditor from "@/components/business-app/FiscalDeclaration
 import { PREVIEW_DELAY_MS } from "@/components/business-app/useAmountsPreview";
 import type { previewBusinessAmounts } from "@/lib/business-api";
 import type { BusinessDossier } from "@/lib/business-dossier";
-import type { DgiiFields, DgiiReview } from "@/lib/business-dgii";
+import { reviewDgii, type DgiiFields, type DgiiReview } from "@/lib/business-dgii";
 import { flaggedReceipt } from "./fixtures/review-flags";
 import es from "@/public/locales/es-419/common.json";
 import en from "@/public/locales/en/common.json";
@@ -30,14 +30,14 @@ async function purchase(amounts: { services_amount: string | null; goods_amount:
   return { ...base, net_amount: { amount: "900.00", source: "read" }, dgii: { ...base.dgii!, ...amounts }, inheritance };
 }
 
-async function mount(dossier: BusinessDossier, language = "es-419", preview?: typeof previewBusinessAmounts) {
+async function mount(dossier: BusinessDossier, language = "es-419", preview?: typeof previewBusinessAmounts, review?: typeof reviewDgii) {
   const { createRoot } = await import("react-dom/client");
   const i18n = i18next.createInstance();
   await i18n.init({ lng: language, resources: { "es-419": { translation: es }, en: { translation: en } }, interpolation: { escapeValue: false } });
   const writes: DgiiReview[] = [];
   function Editor() {
     const [current, setCurrent] = useState(dossier);
-    return <FiscalDeclarationEditor key={current.version} dossier={current} fields={fields} disabled={false} previewLinks={preview} reviewFiscal={async (_, __, input) => { writes.push(input); return { ...current, version: current.version + 1 }; }} onChanged={setCurrent} onBusy={noop} onDirty={noop} />;
+    return <FiscalDeclarationEditor key={current.version} dossier={current} fields={fields} disabled={false} previewLinks={preview} reviewFiscal={review ?? (async (_, __, input) => { writes.push(input); return { ...current, version: current.version + 1 }; })} onChanged={setCurrent} onBusy={noop} onDirty={noop} />;
   }
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   await act(async () => root.render(<I18nextProvider i18n={i18n}><Editor /></I18nextProvider>));
@@ -56,12 +56,40 @@ async function mount(dossier: BusinessDossier, language = "es-419", preview?: ty
       input.setSelectionRange(0, input.value.length);
       input.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
     }),
-    save: (name: string) => act(async () => row(name).querySelector<HTMLButtonElement>('button[aria-label^="Guardar ·"]')!.click()),
+    save: (name: string) => act(async () => row(name).querySelector<HTMLButtonElement>('button[aria-busy]')!.click()),
+    refusal: (name: string) => row(name).querySelector('[data-testid="row-save-failed"] p')?.textContent,
     settle: () => act(async () => { await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS + 30)); }),
   };
 }
 
 const fromLines = { services_amount: side("receipt_lines", "300.00", "goods_amount"), goods_amount: side("receipt_lines", "600.00", "services_amount") };
+
+for (const [language, words] of [["es-419", "Servicios + Bienes supera el subtotal"], ["en", "Services + Goods is more than the subtotal"]]) {
+  test(`${language}: Guardar shows the split refusal on the edited row`, async () => {
+    const view = await mount(await purchase({ services_amount: "300.00", goods_amount: "600.00" }, fromLines), language, undefined, reviewDgii);
+    const original = globalThis.fetch;
+    const auth = process.env.NEXT_PUBLIC_MOCK_AUTH;
+    const sent: string[] = [];
+    process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+    globalThis.fetch = async (url, init) => {
+      sent.push(`${init?.method} ${url}`);
+      return Response.json({ code: "fiscal_split_over_net", request_id: "split-test" }, { status: 422 });
+    };
+    try {
+      await view.open("services_amount");
+      await view.enter("services_amount", "901");
+      await view.save("services_amount");
+      assert.equal(sent.length, 1);
+      assert.match(sent[0], /^PATCH .*\/business\/drafts\/[^/]+\/review$/);
+      assert.equal(view.refusal("services_amount"), words);
+      assert.equal(view.refusal("goods_amount"), undefined);
+    } finally {
+      globalThis.fetch = original;
+      if (auth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
+      else process.env.NEXT_PUBLIC_MOCK_AUTH = auth;
+    }
+  });
+}
 
 for (const [language, words] of [["es-419", "Sale de Montos"], ["en", "Comes from Amounts"]] as const) test(`${language}: sides split from the receipt's lines show the link icon and say they come from Montos`, async () => {
   const view = await mount(await purchase({ services_amount: "300.00", goods_amount: "600.00" }, fromLines), language);

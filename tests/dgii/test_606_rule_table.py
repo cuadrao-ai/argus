@@ -357,6 +357,12 @@ HELD = (
 #: Held before this change as "Falta un dato"; now each says what is wrong.
 NAMED = (
     held(
+        "the billed split exceeds the net",
+        "fiscal_split_over_net",
+        "fiscal_split_over_net",
+        record(goods_amount="1.00"),
+    ),
+    held(
         "B12 same RNC and NCF twice",
         "fiscal_duplicate_document",
         "duplicate_document",

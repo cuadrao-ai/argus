@@ -115,7 +115,10 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
       const fallback = lost && dossier.review_state === "open" ? t("business.dgii.save_failed")
         : lost ? t("business.dossier.save_unconfirmed", { field: t("business.dossier.tab.fiscal") })
         : t("business.dossier.placeholder.save_refused", { field: t("business.dossier.tab.fiscal") });
-      setProblem({ state: "failed", message: businessDateMessage(error, t, locale) || t(`business.dgii.error.${code}`, "") || fallback, reference: referenceCode(error), retry: lost, unknown: lost });
+      const message = code === "fiscal_split_over_net"
+        ? t("business.transactions.layout.workflow.missing.fiscal_split_over_net")
+        : businessDateMessage(error, t, locale) || t(`business.dgii.error.${code}`, "") || fallback;
+      setProblem({ state: "failed", message, reference: referenceCode(error), retry: lost, unknown: lost });
     } finally { setSaving(false); onBusy(false); }
   };
   // Restoring is one save, including both sides of a linked amount pair.

@@ -23,7 +23,6 @@ from tests.business.split_cases import (
 #: 900 before ITBIS, 162 of ITBIS.
 NET_900 = receipt("1062.00", "162.00")
 DISCOUNTED = receipt("1062.00", "162.00", subtotal="1000.00", discount="100.00")
-CONFLICT = {"code": "fiscal_invoice_total_conflict", "field": "amount"}
 
 
 def typed(facts, side, previous=(), **amounts):
@@ -111,7 +110,9 @@ def test_typing_more_than_the_net_leaves_the_other_side_blank_for_the_606_check(
     assert shown["links"]["goods_amount"] == [
         "net_amount_remainder", None, True, ["services_amount"],
     ]
-    assert issues(NET_900, edited, overrides) == [CONFLICT]
+    assert issues(NET_900, edited, overrides) == [
+        {"code": "fiscal_split_over_net", "field": "billed_amount"}
+    ]
 
 
 def test_typing_the_whole_net_leaves_the_other_side_blank_and_valid():
@@ -138,7 +139,7 @@ def test_the_linked_side_follows_a_corrected_net():
     assert sides(corrected, edited, overrides)["goods_amount"] == "680.00"
 
 
-def test_typing_the_other_side_too_holds_both_apart():
+def test_typing_the_other_side_links_the_first_one_again():
     edited, overrides = typed(NET_900, "goods", services_amount="200.00")
     both = edited.model_copy(update={"goods_amount": "500.00"})
     held = inheritance_overrides(
@@ -146,11 +147,11 @@ def test_typing_the_other_side_too_holds_both_apart():
         written=("goods_amount",),
     )
 
-    assert held == ("goods_amount", "services_amount")
+    assert held == ("goods_amount",)
     shown = sides(NET_900, both, held)
-    assert (shown["services_amount"], shown["goods_amount"]) == ("200.00", "500.00")
-    assert [shown["links"][side][2] for side in ("services_amount", "goods_amount")] == [False, False]
-    assert issues(NET_900, both, held) == [CONFLICT]
+    assert (shown["services_amount"], shown["goods_amount"]) == ("400.00", "500.00")
+    assert [shown["links"][side][2] for side in ("services_amount", "goods_amount")] == [True, False]
+    assert issues(NET_900, both, held) == []
 
 
 @pytest.mark.parametrize(

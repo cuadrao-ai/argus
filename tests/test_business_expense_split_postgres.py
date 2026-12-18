@@ -232,14 +232,13 @@ CASES = {
         ),
         ("100.00", "200.00", "0.00"),
     ),
-    "mixed_split_a_person_typed_stays": Case(
+    "a_mixed_split_follows_a_corrected_total": Case(
         (
             step("typed", services_amount="100.00", goods_amount="200.00"),
             step("pick", "09"),
             step("total", "700.00"),
         ),
-        None,
-        (CONFLICT,),
+        ("500.00", "200.00", "0.00"),
     ),
     "a_typed_amount_the_rule_would_also_give_stays": Case(
         (
@@ -249,14 +248,13 @@ CASES = {
         ),
         ("400.00", "300.00", "0.00"),
     ),
-    "both_typed_amounts_stay_against_a_corrected_total": Case(
+    "the_last_side_stays_against_a_corrected_total": Case(
         (
             step("settled", services_amount="0.00", goods_amount="300.00"),
             step("pick", "09"),
             step("total", "700.00"),
         ),
-        None,
-        (CONFLICT,),
+        ("400.00", "300.00", "0.00"),
     ),
     "a_person_retypes_over_the_pick": Case(
         (
@@ -264,8 +262,7 @@ CASES = {
             step("typed", services_amount="50.00", goods_amount="250.00"),
             step("total", "700.00"),
         ),
-        None,
-        (CONFLICT,),
+        ("450.00", "250.00", "0.00"),
     ),
     "a_typed_amount_stays_when_the_tipo_changes": Case(
         (step("pick", "09"), step("settled", goods_amount="300.00"), step("pick", "02")),
@@ -451,6 +448,22 @@ RECEIPTS = {
     "half_cent_subtotal": (("847.455", "152.54", "999.99"), "847.46"),
     "two_cent_gap": (("3310.40", "595.87", "3906.29"), None),
 }
+
+
+def test_lowering_the_total_below_the_saved_side_names_the_hold(actions):  # noqa: ANN001
+    service, context, _ = actions
+    draft = drafted(service, context)
+    draft.settled(category="09", payment_method="01", goods_amount="250.00")
+    draft.total("200.00")
+    assert draft.split == (None, "250.00")
+
+    line, issues = closed(draft)
+
+    assert line is None
+    assert issues == [("fiscal_split_over_net", "billed_amount")]
+    [row] = read_report(service.authority, context, ReportRequest()).items
+    assert row.missing == ("fiscal_split_over_net",)
+    assert draft.view.missing == row.missing
 
 
 @pytest.mark.parametrize("name", RECEIPTS)

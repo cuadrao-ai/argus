@@ -7,6 +7,7 @@ from argus.domain.business.dgii_line import missing_items
 from argus.domain.business.missing_reasons import words
 from argus.domain.business.reporting_projection import with_export_verdicts
 from argus.domain.business.reporting_query import ReportFilters
+from loguru import logger
 
 from tests.business.test_business_reporting_query import record, run
 from tests.dgii.test_606_review_and_rnc import (
@@ -154,6 +155,7 @@ class TestRegistrosReadyMatchesTheExport:
                 "missing_date",
                 "missing_ncf",
                 "payment_method_missing",
+                "fiscal_split_over_net",
                 "detail_missing",
             )
         ] == [
@@ -164,10 +166,12 @@ class TestRegistrosReadyMatchesTheExport:
             "Falta la fecha",
             "Falta el NCF",
             "Falta la forma de pago",
+            "Servicios + Bienes supera el subtotal",
             "Falta un dato",
         ]
-        assert [words(c, "en") for c in ("missing_ncf", "detail_missing")] == [
+        assert [words(c, "en") for c in ("missing_ncf", "fiscal_split_over_net", "detail_missing")] == [
             "NCF is missing",
+            "Services + Goods is more than the subtotal",
             "A detail is missing",
         ]
 
@@ -198,8 +202,17 @@ class TestFirstMissingNamesNcfAndPayment:
 
     def test_unmapped_code_reads_as_a_missing_detail(self):
         issues = [{"code": "fiscal_unheard_of", "activity_id": "a", "field": "x"}]
-        assert first_missing(self.subject, issues) == "detail_missing"
-        assert words(first_missing(self.subject, issues), "es-419") == "Falta un dato"
+        warnings = []
+        sink = logger.add(warnings.append, level="WARNING", format="{message}")
+        try:
+            assert first_missing(self.subject, issues) == "detail_missing"
+            assert words(first_missing(self.subject, issues), "es-419") == "Falta un dato"
+            assert missing_items(self.subject, [*issues, required("ncf")]) == ("missing_ncf",)
+        finally:
+            logger.remove(sink)
+        assert [line.strip() for line in warnings] == [
+            "Unmapped fiscal issue fiscal_unheard_of on x: detail_missing"
+        ]
 
 
 def revised_date():

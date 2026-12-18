@@ -151,6 +151,7 @@ class DraftRevision(Contract):
     supporting_filename: str | None = None
     reviewed_fact_fields: tuple[str, ...] | None = None
     reviewed_declaration_fields: tuple[str, ...] | None = None
+    inherited_declaration_fields: tuple[Literal["services_amount", "goods_amount"], ...] = ()
     before_net_amount: NetAmount | None = None
     after_net_amount: NetAmount | None = None
     #: An approval wrote this revision. It saves the declaration the review
@@ -662,6 +663,7 @@ _UNMEASURED_DOSSIER_FIELDS = {
         "__all__": {
             "reviewed_fact_fields": True,
             "reviewed_declaration_fields": True,
+            "inherited_declaration_fields": True,
             "before_net_amount": True,
             "after_net_amount": True,
             "approval": True,

@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
+from functools import lru_cache
+
+from loguru import logger
 
 from argus.domain.business import fiscal_identity
 from argus.domain.business.contracts.dgii import (
@@ -86,6 +89,7 @@ ISSUE_REASON = {
     ("fiscal_duplicate_document", "ncf"): "duplicate_document",
     ("fiscal_supplier_must_match_filer", "rnc"): "own_rnc_required",
     ("fiscal_billed_amount_must_be_positive", "billed_amount"): "billed_amount_zero",
+    ("fiscal_split_over_net", "billed_amount"): "fiscal_split_over_net",
     ("fiscal_itbis_cost_exceeds_tax", "itbis_cost"): "itbis_cost_over_itbis",
     ("fiscal_payment_date_after_period", "paid_on"): "payment_after_month",
     ("fiscal_credit_settlement_required", "purchase_activity_id"): "credit_note_reference",
@@ -113,16 +117,21 @@ PAYMENT_FORM_ISSUES = frozenset(
 )
 
 
+@lru_cache(maxsize=128)
+def _warn_unnamed(code: str, field: str | None) -> None:
+    logger.warning("Unmapped fiscal issue {} on {}: {}", code, field, DETAIL_MISSING)
+
+
 def missing_items(record: FiscalRecord, issues: list[dict]) -> tuple[str, ...]:
     """Every named fix the record needs, in the registry's order, or DETAIL_MISSING."""
     absent = identity_digits(fact_value(record, "rnc")) is None
-    found = [
-        issue.get("message_key") or ISSUE_REASON.get((issue["code"], issue["field"]))
-        for issue in issues
-    ]
-    found = [
-        "missing_rnc" if code == "invalid_rnc" and absent else code for code in found
-    ]
+    found = set()
+    for issue in issues:
+        key = issue.get("message_key") or ISSUE_REASON.get((issue["code"], issue["field"]))
+        if key not in REASONS:
+            _warn_unnamed(issue["code"], issue["field"])
+            continue
+        found.add("missing_rnc" if key == "invalid_rnc" and absent else key)
     known = tuple(code for code in REASONS if code in found)
     return known or (DETAIL_MISSING,)
 
