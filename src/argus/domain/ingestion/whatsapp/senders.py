@@ -54,3 +54,26 @@ def postgres_senders(db: Connection) -> SenderBusinesses:
         return reading.status_on_connection(db, grant.space_id, grant.owner_id, lock=True)
 
     return SenderBusinesses(access, tax_id, reading_status)
+
+
+def eligibility_state_sql(person: str) -> str:
+    """Every stored fact ``with_tax_ids`` reads for the person in the SQL
+    expression ``person``, as one text: the person, their Businesses, each
+    one's grants and its reading setting. No Business becomes or stops being
+    eligible while the text stays the same. A fact eligibility starts to read
+    is added here."""
+
+    return (
+        "(select coalesce(string_agg(row(s.id,s.kind,s.closed_at,s.business_rnc,"
+        "s.business_tax_id_type,s.created_by,s.current_owner_id,"
+        "(select string_agg(row(g.id,g.grantee_id,g.business_role,g.capabilities,"
+        "g.created_at,g.revoked_at,g.expires_at,g.expires_at<=clock_timestamp())::text,"
+        "',' order by g.id) from public.business_client_grants g where g.space_id=s.id),"
+        "(select row(c.id,c.owner_id,c.consented_at,c.revoked_at)::text"
+        " from public.business_receipt_reading_consents c where c.space_id=s.id"
+        " order by c.consented_at desc,c.id desc limit 1))::text,';' order by s.id),'')"
+        "||(select coalesce(u.is_anonymous,false)::text from auth.users u"
+        f" where u.id={person})"
+        " from public.spaces s where s.id in (select m.space_id"
+        f" from public.business_client_grants m where m.grantee_id={person}))"
+    )

@@ -20,6 +20,7 @@ from argus.domain.ingestion.whatsapp.ai_consent import (
 from argus.domain.ingestion.whatsapp.reactions import PostgresReactions, saved
 from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
+from argus.domain.ingestion.whatsapp.routing import unread_reason
 from argus.domain.ingestion.whatsapp.senders import postgres_senders
 from argus.domain.ingestion.whatsapp.store import (
     UNLINKED_REPLY_RESERVED,
@@ -384,11 +385,10 @@ class PostgresWhatsAppStore:
     ) -> Literal["no_eligible_business", "read_failed"] | None:
         with self._pool.connection() as db:
             active = self._active(db, "destination_owner_id", owner_id)
-            if active is None or active.id != sender_link_id:
-                return "read_failed"
-            if not postgres_senders(db).eligible_businesses(owner_id):
-                return "no_eligible_business"
-            return None
+            linked = active is not None and active.id == sender_link_id
+            if linked and postgres_senders(db).eligible_businesses(owner_id):
+                return None
+            return unread_reason(eligible=False, linked=linked)
 
     def revoke(self, *, destination_owner_id: str, now: datetime) -> bool:
         with self._pool.connection() as connection, connection.transaction():

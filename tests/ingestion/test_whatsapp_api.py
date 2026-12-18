@@ -488,9 +488,8 @@ def test_unfinished_delivery_answers_503_and_redelivery_resumes(
     assert post(wa_client, fixture("image_message.json")).status_code == 200
     assert post(wa_client, fixture("image_message.json")).status_code == 200
     owner = identities[ALICE]["id"]
-    business = resolve_business_scope(business_spaces(), owner).owner
     assert (
-        len(documents_service().hub.connections.list(user_id=owner, scope=business)) == 1
+        len(documents_service().hub.connections.list(user_id=owner, scope=PERSONAL)) == 1
     )
     assert len(calls) == 2
 

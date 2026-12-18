@@ -116,19 +116,25 @@ class World:
         assert self.store.sender_link(sender_hash=self.keys.sender(phone)) is not None
 
     def captures(self, owner: str) -> list[str]:
-        """Captured documents in the owner's Business space; Personal holds none."""
+        """Captured files wait in the sender's own partition. A Business holds
+        none before a read names it."""
 
-        assert self.documents.hub.connections.list(user_id=owner, scope=PERSONAL) == []
+        connections = self.documents.hub.connections
+        assert connections.list(user_id=owner, scope=self.business(owner)) == []
         return [
             row.id
-            for row in self.documents.hub.connections.list(
-                user_id=owner, scope=self.business(owner)
-            )
+            for row in connections.list(user_id=owner, scope=PERSONAL)
             if row.source == "statement"
         ]
 
     def record(self, message_id: str):  # noqa: ANN201
         return self.store.inbound(self.keys.message(message_id))
+
+    @property
+    def waiting(self) -> tuple[str, bool]:
+        """A new file's status and consent: on Postgres its read is queued."""
+        durable = isinstance(self.store, PostgresWhatsAppStore)
+        return ("queued", True) if durable else ("saved", False)
 
 
 def build_world(
@@ -191,19 +197,18 @@ async def linked_image_is_saved_unqueued_and_replay_converges(world: World) -> N
     draft = world.documents.get(
         user_id=world.alice,
         connection_id=connection_id,
-        scope=world.business(world.alice),
+        scope=PERSONAL,
     )
-    assert (draft.status, draft.consent) == ("saved", False)
+    assert (draft.status, draft.consent) == world.waiting
     record = world.record("wamid.CASE-IMAGE")
     assert (record.status, record.connection_id, record.destination_owner_id) == (
         "captured",
         connection_id,
         world.alice,
     )
-    assert world.store.captured_connections(destination_owner_id=world.alice) == {
-        connection_id
-    }
-    assert world.store.captured_connections(destination_owner_id=world.bob) == set()
+    # A held file is no Business document yet.
+    for owner in (world.alice, world.bob):
+        assert world.store.captured_connections(destination_owner_id=owner) == set()
     assert RefusingExtractor.calls == 0
     assert world.transport.read_ids() == ["wamid.CASE-IMAGE"]
     assert len(world.transport.bodies()) == 1
@@ -228,12 +233,12 @@ async def document_message_is_captured(world: World) -> None:
     draft = world.documents.get(
         user_id=world.alice,
         connection_id=connection_id,
-        scope=world.business(world.alice),
+        scope=PERSONAL,
     )
     assert (draft.filename, draft.media_type, draft.status) == (
         "factura.pdf",
         "application/pdf",
-        "saved",
+        world.waiting[0],
     )
 
 
@@ -610,11 +615,11 @@ async def no_reply_outside_the_service_window(world: World) -> None:
         image("700000000000114", "wamid.CASE-RECENT"),
         sent_at=world.clock.now - SERVICE_WINDOW + timedelta(minutes=1),
     )
-    # Reactions are kept on Postgres only; this world's Business does not read.
+    # Reactions are kept on Postgres only, where the file's read is on the way.
     reacted = isinstance(world.store, PostgresWhatsAppStore)
     assert world.transport.sent[replies:] == [
         {"messaging_product": "whatsapp", "status": "read", "message_id": "wamid.CASE-RECENT"},
-        *[reaction_payload(to=ALICE_PHONE, message_id="wamid.CASE-RECENT", emoji="✅")]
+        *[reaction_payload(to=ALICE_PHONE, message_id="wamid.CASE-RECENT", emoji="👀")]
         * reacted,
     ]
 
@@ -672,13 +677,12 @@ async def forwarded_and_captioned_messages_capture_like_a_direct_send(
         draft = world.documents.get(
             user_id=world.alice,
             connection_id=record.connection_id,
-            scope=world.business(world.alice),
+            scope=PERSONAL,
         )
         assert (draft.filename, draft.media_type, draft.status, draft.consent) == (
             filename,
             media_type,
-            "saved",
-            False,
+            *world.waiting,
         )
         assert draft.source_text == caption
         fetched = world.graph.requests[before:]
@@ -722,11 +726,10 @@ async def a_caption_is_kept_verbatim_as_source_text(world: World) -> None:
         draft = world.documents.get(
             user_id=world.alice,
             connection_id=record.connection_id,
-            scope=world.business(world.alice),
+            scope=PERSONAL,
         )
         assert draft.source_text == (caption.strip() or None)
-        assert draft.status == "saved"
-        assert draft.consent is False
+        assert (draft.status, draft.consent) == world.waiting
     assert RefusingExtractor.calls == 0
 
 
@@ -763,7 +766,7 @@ async def _revoke_while_capturing(
     assert [
         row.id
         for row in world.documents.hub.connections.list(
-            user_id=world.alice, scope=world.business(world.alice)
+            user_id=world.alice, scope=PERSONAL
         )
         if row.status != "disconnected"
     ] == []

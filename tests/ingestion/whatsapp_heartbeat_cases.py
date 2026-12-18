@@ -290,7 +290,9 @@ async def a_mismatched_staged_scope_remains_retryable(world: World) -> None:
     capture = world.intake.destination.capture
 
     async def stale_binding(**kwargs):
-        return replace(await capture(**kwargs), space_id=None)
+        return replace(
+            await capture(**kwargs), space_id=world.business(world.alice).space_id
+        )
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(world.intake.destination, "capture", stale_binding)

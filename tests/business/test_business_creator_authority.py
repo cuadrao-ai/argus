@@ -114,6 +114,11 @@ domain/business/purge.py:_erase_objects SQL where created_by=%s with (placeholde
     + [
         "domain/ingestion/whatsapp/ai_consent.py:_valid_grant authorize(connection, TrustedActor(actor_id=row['owner_id'], space_id=row['space_id'], actor_kind='member'), row['grant_id'])"
     ]
+    # A digest of stored state that tells the held-file re-check something
+    # changed. It decides nothing: eligibility is read again from the live grant.
+    + [
+        "domain/ingestion/whatsapp/senders.py:eligibility_state_sql SQL select s.created_by, select s.current_owner_id"
+    ]
 )
 
 

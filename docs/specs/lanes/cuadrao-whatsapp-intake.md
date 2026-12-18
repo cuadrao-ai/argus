@@ -61,8 +61,8 @@ A Business is eligible for a person when all of these are true
 - The Business has an RNC or cédula.
 - The Business has automatic reading on.
 
-The code reads eligibility again at every capture, routing step, assignment and
-read. The Business selected in the app plays no part.
+The code reads eligibility again at every capture, routing step, re-check,
+assignment and read. The Business selected in the app plays no part.
 `receiving_channels.whatsapp.available` on `GET /api/v1/business/workspace` is
 true when that Business is eligible for the signed-in person.
 
@@ -100,23 +100,48 @@ the one existing file and starts no new read.
 
 ## Where a file goes
 
-`DocumentsDestination` in `src/argus/api/whatsapp.py` decides by the number of
-eligible Businesses at capture.
+One rule places a file, and it runs only on the file's read (`route_read` and
+`route_document` in `src/argus/domain/ingestion/whatsapp/routing.py`). The
+file lands in the one eligible Business whose RNC or cédula is the issuer or
+the buyer of that read. A sale matches the issuer's Business and a purchase
+matches the buyer's Business. No match, or more than one, keeps the file held
+with that reason. Nothing else places a file: not the number of Businesses the
+sender has, and not the Business selected in the app. A sender with one
+Business who sends a file for another RNC keeps that file held.
 
-- **Exactly one.** The file goes straight to that Business's Bandeja, saved
-  under the Business custodian with the sender's grant. Its read runs under
-  that Business's reading setting and its daily and monthly read limits. A
-  Business over its limit shows the file as **Se lee mañana**, and `ReadResume`
-  reads it once the limit resets.
-- **Two or more.** The file is held. While the number stays linked, it gets one
-  read under the sender's held read count. `route_document` in
-  `src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
-  buyer RNC or cédula from that read with the sender's eligible Businesses
-  only. One match places the file and its read in that Business. A sale matches
-  the issuer's Business and a purchase matches the buyer's Business. A read the
-  Bandeja would label «No se pudo leer» is never placed by an RNC it shows. The
-  file waits as `read_failed`.
-- **None.** The file is held unread, with no read.
+Every new file is first held for its sender (next section). `DocumentsDestination`
+in `src/argus/api/whatsapp.py` saves it, and then:
+
+- **The sender has an eligible Business.** While the number stays linked, the
+  file gets one read under the sender's held read count. The rule runs in the
+  transaction that saves that read. A file it places reaches the Bandeja
+  already read, with no second read, and it is never shown in a Business its
+  read did not name. A read the Bandeja would label «No se pudo leer» is never
+  placed by an RNC it shows. The file waits as `read_failed`.
+- **The sender has none.** The file is held unread, with no read.
+
+The document worker checks held files again once a minute (`HeldRecheck` in
+`workflows/held_recheck.py`). When a Business becomes able to take a file, the
+file moves on its own, with no action from the sender:
+
+- A held file that was read goes through the same rule again. One match lands
+  it through the same path as an assignment (`DocumentsService.adopt`). Any
+  other result stores the reason of that latest decision.
+- A file held unread as `no_eligible_business` is read once the sender has an
+  eligible Business and the number is still linked. Its read then routes it.
+
+The re-check acts on a sender only when something that decides where their
+files go has changed: a Business they can reach was created, closed or
+reopened, its RNC or its reading setting changed, a grant on it changed, or
+one of their held files changed. A worker that restarts checks every sender
+with a held file once.
+
+Each routing decision writes one log line, `whatsapp_file_routed`. It carries
+the held file's connection ID, the route (`business` or the reason), the
+number of eligible Businesses, whether the read had a buyer and an issuer RNC,
+and the trigger: `read_finished`, `recheck`, or `delivery` for a file sent
+again whose earlier read is still saved. It never carries an RNC or a phone
+number.
 
 ## Held files
 
@@ -130,13 +155,23 @@ appear in the document list. The row's `reason` is one of these:
 | `no_buyer_rnc` | The read found no match and no buyer RNC or cédula. |
 | `no_match` | The read found a buyer RNC or cédula that is not one of the sender's eligible Businesses. A Business the sender cannot reach and a number that no Business holds get this same reason, so a reason never shows that another Business exists. |
 | `two_matches` | More than one eligible Business matches. |
-| `no_eligible_business` | The sender had no eligible Business, so the file was not read. |
+| `no_eligible_business` | The sender has no eligible Business. The file was not read, or its read ended after the last one stopped being eligible. |
 | `held_read_cap` | The held read count for the day is spent. The read runs again the next Santo Domingo day. |
 | `read_failed` | The read failed or found nothing to read, or the link ended before the read started. |
 
+The reason is the outcome of the file's latest routing decision
+(`routing.py` decides every value, and `set_reason` in `held.py` stores it).
+No reason is written before the read that decides it. While a file's read is
+queued or running, the list shows the file as being read and not its reason.
+The stored reason is then `read_failed`, which stays true if that read never
+ends.
+
 The held read count allows `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` reads per
-person per Santo Domingo day (default 100). It counts only reads whose Business
-is unknown. `src/argus/domain/business/read_budget.py` owns it.
+person per Santo Domingo day (default 100). Every WhatsApp read starts on it,
+because no Business is known before the read. A read whose file lands in a
+Business moves to that Business's count, as in an assignment (below). A
+Business at its read limit therefore does not delay a WhatsApp read. The held
+read count does. `src/argus/domain/business/read_budget.py` owns it.
 
 The sender works with held files in the same WhatsApp settings panel
 (`web/components/settings/WhatsAppHeldFiles.tsx`):
@@ -205,10 +240,9 @@ A receipt that reaches a Business gets one Actividad row: an upload by the
 person linked to the sending number, with the WhatsApp channel after the
 action. The row is written in the transaction that publishes the receipt in
 the Business (`record_whatsapp_upload` in
-`src/argus/domain/business/transactions.py`). That is the settlement of a
-direct capture, or the routing or assignment of a held file. A redelivery, a
-receipt the Business already holds, a refused message and a file still held
-privately add no row.
+`src/argus/domain/business/transactions.py`). That is the routing, re-check or
+assignment of a held file. A redelivery, a receipt the Business already holds,
+a refused message and a file still held privately add no row.
 
 ## While WhatsApp is off
 
@@ -220,7 +254,7 @@ document extraction. While intake is off:
   `whatsapp_unavailable`, except `DELETE /api/v1/whatsapp/link`.
 - The WhatsApp settings panel and the WhatsApp row in Agregar do not show.
 - The API runs no WhatsApp work. The document worker sends no reply, runs no
-  held read and erases no held file.
+  held read, checks no held file again and erases no held file.
 - Past receipts keep their WhatsApp channel and Enviado por.
 
 ## Where the code lives
@@ -233,10 +267,11 @@ document extraction. While intake is off:
 | Claim, link check, download and settle | `src/argus/domain/ingestion/whatsapp/intake.py` |
 | Sender links, codes and messages | `src/argus/domain/ingestion/whatsapp/store_postgres.py` |
 | Eligible Businesses | `src/argus/domain/ingestion/whatsapp/senders.py` |
-| Routing rule | `src/argus/domain/ingestion/whatsapp/routing.py` |
+| Routing rule and every held reason | `src/argus/domain/ingestion/whatsapp/routing.py` |
 | Held files and their expiry | `src/argus/domain/ingestion/whatsapp/held.py` |
+| Re-check of held files | `workflows/held_recheck.py` |
 | Held read count and hand-over | `src/argus/domain/business/read_budget.py` |
-| Assignment, and routing after a held read | `DocumentsService` in `src/argus/domain/ingestion/documents/service.py` |
+| Assignment, and routing after a held read or a re-check | `DocumentsService` in `src/argus/domain/ingestion/documents/service.py` |
 | Reply words | `src/argus/domain/ingestion/whatsapp/replies.py` |
 | Reply grouping | `src/argus/domain/ingestion/whatsapp/reply_groups.py` and `reply_groups_postgres.py` |
 | Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py` |

@@ -1208,21 +1208,28 @@ its text is looked up, to finish linking.
 **Eligible Businesses decide where a file can go.** `SenderBusinesses` in
 `src/argus/domain/ingestion/whatsapp/senders.py` keeps the person's grants that
 have the `prepare` permission, whose Business has an RNC or cédula, and whose
-Business has automatic reading on. `DocumentsDestination` in
-`src/argus/api/whatsapp.py` stages a file in the one eligible Business when
-there is exactly one. With none, or with two or more, it saves a held file: a
-private draft in the sender's Personal partition, marked `whatsapp_held`, with
-a `whatsapp_held_files` row (`src/argus/domain/ingestion/whatsapp/held.py`).
-When the sender has two or more eligible Businesses and the link's consent is
-on, the held file gets one read under the sender's own held read count. `route_document` in
-`src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
-buyer RNC from that read with the eligible Businesses only. One match moves the
-file and its read into that Business through `DocumentsService.adopt`, with no
-second read. Any other result keeps it held with a reason.
+Business has automatic reading on. It is the only owner of eligibility.
+
+**One rule places a file, after its read.** `DocumentsDestination` in
+`src/argus/api/whatsapp.py` saves every new file as a held file: a private
+draft in the sender's Personal partition, marked `whatsapp_held`, with a
+`whatsapp_held_files` row (`src/argus/domain/ingestion/whatsapp/held.py`). The
+webhook places nothing. When the sender has an eligible Business and the
+link's consent is on, the held file gets one read under the sender's own held
+read count. `route_read` in `src/argus/domain/ingestion/whatsapp/routing.py`
+then compares the issuer and buyer RNC from that read with the eligible
+Businesses only. `DocumentsService._route_held` applies the decision in the
+transaction that saves the read: one match moves the file and its read into
+that Business through the assignment path (`_adopt_locked`), with no second
+read, and any other result keeps it held with that reason. The file therefore
+reaches a Bandeja already read, and never one its read did not name.
+`routing.py` owns the rule and every held reason. `set_reason` in `held.py` is
+the one write of a reason after the hold. Each decision writes one
+`whatsapp_file_routed` log line with no RNC and no number.
 
 **The document worker owns everything after the save.** The read itself runs
 in `python -m workflows.document_worker`, like every other read. The same
-worker's sweep (`workflows/document_worker.py`) runs three WhatsApp passes.
+worker's sweep (`workflows/document_worker.py`) runs four WhatsApp passes.
 `FailureReplyUpkeep` in `src/argus/domain/ingestion/whatsapp/document_step.py`
 runs the pass that sends the one reply per forward, at most once a minute. It
 also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
@@ -1230,7 +1237,29 @@ also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
 after they arrived. It runs in the worker's purge pass, at most once a day.
 `ReadResume` in
 `workflows/read_resume.py` also resumes held reads that the held read count
-refused, the next Santo Domingo day.
+refused, the next Santo Domingo day. `HeldRecheck` in
+`workflows/held_recheck.py` routes held files again when a Business becomes
+able to take them, at most once a minute.
+
+**The re-check costs one statement while nothing changed.** It is a pass of the
+worker's existing sweep loop, with no service, timer or setting of its own.
+Each run sends one statement (`held_states` in `held.py`). It returns one row
+per sender who has a held file, with a digest of what decides where their
+files go: each held file's reason and its connection version, the sender's
+active link, and every stored fact eligibility reads
+(`eligibility_state_sql` in `senders.py`, beside the rule it mirrors). No
+sender with a held file means no row and no further work. The worker keeps in
+memory the digest it last checked to the end for each sender, and skips a
+sender whose digest is the same. For a sender whose digest changed, it reads
+their eligible Businesses once and their held files with their reads in one
+statement, and compares each file with the rule in memory. Only a file whose
+answer changed takes the assignment lock: `DocumentsService.route_held_again`
+for a file with a read, or a queued read for a file held unread as
+`no_eligible_business`. The lock and the held state make a repeat, or a second
+worker, change nothing, so a file lands once. The pass keeps the digest from
+before its own writes, so the next run checks that sender once more and then
+settles. A sender whose pass failed waits ten minutes. The memory is per
+worker, so a restart checks every sender with a held file once.
 
 **The document purges run in one pass, once a day.** `Purges` in
 `workflows/document_worker.py` is the only schedule they have. Each pass runs
@@ -1255,9 +1284,11 @@ plus the access token, sender key and number ID. The API builds the WhatsApp
 runtime at startup only while `webhook_ready` is true. While it is false, the
 webhook and every signed-in WhatsApp route answer 404 `whatsapp_unavailable`,
 except unlinking. On the worker, the reply pass sends
-nothing without `replies_ready`. Held reads, held expiry and read resume run
-whenever `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true, with or without webhook
-credentials (`held.py`, `workflows/read_resume.py`). With replies on and no
+nothing without `replies_ready`. Held reads, held expiry, read resume and the
+re-check run whenever `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true, with or
+without webhook credentials (`held.py`, `workflows/read_resume.py`,
+`workflows/held_recheck.py`). While it is false the re-check sends no
+statement. With replies on and no
 `CUADRAO_INGESTION_SECRET_KEY`, a service stops at startup
 (`validate_whatsapp_startup`). Past receipts keep their WhatsApp channel and sender
 while intake is off, because a Bandeja list reads them from stored rows.

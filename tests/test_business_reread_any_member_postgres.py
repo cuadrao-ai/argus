@@ -23,7 +23,6 @@ from tests.business.receipt_stub import ReceiptStub
 from tests.business.test_business_api import RECEIPT
 from tests.business_reading_support import ROUTE
 from tests.document_reads_support import read_receipt
-from tests.ingestion.whatsapp_support import RECEIPT_PNG
 from tests.test_business_reading_setting_postgres import (
     WEBHOOK,
     _email,
@@ -41,10 +40,9 @@ from tests.test_business_scope_switch_routes_postgres import (  # noqa: F401
     _upload,
     web,
 )
-from tests.test_whatsapp_held_refused_assign_postgres import _reader
 from tests.test_whatsapp_receipt_read_postgres import (  # noqa: F401
     _capture,
-    _draft,
+    _landed_draft,
     _rig,
     _route,
 )
@@ -262,11 +260,10 @@ async def test_a_member_reads_again_a_whatsapp_receipt_the_owner_sent(
 ) -> None:
     world, extractor = _rig(actions, users)
     service, editor, _ = actions
-    with pytest.MonkeyPatch.context() as failing:
-        _reader(extractor, failing, {RECEIPT_PNG: "extraction_provider_failed"})
-        connection_id = await _capture(world)
-        await read_receipt(world.documents, world.alice, connection_id)
-    assert _draft(world, connection_id).status == "needs_attention"
+    # The owner's file lands in her Business once its read names it.
+    await read_receipt(world.documents, world.alice, await _capture(world))
+    connection_id = world.record("wamid.READ-PG").connection_id
+    assert _landed_draft(world).status == "review_ready"
     pool, scope = service.authority.pool, world.business(world.alice)
     owner_grant = _bound(pool, connection_id)[1]
     assert owner_grant != str(editor.grant_id)
@@ -277,10 +274,11 @@ async def test_a_member_reads_again_a_whatsapp_receipt_the_owner_sent(
         user_id=world.alice, connection_id=connection_id, scope=scope, consent=True
     )
     record_dispatch_preparation(as_editor, world.alice, connection_id, scope=scope)
+    assert _landed_draft(world).status == "queued"
     await read_receipt(world.documents, world.alice, connection_id)
 
     # The owner's grant still works, so the read stays hers and runs.
-    assert _draft(world, connection_id).status == "review_ready"
+    assert _landed_draft(world).status == "review_ready"
     assert _bound(pool, connection_id)[1] == owner_grant
     assert _moves(pool, scope.space_id) == []
 
