@@ -2798,7 +2798,7 @@ reads null while the total or the `category` is unknown or the result does not
 fit a 606 amount. A person's amount ends that, on `purchase` or as a change to the amounts in
 `dgii.declaration`: it is not rewritten, and on `purchase` that holds even when it
 equals the rule's result. An unchanged amount sent in `dgii.declaration` stays
-derived. The export holds a split that does not add up to the total with
+derived. The export holds a split that misses the total by more than a cent with
 `fiscal_invoice_total_conflict`. `purchase` on a record that takes no 606 (a `venta`, with a
 607 or with nothing), open or approved, is 422 `fiscal_direction_unsupported`
 and writes nothing. A `dgii.declaration` whose `form` is not the type's own
@@ -3205,7 +3205,7 @@ add up to the net and neither is negative. A typed side larger than the net
 leaves the other null and the 606 check `fiscal_invoice_total_conflict`
 reports it. A side held apart with no amount moves nothing to the other.
 Holding both apart keeps both as typed. Restoring either restores both sides
-to their rule. Their sum must equal the net amount before export.
+to their rule. Their sum must be within a cent of the net amount before export.
 
 The rule for the two sides is `purchase_review.side_amounts`, from the side
 the record follows. An open review follows `declaration_suggestions.amount_side`;

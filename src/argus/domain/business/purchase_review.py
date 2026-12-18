@@ -312,6 +312,19 @@ def exact_money() -> AbstractContextManager[Context]:
     return localcontext(context)
 
 
+#: How far a Total may sit from the sum of its parts and still add up: a
+#: receipt prints each amount rounded to the cent.
+CENT = Decimal("0.01")
+
+
+def adds_up(total: Decimal, parts: Decimal) -> bool:
+    """Whether ``parts`` add up to ``total`` within a cent: the one owner of
+    that rule. The dossier's Montos check and the 606 both read it."""
+
+    with exact_money():
+        return abs(total - parts) <= CENT
+
+
 AMOUNT_PARTS = ("itbis", "legal_tip", "selective_tax", "other_taxes")
 
 
