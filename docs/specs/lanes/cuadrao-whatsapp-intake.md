@@ -159,6 +159,14 @@ A held file that nobody assigns is erased, objects included, `PURGE_AFTER`
 after it arrived. `PURGE_AFTER` is seven days, in
 `src/argus/domain/business/contracts/deletion.py`.
 
+An assignment downloads and uploads nothing. The file is copied inside the
+bucket to the Business owner's folder. When the sender owns the Business, the
+file is already in that folder, so nothing is copied. The sender's copy stays
+until its own expiry or erase. A failed or repeated assignment leaves one
+record at most and no extra copy. An assignment costs a fixed number of
+database round trips and one storage call for each object.
+`tests/test_whatsapp_assign_fast_postgres.py` holds those numbers.
+
 After the person unlinks, their held files stay until they assign them or the
 files expire, and the panel stays while any file waits. A read that already
 reached the provider finishes and places or holds its file. A held read that
@@ -235,8 +243,10 @@ document extraction. While intake is off:
 | Eligible Businesses | `src/argus/domain/ingestion/whatsapp/senders.py` |
 | Routing rule | `src/argus/domain/ingestion/whatsapp/routing.py` |
 | Held files and their expiry | `src/argus/domain/ingestion/whatsapp/held.py` |
+| Where a held file's bytes are | The held draft's `source_path` and `rebuilt_path` in `financial_document_extractions`, read by `PostgresDocumentStore.stored` |
 | Held read count and hand-over | `src/argus/domain/business/read_budget.py` |
 | Assignment, and routing after a held read | `DocumentsService` in `src/argus/domain/ingestion/documents/service.py` |
+| The batched assignment transaction | `src/argus/domain/postgres_batch.py` |
 | Reply words | `src/argus/domain/ingestion/whatsapp/replies.py` |
 | Reply grouping | `src/argus/domain/ingestion/whatsapp/reply_groups.py` and `reply_groups_postgres.py` |
 | Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py` |

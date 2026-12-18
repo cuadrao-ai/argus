@@ -1243,6 +1243,26 @@ fails waits for the next pass. Each pass writes one `Purge pass` log line with
 the counts of both purges. The pace is held in the worker's memory, so a worker
 that restarts runs the pass again at start. The purges are idempotent. The
 closed-Business purge and the account deletion retries are not in this pass.
+
+**Assigning a held file is one batched transaction that moves no bytes.**
+`PostgresHeldFiles.assignment` opens the transaction that every assignment
+uses: the manual one (`DocumentsService.adopt`), routing after a held read, and
+the expiry. It runs as a batch (`src/argus/domain/postgres_batch.py`). In a
+batch, each statement still answers where it runs. Savepoint marks and lock
+statements wait and travel with the next statement, so they cost no round trip.
+An object-store call first sends every waiting lock, so the call runs under its
+locks. `DocumentsService._carry_held` places the file in the Business owner's
+folder with no download and no upload. It copies each object inside the bucket
+(`SourceObjects.copy`). When the sender owns the Business, the path is already
+the same, so it only asks that the object is there (`SourceObjects.exists`).
+That one call proves the held object for every delivery of the file. Each
+owner keeps a separate copy under its own folder, so an erase of one owner's
+folder never reaches the other's file. The bytes are not checked at
+assignment. They are checked against their digest at every read. A failed
+assignment removes the copies it made. A copy that a crash left is taken up by
+the retry. `scripts/qa/whatsapp_assign_timings.py` measures one assignment by
+step, and `tests/test_whatsapp_assign_fast_postgres.py` holds its ceilings.
+Assigning many files is this same call once for each file.
 An operator runs them by hand with the Render `resume-account-deletions` job
 (see PRIVATE_LAUNCH_RUNBOOK.md).
 
