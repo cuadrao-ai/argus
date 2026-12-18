@@ -18,8 +18,7 @@ from loguru import logger
 
 from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.document_type import DocumentType
-from argus.domain.business.fiscal_identity import printed_tax_id
-from argus.domain.business.read_budget import HELD_READ_REFUSAL, READ_BUDGET_REFUSALS
+from argus.domain.business.read_budget import READ_BUDGET_REFUSALS
 from argus.domain.document_geometry import ReceiptDocumentCrop
 from argus.domain.ingestion.connections import (
     LIVE,
@@ -85,7 +84,18 @@ from argus.domain.ingestion.documents.store import (
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
-from argus.domain.ingestion.whatsapp.held import MARK, PostgresHeldFiles, is_held
+from argus.domain.ingestion.whatsapp.held import (
+    MARK,
+    PostgresHeldFiles,
+    is_held,
+    set_reason,
+)
+from argus.domain.ingestion.whatsapp.routing import (
+    Trigger,
+    log_routing,
+    refused_read_reason,
+    route_read,
+)
 from argus.domain.owner_scope import PERSONAL, BusinessSpace, OwnerScope, space_id
 
 if TYPE_CHECKING:
@@ -1278,7 +1288,7 @@ class DocumentsService:
                 source_available=code != "document_source_unavailable",
             )
         if is_held(draft) and not withdrawn and load_whatsapp_settings().intake_enabled:
-            held_reason = "held_read_cap" if code == HELD_READ_REFUSAL else "read_failed"
+            held_reason = refused_read_reason(code)
         failure = dict(
             connection_id=connection_id,
             holder=holder,
@@ -1290,11 +1300,7 @@ class DocumentsService:
             self.hub.connections.record_failure(**failure)
             return settled
         with PostgresHeldFiles(self.store).pool.connection() as db, db.transaction():
-            db.execute(
-                "update public.whatsapp_held_files set reason=%s where user_id=%s"
-                " and connection_id=%s and state='held'",
-                (held_reason, user_id, connection_id),
-            )
+            set_reason(db, user_id, connection_id, held_reason)
             self.on_connection(db).hub.connections.record_failure(**failure)
         return settled
 
@@ -1391,7 +1397,7 @@ class DocumentsService:
                     connection, draft, batch, holder, None, False
                 )
                 scoped.hub.connections.release(connection_id=connection.id, holder=holder)
-                routed = scoped._route_held(db, row, batch, new_delivery=False)
+                routed = scoped._route_held(db, row, batch, trigger="read_finished")
         if routed and not routed[1].replayed:
             self._report_whatsapp_arrival(draft, user_id, routed[0])
         return DocumentOutcome(
@@ -1567,57 +1573,52 @@ class DocumentsService:
                 return None
             scoped = self.on_connection(db)
             batch = scoped.store.get(user_id=user_id, connection_id=row.connection_id)
-            return scoped._route_held(db, row, batch, new_delivery=True)
+            if batch is None:
+                return None
+            routed = scoped._route_held(db, row, batch, trigger="delivery")
+            return routed and routed[:2]
+
+    def route_held_again(self, *, user_id: str, held_id: str) -> str | None:
+        """Route a held file by its saved read once more, as the worker's
+        re-check does when the sender's Businesses changed. Returns the
+        Business that took it. The assignment lock and the held state make a
+        repeat, or a second worker, change nothing."""
+        with PostgresHeldFiles(self.store).assignment(user_id, held_id) as (db, row):
+            if row is None or row.state != "held":
+                return None
+            scoped = self.on_connection(db)
+            batch = scoped.store.get(user_id=user_id, connection_id=row.connection_id)
+            if batch is None:
+                return None
+            routed = scoped._route_held(db, row, batch, trigger="recheck")
+        if routed is None:
+            return None
+        business, outcome, draft = routed
+        if not outcome.replayed:
+            self._report_whatsapp_arrival(draft, user_id, business)
+        return business
 
     def _route_held(
-        self,
-        db: Connection,
-        row: HeldFile,
-        batch: ExtractionBatch | None,
-        *,
-        new_delivery: bool,
-    ) -> tuple[str, DocumentOutcome] | None:
-        from argus.domain.business.actions.mutations import read_refusal
-        from argus.domain.business.document_type import buyer_tax_id, issuer_tax_id
-        from argus.domain.business.receipts import cant_read
-        from argus.domain.ingestion.whatsapp.routing import route_document
+        self, db: Connection, row: HeldFile, batch: ExtractionBatch, *, trigger: Trigger
+    ) -> tuple[str, DocumentOutcome, DocumentDraft] | None:
+        """Apply the routing rule to one held file under its assignment lock:
+        it lands in the Business its read names, or its reason is that
+        decision. Eligibility is read here, in the transaction that lands it."""
         from argus.domain.ingestion.whatsapp.senders import postgres_senders
 
-        grants = {
-            g.space_id: g for g in postgres_senders(db).eligible_businesses(row.user_id)
-        }
-        if batch is not None and cant_read(read_refusal(batch)):
-            # The Business hand-off refuses this read, so placing it would fail.
-            route = "read_failed"
-        elif new_delivery and len(grants) == 1:
-            route = BusinessSpace(next(iter(grants)))
-        else:
-            # A file held for a read must still match a fiscal party if another
-            # grant disappears while the provider is reading.
-            identities = dict(
-                db.execute(
-                    "select id::text,business_rnc from public.spaces where id=any(%s::uuid[])",
-                    (list(grants),),
-                ).fetchall()
-            )
-            receipt = batch.receipt if batch else None
-            qr = batch.dgii_qr if batch else None
-            route = route_document(
-                identities,
-                issuer=issuer_tax_id(qr, printed_tax_id(receipt.rnc) if receipt else None),
-                buyer=buyer_tax_id(
-                    qr, printed_tax_id(receipt.buyer_rnc) if receipt else None
-                ),
-            )
-        if isinstance(route, BusinessSpace):
-            assigned, _ = self._adopt_locked(db, row, grants[route.space_id])
-            return route.space_id, assigned
-        db.execute(
-            "update public.whatsapp_held_files set reason=%s where user_id=%s"
-            " and connection_id=%s and state='held'",
-            (route, row.user_id, row.connection_id),
+        eligible = postgres_senders(db).with_tax_ids(row.user_id)
+        decision = route_read(
+            {grant.space_id: tax_id.value for grant, tax_id in eligible}, batch
         )
-        return None
+        routed = None
+        if isinstance(decision.route, BusinessSpace):
+            business = decision.route.space_id
+            grant = next(grant for grant, _ in eligible if grant.space_id == business)
+            routed = (business, *self._adopt_locked(db, row, grant))
+        else:
+            set_reason(db, row.user_id, row.connection_id, decision.route)
+        log_routing(row.connection_id, decision, trigger)
+        return routed
 
     def adopt(self, *, user_id: str, held_id: str, business_id: str) -> DocumentOutcome:
         """Assign a sender's retained file under their current Business grant."""

@@ -540,13 +540,14 @@ def test_resend_after_access_loss_reuses_only_original_private_read(
     assert messages[unrelated.provider_message_key] == unrelated.connection_id
 
 
-def test_resend_after_unread_assignment_settles_its_own_later_read(sender):
+def test_resend_after_unread_assignment_settles_its_own_later_read(sender, monkeypatch):
     from argus.domain.ingestion.documents.jobs import PreparationJobs
     from argus.domain.owner_scope import PERSONAL
 
     original = capture(sender)
     assert assign(sender, original).status == "queued"
-    business = change_receiving_business(sender)
+    sender.space = change_receiving_business(sender)
+    extract_for_business(sender, monkeypatch)
     resent = hold_resend(sender, original)
     sender.service.queue(
         user_id=sender.owner,
@@ -557,19 +558,15 @@ def test_resend_after_unread_assignment_settles_its_own_later_read(sender):
     PreparationJobs(sender.service).start(
         user_id=sender.owner, connection_id=resent.connection_id
     )
+    # Its read names the Business the sender has now, so it lands there and
+    # its one read moves to that Business's count.
     assert held.read(sender, resent) == "prepared"
-    assert counts(sender) == (0, 1)
-
-    routed = sender.service.route_saved_hold(user_id=sender.owner, held_id=resent.id)
-    assert routed[0] == business and routed[1].status == "review_ready"
+    [landed] = [
+        row for row in sender.files.list_for_user(sender.owner) if row.id == resent.id
+    ]
+    assert (landed.state, landed.assigned_space_id) == ("assigned", sender.space)
     assert sender.extractor.calls == 1
-    assert counts(sender) == (0, 0)
-    with sender.pool.connection() as db:
-        assert db.execute(
-            "select sum(reads) from public.business_read_daily_usage"
-            " where business_id=%s",
-            (business,),
-        ).fetchone() == (1,)
+    assert counts(sender) == (1, 0)
 
 
 def test_new_delivery_matches_saved_buyer_against_only_current_grants(

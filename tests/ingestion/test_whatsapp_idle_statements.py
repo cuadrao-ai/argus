@@ -280,8 +280,10 @@ async def test_document_worker_paces_idle_whatsapp_sql(
         held_resumes = {5: 1, 60: 6}[interval] if intake else 0
         # One purge pass at start; the next is a day away.
         purge_pass = 1
+        # The held-file re-check asks its one question a minute.
+        recheck = interval
         expected = (
-            {"cleanup": 3, "held": held_resumes + purge_pass, "reactions": 1}
+            {"cleanup": 3, "held": held_resumes + purge_pass + recheck, "reactions": 1}
             if intake
             else {}
         )

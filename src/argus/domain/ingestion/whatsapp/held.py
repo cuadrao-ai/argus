@@ -26,11 +26,12 @@ from argus.domain.business.read_budget import (
     PostgresHeldReadBudget,
 )
 from argus.domain.business.transactions import lock_owner
-from argus.domain.ingestion.documents.models import DocumentDraft
+from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.domain.ingestion.documents.store import InMemoryDocumentStore
 from argus.domain.ingestion.documents.store_postgres import (
     PostgresDocumentStore,
     lock_sources,
+    reading_sql,
 )
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 from argus.domain.owner_scope import space_id
@@ -79,6 +80,38 @@ def held_read_pending(
     """A held file has no Business, so only its own consent can hold a read."""
 
     return draft.read_pending(business_permission=None, lease_until=lease_until, now=now)
+
+
+def set_reason(db: Any, user_id: str, connection_id: str, reason: Reason) -> None:
+    """The one write of a held file's reason after its hold. ``routing``
+    decides every value. Every held delivery of the file shows the same one."""
+
+    db.execute(
+        "update public.whatsapp_held_files set reason=%s where user_id=%s"
+        " and connection_id=%s and state='held'",
+        (reason, user_id, connection_id),
+    )
+
+
+def held_states(db: Any) -> dict[str, str]:
+    """One statement for the worker's re-check: each sender with a held file,
+    and a digest of all that can change where their files go. That is each
+    file's reason and whether its read moved, the sender's link and every
+    eligibility fact. No row comes back when nobody has a held file."""
+    from argus.domain.ingestion.whatsapp.senders import eligibility_state_sql
+
+    return dict(
+        db.execute(
+            "select f.user_id::text, md5(f.files||'|'||coalesce((select string_agg("
+            "l.id::text,',' order by l.id) from public.whatsapp_sender_links l"
+            " where l.destination_owner_id=f.user_id and l.status='active'),'')||'|'||"
+            + eligibility_state_sql("f.user_id")
+            + ") from (select h.user_id, string_agg(row(h.id,h.reason,c.version)::text,"
+            "';' order by h.id) as files from public.whatsapp_held_files h"
+            " join public.financial_source_connections c on c.id=h.connection_id"
+            " where h.state='held' group by h.user_id) f"
+        ).fetchall()
+    )
 
 
 class BoundPool:
@@ -229,6 +262,32 @@ class PostgresHeldFiles:
                 lease_until = row.pop("lease_until")
                 pending.append(PendingFile(_row(row), draft, lease_until))
             return pending
+
+    def with_reads(
+        self, db: Any, user_id: str
+    ) -> list[tuple[PendingFile, ExtractionBatch | None]]:
+        """Every held file of one sender with its saved read, in one statement."""
+        with db.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                f"select h.*, d.draft, c.lease_until, {reading_sql()} as read"
+                " from public.whatsapp_held_files h"
+                " join public.financial_document_extractions d on (d.user_id,d.connection_id)=(h.user_id,h.connection_id)"
+                " join public.financial_source_connections c on (c.user_id,c.id)=(h.user_id,h.connection_id)"
+                " where h.user_id=%s and h.state='held' and c.owner_space_id is null"
+                " order by h.held_at,h.id",
+                (user_id,),
+            )
+            found = []
+            for row in cursor.fetchall():
+                draft = DocumentDraft.model_validate(row.pop("draft"))
+                lease_until, read = row.pop("lease_until"), row.pop("read")
+                found.append(
+                    (
+                        PendingFile(_row(row), draft, lease_until),
+                        ExtractionBatch.model_validate(read) if read else None,
+                    )
+                )
+            return found
 
     @contextmanager
     def assignment(

@@ -1,10 +1,12 @@
-"""A WhatsApp receipt joins the Business inbox and the same review and confirm path."""
+"""WhatsApp files through the app on the in-memory stores, and a landed file's
+provenance in the Business."""
 
 from __future__ import annotations
 
 import asyncio
 import os
 from collections.abc import Iterator
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -25,9 +27,8 @@ from argus.domain.owner_scope import PERSONAL, BusinessSpace
 from fastapi.testclient import TestClient
 
 from tests.business.conftest import ALICE, BOB
-from tests.business.receipt_stub import ReceiptStub, receipt_date
+from tests.business.receipt_stub import ReceiptStub
 from tests.business.test_business_api import Owner, started
-from tests.document_reads_support import read_receipt
 from tests.ingestion.test_whatsapp_api import UNSHOWN_LINK, link_alice, post
 from tests.ingestion.whatsapp_cases import FORWARDED
 from tests.ingestion.whatsapp_link_support import SYNTHETIC_TAX_ID
@@ -107,50 +108,52 @@ def test_linking_waits_for_the_space(wa_biz) -> None:  # noqa: ANN001
     assert client.delete("/api/v1/whatsapp/link", headers=alice.auth).status_code == 204
 
 
-def test_whatsapp_receipt_is_reviewed_and_confirmed_like_an_upload(
-    wa_biz, identities
-) -> None:  # noqa: ANN001
+def _waiting(person: str) -> list[str]:
+    """The media types of the files that wait in this sender's own partition."""
+    documents = documents_service()
+    return sorted(
+        documents.get(user_id=person, connection_id=row.id, scope=PERSONAL).media_type
+        for row in documents.hub.connections.list(user_id=person, scope=PERSONAL)
+        if row.source == "statement"
+    )
+
+
+def _landed(alice: Owner) -> str:
+    """The state a landing leaves, which only the Postgres store reaches: the
+    Business holds the file and the sender's message points at that copy."""
+    store = whatsapp_runtime().intake.store
+    copy = asyncio.run(
+        documents_service().upload(
+            user_id=alice.person,
+            content=RECEIPT_PNG,
+            filename="receipt.png",
+            media_type="image/png",
+            scope=alice.scope().owner,
+        )
+    )
+    [key] = [key for key, row in store._inbound.items() if row.status == "captured"]
+    store._inbound[key] = replace(store._inbound[key], connection_id=copy.connection_id)
+    return copy.connection_id
+
+
+def test_in_memory_a_whatsapp_file_waits_with_its_sender(wa_biz, identities) -> None:  # noqa: ANN001
+    """The in-memory store keeps the file with its sender. Only the Postgres
+    store reads it and lands it in the Business its read names."""
     client, stub = wa_biz
     alice = started(Owner(client, ALICE, identities[ALICE]["id"]))
-    bob = started(Owner(client, BOB))
     assert alice.reading(True).status_code == 200
     link_alice(client)
-    assert post(client, fixture("image_message.json")).status_code == 200
-    [captured] = alice.get("/receipts", view="inbox").json()["items"]
-    assert (captured["channel"], captured["status"], captured["size_bytes"]) == (
-        "whatsapp",
-        "queued",
-        len(RECEIPT_PNG),
-    )
+    # The provider delivers the same message twice.
+    for _ in range(2):
+        assert post(client, fixture("image_message.json")).status_code == 200
+    assert _waiting(alice.person) == ["image/png"]
+    assert alice.get("/receipts", view="all").json()["items"] == []
     assert stub.calls == []
-    receipt_id = captured["id"]
-    assert post(client, fixture("image_message.json")).status_code == 200
-    assert [r["id"] for r in alice.get("/receipts", view="all").json()["items"]] == [
-        receipt_id
-    ]
-    assert asyncio.run(read_receipt(documents_service(), identities[ALICE]["id"], receipt_id)) == "prepared"
-    detail = alice.detail(receipt_id)
-    assert (detail["channel"], detail["status"]) == ("whatsapp", "review_ready")
-    account = alice.account()
-    version = alice.resolve_receipt(receipt_id, detail["version"], account_id=account).json()[
-        "version"
-    ]
-    first = alice.confirm(receipt_id, version, "wa-confirm").json()
-    second = alice.confirm(receipt_id, version, "wa-confirm").json()
-    assert first["status"] == second["status"] == "confirmed"
-    assert first["expense_id"] == second["expense_id"]
-    window = {"from": receipt_date(), "to": receipt_date()}
-    assert [
-        (e["id"], e["receipt_id"])
-        for e in alice.get("/expenses", **window).json()["items"]
-    ] == [(first["expense_id"], receipt_id)]
-    assert bob.get(f"/receipts/{receipt_id}").status_code == 404
-    assert documents_service().hub.connections.list(user_id=alice.person, scope=PERSONAL) == []
 
 
-def test_forwards_and_captions_reach_the_inbox_like_a_direct_send(wa_biz) -> None:  # noqa: ANN001
+def test_forwards_and_captions_are_saved_like_a_direct_send(wa_biz, identities) -> None:  # noqa: ANN001
     client, stub = wa_biz
-    alice = started(Owner(client, ALICE))
+    alice = started(Owner(client, ALICE, identities[ALICE]["id"]))
     assert alice.reading(True).status_code == 200
     link_alice(client)
     for name, source, media_type, _filename in FORWARDED:
@@ -160,13 +163,13 @@ def test_forwards_and_captions_reach_the_inbox_like_a_direct_send(wa_biz) -> Non
             (DOCUMENT_FIXTURES / source).read_bytes(), media_type
         )
         assert post(client, body).status_code == 200
-    inbox = alice.get("/receipts", view="inbox").json()["items"]
-    assert sorted((r["channel"], r["status"], r["media_type"]) for r in inbox) == [
-        ("whatsapp", "queued", "application/pdf"),
-        ("whatsapp", "queued", "image/jpeg"),
-        ("whatsapp", "queued", "image/jpeg"),
-        ("whatsapp", "queued", "image/png"),
+    assert _waiting(alice.person) == [
+        "application/pdf",
+        "image/jpeg",
+        "image/jpeg",
+        "image/png",
     ]
+    assert alice.get("/receipts", view="inbox").json()["items"] == []
     assert stub.calls == []
 
 
@@ -232,6 +235,7 @@ def test_saved_whatsapp_provenance_survives_receiving_off(
     assert alice.reading(True).status_code == 200
     link_alice(client)
     assert post(client, fixture("image_message.json")).status_code == 200
+    _landed(alice)
     [saved] = alice.get("/receipts", view="all").json()["items"]
     store = whatsapp_runtime().intake.store
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")

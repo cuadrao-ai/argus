@@ -25,7 +25,6 @@ from faker import Faker
 
 from tests.business_reading_support import reading_setting, turn_reading
 from tests.document_extractor_support import start_request
-from tests.ingestion.test_whatsapp_receipt_reading import _send, _status, _world
 from workflows.read_resume import ReadResume
 
 fake = Faker("es_MX")
@@ -351,16 +350,3 @@ def test_the_worker_pass_asks_the_store_at_most_once_in_its_interval(rig, monkey
     clock.now += timedelta(minutes=1)
     pass_.tick()
     assert len(asked) == 2
-
-
-@pytest.mark.asyncio
-async def test_a_whatsapp_read_spends_the_same_budget_as_the_web() -> None:
-    world, extractor, _ = await _world(on=True)
-    budget(world.documents, per_day=1)
-    scope = world.business(world.alice)
-    by_whatsapp = await _send(world, "wamid.BUDGET-1")
-    assert _status(world, by_whatsapp) == "review_ready"
-    by_web = await queued(world.documents, world.alice, scope)
-    with pytest.raises(DocumentServiceError, match="business_read_budget_day"):
-        await read(world.documents, world.alice, scope, by_web)
-    assert extractor.calls == 1

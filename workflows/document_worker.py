@@ -39,6 +39,7 @@ from argus.log_sink import configure_logging
 from loguru import logger
 
 from workflows.document_job import postgres_documents_service, storage_source_objects
+from workflows.held_recheck import HeldRecheck
 from workflows.read_resume import ReadResume
 
 
@@ -140,7 +141,12 @@ async def serve() -> None:
             clock=service.hub.clock,
             reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
         )
-        upkeep = in_turn(purge_pass.tick, ReadResume(service).tick, replies.cleanup)
+        upkeep = in_turn(
+            purge_pass.tick,
+            ReadResume(service).tick,
+            replies.cleanup,
+            HeldRecheck(service).tick,
+        )
         await DocumentWorker(service, settings, upkeep, scheduled_upkeep=replies.send_due).run(stop)
 
 
