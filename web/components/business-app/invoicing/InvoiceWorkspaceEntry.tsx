@@ -2,8 +2,9 @@
 
 import { useTranslation } from "react-i18next";
 import type { InvoiceScope } from "@/lib/business-invoices-api";
+import { recordsCurrencySchema } from "@/lib/business-reports-api";
 import ConnectedInvoicingWorkspace, { type InvoiceCapabilities } from "./ConnectedInvoicingWorkspace";
-import type { BusinessDirectoryStatus } from "../BusinessWorkspace";
+import { useBusiness, type BusinessDirectoryStatus } from "../BusinessWorkspace";
 import { quietButtonClass } from "../business-ui";
 import InvoicingPreview from "./InvoicingPreview";
 
@@ -17,9 +18,15 @@ export default function InvoiceWorkspaceEntry({ scope, business, capabilities, s
   sample: boolean;
 }) {
   const { t } = useTranslation();
-  if (sample) return <InvoicingPreview />;
+  const { records } = useBusiness();
+  // The list opens in the currency Registros opens in: the workspace answer's.
+  const currency = recordsCurrencySchema.safeParse(records.workspace?.records_default_currency);
   const failed = <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onClick={onRetry}>{t("common.retry")}</button></div>;
-  if (!scope && directoryStatus === "loading") return <p role="status">{t("common.loading")}</p>;
+  const loading = <p role="status">{t("common.loading")}</p>;
+  const noCurrency = records.workspace || records.error ? failed : loading;
+  if (sample) return currency.success ? <InvoicingPreview currency={currency.data} /> : noCurrency;
+  if (!scope && directoryStatus === "loading") return loading;
   if (!scope) return directoryStatus === "failed" ? failed : <p role="alert">{t("business.invoicing.access")}</p>;
-  return <>{directoryStatus === "failed" ? failed : null}<ConnectedInvoicingWorkspace scope={scope} business={business} capabilities={capabilities} /></>;
+  if (!currency.success) return noCurrency;
+  return <>{directoryStatus === "failed" ? failed : null}<ConnectedInvoicingWorkspace scope={scope} business={business} capabilities={capabilities} currency={currency.data} /></>;
 }

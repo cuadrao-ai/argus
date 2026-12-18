@@ -64,15 +64,11 @@ export function ToolbarPicker({ label, value, icon, wide = false, flip = false, 
   );
 }
 
-/** The currency pill of a list toolbar: one of the currencies records keep. `all` is the caller's choice of no currency, in its own words. */
-export function RecordsCurrencyPicker({ value, onChange, all }: { onChange: (currency: RecordsCurrency) => void } & ({ value: RecordsCurrency; all?: undefined } | { value: RecordsCurrency | null; all: { label: string; choose: () => void } })) {
+/** The currency pill of a list toolbar: the one currency the list shows, of those records keep. */
+export function RecordsCurrencyPicker({ value, onChange }: { value: RecordsCurrency; onChange: (currency: RecordsCurrency) => void }) {
   const { t } = useTransaccionesWords();
-  const chosen = <Check className="h-4 w-4" aria-hidden="true" />;
-  return <ToolbarPicker label={t("business.transactions.layout.filters.currency")} value={value ?? all?.label ?? ""}>
-    {(close) => <div>
-      {all ? <button type="button" className={optionClass} onClick={() => { if (value !== null) all.choose(); close(); }}>{all.label}{value === null ? chosen : null}</button> : null}
-      {recordsCurrencySchema.options.map((currency) => <button key={currency} type="button" className={optionClass} onClick={() => { if (currency !== value) onChange(currency); close(); }}>{currency}{value === currency ? chosen : null}</button>)}
-    </div>}
+  return <ToolbarPicker label={t("business.transactions.layout.filters.currency")} value={value}>
+    {(close) => <div>{recordsCurrencySchema.options.map((currency) => <button key={currency} type="button" className={optionClass} onClick={() => { if (currency !== value) onChange(currency); close(); }}>{currency}{value === currency ? <Check className="h-4 w-4" aria-hidden="true" /> : null}</button>)}</div>}
   </ToolbarPicker>;
 }
 

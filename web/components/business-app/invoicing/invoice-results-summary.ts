@@ -1,8 +1,8 @@
 import { invoiceSettlement, type InvoiceCurrency, type InvoiceFilter, type InvoicePreview } from "./invoice-preview-model";
 
-export function summarizeInvoiceResults(results: readonly InvoicePreview[], currency: InvoiceCurrency | "all", filter: InvoiceFilter) {
+export function summarizeInvoiceResults(results: readonly InvoicePreview[], currency: InvoiceCurrency, filter: InvoiceFilter) {
   const groups = new Map<string, { total: number; settled: number; balance: number }>();
-  if (!results.length && currency !== "all" && filter !== "draft") {
+  if (!results.length && filter !== "draft") {
     groups.set(currency, { total: 0, settled: 0, balance: 0 });
   }
   let unconfirmed = 0;

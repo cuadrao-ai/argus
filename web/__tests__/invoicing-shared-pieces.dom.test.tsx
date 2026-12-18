@@ -10,7 +10,7 @@ import { removeSessionStored } from "@/lib/browser-storage";
 import { invoiceScope, savedInvoice } from "./fixtures/business-invoice-fixture";
 import { translate } from "./support/i18n-instance";
 
-// Facturación owns no document viewer, currency pill or pagination: it renders the purchase viewer and the Registros pieces.
+// Facturación owns no document viewer, date pill, currency pill or pagination: it renders the purchase viewer and the Registros pieces.
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing&invoicePreview=seeded" });
@@ -18,14 +18,14 @@ beforeAll(() => {
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-async function mount(screen: () => Promise<ReactNode>) {
+async function mount(screen: () => Promise<ReactNode>, records?: object) {
   (window as unknown as { happyDOM: { setWindowSize: (size: { width: number; height: number }) => void } }).happyDOM.setWindowSize({ width: 1440, height: 900 });
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const i18n = await translate("es-419");
-  const context = { chosen: { space_id: crypto.randomUUID(), name: "Negocio de muestra" }, openPanel: () => undefined } as unknown as BusinessContextValue;
+  const context = { chosen: { space_id: crypto.randomUUID(), name: "Negocio de muestra" }, openPanel: () => undefined, records } as unknown as BusinessContextValue;
   const content = await screen();
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
@@ -37,11 +37,23 @@ async function mount(screen: () => Promise<ReactNode>) {
 
 const sample = async () => (await import("@/components/business-app/invoicing/InvoicingPreview")).default;
 
+/** The toolbar connected Registros shows, on every date and in DOP: the owner of the date pill and the currency pill. */
+async function registrosToolbar() {
+  const { RecordsToolbar } = await import("@/components/business-app/transacciones/RecordsToolbar");
+  const { emptyPreviewFilters } = await import("@/components/business-app/transacciones/records-filter-preview-model");
+  const { periodRange } = await import("@/components/business-app/business-format");
+  const views = { items: [], active: null, canSave: false, select: () => undefined, reset: () => undefined, save: async () => false, rename: async () => false, remove: async () => null, busy: false, notice: null };
+  return <div id="registros"><RecordsToolbar connected={{ reportPeriod: { kind: "all" }, applyFilters: () => undefined, views }} appliedPeriod={periodRange("all")} appliedFilters={emptyPreviewFilters("DOP")} onFiltersChange={() => undefined} filter={{ query: "", kind: "gasto" }} onChange={() => undefined} period={periodRange("all")} setPeriod={() => undefined} options={null} /></div>;
+}
+const datePill = (within: string) => document.querySelector(`${within} button > svg.lucide-calendar-days`)?.parentElement as HTMLButtonElement | null | undefined;
+const currencyPill = (within: string) => document.querySelector<HTMLButtonElement>(`${within} button[aria-label^="Moneda:"]`);
+const currencyChoices = (within: string) => [...document.querySelectorAll<HTMLButtonElement>(`${within} [role="dialog"][aria-label="Moneda"] button`)];
+
 test("an invoice shows in the purchase document viewer, in the editor and in the customer view", async () => {
   const page = await mount(async () => {
     const InvoicingPreview = await sample();
     const { default: DossierDocument } = await import("@/components/business-app/dossier/DossierDocument");
-    return <><InvoicingPreview /><div id="purchase-viewer"><DossierDocument /></div></>;
+    return <><InvoicingPreview currency="DOP" /><div id="purchase-viewer"><DossierDocument /></div></>;
   });
   try {
     const purchase = document.querySelector("#purchase-viewer > section")?.className;
@@ -59,36 +71,111 @@ test("an invoice shows in the purchase document viewer, in the editor and in the
   } finally { await page.unmount(); }
 });
 
-test("the invoice list filters currency with the Registros pill, not inside Filtros", async () => {
+test("the invoice list has the Registros date and currency pills and shows one currency at a time", async () => {
   const { recordsCurrencySchema } = await import("@/lib/business-reports-api");
   const page = await mount(async () => {
     const InvoicingPreview = await sample();
-    const { RecordsCurrencyPicker } = await import("@/components/business-app/transacciones/RecordsToolbar");
-    return <><InvoicingPreview /><div id="registros-pill"><RecordsCurrencyPicker value="DOP" onChange={() => undefined} /></div></>;
+    return <><InvoicingPreview currency="DOP" />{await registrosToolbar()}</>;
   });
   try {
-    const workspace = document.querySelector('[data-testid="invoicing-preview"]')!;
-    const registros = document.querySelector<HTMLButtonElement>("#registros-pill button")!;
-    const pill = () => workspace.querySelector<HTMLButtonElement>('button[aria-label^="Moneda:"]');
-    const rows = () => workspace.querySelectorAll("tbody tr").length;
-    assert.equal(pill()?.getAttribute("aria-label"), "Moneda: Todas las monedas");
-    assert.equal(pill()?.className, registros.className, "the same pill as Registros");
+    const here = '[data-testid="invoicing-preview"]';
+    const workspace = document.querySelector(here)!;
+    const pill = () => currencyPill(here);
+    const rows = () => [...workspace.querySelectorAll("tbody tr td:first-child")].map(cell => cell.textContent);
+    const stages = () => [...workspace.querySelectorAll('[role="tab"]')].map(tab => tab.textContent).join(" ");
+    const summary = () => [...workspace.querySelectorAll('[data-testid="invoice-results-summary"] [data-currency]')].map(row => `${row.getAttribute("data-currency")} ${row.textContent}`);
+    const choose = async (currency: string) => { await page.press(pill(), "Moneda"); await page.click(currency, workspace.querySelector('[role="dialog"][aria-label="Moneda"]')!); };
+
+    assert.equal(datePill("#registros")?.textContent, "Todas las fechas", "Registros shows its date pill");
+    assert.ok(datePill(here)?.outerHTML === datePill("#registros")?.outerHTML, "the same date pill as Registros");
+    assert.equal(workspace.querySelectorAll("svg.lucide-calendar-days").length, 1, "one date pill");
+    assert.equal(pill()?.getAttribute("aria-label"), "Moneda: DOP", "the list opens in one currency");
+    assert.ok(pill()?.outerHTML === currencyPill("#registros")?.outerHTML, "the same currency pill as Registros");
     assert.ok(page.named("Filtros", workspace) === undefined, "currency is not an entry of Filtros");
-    assert.equal(rows(), 4);
 
     await page.press(pill(), "Moneda");
-    const choices = [...workspace.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="Moneda"] button')];
-    assert.deepEqual(choices.map(choice => choice.textContent), ["Todas las monedas", ...recordsCurrencySchema.options], "the currencies Registros offers");
-    await page.press(registros, "Moneda de Registros");
-    assert.equal(choices[1].className, document.querySelector("#registros-pill [role=\"dialog\"] button")?.className, "the same choice rows as Registros");
+    await page.press(currencyPill("#registros"), "Moneda de Registros");
+    assert.deepEqual(currencyChoices("#registros").map(choice => [choice.textContent, choice.querySelectorAll("svg").length]), recordsCurrencySchema.options.map(currency => [currency, currency === "DOP" ? 1 : 0]), "Registros offers only the currencies records keep, the shown one checked");
+    assert.ok(currencyChoices(here).map(choice => choice.outerHTML).join() === currencyChoices("#registros").map(choice => choice.outerHTML).join(), "the same choices as Registros");
+    assert.ok(!document.body.textContent?.includes("Todas las monedas"), "no choice of every currency");
+    await page.click("DOP", workspace.querySelector('[role="dialog"][aria-label="Moneda"]')!);
 
-    await page.press(choices.find(choice => choice.textContent === "USD"), "USD");
+    assert.deepEqual(rows(), ["M-001", "M-002", "M-003", "M-004"]);
+    assert.equal(stages(), "Todas4 Borradores1 Por cobrar2 Cobradas0 Anuladas0");
+    assert.deepEqual(summary(), ["DOP RD$3,200.00", "DOP RD$0.00", "DOP RD$3,200.00"], "Facturado, Cobrado and Por cobrar in DOP");
+    // The draft M-001 moves to USD.
+    const drawer = () => document.querySelector('[data-testid="side-drawer"]')!;
+    await page.click("M-001");
+    await page.click("Editar borrador", drawer());
+    await page.click("Siguiente", drawer());
+    await page.press(drawer().querySelector<HTMLButtonElement>('button[aria-label="Moneda: DOP"]'), "Moneda de la factura");
+    await page.click("USD", drawer());
+    await page.click("Guardar borrador", drawer());
+    const shown = () => ({ rows: rows(), stages: stages(), summary: summary(), count: workspace.querySelector('[data-testid="records-count"]')?.textContent });
+    assert.deepEqual(shown(), { rows: ["M-002", "M-003", "M-004"], stages: "Todas3 Borradores0 Por cobrar2 Cobradas0 Anuladas0", summary: ["DOP RD$3,200.00", "DOP RD$0.00", "DOP RD$3,200.00"], count: "1–3 de 3 facturas" }, "DOP leaves the USD draft out of the list, the counts and the cards");
+    await choose("USD");
     assert.equal(pill()?.getAttribute("aria-label"), "Moneda: USD");
-    assert.equal(rows(), 0, "the sample invoices are in DOP");
-    await page.press(pill(), "Moneda");
-    await page.click("Todas las monedas", workspace);
-    assert.equal(rows(), 4);
+    assert.deepEqual(shown(), { rows: ["M-001"], stages: "Todas1 Borradores1 Por cobrar0 Cobradas0 Anuladas0", summary: [], count: "1–1 de 1 factura" }, "USD shows only its draft, which has no issued amount");
+    await choose("EUR");
+    assert.deepEqual(shown(), { rows: [], stages: "Todas0 Borradores0 Por cobrar0 Cobradas0 Anuladas0", summary: ["EUR €0.00", "EUR €0.00", "EUR €0.00"], count: "0–0 de 0 facturas" }, "EUR has no invoice");
+    await page.click("Limpiar filtros", workspace);
+    assert.equal(pill()?.getAttribute("aria-label"), "Moneda: DOP", "clearing returns to the currency the list opened in");
+    assert.deepEqual(rows(), ["M-002", "M-003", "M-004"]);
+    assert.ok(page.named("Limpiar filtros", workspace) === undefined);
   } finally { await page.unmount(); }
+});
+
+test("Facturación opens in the currency Registros opens in, the workspace answer's", async () => {
+  const entry = async () => {
+    const { default: InvoiceWorkspaceEntry } = await import("@/components/business-app/invoicing/InvoiceWorkspaceEntry");
+    return <InvoiceWorkspaceEntry sample scope={null} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} />;
+  };
+  const waiting = await mount(entry, { workspace: null, error: false });
+  try {
+    assert.ok(document.querySelector('[data-testid="invoicing-preview"]') === null, "no list before the workspace answers");
+    assert.equal(document.querySelector('[role="status"]')?.textContent, "Cargando...");
+  } finally { await waiting.unmount(); }
+  const page = await mount(entry, { workspace: { records_default_currency: "USD" }, error: false });
+  try {
+    assert.equal(currencyPill('[data-testid="invoicing-preview"]')?.getAttribute("aria-label"), "Moneda: USD");
+    assert.equal(document.querySelectorAll('[data-testid="invoicing-preview"] tbody tr').length, 0, "the sample invoices are in DOP");
+  } finally { await page.unmount(); }
+});
+
+test("the connected invoice list asks the server for one currency and shows only its answer", async () => {
+  const asked: InvoiceQuery[] = [];
+  const previousGrant = getChosenGrant();
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  const page = await mount(async () => {
+    const api = await import("@/lib/business-invoices-api");
+    const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
+    const transport: InvoiceWorkspaceTransport = {
+      ...api,
+      listInvoices: async (_scope, query) => { asked.push(query); return { items: [savedInvoice()], total: 1, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: query.currency ? [{ currency: query.currency, billed: "100.00", collected: null, outstanding: null }] : [], query_version: "synthetic-version", issuance_available: false }; },
+      listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
+    };
+    return <><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} currency="DOP" transport={transport} />{await registrosToolbar()}</>;
+  });
+  try {
+    await page.act(async () => {});
+    const here = '[data-testid="connected-invoicing-workspace"]';
+    const workspace = document.querySelector(here)!;
+    const pill = () => currencyPill(here);
+    const summary = () => [...workspace.querySelectorAll('[data-testid="invoice-results-summary"] [data-tone="total"] [data-currency]')].map(row => row.getAttribute("data-currency"));
+    assert.ok(datePill(here)?.outerHTML === datePill("#registros")?.outerHTML, "the same date pill as Registros");
+    assert.equal(workspace.querySelectorAll("svg.lucide-calendar-days").length, 1, "one date pill");
+    assert.ok(pill()?.outerHTML === currencyPill("#registros")?.outerHTML, "the same currency pill as Registros");
+    assert.deepEqual(asked.map(query => query.currency), ["DOP"], "the first list is asked in one currency");
+    assert.deepEqual(summary(), ["DOP"]);
+
+    await page.press(pill(), "Moneda");
+    assert.deepEqual(currencyChoices(here).map(choice => choice.textContent), ["DOP", "USD", "EUR"], "no choice of every currency");
+    await page.click("USD", workspace.querySelector('[role="dialog"][aria-label="Moneda"]')!);
+    await page.act(async () => {});
+    assert.deepEqual([asked.at(-1)?.currency, asked.at(-1)?.page], ["USD", 1]);
+    assert.equal(pill()?.getAttribute("aria-label"), "Moneda: USD");
+    assert.deepEqual(summary(), ["USD"], "the cards show the server's sums for the asked currency");
+  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
 });
 
 test("the invoice list pages with the Registros footer: its count, its page sizes and its page links", async () => {
@@ -104,7 +191,7 @@ test("the invoice list pages with the Registros footer: its count, its page size
       listInvoices: async (_scope, query) => { asked.push(query); return { items: [savedInvoice()], total: 60, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }; },
       listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
     };
-    return <><InvoicingPreview /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} transport={transport} /></>;
+    return <><InvoicingPreview currency="DOP" /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} currency="DOP" transport={transport} /></>;
   });
   try {
     const footer = (workspace: string) => document.querySelector<HTMLElement>(`[data-testid="${workspace}"] [data-testid="records-pagination"]`);
