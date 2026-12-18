@@ -28,6 +28,7 @@ from argus.domain.business.fiscal_identity import (
 )
 from argus.domain.business.purchase_review import (
     AMOUNT_PARTS,
+    adds_up,
     amount_parts,
     discount,
     exact_amount_text,
@@ -163,7 +164,7 @@ def _amounts_result(
         computed = Decimal(net.amount) - taken + sum(parts)
         difference = Decimal(total) - computed
     # An unknown ITBIS counts as zero and can only close a gap the Total leaves.
-    if difference < Decimal("-0.01") or (itbis is not None and difference > Decimal("0.01")):
+    if not adds_up(Decimal(total), computed) and (itbis is not None or difference < 0):
         return ReviewFlag(
             code="amounts_mismatch", field="amount", confirm=False,
             computed_sum=exact_amount_text(computed), difference=exact_amount_text(difference),
