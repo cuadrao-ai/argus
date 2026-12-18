@@ -310,8 +310,10 @@ def decimal_money(value: str) -> Decimal:
     return Decimal(value)
 
 
-def to_cents(value: Decimal, *, digits: int = 2) -> Decimal:
-    """Round half up. Month close also counts currencies with other minor units."""
+def to_cents(
+    value: Decimal, *, digits: int = 2, rounding: str = ROUND_HALF_UP
+) -> Decimal:
+    """Round half up by default. Month close uses each currency's minor unit."""
 
     unit = _CENT if digits == 2 else Decimal(1).scaleb(-digits)
     if value.same_quantum(unit):
@@ -319,7 +321,7 @@ def to_cents(value: Decimal, *, digits: int = 2) -> Decimal:
     # A read can exceed the default precision. Allow a carry before checking limits.
     with localcontext() as context:
         context.prec = max(context.prec, value.adjusted() + digits + 2)
-        return value.quantize(unit, rounding=ROUND_HALF_UP)
+        return value.quantize(unit, rounding=rounding)
 
 
 def money_text(value: Decimal) -> str:
