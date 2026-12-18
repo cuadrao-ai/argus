@@ -16,6 +16,13 @@ export const RECORDS_SORT_OPTIONS: readonly (RecordsSort & { label: string })[] 
 export const PAGE_SIZES = [25, 50, 100] as const;
 export type PaginationState = { page: number; pageSize: (typeof PAGE_SIZES)[number] };
 export const INITIAL_PAGINATION: PaginationState = { page: 1, pageSize: 25 };
+export function pageCount(count: number, pageSize: number) {
+  return Math.max(1, Math.ceil(count / pageSize));
+}
+/** The asked page, moved back to the last one when `count` rows no longer reach it. */
+export function lastValidPage(page: number, count: number, pageSize: number) {
+  return Math.max(1, Math.min(page, pageCount(count, pageSize)));
+}
 export function paginateRecords(records: readonly RecordRow[], state: PaginationState, sort: RecordsSort = DEFAULT_RECORDS_SORT, locale = "es-419") {
   const currencies = new Set(records.map((row) => row.money.currency));
   const amountSortAvailable = currencies.size === 1 && !currencies.has("");
@@ -37,8 +44,8 @@ export function paginateRecords(records: readonly RecordRow[], state: Pagination
     return compared * (effectiveSort.direction === "desc" ? -1 : 1) || (left < right ? -1 : left > right ? 1 : 0);
   }).map(({ row }) => row);
   const count = ordered.length;
-  const pages = Math.max(1, Math.ceil(count / state.pageSize));
-  const page = Math.max(1, Math.min(state.page, pages));
+  const pages = pageCount(count, state.pageSize);
+  const page = lastValidPage(state.page, count, state.pageSize);
   const offset = (page - 1) * state.pageSize;
   return { count, pages, page, effectiveSort, amountSortAvailable, amountSortBlocked, from: count ? offset + 1 : 0, to: Math.min(offset + state.pageSize, count), items: ordered.slice(offset, offset + state.pageSize) };
 }

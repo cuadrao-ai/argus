@@ -97,12 +97,12 @@ const bandeja = async () => {
 const connectedInvoicing = async () => {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId);
   const Connected = (await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace")).default;
-  return <Connected scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: true, issue: false, download: true }} />;
+  return <Connected scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: true, issue: false, download: true }} currency="DOP" />;
 };
 const previewInvoicing = async () => {
   window.history.replaceState(null, "", "/biz?view=invoicing&invoicePreview=seeded");
   const Preview = (await import("@/components/business-app/invoicing/InvoicingPreview")).default;
-  return <Preview />;
+  return <Preview currency="DOP" />;
 };
 
 test("Bandeja at a wide width shows only the bar's search, scoped to Bandeja", async () => {

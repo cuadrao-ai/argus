@@ -35,7 +35,7 @@ export default function RecordsPreviewPopover({ label, currentLabel, icon, count
     };
   }, [open, place]);
   return <>
-    <button ref={trigger} type="button" aria-label={iconOnly ? label : currentLabel ? `${label}: ${currentLabel}` : undefined} data-testid={iconOnly ? "transacciones-view-options" : undefined} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { place(); setOpen((value) => !value); }} className={iconOnly ? `${styles.trigger} ${styles.iconTrigger}` : styles.trigger}>
+    <button ref={trigger} type="button" aria-label={iconOnly ? label : currentLabel ? `${label}: ${currentLabel}` : undefined} data-testid={iconOnly ? "transacciones-view-options" : undefined} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { place(); setOpen((value) => !value); }} className={`${styles.trigger} ${styles.filterText}${iconOnly ? ` ${styles.iconTrigger}` : ""}`}>
       {icon}{!iconOnly ? <span className={currentLabel ? "max-w-48 truncate text-[var(--cuadrao-green)]" : undefined}>{currentLabel ?? label}</span> : null}{count ? <span className={styles.count}>{count}</span> : null}{!iconOnly ? <ChevronDown size={16} aria-hidden="true" className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`} /> : null}
     </button>
     {open ? createPortal(<div ref={panel} id={id} role="dialog" aria-label={label} className={styles.popover} style={position}>{children(close)}</div>, document.body) : null}

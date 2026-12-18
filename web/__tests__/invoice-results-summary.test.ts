@@ -9,8 +9,7 @@ test("a selected currency with no matching invoices keeps all three amounts at z
   ]);
 });
 
-test("no selected currency or an empty draft stage does not invent a financial summary", () => {
-  assert.deepEqual(summarizeInvoiceResults([], "all", "all").currencies, []);
+test("an empty draft stage does not invent a financial summary", () => {
   assert.deepEqual(summarizeInvoiceResults([], "EUR", "draft").currencies, []);
 });
 

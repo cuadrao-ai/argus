@@ -20,7 +20,7 @@ import RecordsDatePreview from "./RecordsDatePreview";
 import { useRecordsSearchShortcut } from "./useRecordsSearchShortcut";
 import { barSearchAvailable, useLendListSearch } from "../foundation/list-search";
 import RecordsFiltersPreview, { type ReportFilterCatalogues } from "./RecordsFiltersPreview";
-import { recordsCurrencySchema, type ReportPeriod } from "@/lib/business-reports-api";
+import { recordsCurrencySchema, type RecordsCurrency, type ReportPeriod } from "@/lib/business-reports-api";
 import type { PreviewFilters } from "./records-filter-preview-model";
 import { RecordsViewsPreview, sameRecipe, type RecordsViews, type SavedRecordsView, type RecordsViewSelection } from "./RecordsViewsPreview";
 import { RecordsLoadingBar } from "./RecordsLoadingPreview";
@@ -31,7 +31,7 @@ export const EMPTY_RECORDS_FILTER: RecordsFilter = { query: "", kind: "gasto" };
 
 const optionClass = "flex min-h-11 w-full items-center justify-between gap-3 rounded-item px-3 text-left text-[15px] text-[#172b26] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] dark:text-white dark:hover:bg-white/5";
 
-export function ToolbarPicker({ label, value, icon, wide = false, flip = false, children }: { flip?: boolean; label: string; value: string; icon?: ReactNode; wide?: boolean; children: (close: () => void) => ReactNode }) {
+export function ToolbarPicker({ label, value, icon, wide = false, flip = false, triggerClassName, children }: { flip?: boolean; label: string; value: string; icon?: ReactNode; wide?: boolean; triggerClassName?: string; children: (close: () => void) => ReactNode }) {
   const { t } = useTransaccionesWords();
   const { isBelowTablet: phone } = useResponsiveLayout();
   const [open, setOpen] = useState(false);
@@ -51,7 +51,7 @@ export function ToolbarPicker({ label, value, icon, wide = false, flip = false, 
   }, [open, phone]);
   return (
     <div ref={root} className="relative min-w-0">
-      <button ref={button} type="button" aria-label={`${label}: ${value}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { const rect = button.current?.getBoundingClientRect(); const below = window.innerHeight - (rect?.bottom ?? 0) - 16; const useAbove = flip && below < 180 && (rect?.top ?? 0) > below; setAbove(useAbove); setAvailableHeight(Math.max(96, useAbove ? (rect?.top ?? 0) - 16 : below)); setOpen((current) => !current); }} className={`${secondaryButtonClass} max-w-full gap-2 px-3 text-[14px]`}>
+      <button ref={button} type="button" aria-label={`${label}: ${value}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { const rect = button.current?.getBoundingClientRect(); const below = window.innerHeight - (rect?.bottom ?? 0) - 16; const useAbove = flip && below < 180 && (rect?.top ?? 0) > below; setAbove(useAbove); setAvailableHeight(Math.max(96, useAbove ? (rect?.top ?? 0) - 16 : below)); setOpen((current) => !current); }} className={`${secondaryButtonClass} max-w-full gap-2 px-3 text-[14px]${triggerClassName ? ` ${triggerClassName}` : ""}`}>
         {icon}<span className="truncate">{value}</span><ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
       </button>
       {open && !phone ? (
@@ -62,6 +62,14 @@ export function ToolbarPicker({ label, value, icon, wide = false, flip = false, 
       {phone ? <BottomSheet isOpen={open} onClose={close} title={label} closeLabel={t("common.close")} snaps="fit"><div id={id} className="p-4">{open ? children(close) : null}</div></BottomSheet> : null}
     </div>
   );
+}
+
+/** The currency pill of a list toolbar: the one currency the list shows, of those records keep. */
+export function RecordsCurrencyPicker({ value, onChange }: { value: RecordsCurrency; onChange: (currency: RecordsCurrency) => void }) {
+  const { t } = useTransaccionesWords();
+  return <ToolbarPicker label={t("business.transactions.layout.filters.currency")} value={value} triggerClassName={styles.filterText}>
+    {(close) => <div>{recordsCurrencySchema.options.map((currency) => <button key={currency} type="button" className={optionClass} onClick={() => { if (currency !== value) onChange(currency); close(); }}>{currency}{value === currency ? <Check className="h-4 w-4" aria-hidden="true" /> : null}</button>)}</div>}
+  </ToolbarPicker>;
 }
 
 function PeriodChoices({ period, setPeriod, close }: { period: Period; setPeriod: (period: PeriodKey | Period) => void; close: () => void }) {
@@ -156,9 +164,7 @@ export function RecordsToolbar({ connected, defaultView, filter, onChange, perio
     {datePreview ? <RecordsDatePreview reportPeriod={connected?.reportPeriod} period={period} value={previewPeriod} onChange={(next) => { setPreviewPeriod(next); onPreviewChange?.(); }} /> : <ToolbarPicker label={t("business.period.label")} value={periodName(period)} icon={<CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />} wide>
       {(close) => <PeriodChoices period={period} setPeriod={setPeriod} close={close} />}
     </ToolbarPicker>}
-    <ToolbarPicker label={t("business.transactions.layout.filters.currency")} value={previewFilters.amount.currency}>
-      {(close) => <div>{recordsCurrencySchema.options.map((currency) => <button key={currency} type="button" className={optionClass} onClick={() => { if (currency !== previewFilters.amount.currency) applyFilters({ ...previewFilters, amount: { currency, min: "", max: "" } }); close(); }}>{currency}{previewFilters.amount.currency === currency ? <Check className="h-4 w-4" aria-hidden="true" /> : null}</button>)}</div>}
-    </ToolbarPicker>
+    <RecordsCurrencyPicker value={previewFilters.amount.currency} onChange={(currency) => applyFilters({ ...previewFilters, amount: { currency, min: "", max: "" } })} />
   </>;
   const searchClear = filter.query && !searchInBar ? (
     <button type="button" onClick={() => onChange({ ...filter, query: "" })} className="flex min-h-11 items-center gap-1.5 rounded-full px-2 text-[13px] text-[#56635e] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] dark:text-white/65 dark:hover:bg-white/5"><X className="h-3.5 w-3.5" aria-hidden="true" />{t(datePreview ? "business.transactions.layout.clear_search" : "business.transactions.layout.clear")}</button>
