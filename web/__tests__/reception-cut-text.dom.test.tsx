@@ -71,6 +71,36 @@ test("a file that needs a middle cut keeps its start and extension", async () =>
   assert.equal(middleCutFileName("recibo.pdf", 10, value => value.length), "recibo.pdf");
 });
 
+test("the middle cut's hidden full name comes from CutText's own stylesheet", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../components/ui/cut-text.module.css", import.meta.url), "utf8");
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const CutText = (await import("@/components/ui/CutText")).default;
+  const name = "a7c3e91b0d4f6e28b5c1907d3a8e6f42c9b0d17e5a3f8c26d4b91e07f6a2c835.pdf";
+  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth")!;
+  const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth")!;
+  const context = HTMLCanvasElement.prototype.getContext;
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 21 });
+  Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => name.length });
+  HTMLCanvasElement.prototype.getContext = (() => ({ measureText: (value: string) => ({ width: value.length }) })) as typeof context;
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(<CutText fileName text={name} style={{ whiteSpace: "nowrap" }} />); });
+    assert.deepEqual([...host.querySelectorAll("span > span")].map(layer => layer.className), ["full", "shown"]);
+    assert.ok(host.querySelector(".full")?.getAttribute("data-cut-text-source") === name, "the hidden layer holds the full name");
+    assert.match(css, /^\.full::before \{ content:attr\(data-cut-text-source\); \}$/m);
+    assert.match(css, /^\.full,\.shown \{ grid-area:1 \/ 1; min-width:0; \}$/m);
+    assert.match(css, /^\.full \{ visibility:hidden; \}$/m);
+  } finally {
+    await act(async () => { root.unmount(); host.remove(); });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", scroll);
+    HTMLCanvasElement.prototype.getContext = context;
+  }
+});
+
 test("cut text inside a row uses the row's keyboard focus without adding a tab stop", async () => {
   const text = "a".repeat(64);
   SIDE.width = 240; SIDE.height = 20;
