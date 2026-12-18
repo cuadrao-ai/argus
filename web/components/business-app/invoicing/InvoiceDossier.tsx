@@ -7,6 +7,7 @@ import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "../business-ui";
+import DossierDocument from "../dossier/DossierDocument";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import InvoiceDocument, { InvoiceDate, InvoiceMoney, printInvoiceDocument, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceCorrectionForm, { InvoiceCorrectionHistory } from "./InvoiceCorrections";
@@ -21,7 +22,7 @@ export default function InvoiceDossier({ invoice, business, dispatch, onClose, o
   const [printError, setPrintError] = useState(false);
   const title = view === "detail" ? invoice.reference : word(view === "customer" ? "customer_preview" : view === "payment" ? "record_payment" : view === "correction" ? "correct_invoice" : "prepare_delivery");
   return <AdaptivePanel title={title} summary={`${invoice.customer.name || word("customer_placeholder")} · ${business}`} width="record" modal={false} snaps={["full"]} initialSnap="full" closeLabel={t("common.close")} onClose={onClose} onBack={view === "detail" ? undefined : () => setView("detail")} backLabel={word("back_invoice")}>
-    {view === "customer" ? <div className={styles.panelBody}><p className={styles.muted}>{word("customer_notice")}</p><InvoiceDocument invoice={invoice} business={business} /><button className={secondaryButtonClass} onClick={() => setPrintError(!printInvoiceDocument(invoice.reference))}><Download size={17} />{word("pdf")}</button>{printError ? <p role="alert" className={styles.error}>{word("print_blocked")}</p> : null}</div> : null}
+    {view === "customer" ? <><div className={styles.panelBody}><p className={styles.muted}>{word("customer_notice")}</p></div><DossierDocument><InvoiceDocument invoice={invoice} business={business} /><button className={secondaryButtonClass} onClick={() => setPrintError(!printInvoiceDocument(invoice.reference))}><Download size={17} />{word("pdf")}</button>{printError ? <p role="alert" className={styles.error}>{word("print_blocked")}</p> : null}</DossierDocument></> : null}
     {view === "delivery" ? <Delivery invoice={invoice} onPrepare={preparation => { dispatch({ type: "prepare", id: invoice.id, preparation }); setView("detail"); }} /> : null}
     {view === "payment" ? <Payment invoice={invoice} onSave={payment => { dispatch({ type: "pay", id: invoice.id, payment }); setView("detail"); }} /> : null}
     {view === "correction" ? <InvoiceCorrectionForm invoice={invoice} onSave={correction => { dispatch({ type: "correct", id: invoice.id, correction }); setView("detail"); }} /> : null}
