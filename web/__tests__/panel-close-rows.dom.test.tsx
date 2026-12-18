@@ -33,7 +33,7 @@ async function mountInvoicing() {
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => {
-    root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={{ chosen: { space_id: crypto.randomUUID(), name: "Ferretería La Esquina" }, openPanel: () => undefined } as unknown as BusinessContextValue}><InvoicingPreview /></BusinessContext.Provider></I18nextProvider>);
+    root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={{ chosen: { space_id: crypto.randomUUID(), name: "Ferretería La Esquina" }, openPanel: () => undefined } as unknown as BusinessContextValue}><InvoicingPreview currency="DOP" /></BusinessContext.Provider></I18nextProvider>);
   });
   const row = (reference: string) => [...document.querySelectorAll<HTMLTableRowElement>("table tbody tr")].find((item) => item.querySelector("td")?.textContent === reference)!;
   const tray = () => document.querySelector<HTMLElement>('[data-testid="side-drawer"]');

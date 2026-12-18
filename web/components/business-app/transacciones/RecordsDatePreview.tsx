@@ -62,7 +62,7 @@ export default function RecordsDatePreview({ period, value, onChange, reportPeri
   const apply = (next: Period) => { if (onChange) onChange(next); else setLocalPeriod(next); };
   const label = useRecordsPeriodLabel()(selected, reportPeriod);
   if (phone) return <>
-    <button type="button" className={styles.trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setSessionId((id) => id + 1); setOpen(true); }}><CalendarDays size={17} aria-hidden="true" /><span>{label}</span><ChevronDown size={16} aria-hidden="true" className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`} /></button>
+    <button type="button" className={`${styles.trigger} ${styles.filterText}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setSessionId((id) => id + 1); setOpen(true); }}><CalendarDays size={17} aria-hidden="true" /><span>{label}</span><ChevronDown size={16} aria-hidden="true" className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`} /></button>
     <PhoneDateSession title={title} key={sessionId} period={selected} apply={apply} open={open} close={() => setOpen(false)} />
   </>;
   return <RecordsPreviewPopover label={label} icon={<CalendarDays size={17} aria-hidden="true" />} width={wide ? 1200 : 900} preferredHeight={640}>{(close) => <DesktopDateSession title={title} period={selected} apply={apply} close={close} />}</RecordsPreviewPopover>;

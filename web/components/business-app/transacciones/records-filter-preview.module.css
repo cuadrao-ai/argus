@@ -1,4 +1,5 @@
-.trigger { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid #7d8a8499; border-radius:999px; background:var(--cuadrao-menu-surface); color:var(--fg); font-size:14px; white-space:nowrap; }
+.trigger { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid #7d8a8499; border-radius:999px; background:var(--cuadrao-menu-surface); color:var(--fg); white-space:nowrap; }
+.filterText { font-size:14px; }
 .trigger:hover { background:color-mix(in srgb,var(--fg) 4%,var(--cuadrao-menu-surface)); }
 .chevron { transition:transform 150ms ease-out; }
 .chevronOpen { transform:rotate(180deg); }
