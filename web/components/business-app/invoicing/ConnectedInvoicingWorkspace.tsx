@@ -25,7 +25,7 @@ import RecordsDatePreview from "../transacciones/RecordsDatePreview";
 import { RecordsCurrencyPicker } from "../transacciones/RecordsToolbar";
 import { DEFAULT_DENSITY, DENSITY_ROW_PX, type Density } from "../transacciones/table-density";
 import RecordsPaginationControls from "../transacciones/RecordsPaginationControls";
-import { INITIAL_PAGINATION, type PaginationState } from "../transacciones/records-pagination";
+import { INITIAL_PAGINATION, lastValidPage, pageCount, type PaginationState } from "../transacciones/records-pagination";
 import InvoiceResultsSummary from "./InvoiceResultsSummary";
 import WorkspaceEmptyState from "./WorkspaceEmptyState";
 import InvoiceEditor from "./InvoiceEditor";
@@ -147,8 +147,11 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
     const abort = new AbortController();
     if (!scopeActive || section === "schedules") return () => abort.abort();
     setLoading(true); setLoadError(false);
-    const load = section === "invoices" ? transport.listInvoices(scope, query, abort.signal).then(value => { if (!abort.signal.aborted) setInvoices(value); }) : transport.listCustomers(scope, customerQuery, abort.signal).then(value => { if (!abort.signal.aborted) setCustomers(value); });
-    void load.catch(error => { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    // A total that shrank below the asked page moves the query to the last page and stays loading while it reads.
+    let moved = false;
+    const settle = (asked: { page: number; page_size: number }, total: number, move: (page: number) => void) => { const page = lastValidPage(asked.page, total, asked.page_size); moved = page !== asked.page; if (moved) move(page); return !moved; };
+    const load = section === "invoices" ? transport.listInvoices(scope, query, abort.signal).then(value => { if (!abort.signal.aborted && settle(query, value.total, page => setQuery(current => ({ ...current, page })))) setInvoices(value); }) : transport.listCustomers(scope, customerQuery, abort.signal).then(value => { if (!abort.signal.aborted && settle(customerQuery, value.total, page => setCustomerQuery(current => ({ ...current, page })))) setCustomers(value); });
+    void load.catch(error => { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }).finally(() => { if (!abort.signal.aborted && !moved) setLoading(false); });
     return () => abort.abort();
   }, [scope, scopeActive, transport, query, customerQuery, section, refresh]);
   useEffect(() => {
@@ -214,7 +217,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const pageSize = section === "invoices" ? query.page_size : customerQuery.page_size;
   const setPage = (value: number) => section === "invoices" ? setQuery(current => ({ ...current, page: value })) : setCustomerQuery(current => ({ ...current, page: value }));
   const setPageSize = (page_size: PaginationState["pageSize"]) => section === "invoices" ? setQuery(current => ({ ...current, page_size, page: 1 })) : setCustomerQuery(current => ({ ...current, page_size, page: 1 }));
-  const pages = count === null ? 1 : Math.max(1, Math.ceil(count / pageSize));
+  const pages = count === null ? 1 : pageCount(count, pageSize);
   const invoiceHasFilters = Boolean(query.search || query.currency !== startCurrency || query.date_from || query.date_to);
   const invoiceFirstEmpty = !loading && !loadError && invoices?.total === 0 && query.stage === "all" && !invoiceHasFilters && query.page === 1;
   const customerFirstEmpty = !loading && !loadError && customers?.total === 0 && !customerQuery.search && !customerQuery.archived && customerQuery.page === 1;

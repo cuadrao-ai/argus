@@ -23,7 +23,8 @@ export default function InvoiceWorkspaceEntry({ scope, business, capabilities, s
   const currency = recordsCurrencySchema.safeParse(records.workspace?.records_default_currency);
   const failed = <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onClick={onRetry}>{t("common.retry")}</button></div>;
   const loading = <p role="status">{t("common.loading")}</p>;
-  const noCurrency = records.workspace || records.error ? failed : loading;
+  // A finished read is known whether it answered or failed: the rule Registros waits on (`useTransacciones`).
+  const noCurrency = records.workspace || records.error || records.serverReference ? failed : loading;
   if (sample) return currency.success ? <InvoicingPreview currency={currency.data} /> : noCurrency;
   if (!scope && directoryStatus === "loading") return loading;
   if (!scope) return directoryStatus === "failed" ? failed : <p role="alert">{t("business.invoicing.access")}</p>;

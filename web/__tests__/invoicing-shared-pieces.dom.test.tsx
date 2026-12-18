@@ -283,3 +283,61 @@ test("Facturación's settings are the Registros settings button and menu, with r
     assert.deepEqual([...document.querySelectorAll(`${sampleList} tbody tr td:first-child`)].map(cell => cell.textContent), ["M-004", "M-002", "M-003", "M-001"], "ordered by customer");
   } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
 });
+
+test("a workspace read that failed on the server shows the failure and Reintentar, never Cargando", async () => {
+  const retries: string[] = [];
+  const previousGrant = getChosenGrant();
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  for (const shown of ["sample", "connected"] as const) {
+    const page = await mount(async () => {
+      const { default: InvoiceWorkspaceEntry } = await import("@/components/business-app/invoicing/InvoiceWorkspaceEntry");
+      return <InvoiceWorkspaceEntry sample={shown === "sample"} scope={shown === "sample" ? null : invoiceScope} directoryStatus="ready" onRetry={() => retries.push(shown)} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} />;
+    }, { workspace: null, error: false, serverReference: "synthetic-server-ref" });
+    try {
+      assert.ok(document.querySelector('[role="status"]') === null, `${shown}: no Cargando after the read finished`);
+      assert.equal(document.querySelector('[role="alert"] p')?.textContent, "No pudimos cargar estos datos.", `${shown}: the failure`);
+      await page.click("Reintentar");
+      assert.deepEqual(retries.at(-1), shown, `${shown}: Reintentar reloads the workspace`);
+    } finally { await page.unmount(); }
+  }
+  setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1");
+});
+
+test("a connected list whose total shrinks below its page moves to the last page and reads it", async () => {
+  const asked: { list: string; page: number }[] = [];
+  const total = { invoices: 26, customers: 26 };
+  const previousGrant = getChosenGrant();
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  const page = await mount(async () => {
+    const api = await import("@/lib/business-invoices-api");
+    const { savedCustomer } = await import("./fixtures/business-invoice-fixture");
+    const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
+    // Page 2 holds the 26th row until the total drops to 25, the way an archive or a currency edit leaves it.
+    const rows = <T,>(list: "invoices" | "customers", query: { page: number; page_size: number }, row: () => T) => { asked.push({ list, page: query.page }); return { items: (query.page - 1) * query.page_size < total[list] ? [row()] : [], total: total[list], page: query.page, page_size: query.page_size as 25 }; };
+    const transport: InvoiceWorkspaceTransport = {
+      ...api,
+      listInvoices: async (_scope, query) => ({ ...rows("invoices", query, savedInvoice), stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }),
+      listCustomers: async (_scope, query) => rows("customers", query, savedCustomer),
+    };
+    return <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} currency="DOP" transport={transport} />;
+  });
+  try {
+    await page.act(async () => {});
+    const footer = () => document.querySelector<HTMLElement>('[data-testid="records-pagination"]');
+    for (const list of ["invoices", "customers"] as const) {
+      if (list === "customers") { await page.click("Clientes"); await page.act(async () => {}); }
+      await page.press(footer()?.querySelector<HTMLButtonElement>('button[aria-label="Página 2"]'), "Página 2");
+      await page.act(async () => {});
+      assert.equal(footer()?.getAttribute("data-page"), "2", `${list}: on page 2`);
+      total[list] = 25;
+      // Leaving and coming back reads the same page again, now past the end.
+      await page.click(list === "invoices" ? "Clientes" : "Facturas"); await page.act(async () => {});
+      await page.click(list === "invoices" ? "Facturas" : "Clientes"); await page.act(async () => {});
+      await page.act(async () => {});
+      const reads = asked.filter(read => read.list === list).map(read => read.page);
+      assert.deepEqual(reads.slice(-2), [2, 1], `${list}: the empty page 2 answer is followed by a read of page 1`);
+      assert.equal(footer()?.getAttribute("data-page"), "1", `${list}: the footer shows page 1`);
+      assert.equal(document.querySelectorAll("tbody tr").length, 1, `${list}: the last page's rows show`);
+    }
+  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
+});
