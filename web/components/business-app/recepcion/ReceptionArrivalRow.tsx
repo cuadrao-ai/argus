@@ -83,10 +83,16 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
   const mainChannel = channels[0]?.channel ?? row.source;
   const SourceIcon = CHANNEL_ICON[mainChannel];
   const selected = isOpenRecord(panel, target);
+  const fileName = receipt?.title_is_file_name === true;
   const [titleRef, titleCut] = useCutOff<HTMLSpanElement>(title);
+  const unseenPrefix = unseen ? <span className="sr-only">{word("unseen")}: </span> : null;
+  const titleLine = fileName ? <>
+    {unseenPrefix}
+    <CutText text={title} fileName inAction className={`${styles.title} [@container_reception_(min-width:820px)]:pointer-fine:whitespace-nowrap!`} />
+  </> : <span ref={titleRef} className={styles.title}>{unseenPrefix}{row.kind === "note" ? <ChatCircle className={styles.noteIcon} size={15} aria-hidden="true" /> : null}{title}</span>;
   const arrival = has("arrival") ? <time dateTime={row.receivedAt} title={formatDate(new Date(row.receivedAt), locale, { dateStyle: "medium", timeStyle: "short" })}>{formatRelativeTime(row.receivedAt, locale)}</time> : null;
   const identity = <button type="button" onClick={open} className={styles.identity}>
-    <span className={styles.documentText}>{unseen ? <span className={styles.unseenDot} aria-hidden="true" /> : null}<span ref={titleRef} className={styles.title}>{unseen ? <span className="sr-only">{word("unseen")}: </span> : null}{row.kind === "note" ? <ChatCircle className={styles.noteIcon} size={15} aria-hidden="true" /> : null}{title}</span>{money ? <span className={`${styles.mobileMoney} cuadrao-amount`}>{money}</span> : null}</span>
+    <span className={styles.documentText}>{unseen ? <span className={styles.unseenDot} aria-hidden="true" /> : null}{titleLine}{money ? <span className={`${styles.mobileMoney} cuadrao-amount`}>{money}</span> : null}</span>
   </button>;
   const channel = (cell?: CellProps) => has("source") ? <span className={styles.channel} {...cell}>
     {channels.length > 1
@@ -111,7 +117,7 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
   return <li className={styles.row} data-list-row={rowKey} data-arrived={arrived} data-selected={selected} data-checked={checkable && checked} data-unseen={unseen} aria-current={selected ? "true" : undefined} data-testid="reception-row" data-kind={row.kind} onClick={event => { if (!(event.target as HTMLElement).closest("button,input,label,a")) open(); }}>
     <RowPlaces places={places} cells={cells} origin={origin}
       box={!selectable ? null : checkable ? <label className={styles.checkbox}><input type="checkbox" checked={checked} disabled={checkDisabled} onChange={onCheck} aria-label={t("business.reception_preview.select_document", { name: title })} /></label> : <span className={styles.checkbox} />}
-      identity={titleCut ? <Tooltip content={title} side="top">{identity}</Tooltip> : identity}
+      identity={!fileName && titleCut ? <Tooltip content={title} side="top">{identity}</Tooltip> : identity}
       actions={<><button type="button" className={`${styles.rowAction} rounded-full`} onClick={open}><span>{word("placeholder.open")}</span></button>{onDelete ? <Tooltip content={t("common.delete")} side="top"><button type="button" className={`${styles.trashAction} rounded-full`} onClick={onDelete} aria-label={t("business.document_delete.label", { name: title })}><Trash2 size={17} aria-hidden="true" /></button></Tooltip> : <span className={styles.trashSlot} aria-hidden="true" />}</>} />
   </li>;
 }
