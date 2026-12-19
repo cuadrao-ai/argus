@@ -8,7 +8,9 @@ import pytest
 from argus.domain.business.read_budget import ReadBudgetSettings
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.email_intake.budget import business_day
+from argus.domain.ingestion.whatsapp.landing import land
 from argus.domain.ingestion.whatsapp.senders import postgres_senders
+from argus.domain.owner_scope import BusinessSpace
 
 from tests import test_business_actions_postgres as business
 from tests import test_whatsapp_held_files_postgres as held
@@ -79,9 +81,18 @@ def counts(sender):
         )
 
 
-def assign(sender, row):
-    return sender.service.adopt(
-        user_id=sender.owner, held_id=row.id, business_id=sender.space
+def assign(sender, row, business=None):
+    """The request, then the worker's landing: the file as its Business holds it."""
+    business = business or sender.space
+    answered = sender.service.adopt(
+        user_id=sender.owner, held_id=row.id, business_id=business
+    )
+    land(sender.service, sender.owner, answered.connection_id)
+    return sender.service.outcome(
+        user_id=sender.service.store.owner(connection_id=answered.connection_id),
+        connection_id=answered.connection_id,
+        scope=BusinessSpace(business),
+        replayed=answered.replayed,
     )
 
 
@@ -507,9 +518,7 @@ def test_resend_after_access_loss_reuses_only_original_private_read(
 
     business = change_receiving_business(sender)
     resent = hold_resend(sender, original)
-    result = sender.service.adopt(
-        user_id=sender.owner, held_id=resent.id, business_id=business
-    )
+    result = assign(sender, resent, business)
     assert result.connection_id != first.connection_id and result.status == "review_ready"
     destination = dict(user_id=sender.owner, connection_id=result.connection_id)
     draft = sender.service.store.draft(**destination)

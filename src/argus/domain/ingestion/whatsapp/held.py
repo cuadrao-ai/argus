@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
@@ -31,7 +31,9 @@ from argus.domain.ingestion.documents.store import DocumentStore, InMemoryDocume
 from argus.domain.ingestion.documents.store_postgres import (
     PostgresDocumentStore,
     lock_sources,
+    reading_sql,
 )
+from argus.domain.ingestion.documents.wake import CHANNEL
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 from argus.domain.owner_scope import space_id
 
@@ -61,6 +63,46 @@ class HeldFile:
     assigned_space_id: str | None = None
     assigned_connection_id: str | None = None
     settled_at: datetime | None = None
+    #: When the worker finished placing an assigned file. Null while it owes that.
+    landed_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class HeldSource:
+    """A held file's Personal copy, as its rows say under the assignment locks."""
+
+    lease_until: datetime | None
+    draft: DocumentDraft
+    read: bool
+    source_path: str | None
+    source_media_type: str | None
+    rebuilt_path: str | None
+    rebuilt_media_type: str | None
+    rebuilt_size_bytes: int | None
+    rebuilt_sha256: str | None
+
+
+_SOURCE = (
+    "c.lease_until,d.draft," + reading_sql("d") + " is not null as read,"
+    "d.source_path,d.source_media_type,d.rebuilt_path,d.rebuilt_media_type,"
+    "d.rebuilt_size_bytes,d.rebuilt_sha256"
+)
+_PERSONAL = (
+    " left join public.financial_source_connections c on c.id=h.connection_id"
+    " and c.user_id=h.user_id and c.owner_space_id is null and c.status<>'disconnected'"
+    " left join public.financial_document_extractions d on d.connection_id=c.id"
+    " and d.user_id=c.user_id and d.draft is not null"
+)
+_HELD = {field.name for field in fields(HeldFile)}
+
+
+def _source(row: dict[str, Any]) -> HeldSource | None:
+    if row["draft"] is None:
+        return None
+    return HeldSource(
+        **{key: value for key, value in row.items() if key not in _HELD | {"draft"}},
+        draft=DocumentDraft.model_validate(row["draft"]),
+    )
 
 
 @dataclass(frozen=True)
@@ -98,6 +140,7 @@ def _row(row: dict[str, Any]) -> HeldFile:
             if value is not None and (key.endswith("_id") or key == "id")
             else value
             for key, value in row.items()
+            if key in _HELD
         }
     )
 
@@ -308,6 +351,100 @@ class PostgresHeldFiles:
                 found = cursor.fetchone()
             yield db, _row(found) if found else None
 
+    @contextmanager
+    def assigning(
+        self, user_id: str, held_id: str
+    ) -> Iterator[tuple[Any, HeldFile | None, HeldSource | None]]:
+        """``assignment`` with the file's Personal copy, read in the same statement."""
+        with self.pool.connection() as db, db.transaction():
+            lock_owner(db, user_id)
+            lock_sources(db, user_id)
+            with db.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    f"select h.*,{_SOURCE} from public.whatsapp_held_files h{_PERSONAL}"
+                    " where h.id=%s and h.user_id=%s for update of h",
+                    (held_id, user_id),
+                )
+                found = cursor.fetchone()
+            yield db, _row(found) if found else None, _source(found) if found else None
+
+    def assign_messages(
+        self, db: Any, row: HeldFile, business_id: str, connection_id: str, now: datetime
+    ) -> bool:
+        """Every open message of the file leaves the held list for the Business,
+        with its landing owed, and the documents worker is told at commit."""
+        moved = db.execute(
+            "with held as (update public.whatsapp_held_files set state='assigned',"
+            "reason=coalesce(reason,'matched'),assigned_space_id=%s,assigned_connection_id=%s,"
+            "settled_at=%s where user_id=%s and connection_id=%s and state in ('pending','held')"
+            " returning provider_message_key,sender_link_id),"
+            " messages as (update public.whatsapp_inbound_messages m set connection_id=%s"
+            " from held where m.provider_message_key=held.provider_message_key"
+            " and m.sender_link_id=held.sender_link_id and m.destination_owner_id=%s"
+            " and m.connection_id=%s and m.status='captured' returning 1)"
+            " select (select count(*) from held),(select count(*) from messages),"
+            "pg_notify(%s,'')",
+            (
+                business_id, connection_id, now, row.user_id, row.connection_id,
+                connection_id, row.user_id, row.connection_id, CHANNEL,
+            ),
+        ).fetchone()
+        return moved[0] > 0 and moved[0] == moved[1]
+
+    def unlanded(self, limit: int) -> list[tuple[str, str]]:
+        """Each assigned file the worker still owes a landing: sender, Business file."""
+        with self.pool.connection() as db:
+            return db.execute(
+                "select user_id::text,assigned_connection_id::text"
+                " from public.whatsapp_held_files where state='assigned' and landed_at is null"
+                " group by 1,2 order by min(settled_at) limit %s",
+                (limit,),
+            ).fetchall()
+
+    def owing(self, connection_id: str) -> str | None:
+        """The sender whose assigned file this Business file still waits for."""
+        with self.pool.connection() as db:
+            found = db.execute(
+                "select user_id::text from public.whatsapp_held_files where state='assigned'"
+                " and landed_at is null and assigned_connection_id=%s limit 1",
+                (connection_id,),
+            ).fetchone()
+        return found[0] if found else None
+
+    @contextmanager
+    def landing(
+        self, user_id: str, connection_id: str
+    ) -> Iterator[tuple[Any, HeldFile | None, HeldSource | None, str | None]]:
+        """One owed landing under the assignment locks, with the owner of the
+        Business file while that file is live. Two workers take turns, and
+        the second finds nothing owed."""
+        with self.pool.connection() as db, db.transaction():
+            lock_owner(db, user_id)
+            lock_sources(db, user_id)
+            with db.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    f"select h.*,{_SOURCE},(select b.user_id::text from"
+                    " public.financial_source_connections b where b.id=h.assigned_connection_id"
+                    " and b.status<>'disconnected') as business_owner"
+                    f" from public.whatsapp_held_files h{_PERSONAL}"
+                    " where h.user_id=%s and h.assigned_connection_id=%s and h.state='assigned'"
+                    " and h.landed_at is null order by h.settled_at,h.id limit 1 for update of h",
+                    (user_id, connection_id),
+                )
+                found = cursor.fetchone()
+            if found is None:
+                yield db, None, None, None
+            else:
+                owner = found.pop("business_owner")
+                yield db, _row(found), _source(found), owner
+
+    def landed(self, db: Any, user_id: str, connection_id: str, now: datetime) -> None:
+        db.execute(
+            "update public.whatsapp_held_files set landed_at=%s where user_id=%s"
+            " and assigned_connection_id=%s and state='assigned' and landed_at is null",
+            (now, user_id, connection_id),
+        )
+
     def settle(
         self,
         *,
@@ -330,8 +467,8 @@ class PostgresHeldFiles:
             if any(path and self.store.objects.get(path) is None for path in source[1:]):
                 return False
             db.execute(
-                "update public.whatsapp_held_files set state='assigned',reason=coalesce(reason,'matched'),assigned_space_id=%s,assigned_connection_id=%s,settled_at=%s where id=%s",
-                (business_id, connection_id, now, held_id),
+                "update public.whatsapp_held_files set state='assigned',reason=coalesce(reason,'matched'),assigned_space_id=%s,assigned_connection_id=%s,settled_at=%s,landed_at=%s where id=%s",
+                (business_id, connection_id, now, now, held_id),
             )
             return True
 
@@ -533,6 +670,7 @@ class InMemoryHeldFiles:
                 assigned_space_id=business_id,
                 assigned_connection_id=connection_id,
                 settled_at=now,
+                landed_at=now,
             )
             return True
 

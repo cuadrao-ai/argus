@@ -1,0 +1,364 @@
+"""Assign answers at once and the worker lands the file: only a disposable
+local database may run these."""
+
+from __future__ import annotations
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from functools import partial
+
+import psycopg
+import pytest
+from argus.domain.ingestion.documents.config import DocumentJobSettings
+from argus.domain.ingestion.documents.jobs import DISPATCH_WINDOW, PreparationJobs
+from argus.domain.ingestion.documents.objects import (
+    SourceStorageUnavailable,
+    source_path,
+)
+from argus.domain.ingestion.documents.service import DocumentServiceError
+from argus.domain.ingestion.documents.wake import CHANNEL, DocumentWake
+from argus.domain.ingestion.documents.worker import DocumentWorker
+from argus.domain.ingestion.whatsapp import landing
+from argus.domain.ingestion.whatsapp.senders import assignable, postgres_senders
+from argus.domain.owner_scope import BusinessSpace
+
+from tests import test_financial_accounts_postgres as shared
+from tests import test_whatsapp_adopt_postgres as adopt
+from tests.business_reading_support import turn_reading
+
+actions, users = adopt.actions, adopt.users
+desk, sender, pool = adopt.desk, adopt.sender, adopt.held.pool
+reads_finish_inside_the_request = adopt.reads_finish_inside_the_request
+pytestmark = adopt.pytestmark
+held = adopt.held
+
+
+def answer(sender, row):
+    """Only the request a person waits for."""
+    return sender.service.adopt(
+        user_id=sender.owner, held_id=row.id, business_id=sender.space
+    )
+
+
+def business_file(sender, connection_id):
+    return sender.service.get_with_read_pending(
+        user_id=sender.custodian,
+        connection_id=connection_id,
+        scope=BusinessSpace(sender.space),
+    )
+
+
+def records(sender) -> int:
+    with sender.pool.connection() as db:
+        return db.execute(
+            "select count(*) from public.financial_import_events where user_id=%s",
+            (sender.custodian,),
+        ).fetchone()[0]
+
+
+def marker(sender, row) -> tuple:
+    with sender.pool.connection() as db:
+        return db.execute(
+            "select state,landed_at is not null from public.whatsapp_held_files where id=%s",
+            (row.id,),
+        ).fetchone()
+
+
+def read_file(sender):
+    row = adopt.capture(sender)
+    assert held.read(sender, row) == "prepared"
+    adopt.enable(sender)
+    return row
+
+
+def test_assign_answers_with_the_file_shown_as_reading_and_nothing_else_done(sender):
+    row = read_file(sender)
+    calls = []
+    objects = sender.service.store.objects
+    for name in ("get", "put", "copy", "exists"):
+        setattr(objects, name, partial(calls.append, name))
+
+    result = answer(sender, row)
+
+    assert (result.status, result.replayed, result.candidate_count) == ("queued", False, 0)
+    assert calls == []
+    assert marker(sender, row) == ("assigned", False)
+    [assigned] = sender.files.list_for_user(sender.owner)
+    assert (assigned.assigned_space_id, assigned.assigned_connection_id) == (
+        sender.space,
+        result.connection_id,
+    )
+    draft, reading = business_file(sender, result.connection_id)
+    assert reading and (draft.status, draft.consent, draft.source_available) == (
+        "queued",
+        True,
+        False,
+    )
+    assert records(sender) == 0 and adopt.counts(sender) == (0, 1)
+    # A second click finds the same file and writes nothing more.
+    again = answer(sender, row)
+    assert (again.connection_id, again.replayed) == (result.connection_id, True)
+
+
+def test_the_landing_copies_inside_the_bucket_and_builds_the_record_once(sender):
+    row = read_file(sender)
+    result = answer(sender, row)
+    objects = sender.service.store.objects
+    moved = []
+    get, put = objects.get, objects.put
+    objects.get = lambda path: moved.append(path) or get(path)
+    objects.put = lambda path, *rest: moved.append(path) or put(path, *rest)
+
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+
+    assert moved == []
+    owned = source_path(
+        user_id=sender.custodian,
+        sha256=sender.service.store.draft(
+            user_id=sender.custodian, connection_id=result.connection_id
+        ).sha256,
+    )
+    assert objects.exists(owned)
+    draft, reading = business_file(sender, result.connection_id)
+    assert not reading and (draft.status, draft.source_available) == ("review_ready", True)
+    assert marker(sender, row) == ("assigned", True)
+    assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
+    assert sender.extractor.calls == 1
+    # Nothing is owed, so a second landing changes nothing.
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
+
+
+def test_a_landing_that_dies_midway_leaves_no_half_record_and_resumes(sender, monkeypatch):
+    row = read_file(sender)
+    result = answer(sender, row)
+    with monkeypatch.context() as patch:
+
+        def die(*args, **kwargs):
+            raise RuntimeError("worker killed")
+
+        patch.setattr(type(sender.service), "_finish_read", die)
+        with pytest.raises(RuntimeError):
+            landing.land(sender.service, sender.owner, result.connection_id)
+    draft, reading = business_file(sender, result.connection_id)
+    assert reading and not draft.source_available
+    assert marker(sender, row) == ("assigned", False)
+    assert records(sender) == 0 and adopt.counts(sender) == (0, 1)
+
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    assert business_file(sender, result.connection_id)[0].status == "review_ready"
+    assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
+
+
+def test_two_workers_land_one_file_once(sender):
+    row = read_file(sender)
+    result = answer(sender, row)
+    with ThreadPoolExecutor(2) as workers:
+        done = list(
+            workers.map(
+                lambda _: landing.land(sender.service, sender.owner, result.connection_id),
+                range(2),
+            )
+        )
+    assert done == [True, True]
+    assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
+    assert marker(sender, row) == ("assigned", True)
+
+
+def test_storage_that_is_down_keeps_the_landing_owed(sender, monkeypatch):
+    row = read_file(sender)
+    result = answer(sender, row)
+    objects = sender.service.store.objects
+    with monkeypatch.context() as patch:
+
+        def down(*args, **kwargs):
+            raise SourceStorageUnavailable("down")
+
+        patch.setattr(objects, "copy", down)
+        assert not landing.land(sender.service, sender.owner, result.connection_id)
+    assert marker(sender, row) == ("assigned", False)
+    assert business_file(sender, result.connection_id)[1]
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    assert business_file(sender, result.connection_id)[0].status == "review_ready"
+
+
+def test_a_file_whose_bytes_are_gone_lands_as_unavailable(sender):
+    row = read_file(sender)
+    result = answer(sender, row)
+    objects = sender.service.store.objects
+    for path in list(objects.objects):
+        objects.remove(path)
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    draft, reading = business_file(sender, result.connection_id)
+    assert not reading and (draft.status, draft.error_code, draft.source_available) == (
+        "needs_attention",
+        "document_source_unavailable",
+        False,
+    )
+    assert marker(sender, row) == ("assigned", True) and records(sender) == 0
+
+
+def test_reading_turned_off_before_the_landing_leaves_the_file_unread(sender):
+    row = read_file(sender)
+    result = answer(sender, row)
+    turn_reading(
+        sender.service.business_receipt_consent, sender.space, sender.custodian, False
+    )
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    draft, reading = business_file(sender, result.connection_id)
+    assert not reading
+    assert (draft.status, draft.consent, draft.error_code, draft.source_available) == (
+        "saved",
+        False,
+        None,
+        True,
+    )
+    assert marker(sender, row) == ("assigned", True)
+    assert records(sender) == 0 and adopt.counts(sender) == (0, 1)
+
+
+def test_the_sweep_lands_a_file_no_notification_reached(sender, monkeypatch):
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
+    row = read_file(sender)
+    result = answer(sender, row)
+    jobs = PreparationJobs(sender.service)
+    assert jobs._reconcile(
+        sender.custodian, result.connection_id, sender.now, type("Report", (), {})()
+    ) is None
+    assert business_file(sender, result.connection_id)[0].status == "review_ready"
+    assert marker(sender, row) == ("assigned", True) and records(sender) == 1
+
+
+def test_a_landing_that_never_succeeds_ends_visibly_when_the_window_closes(
+    sender, monkeypatch
+):
+    row = read_file(sender)
+    result = answer(sender, row)
+    jobs = PreparationJobs(sender.service)
+    report = type("Report", (), {})()
+
+    def down(*args, **kwargs):
+        raise SourceStorageUnavailable("down")
+
+    monkeypatch.setattr(sender.service.store.objects, "copy", down)
+    jobs._reconcile(sender.custodian, result.connection_id, sender.now, report)
+    assert business_file(sender, result.connection_id)[1]
+    sender.now += DISPATCH_WINDOW + timedelta(seconds=1)
+    jobs._reconcile(sender.custodian, result.connection_id, sender.now, report)
+    draft, reading = business_file(sender, result.connection_id)
+    assert not reading and (draft.status, draft.error_code) == (
+        "needs_attention",
+        "document_source_unavailable",
+    )
+    # The settled file owes nothing: the next pass only closes the marker.
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    assert marker(sender, row) == ("assigned", True) and records(sender) == 0
+
+
+def test_an_unread_file_gets_its_first_read_queued_by_the_landing(sender):
+    row = adopt.capture(sender)
+    adopt.enable(sender)
+    result = answer(sender, row)
+    store = sender.service.store
+    assert store.job(user_id=sender.custodian, connection_id=result.connection_id) is None
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    draft, reading = business_file(sender, result.connection_id)
+    assert reading and (draft.status, draft.source_available) == ("queued", True)
+    assert (
+        store.job(user_id=sender.custodian, connection_id=result.connection_id) is not None
+    )
+    assert sender.extractor.calls == 0 and adopt.counts(sender) == (0, 0)
+
+
+@pytest.mark.parametrize("change", ["nothing", "reading_off", "no_rnc", "revoked"])
+def test_the_one_business_proof_agrees_with_the_list_the_picker_shows(sender, change):
+    adopt.enable(sender)
+    if change == "reading_off":
+        turn_reading(
+            sender.service.business_receipt_consent, sender.space, sender.custodian, False
+        )
+    with sender.pool.connection() as db:
+        if change == "no_rnc":
+            db.execute(
+                "update public.spaces set business_rnc=null where id=%s", (sender.space,)
+            )
+        if change == "revoked":
+            db.execute(
+                "update public.business_client_grants set revoked_at=now() where id=%s",
+                (sender.grant,),
+            )
+        listed = sender.space in {
+            grant.space_id
+            for grant in postgres_senders(db).eligible_businesses(sender.owner)
+        }
+        proof = assignable(db, sender.owner, sender.space)
+        assert (proof is not None) == listed == (change == "nothing")
+        if proof is not None:
+            assert proof.owner_id == sender.custodian
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["assigned", "refused"])
+def test_the_assignment_tells_the_worker_only_when_it_commits(sender, refused):
+    row = read_file(sender)
+    if refused:
+        turn_reading(
+            sender.service.business_receipt_consent, sender.space, sender.custodian, False
+        )
+    with psycopg.connect(shared.DSN, autocommit=True) as listener:
+        listener.execute(f"listen {CHANNEL}")
+        if refused:
+            with pytest.raises(DocumentServiceError, match="business_permission_denied"):
+                answer(sender, row)
+        else:
+            answer(sender, row)
+        heard = list(listener.notifies(timeout=0.5, stop_after=1))
+    assert len(heard) == (0 if refused else 1)
+    assert all(notice.payload == "" for notice in heard)
+
+
+@pytest.mark.asyncio
+async def test_a_notification_lands_the_file_and_an_idle_worker_never_looks(
+    sender, monkeypatch
+):
+    passes = []
+
+    def land_pass() -> int:
+        passes.append(1)
+        return landing.land_owed(sender.service)
+
+    worker = DocumentWorker(
+        sender.service,
+        DocumentJobSettings(idle_poll_seconds=1, sweep_seconds=3600),
+        wake=DocumentWake(shared.DSN),
+        land=land_pass,
+    )
+    stop = asyncio.Event()
+    running = asyncio.create_task(worker.run(stop))
+    try:
+        # Several idle polls pass and the worker never asks what waits.
+        await asyncio.sleep(2.5)
+        assert passes == []
+        row = await asyncio.to_thread(read_file, sender)
+        result = await asyncio.to_thread(answer, sender, row)
+
+        async def landed():
+            while marker(sender, row) != ("assigned", True):
+                await asyncio.sleep(0.02)
+
+        await asyncio.wait_for(landed(), 5)
+        assert business_file(sender, result.connection_id)[0].status == "review_ready"
+        assert records(sender) == 1
+    finally:
+        stop.set()
+        await asyncio.wait_for(running, 7)
+
+
+def test_only_an_assigned_file_can_be_marked_landed(sender):
+    row = adopt.capture(sender)
+    with sender.pool.connection() as db:
+        with pytest.raises(psycopg.errors.CheckViolation):
+            db.execute(
+                "update public.whatsapp_held_files set landed_at=now() where id=%s",
+                (row.id,),
+            )

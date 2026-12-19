@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from loguru import logger
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
@@ -371,6 +372,49 @@ class PostgresDocumentStore:
                     (connection_id,),
                 )
         return True
+
+    def stage(
+        self,
+        db: Connection,
+        *,
+        user_id: str,
+        draft: DocumentDraft,
+        rebuilt: tuple[str, int, str] | None,
+    ) -> None:
+        """The row of a document whose bytes a copy inside the bucket will
+        supply, on the caller's transaction. As in ``capture``, the references
+        commit first and the draft stays unavailable until the copy is there.
+        ``rebuilt``: the rebuilt image's media type, size and digest."""
+        media_type, size, digest = rebuilt or (None, None, None)
+        db.execute(
+            "insert into public.financial_document_extractions (connection_id,user_id,"
+            "draft,created_at,source_bucket,source_path,source_media_type,"
+            "source_size_bytes,source_sha256,rebuilt_bucket,rebuilt_path,"
+            "rebuilt_media_type,rebuilt_size_bytes,rebuilt_sha256)"
+            " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                draft.connection_id,
+                user_id,
+                Jsonb(
+                    draft.model_copy(update={"source_available": False}).model_dump(
+                        mode="json"
+                    )
+                ),
+                draft.created_at,
+                self.objects.bucket,
+                source_path(user_id=user_id, sha256=draft.sha256),
+                draft.media_type,
+                draft.size_bytes,
+                draft.sha256,
+                self.objects.bucket if rebuilt else None,
+                source_path(user_id=user_id, sha256=draft.sha256, kind="rebuilt")
+                if rebuilt
+                else None,
+                media_type,
+                size,
+                digest,
+            ),
+        )
 
     def update(
         self,

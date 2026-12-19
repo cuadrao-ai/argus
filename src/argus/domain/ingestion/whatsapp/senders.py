@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from psycopg import Connection
 
 from argus.domain.business.access import AccessStore, GrantedSpace, PostgresAccessStore
+from argus.domain.business.authority import ActionError, Authorization
 from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.receipt_consent import BusinessReceiptConsentStore
+from argus.domain.business.transactions import whatsapp_uploader
 from argus.domain.postgres_connection import BorrowedConnection
 
 
@@ -36,21 +38,51 @@ class SenderBusinesses:
         )
 
 
+def _tax_id(db: Connection, space_id: str) -> TaxId | None:
+    row = db.execute(
+        "select business_tax_id_type, business_rnc from public.spaces"
+        " where id=%s and business_rnc is not null for share",
+        (space_id,),
+    ).fetchone()
+    return TaxId(type=row[0], value=row[1]) if row else None
+
+
+def _reading(db: Connection, space_id: str, owner_id: str) -> dict:
+    # The receipt store takes its storage partition from the owner.
+    return BusinessReceiptConsentStore(BorrowedConnection(db)).status_on_connection(
+        db, space_id, owner_id, lock=True
+    )
+
+
 def postgres_senders(db: Connection) -> SenderBusinesses:
-    pool = BorrowedConnection(db)
-    reading = BusinessReceiptConsentStore(pool)
-    access = PostgresAccessStore(pool)
+    return SenderBusinesses(
+        PostgresAccessStore(BorrowedConnection(db)),
+        lambda space_id: _tax_id(db, space_id),
+        lambda grant: _reading(db, grant.space_id, grant.owner_id),
+    )
 
-    def tax_id(space_id: str) -> TaxId | None:
-        row = db.execute(
-            "select business_tax_id_type, business_rnc from public.spaces"
-            " where id=%s and business_rnc is not null for share",
-            (space_id,),
-        ).fetchone()
-        return TaxId(type=row[0], value=row[1]) if row else None
 
-    def reading_status(grant: GrantedSpace) -> dict:
-        # The receipt store takes its storage partition from the grant.
-        return reading.status_on_connection(db, grant.space_id, grant.owner_id, lock=True)
+@dataclass(frozen=True)
+class Assignable:
+    """A sender's proof for one Business, held until the transaction ends."""
 
-    return SenderBusinesses(access, tax_id, reading_status)
+    sender: Authorization
+    owner_id: str
+    consent_id: str
+
+
+def assignable(db: Connection, person_id: str, space_id: str) -> Assignable | None:
+    """``with_tax_ids`` asked of one Business: the same three owners answer,
+    and no other Business of the sender is read."""
+
+    try:
+        sender = whatsapp_uploader(db, person_id, space_id)
+    except ActionError:
+        return None
+    owner_id = sender.context.owner_id
+    if _tax_id(db, space_id) is None:
+        return None
+    reading = _reading(db, space_id, owner_id)
+    if not reading["enabled"]:
+        return None
+    return Assignable(sender, owner_id, reading["consent_id"])

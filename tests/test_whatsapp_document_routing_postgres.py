@@ -10,6 +10,7 @@ from argus.api.whatsapp import whatsapp_runtime
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.whatsapp.held import held_files, is_held
+from argus.domain.ingestion.whatsapp.landing import land
 from argus.domain.ingestion.whatsapp.replies import reaction_payload
 from argus.domain.owner_scope import PERSONAL
 from faker import Faker
@@ -449,6 +450,7 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
     assigned = docs.adopt(
         user_id=webhook.owner, held_id=original.id, business_id=a.space_id
     )
+    assert land(docs, webhook.owner, assigned.connection_id)
     assert webhook.store.inbound(webhook.key).connection_id == assigned.connection_id
 
     def usage():

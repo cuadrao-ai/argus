@@ -20,6 +20,7 @@ from argus.domain.ingestion.documents.models import (
     ExtractionResult,
 )
 from argus.domain.ingestion.whatsapp.held import HeldFile, held_files
+from argus.domain.ingestion.whatsapp.landing import land
 from argus.domain.owner_scope import BusinessSpace
 from faker import Faker
 
@@ -118,6 +119,18 @@ def _file() -> bytes:
     return RECEIPT_PNG + fake.binary(length=16)
 
 
+def _assigned(documents, *, user_id: str, held_id: str, business_id: str):
+    """The request, then the worker's landing: the file as its Business holds it."""
+    answered = documents.adopt(user_id=user_id, held_id=held_id, business_id=business_id)
+    land(documents, user_id, answered.connection_id)
+    return documents.outcome(
+        user_id=documents.store.owner(connection_id=answered.connection_id),
+        connection_id=answered.connection_id,
+        scope=BusinessSpace(business_id),
+        replayed=answered.replayed,
+    )
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("code", "label"),
@@ -138,7 +151,7 @@ async def test_a_held_file_whose_read_was_refused_lands_in_the_business_it_is_as
     assert held.state == "held"
     business = str(actions[1].actor.space_id)
 
-    result = world.documents.adopt(
+    result = _assigned(world.documents,
         user_id=world.alice, held_id=held.id, business_id=business
     )
 
@@ -167,7 +180,7 @@ async def test_a_held_file_no_other_read_follows_lands_as_its_read_ended_and_is_
     assert held.state == "held"
     business = str(actions[1].actor.space_id)
 
-    result = world.documents.adopt(
+    result = _assigned(world.documents,
         user_id=world.alice, held_id=held.id, business_id=business
     )
 
@@ -208,7 +221,7 @@ async def test_a_held_file_assigned_to_a_business_that_holds_it_cut_off_is_not_r
         world.alice, draft, status="needs_attention", error_code=ANSWER_CUT_OFF
     )
 
-    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+    result = _assigned(documents, user_id=world.alice, held_id=held.id, business_id=business)
 
     assert (result.connection_id, result.status) == (
         uploaded.connection_id,
@@ -255,7 +268,7 @@ async def test_a_cut_off_held_file_assigned_to_a_business_that_holds_it_unread_l
     draft = documents.store.draft(user_id=world.alice, connection_id=copy)
     documents._update(world.alice, draft, status=status, error_code=code)
 
-    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+    result = _assigned(documents, user_id=world.alice, held_id=held.id, business_id=business)
 
     assert (result.connection_id, result.status) == (copy, "needs_attention")
     assert _landed(world, copy) == ("needs_attention", ANSWER_CUT_OFF, "cant_read")
@@ -280,7 +293,7 @@ async def test_a_cut_off_held_file_leaves_a_read_queued_in_the_business_alone(
     )
     queued = documents.store.draft(user_id=world.alice, connection_id=copy)
 
-    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+    result = _assigned(documents, user_id=world.alice, held_id=held.id, business_id=business)
 
     assert result.connection_id == copy
     assert documents.store.draft(user_id=world.alice, connection_id=copy) == queued
@@ -356,7 +369,7 @@ async def test_a_held_invoice_still_lands_ready_for_review(
     held = await _held_read(world, _file())
     business = str(actions[1].actor.space_id)
 
-    result = world.documents.adopt(
+    result = _assigned(world.documents,
         user_id=world.alice, held_id=held.id, business_id=business
     )
 

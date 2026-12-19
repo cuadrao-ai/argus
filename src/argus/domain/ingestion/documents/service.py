@@ -1623,33 +1623,43 @@ class DocumentsService:
         return None
 
     def adopt(self, *, user_id: str, held_id: str, business_id: str) -> DocumentOutcome:
-        """Assign a sender's retained file under their current Business grant."""
-        from argus.domain.ingestion.whatsapp.senders import postgres_senders
+        """Assign a sender's retained file under their current Business grant.
+        The answer does not wait for the Business record: the documents worker
+        lands the file (``whatsapp.landing``)."""
+        from argus.domain.ingestion.whatsapp import landing
+        from argus.domain.ingestion.whatsapp.senders import assignable, postgres_senders
 
         if not load_whatsapp_settings().webhook_ready or not isinstance(
             self.store, PostgresDocumentStore
         ):
             raise DocumentServiceError("whatsapp_unavailable")
-        with PostgresHeldFiles(self.store).assignment(user_id, held_id) as (db, row):
-            grants = postgres_senders(db).eligible_businesses(user_id)
-            grant = next((g for g in grants if g.space_id == business_id), None)
-            if grant is None:
+        files = PostgresHeldFiles(self.store)
+        with files.assigning(user_id, held_id) as (db, row, held):
+            proof = assignable(db, user_id, business_id)
+            if proof is None:
                 raise DocumentServiceError("business_permission_denied")
             if row is None or row.state in ("expired", "pending"):
                 raise DocumentServiceError("held_file_unavailable")
-            scoped = self.on_connection(db)
             if row.state == "assigned":
                 if row.assigned_space_id != business_id:
                     raise DocumentServiceError("held_file_already_assigned")
-                return scoped.outcome(
-                    user_id=grant.owner_id,
+                return self.on_connection(db).outcome(
+                    user_id=proof.owner_id,
                     connection_id=row.assigned_connection_id,
                     scope=BusinessSpace(business_id),
                     replayed=True,
                 )
-            result, draft = scoped._adopt_locked(db, row, grant)
-        if not result.replayed:
-            self._report_whatsapp_arrival(draft, user_id, business_id)
+            result = landing.assign(self, db, row, held, proof)
+            if result is None:
+                # The Business already holds these bytes: its own file decides.
+                grant = next(
+                    g
+                    for g in postgres_senders(db).eligible_businesses(user_id)
+                    if g.space_id == business_id
+                )
+                result, _ = self.on_connection(db)._adopt_locked(db, row, grant)
+        if not result.replayed and held is not None:
+            self._report_whatsapp_arrival(held.draft, user_id, business_id)
         return result
 
     @staticmethod
@@ -1759,7 +1769,7 @@ class DocumentsService:
         origin = draft.resolution.get("held_read_id")
         if origin:
             row = db.execute(
-                "select h.state from public.whatsapp_held_files h"
+                "select h.state,h.landed_at from public.whatsapp_held_files h"
                 " join public.financial_source_connections c on c.id=h.connection_id and c.user_id=h.user_id"
                 " join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id"
                 " where h.id=%s and h.user_id=%s and c.owner_space_id is null and d.draft->>'sha256'=%s",
@@ -1767,7 +1777,8 @@ class DocumentsService:
             ).fetchone()
             if row is None or row[0] == "expired":
                 raise DocumentServiceError("held_read_charge_missing")
-            if row[0] == "assigned":
+            # An assignment hands the charge over when it lands, not before.
+            if row[0] == "assigned" and row[1] is not None:
                 return
         instant = self._held_charge_time(connection, draft)
         if instant is None:
@@ -1777,7 +1788,8 @@ class DocumentsService:
             # assignment after that charge has already settled it under the lock.
             if db.execute(
                 "select 1 from public.whatsapp_held_files where user_id=%s and connection_id=%s"
-                " and state='assigned' and held_at<=%s and settled_at>=%s",
+                " and state='assigned' and landed_at is not null and held_at<=%s"
+                " and settled_at>=%s",
                 (connection.user_id, connection.id, instant, instant),
             ).fetchone():
                 return
