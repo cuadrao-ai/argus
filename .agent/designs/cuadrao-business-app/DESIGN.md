@@ -1324,7 +1324,9 @@ next read, and the server refuses to accept it. For a person with no Business
 the bell opens by itself when a notice waits.
 
 The same message refreshes Archivos sin negocio in Ajustes › WhatsApp and its
-count. With the bell's switch off there is no bell and no channel.
+count. Only held files appear there or count. A pending read, including a
+next-day retry, does neither. The list has no polling timer. With the bell's
+switch off there is no bell and no channel.
 
 ### Personal invitation to Cuadrao, local design preview
 

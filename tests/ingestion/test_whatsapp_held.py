@@ -13,7 +13,7 @@ from argus.domain.business.read_budget import (
     ReadBudgetSettings,
 )
 from argus.domain.ingestion.documents.service import DocumentServiceError
-from argus.domain.ingestion.whatsapp.held import HeldFileExpiry, held_files
+from argus.domain.ingestion.whatsapp.held import HeldFileExpiry, Reason, held_files
 from argus.domain.owner_scope import PERSONAL
 
 from tests.ingestion import test_read_budget as budgets
@@ -37,7 +37,7 @@ def intake(monkeypatch):
         monkeypatch.setenv("CUADRAO_WHATSAPP_" + key, value)
 
 
-async def capture(rig, content=None):
+async def capture(rig, content=None, *, reason: Reason | None = "no_match"):
     service, _, clock = rig
     outcome = await service.upload(
         user_id="owner",
@@ -52,7 +52,7 @@ async def capture(rig, content=None):
         sender_link_id=str(uuid4()),
         provider_message_key=uuid4().bytes * 2,
         connection_id=outcome.connection_id,
-        reason="no_match",
+        reason=reason,
         now=clock(),
     )
 

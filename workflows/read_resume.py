@@ -17,12 +17,18 @@ from datetime import datetime, timedelta
 from argus.api.business_drafts import bind_to_grant
 from argus.api.documents import dispatch_preparation, release_unstarted
 from argus.domain.business.read_budget import READ_BUDGET_REFUSALS, window_start
+from argus.domain.business.transactions import lock_owner
 from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
     DocumentsService,
 )
+from argus.domain.ingestion.documents.store_postgres import (
+    PostgresDocumentStore,
+    lock_sources,
+)
+from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
 from argus.domain.owner_scope import OwnerScope
 from loguru import logger
 
@@ -68,14 +74,30 @@ class ReadResume:
                     requeued += self._resume(user, connection, version)
                     continue
                 # A Personal held read has no Business grant to bind.
-                self.service.queue(user_id=user, connection_id=connection,
-                                   consent=True, scope=scope, expected_version=version)
-                asyncio.run(dispatch_preparation(self.service, user, connection, scope=scope))
-                requeued += 1
+                requeued += self._resume_held(user, connection, version, scope)
             except Exception as error:
                 logger.warning("Refused held read left waiting", failure_mode=type(error).__name__)
         logger.info("Refused reads resumed due={} requeued={}", len(due), requeued)
         return dict(due=len(due), requeued=requeued)
+
+    def _resume_held(
+        self, user_id: str, connection_id: str, version: int, scope: OwnerScope
+    ) -> bool:
+        service = self.service
+        if not isinstance(service.store, PostgresDocumentStore):
+            return False
+        files = PostgresHeldFiles(service.store)
+        with files.pool.connection() as db, db.transaction():
+            lock_owner(db, user_id)
+            lock_sources(db, user_id)
+            if not files.requeue(db, user_id, connection_id):
+                return False
+            service.on_connection(db).queue(
+                user_id=user_id, connection_id=connection_id, consent=True,
+                scope=scope, expected_version=version,
+            )
+        asyncio.run(dispatch_preparation(service, user_id, connection_id, scope=scope))
+        return True
 
     def _resume(self, user_id: str, connection_id: str, version: int) -> bool:
         service = self.service

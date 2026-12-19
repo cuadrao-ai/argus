@@ -131,13 +131,12 @@ function FileRow({ file, businesses, busy, problem, onAssign }: {
   const assign = useRef<HTMLButtonElement>(null);
   const fixed = businesses.length === 1 && (!chosen || chosen.space_id === businesses[0].space_id);
   const target = fixed ? businesses[0] : businesses.find(b => b.space_id === chosen?.space_id);
-  const reading = file.reading;
   const busyHere = busy === file.id;
   const denied = problem === "business_permission_denied" && !target;
   const error = denied ? "workspace_setup_preview.upload_denied" : problem === "failed" ? "settings.whatsapp.problem_failed" : undefined;
-  const title = t(reading ? "business.bandeja.label.reading" : reasonKey[file.reason]);
+  const title = t(reasonKey[file.reason]);
   return <li data-held-file={file.id} className="relative flex flex-col gap-3 px-4 py-3.5 before:absolute before:inset-x-0 before:top-0 before:ml-4 before:border-t before:border-[var(--surface-divider)] first:before:hidden">
-    <WhatsAppHeldFilePreview id={file.id} previewUrl={file.preview_url} mediaType={file.media_type} reading={reading}>
+    <WhatsAppHeldFilePreview id={file.id} previewUrl={file.preview_url} mediaType={file.media_type}>
       <span className="block text-base font-normal leading-6">{title}</span>
       <span className={`mt-0.5 block tabular-nums ${muted}`}>
         <time className="max-tablet:block" dateTime={file.held_at}>{t("business.dossier.received", { time: receivedAt(file.held_at, i18n.resolvedLanguage ?? "es-419") })}</time>
@@ -146,11 +145,11 @@ function FileRow({ file, businesses, busy, problem, onAssign }: {
     </WhatsAppHeldFilePreview>
     {businesses.length > 0 && <div className="flex items-center gap-2">
       {fixed ? <div className="flex min-w-0 flex-1 items-center gap-3"><BusinessIcon /><span className="truncate">{target?.name}</span></div> :
-        <BusinessPicker businesses={businesses} selected={target ?? (denied ? chosen : undefined)} disabled={reading || !!busy} onChoose={business => {
+        <BusinessPicker businesses={businesses} selected={target ?? (denied ? chosen : undefined)} disabled={!!busy} onChoose={business => {
           setChosen(business);
           requestAnimationFrame(() => assign.current?.focus());
         }} />}
-      <button ref={assign} data-held-control="" type="button" className={`${primaryButtonClass} ${busyHere ? "disabled:opacity-100" : ""}`} disabled={!target || reading || !!busy}
+      <button ref={assign} data-held-control="" type="button" className={`${primaryButtonClass} ${busyHere ? "disabled:opacity-100" : ""}`} disabled={!target || !!busy}
         aria-busy={busyHere} onClick={() => {
           if (!target) return;
           setChosen(target);
@@ -193,12 +192,6 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       if (toast.current !== null) dismissToast(toast.current);
     };
   }, [reads]);
-  const reading = data?.files.some(file => file.reading);
-  useEffect(() => {
-    if (!reading || busy || failed) return;
-    const timer = window.setTimeout(reads.ask, 3000);
-    return () => window.clearTimeout(timer);
-  }, [reading, busy, failed, reads, data]);
   useLayoutEffect(() => {
     if (focusAfter.current === null || busy) return;
     const rows = body.current?.querySelectorAll<HTMLElement>("[data-held-file]");
@@ -239,9 +232,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       if (code === "business_permission_denied") {
         setProblem({ id: file.id, code });
         setData(current => current && ({ ...current, receiving_businesses: current.receiving_businesses.filter(b => b.space_id !== target.space_id) }));
-      } else if (code === "document_busy") {
-        setData(current => current && ({ ...current, files: current.files.map(row => row.id === file.id ? { ...row, reading: true } : row) }));
-      } else if (code !== "held_file_already_assigned" && code !== "held_file_unavailable") {
+      } else if (code !== "document_busy" && code !== "held_file_already_assigned" && code !== "held_file_unavailable") {
         setProblem({ id: file.id, code: "failed" });
       }
       focusAfter.current = data.files.findIndex(row => row.id === file.id);

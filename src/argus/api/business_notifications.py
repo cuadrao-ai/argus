@@ -37,4 +37,4 @@ def held_run(person_id: str) -> HeldRun | None:
     documents = documents_service()
     if documents is None or not whatsapp_receiving_available():
         return None
-    return open_run(held_files(documents.store), person_id, documents.hub.clock())
+    return open_run(held_files(documents.store), person_id)

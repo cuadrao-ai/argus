@@ -35,8 +35,8 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-const held = (reason: WhatsAppHeldFile["reason"], reading = false): WhatsAppHeldFile => ({
-  id: reason, reason, reading, media_type: "image/jpeg",
+const held = (reason: WhatsAppHeldFile["reason"], reading = false): WhatsAppHeldFile & { reading?: boolean } => ({
+  id: reason, reason, ...(reading ? { reading } : {}), media_type: "image/jpeg",
   held_at: new Date().toISOString(), expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
   preview_url: "/api/v1/whatsapp/held-files/" + reason + "/preview",
 });
@@ -113,13 +113,12 @@ test("a lost grant leaves the file and removes that Business from the next picke
   expect(option(businesses[2].name)).toBeDefined();
 });
 
-test("reading prevents assignment, while tomorrow and failed reads can go to the single Business", async () => {
-  await open([held("no_match", true), held("held_read_cap"), held("read_failed")], [businesses[0]]);
+test("tomorrow and failed reads can go to the single Business", async () => {
+  await open([held("held_read_cap"), held("read_failed")], [businesses[0]]);
   expect(document.querySelector('[aria-haspopup="listbox"]') === null).toBe(true);
-  expect(document.body.textContent).toContain("Leyendo…");
   expect(document.body.textContent).toContain(spanish.business.file_read.held_day);
   expect(document.body.textContent).toContain(spanish.business.bandeja.label.cant_read);
-  expect([...document.querySelectorAll("button")].filter(el => el.textContent === "Asignar").map(el => el.disabled)).toEqual([true, false, false]);
+  expect([...document.querySelectorAll("button")].filter(el => el.textContent === "Asignar").map(el => el.disabled)).toEqual([false, false]);
 });
 
 test("without an eligible Business files stay visible with the setup notice", async () => {
@@ -162,13 +161,13 @@ test("the phone opens a content-fit sheet and choosing moves focus to Assign", a
   }
 });
 
-test("a read starting after selection refuses assignment and keeps the file visible", async () => {
+test("a read starting after selection reconciles the pending file out of the list", async () => {
   const { pending, view } = await open([held("no_match")], [businesses[0]]);
   await click(button("Asignar"));
-  view.files = [held("no_match", true)];
+  view.files = [];
   await act(async () => pending.resolve(Response.json({ code: "document_busy" }, { status: 409 })));
-  expect(button("Asignar").disabled).toBe(true);
-  expect(document.body.textContent).toContain("Leyendo…");
+  expect(button("Asignar") === undefined).toBe(true);
+  expect(document.body.textContent?.includes("Leyendo…")).toBe(false);
   expect(document.querySelector('[data-testid="toast"]') === null).toBe(true);
 });
 
@@ -274,19 +273,15 @@ test.each([
   expect([network.lists, ...shown()]).toEqual([2, null, true]);
 });
 
-test("a change that takes the place of the check on a file being read fails as that check would", async () => {
+test("held files never poll, even if a cached answer still has the retired reading field", async () => {
   jest.useFakeTimers();
   try {
-    const { network } = await open([held("no_match", true)], [businesses[0]]);
-    const check = Promise.withResolvers<Response>();
-    network.next = check.promise;
-    await act(async () => { jest.advanceTimersByTime(3000); });
-    expect(network.lists).toBe(2);
-
-    network.listUnavailable = true;
+    const { network, counts } = await open([held("no_match", true)], [businesses[0]]);
+    await act(async () => { jest.advanceTimersByTime(9000); });
+    expect([network.lists, counts.at(-1)]).toEqual([1, 1]);
+    expect(document.body.textContent?.includes("Leyendo…")).toBe(false);
     await act(async () => noticesChanged());
-    await act(async () => check.resolve(unavailable()));
-    expect([network.lists, failureLine()]).toEqual([3, failureWithRetry]);
+    expect(network.lists).toBe(2);
   } finally { jest.useRealTimers(); }
 });
 
@@ -319,25 +314,6 @@ test("any number of changes during a read get exactly one more read, after it", 
   view.files = [held("no_buyer_rnc"), held("no_match")];
   await act(async () => first.resolve(Response.json({ files: [held("no_buyer_rnc")], receiving_businesses: businesses })));
   expect([network.lists, counts.at(-1), reasonShown("no_match")]).toEqual([2, 2, true]);
-});
-
-test("a read the person asks for during an assign leaves after the assign, once", async () => {
-  jest.useFakeTimers();
-  try {
-    const { pending, view, network, counts, submitted } = await open([held("no_match", true), held("held_read_cap")], [businesses[0]]);
-    network.listUnavailable = true;
-    await act(async () => { jest.advanceTimersByTime(3000); });
-    expect([network.lists, failureLine()]).toEqual([2, failureWithRetry]);
-
-    network.listUnavailable = false;
-    await click([...document.querySelectorAll("button")].filter(node => node.textContent === "Asignar")[1]);
-    await click(button(spanish.common.retry));
-    expect([submitted.length, network.lists]).toEqual([1, 2]);
-
-    view.files = [held("no_match", true)];
-    await act(async () => pending.resolve(new Response(null, { status: 204 })));
-    expect([network.lists, counts.at(-1), failureLine()]).toEqual([3, 1, null]);
-  } finally { jest.useRealTimers(); }
 });
 
 test("the answer of a read that was out when an assign started does not come back over the assign", async () => {

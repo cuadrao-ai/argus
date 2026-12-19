@@ -43,8 +43,8 @@ function useHeldPreview(link: string, requested: boolean) {
   };
 }
 
-export function WhatsAppHeldFilePreview({ id, mediaType, previewUrl, reading, children }: {
-  id: string; mediaType: string; previewUrl: string; reading?: boolean; children: ReactNode;
+export function WhatsAppHeldFilePreview({ id, mediaType, previewUrl, children }: {
+  id: string; mediaType: string; previewUrl: string; children: ReactNode;
 }) {
   const { t } = useTranslation();
   const thumbnail = useRef<HTMLButtonElement>(null);
@@ -85,7 +85,7 @@ export function WhatsAppHeldFilePreview({ id, mediaType, previewUrl, reading, ch
   return <>
     <div className="flex items-start gap-3">
       <button ref={thumbnail} type="button" aria-label={t("command_palette.preview")} aria-describedby={titleId} aria-haspopup="dialog" onClick={show} onFocus={focusReturned}
-        className={`relative grid h-[60px] w-12 shrink-0 place-items-center overflow-hidden rounded-item border border-[var(--surface-divider)] bg-white ${FOCUS_RING} ${reading || loading ? "motion-safe:animate-pulse" : ""}`}>
+        className={`relative grid h-[60px] w-12 shrink-0 place-items-center overflow-hidden rounded-item border border-[var(--surface-divider)] bg-white ${FOCUS_RING} ${loading ? "motion-safe:animate-pulse" : ""}`}>
         {pdf ? <svg aria-hidden="true" viewBox="0 0 48 60" width="48" height="60" fill="none">
           <path stroke="#56635e" strokeWidth="3" d="M8 10.5h18"/>
           <path stroke="#c9cfc9" strokeWidth="2" d="M8 18h32M8 23h32M8 28h24M8 33h32"/>

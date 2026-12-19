@@ -1210,15 +1210,17 @@ its text is looked up, to finish linking.
 have the `prepare` permission, whose Business has an RNC or cédula, and whose
 Business has automatic reading on. `DocumentsDestination` in
 `src/argus/api/whatsapp.py` stages a file in the one eligible Business when
-there is exactly one. With none, or with two or more, it saves a held file: a
+there is exactly one. With none, or with two or more, it saves a private file: a
 private draft in the sender's Personal partition, marked `whatsapp_held`, with
 a `whatsapp_held_files` row (`src/argus/domain/ingestion/whatsapp/held.py`).
 When the sender has two or more eligible Businesses and the link's consent is
-on, the held file gets one read under the sender's own held read count. `route_document` in
+on, the pending file gets one read under the sender's own held read count. `route_document` in
 `src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
 buyer RNC from that read with the eligible Businesses only. One match moves the
 file and its read into that Business through `DocumentsService.adopt`, with no
-second read. Any other result keeps it held with a reason.
+second read. Any other result makes it held with a reason in the same transaction.
+The held list, settings count and bell use only the held state. Pending reads
+do not nudge the bell on arrival; a change into or out of held does.
 
 **The document worker owns everything after the save.** The read itself runs
 in `python -m workflows.document_worker`, like every other read. The same
@@ -1227,10 +1229,10 @@ worker's sweep (`workflows/document_worker.py`) runs three WhatsApp passes.
 runs the pass that sends the one reply per forward, at most once a minute. It
 also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
 `src/argus/domain/ingestion/whatsapp/held.py` erases held files `PURGE_AFTER`
-after they arrived. It runs in the worker's purge pass, at most once a day.
-`ReadResume` in
-`workflows/read_resume.py` also resumes held reads that the held read count
-refused, the next Santo Domingo day.
+after they became held. It runs in the worker's purge pass, at most once a day.
+`ReadResume` in `workflows/read_resume.py` resumes reads the held budget refused
+on the next Santo Domingo day. It queues the read and returns it to pending in
+one transaction on that same existing pass.
 
 **The document purges run in one pass, once a day.** `Purges` in
 `workflows/document_worker.py` is the only schedule they have. Each pass runs

@@ -1,5 +1,6 @@
 """The bell's WhatsApp held-files notice over a disposable database."""
 
+import asyncio
 import random
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -205,6 +206,77 @@ def test_only_a_file_that_arrives_after_the_reading_makes_the_notice_unread_agai
     assert shown() == (1, True)
 
 
+@pytest.mark.parametrize("transition", ["retry", "assign", "expire"])
+def test_read_mark_outlives_the_file_it_named(pool, people, bell, transition):
+    from argus.domain.business.contracts.deletion import PURGE_AFTER
+    from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
+    from argus.domain.owner_scope import PERSONAL
+
+    from workflows.document_job import postgres_documents_service
+
+    sender, _ = people
+    older = hold(pool, sender, 0)
+    marked_at = START + timedelta(minutes=5)
+    service = postgres_documents_service(pool, InMemorySourceObjects())
+    service.hub.clock = lambda: marked_at
+    files = PostgresHeldFiles(service.store)
+    captured = asyncio.run(
+        service.upload(
+            user_id=sender,
+            content=b"%PDF-" + fake.binary(length=32),
+            filename="notice-proof.pdf",
+            media_type="application/pdf",
+            consent=True,
+            scope=PERSONAL,
+            on_capture=files.capture(
+                user_id=sender,
+                sender_link_id=fake.uuid4(),
+                provider_message_key=fake.binary(length=32),
+                reason="held_read_cap" if transition == "retry" else "no_match",
+                now=marked_at,
+            ),
+        )
+    )
+    marked = next(
+        row.id for row in files.list_for_user(sender)
+        if row.connection_id == captured.connection_id
+    )
+    mine = bell.as_person(sender)
+    assert mine.post("/notifications/read", json={"ids": [marked]}).json() == {"updated": 1}
+    now = marked_at + PURGE_AFTER
+    if transition == "retry":
+        with pool.connection() as db:
+            assert files.requeue(db, sender, captured.connection_id)
+    elif transition == "assign":
+        assert files.settle(
+            user_id=sender, held_id=marked, business_id=fake.uuid4(),
+            connection_id=fake.uuid4(), now=now,
+        )
+    else:
+        assert files.expire(marked, now, user_id=sender)
+
+    def older_stays_read():
+        response = mine.get("/notifications")
+        assert response.status_code == 200
+        assert response.json() == {
+            "items": [held_notice(older, 1, False)],
+            "unread_count": 0,
+        }
+
+    older_stays_read()
+    if transition == "retry":
+        with pool.connection() as db:
+            files.finish(db, sender, captured.connection_id, "no_match", now)
+        assert mine.get("/notifications").json() == {
+            "items": [held_notice(marked, 2, True)],
+            "unread_count": 1,
+        }
+    # Removing the named row entirely cannot erase the older files' read state.
+    with pool.connection() as db:
+        db.execute("delete from public.whatsapp_held_files where id=%s", (marked,))
+    older_stays_read()
+
+
 @pytest.mark.parametrize("apart", [5, 0], ids=["a_later_minute", "the_same_instant"])
 def test_a_late_reading_of_an_older_file_does_not_move_the_mark_back(
     pool, people, bell, apart
@@ -313,7 +385,7 @@ def test_the_bell_reads_the_run_the_whole_history_gives(pool, people, seed):
             chance.choice((assign, expire))(pool, leaves, minutes)
         else:
             waiting.append(hold(pool, sender, minutes))
-        assert open_run(files_of, sender, START) == waiting_run(
+        assert open_run(files_of, sender) == waiting_run(
             files_of.list_for_user(sender)
         )
 
@@ -351,7 +423,6 @@ def ajustes(pool, monkeypatch):
 
 
 def test_the_bell_and_ajustes_show_one_waiting_count(pool, people, bell, ajustes):
-    from argus.domain.business.notifications.held import waiting_count
     from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
 
     files_of = PostgresHeldFiles(PostgresDocumentStore(pool, InMemorySourceObjects()))
@@ -362,7 +433,7 @@ def test_the_bell_and_ajustes_show_one_waiting_count(pool, people, bell, ajustes
         bell_count = next(
             (i["count"] for i in items if i["kind"] == "whatsapp_files_waiting"), 0
         )
-        owner = waiting_count(files_of.list_for_user(person_id))
+        owner = files_of.waiting_count(person_id)
         return bell_count, ajustes(person_id), owner
 
     earlier = hold(pool, sender, -60)
@@ -407,7 +478,8 @@ def test_clients_cannot_read_or_write_held_notice_reads(pool, people, role):
         for statement in (
             "select * from public.whatsapp_held_notice_reads",
             "update public.whatsapp_held_notice_reads set run_id=user_id",
-            f"insert into public.whatsapp_held_notice_reads values('{sender}','{run}')",
+            f"insert into public.whatsapp_held_notice_reads(user_id,run_id,run_held_at)"
+            f" values('{sender}','{run}','{START.isoformat()}')",
         ):
             with (
                 pytest.raises(psycopg.errors.InsufficientPrivilege),
@@ -435,12 +507,18 @@ def test_a_reading_belongs_to_its_person_and_goes_with_their_account(pool, peopl
         ).fetchone() == (0,)
 
 
-def test_a_reading_that_names_no_held_file_gives_way(pool, people):
+def test_a_request_cannot_move_the_mark_to_an_unlisted_file(pool, people, bell):
     from argus.domain.business.notifications.store import PostgresNotificationStore
 
     sender, _ = people
     store = PostgresNotificationStore(pool)
-    store.read_held_file(sender, fake.uuid4(), START)
+    mine = bell.as_person(sender)
     waiting = hold(pool, sender, -5)
-    store.read_held_file(sender, waiting, START - timedelta(minutes=5))
+    assert mine.post("/notifications/read", json={"ids": [fake.uuid4()]}).json() == {
+        "updated": 0,
+    }
+    assert store.held_file_read(sender) is None
+    assert mine.post("/notifications/read", json={"ids": [waiting]}).json() == {
+        "updated": 1,
+    }
     assert store.held_file_read(sender) == (START - timedelta(minutes=5), waiting)

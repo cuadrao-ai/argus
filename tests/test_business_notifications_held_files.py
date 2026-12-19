@@ -15,8 +15,7 @@ from argus.domain.business.notifications.inbox import (
     notices,
 )
 from argus.domain.business.notifications.store import InMemoryNotificationStore
-from argus.domain.ingestion.whatsapp.held import HeldFile
-from argus.domain.owner_scope import PERSONAL
+from argus.domain.ingestion.whatsapp.held import HeldFile, held_files
 from faker import Faker
 
 from tests.ingestion import test_whatsapp_held as held_files_rig
@@ -204,14 +203,12 @@ async def test_a_file_still_being_read_waits_in_the_bell_only_after_its_read_end
     rig, intake, bell_run
 ):
     service, _, clock = rig
-    first = await held_files_rig.capture(rig)
+    first = await held_files_rig.capture(rig, reason=None)
     assert bell_run() is None
 
-    await service.resume(
-        user_id="owner", connection_id=first.connection_id, scope=PERSONAL
-    )
+    held_files(service.store).finish("owner", first.connection_id, "no_match", clock())
     assert (bell_run().newest, bell_run().count) == (first.id, 1)
 
     clock.now += timedelta(minutes=3)
-    await held_files_rig.capture(rig)
+    await held_files_rig.capture(rig, reason=None)
     assert (bell_run().newest, bell_run().count) == (first.id, 1)

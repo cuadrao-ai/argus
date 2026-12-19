@@ -29,7 +29,6 @@ from argus.domain.business import analytics as business_analytics
 from argus.domain.business.access import AccessStore, GrantedSpace, PostgresAccessStore
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.dgii import TaxId
-from argus.domain.business.notifications.held import waiting_count
 from argus.domain.business.spaces import SpaceStore
 from argus.domain.business.transactions import record_whatsapp_upload, whatsapp_uploader
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
@@ -91,24 +90,24 @@ def _private_copy(
     if isinstance(files, PostgresHeldFiles):
         with files.pool.connection() as db:
             found = db.execute(
-                "select h.id::text, h.connection_id::text, h.state='held' "
+                "select h.id::text, h.connection_id::text, h.state in ('pending','held') "
                 "from public.whatsapp_held_files h join public.financial_document_extractions d "
                 "on d.user_id=h.user_id and d.connection_id=h.connection_id "
-                "where h.user_id=%s and d.source_sha256=%s and h.state in ('held','assigned') "
-                "order by (h.state='held') desc, h.held_at desc, h.id desc limit 1",
+                "where h.user_id=%s and d.source_sha256=%s and h.state in ('pending','held','assigned') "
+                "order by (h.state in ('pending','held')) desc, h.held_at desc nulls last, h.id desc limit 1",
                 (person, digest),
             ).fetchone()
         return _PrivateCopy(*found) if found else None
     recent = sorted(
         files.list_for_user(person),
-        key=lambda h: (h.state == "held", h.held_at, h.id),
+        key=lambda h: (h.state in ("pending", "held"), h.held_at is not None, h.held_at, h.id),
         reverse=True,
     )
     for row in recent:
         if row.state != "expired":
             draft = documents.store.draft(user_id=person, connection_id=row.connection_id)
             if draft and draft.sha256 == digest:
-                return _PrivateCopy(row.id, row.connection_id, row.state == "held")
+                return _PrivateCopy(row.id, row.connection_id, row.state in ("pending", "held"))
     return None
 
 
@@ -305,7 +304,7 @@ class DocumentsDestination:
             sender_link_id=settlement.sender_link_id,
             provider_message_key=message_key,
             connection_id=connection_id,
-            reason="no_match" if grants else "no_eligible_business",
+            reason=None if reading or route_saved else "no_eligible_business",
             now=documents.hub.clock(),
         )
         published = documents.publish_capture(
@@ -624,7 +623,7 @@ def whatsapp_settings_available(
     if held_count is None:
         documents = documents_service()
         assert documents is not None
-        held_count = waiting_count(held_files(documents.store).list_for_user(person_id))
+        held_count = held_files(documents.store).waiting_count(person_id)
     return held_count > 0
 
 

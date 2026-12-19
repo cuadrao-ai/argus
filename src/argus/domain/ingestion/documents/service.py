@@ -85,7 +85,14 @@ from argus.domain.ingestion.documents.store import (
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
-from argus.domain.ingestion.whatsapp.held import MARK, PostgresHeldFiles, is_held
+from argus.domain.ingestion.whatsapp.held import (
+    MARK,
+    InMemoryHeldFiles,
+    PostgresHeldFiles,
+    finish_failed_write,
+    held_files,
+    is_held,
+)
 from argus.domain.owner_scope import PERSONAL, BusinessSpace, OwnerScope, space_id
 
 if TYPE_CHECKING:
@@ -94,7 +101,7 @@ if TYPE_CHECKING:
     from argus.domain.business.access import GrantedSpace
     from argus.domain.business.actions import BusinessActions
     from argus.domain.business.contracts.actions import Applied
-    from argus.domain.ingestion.whatsapp.held import HeldFile
+    from argus.domain.ingestion.whatsapp.held import HeldFile, Reason
 
 # Marks a batch the owner entered by hand: one purchase, nothing read.
 ENTERED_BY_OWNER = {"entered_by": "owner"}
@@ -622,11 +629,13 @@ class DocumentsService:
 
         draft = self.get(user_id=user_id, connection_id=connection_id, scope=scope)
         if draft.status == "queued":
-            self.store.update(
-                user_id=user_id,
-                draft=self.revise(draft, status="saved", consent=False, error_code=code),
-                expected_version=draft.version,
-                unstarted=True,
+            released = self.revise(draft, status="saved", consent=False, error_code=code)
+            finish_failed_write(
+                self.store, user_id, draft, self.hub.clock(),
+                lambda store: store.update(
+                    user_id=user_id, draft=released,
+                    expected_version=draft.version, unstarted=True,
+                ),
             )
 
     def _business_permission(self, scope: OwnerScope, user_id: str) -> dict:
@@ -1031,6 +1040,8 @@ class DocumentsService:
                     ready()
                     return outcome
             draft, attached = self._finish_read(connection, draft, batch, holder, attempt_id, business)
+            if is_held(draft) and isinstance(files := held_files(self.store), InMemoryHeldFiles):
+                files.finish(user_id, connection_id, "no_match", self.hub.clock())
             ready()
             business_id = space_id(scope)
             if provider_called and business_id is not None:
@@ -1251,7 +1262,7 @@ class DocumentsService:
         *,
         metadata: Mapping[str, object] | None = None,
         duration_ms: int | None = None,
-        held_reason: str | None = None,
+        held_reason: Reason | None = None,
     ) -> DocumentDraft:
         """The one place a read that ended on ``code`` settles: the draft shows
         why, and the connection records the failure. ``metadata`` and
@@ -1277,7 +1288,7 @@ class DocumentsService:
                 **({"consent": False} if unread else {}),
                 source_available=code != "document_source_unavailable",
             )
-        if is_held(draft) and not withdrawn and load_whatsapp_settings().intake_enabled:
+        if is_held(draft) and held_reason is None:
             held_reason = "held_read_cap" if code == HELD_READ_REFUSAL else "read_failed"
         failure = dict(
             connection_id=connection_id,
@@ -1286,15 +1297,16 @@ class DocumentsService:
             status="error",
             now=self.hub.clock(),
         )
-        if held_reason is None or not isinstance(self.store, PostgresDocumentStore):
+        if held_reason is None:
             self.hub.connections.record_failure(**failure)
             return settled
-        with PostgresHeldFiles(self.store).pool.connection() as db, db.transaction():
-            db.execute(
-                "update public.whatsapp_held_files set reason=%s where user_id=%s"
-                " and connection_id=%s and state='held'",
-                (held_reason, user_id, connection_id),
-            )
+        files = held_files(self.store)
+        if isinstance(files, InMemoryHeldFiles):
+            files.finish(user_id, connection_id, held_reason, self.hub.clock())
+            self.hub.connections.record_failure(**failure)
+            return settled
+        with files.pool.connection() as db, db.transaction():
+            files.finish(db, user_id, connection_id, held_reason, self.hub.clock())
             self.on_connection(db).hub.connections.record_failure(**failure)
         return settled
 
@@ -1346,12 +1358,9 @@ class DocumentsService:
         from argus.domain.postgres_connection import BorrowedConnection
 
         refused = DocumentServiceError("document_reading_not_allowed")
-        with PostgresHeldFiles(self.store).pool.connection() as db, db.transaction():
-            original = db.execute(
-                "select sender_link_id::text,id::text from public.whatsapp_held_files where user_id=%s"
-                " and connection_id=%s and state='held' order by held_at,id limit 1",
-                (user_id, draft.connection_id),
-            ).fetchone()
+        files = PostgresHeldFiles(self.store)
+        with files.pool.connection() as db, db.transaction():
+            original = files.open_id(db, user_id, draft.connection_id)
             if original is not None:
                 reason = PostgresWhatsAppStore(BorrowedConnection(db)).held_read_refusal(
                     owner_id=user_id, sender_link_id=original[0]
@@ -1373,19 +1382,15 @@ class DocumentsService:
         files = PostgresHeldFiles(self.store)
         user_id = connection.user_id
         with files.pool.connection() as db, db.transaction():
-            record = db.execute(
-                "select id::text from public.whatsapp_held_files where user_id=%s"
-                " and connection_id=%s and state='held' order by held_at,id limit 1",
-                (user_id, connection.id),
-            ).fetchone()
+            record = files.open_id(db, user_id, connection.id)
             if record is None:
                 raise DocumentServiceError("held_file_unavailable")
             scoped = self.on_connection(db)
-            with PostgresHeldFiles(scoped.store).assignment(user_id, record[0]) as (
+            with PostgresHeldFiles(scoped.store).assignment(user_id, record[1]) as (
                 _,
                 row,
             ):
-                if row is None or row.state != "held":
+                if row is None or row.state not in ("pending", "held"):
                     raise DocumentServiceError("held_file_unavailable")
                 draft, _ = scoped._finish_read(
                     connection, draft, batch, holder, None, False
@@ -1563,7 +1568,7 @@ class DocumentsService:
         ):
             raise DocumentServiceError("whatsapp_unavailable")
         with PostgresHeldFiles(self.store).assignment(user_id, held_id) as (db, row):
-            if row is None or row.state != "held":
+            if row is None or row.state not in ("pending", "held"):
                 return None
             scoped = self.on_connection(db)
             batch = scoped.store.get(user_id=user_id, connection_id=row.connection_id)
@@ -1612,10 +1617,8 @@ class DocumentsService:
         if isinstance(route, BusinessSpace):
             assigned, _ = self._adopt_locked(db, row, grants[route.space_id])
             return route.space_id, assigned
-        db.execute(
-            "update public.whatsapp_held_files set reason=%s where user_id=%s"
-            " and connection_id=%s and state='held'",
-            (route, row.user_id, row.connection_id),
+        PostgresHeldFiles(self.store).finish(
+            db, row.user_id, row.connection_id, route, self.hub.clock()
         )
         return None
 
@@ -1632,7 +1635,7 @@ class DocumentsService:
             grant = next((g for g in grants if g.space_id == business_id), None)
             if grant is None:
                 raise DocumentServiceError("business_permission_denied")
-            if row is None or row.state == "expired":
+            if row is None or row.state in ("expired", "pending"):
                 raise DocumentServiceError("held_file_unavailable")
             scoped = self.on_connection(db)
             if row.state == "assigned":
@@ -1708,11 +1711,7 @@ class DocumentsService:
                     record_whatsapp_upload(db, sender, result.connection_id)
                 # Older captures can share one Personal connection. The assignment
                 # lock settles all its original messages with the same single read.
-                siblings = db.execute(
-                    "select id::text,provider_message_key,sender_link_id from public.whatsapp_held_files"
-                    " where user_id=%s and connection_id=%s and state='held' for update",
-                    (user, original),
-                ).fetchall()
+                siblings = files.open_siblings(db, user, original)
                 for held_id, message, link in siblings:
                     if not files.settle(
                         user_id=user,

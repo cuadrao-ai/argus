@@ -1864,13 +1864,13 @@ Santo Domingo day. Other unlinked text is silent.
   The document worker reads queued files and sends due grouped failure replies.
   Post-read replies are off until W11. The webhook query string is redacted
   from access logs.
-- GET `/api/v1/whatsapp/held-files` returns the signed-in sender's pending files,
-  newest first. Each row includes `id`, `reason`, `reading`, `held_at`, `expires_at`,
-  `media_type` and a relative `preview_url`. The expiration is seven days after
-  receipt. `receiving_businesses` contains the current eligible destinations with
+- GET `/api/v1/whatsapp/held-files` returns only the signed-in sender's held files,
+  newest first. Each row includes `id`, `reason`, `held_at`, `expires_at`,
+  `media_type` and a relative `preview_url`. A pending read is not listed.
+  The expiration is seven days after the file became held. `receiving_businesses` contains the current eligible destinations with
   their `space_id` and `name`. A sender can recover files after unlinking.
 - GET `/api/v1/whatsapp/held-files/{held_id}/preview` serves a PDF or a
-  metadata-free JPEG to the sender while the file is held. An unknown, assigned,
+  metadata-free JPEG to the sender while the file is held. An unknown, pending, assigned,
   expired or other sender's file returns 404 `held_file_unavailable`. Listing
   and preview use `Cache-Control: private, no-store`. Preview leaves the
   draft, extraction job and read budget unchanged.
@@ -4430,11 +4430,10 @@ accept path recorded.
   While WhatsApp receiving is available and the caller's own WhatsApp files wait
   in Archivos sin negocio, one more item lists them: `{id, kind:
   whatsapp_files_waiting, count, unread}`. `count` is the caller's
-  `whatsapp_held_files` rows in state `held` whose read has ended; the web never
-  counts. A file still being read is not in this item: one rule
-  (`held_read_pending`) decides it here and for `reading` in GET
-  `/api/v1/whatsapp/held-files`. `held_count` in GET `/api/v1/whatsapp/link`
-  counts every held row, so it can be higher while a file is read. The item
+  `whatsapp_held_files` rows in state `held`. The same state owns
+  `held_count` in GET `/api/v1/whatsapp/link` and the rows in GET
+  `/api/v1/whatsapp/held-files`. A file queued for reading, including a
+  next-day retry, is pending and does not count. The item
   lasts one waiting run, from a file held while none waited until none waits,
   and `id` is the newest waiting file, so it changes when a file arrives. A
   reading names the newest waiting file it read. The item is unread while its

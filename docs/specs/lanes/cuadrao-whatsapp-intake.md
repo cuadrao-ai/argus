@@ -121,7 +121,9 @@ eligible Businesses at capture.
 ## Held files
 
 A held file is a private draft in the sender's own Personal partition, marked
-`whatsapp_held`, with one row in `whatsapp_held_files`. Row security lets a
+`whatsapp_held`, with one row in `whatsapp_held_files`. A queued read is
+`pending`, not held; the read finishes by assigning it or marking it held.
+The next-day budget retry moves from held to pending as it queues. Row security lets a
 person read only their own rows. A held draft makes no record and does not
 appear in the document list. The row's `reason` is one of these:
 
@@ -142,7 +144,8 @@ The sender works with held files in the same WhatsApp settings panel
 (`web/components/settings/WhatsAppHeldFiles.tsx`):
 
 - `GET /api/v1/whatsapp/held-files` lists each waiting file with its reason,
-  arrival, expiry, media type and preview link. It also lists the eligible
+  time it became held, expiry, media type and preview link. Pending reads do not
+  appear or contribute to any held count. It also lists the eligible
   Businesses for the picker. It names no other Business.
 - `GET /api/v1/whatsapp/held-files/{held_id}/preview` returns the file. An
   unread photo comes back as a copy rebuilt without its metadata.
@@ -156,7 +159,7 @@ The sender works with held files in the same WhatsApp settings panel
   unread file starts one read in the Business.
 
 A held file that nobody assigns is erased, objects included, `PURGE_AFTER`
-after it arrived. `PURGE_AFTER` is seven days, in
+after it became held. `PURGE_AFTER` is seven days, in
 `src/argus/domain/business/contracts/deletion.py`.
 
 After the person unlinks, their held files stay until they assign them or the
