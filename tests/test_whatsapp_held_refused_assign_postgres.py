@@ -27,6 +27,7 @@ from tests.document_extractor_support import start_request
 from tests.document_reads_support import read_receipt
 from tests.ingestion import whatsapp_cases as cases
 from tests.ingestion.whatsapp_support import ALICE_PHONE, RECEIPT_PNG
+from tests.test_whatsapp_adopt_postgres import assigned as _assigned
 from tests.test_whatsapp_reactions_postgres import _second_business, _send
 from tests.test_whatsapp_receipt_read_postgres import (
     _rig,
@@ -138,8 +139,8 @@ async def test_a_held_file_whose_read_was_refused_lands_in_the_business_it_is_as
     assert held.state == "held"
     business = str(actions[1].actor.space_id)
 
-    result = world.documents.adopt(
-        user_id=world.alice, held_id=held.id, business_id=business
+    result = _assigned(
+        world.documents, user_id=world.alice, held_id=held.id, business_id=business
     )
 
     assert result.status == "needs_attention"
@@ -167,8 +168,8 @@ async def test_a_held_file_no_other_read_follows_lands_as_its_read_ended_and_is_
     assert held.state == "held"
     business = str(actions[1].actor.space_id)
 
-    result = world.documents.adopt(
-        user_id=world.alice, held_id=held.id, business_id=business
+    result = _assigned(
+        world.documents, user_id=world.alice, held_id=held.id, business_id=business
     )
 
     assert result.status == "needs_attention"
@@ -208,7 +209,7 @@ async def test_a_held_file_assigned_to_a_business_that_holds_it_cut_off_is_not_r
         world.alice, draft, status="needs_attention", error_code=ANSWER_CUT_OFF
     )
 
-    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+    result = _assigned(documents, user_id=world.alice, held_id=held.id, business_id=business)
 
     assert (result.connection_id, result.status) == (
         uploaded.connection_id,
@@ -255,7 +256,7 @@ async def test_a_cut_off_held_file_assigned_to_a_business_that_holds_it_unread_l
     draft = documents.store.draft(user_id=world.alice, connection_id=copy)
     documents._update(world.alice, draft, status=status, error_code=code)
 
-    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+    result = _assigned(documents, user_id=world.alice, held_id=held.id, business_id=business)
 
     assert (result.connection_id, result.status) == (copy, "needs_attention")
     assert _landed(world, copy) == ("needs_attention", ANSWER_CUT_OFF, "cant_read")
@@ -280,7 +281,7 @@ async def test_a_cut_off_held_file_leaves_a_read_queued_in_the_business_alone(
     )
     queued = documents.store.draft(user_id=world.alice, connection_id=copy)
 
-    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+    result = _assigned(documents, user_id=world.alice, held_id=held.id, business_id=business)
 
     assert result.connection_id == copy
     assert documents.store.draft(user_id=world.alice, connection_id=copy) == queued
@@ -356,8 +357,8 @@ async def test_a_held_invoice_still_lands_ready_for_review(
     held = await _held_read(world, _file())
     business = str(actions[1].actor.space_id)
 
-    result = world.documents.adopt(
-        user_id=world.alice, held_id=held.id, business_id=business
+    result = _assigned(
+        world.documents, user_id=world.alice, held_id=held.id, business_id=business
     )
 
     draft = world.documents.store.draft(

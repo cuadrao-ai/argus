@@ -9,6 +9,8 @@ from psycopg import Error
 
 from argus.domain.db_timing import connect_document_listener
 
+#: Notified with ``pg_notify`` in the transaction that queues the work.
+CHANNEL = "cuadrao_document_jobs"
 CLOSE_SECONDS = 1.0
 CANCEL_RETRY_SECONDS = 0.05
 

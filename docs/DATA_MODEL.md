@@ -1868,6 +1868,17 @@ Personal uploads with `financial_source_connections.owner_space_id` null:
   they are not foreign keys. Identical bytes can have multiple message rows
   sharing one Personal draft. `resolution.whatsapp_held` is immutable provenance,
   not a second state or reason.
+  No column says whether an assigned file has landed in its Business. A manual
+  assignment stages the Business file that `assigned_connection_id` names: draft
+  status `queued`, `source_available` false and no `preparation_job`. The
+  document worker owes the landing while that file is live and still staged
+  (`OWED` in `src/argus/domain/ingestion/whatsapp/held.py`, built on `STAGED`
+  in `documents/store_postgres.py`). The landing's commit ends the staged
+  state, so no second mark exists. No time limit ends it: the worker tries an
+  owed landing again on each pass until it commits. The worker finds staged
+  files through `financial_document_extractions_pending_idx`.
+  Every read of this table names its columns (`_COLUMNS` in `held.py`). A
+  migration can add a column before the code that uses it is deployed.
 - `whatsapp_held_read_usage`: primary key `(user_id, day)`, with nonnegative
   `reads`. `business_day` owns the Santo Domingo day. `read_budget.py` owns the
   counter and `hand_over`: one transaction uses the existing Business

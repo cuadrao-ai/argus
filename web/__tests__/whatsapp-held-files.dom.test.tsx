@@ -23,6 +23,7 @@ beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  clearToasts();
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
@@ -80,6 +81,36 @@ const option = (name: string) => [...document.querySelectorAll<HTMLElement>('[ro
 const unavailable = () => new Response(null, { status: 503 });
 const failureLine = () => document.querySelector('[role="alert"]')?.textContent ?? null;
 const failureWithRetry = spanish.settings.whatsapp.problem_failed + spanish.common.retry;
+const shownRows = () => [...document.querySelectorAll<HTMLElement>("[data-held-file]")].filter(row => !row.hidden).map(row => row.dataset.heldFile);
+const busyRows = () => [...document.querySelectorAll<HTMLElement>("[data-held-file]")].filter(row => row.getAttribute("aria-busy") === "true").map(row => row.dataset.heldFile);
+const toastText = () => document.querySelector('[data-testid="toast"]')?.textContent ?? null;
+const assignedTo = (name: string) => spanish.settings.whatsapp.held.assigned.replace("{{business}}", name);
+type HappyWindow = Window & { happyDOM: { settings: { device: { prefersReducedMotion: string } } } };
+
+/** Records each motion the rows play; the test finishes each one by hand. */
+function recordMotion(reduced: boolean) {
+  const motions: { frames: Keyframe[]; duration: number; easing: string; finish: () => void; cancelled: boolean }[] = [];
+  const animate = Element.prototype.animate;
+  const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+  const device = (window as unknown as HappyWindow).happyDOM.settings.device;
+  device.prefersReducedMotion = reduced ? "reduce" : "no-preference";
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 132 });
+  Element.prototype.animate = function (frames: Keyframe[], options: KeyframeAnimationOptions) {
+    const ended = Promise.withResolvers<Animation>();
+    const animation = { finished: ended.promise, cancel() { motion.cancelled = true; ended.reject(new DOMException("cancelled", "AbortError")); } } as unknown as Animation;
+    const motion = { frames, duration: Number(options.duration), easing: String(options.easing), finish: () => ended.resolve(animation), cancelled: false };
+    motions.push(motion);
+    return animation;
+  } as typeof animate;
+  const played = () => motions.map(({ frames, duration, easing }) => ({ frames, duration, easing }));
+  const finish = (index: number) => act(async () => motions[index].finish());
+  const restore = () => {
+    Element.prototype.animate = animate;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", height);
+    device.prefersReducedMotion = "no-preference";
+  };
+  return { motions, played, finish, restore };
+}
 
 test("a chosen eligible Business receives the held file only after confirmation", async () => {
   const { submitted, pending, view, counts } = await open();
@@ -91,13 +122,64 @@ test("a chosen eligible Business receives the held file only after confirmation"
   await click(option(businesses[0].name));
   await click(button("Asignar"));
   expect(submitted).toEqual([{ business_id: "0" }]);
-  expect(button("Asignar").getAttribute("aria-busy")).toBe("true");
-  expect(document.body.textContent).toContain("El documento no trae RNC del comprador");
+  expect([shownRows(), toastText()]).toEqual([[], null]);
   view.files = [];
   await act(async () => pending.resolve(new Response(null, { status: 204 })));
   expect(document.activeElement?.textContent).toBe("Todo al día");
   expect(counts.at(-1)).toBe(0);
-  expect(document.body.textContent).toContain("Archivo asignado a Taller de prueba.");
+  expect(toastText()).toBe(assignedTo("Taller de prueba"));
+});
+
+test("the assigned row fades and slides, then folds from its measured height, and the toast waits for the fold", async () => {
+  const motion = recordMotion(false);
+  try {
+    const { pending, view } = await open([held("no_buyer_rnc"), held("no_match")], [businesses[0]]);
+    await click([...document.querySelectorAll("button")].filter(node => node.textContent === "Asignar")[0]);
+    expect(motion.played()).toEqual([
+      { frames: [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(8px)" }], duration: 150, easing: "ease-out" },
+    ]);
+    expect(shownRows()).toEqual(["no_buyer_rnc", "no_match"]);
+    await motion.finish(0);
+    expect(motion.played().slice(1)).toEqual([
+      { frames: [{ height: "132px", overflow: "hidden" }, { height: "0px", paddingBlock: "0px", overflow: "hidden" }], duration: 260, easing: "cubic-bezier(.2,0,0,1)" },
+    ]);
+    view.files = [held("no_match")];
+    await act(async () => pending.resolve(new Response(null, { status: 204 })));
+    expect([document.querySelectorAll("[data-held-file]").length, toastText()]).toEqual([2, null]);
+    await motion.finish(1);
+    expect([shownRows(), toastText(), motion.motions.some(played => played.cancelled)]).toEqual([["no_match"], assignedTo("Taller de prueba"), false]);
+  } finally { motion.restore(); }
+});
+
+test("with reduced motion the assigned row only fades, briefly", async () => {
+  const motion = recordMotion(true);
+  try {
+    await open([held("no_buyer_rnc")], [businesses[0]]);
+    await click(button("Asignar"));
+    expect(motion.played()).toEqual([{ frames: [{ opacity: 1 }, { opacity: 0 }], duration: 120, easing: "ease-out" }]);
+    await motion.finish(0);
+    expect([motion.motions.length, shownRows()]).toEqual([1, []]);
+  } finally { motion.restore(); }
+});
+
+test("a refusal during the exit brings the row back as it was, with the failure line and no toast", async () => {
+  const motion = recordMotion(false);
+  try {
+    const { pending, network } = await open([held("no_buyer_rnc")], [businesses[0]]);
+    await click(button("Asignar"));
+    network.next = Promise.withResolvers<Response>().promise;
+    await act(async () => pending.resolve(new Response(null, { status: 500 })));
+    expect([shownRows(), failureLine(), toastText(), motion.motions.map(played => played.cancelled)]).toEqual([["no_buyer_rnc"], spanish.settings.whatsapp.problem_failed, null, [true]]);
+  } finally { motion.restore(); }
+});
+
+test("only the row being assigned says it is busy, and only until the request ends", async () => {
+  const { pending } = await open([held("no_buyer_rnc"), held("no_match")], [businesses[0]]);
+  expect(busyRows()).toEqual([]);
+  await click([...document.querySelectorAll("button")].filter(node => node.textContent === "Asignar")[0]);
+  expect(busyRows()).toEqual(["no_buyer_rnc"]);
+  await act(async () => pending.resolve(new Response(null, { status: 500 })));
+  expect([busyRows(), shownRows()]).toEqual([[], ["no_buyer_rnc", "no_match"]]);
 });
 
 test("a lost grant leaves the file and removes that Business from the next picker", async () => {
@@ -105,8 +187,10 @@ test("a lost grant leaves the file and removes that Business from the next picke
   await click(button("Elige un negocio"));
   await click(option(businesses[1].name));
   await click(button("Asignar"));
+  expect(shownRows()).toEqual([]);
   view.receiving_businesses = [businesses[0], businesses[2]];
   await act(async () => pending.resolve(Response.json({ code: "business_permission_denied" }, { status: 403 })));
+  expect([shownRows(), toastText()]).toEqual([["no_buyer_rnc"], null]);
   expect(document.querySelector('[role="alert"]')?.textContent).toBe(spanish.workspace_setup_preview.upload_denied);
   expect(button("Asignar").disabled).toBe(true);
   await click(document.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!);
@@ -160,6 +244,22 @@ test("the phone opens a content-fit sheet and choosing moves focus to Assign", a
   } finally {
     window.innerWidth = originalWidth;
   }
+});
+
+test("a file the server calls busy stays out until the list read, and comes back if the read still has it", async () => {
+  const motion = recordMotion(false);
+  try {
+    const { pending, network } = await open([held("no_match")], [businesses[0]]);
+    await click(button("Asignar"));
+    await motion.finish(0);
+    await motion.finish(1);
+    const read = Promise.withResolvers<Response>();
+    network.next = read.promise;
+    await act(async () => pending.resolve(Response.json({ code: "document_busy" }, { status: 409 })));
+    expect([shownRows(), failureLine()]).toEqual([[], null]);
+    await act(async () => read.resolve(Response.json({ files: [held("no_match")], receiving_businesses: [businesses[0]] })));
+    expect([shownRows(), failureLine(), toastText(), motion.motions.map(played => played.cancelled)]).toEqual([["no_match"], null, null, [true, true]]);
+  } finally { motion.restore(); }
 });
 
 test("a read starting after selection reconciles the pending file out of the list", async () => {
@@ -348,7 +448,7 @@ test("a change's read that lands keeps the failure line of the person's own assi
   const { pending, network } = await open([held("no_buyer_rnc")], [businesses[0]]);
   await click(button("Asignar"));
   await act(async () => pending.resolve(new Response(null, { status: 500 })));
-  expect([network.lists, failureLine()]).toEqual([2, spanish.settings.whatsapp.problem_failed]);
+  expect([network.lists, failureLine(), shownRows(), toastText()]).toEqual([2, spanish.settings.whatsapp.problem_failed, ["no_buyer_rnc"], null]);
 
   await act(async () => noticesChanged());
   expect([network.lists, failureLine()]).toEqual([3, spanish.settings.whatsapp.problem_failed]);

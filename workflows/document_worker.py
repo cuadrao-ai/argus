@@ -26,9 +26,13 @@ from argus.domain.db_timing import TimedConnectionPool
 from argus.domain.ingestion.documents.config import load_document_job_settings
 from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.domain.ingestion.documents.worker import DocumentWorker
-from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
+from argus.domain.ingestion.whatsapp.config import (
+    load_whatsapp_settings,
+    validate_whatsapp_startup,
+)
 from argus.domain.ingestion.whatsapp.document_step import FailureReplyUpkeep
 from argus.domain.ingestion.whatsapp.held import HeldFileExpiry
+from argus.domain.ingestion.whatsapp.landing import land_owed
 from argus.domain.ingestion.whatsapp.reactions import (
     PostgresReactions,
     SavedFiles,
@@ -146,8 +150,14 @@ async def serve() -> None:
             reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
         )
         upkeep = in_turn(purge_pass.tick, ReadResume(service).tick, replies.cleanup)
+        landing = load_whatsapp_settings().intake_enabled
         await DocumentWorker(
-            service, settings, upkeep, scheduled_upkeep=replies.send_due, wake=wake
+            service,
+            settings,
+            upkeep,
+            scheduled_upkeep=replies.send_due,
+            wake=wake,
+            land=partial(land_owed, service) if landing else None,
         ).run(stop)
 
 

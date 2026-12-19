@@ -122,6 +122,10 @@ def test_preview_only_while_held_by_sender_and_never_dispatches_a_read(
     assert assign.status_code == 204, assign.text
     assert client.get(LIST).json()["files"] == []
     assert client.get(file["preview_url"]).status_code == 404
+    # The answer does not wait for the landing, which hands the read over.
+    assert adopt.counts(sender) == (int(at_limit), 1)
+    [landed] = sender.files.list_for_user(sender.owner)
+    assert adopt.land(sender.service, sender.owner, landed.assigned_connection_id)
     assert sender.extractor.calls == 1 and adopt.counts(sender) == (1, int(at_limit))
 
 
