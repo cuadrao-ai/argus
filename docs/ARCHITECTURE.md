@@ -1289,7 +1289,12 @@ owner's path are the copy, also when the held copy is gone.
 The worker makes a landing pass (`land_owed`) on three triggers and has no
 timer for it: its own start, each notification, and the existing sweep when it
 first meets a queued file with no bytes and no job. A pass lists the files
-that wait in one statement and tries each one once. Every pass runs on the
+that wait in one statement and tries each one once. Storage that refuses a
+file ends the pass's tries: the files after it stay owed and still count as
+found, so the pass holds no lock through a storage outage file after file.
+The copy stays under the owner's locks, because an erase of the owner's
+objects takes the same lock and could otherwise remove bytes the landing then
+marks as there. Every pass runs on the
 sweep's task, in turn with the sweep (`LandingPasses` and `_rest` in
 `documents/jobs.py`), so a pass adds no thread and the worker pool stays at
 one connection for each read plus one. With WhatsApp intake off the worker
@@ -1297,9 +1302,14 @@ makes no pass at its start.
 
 No clock ends an owed landing. The sweep's dispatch window settles only a
 queued file with no bytes that no assignment staged, which is a capture that
-died before its bytes arrived. A landing that fails (storage is down, a lock
-is held) stays owed, the next pass tries it again, and each try logs one
-line. The sweep skips the files its pass found waiting without reading them.
+died before its bytes arrived. A landing that waits (storage, the database
+or a lock is not there) stays owed, the next pass tries it again, and each
+try logs one line. Any other error fails the landing for good: in a second
+transaction the file is left saved and unread with the error's code, or
+`document_delivery_failed` when it names none, like a refused landing. No pass tries
+it again, and the same bytes can arrive again. The sweep makes one pass and
+skips the files it found waiting without reading them. A pass that cannot list
+them leaves every staged file to the next sweep.
 The only unavailable end is inside the landing: the held copy is gone and
 the owner's path does not hold the bytes. Then the file ends as
 `document_source_unavailable`.

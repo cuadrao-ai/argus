@@ -8,7 +8,8 @@ the bytes inside the bucket, then places the reading the file already has, or
 queues the file's first read. The Business file as ``assign`` staged it is the
 only mark that a landing is owed (``held.OWED``): the landing's commit ends
 it, so a crash or a deploy resumes the landing and nothing lands twice. Only
-bytes that are gone end one as unavailable.
+bytes that are gone end one as unavailable, and a landing that fails for good
+leaves the file saved and unread.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import psycopg
 from loguru import logger
 
 from argus.domain.business.authority import ActionError
@@ -46,6 +48,8 @@ if TYPE_CHECKING:
 
 #: Files one statement lists for a pass.
 PAGE = 20
+#: The reason a Business file waits saved after a landing that failed for good.
+LANDING_FAILED = "document_delivery_failed"
 
 
 def assign(
@@ -115,26 +119,25 @@ def assign(
 
 
 def land_owed(service: DocumentsService, page: int = PAGE) -> set[str]:
-    """Try each assigned file that waits, once. Returns the Business files the
-    pass found waiting, landed or not."""
+    """Try each assigned file that waits, once, and none after storage is down.
+    Returns the Business files the pass found waiting, landed or not."""
     found: set[str] = set()
     if not isinstance(service.store, PostgresDocumentStore):
         return found
-    files, after = PostgresHeldFiles(service.store), None
+    files, after, storage_down = PostgresHeldFiles(service.store), None, False
     while True:
         waiting = files.unlanded(page, after)
         for user_id, connection_id, since in waiting:
             found.add(connection_id)
-            try:
-                land(service, user_id, connection_id)
-            except Exception as error:
-                capture_exception(error, job="whatsapp_landing")
-                logger.warning(
-                    "whatsapp_landing_failed connection_id={} failure_mode={}",
-                    connection_id,
-                    type(error).__name__,
-                )
             after = (since, connection_id)
+            if storage_down:
+                continue
+            try:
+                waited = _attempt(service, user_id, connection_id)
+            except Exception as error:
+                _failed(error, connection_id)
+            else:
+                storage_down = isinstance(waited, SourceStorageUnavailable)
         if len(waiting) < page:
             return found
 
@@ -157,9 +160,16 @@ def land_first(service: DocumentsService, connection_id: str) -> None:
 
 def land(service: DocumentsService, user_id: str, connection_id: str) -> bool:
     """Place one assigned file in its Business, once. False leaves the landing
-    owed: storage or a lock was not there, and a later pass tries again."""
-    from argus.domain.ingestion.documents.service import DocumentServiceError
+    owed: storage, the database or a lock was not there, and a later pass
+    tries again."""
+    return _attempt(service, user_id, connection_id) is None
 
+
+def _attempt(
+    service: DocumentsService, user_id: str, connection_id: str
+) -> Exception | None:
+    """Land one assigned file, or settle it when its landing failed for good.
+    The error that leaves the landing owed, if one did."""
     assert isinstance(service.store, PostgresDocumentStore)
     files = PostgresHeldFiles(service.store)
     try:
@@ -167,16 +177,85 @@ def land(service: DocumentsService, user_id: str, connection_id: str) -> bool:
             if row is not None:
                 # A landing recovers only inside the savepoints it marks itself.
                 _land(service.on_connection(db, recovers=False), db, row, held, owner)
-    except (SourceStorageUnavailable, DocumentServiceError) as error:
-        if isinstance(error, DocumentServiceError) and not error.retryable:
+    except Exception as error:
+        if _waits(error):
+            logger.warning(
+                "whatsapp_landing_waits connection_id={} failure_mode={}",
+                connection_id,
+                getattr(error, "code", type(error).__name__),
+            )
+            return error
+        _failed(error, connection_id)
+        _give_up(service, files, user_id, connection_id, error)
+    return None
+
+
+def _waits(error: Exception) -> bool:
+    """Whether a landing that raised ``error`` can land on a later try."""
+    return getattr(error, "retryable", False) is True or isinstance(
+        error, (SourceStorageUnavailable, psycopg.OperationalError)
+    )
+
+
+def _failed(error: Exception, connection_id: str) -> None:
+    capture_exception(error, job="whatsapp_landing")
+    logger.warning(
+        "whatsapp_landing_failed connection_id={} failure_mode={}",
+        connection_id,
+        type(error).__name__,
+    )
+
+
+def _give_up(
+    service: DocumentsService,
+    files: PostgresHeldFiles,
+    user_id: str,
+    connection_id: str,
+    error: Exception,
+) -> None:
+    """The Business file waits saved and unread with the failure's code, as a
+    refused landing does, so no pass tries it again."""
+    code = getattr(error, "code", None)
+    with files.landing(user_id, connection_id) as (db, row, _, owner):
+        if row is None:
+            return
+        scoped = service.on_connection(db, recovers=False)
+        staged = _staged(scoped, db, row, owner)
+        if staged is not None:
+            scoped._update(
+                owner,
+                staged[1],
+                status="saved",
+                consent=False,
+                error_code=code if isinstance(code, str) else LANDING_FAILED,
+            )
+
+
+def _staged(
+    scoped: DocumentsService, db: Any, row: HeldFile, owner: str
+) -> tuple[SourceConnection, DocumentDraft] | None:
+    """The Business file as the assignment staged it, under the owner's locks.
+    None once it was deleted or settled."""
+    from argus.domain.ingestion.documents.service import DocumentServiceError
+
+    target, space = row.assigned_connection_id, row.assigned_space_id
+    assert target is not None and space is not None
+    lock_owner(db, owner)
+    lock_sources(db, owner)
+    try:
+        connection = scoped._connection(owner, target, scope=BusinessSpace(space))
+        draft = scoped._stored_draft(connection)
+    except ConnectionNotFound:
+        return None
+    except DocumentServiceError as error:
+        if error.code not in ("document_disconnected", "document_source_unavailable"):
             raise
-        logger.warning(
-            "whatsapp_landing_waits connection_id={} failure_mode={}",
-            connection_id,
-            getattr(error, "code", type(error).__name__),
-        )
-        return False
-    return True
+        # The Business file was deleted while it waited.
+        return None
+    if draft.status != "queued" or draft.source_available:
+        # Not the file the assignment staged: someone settled it since.
+        return None
+    return connection, draft
 
 
 def _land(
@@ -184,24 +263,11 @@ def _land(
 ) -> None:
     from argus.domain.ingestion.documents.service import DocumentServiceError
 
-    target, space = row.assigned_connection_id, row.assigned_space_id
-    assert target is not None and space is not None
-    scope = BusinessSpace(space)
-    lock_owner(db, owner)
-    lock_sources(db, owner)
-    try:
-        connection = scoped._connection(owner, target, scope=scope)
-        draft = scoped._stored_draft(connection)
-    except ConnectionNotFound:
+    staged = _staged(scoped, db, row, owner)
+    if staged is None:
         return
-    except DocumentServiceError as error:
-        if error.code not in ("document_disconnected", "document_source_unavailable"):
-            raise
-        # The Business file was deleted while it waited.
-        return
-    if draft.status != "queued" or draft.source_available:
-        # Not the file the assignment staged: someone settled it since.
-        return
+    connection, draft = staged
+    target = connection.id
     if held is None or not _copy(scoped, owner, held):
         scoped._update(
             owner,

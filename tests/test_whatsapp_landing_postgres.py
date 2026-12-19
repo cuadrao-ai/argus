@@ -15,6 +15,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from argus.api.documents import dispatch_preparation
+from argus.domain.ingestion.documents import jobs as preparation
 from argus.domain.ingestion.documents.config import DocumentJobSettings
 from argus.domain.ingestion.documents.jobs import DISPATCH_WINDOW, PreparationJobs
 from argus.domain.ingestion.documents.objects import (
@@ -85,6 +86,14 @@ def read_file(sender, content=None):
 
 def down(*args, **kwargs):
     raise SourceStorageUnavailable("down")
+
+
+class WorkerKilled(BaseException):
+    """A stop that no ``except Exception`` sees, as a killed worker's is."""
+
+
+def killed(*args, **kwargs):
+    raise WorkerKilled("worker killed")
 
 
 def upload_to_business(sender, content):
@@ -187,17 +196,27 @@ def test_the_landing_copies_inside_the_bucket_and_builds_the_record_once(sender)
     assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
 
 
-def test_a_landing_that_dies_midway_leaves_no_half_record_and_resumes(sender, monkeypatch):
+@pytest.mark.parametrize(
+    "death",
+    [WorkerKilled("worker killed"), psycopg.OperationalError("connection lost")],
+    ids=["worker killed", "database gone"],
+)
+def test_a_landing_that_dies_midway_leaves_no_half_record_and_resumes(
+    sender, monkeypatch, death
+):
     row = read_file(sender)
     result = answer(sender, row)
     with monkeypatch.context() as patch:
 
         def die(*args, **kwargs):
-            raise RuntimeError("worker killed")
+            raise death
 
         patch.setattr(type(sender.service), "_finish_read", die)
-        with pytest.raises(RuntimeError):
-            landing.land(sender.service, sender.owner, result.connection_id)
+        if isinstance(death, WorkerKilled):
+            with pytest.raises(WorkerKilled):
+                landing.land(sender.service, sender.owner, result.connection_id)
+        else:
+            assert not landing.land(sender.service, sender.owner, result.connection_id)
     draft, reading = business_file(sender, result.connection_id)
     assert reading and not draft.source_available
     assert marker(sender, row) == ("assigned", False)
@@ -354,7 +373,9 @@ def test_storage_down_past_the_window_keeps_the_landing_owed_until_it_returns(
     assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
 
 
-def test_a_sweep_tries_each_waiting_file_once_from_one_list(sender, monkeypatch):
+def test_a_sweep_lists_waiting_files_once_and_stops_at_storage_that_is_down(
+    sender, monkeypatch
+):
     monkeypatch.setenv("CUADRAO_WHATSAPP_HELD_READS_PER_DAY", "5")
     rows = [read_file(sender) for _ in range(3)]
     for row in rows:
@@ -391,9 +412,31 @@ def test_a_sweep_tries_each_waiting_file_once_from_one_list(sender, monkeypatch)
         logger.remove(sink)
 
     assert asked == {"unlanded": 1, "draft": 1}
-    assert len(tried) == len(set(tried)) == 3
-    assert sum("whatsapp_landing_waits" in line for line in logged) == 3
+    assert len(tried) == 1, "the pass ends at the first file storage refuses"
+    assert sum("whatsapp_landing_waits" in line for line in logged) == 1
     assert [marker(sender, row) for row in rows] == [("assigned", False)] * 3
+    assert len(landing.land_owed(sender.service)) == 3 and len(tried) == 2
+
+
+def test_a_pass_that_raises_runs_once_a_sweep_and_ends_no_waiting_file(sender, monkeypatch):
+    monkeypatch.setenv("CUADRAO_WHATSAPP_HELD_READS_PER_DAY", "5")
+    rows = [read_file(sender) for _ in range(3)]
+    results = [answer(sender, row) for row in rows]
+    passes = []
+
+    def broken(service):
+        passes.append(service)
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr(preparation, "land_owed", broken)
+    sender.now += DISPATCH_WINDOW + timedelta(seconds=1)
+    PreparationJobs(sender.service).sweep()
+
+    assert len(passes) == 1
+    assert [marker(sender, row) for row in rows] == [("assigned", False)] * 3
+    assert {
+        business_file(sender, result.connection_id)[0].status for result in results
+    } == {"queued"}
 
 
 @pytest.mark.parametrize("limit", [50, 1], ids=["one list", "a list the waiting file fills"])
@@ -451,6 +494,41 @@ def test_a_landing_finds_the_bytes_under_the_owner_when_the_held_copy_is_gone(se
     draft, reading = business_file(sender, result.connection_id)
     assert not reading and (draft.status, draft.source_available) == ("review_ready", True)
     assert marker(sender, row) == ("assigned", True) and records(sender) == 1
+
+
+def test_a_landing_that_fails_for_good_settles_once_and_the_bytes_upload_again(
+    sender, monkeypatch
+):
+    content = b"%PDF-" + uuid4().bytes
+    row = read_file(sender, content)
+    result = answer(sender, row)
+    failures = []
+
+    def broken(*args, **kwargs):
+        failures.append(args)
+        raise ValueError("no record fits")
+
+    monkeypatch.setattr(type(sender.service), "_rebind_batch", broken)
+    assert landing.land_owed(sender.service) == {result.connection_id}
+    assert landing.land_owed(sender.service) == set()
+    assert len(failures) == 1
+
+    draft, reading = business_file(sender, result.connection_id)
+    assert not reading and (draft.status, draft.consent, draft.error_code) == (
+        "saved",
+        False,
+        "document_delivery_failed",
+    )
+    assert marker(sender, row) == ("assigned", True) and records(sender) == 0
+
+    again = upload_to_business(sender, content)
+    assert (again.connection_id, again.replayed, again.status) == (
+        result.connection_id,
+        True,
+        "saved",
+    )
+    assert business_file(sender, result.connection_id)[0].source_available
+    assert len(failures) == 1 and records(sender) == 0
 
 
 def test_the_same_bytes_uploaded_while_a_landing_waits_use_the_saved_read(sender):
@@ -651,10 +729,8 @@ def test_the_pool_gets_every_connection_back_as_it_lent_it(sender, monkeypatch):
         )
     result = answer(sender, row)
     with monkeypatch.context() as patch:
-        patch.setattr(
-            type(sender.service), "_finish_read", lambda *args: 1 / 0
-        )
-        with pytest.raises(ZeroDivisionError):
+        patch.setattr(type(sender.service), "_finish_read", killed)
+        with pytest.raises(WorkerKilled):
             landing.land(sender.service, sender.owner, result.connection_id)
     assert landing.land(sender.service, sender.owner, result.connection_id)
 

@@ -137,11 +137,23 @@ class OwedLandings:
         self.service = service
         self.found: set[str] = set()
         self.passed = False
+        self.unknown = False
 
-    def try_each_once(self) -> None:
-        """Make this sweep's landing pass, unless it already made it."""
+    def owes(self, connection_id: str) -> bool:
+        """Whether the sweep leaves this staged file to its landing. Makes the
+        sweep's one landing pass first; a pass that failed leaves every staged
+        file to the next sweep."""
         if not self.passed:
-            self.passed, self.found = True, land_owed(self.service)
+            self.passed = True
+            try:
+                self.found = land_owed(self.service)
+            except Exception as error:
+                self.unknown = True
+                capture_exception(error, job="whatsapp_landing")
+                logger.warning(
+                    "whatsapp_landing_pass_failed failure_mode={}", type(error).__name__
+                )
+        return self.unknown or connection_id in self.found
 
 
 @dataclass
@@ -246,11 +258,8 @@ class PreparationJobs:
         if draft is None:
             return
         if draft.status == "queued" and not draft.source_available:
-            if job is None:
-                owed = owed or OwedLandings(self.service)
-                owed.try_each_once()
-                if connection_id in owed.found:
-                    return
+            if job is None and (owed or OwedLandings(self.service)).owes(connection_id):
+                return
             if (
                 draft.updated_at + DISPATCH_WINDOW <= now
                 and not lease_live(connection, now)
