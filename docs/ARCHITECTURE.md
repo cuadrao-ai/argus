@@ -1260,9 +1260,10 @@ never read gets its first read queued instead. A crash or a deploy rolls the
 transaction back and the next pass lands the file once. A refusal (reading
 turned off, a lost grant) leaves the file in the Business unread with its
 reason. The worker lands on two triggers and has no timer for it: the
-notification, and the existing sweep, which asks `owed` only for a queued file
-with no bytes and no job. A landing that still fails when the dispatch window
-closes ends as `document_source_unavailable`, as a web capture does. When the
+notification, and the existing sweep, which calls `land_if_owed` only for a
+queued file with no bytes and no job. A landing that still fails when the
+dispatch window closes ends as `document_source_unavailable`, as a web capture
+does, and the sweep closes its mark. When the
 Business already holds the same bytes, the request keeps the older one-step
 path (`_adopt_locked`) and the row is landed at once.
 
