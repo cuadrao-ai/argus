@@ -61,7 +61,7 @@ from argus.domain.ingestion.documents.service import (
 )
 from argus.domain.ingestion.documents.store import DocumentStore
 from argus.domain.ingestion.whatsapp.held import finish_failed_write
-from argus.domain.ingestion.whatsapp.landing import owed
+from argus.domain.ingestion.whatsapp.landing import land_if_owed
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -190,7 +190,7 @@ class PreparationJobs:
             return
         if draft.status == "queued" and not draft.source_available:
             late = draft.updated_at + DISPATCH_WINDOW <= now
-            if job is None and not late and owed(self.service, connection_id):
+            if job is None and not late and land_if_owed(self.service, connection_id):
                 # An assigned WhatsApp file: its landing has until the window ends.
                 return
             if (
@@ -204,6 +204,9 @@ class PreparationJobs:
                     "document_read_failed connection_id={} code=document_source_unavailable",
                     connection_id,
                 )
+                if job is None:
+                    # A settled file owes no landing: this only closes its mark.
+                    land_if_owed(self.service, connection_id)
             return
         if draft.status in {"queued", "preparing"}:
             if read_expired(draft, job, connection, now):

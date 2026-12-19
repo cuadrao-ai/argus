@@ -1624,8 +1624,7 @@ class DocumentsService:
 
     def adopt(self, *, user_id: str, held_id: str, business_id: str) -> DocumentOutcome:
         """Assign a sender's retained file under their current Business grant.
-        The answer does not wait for the Business record: the documents worker
-        lands the file (``whatsapp.landing``)."""
+        The documents worker lands it after the answer (``whatsapp.landing``)."""
         from argus.domain.ingestion.whatsapp import landing
         from argus.domain.ingestion.whatsapp.senders import assignable, postgres_senders
 
@@ -1652,11 +1651,10 @@ class DocumentsService:
             result = landing.assign(self, db, row, held, proof)
             if result is None:
                 # The Business already holds these bytes: its own file decides.
-                grant = next(
-                    g
-                    for g in postgres_senders(db).eligible_businesses(user_id)
-                    if g.space_id == business_id
-                )
+                grants = postgres_senders(db).eligible_businesses(user_id)
+                grant = next((g for g in grants if g.space_id == business_id), None)
+                if grant is None:
+                    raise DocumentServiceError("business_permission_denied")
                 result, _ = self.on_connection(db)._adopt_locked(db, row, grant)
         if not result.replayed and held is not None:
             self._report_whatsapp_arrival(held.draft, user_id, business_id)

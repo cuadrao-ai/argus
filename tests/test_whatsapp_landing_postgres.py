@@ -96,7 +96,6 @@ def test_assign_answers_with_the_file_shown_as_reading_and_nothing_else_done(sen
         False,
     )
     assert records(sender) == 0 and adopt.counts(sender) == (0, 1)
-    # A second click finds the same file and writes nothing more.
     again = answer(sender, row)
     assert (again.connection_id, again.replayed) == (result.connection_id, True)
 
@@ -125,7 +124,6 @@ def test_the_landing_copies_inside_the_bucket_and_builds_the_record_once(sender)
     assert marker(sender, row) == ("assigned", True)
     assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
     assert sender.extractor.calls == 1
-    # Nothing is owed, so a second landing changes nothing.
     assert landing.land(sender.service, sender.owner, result.connection_id)
     assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
 
@@ -164,6 +162,16 @@ def test_two_workers_land_one_file_once(sender):
     assert done == [True, True]
     assert records(sender) == 1 and adopt.counts(sender) == (1, 0)
     assert marker(sender, row) == ("assigned", True)
+
+
+def test_a_pass_lands_more_files_than_one_page_lists(sender, monkeypatch):
+    monkeypatch.setenv("CUADRAO_WHATSAPP_HELD_READS_PER_DAY", "5")
+    rows = [read_file(sender) for _ in range(3)]
+    for row in rows:
+        answer(sender, row)
+    assert landing.land_owed(sender.service, page=2) >= 3
+    assert [marker(sender, row) for row in rows] == [("assigned", True)] * 3
+    assert records(sender) == 3
 
 
 def test_storage_that_is_down_keeps_the_landing_owed(sender, monkeypatch):
@@ -251,8 +259,6 @@ def test_a_landing_that_never_succeeds_ends_visibly_when_the_window_closes(
         "needs_attention",
         "document_source_unavailable",
     )
-    # The settled file owes nothing: the next pass only closes the marker.
-    assert landing.land(sender.service, sender.owner, result.connection_id)
     assert marker(sender, row) == ("assigned", True) and records(sender) == 0
 
 
@@ -336,7 +342,6 @@ async def test_a_notification_lands_the_file_and_an_idle_worker_never_looks(
     stop = asyncio.Event()
     running = asyncio.create_task(worker.run(stop))
     try:
-        # Several idle polls pass and the worker never asks what waits.
         await asyncio.sleep(2.5)
         assert passes == []
         row = await asyncio.to_thread(read_file, sender)

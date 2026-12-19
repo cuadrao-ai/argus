@@ -9,7 +9,7 @@ from psycopg import Error
 
 from argus.domain.db_timing import connect_document_listener
 
-#: A sender calls ``pg_notify`` on it in the transaction that queues the work.
+#: Notified with ``pg_notify`` in the transaction that queues the work.
 CHANNEL = "cuadrao_document_jobs"
 CLOSE_SECONDS = 1.0
 CANCEL_RETRY_SECONDS = 0.05
@@ -45,7 +45,7 @@ class DocumentWake:
     async def _listen(self) -> None:
         try:
             async with await connect_document_listener(self.database_url) as connection:
-                await connection.execute(f"LISTEN {CHANNEL}")
+                await connection.execute("LISTEN cuadrao_document_jobs")
                 async for _ in connection.notifies():
                     self.notified.set()
         except (Error, OSError) as error:

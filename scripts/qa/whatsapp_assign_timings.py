@@ -1,10 +1,12 @@
-"""What assigning one held WhatsApp file costs, in its two steps: the request
-that answers the person (``DocumentsService.adopt``) and the worker's landing
-(``whatsapp.landing.land``). For each: database round trips, storage calls
-and bytes moved, wall time and how long the locks are held, by step, on real
-Postgres with the test object store. ``--db-ms`` is added to every database
-round trip and ``--storage-ms`` to every storage call, plus ``--mib-ms`` for
-each MiB a call moves, as a hosted database and bucket would. Written as JSON.
+"""What assigning one held WhatsApp file costs, in the request and in the landing.
+
+The request answers the person (``DocumentsService.adopt``). The landing runs
+in the worker (``whatsapp.landing.land``). For each: database round trips,
+storage calls and bytes moved, wall time and how long the locks are held, by
+step, on real Postgres with the test object store. ``--db-ms`` is added to
+every database round trip and ``--storage-ms`` to every storage call, plus
+``--mib-ms`` for each MiB a call moves, as a hosted database and bucket would.
+Written as JSON.
 
 Needs a throwaway local database exported as ``ARGUS_DISPOSABLE_DATABASE_URL``:
 
@@ -51,10 +53,8 @@ __all__ = ["actions", "desk", "pool", "sender", "users"]
 
 
 class CountingDatabase(DistantDatabase):
-    """Counts each connection's round trips on the wire: the database ends
-    every one with a ReadyForQuery message, however many statements the
-    client sent together. Connections are told apart by the client's port.
-    Clients connect unencrypted, so every byte it answers is a message."""
+    """Counts each connection's round trips: the database ends every one with a
+    ReadyForQuery message. Clients connect unencrypted, so its answers parse."""
 
     def __init__(self, dsn: str) -> None:
         super().__init__(dsn)
@@ -104,7 +104,7 @@ def pool(distant):  # noqa: ANN001, ANN201
 
 MIB = 1024 * 1024
 #: The step a database round trip or a storage call belongs to: the innermost
-#: of these functions on its stack. Steps the code no longer has stay at zero.
+#: of these functions on its stack.
 STEPS = {
     "assigning": "assign: transaction, sender locks, held file",
     "assignable": "assign: sender's proof for the Business",
@@ -115,7 +115,6 @@ STEPS = {
     "assign": "assign: Business owner locks",
     "landing": "land: transaction, sender locks, held file",
     "_copy": "land: copy the bytes",
-    "publish_capture": "land: copy the bytes",
     "_settle_held_charge": "land: read counter",
     "bind_preparation": "land: bind the read",
     "record_dispatch_preparation": "land: queue the first read",

@@ -81,10 +81,10 @@ class CopyBucket(PagedBucket):
     already there a 409, each raised as the client raises it."""
 
     def copy(self, from_path: str, to_path: str) -> dict:
-        if from_path not in self.paths:
-            raise StorageApiError("Object not found", "not_found", 404)
         if to_path in self.paths:
             raise StorageApiError("The resource already exists", "Duplicate", "409")
+        if from_path not in self.paths:
+            raise StorageApiError("Object not found", "not_found", 404)
         self.paths.add(to_path)
         return {"Key": to_path}
 
@@ -100,7 +100,6 @@ class CopyBucket(PagedBucket):
         ({"a"}, "created"),
         ({"a", "b"}, "present"),
         (set(), "missing"),
-        # A refused copy does not say that its source is there.
         ({"b"}, "missing"),
     ],
 )

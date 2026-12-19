@@ -20,7 +20,6 @@ from argus.domain.ingestion.documents.models import (
     ExtractionResult,
 )
 from argus.domain.ingestion.whatsapp.held import HeldFile, held_files
-from argus.domain.ingestion.whatsapp.landing import land
 from argus.domain.owner_scope import BusinessSpace
 from faker import Faker
 
@@ -28,6 +27,7 @@ from tests.document_extractor_support import start_request
 from tests.document_reads_support import read_receipt
 from tests.ingestion import whatsapp_cases as cases
 from tests.ingestion.whatsapp_support import ALICE_PHONE, RECEIPT_PNG
+from tests.test_whatsapp_adopt_postgres import assigned as _assigned
 from tests.test_whatsapp_reactions_postgres import _second_business, _send
 from tests.test_whatsapp_receipt_read_postgres import (
     _rig,
@@ -119,18 +119,6 @@ def _file() -> bytes:
     return RECEIPT_PNG + fake.binary(length=16)
 
 
-def _assigned(documents, *, user_id: str, held_id: str, business_id: str):
-    """The request, then the worker's landing: the file as its Business holds it."""
-    answered = documents.adopt(user_id=user_id, held_id=held_id, business_id=business_id)
-    land(documents, user_id, answered.connection_id)
-    return documents.outcome(
-        user_id=documents.store.owner(connection_id=answered.connection_id),
-        connection_id=answered.connection_id,
-        scope=BusinessSpace(business_id),
-        replayed=answered.replayed,
-    )
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("code", "label"),
@@ -151,8 +139,8 @@ async def test_a_held_file_whose_read_was_refused_lands_in_the_business_it_is_as
     assert held.state == "held"
     business = str(actions[1].actor.space_id)
 
-    result = _assigned(world.documents,
-        user_id=world.alice, held_id=held.id, business_id=business
+    result = _assigned(
+        world.documents, user_id=world.alice, held_id=held.id, business_id=business
     )
 
     assert result.status == "needs_attention"
@@ -180,8 +168,8 @@ async def test_a_held_file_no_other_read_follows_lands_as_its_read_ended_and_is_
     assert held.state == "held"
     business = str(actions[1].actor.space_id)
 
-    result = _assigned(world.documents,
-        user_id=world.alice, held_id=held.id, business_id=business
+    result = _assigned(
+        world.documents, user_id=world.alice, held_id=held.id, business_id=business
     )
 
     assert result.status == "needs_attention"
@@ -369,8 +357,8 @@ async def test_a_held_invoice_still_lands_ready_for_review(
     held = await _held_read(world, _file())
     business = str(actions[1].actor.space_id)
 
-    result = _assigned(world.documents,
-        user_id=world.alice, held_id=held.id, business_id=business
+    result = _assigned(
+        world.documents, user_id=world.alice, held_id=held.id, business_id=business
     )
 
     draft = world.documents.store.draft(

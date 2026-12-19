@@ -27,6 +27,7 @@ from argus.domain.ingestion.documents.objects import (
 )
 from argus.domain.ingestion.documents.store_postgres import (
     PostgresDocumentStore,
+    RebuiltCopy,
     lock_sources,
 )
 from argus.domain.ingestion.documents.wake import CHANNEL
@@ -41,8 +42,8 @@ if TYPE_CHECKING:
     )
     from argus.domain.ingestion.whatsapp.senders import Assignable
 
-#: Files one wake lands before the worker goes back to its queue.
-PASS_LIMIT = 20
+#: Files one statement lists for a pass.
+PAGE = 20
 
 
 def assign(
@@ -97,7 +98,9 @@ def assign(
             created_at=now,
             updated_at=now,
         ),
-        rebuilt=(held.rebuilt_media_type, held.rebuilt_size_bytes, held.rebuilt_sha256)
+        rebuilt=RebuiltCopy(
+            held.rebuilt_media_type, held.rebuilt_size_bytes, held.rebuilt_sha256
+        )
         if held.rebuilt_path
         else None,
     )
@@ -109,27 +112,30 @@ def assign(
     return DocumentOutcome(target, False, 0, "queued")
 
 
-def land_owed(service: DocumentsService, limit: int = PASS_LIMIT) -> int:
-    """Land every assigned file that waits. Returns how many are done."""
+def land_owed(service: DocumentsService, page: int = PAGE) -> int:
+    """Try each assigned file that waits, once. Returns how many are done."""
     if not isinstance(service.store, PostgresDocumentStore):
         return 0
-    done = 0
-    for user_id, connection_id in PostgresHeldFiles(service.store).unlanded(limit):
-        try:
-            done += land(service, user_id, connection_id)
-        except Exception as error:
-            capture_exception(error, job="whatsapp_landing")
-            logger.warning(
-                "whatsapp_landing_failed connection_id={} failure_mode={}",
-                connection_id,
-                type(error).__name__,
-            )
-    return done
+    files, done, after = PostgresHeldFiles(service.store), 0, None
+    while True:
+        waiting = files.unlanded(page, after)
+        for user_id, connection_id, since in waiting:
+            try:
+                done += land(service, user_id, connection_id)
+            except Exception as error:
+                capture_exception(error, job="whatsapp_landing")
+                logger.warning(
+                    "whatsapp_landing_failed connection_id={} failure_mode={}",
+                    connection_id,
+                    type(error).__name__,
+                )
+            after = (since, connection_id)
+        if len(waiting) < page:
+            return done
 
 
-def owed(service: DocumentsService, connection_id: str) -> bool:
-    """Whether this Business file waits for an assigned file. The sweep asks
-    before it settles a queued file that has no bytes, and this lands it."""
+def land_if_owed(service: DocumentsService, connection_id: str) -> bool:
+    """Land the assigned file this Business file waits for. False: none waits."""
     if not isinstance(service.store, PostgresDocumentStore):
         return False
     sender = PostgresHeldFiles(service.store).owing(connection_id)
@@ -179,13 +185,17 @@ def _land(
     try:
         connection = scoped._connection(owner, target, scope=scope)
         draft = scoped._stored_draft(connection)
-    except (ConnectionNotFound, DocumentServiceError):
+    except ConnectionNotFound:
+        return
+    except DocumentServiceError as error:
+        if error.code not in ("document_disconnected", "document_source_unavailable"):
+            raise
         # The Business file was deleted while it waited.
         return
     if draft.status != "queued" or draft.source_available:
         # Not the file the assignment staged: someone settled it since.
         return
-    if held is None or not _copy(scoped, row.user_id, owner, held):
+    if held is None or not _copy(scoped, owner, held):
         scoped._update(
             owner,
             draft,
@@ -201,7 +211,6 @@ def _land(
     except (ActionError, DocumentServiceError) as error:
         if getattr(error, "retryable", False):
             raise
-        # The file stays in the Business, unread, with the reason it was refused.
         withdrawn = error.code == "document_reading_not_allowed"
         logger.warning(
             "whatsapp_landing_refused connection_id={} code={}", target, error.code
@@ -215,24 +224,18 @@ def _land(
         )
 
 
-def _copy(scoped: DocumentsService, user_id: str, owner: str, held: HeldSource) -> bool:
-    """Put the file's bytes under the Business owner, without moving them
-    through this process when storage can copy them. False: the source is gone."""
+def _copy(scoped: DocumentsService, owner: str, held: HeldSource) -> bool:
+    """Copy the file's bytes to the Business owner inside the bucket.
+    False: a source is gone."""
     objects, sha256 = scoped.store.objects, held.draft.sha256
-    wanted = [(held.source_path, "sealed", held.source_media_type)]
+    wanted = [(held.source_path, "sealed")]
     if held.rebuilt_path:
-        wanted.append((held.rebuilt_path, "rebuilt", held.rebuilt_media_type))
-    for path, kind, media_type in wanted:
+        wanted.append((held.rebuilt_path, "rebuilt"))
+    for path, kind in wanted:
         destination = source_path(user_id=owner, sha256=sha256, kind=kind)
         if path is None:
-            # A row from before stored objects keeps its bytes in the database.
-            content = scoped.store.source(
-                user_id=user_id, connection_id=held.draft.connection_id
-            )
-            if content is None:
-                return False
-            objects.put(destination, content, media_type or held.draft.media_type)
-        elif path == destination:
+            return False
+        if path == destination:
             if not objects.exists(path):
                 return False
         elif objects.copy(path, destination) == "missing":

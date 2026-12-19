@@ -81,18 +81,24 @@ def counts(sender):
         )
 
 
-def assign(sender, row, business=None):
+def assigned(documents, *, user_id: str, held_id: str, business_id: str):
     """The request, then the worker's landing: the file as its Business holds it."""
-    business = business or sender.space
-    answered = sender.service.adopt(
-        user_id=sender.owner, held_id=row.id, business_id=business
-    )
-    land(sender.service, sender.owner, answered.connection_id)
-    return sender.service.outcome(
-        user_id=sender.service.store.owner(connection_id=answered.connection_id),
+    answered = documents.adopt(user_id=user_id, held_id=held_id, business_id=business_id)
+    land(documents, user_id, answered.connection_id)
+    return documents.outcome(
+        user_id=documents.store.owner(connection_id=answered.connection_id),
         connection_id=answered.connection_id,
-        scope=BusinessSpace(business),
+        scope=BusinessSpace(business_id),
         replayed=answered.replayed,
+    )
+
+
+def assign(sender, row, business=None):
+    return assigned(
+        sender.service,
+        user_id=sender.owner,
+        held_id=row.id,
+        business_id=business or sender.space,
     )
 
 

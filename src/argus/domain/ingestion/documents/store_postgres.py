@@ -11,6 +11,7 @@ import hashlib
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from typing import NamedTuple
 
 from loguru import logger
 from psycopg import Connection
@@ -47,6 +48,14 @@ _LIVE_DOCUMENTS = (
     "and c.user_id=d.user_id where c.source='statement' "
     "and c.status <> 'disconnected'"
 )
+
+
+class RebuiltCopy(NamedTuple):
+    """A rebuilt image as its stored row describes it."""
+
+    media_type: str
+    size_bytes: int
+    sha256: str
 
 
 def lock_sources(connection, user_id: str) -> None:
@@ -379,13 +388,10 @@ class PostgresDocumentStore:
         *,
         user_id: str,
         draft: DocumentDraft,
-        rebuilt: tuple[str, int, str] | None,
+        rebuilt: RebuiltCopy | None,
     ) -> None:
-        """The row of a document whose bytes a copy inside the bucket will
-        supply, on the caller's transaction. As in ``capture``, the references
-        commit first and the draft stays unavailable until the copy is there.
-        ``rebuilt``: the rebuilt image's media type, size and digest."""
-        media_type, size, digest = rebuilt or (None, None, None)
+        """A document's row on the caller's transaction, unavailable until a copy
+        inside the bucket supplies its bytes."""
         db.execute(
             "insert into public.financial_document_extractions (connection_id,user_id,"
             "draft,created_at,source_bucket,source_path,source_media_type,"
@@ -410,9 +416,9 @@ class PostgresDocumentStore:
                 source_path(user_id=user_id, sha256=draft.sha256, kind="rebuilt")
                 if rebuilt
                 else None,
-                media_type,
-                size,
-                digest,
+                rebuilt.media_type if rebuilt else None,
+                rebuilt.size_bytes if rebuilt else None,
+                rebuilt.sha256 if rebuilt else None,
             ),
         )
 

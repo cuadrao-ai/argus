@@ -1,7 +1,6 @@
 """What assigning a held WhatsApp file may cost, in its two steps (#2952):
 the request a person waits for, and the worker's landing."""
 
-import pytest
 
 from scripts.qa import whatsapp_assign_timings as timings
 from tests import test_whatsapp_adopt_postgres as adopt
@@ -12,10 +11,8 @@ reads_finish_inside_the_request = adopt.reads_finish_inside_the_request
 pytestmark = adopt.pytestmark
 
 #: The request costs the same for every file: it never opens the file.
-#: Base, before #2952, for the same five files: 240, 240, 140, 255 and 250
-#: round trips in the request, with 3 to 6 downloads and 1 or 2 uploads each.
 ASSIGN = {"db_round_trips": 16}
-#: The most one landing may cost. A lower count is welcome: lower its line.
+#: The most one landing may cost.
 LAND = {
     "read file, another owner's Business": {"db_round_trips": 157, "storage_copy": 1},
     "read file, sender's own Business": {"db_round_trips": 157, "storage_exists": 1},

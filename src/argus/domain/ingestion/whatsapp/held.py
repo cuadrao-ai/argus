@@ -31,7 +31,6 @@ from argus.domain.ingestion.documents.store import DocumentStore, InMemoryDocume
 from argus.domain.ingestion.documents.store_postgres import (
     PostgresDocumentStore,
     lock_sources,
-    reading_sql,
 )
 from argus.domain.ingestion.documents.wake import CHANNEL
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
@@ -63,7 +62,7 @@ class HeldFile:
     assigned_space_id: str | None = None
     assigned_connection_id: str | None = None
     settled_at: datetime | None = None
-    #: When the worker finished placing an assigned file. Null while it owes that.
+    #: When an assigned file's landing finished. Null while the worker owes it.
     landed_at: datetime | None = None
 
 
@@ -73,9 +72,7 @@ class HeldSource:
 
     lease_until: datetime | None
     draft: DocumentDraft
-    read: bool
     source_path: str | None
-    source_media_type: str | None
     rebuilt_path: str | None
     rebuilt_media_type: str | None
     rebuilt_size_bytes: int | None
@@ -83,9 +80,8 @@ class HeldSource:
 
 
 _SOURCE = (
-    "c.lease_until,d.draft," + reading_sql("d") + " is not null as read,"
-    "d.source_path,d.source_media_type,d.rebuilt_path,d.rebuilt_media_type,"
-    "d.rebuilt_size_bytes,d.rebuilt_sha256"
+    "c.lease_until,d.draft,d.source_path,d.rebuilt_path,"
+    "d.rebuilt_media_type,d.rebuilt_size_bytes,d.rebuilt_sha256"
 )
 _PERSONAL = (
     " left join public.financial_source_connections c on c.id=h.connection_id"
@@ -391,14 +387,20 @@ class PostgresHeldFiles:
         ).fetchone()
         return moved[0] > 0 and moved[0] == moved[1]
 
-    def unlanded(self, limit: int) -> list[tuple[str, str]]:
-        """Each assigned file the worker still owes a landing: sender, Business file."""
+    def unlanded(
+        self, limit: int, after: tuple[datetime, str] | None = None
+    ) -> list[tuple[str, str, datetime]]:
+        """Assigned files the worker still owes a landing, oldest first, past
+        ``after``: sender, Business file, when it was assigned."""
+        since, connection_id = after or (None, None)
         with self.pool.connection() as db:
             return db.execute(
-                "select user_id::text,assigned_connection_id::text"
+                "select user_id::text,assigned_connection_id::text,min(settled_at)"
                 " from public.whatsapp_held_files where state='assigned' and landed_at is null"
-                " group by 1,2 order by min(settled_at) limit %s",
-                (limit,),
+                " group by 1,2 having %s::timestamptz is null"
+                " or (min(settled_at),assigned_connection_id::text)>(%s,%s)"
+                " order by 3,2 limit %s",
+                (since, since, connection_id, limit),
             ).fetchall()
 
     def owing(self, connection_id: str) -> str | None:
@@ -416,8 +418,7 @@ class PostgresHeldFiles:
         self, user_id: str, connection_id: str
     ) -> Iterator[tuple[Any, HeldFile | None, HeldSource | None, str | None]]:
         """One owed landing under the assignment locks, with the owner of the
-        Business file while that file is live. Two workers take turns, and
-        the second finds nothing owed."""
+        Business file while that file is live."""
         with self.pool.connection() as db, db.transaction():
             lock_owner(db, user_id)
             lock_sources(db, user_id)

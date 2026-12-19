@@ -3,10 +3,9 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
--- An assigned file whose Business record is built. Null means the worker still owes the landing.
 alter table public.whatsapp_held_files add column landed_at timestamptz;
 
--- Every assignment made before this column landed inside its own transaction.
+-- An assignment made before this column existed landed inside its own transaction.
 update public.whatsapp_held_files set landed_at = settled_at where state = 'assigned';
 
 alter table public.whatsapp_held_files

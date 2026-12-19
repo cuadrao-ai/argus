@@ -50,8 +50,7 @@ class DocumentWorker:
         self.service, self.settings, self.upkeep = service, settings, upkeep
         self.scheduled_upkeep = scheduled_upkeep
         self.wake = wake
-        #: Lands the assigned files that wait. It runs when a notification
-        #: arrives and never on a timer, so an idle worker never runs it.
+        #: Lands the assigned files that wait, on a notification and never on a timer.
         self.land = land
         self.landing: asyncio.Task[None] | None = None
         self.land_again = False
@@ -78,7 +77,7 @@ class DocumentWorker:
             if self.wake is not None:
                 await self.wake.close()
             if self.landing is not None:
-                # A landing is one short transaction on its thread. It ends on its own.
+                # Joins a landing pass still on its thread.
                 await asyncio.wait({self.landing})
             sweeper.cancel()
             # Joins a sweep still on its thread. Waiting, not awaiting, so a
@@ -112,7 +111,10 @@ class DocumentWorker:
         """Whether a notification ended the wait."""
         waiting = {asyncio.create_task(stop.wait())}
         signal, woken = None, False
-        if self.wake is not None and len(self.reads) < self.settings.max_reads:
+        # A landing needs no read slot, so a worker that lands always listens.
+        if self.wake is not None and (
+            self.land is not None or len(self.reads) < self.settings.max_reads
+        ):
             signal = asyncio.create_task(self.wake.notified.wait())
             waiting.add(signal)
         try:
