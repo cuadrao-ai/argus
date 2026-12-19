@@ -7,11 +7,10 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from loguru import logger
 from pydantic import TypeAdapter
 
 from argus.domain.business.amount_inheritance import APPROVED, inheritance_state
-from argus.domain.business.contracts.dgii import PurchaseDeclaration, SalesDeclaration
+from argus.domain.business.contracts.dgii import PurchaseDeclaration
 from argus.domain.business.contracts.dossier import AccountChoice, DetailReadiness
 from argus.domain.business.contracts.facts import (
     BusinessFacts,
@@ -23,28 +22,19 @@ from argus.domain.business.contracts.facts import (
 )
 from argus.domain.business.dgii_codes import EXPENSE_TYPES, PAYMENT_FORMS
 from argus.domain.business.dgii_export import LineAssessment
-from argus.domain.business.dgii_line import (
-    confirmed_declaration,
-    missing_items,
-    unanswered,
-)
+from argus.domain.business.dgii_line import confirmed_declaration
 from argus.domain.business.dgii_validation import (
     FiscalRecord,
     fact_value,
     is_credit,
-    record_issues,
-    sale_client_basis,
 )
 from argus.domain.business.document_type import SALE, direction
 from argus.domain.business.fiscal_identity import (
-    client_required,
     identity_digits,
     ncf_code,
     normalized_ncf,
     normalized_taxpayer_id,
-    valid_foreign_id,
 )
-from argus.domain.business.missing_reasons import DETAIL_MISSING, REASONS, registered
 from argus.domain.business.purchase_review import (
     kept_off_606_purchase,
     net_after_discount,
@@ -116,41 +106,6 @@ def purchase_606(approved: FiscalRecord, marks: BusinessFacts) -> Purchase606 | 
     )
 
 
-def _credit(
-    record: FiscalRecord, originals: dict[str, FiscalRecord], filer_identity: str | None
-) -> tuple[str, FiscalRecord | None]:
-    """A credit note's adjustment, known once the document it returns is
-    linked and the line is clean, and that original."""
-
-    declaration = confirmed_declaration(record)
-    original = None
-    if isinstance(declaration, PurchaseDeclaration):
-        original = originals.get(str(declaration.purchase_activity_id))
-    elif isinstance(declaration, SalesDeclaration):
-        matches = [
-            item
-            for item in originals.values()
-            if direction(item.document_type) is SALE
-            and not is_credit(item)
-            and normalized_ncf(fact_value(item, "ncf"))
-            == normalized_ncf(declaration.modified_ncf)
-        ]
-        if len(matches) == 1:
-            original = matches[0]
-    issues = record_issues(record, originals, filer_identity=filer_identity)
-    invalid_reference = any(
-        issue["code"]
-        in (
-            "fiscal_credit_reference_conflict",
-            "fiscal_credit_settlement_required",
-            "fiscal_declaration_missing",
-        )
-        for issue in issues
-    )
-    linked = original is not None and not invalid_reference
-    return "known" if linked and not issues else "unknown", original
-
-
 def project(
     recorded: RecordedRecord,
     draft: DraftState | None,
@@ -192,32 +147,19 @@ def project(
     found = direction(approved.document_type)
     family = found.family if found else None
     document_kind = "credit_note" if is_credit(approved) else "unknown"
-    adjustment = None
-    credit_original = None
-    if document_kind == "credit_note":
-        adjustment, credit_original = _credit(approved, originals, filer_identity)
-    technical = draft.technical_state if draft else None
-    blocked = draft.blockers if draft else ()
-    if settled:
-        blocked = tuple(code for code in blocked if code != "business_draft_not_open")
-    elif draft:
-        technical = technical or "approval_provenance_unavailable"
-    effect = "unknown" if technical else recorded.row.effect
-    if technical:
-        stage = None
-    elif blocked:
-        stage = "needs_review"
-    elif (
-        currency is not None
-        and gross is not None
-        and report_date is not None
-        and effect == "known"
-        and adjustment in (None, "known")
-    ):
-        stage = "ready_for_export"
-    else:
-        stage = None
-        technical = "report_effect_incomplete"
+    standing = LineAssessment.projection(
+        approved,
+        originals,
+        filer_identity,
+        technical=draft.technical_state if draft else None,
+        blocked=draft.blockers if draft else (),
+        has_draft=draft is not None,
+        settled=settled,
+        currency=currency,
+        gross=gross,
+        report_date=report_date,
+        recorded_effect=recorded.row.effect,
+    )
     funding = value(facts, "funding")
     funding_key = (
         "owner_funds"
@@ -249,7 +191,7 @@ def project(
     payload = {
         "recorded": recorded,
         "draft": draft.dependency_fingerprint if draft else None,
-        "credit_original": credit_original,
+        "credit_original": standing.credit_original,
     }
     dependency = hashlib.sha256(
         json.dumps(
@@ -285,9 +227,9 @@ def project(
         report_date=report_date,
         date_basis="document_issue" if document_backed else "activity_effective",
         family=family,
-        stage=stage,
-        technical_state=technical,
-        workflow_blockers=blocked,
+        stage=standing.stage,
+        technical_state=standing.technical,
+        workflow_blockers=standing.blocked,
         currency=currency,
         gross_amount=gross,
         net_amount=net_after_discount(facts, declaration, total=gross),
@@ -300,8 +242,8 @@ def project(
         recorded_amount=str(activity["amount"]),
         recorded_currency=recorded.row.currency,
         money_kind=recorded.row.kind,
-        money_effect=effect,
-        adjustment_effect=adjustment,
+        money_effect=standing.effect,
+        adjustment_effect=standing.adjustment,
         title=record_title(
             draft.facts.counterparty.value if draft else counterparty,
             draft.original_filename if draft else None,
@@ -335,85 +277,10 @@ def project(
     )
 
 
-# Fiscal reasons keep missing_items' order; distinct blocker reasons follow
-# in this table's order. Account details have no separate word in Registros.
-BLOCKER_REASON = {
-    "possible_duplicate": "duplicate",
-    "fact_required": DETAIL_MISSING,
-    "activity_kind_unsupported": DETAIL_MISSING,
-    "business_funding_unsupported": DETAIL_MISSING,
-    "business_record_not_found": DETAIL_MISSING,
-    "import_currency_mismatch": DETAIL_MISSING,
-    "account_ineligible": DETAIL_MISSING,
-    "business_category_unsupported": DETAIL_MISSING,
-    "amount_positive_required": DETAIL_MISSING,
-    "business_allocation_unsupported": DETAIL_MISSING,
-    "business_questions_unresolved": DETAIL_MISSING,
-    "business_draft_not_open": DETAIL_MISSING,
-}
-registered(BLOCKER_REASON.values())
-
-
 def readiness(
     row: ReportRecord, assessment: LineAssessment | None
 ) -> tuple[bool, tuple[str, ...]]:
-    """Current data completeness, independent of export history and rate holds.
-    Each family counts the answers its form needs and lacks (``unanswered``)."""
-
-    answers = frozenset(unanswered(assessment.record) if assessment else ())
-    if row.family == "sale":
-        number = normalized_ncf(row.fiscal_number)
-        record = assessment.record if assessment else None
-        declaration = confirmed_declaration(record) if record else None
-        foreign_buyer = (
-            record is not None
-            and isinstance(declaration, SalesDeclaration)
-            and declaration.id_type == "3"
-            and valid_foreign_id(fact_value(record, "rnc"))
-        )
-        gaps = {
-            "missing_date": row.report_date is None,
-            "missing_ncf": number is None,
-            "missing_rnc": number is not None
-            and row.counterparty_key is None
-            and not foreign_buyer
-            and client_required(
-                number,
-                row.gross_amount,
-                original_sale=sale_client_basis(
-                    assessment.sale_original if assessment else None
-                ),
-            ),
-        }
-        missing = tuple(code for code in REASONS if gaps.get(code) or code in answers)
-        return not missing, missing
-
-    missing: tuple[str, ...] = ()
-    if assessment is not None and assessment.issues is not None:
-        complete = (
-            assessment.readiness_issues
-            if assessment.readiness_issues is not None
-            else assessment.issues
-        )
-        issues = [
-            issue for issue in complete if issue["code"] != "fiscal_conversion_required"
-        ]
-        if issues or not complete:
-            missing = missing_items(assessment.record, issues)
-    missing = tuple(code for code in REASONS if code in {*missing, *answers})
-    missing += tuple(
-        reason
-        for blocker, reason in BLOCKER_REASON.items()
-        if blocker in row.workflow_blockers
-    )
-    for blocker in dict.fromkeys(row.workflow_blockers):
-        if blocker not in BLOCKER_REASON:
-            logger.warning("Unmapped reporting blocker {}: {}", blocker, DETAIL_MISSING)
-            missing += (DETAIL_MISSING,)
-    if row.technical_state:
-        missing += (DETAIL_MISSING,)
-    missing = tuple(dict.fromkeys(missing))
-    return not missing, missing
+    return LineAssessment.data_readiness(row, assessment)
 
 
 def with_export_verdicts(
@@ -440,7 +307,7 @@ def with_export_verdicts(
         if assessment is not None:
             row = row.model_copy(
                 update={
-                    "fiscal_data": "complete" if assessment.missing is None else "missing"
+                    "fiscal_data": "complete" if assessment.can_export else "missing"
                 }
             )
         if assessment is None:

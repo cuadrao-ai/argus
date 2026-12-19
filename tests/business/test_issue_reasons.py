@@ -8,9 +8,9 @@ from typing import get_args
 from argus.domain import business
 from argus.domain.business.accepted_dates import DateRefusalCode
 from argus.domain.business.contracts.dgii import PurchaseDeclaration, SalesDeclaration
+from argus.domain.business.dgii_export import BLOCKER_REASON
 from argus.domain.business.dgii_line import ISSUE_REASON
 from argus.domain.business.dgii_validation import record_issues
-from argus.domain.business.reporting_projection import BLOCKER_REASON
 
 from tests.dgii.test_packet import practice_records
 
