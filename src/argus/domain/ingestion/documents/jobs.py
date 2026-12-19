@@ -61,6 +61,7 @@ from argus.domain.ingestion.documents.service import (
 )
 from argus.domain.ingestion.documents.store import DocumentStore
 from argus.domain.ingestion.whatsapp.held import finish_failed_write
+from argus.domain.ingestion.whatsapp.landing import land_if_owed
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -188,8 +189,12 @@ class PreparationJobs:
         if draft is None:
             return
         if draft.status == "queued" and not draft.source_available:
+            late = draft.updated_at + DISPATCH_WINDOW <= now
+            if job is None and not late and land_if_owed(self.service, connection_id):
+                # An assigned WhatsApp file: its landing has until the window ends.
+                return
             if (
-                draft.updated_at + DISPATCH_WINDOW <= now
+                late
                 and not lease_live(connection, now)
                 and self._settle(
                     user_id, connection_id, now, job, draft, "document_source_unavailable"

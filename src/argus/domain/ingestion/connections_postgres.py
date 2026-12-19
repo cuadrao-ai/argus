@@ -94,6 +94,38 @@ class PostgresConnectionRepository:
         assert row is not None
         return _row(row)
 
+    def claim(
+        self,
+        db: Connection,
+        *,
+        user_id: str,
+        source: SourceKind,
+        external_ref: str,
+        label: str | None,
+        now: datetime,
+        scope: OwnerScope,
+    ) -> str | None:
+        """``create`` on the caller's transaction, in one statement that a live
+        reference cannot fail: None when a connection already holds it."""
+        row = db.execute(
+            """insert into public.financial_source_connections
+                (id, user_id, source, external_ref, label, created_at, updated_at,
+                 owner_space_id)
+            values (gen_random_uuid(), %s, %s, %s, %s, %s, %s, %s)
+            on conflict (source, external_ref) where status <> 'disconnected'
+            do nothing returning id::text""",
+            (
+                user_id,
+                source,
+                checked_ref(external_ref),
+                checked_label(label),
+                now,
+                now,
+                space_id(scope),
+            ),
+        ).fetchone()
+        return row[0] if row else None
+
     def get(
         self,
         *,

@@ -1667,6 +1667,9 @@ of its own (`receptionMatches` in
   adds no chip.
 - A row in the `reading` group shows only on Todos, as Leyendo…, and no tab
   counts it. A read that fails follows [When a read fails](#when-a-read-fails).
+- A WhatsApp file that a person assigns from «Archivos sin negocio» is on Todos
+  as Leyendo… as soon as Asignar answers. It stays Leyendo… while the document
+  worker places it, then it takes the status its read gives it.
 - A deleted document leaves the other tabs and every count. The owner can
   restore one for 7 days. After 7 days the document worker purges it, and
   Borrar definitivamente purges it sooner. Owner: `PURGE_AFTER` in

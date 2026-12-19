@@ -11,8 +11,10 @@ import hashlib
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from typing import NamedTuple
 
 from loguru import logger
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
@@ -46,6 +48,21 @@ _LIVE_DOCUMENTS = (
     "and c.user_id=d.user_id where c.source='statement' "
     "and c.status <> 'disconnected'"
 )
+
+
+#: An extraction row ``t`` as ``stage`` writes it, until its bytes arrive.
+STAGED = (
+    "t.draft->>'status'='queued' and not (t.draft->>'source_available')::boolean"
+    " and t.preparation_job is null"
+)
+
+
+class RebuiltCopy(NamedTuple):
+    """A rebuilt image as its stored row describes it."""
+
+    media_type: str
+    size_bytes: int
+    sha256: str
 
 
 def lock_sources(connection, user_id: str) -> None:
@@ -371,6 +388,46 @@ class PostgresDocumentStore:
                     (connection_id,),
                 )
         return True
+
+    def stage(
+        self,
+        db: Connection,
+        *,
+        user_id: str,
+        draft: DocumentDraft,
+        rebuilt: RebuiltCopy | None,
+    ) -> None:
+        """A document's row on the caller's transaction, unavailable until a copy
+        inside the bucket supplies its bytes."""
+        db.execute(
+            "insert into public.financial_document_extractions (connection_id,user_id,"
+            "draft,created_at,source_bucket,source_path,source_media_type,"
+            "source_size_bytes,source_sha256,rebuilt_bucket,rebuilt_path,"
+            "rebuilt_media_type,rebuilt_size_bytes,rebuilt_sha256)"
+            " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                draft.connection_id,
+                user_id,
+                Jsonb(
+                    draft.model_copy(update={"source_available": False}).model_dump(
+                        mode="json"
+                    )
+                ),
+                draft.created_at,
+                self.objects.bucket,
+                source_path(user_id=user_id, sha256=draft.sha256),
+                draft.media_type,
+                draft.size_bytes,
+                draft.sha256,
+                self.objects.bucket if rebuilt else None,
+                source_path(user_id=user_id, sha256=draft.sha256, kind="rebuilt")
+                if rebuilt
+                else None,
+                rebuilt.media_type if rebuilt else None,
+                rebuilt.size_bytes if rebuilt else None,
+                rebuilt.sha256 if rebuilt else None,
+            ),
+        )
 
     def update(
         self,

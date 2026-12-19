@@ -45,10 +45,15 @@ class DocumentWorker:
         scheduled_upkeep: Callable[[], datetime | None] | None = None,
         *,
         wake: DocumentWake | None = None,
+        land: Callable[[], int] | None = None,
     ) -> None:
         self.service, self.settings, self.upkeep = service, settings, upkeep
         self.scheduled_upkeep = scheduled_upkeep
         self.wake = wake
+        #: Lands the assigned files that wait, on a notification and never on a timer.
+        self.land = land
+        self.landing: asyncio.Task[None] | None = None
+        self.land_again = False
         self.reads: set[asyncio.Task[str]] = set()
 
     async def run(self, stop: asyncio.Event) -> None:
@@ -65,33 +70,65 @@ class DocumentWorker:
                 found = await self._pull(stop)
                 if found or self.reads:
                     delay = POLL_SECONDS
-                await self._nap(stop, delay)
+                if await self._nap(stop, delay):
+                    self._land()
                 delay = min(delay * 2, self.settings.idle_poll_seconds)
         finally:
             if self.wake is not None:
                 await self.wake.close()
+            if self.landing is not None:
+                # Joins a landing pass still on its thread.
+                await asyncio.wait({self.landing})
             sweeper.cancel()
             # Joins a sweep still on its thread. Waiting, not awaiting, so a
             # cancel of this loop is never mistaken for the sweeper's own.
             await asyncio.wait({sweeper})
         await self._drain()
 
-    async def _nap(self, stop: asyncio.Event, seconds: float) -> None:
+    def _land(self) -> None:
+        if self.land is None:
+            return
+        if self.landing is not None and not self.landing.done():
+            self.land_again = True
+            return
+        self.landing = asyncio.create_task(self._landings())
+
+    async def _landings(self) -> None:
+        assert self.land is not None
+        again = True
+        while again:
+            self.land_again = False
+            try:
+                await asyncio.to_thread(self.land)
+            except Exception as error:
+                capture_exception(error, job="whatsapp_landing")
+                logger.warning(
+                    "WhatsApp landing pass failed failure_mode={}", type(error).__name__
+                )
+            again = self.land_again
+
+    async def _nap(self, stop: asyncio.Event, seconds: float) -> bool:
+        """Whether a notification ended the wait."""
         waiting = {asyncio.create_task(stop.wait())}
-        signal = None
-        if self.wake is not None and len(self.reads) < self.settings.max_reads:
+        signal, woken = None, False
+        # A landing needs no read slot, so a worker that lands always listens.
+        if self.wake is not None and (
+            self.land is not None or len(self.reads) < self.settings.max_reads
+        ):
             signal = asyncio.create_task(self.wake.notified.wait())
             waiting.add(signal)
         try:
             done, _ = await asyncio.wait(
                 waiting, timeout=seconds, return_when=asyncio.FIRST_COMPLETED
             )
-            if signal in done and self.wake is not None:
+            woken = signal in done and self.wake is not None
+            if woken:
                 self.wake.notified.clear()
         finally:
             for task in waiting:
                 task.cancel()
             await asyncio.gather(*waiting, return_exceptions=True)
+        return woken
 
     async def _pull(self, stop: asyncio.Event) -> bool:
         # As in the sweep: with extraction off a queued read neither runs nor fails.

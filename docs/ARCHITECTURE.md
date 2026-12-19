@@ -1236,10 +1236,62 @@ When the sender has two or more eligible Businesses and the link's consent is
 on, the pending file gets one read under the sender's own held read count. `route_document` in
 `src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
 buyer RNC from that read with the eligible Businesses only. One match moves the
-file and its read into that Business through `DocumentsService.adopt`, with no
+file and its read into that Business in the same transaction, with no
 second read. Any other result makes it held with a reason in the same transaction.
 The held list, settings count and bell use only the held state. Pending reads
 do not nudge the bell on arrival; a change into or out of held does.
+
+**A manual assignment answers before the file lands.** `DocumentsService.adopt`
+runs in the request and makes 5 database round trips for any file. It proves
+the sender's grant, the Business RNC and the reading permission for the chosen
+Business only (`assignable` in `whatsapp/senders.py`). It then writes the held
+rows to `assigned`, creates the Business file with status `queued` and no bytes
+yet, writes the upload ledger row, and calls `pg_notify` on
+`cuadrao_document_jobs`. It makes no storage call. The Business shows the file
+as Leyendo… from that commit.
+
+The request sends 15 statements in those 5 round trips, the start and the
+commit among them. `assigning` in
+`whatsapp/held.py` runs them on a psycopg pipeline: a statement whose answer
+nobody reads (the transaction start, a lock, an insert) waits and travels with
+the next statement whose answer is read. Each owner keeps its own statement.
+The five trips are: the start, the sender's locks, the held file, the RNC and
+the grant; the reading permission; the Business owner's locks and the Business
+file's connection; the Business file, the ledger row, the held rows and the
+wake; the commit. Only `adopt`'s own statements run on the pipeline. A file
+that is already assigned, or whose bytes the Business already holds, writes
+nothing there and goes to the older one-step path (`_adopt_in_one_step`) in a
+transaction of its own.
+
+**The staged Business file is the only mark that a landing is owed.** An
+assigned row owes its landing while the Business file it names is live and
+still as the assignment staged it: `queued`, no bytes, no read asked (`OWED`
+in `whatsapp/held.py`). No column repeats this. The landing's commit ends the
+staged state, so a landing that committed is never owed again and one that
+rolled back still is.
+
+The landing is `land` in `src/argus/domain/ingestion/whatsapp/landing.py`, and
+only the document worker runs it. Under the same locks as the assignment it
+copies the bytes inside the bucket (`SourceObjects.copy`, or `exists` when the
+sender owns the Business), hands the held read's charge over, binds the read,
+and places the saved reading through `_finish_read` (the one place a read
+becomes a Business record), all in one transaction. A file that was
+never read gets its first read queued instead. A crash or a deploy rolls the
+transaction back and the next pass lands the file once. A refusal (reading
+turned off, a lost grant) leaves the file in the Business unread with its
+reason. The worker lands on two triggers and has no timer for it: the
+notification, and the existing sweep, which calls `land_if_owed` only for a
+queued file with no bytes and no job. A landing that still fails when the
+dispatch window closes ends as `document_source_unavailable`, as a web capture
+does, and that settlement ends the staged state too.
+
+`_finish_read` writes only for the holder of a live lease on the file, so the
+landing takes that lease inside its transaction and releases it before the
+commit. It creates no read job. The landing borrows the service's stores with
+`on_connection(db, recovers=False)`: no step of a landing recovers from a
+failed statement, so a borrow marks no savepoint. A landing of a read file
+makes 111 round trips, 62 of them inside `_finish_read`. A landing of an
+unread file makes 44.
 
 **The document worker owns everything after the save.** The read itself runs
 in `python -m workflows.document_worker`, like every other read. The same
@@ -1387,7 +1439,7 @@ on another server connection.
 - **No session state.** App SQL sets only transaction-scoped settings
   (`SET LOCAL`, `set_config(..., true)`), takes only transaction-scoped
   advisory locks (`pg_advisory_xact_lock`, `pg_advisory_xact_lock_shared`),
-  and never uses `LISTEN`, `NOTIFY`, temporary tables or held cursors on
+  and never uses `LISTEN`, temporary tables or held cursors on
   pooled SQL connections. The one exception is the document worker's
   dedicated socket, named `cuadrao-documents-listener`, which subscribes to
   `cuadrao_document_jobs` once per connection. A Supabase transaction-pooler
@@ -1396,9 +1448,14 @@ on another server connection.
   endpoints stay polling-only. The listener does no SQL while waiting. A
   committed notification wakes the existing document pull loop without
   carrying any work data. The existing poll is the fallback for a missing
-  notification and retries a lost listener connection. No queue sender or
-  cadence changes in this slice. `tests/test_session_state_guard.py` keeps the
-  exception on the dedicated connection path only.
+  notification and retries a lost listener connection. The senders are the
+  manual assignment of a held WhatsApp file and the landing that queues a
+  first read. Each calls `pg_notify(%s,'')` inside its own transaction, so the
+  notification carries no data, leaves at commit and keeps no session state.
+  No other pooled SQL sends a notification. The poll cadence does not change.
+  `tests/test_session_state_guard.py` keeps the `LISTEN` exception on the
+  dedicated connection path only, and the notification on those two senders
+  only.
 - **The Business lock.** `lock_owner` in
   `src/argus/domain/business/transactions.py` takes one advisory lock per
   Business (`financial_import:<owner>`). Every write, the export freeze and

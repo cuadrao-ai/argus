@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import pytest
 from argus.domain.ingestion.documents.objects import (
+    InMemorySourceObjects,
     SourceStorageUnavailable,
     SupabaseSourceObjects,
 )
+from faker import Faker
+from storage3.exceptions import StorageApiError
 
 
 class PagedBucket:
@@ -71,3 +74,64 @@ def test_storage_failures_surface_as_one_retryable_kind() -> None:
         objects.get("u/c/" + "0" * 64)
     with pytest.raises(SourceStorageUnavailable):
         objects.put("u/c/" + "0" * 64, b"%PDF-", "application/pdf")
+
+
+class CopyBucket(PagedBucket):
+    """storage3's copy and info: a missing source is a 404, a destination
+    already there a 409, each raised as the client raises it."""
+
+    def copy(self, from_path: str, to_path: str) -> dict:
+        if to_path in self.paths:
+            raise StorageApiError("The resource already exists", "Duplicate", "409")
+        if from_path not in self.paths:
+            raise StorageApiError("Object not found", "not_found", 404)
+        self.paths.add(to_path)
+        return {"Key": to_path}
+
+    def info(self, path: str) -> dict:
+        if path not in self.paths:
+            raise StorageApiError("Object not found", "not_found", "404")
+        return {"name": path}
+
+
+@pytest.mark.parametrize(
+    ("stored", "answer"),
+    [
+        ({"a"}, "created"),
+        ({"a", "b"}, "present"),
+        (set(), "missing"),
+        ({"b"}, "missing"),
+    ],
+)
+def test_copy_says_what_it_did(stored: set[str], answer: str) -> None:
+    bucket = CopyBucket(set(stored))
+    objects = SupabaseSourceObjects(Storage(bucket))
+    assert objects.copy("a", "b") == answer
+    assert bucket.paths == stored | ({"b"} if answer == "created" else set())
+    assert objects.exists("a") == ("a" in stored)
+
+
+def test_a_copy_or_a_question_storage_refuses_is_retryable() -> None:
+    class Down(PagedBucket):
+        def copy(self, from_path: str, to_path: str) -> dict:
+            raise StorageApiError("Internal Server Error", "InternalError", 500)
+
+        def info(self, path: str) -> dict:
+            raise ConnectionError("refused")
+
+    objects = SupabaseSourceObjects(Storage(Down(set())))
+    with pytest.raises(SourceStorageUnavailable):
+        objects.copy("a", "b")
+    with pytest.raises(SourceStorageUnavailable):
+        objects.exists("a")
+
+
+def test_the_memory_store_copies_as_the_bucket_does() -> None:
+    objects = InMemorySourceObjects()
+    content = Faker().binary(length=64)
+    objects.objects["a"] = content
+    assert objects.copy("a", "b") == "created"
+    assert objects.copy("a", "b") == "present"
+    assert objects.copy("gone", "c") == "missing"
+    assert objects.objects == {"a": content, "b": content}
+    assert objects.exists("b") and not objects.exists("c")
