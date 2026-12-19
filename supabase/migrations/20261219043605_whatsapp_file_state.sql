@@ -3,6 +3,22 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
+-- Copy valid legacy marks before a pending transition can clear their file's time.
+alter table public.whatsapp_held_notice_reads add column run_held_at timestamptz;
+
+update public.whatsapp_held_notice_reads r
+   set run_held_at = h.held_at
+  from public.whatsapp_held_files h
+ where (h.user_id, h.id) = (r.user_id, r.run_id);
+
+-- A missing or foreign file already read as no mark in the old server.
+delete from public.whatsapp_held_notice_reads where run_held_at is null;
+
+alter table public.whatsapp_held_notice_reads alter column run_held_at set not null;
+
+comment on table public.whatsapp_held_notice_reads is
+  'The private bell read mark owns its position (run_held_at, run_id), independently of the held file row.';
+
 alter table public.whatsapp_held_files
   alter column reason drop not null,
   alter column held_at drop not null,

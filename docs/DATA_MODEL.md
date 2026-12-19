@@ -1887,14 +1887,13 @@ the worker's purge pass. `PURGE_AFTER` remains the only retention age.
 
 The bell's notice for these files keeps one read mark per person (migration
 `20261130071407_whatsapp_held_notice_reads.sql`). `whatsapp_held_notice_reads`
-has `user_id` as primary key, cascading from `auth.users`, and `run_id`, the
-newest waiting held file the person has read. The column keeps the name from
-when it held the run's first file. `run_id` is not a foreign key. One write
-moves the mark forward only, by `held_at` then `id` in `whatsapp_held_files`:
-a late reading of an older file changes nothing, and a mark that names no held
-row gives way. The bell
-derives the run, its count and whether a file arrived after that reading from
-`whatsapp_held_files`, and stores only this mark. Server-only: RLS enabled
+has `user_id` as primary key, cascading from `auth.users`. Migration
+`20261219043605_whatsapp_file_state.sql` copies each existing mark's held time
+into `run_held_at`. The mark owns its position: `run_held_at` and `run_id`,
+the observed hold time and ID of the newest file the person read. Neither
+depends on the file remaining held or present. Only a newer position can
+replace it. The live run and count still come from `whatsapp_held_files`.
+Server-only: RLS enabled
 with an own-rows SELECT policy, and every client grant revoked. Proven by
 `tests/test_business_notifications_held_files_postgres.py`.
 Expiry and assignment share owner, source and held-row locks. Expiry rejects
