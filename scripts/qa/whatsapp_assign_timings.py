@@ -19,7 +19,6 @@ import argparse
 import asyncio
 import json
 import os
-import socket
 import sys
 from collections import defaultdict
 from collections.abc import Callable, Iterator
@@ -37,11 +36,11 @@ from argus.domain.db_timing import TimedConnectionPool
 from argus.domain.ingestion.whatsapp.landing import land
 from faker import Faker
 
-from scripts.qa.hot_route_timings import DistantDatabase
 from tests import test_financial_accounts_postgres as shared
 from tests import test_whatsapp_adopt_postgres as adopt
 from tests.ingestion.whatsapp_link_support import prepare_phone_business
 from tests.ingestion.whatsapp_support import RECEIPT_PNG
+from tests.round_trip_support import CountingDatabase, _boundary
 from tests.test_business_spaces_migration_postgres import owned_space
 
 actions, users = adopt.actions, adopt.users
@@ -49,42 +48,6 @@ desk, sender = adopt.desk, adopt.sender
 reads_finish_inside_the_request = adopt.reads_finish_inside_the_request
 pytestmark = adopt.pytestmark
 __all__ = ["actions", "desk", "pool", "sender", "users"]
-
-
-class CountingDatabase(DistantDatabase):
-    """Counts each connection's round trips: one for every answer that follows
-    something the client sent. Statements a pipeline sends together, for one
-    answer, count once."""
-
-    def __init__(self, dsn: str) -> None:
-        super().__init__(dsn)
-        self.round_trips: dict[int, int] = defaultdict(int)
-        self.asked: set[int] = set()
-
-    async def _connect(self, client_reader, client_writer) -> None:  # noqa: ANN001
-        port = client_writer.get_extra_info("peername")[1]
-        read, write = client_reader.read, client_writer.write
-
-        async def ask(size: int) -> bytes:
-            data = await read(size)
-            if data:
-                self.asked.add(port)
-            return data
-
-        def answer(data: bytes) -> None:
-            if port in self.asked:
-                self.asked.discard(port)
-                self.round_trips[port] += 1
-            write(data)
-
-        client_reader.read, client_writer.write = ask, answer
-        await super()._connect(client_reader, client_writer)
-
-    def trips(self, connection: Any) -> int:
-        """Round trips so far on the socket of this psycopg connection."""
-
-        with socket.socket(fileno=os.dup(connection.fileno())) as local:
-            return self.round_trips[local.getsockname()[1]]
 
 
 @pytest.fixture
@@ -132,21 +95,6 @@ def _step() -> str:
             return found
         frame = frame.f_back
     return OTHER
-
-
-def _boundary() -> str:
-    """The transaction boundary a round trip with no statement is."""
-
-    frame = sys._getframe(2)
-    while frame is not None:
-        name, local = frame.f_code.co_name, frame.f_locals
-        if name in ("__enter__", "__exit__") and "transaction" in frame.f_code.co_filename:
-            kind = "savepoint" if getattr(local["self"], "savepoint_name", None) else "top"
-            return f"<transaction {name.strip('_')} {kind}>"
-        if name in ("commit", "rollback") and "psycopg" in frame.f_code.co_filename:
-            return f"<{name}>"
-        frame = frame.f_back
-    return "<other>"
 
 
 class Meter:
