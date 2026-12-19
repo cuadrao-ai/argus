@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
+from uuid import UUID
 
-from psycopg import Connection
+from loguru import logger
+from psycopg import Connection, Pipeline
+from psycopg.pq import TransactionStatus
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -23,7 +26,7 @@ from argus.domain.business.contracts.activity import UploadChannel
 from argus.domain.business.contracts.authority import Capability, TrustedActor
 from argus.domain.business.contracts.recovery import SenderLease
 from argus.domain.business.transactions_legacy import LegacyImportTransaction
-from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
+from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx, rows_on
 from argus.domain.owner_scope import OwnerScope
 from argus.domain.request_reads import writing
 
@@ -35,15 +38,32 @@ class ActionTransaction:
     imports: _PostgresTx
     #: The database refuses writes and row locks in it: it shares the owner lock.
     read_only: bool = False
+    #: Set when its statements travel together (``transaction_as``).
+    pipeline: Pipeline | None = None
 
     @property
     def context(self) -> ActionContext:
         return self.authorization.context
 
     def rows(self, statement: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
-        with self.connection.cursor(row_factory=dict_row) as cursor:
-            cursor.execute(statement, params)
+        return rows_on(self.connection, self.pipeline, statement, params)
+
+    def ask(
+        self, statement: str, params: tuple[Any, ...] = ()
+    ) -> Callable[[], list[dict[str, Any]]]:
+        """Send a statement now and read its rows later, through what it
+        returns. Where statements travel together it leaves with the next
+        one whose answer is read, so both cost one round trip."""
+
+        cursor = self.connection.cursor(row_factory=dict_row)
+        cursor.execute(statement, params)
+
+        def rows() -> list[dict[str, Any]]:
+            if self.pipeline is not None and cursor.pgresult is None:
+                self.pipeline.sync()
             return list(cursor.fetchall()) if cursor.description else []
+
+        return rows
 
 
 def check_lease(
@@ -80,6 +100,15 @@ def lock_owner(connection: Connection, owner_id: str, *, read_only: bool = False
     )
 
 
+@dataclass(frozen=True)
+class Acting:
+    """Who a write acts as, before the write proves it."""
+
+    actor: TrustedActor
+    grant_id: UUID | None
+    owner_id: str
+
+
 @contextmanager
 def transaction(
     authority: BusinessAuthority,
@@ -92,24 +121,88 @@ def transaction(
     between. Only an end time can pass meanwhile: a grant with one is proved
     again before the commit."""
 
+    acting = Acting(context.actor, context.grant_id, context.owner_id)
+    with transaction_as(authority, lambda _: acting, capability, lease) as tx:
+        yield tx
+
+
+@contextmanager
+def transaction_as(
+    authority: BusinessAuthority,
+    named: Callable[[Connection], Acting],
+    capability: Capability,
+    lease: SenderLease | None = None,
+    *,
+    together: bool = False,
+) -> Iterator[ActionTransaction]:
+    """``transaction`` for whoever ``named`` reads on its connection, before
+    the owner lock. ``together`` sends its statements on a pipeline
+    (``rows_on``), so only a read answer costs a round trip. The statements
+    and their order stay the same."""
+
     if _shared.get() is not None:
         # It would wait for the lock its own request shares, forever.
         raise RuntimeError("a Business write inside shared_reading")
-    with writing(), authority.pool.connection() as connection, connection.transaction():
-        lock_owner(connection, context.owner_id)
-        live = authorize(connection, context.actor, context.grant_id)
-        if live.context.owner_id != context.owner_id:
+    with ExitStack() as stack:
+        stack.enter_context(writing())
+        connection = stack.enter_context(authority.pool.connection())
+        pipeline = None
+        if together:
+            pipeline = stack.enter_context(_together(connection))
+        else:
+            stack.enter_context(connection.transaction())
+        acting = named(connection)
+        lock_owner(connection, acting.owner_id)
+        live = authorize(connection, acting.actor, acting.grant_id)
+        if live.context.owner_id != acting.owner_id:
             raise ActionError("not_found", "business_record_not_found")
         live.require(capability)
         if lease is not None:
-            check_lease(connection, context, lease)
+            check_lease(connection, live.context, lease)
         yield ActionTransaction(
-            connection, live, _PostgresTx(connection, context.owner_id, context.scope)
+            connection,
+            live,
+            _PostgresTx(connection, acting.owner_id, live.context.scope, pipeline),
+            pipeline=pipeline,
         )
         if lease is not None:
-            check_lease(connection, context, lease)
+            check_lease(connection, live.context, lease)
         if live.expires:
-            authorize(connection, context.actor, context.grant_id).require(capability)
+            authorize(connection, acting.actor, acting.grant_id).require(capability)
+
+
+#: The savepoint of a write that travels together inside a caller's transaction.
+_MARK = "business_write"
+
+
+@contextmanager
+def _together(connection: Connection) -> Iterator[Pipeline]:
+    """One transaction whose statements travel on a pipeline. The pipeline
+    ends, with every statement answered, before the transaction commits or
+    rolls back: a failed statement makes the database skip what a pipeline
+    sends after it."""
+
+    if connection.info.transaction_status == TransactionStatus.IDLE:
+        with connection.transaction(), connection.pipeline() as pipeline:
+            yield pipeline
+        return
+    # Inside a caller's transaction the savepoint travels too: the driver's
+    # own waits for an answer three times on a pipeline.
+    try:
+        with connection.pipeline() as pipeline:
+            connection.execute(f"savepoint {_MARK}")
+            yield pipeline
+            connection.execute(f"release savepoint {_MARK}")
+    except BaseException:
+        try:
+            connection.execute(
+                f"rollback to savepoint {_MARK}; release savepoint {_MARK}"
+            )
+        except Exception as error:
+            logger.warning(
+                "business_write_rollback_failed failure_mode={}", type(error).__name__
+            )
+        raise
 
 
 @contextmanager

@@ -48,9 +48,8 @@ def completion(faker, monkeypatch):  # noqa: ANN001, ANN201
         "preparation_job": {"attempt_id": faker.uuid4()},
     }
     service = actions_module.BusinessActions(None, None)
-    monkeypatch.setattr(service, "_attachment_context", lambda *args: (None, None))
+    monkeypatch.setattr(service, "_attachment_write", lambda *args: nullcontext((None, tx)))
     monkeypatch.setattr(service, "_attachment_row", lambda *args: row)
-    monkeypatch.setattr(actions_module, "transaction", lambda *args: nullcontext(tx))
     standings = {event.id: replace(LISTO, draft_id=event.id, version=event.version)}
     monkeypatch.setattr(listos, "draft_standings", lambda *args: standings)
     arguments = {

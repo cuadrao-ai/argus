@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
@@ -62,10 +64,12 @@ from argus.domain.business.history_review import review_evidence
 from argus.domain.business.receipt_consent import BusinessReceiptConsentStore
 from argus.domain.business.roles import Permission
 from argus.domain.business.transactions import (
+    Acting,
     ActionTransaction,
     GrantImportStore,
     reading,
     transaction,
+    transaction_as,
     trusted,
 )
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
@@ -428,8 +432,6 @@ class BusinessActions:
         recorded draft does not cover: the receipt stops asking for them. One
         ledger row; the facts and the recorded money do not change."""
 
-        from dataclasses import replace
-
         from argus.domain.business.contracts.facts import BusinessResolution
         from argus.domain.ingestion.reconcile.model import EventNotFound
 
@@ -588,8 +590,6 @@ class BusinessActions:
         ``owner`` True admits only the owner, False only someone else, None
         anyone; every one of them needs prepare, and ``accepted_needs`` on an
         approved draft."""
-
-        from dataclasses import replace
 
         from argus.domain.business.actions.mutations import (
             event_at,
@@ -828,7 +828,7 @@ class BusinessActions:
 
     @staticmethod
     def _attachment_row(tx: ActionTransaction, connection_id: UUID) -> dict:
-        rows = tx.rows(
+        found = tx.ask(
             "select d.*,c.lease_holder,c.lease_until,clock_timestamp() as checked_at from public.financial_source_connections c"
             " join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id"
             " where c.id=%s and c.user_id=%s and c.owner_space_id=%s"
@@ -836,40 +836,73 @@ class BusinessActions:
             (connection_id, tx.context.owner_id, tx.context.actor.space_id),
         )
         # A supporting file's upload is never prepared: it is not a receipt.
-        if not rows or supporting_uploads(
+        supporting = supporting_uploads(
             tx.rows, tx.context.actor.space_id, [connection_id]
-        ):
+        )
+        rows = found()
+        if not rows or supporting:
             raise ActionError("not_found", "business_record_not_found")
         return rows[0]
 
-    def _attachment_context(
-        self, user_id: str, connection_id: str, scope: OwnerScope
-    ) -> tuple[AttachmentPreparationBinding, ActionContext]:
-        with self.authority.pool.connection() as connection:
-            row = connection.execute(
-                "select d.preparation_binding from public.financial_document_extractions d"
-                " join public.financial_source_connections c on c.id=d.connection_id"
-                " where d.connection_id=%s and d.user_id=%s and c.user_id=d.user_id"
-                " and c.owner_space_id=%s and c.status<>'disconnected'",
-                (connection_id, user_id, space_id(scope)),
-            ).fetchone()
+    @staticmethod
+    def _binding(
+        connection: Connection, user_id: str, connection_id: str, scope: OwnerScope
+    ) -> tuple[AttachmentPreparationBinding, TrustedActor]:
+        """The binding a file's read runs under, and the actor it names."""
+
+        row = connection.execute(
+            "select d.preparation_binding from public.financial_document_extractions d"
+            " join public.financial_source_connections c on c.id=d.connection_id"
+            " where d.connection_id=%s and d.user_id=%s and c.user_id=d.user_id"
+            " and c.owner_space_id=%s and c.status<>'disconnected'",
+            (connection_id, user_id, space_id(scope)),
+        ).fetchone()
         if not row or row[0] is None:
             raise ActionError("invalid_input", "business_preparation_binding_missing")
         binding = AttachmentPreparationBinding.model_validate(row[0])
-        context = self.resolve_actor(
-            TrustedActor(
-                actor_id=binding.actor.actor_id,
-                actor_kind="extractor",
-                space_id=binding.space_id,
-            ),
-            grant_id=binding.actor.grant_id,
+        return binding, TrustedActor(
+            actor_id=binding.actor.actor_id,
+            actor_kind="extractor",
+            space_id=binding.space_id,
         )
+
+    @staticmethod
+    def _require_bound(
+        binding: AttachmentPreparationBinding, user_id: str, connection_id: str
+    ) -> None:
         if (
             str(binding.owner_id) != user_id
             or str(binding.connection_id) != connection_id
         ):
             raise ActionError("not_found", "business_record_not_found")
+
+    def _attachment_context(
+        self, user_id: str, connection_id: str, scope: OwnerScope
+    ) -> tuple[AttachmentPreparationBinding, ActionContext]:
+        with self.authority.pool.connection() as connection:
+            binding, actor = self._binding(connection, user_id, connection_id, scope)
+        context = self.resolve_actor(actor, grant_id=binding.actor.grant_id)
+        self._require_bound(binding, user_id, connection_id)
         return binding, context
+
+    @contextmanager
+    def _attachment_write(
+        self, user_id: str, connection_id: str, scope: OwnerScope
+    ) -> Iterator[tuple[AttachmentPreparationBinding, ActionTransaction]]:
+        """One write of a file's read, as the actor its binding names. The
+        binding is read and its authority proved once, inside the write."""
+
+        binding: AttachmentPreparationBinding | None = None
+
+        def named(connection: Connection) -> Acting:
+            nonlocal binding
+            binding, actor = self._binding(connection, user_id, connection_id, scope)
+            return Acting(actor, binding.actor.grant_id, user_id)
+
+        with transaction_as(self.authority, named, "prepare", together=True) as tx:
+            assert binding is not None
+            self._require_bound(binding, user_id, connection_id)
+            yield binding, tx
 
     def preparation_context(
         self, *, user_id: str, connection_id: str, scope: OwnerScope
@@ -976,8 +1009,7 @@ class BusinessActions:
         attempt_id: str | None,
         expected_batch_sha256: str,
     ) -> ActionOutcome:
-        binding, context = self._attachment_context(user_id, connection_id, scope)
-        with transaction(self.authority, context, "prepare") as tx:
+        with self._attachment_write(user_id, connection_id, scope) as (binding, tx):
             row, draft = self._checked_attachment(tx, binding, holder, attempt_id)
             pair = row["pair_read"]
             batch = self._reading(row)
@@ -1033,9 +1065,9 @@ class BusinessActions:
                     str(result.draft_id),
                     lambda event_id: attachment_signature(tx, event_id),
                 )
-            live = authorize(tx.connection, context.actor, binding.actor.grant_id)
+            live = authorize(tx.connection, tx.context.actor, binding.actor.grant_id)
             live.require("prepare")
-            final_tx = ActionTransaction(tx.connection, live, tx.imports)
+            final_tx = replace(tx, authorization=live)
             final_row, _ = self._checked_attachment(final_tx, binding, holder, attempt_id)
             final = self._reading(final_row)
             if (
@@ -1071,13 +1103,10 @@ class BusinessActions:
     ) -> None:
         """Stamp only the read's unchanged draft after its completed status is saved."""
 
-        from dataclasses import replace
-
         from argus.domain.business.actions.listos import draft_standings
         from argus.domain.business.bandeja_group import draft_group, listo_reason
 
-        _, context = self._attachment_context(user_id, connection_id, scope)
-        with transaction(self.authority, context, "prepare") as tx:
+        with self._attachment_write(user_id, connection_id, scope) as (_, tx):
             row = self._attachment_row(tx, UUID(connection_id))
             document, job = row["draft"], row["preparation_job"]
             if (

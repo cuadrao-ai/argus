@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
-from psycopg import Connection
+from psycopg import Connection, Pipeline
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
@@ -43,9 +43,39 @@ def listed_event(alias: str = "") -> str:
     return f"not ({alias + '.' if alias else ''}resolution ? 'joined_into')"
 
 
+def rows_on(
+    connection: Connection,
+    pipeline: Pipeline | None,
+    statement: str,
+    params: tuple[Any, ...],
+) -> list[dict[str, Any]]:
+    """The rows a statement answers with. On a pipeline, a write with no
+    ``returning`` has none to read: it leaves with the next statement whose
+    answer is read, and a refusal of it is raised there."""
+
+    if pipeline is not None:
+        text = statement.lstrip().lower()
+        if text.startswith(("insert", "update", "delete")) and "returning" not in text:
+            connection.execute(statement, params)
+            return []
+    with connection.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(statement, params)
+        if pipeline is not None:
+            pipeline.sync()
+        return list(cursor.fetchall()) if cursor.description else []
+
+
 class _PostgresTx:
-    def __init__(self, connection: Connection, user_id: str, scope: OwnerScope) -> None:
+    def __init__(
+        self,
+        connection: Connection,
+        user_id: str,
+        scope: OwnerScope,
+        pipeline: Pipeline | None = None,
+    ) -> None:
         self._c = connection
+        #: Set when the caller's statements travel together on it.
+        self._pipeline = pipeline
         self._user = user_id
         self._space = space_id(scope)
         # Events are the scoped root here; observations and links follow
@@ -57,9 +87,7 @@ class _PostgresTx:
         return self._c
 
     def _rows(self, statement: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
-        with self._c.cursor(row_factory=dict_row) as cursor:
-            cursor.execute(statement, params)
-            return list(cursor.fetchall()) if cursor.description else []
+        return rows_on(self._c, self._pipeline, statement, params)
 
     def observation(self, connection_id: str, external_id: str) -> Observation | None:
         rows = self._rows(
