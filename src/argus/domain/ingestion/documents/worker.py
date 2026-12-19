@@ -30,6 +30,7 @@ from argus.domain.ingestion.documents.jobs import (
     sweep_forever,
 )
 from argus.domain.ingestion.documents.service import DocumentsService
+from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.observability.envelope import capture_exception
 
 POLL_SECONDS = 1.0
@@ -42,9 +43,12 @@ class DocumentWorker:
         settings: DocumentJobSettings,
         upkeep: Callable[[], object] | None = None,
         scheduled_upkeep: Callable[[], datetime | None] | None = None,
+        *,
+        wake: DocumentWake | None = None,
     ) -> None:
         self.service, self.settings, self.upkeep = service, settings, upkeep
         self.scheduled_upkeep = scheduled_upkeep
+        self.wake = wake
         self.reads: set[asyncio.Task[str]] = set()
 
     async def run(self, stop: asyncio.Event) -> None:
@@ -56,12 +60,16 @@ class DocumentWorker:
         delay = POLL_SECONDS
         try:
             while not stop.is_set():
+                if self.wake is not None:
+                    self.wake.arm()
                 found = await self._pull(stop)
                 if found or self.reads:
                     delay = POLL_SECONDS
                 await self._nap(stop, delay)
                 delay = min(delay * 2, self.settings.idle_poll_seconds)
         finally:
+            if self.wake is not None:
+                await self.wake.close()
             sweeper.cancel()
             # Joins a sweep still on its thread. Waiting, not awaiting, so a
             # cancel of this loop is never mistaken for the sweeper's own.
@@ -69,11 +77,21 @@ class DocumentWorker:
         await self._drain()
 
     async def _nap(self, stop: asyncio.Event, seconds: float) -> None:
-        waiting = asyncio.ensure_future(stop.wait())
+        waiting = {asyncio.create_task(stop.wait())}
+        signal = None
+        if self.wake is not None and len(self.reads) < self.settings.max_reads:
+            signal = asyncio.create_task(self.wake.notified.wait())
+            waiting.add(signal)
         try:
-            await asyncio.wait({waiting}, timeout=seconds)
+            done, _ = await asyncio.wait(
+                waiting, timeout=seconds, return_when=asyncio.FIRST_COMPLETED
+            )
+            if signal in done and self.wake is not None:
+                self.wake.notified.clear()
         finally:
-            waiting.cancel()
+            for task in waiting:
+                task.cancel()
+            await asyncio.gather(*waiting, return_exceptions=True)
 
     async def _pull(self, stop: asyncio.Event) -> bool:
         # As in the sweep: with extraction off a queued read neither runs nor fails.

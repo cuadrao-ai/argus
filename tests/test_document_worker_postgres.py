@@ -25,6 +25,7 @@ from argus.domain.ingestion.documents.jobs import (
 from argus.domain.ingestion.documents.models import ExtractionBatch
 from argus.domain.ingestion.documents.service import DocumentsService
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
+from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.owner_scope import PERSONAL
 from psycopg_pool import ConnectionPool
@@ -370,3 +371,92 @@ def test_the_worker_command_starts_and_stops_on_sigterm() -> None:
     finally:
         watchdog.cancel()
         process.kill()
+
+
+async def listener_pid(pool, *, different_from=None) -> int:
+    for _ in range(200):
+        with pool.connection() as observer:
+            (pids,) = observer.execute(
+                "select array(select pid from pg_stat_activity"
+                " where application_name='cuadrao-documents-listener'"
+                " and query='LISTEN cuadrao_document_jobs' and state='idle')"
+            ).fetchone()
+        newer = [pid for pid in pids if pid != different_from]
+        if newer:
+            assert len(pids) == 1
+            return newer[0]
+        await asyncio.sleep(0.01)
+    pytest.fail("The dedicated session did not listen.")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("commit", [True, False], ids=["commit_wakes", "rollback_backstop"])
+async def test_committed_notice_wakes_the_reader_and_the_old_poll_still_works(
+    pool, users, monkeypatch, commit,
+):
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
+    monkeypatch.setattr(document_worker, "POLL_SECONDS", 5 if commit else 1)
+    gauge = Gauge()
+    api = support.instance(pool, support.Clock(), gauge)
+    worker = DocumentWorker(
+        api.service, DocumentJobSettings(idle_poll_seconds=5), wake=DocumentWake(shared.DSN)
+    )
+    napping = asyncio.Event()
+    nap = worker._nap
+
+    async def record_nap(stop, seconds):
+        napping.set()
+        await nap(stop, seconds)
+
+    monkeypatch.setattr(worker, "_nap", record_nap)
+    stop = asyncio.Event()
+    running = asyncio.create_task(worker.run(stop))
+    try:
+        await asyncio.wait_for(napping.wait(), 3)
+        await listener_pid(pool)
+        with pool.connection() as sender:
+            [connection] = await waiting(api.service, users["owner"], 1)
+            sender.execute("select pg_notify('cuadrao_document_jobs','')")
+            await asyncio.sleep(0.05)
+            assert gauge.read == []
+            if commit:
+                sender.commit()
+            else:
+                sender.rollback()
+                await asyncio.sleep(0.15)
+                assert gauge.read == []
+
+        async def read_started():
+            while not gauge.read:
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(read_started(), 1 if commit else 3)
+        assert gauge.read == [connection]
+    finally:
+        stop.set()
+        await asyncio.wait_for(running, 7)
+    with pool.connection() as observer:
+        assert observer.execute(
+            "select count(*) from pg_stat_activity"
+            " where application_name='cuadrao-documents-listener'"
+        ).fetchone() == (0,)
+
+
+@pytest.mark.asyncio
+async def test_the_next_poll_reopens_a_lost_document_listener(pool, monkeypatch):
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
+    monkeypatch.setattr(document_worker, "POLL_SECONDS", 0.1)
+    api = support.instance(pool, support.Clock(), Gauge())
+    worker = DocumentWorker(
+        api.service, DocumentJobSettings(idle_poll_seconds=1), wake=DocumentWake(shared.DSN)
+    )
+    stop = asyncio.Event()
+    running = asyncio.create_task(worker.run(stop))
+    try:
+        first = await listener_pid(pool)
+        with pool.connection() as observer:
+            assert observer.execute("select pg_terminate_backend(%s)", (first,)).fetchone() == (True,)
+        assert await listener_pid(pool, different_from=first) != first
+    finally:
+        stop.set()
+        await asyncio.wait_for(running, 3)

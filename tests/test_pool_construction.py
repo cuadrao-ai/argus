@@ -11,7 +11,12 @@ from pathlib import Path
 
 import pytest
 from argus.domain.connection_budget import KEEPALIVES, PoolBudget
-from argus.domain.db_timing import CappedReadPool, TimedConnectionPool, connect
+from argus.domain.db_timing import (
+    CappedReadPool,
+    TimedConnectionPool,
+    connect,
+    connect_document_listener,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCANNED = ("src", "workflows")
@@ -136,3 +141,10 @@ def test_a_single_connection_never_prepares(monkeypatch: pytest.MonkeyPatch) -> 
     connect("postgresql://unused.invalid/none", prepare_threshold=5, autocommit=True)
 
     assert seen == {"autocommit": True, "prepare_threshold": None, **KEEPALIVES}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("port", ["6543", "06543", "6543,5432"])
+async def test_the_listener_connector_rejects_transaction_pool_ports(port):
+    with pytest.raises(ValueError, match="direct or session"):
+        await connect_document_listener(f"host=example.test port={port} dbname=probe")

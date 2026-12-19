@@ -7,10 +7,17 @@ from dataclasses import dataclass, field
 from time import perf_counter
 from typing import Any
 
-from psycopg import Connection, Cursor, OperationalError
+from psycopg import AsyncConnection, Connection, Cursor, OperationalError
+from psycopg.conninfo import conninfo_to_dict
 from psycopg_pool import ConnectionPool
 
-from argus.domain.connection_budget import KEEPALIVES, PoolBudget
+from argus.domain.connection_budget import (
+    DOCUMENT_LISTENER_CONNECT_TIMEOUT,
+    DOCUMENT_LISTENER_NAME,
+    KEEPALIVES,
+    TRANSACTION_POOLER_PORT,
+    PoolBudget,
+)
 
 DB_WAIT = "db-wait"
 DB_CONNECT = "db-connect"
@@ -92,6 +99,21 @@ def connect(conninfo: str, **kwargs: Any) -> Connection[Any]:
     """One connection outside every pool, safe behind a transaction pooler."""
 
     return Connection.connect(conninfo, **{**kwargs, **_POOLER_SAFE})
+
+
+async def connect_document_listener(conninfo: str) -> AsyncConnection[Any]:
+    """The one pinned connection, deliberately outside the worker's SQL pool."""
+
+    port = str(conninfo_to_dict(conninfo).get("port") or "")
+    if not port.isdecimal() or int(port) == TRANSACTION_POOLER_PORT:
+        raise ValueError("The document listener needs a direct or session database port.")
+    return await AsyncConnection.connect(
+        conninfo,
+        autocommit=True,
+        application_name=DOCUMENT_LISTENER_NAME,
+        connect_timeout=DOCUMENT_LISTENER_CONNECT_TIMEOUT,
+        **_POOLER_SAFE,
+    )
 
 
 class TimedConnectionPool(ConnectionPool[Any]):
