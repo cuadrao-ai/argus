@@ -1,19 +1,28 @@
 """One rule says a receipt's amounts add up: the dossier's Montos check, the
 606 and the Servicios and Bienes cards all allow a cent. A receipt the dossier
-calls whole is never Faltan datos for its amounts; a gap over a cent still is."""
+calls whole is never Faltan datos for its amounts. Only a split mismatch
+blocks the 606; a Total mismatch still warns in the dossier."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
+from decimal import Decimal
 
 import pytest
 from argus.domain.business.contracts.facts import Known
-from argus.domain.business.dgii_export import line_assessments, line_values
+from argus.domain.business.dgii_export import (
+    fiscal_manifest,
+    line_assessments,
+    line_values,
+)
 from argus.domain.business.dgii_validation import FiscalRecord, billed_is_net
+from argus.domain.business.reporting_file import RecordsExport, build_file
 from argus.domain.business.review_flags import amounts_check
 
 from tests.business import test_registros_fiscal_totals as cards
 from tests.business.test_missing_reasons import judged
+from tests.business.test_records_file import report, source
 from tests.dgii import test_606_rule_table as table
 
 
@@ -85,9 +94,47 @@ def test_the_606_writes_the_same_line(name):
     assert line_values(subject) == LINES[name]
 
 
-@pytest.mark.parametrize("name", APART)
-def test_a_gap_over_a_cent_still_holds_the_line(name):
+@pytest.mark.parametrize("name", ("two_cents_above", "two_cents_below"))
+def test_a_total_mismatch_is_warned_but_exports_the_saved_amounts(name):
     subject = APART[name]
+    declaration = subject.declaration.model_copy(
+        update={"services_amount": "2000.00", "goods_amount": "1310.40"}
+    )
+    subject = replace(subject, declaration=declaration)
+    matching = replace(
+        subject,
+        amount="3906.27",
+        facts=subject.facts.model_copy(update={"amount": table.known("3906.27")}),
+    )
+    choice = RecordsExport(
+        report=report(period={"kind": "custom", "from_date": "2026-10-01", "to_date": "2026-10-31"}),
+        mode="dgii",
+        format="csv",
+    )
+
+    def export(record):
+        dataset = source(judged((record,)), approved={record.activity_id: record})
+        return build_file(dataset, choice)
+
+    check = amounts_check(subject.facts, declaration)
+    assert check.state == "difference"
+    assert abs(Decimal(check.difference)) == Decimal("0.02")
+    assert (row := judged((subject,))).ready
+    assert row.missing == ()
+
+    _, lines = fiscal_manifest(
+        (subject,), rnc=table.FILER, business_name="", start=date(2026, 10, 1),
+        end=date(2026, 10, 31), captured_on=table.TODAY,
+    )
+    [annex] = lines["606"]
+    assert annex[7:11] == ("2000.00", "1310.40", "3310.40", "595.87")
+    baseline, mismatch = export(matching), export(subject)
+    assert baseline.row_count == mismatch.row_count == 1
+    assert mismatch.content == baseline.content
+
+
+def test_a_split_mismatch_over_a_cent_still_holds_the_line():
+    subject = APART["subtotal_two_cents_from_servicios"]
 
     verdicts = line_assessments((subject,), rnc=table.FILER, captured_on=table.TODAY)
 
