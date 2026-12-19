@@ -478,7 +478,7 @@ test("Descargar de nuevo saves the same file without another request", async () 
   await open(page);
   await page.click(downloadButton());
   await page.settle(() => page.downloads.length === 1);
-  assert.match(document.body.textContent!, /Listo\. Revisa tus descargas/);
+  assert.match(document.body.textContent!, /Listo\. Revisa tus descargas\./);
   await page.click(page.button("Descargar de nuevo"));
   assert.equal(page.downloads.length, 2);
   assert.equal(page.downloads[1], page.downloads[0]);

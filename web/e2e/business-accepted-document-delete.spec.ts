@@ -106,7 +106,7 @@ test("an accepted record can be deleted, undone, and restored from Eliminados", 
   await expect(deletedRow.getByTestId("purge-countdown")).toHaveText("Borrado definitivo en 2 días");
   await page.screenshot({ path: testInfo.outputPath("accepted-delete-eliminados.png"), animations: "disabled" });
   await deletedRow.getByRole("button", { name: "Restaurar", exact: true }).click();
-  await expect(toast).toContainText("Documento restaurado en Registros");
+  await expect(toast).toContainText("Documento restaurado en Registros.");
   await expect(deletedRow).toHaveCount(0);
   await page.getByRole("button", { name: "Registros", exact: true }).click();
   await expect(recordRow).toBeVisible();

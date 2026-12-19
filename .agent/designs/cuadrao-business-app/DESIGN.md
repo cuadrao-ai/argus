@@ -356,7 +356,7 @@ described above, which grants nothing.
 - The dossier tells a person who can prepare and cannot accept: "Puedes
   revisar y preparar este recibo. Lo acepta el dueño o un administrador."
   (`business.dossier.prepare_only`).
-- The access banner reads "Ahora tienes acceso a {{name}} · {{role}}"
+- The access banner reads "Ahora tienes acceso a {{name}} · {{role}}."
   (`business.switcher.access_line`), with the role name from the keys above.
 
 ### Guide readiness and progress
@@ -2595,8 +2595,8 @@ the body while the download action stays in the footer.
 
 The action asks where to save when the browser can. Then the dialog closes and
 the [upload island](#upload-island-built-november-27-2026-2496) shows the
-export (#2517). A finished file says so in a toast: "Guardado", or "Listo.
-Revisa tus descargas" with "Descargar de nuevo". A failed file turns the
+export (#2517). A finished file says so in a toast: "Guardado.", or "Listo.
+Revisa tus descargas." with "Descargar de nuevo". A failed file turns the
 island red, and a click reopens the dialog at its error with Reintentar.
 Without Save As on a desktop, one guide card says where downloads go. Closing
 it fits the open dialog again. Amounts keep their currency and are never
