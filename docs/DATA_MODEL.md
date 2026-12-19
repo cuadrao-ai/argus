@@ -2762,8 +2762,13 @@ unknown.
 Gross `facts.amount` and recorded money are unchanged. The existing declaration
 JSON may carry a fiscal ITBIS override. `resolution.business.fiscal_overrides`
 records which fields no longer inherit from their source; null denotes older records
-whose override state must be interpreted from their saved declaration. The
-names are the keys of `amount_inheritance.INHERITANCE`, which now include
+whose override state must be interpreted from their saved declaration. A
+fiscal-side save keeps only the last saved side's override and writes its
+linked remainder (zero if the typed side uses the entire net, null if the
+remainder is unavailable or negative). A later Montos edit can make the typed
+side exceed the net without changing that override. The linked side change
+appears in Historial from the before/after revision, not a separate write or
+a new history kind. The names are the keys of `amount_inheritance.INHERITANCE`, which now include
 `id_type` and `modified_ncf`. A name in `amount_inheritance.SOURCE_OWNED`
 is never recorded: `legal_tip` once the record carries that fact, and
 `id_type` on any purchase. A save removes one an older save kept. No table,
@@ -2811,7 +2816,10 @@ action receipt in one transaction. A change to posted money facts advances
 the same activity's current revision in that transaction. A declaration-only
 change keeps its money revision. The event resolution records `accepted_edit_version`.
 Fiscal reports and exports use the latest posted facts and their source IDs,
-plus the current declaration. The original approval receipt continues to
+plus the current declaration. Export eligibility, Registros data
+completeness and whether the credit adjustment is known are derived on read,
+not stored as fiscal answers. Output rounding leaves the stored read decimal
+unchanged. The original approval receipt continues to
 identify the revision the approver accepted. Records accepted before
 in-place editing use the facts from their approval until corrected.
 

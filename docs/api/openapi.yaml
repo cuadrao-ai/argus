@@ -3073,9 +3073,12 @@ paths:
       tags:
       - financial-accounts
       - business
-      description: A typed 606 side above the net after discount returns 422 `fiscal_split_over_net`.
-        If a later amount edit puts the split over the net, the record carries the same missing
-        reason on `billed_amount`.
+      description: >-
+        Saving one 606 side replaces the previous side's override without changing Montos.
+        The linked side is the net after discount less the typed side, including zero.
+        A typed side above the net returns 422 `fiscal_split_over_net`.
+        If a later Montos edit causes the overage, the edit succeeds, the remainder becomes
+        null, and the record carries that missing reason on `billed_amount`.
       parameters:
       - name: draft_id
         in: path
@@ -6855,6 +6858,11 @@ paths:
       tags:
       - financial-accounts
       - business
+      description: >-
+        A purchase Total mismatch alone does not hold its 606 line. Formato DGII 606
+        carries saved fiscal amounts, not the receipt Total, and renders money half up to cents.
+        The 607 retains its exact Total check. A line that requires currency conversion
+        still waits for a rate.
       parameters:
       - name: Accept-Language
         in: header
@@ -9471,9 +9479,11 @@ components:
       type: object
       required:
       - state
-      description: 'Whether the Total is the Subtotal plus its taxes and tip. ``difference``
-
-        is what the Total leaves over, and is set on ``difference`` alone.'
+      description: >-
+        Whether Total is within 0.01 (inclusive) of Subtotal less discount plus taxes
+        and legal tip. With unknown ITBIS the result is unchecked unless the known
+        parts already exceed Total by more than 0.01. The signed difference is
+        Total less those parts and is set only in the difference state.
     AmountsPreview:
       properties:
         net_amount:
@@ -14171,6 +14181,11 @@ components:
       - amount_minor
       - known_amount
       - amount
+      description: >-
+        Bienes and Servicios count a blank side as zero only when the other is
+        present and the split is within 0.01 of the net after discount. Amounts
+        in two-decimal currencies round half up to cents for these totals;
+        other scales require representable minor units. Source values are not rewritten.
     FiscalReview:
       properties:
         fiscal:
@@ -19002,6 +19017,11 @@ components:
 
         Other counts cover the period''s recorded rows.'
     ReportRecord:
+      description: >-
+        Data completeness (ready and missing) and fiscal export eligibility
+        (fiscal_data and export_line) are separate answers. A complete
+        foreign-currency row can still wait for a rate. A known credit
+        adjustment does not imply its line may be exported.
       properties:
         missing:
           items:

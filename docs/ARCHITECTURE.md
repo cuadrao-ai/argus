@@ -901,6 +901,12 @@ new read fact reaches that draft too. When a person holds one side apart with an
 amount, `inheritance_state` gives the other side
 `purchase_review.remaining_amount`: the net less the typed side, including
 zero. It is blank if an input is missing or the result would be negative.
+`saved_declaration_links` in `actions/declaration_links.py` is the save
+boundary: the latest saved side replaces the other override, and a typed
+side over the net refuses the fiscal save. A later Montos edit can leave the
+side over the net without refusing that edit; the fiscal assessment names
+the overage. `history_review._linked_sides` marks the side that changed by
+inheritance for Historial. Fiscal edits never flow back into Montos.
 
 **The server enforces what it offers.** `editable_fields` and the `*_editable`
 flags describe what a write will accept. They are not the guard. Every write
@@ -986,7 +992,12 @@ The web keeps no rule, list or default of its own.
 figures read one list, the Registros rows of the Business
 (`reporting_store.projected_records`), and count it with one function. They
 differ only in the period: Inicio passes the month's rows, by comprobante
-date, and Registros the rows of its current filter.
+date, and Registros the rows of its current filter. Read decimals are kept in the
+source. The 606 line and fiscal totals use `contracts/dgii.to_cents()` via
+`money_text`; it rounds half up by default and also supplies the
+currency-specific minor-unit conversion for document totals in
+`month_close.to_minor`. The 606 ITBIS ceiling explicitly keeps half-even
+rounding. The fiscal money input still accepts at most two decimal places.
 
 | Fact | Owner |
 | --- | --- |
@@ -996,11 +1007,13 @@ date, and Registros the rows of its current filter.
 | The before-ITBIS and ITBIS totals of a set of documents | `money_totals` in `src/argus/domain/business/document_money.py` |
 | Which rows a period's totals count, and their totals | `period_money` in `src/argus/domain/business/reporting_query.py`, read by `_net_totals` and `_fiscal_totals` there and by `month_close.month_money` |
 
-**Each row carries two facts.** `with_export_verdicts` in
-`reporting_projection.py` sets both from the row's DGII line, and nothing else
-writes them.
+**One assessment, distinct answers.** `LineAssessment` in `dgii_export.py`
+owns export eligibility, data completeness, and whether a credit adjustment
+is known. `project()` reads its workflow and technical standing from the same
+owner; `with_export_verdicts` maps the assessment to the wire fields. The
+finance totals read the adjustment effect, not a filing decision.
 
-- The status: `ready`, `missing` and `missing_fields`. `readiness()` owns it.
+- The status: `ready`, `missing` and `missing_fields`. `readiness()` delegates to the assessment.
   A purchase needs the answers its form asks (`dgii_line.unanswered`), the
   fiscal fields that `missing_items` lists, and no workflow blocker. A sale
   needs Fecha, NCF, its Tipo de ingreso and Forma de pago, and a client when
@@ -1010,7 +1023,13 @@ writes them.
 - The 606 hold: `stage`, `fiscal_data`, `export_line` and `export_missing`.
   It says whether the DGII file takes the row. The 606 file's lines, the
   export dialog's counts and the `fiscal_data` filter that Revisar opens read
-  it.
+  it. A Total mismatch alone is a purchase review warning, not a 606 hold.
+  Currency still gates the file, even when the row is complete.
+- The credit adjustment: `adjustment_effect` follows the original and its
+  validation, not filing-period checks. A credit above the 606 ITBIS ceiling can
+  have a known adjustment and still be held by the file. For a readable purchase credit
+  with an unknown adjustment, a named fiscal reason replaces the extra generic
+  technical reason; it does not clear the technical state.
 
 The [field dictionary](specs/field-dictionary.md#score-cards) says what each
 one means and how they differ.
