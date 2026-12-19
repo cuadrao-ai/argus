@@ -48,7 +48,7 @@ domain/business/actions/document_ledger.py:set_reversed tx.rows('update public.f
 domain/business/actions/document_purge.py:erase SQL select s.created_by with (space_id,)
 domain/business/actions/parts.py:reading_on BusinessReceiptConsentStore().status_on_connection(tx.connection, str(tx.context.actor.space_id), tx.context.owner_id)['enabled']
 domain/business/actions/receipts.py:draft_for_receipt tx.rows("select id from public.financial_source_connections where id=%s and user_id=%s and owner_space_id=%s and status<>'disconnected'", (connection_id, tx.context.owner_id, tx.context.actor.space_id))
-domain/business/actions/service.py:_attachment_context str(binding.owner_id) != user_id
+domain/business/actions/service.py:_require_bound str(binding.owner_id) != user_id
 domain/business/actions/service.py:_checked_attachment BusinessReceiptConsentStore().enabled(str(tx.context.actor.space_id), tx.context.owner_id, draft.business_reading_consent_id, db=tx.connection)
 domain/business/actions/sources.py:prove_attachment tx.rows("select distinct e.id::text as draft_id from public.business_sources s join public.financial_import_observations o on o.connection_id=s.connection_id join public.financial_import_events e on e.id=o.event_id and e.owner_space_id=s.space_id where s.id=any(%s::uuid[]) and s.space_id=%s and e.user_id=%s and not (e.resolution ? 'business')", (list(source_ids), tx.context.actor.space_id, tx.context.owner_id))
 domain/business/actions/sources.py:record_source tx.rows("select id from public.financial_source_connections where id=%s and owner_space_id=%s and user_id=%s and status<>'disconnected'", (connection_id, tx.context.actor.space_id, tx.context.owner_id))
@@ -87,7 +87,7 @@ domain/business/month_close_store.py:_session auth.context.owner_id != context.o
 domain/business/reporting_store.py:_authorized live.context.current_owner_id != context.current_owner_id
 domain/business/reporting_store.py:_authorized live.context.owner_id != context.owner_id
 domain/business/transactions.py:capture_transaction live.context.owner_id != context.owner_id
-domain/business/transactions.py:transaction live.context.owner_id != context.owner_id
+domain/business/transactions.py:transaction_as live.context.owner_id != acting.owner_id
 domain/business/transactions.py:trusted live.context.owner_id != context.owner_id
 """.strip().splitlines()
     # Retention, deletion blockers, delivery addresses and custody bookkeeping.
