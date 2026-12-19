@@ -1625,6 +1625,10 @@ become replacement characters. Capture does not require a model, provider key,
 OCR tools, successful extraction or candidate sink. Existing
 registered-owner/accounts/ingestion/document feature gates remain. The model
 stays `ARGUS_VISION_MODEL`; no fallback or retry is implied by capture or recovery.
+When the Business already holds the same bytes in an assigned WhatsApp file
+that still waits for its landing, the upload lands that file first and
+answers with it as a duplicate. If the landing cannot finish, the upload
+answers 409 `document_busy` and changes nothing.
 
 Each person has three counts a minute, kept in process memory by
 `require_document_context` in `src/argus/api/documents.py`. The next call past
@@ -1886,7 +1890,9 @@ Santo Domingo day. Other unlinked text is silent.
   charge moves to the Business in the landing's transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
-  `document_busy`. Retrying a completed assignment to the same eligible
+  `document_busy`. The same 409 answers an assignment whose Business holds
+  the same bytes in a file that still waits for its landing; the retry
+  succeeds once that file has landed. Retrying a completed assignment to the same eligible
   Business returns 204. A different eligible destination for that file
   returns 409 `held_file_already_assigned`.
 - POST `/api/v1/whatsapp/link-codes` (registered-only) takes `{language, disclosure_token}`.

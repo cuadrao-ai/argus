@@ -143,8 +143,8 @@ function BusinessPicker({ businesses, selected, disabled, onChoose }: {
   </div>;
 }
 
-function FileRow({ file, businesses, busy, left, problem, onAssign }: {
-  file: WhatsAppHeldFile; businesses: Business[]; busy: boolean; left: boolean; problem?: string;
+function FileRow({ file, businesses, busy, assigning, left, problem, onAssign }: {
+  file: WhatsAppHeldFile; businesses: Business[]; busy: boolean; assigning: boolean; left: boolean; problem?: string;
   onAssign: (file: WhatsAppHeldFile, target: Business) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -155,7 +155,7 @@ function FileRow({ file, businesses, busy, left, problem, onAssign }: {
   const denied = problem === "business_permission_denied" && !target;
   const error = denied ? "workspace_setup_preview.upload_denied" : problem === "failed" ? "settings.whatsapp.problem_failed" : undefined;
   const title = t(reasonKey[file.reason]);
-  return <li data-held-file={file.id} hidden={left} className="relative flex flex-col gap-3 px-4 py-3.5 before:absolute before:inset-x-0 before:top-0 before:ml-4 before:border-t before:border-[var(--surface-divider)] first:before:hidden">
+  return <li data-held-file={file.id} hidden={left} aria-busy={assigning || undefined} className="relative flex flex-col gap-3 px-4 py-3.5 before:absolute before:inset-x-0 before:top-0 before:ml-4 before:border-t before:border-[var(--surface-divider)] first:before:hidden">
     <WhatsAppHeldFilePreview id={file.id} previewUrl={file.preview_url} mediaType={file.media_type}>
       <span className="block text-base font-normal leading-6">{title}</span>
       <span className={`mt-0.5 block tabular-nums ${muted}`}>
@@ -277,7 +277,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
         <p className="rounded-surface bg-[#F7F5EE] p-4 dark:bg-[#1f2225]">{t("settings.whatsapp.setup_title")}</p>}
       <ul className="rounded-surface bg-[#F7F5EE] dark:bg-[#1f2225]" aria-label={t("settings.whatsapp.held_title")}>
         {data.files.map(file => <FileRow key={file.id} file={file} businesses={data.receiving_businesses} busy={!!busy}
-          left={busy?.id === file.id && busy.left} problem={problem?.id === file.id ? problem.code : undefined} onAssign={assign}/>)}
+          assigning={busy?.id === file.id} left={busy?.id === file.id && busy.left} problem={problem?.id === file.id ? problem.code : undefined} onAssign={assign}/>)}
       </ul>
     </> : <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
       <span className="grid size-11 place-items-center rounded-full bg-[#F7F5EE] dark:bg-[#1f2225]"><Inbox size={22} aria-hidden="true" /></span>

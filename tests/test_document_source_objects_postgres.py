@@ -541,7 +541,7 @@ def test_the_installed_storage_client_copies_inside_the_bucket(rig: dict) -> Non
         assert objects.get(taken) == PDF
         assert objects.copy(held, taken) == "present"
         objects.remove(held)
-        assert objects.copy(held, taken) == "missing"
+        assert objects.copy(held, taken) == "present"
     finally:
         objects.remove(held)
         objects.remove(taken)

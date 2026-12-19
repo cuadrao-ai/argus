@@ -261,6 +261,8 @@ class DocumentsService:
         # An app with a Postgres pool never falls back to legacy Business
         # delivery; without a pool there is no canonical wiring to require.
         self.business_preparation_required = business_preparation_required
+        #: True for the copy ``on_connection`` binds to a caller's transaction.
+        self.in_caller_transaction = False
         hub.register(self)
 
     def revoke(self, connection: SourceConnection, credential: str | None) -> None:
@@ -433,6 +435,7 @@ class DocumentsService:
         pool = Savepoints(db) if recovers else BorrowedConnection(db)
         assert isinstance(self.store, PostgresDocumentStore)
         scoped = copy(self)
+        scoped.in_caller_transaction = True
         scoped.hub = copy(self.hub)
         scoped.hub.connections = PostgresConnectionRepository(pool)
         scoped.store = PostgresDocumentStore(pool, self.store.objects)
@@ -562,6 +565,10 @@ class DocumentsService:
                 raise DocumentServiceError("document_unavailable") from None
             connection = self._connection(user_id, error.existing_id, scope=scope)
             replayed = True
+            if space_id(scope) is not None:
+                from argus.domain.ingestion.whatsapp.landing import land_first
+
+                land_first(self, connection.id)
         queue_read = consent and not defer_capture
         draft = DocumentDraft(
             connection_id=connection.id,

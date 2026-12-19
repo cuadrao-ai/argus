@@ -1227,7 +1227,10 @@ its text is looked up, to finish linking.
 **Eligible Businesses decide where a file can go.** `SenderBusinesses` in
 `src/argus/domain/ingestion/whatsapp/senders.py` keeps the person's grants that
 have the `prepare` permission, whose Business has an RNC or cédula, and whose
-Business has automatic reading on. `DocumentsDestination` in
+Business has automatic reading on. `takes_files` in the same module is the one
+rule that combines those three answers. The list asks it of every grant, and
+`assignable` asks it of the one Business an assignment names. Each owner keeps
+its own statement. `DocumentsDestination` in
 `src/argus/api/whatsapp.py` stages a file in the one eligible Business when
 there is exactly one. With none, or with two or more, it saves a private file: a
 private draft in the sender's Personal partition, marked `whatsapp_held`, with
@@ -1244,7 +1247,8 @@ do not nudge the bell on arrival; a change into or out of held does.
 **A manual assignment answers before the file lands.** `DocumentsService.adopt`
 runs in the request and makes 5 database round trips for any file. It proves
 the sender's grant, the Business RNC and the reading permission for the chosen
-Business only (`assignable` in `whatsapp/senders.py`). It then writes the held
+Business only (`assignable` in `whatsapp/senders.py`, by the rule
+`takes_files`). It then writes the held
 rows to `assigned`, creates the Business file with status `queued` and no bytes
 yet, writes the upload ledger row, and calls `pg_notify` on
 `cuadrao_document_jobs`. It makes no storage call. The Business shows the file
@@ -1270,8 +1274,8 @@ in `whatsapp/held.py`). No column repeats this. The landing's commit ends the
 staged state, so a landing that committed is never owed again and one that
 rolled back still is.
 
-The landing is `land` in `src/argus/domain/ingestion/whatsapp/landing.py`, and
-only the document worker runs it. Under the same locks as the assignment it
+The landing is `land` in `src/argus/domain/ingestion/whatsapp/landing.py`.
+Under the same locks as the assignment it
 copies the bytes inside the bucket (`SourceObjects.copy`, or `exists` when the
 sender owns the Business), hands the held read's charge over, binds the read,
 and places the saved reading through `_finish_read` (the one place a read
@@ -1279,11 +1283,38 @@ becomes a Business record), all in one transaction. A file that was
 never read gets its first read queued instead. A crash or a deploy rolls the
 transaction back and the next pass lands the file once. A refusal (reading
 turned off, a lost grant) leaves the file in the Business unread with its
-reason. The worker lands on two triggers and has no timer for it: the
-notification, and the existing sweep, which calls `land_if_owed` only for a
-queued file with no bytes and no job. A landing that still fails when the
-dispatch window closes ends as `document_source_unavailable`, as a web capture
-does, and that settlement ends the staged state too.
+reason. A storage path names one content, so bytes already at the Business
+owner's path are the copy, also when the held copy is gone.
+
+The worker makes a landing pass (`land_owed`) on three triggers and has no
+timer for it: its own start, each notification, and the existing sweep when it
+first meets a queued file with no bytes and no job. A pass lists the files
+that wait in one statement and tries each one once. Every pass runs on the
+sweep's task, in turn with the sweep (`LandingPasses` and `_rest` in
+`documents/jobs.py`), so a pass adds no thread and the worker pool stays at
+one connection for each read plus one. With WhatsApp intake off the worker
+makes no pass at its start.
+
+No clock ends an owed landing. The sweep's dispatch window settles only a
+queued file with no bytes that no assignment staged, which is a capture that
+died before its bytes arrived. A landing that fails (storage is down, a lock
+is held) stays owed, the next pass tries it again, and each try logs one
+line. The sweep skips the files its pass found waiting without reading them.
+The only unavailable end is inside the landing: the held copy is gone and
+the owner's path does not hold the bytes. Then the file ends as
+`document_source_unavailable`.
+
+**The same bytes arriving again land the file first.** When bytes arrive for
+a Business that already holds a file with those bytes (a web upload, a
+WhatsApp file sent to the one eligible Business, another sender's assignment),
+`DocumentsService._upload` asks `land_first`. If that file still waits for
+its landing, it lands before the arrival counts as a duplicate, so the read
+it already has stays its only read and the sender's charge moves once. A
+caller that is already inside a transaction (the one-step assignment) cannot
+start a landing. It gets the retryable `document_busy`, as does an upload
+whose landing could not finish, and the file stays owed. A Business that
+already holds the bytes before the assignment takes the one-step path, which
+places the saved read on that file and asks for no other read.
 
 `_finish_read` writes only for the holder of a live lease on the file, so the
 landing takes that lease inside its transaction and releases it before the

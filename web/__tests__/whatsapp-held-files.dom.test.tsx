@@ -81,6 +81,7 @@ const unavailable = () => new Response(null, { status: 503 });
 const failureLine = () => document.querySelector('[role="alert"]')?.textContent ?? null;
 const failureWithRetry = spanish.settings.whatsapp.problem_failed + spanish.common.retry;
 const shownRows = () => [...document.querySelectorAll<HTMLElement>("[data-held-file]")].filter(row => !row.hidden).map(row => row.dataset.heldFile);
+const busyRows = () => [...document.querySelectorAll<HTMLElement>("[data-held-file]")].filter(row => row.getAttribute("aria-busy") === "true").map(row => row.dataset.heldFile);
 const toastText = () => document.querySelector('[data-testid="toast"]')?.textContent ?? null;
 const assignedTo = (name: string) => spanish.settings.whatsapp.held.assigned.replace("{{business}}", name);
 type HappyWindow = Window & { happyDOM: { settings: { device: { prefersReducedMotion: string } } } };
@@ -169,6 +170,15 @@ test("a refusal during the exit brings the row back as it was, with the failure 
     await act(async () => pending.resolve(new Response(null, { status: 500 })));
     expect([shownRows(), failureLine(), toastText(), motion.motions.map(played => played.cancelled)]).toEqual([["no_buyer_rnc"], spanish.settings.whatsapp.problem_failed, null, [true]]);
   } finally { motion.restore(); }
+});
+
+test("only the row being assigned says it is busy, and only until the request ends", async () => {
+  const { pending } = await open([held("no_buyer_rnc"), held("no_match")], [businesses[0]]);
+  expect(busyRows()).toEqual([]);
+  await click([...document.querySelectorAll("button")].filter(node => node.textContent === "Asignar")[0]);
+  expect(busyRows()).toEqual(["no_buyer_rnc"]);
+  await act(async () => pending.resolve(new Response(null, { status: 500 })));
+  expect([busyRows(), shownRows()]).toEqual([[], ["no_buyer_rnc", "no_match"]]);
 });
 
 test("a lost grant leaves the file and removes that Business from the next picker", async () => {

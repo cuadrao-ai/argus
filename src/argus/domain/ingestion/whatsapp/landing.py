@@ -7,7 +7,8 @@ the documents worker in the same commit. ``land`` runs in the worker. It copies
 the bytes inside the bucket, then places the reading the file already has, or
 queues the file's first read. The Business file as ``assign`` staged it is the
 only mark that a landing is owed (``held.OWED``): the landing's commit ends
-it, so a crash or a deploy resumes the landing and nothing lands twice.
+it, so a crash or a deploy resumes the landing and nothing lands twice. Only
+bytes that are gone end one as unavailable.
 """
 
 from __future__ import annotations
@@ -113,16 +114,19 @@ def assign(
     return DocumentOutcome(target, False, 0, "queued")
 
 
-def land_owed(service: DocumentsService, page: int = PAGE) -> int:
-    """Try each assigned file that waits, once. Returns how many are done."""
+def land_owed(service: DocumentsService, page: int = PAGE) -> set[str]:
+    """Try each assigned file that waits, once. Returns the Business files the
+    pass found waiting, landed or not."""
+    found: set[str] = set()
     if not isinstance(service.store, PostgresDocumentStore):
-        return 0
-    files, done, after = PostgresHeldFiles(service.store), 0, None
+        return found
+    files, after = PostgresHeldFiles(service.store), None
     while True:
         waiting = files.unlanded(page, after)
         for user_id, connection_id, since in waiting:
+            found.add(connection_id)
             try:
-                done += land(service, user_id, connection_id)
+                land(service, user_id, connection_id)
             except Exception as error:
                 capture_exception(error, job="whatsapp_landing")
                 logger.warning(
@@ -132,18 +136,23 @@ def land_owed(service: DocumentsService, page: int = PAGE) -> int:
                 )
             after = (since, connection_id)
         if len(waiting) < page:
-            return done
+            return found
 
 
-def land_if_owed(service: DocumentsService, connection_id: str) -> bool:
-    """Land the assigned file this Business file waits for. False: none waits."""
+def land_first(service: DocumentsService, connection_id: str) -> None:
+    """The bytes of this Business file arrived again. A file that still waits
+    for its landing lands now, so the read it already has stays its only read.
+    A caller inside a transaction of its own cannot start a landing, and one
+    whose landing did not finish cannot go on: both are told to come back."""
+    from argus.domain.ingestion.documents.service import DocumentServiceError
+
     if not isinstance(service.store, PostgresDocumentStore):
-        return False
+        return
     sender = PostgresHeldFiles(service.store).owing(connection_id)
     if sender is None:
-        return False
-    land(service, sender, connection_id)
-    return True
+        return
+    if service.in_caller_transaction or not land(service, sender, connection_id):
+        raise DocumentServiceError("document_busy", retryable=True)
 
 
 def land(service: DocumentsService, user_id: str, connection_id: str) -> bool:
@@ -223,18 +232,16 @@ def _land(
 
 
 def _copy(scoped: DocumentsService, owner: str, held: HeldSource) -> bool:
-    """Copy the file's bytes to the Business owner inside the bucket.
-    False: a source is gone."""
+    """Put the file's bytes under the Business owner inside the bucket.
+    False: they are gone, from the held copy and from the owner's path."""
     objects, sha256 = scoped.store.objects, held.draft.sha256
     wanted = [(held.source_path, "sealed")]
     if held.rebuilt_path:
         wanted.append((held.rebuilt_path, "rebuilt"))
     for path, kind in wanted:
         destination = source_path(user_id=owner, sha256=sha256, kind=kind)
-        if path is None:
-            return False
-        if path == destination:
-            if not objects.exists(path):
+        if path is None or path == destination:
+            if not objects.exists(destination):
                 return False
         elif objects.copy(path, destination) == "missing":
             return False

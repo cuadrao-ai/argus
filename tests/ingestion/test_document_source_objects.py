@@ -78,13 +78,19 @@ def test_storage_failures_surface_as_one_retryable_kind() -> None:
 
 class CopyBucket(PagedBucket):
     """storage3's copy and info: a missing source is a 404, a destination
-    already there a 409, each raised as the client raises it."""
+    already there a 409, each raised as the client raises it. With neither
+    object right, ``source_first`` says which refusal the bucket gives."""
+
+    source_first = True
 
     def copy(self, from_path: str, to_path: str) -> dict:
+        missing = StorageApiError("Object not found", "not_found", 404)
+        if self.source_first and from_path not in self.paths:
+            raise missing
         if to_path in self.paths:
             raise StorageApiError("The resource already exists", "Duplicate", "409")
         if from_path not in self.paths:
-            raise StorageApiError("Object not found", "not_found", 404)
+            raise missing
         self.paths.add(to_path)
         return {"Key": to_path}
 
@@ -94,17 +100,22 @@ class CopyBucket(PagedBucket):
         return {"name": path}
 
 
+@pytest.mark.parametrize("source_first", [True, False])
 @pytest.mark.parametrize(
     ("stored", "answer"),
     [
         ({"a"}, "created"),
         ({"a", "b"}, "present"),
         (set(), "missing"),
-        ({"b"}, "missing"),
+        ({"b"}, "present"),
     ],
+    ids=["source only", "both", "neither", "destination only"],
 )
-def test_copy_says_what_it_did(stored: set[str], answer: str) -> None:
+def test_copy_says_what_it_did(
+    stored: set[str], answer: str, source_first: bool
+) -> None:
     bucket = CopyBucket(set(stored))
+    bucket.source_first = source_first
     objects = SupabaseSourceObjects(Storage(bucket))
     assert objects.copy("a", "b") == answer
     assert bucket.paths == stored | ({"b"} if answer == "created" else set())
@@ -133,5 +144,6 @@ def test_the_memory_store_copies_as_the_bucket_does() -> None:
     assert objects.copy("a", "b") == "created"
     assert objects.copy("a", "b") == "present"
     assert objects.copy("gone", "c") == "missing"
+    assert objects.copy("gone", "b") == "present"
     assert objects.objects == {"a": content, "b": content}
     assert objects.exists("b") and not objects.exists("c")

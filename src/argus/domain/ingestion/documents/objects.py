@@ -42,7 +42,8 @@ class SourceStorageUnavailable(RuntimeError):
     """Storage could not be reached or refused the call; retrying may succeed."""
 
 
-#: What a copy did: it made the destination, found it there, or had no source.
+#: What a copy did: it made the destination, found it there, or found neither
+#: the source nor the destination.
 Copied = Literal["created", "present", "missing"]
 
 
@@ -89,7 +90,8 @@ class SourceObjects(Protocol):
 
     def copy(self, source: str, destination: str) -> Copied:
         """Copy an object inside the bucket; its bytes never reach the caller.
-        A destination already there is kept: a path names one content."""
+        A path names one content, so a destination already there is kept and
+        is the copy, whether or not its source is still there."""
         ...
 
     def delete(self, prefix: str) -> None:
@@ -126,10 +128,10 @@ class InMemorySourceObjects:
 
     def copy(self, source: str, destination: str) -> Copied:
         with self._lock:
-            if source not in self.objects:
-                return "missing"
             if destination in self.objects:
                 return "present"
+            if source not in self.objects:
+                return "missing"
             self.objects[destination] = self.objects[source]
             return "created"
 
@@ -200,12 +202,12 @@ class SupabaseSourceObjects:
             try:
                 self._bucket.copy(source, destination)
             except StorageApiError as error:
-                if str(error.status) == "404":
-                    return "missing"
-                if str(error.status) != "409" and error.code != "Duplicate":
+                if str(error.status) == "409" or error.code == "Duplicate":
+                    return "present"
+                if str(error.status) != "404":
                     raise
-                # A refused copy does not say that its source is there.
-                return "present" if self.exists(source) else "missing"
+                # Storage names a missing source before it looks at the destination.
+                return "present" if self.exists(destination) else "missing"
             return "created"
 
     def delete(self, prefix: str) -> None:

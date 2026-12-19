@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 from psycopg import Connection
 
@@ -19,6 +20,24 @@ def preparing_businesses(access: AccessStore, person_id: str) -> tuple[GrantedSp
     )
 
 
+_Grant = TypeVar("_Grant")
+_Reading = TypeVar("_Reading")
+
+
+def takes_files(
+    tax_id: Callable[[], TaxId | None],
+    prepares: Callable[[], _Grant | None],
+    reading: Callable[[], _Reading | None],
+) -> tuple[TaxId, _Grant, _Reading] | None:
+    """The one rule for a Business that takes a sender's files: its RNC is
+    saved, the sender may prepare there, and its reading is on. Each owner
+    answers for itself, and is asked only once the ones before it agreed.
+    The three answers, or None when one of them is no."""
+    if (saved := tax_id()) is None or not (grant := prepares()):
+        return None
+    return (saved, grant, on) if (on := reading()) else None
+
+
 @dataclass(frozen=True)
 class SenderBusinesses:
     access: AccessStore
@@ -32,10 +51,16 @@ class SenderBusinesses:
         return tuple(
             (grant, tax_id)
             for grant in preparing_businesses(self.access, person_id)
-            if (tax_id := self.tax_id(grant.space_id)) is not None
-            and "prepare" in self.access.capabilities(grant.space_id, person_id)
-            and self.reading_status(grant)["enabled"]
+            if (tax_id := self._takes(grant, person_id)) is not None
         )
+
+    def _takes(self, grant: GrantedSpace, person_id: str) -> TaxId | None:
+        taken = takes_files(
+            lambda: self.tax_id(grant.space_id),
+            lambda: "prepare" in self.access.capabilities(grant.space_id, person_id),
+            lambda: self.reading_status(grant)["enabled"],
+        )
+        return taken[0] if taken else None
 
 
 _TAX_ID = (
@@ -77,18 +102,23 @@ class Assignable:
 
 
 def assignable(db: Connection, person_id: str, space_id: str) -> Assignable | None:
-    """``with_tax_ids`` asked of one Business: the same three owners answer,
-    and no other Business of the sender is read. The RNC is asked before the
-    grant and read after it, so on a pipeline both cost one round trip."""
+    """``takes_files`` asked of one Business, with what the assignment keeps
+    of each answer; no other Business of the sender is read. The RNC is asked
+    before the grant and read after it, so on a pipeline both cost one round
+    trip."""
 
     saved = db.execute(_TAX_ID, (space_id,))
     try:
         sender = whatsapp_uploader(db, person_id, space_id)
     except ActionError:
+        sender = None
+    consent = BusinessReceiptConsentStore(BorrowedConnection(db))
+    taken = takes_files(
+        lambda: _saved_tax_id(saved.fetchone()),
+        lambda: sender,
+        lambda: consent.held_under(db, sender),
+    )
+    if taken is None:
         return None
-    if _saved_tax_id(saved.fetchone()) is None:
-        return None
-    consent_id = BusinessReceiptConsentStore(BorrowedConnection(db)).held_under(db, sender)
-    if consent_id is None:
-        return None
+    _, sender, consent_id = taken
     return Assignable(sender, sender.context.owner_id, consent_id)
