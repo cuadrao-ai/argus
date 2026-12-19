@@ -3218,8 +3218,10 @@ tolerance. On older records with both sides typed, a positive sum more than
 one cent below the net gives `fiscal_split_under_net` on `billed_amount`.
 Saving either side fills the remainder and clears that reason. Registros
 names either split reason in `missing` and identifies the `net_amount` column
-in `missing_fields`. A gross amount that differs from Total by more than a
-cent still gives `fiscal_invoice_total_conflict`.
+in `missing_fields`. If a purchase’s Total differs from its parts by more
+than a cent, the dossier still warns, but that alone does not hold the 606
+line. The 606 has no Total column and keeps the saved amounts. A sale’s
+amounts must still equal its Total exactly for the 607.
 
 The rule for the two sides is `purchase_review.side_amounts`, from the side
 the record follows. An open review follows `declaration_suggestions.amount_side`;

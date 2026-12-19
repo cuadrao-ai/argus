@@ -421,24 +421,19 @@ def record_issues(
     else:
         base = amount_or_zero(declaration.billed_amount)
     if not issues:
-        gross = (
-            base
-            + Decimal(tax)
-            + sum(
+        if isinstance(declaration, PurchaseDeclaration):
+            if base <= 0:
+                issue("fiscal_billed_amount_must_be_positive", "billed_amount")
+            if split_mismatch:
+                issue("fiscal_invoice_total_conflict", "amount")
+        else:
+            # A 607 line's payments are its Total exactly, so its amounts are too.
+            gross = base + Decimal(tax) + sum(
                 amount_or_zero(values[name])
                 for name in ("selective_tax", "other_taxes", "legal_tip")
             )
-        )
-        if isinstance(declaration, PurchaseDeclaration) and base <= 0:
-            issue("fiscal_billed_amount_must_be_positive", "billed_amount")
-        total = Decimal(record.amount)
-        if isinstance(declaration, PurchaseDeclaration):
-            apart = split_mismatch or not adds_up(total, gross)
-        else:
-            # A 607 line's payments are its Total exactly, so its amounts are too.
-            apart = gross != total
-        if apart:
-            issue("fiscal_invoice_total_conflict", "amount")
+            if gross != Decimal(record.amount):
+                issue("fiscal_invoice_total_conflict", "amount")
         if base >= MONEY_LIMIT:
             issue("fiscal_amount_precision_or_limit", "billed_amount")
     return issues
