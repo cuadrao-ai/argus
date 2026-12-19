@@ -649,12 +649,15 @@ test("restored subtotal history displays the historical amount supplied by the s
   try { assert.deepEqual(diffs(page.host), [["RD$ 900.00", "RD$ 1,000.00"]]); } finally { await page.close(); }
 });
 
-for (const [lng, words] of [["es-419", "Sale del subtotal"], ["en", "Comes from the subtotal"]]) test(`${lng}: only the automatic side names its source`, async () => {
+for (const [lng, words] of [["es-419", "Sale del subtotal"], ["en", "Comes from the subtotal"]]) test.each([
+  ["750.00", "250.00", "RD$ 250.00"],
+  ["0.00", "1000.00", "RD$ 1,000.00"],
+] as const)(`${lng}: only the automatic side names its source with %s left`, async (services, goods, shownGoods) => {
   const ReceiptHistory = (await import("@/components/business-app/ReceiptHistory")).default;
   const before = facts("1180.00");
   const entry = { ...revision(3, at(11, 8, 0), actor("Ana Peña"), before, before),
     before_dgii: { form: "606" as const, services_amount: "400.00", goods_amount: "600.00" },
-    after_dgii: { form: "606" as const, services_amount: "750.00", goods_amount: "250.00" },
+    after_dgii: { form: "606" as const, services_amount: services, goods_amount: goods },
     reviewed_declaration_fields: ["goods_amount"], inherited_declaration_fields: ["services_amount"] };
   const fields: DgiiFields = { "606": ["services_amount", "goods_amount"].map(name => ({ name, label: name, kind: "money", options: [] })), "607": [] };
   const page = await render(<ReceiptHistory history={[entry]} accounts={[]} dgiiFields={fields} />, { lng });
@@ -663,9 +666,9 @@ for (const [lng, words] of [["es-419", "Sale del subtotal"], ["en", "Comes from 
     assert.equal(lines.length, 2);
     assert.ok(lines[0].textContent?.includes(words));
     assert.match(lines[0].querySelector("del")?.textContent ?? "", /400\.00/);
-    assert.match(lines[0].querySelector("ins")?.textContent ?? "", /750\.00/);
+    assert.equal(lines[0].querySelector("ins")?.textContent, `RD$ ${services}`);
     assert.ok(!lines[1].textContent?.includes(words));
-    assert.match(lines[1].querySelector("ins")?.textContent ?? "", /250\.00/);
+    assert.equal(lines[1].querySelector("ins")?.textContent, shownGoods);
   } finally { await page.close(); }
 });
 

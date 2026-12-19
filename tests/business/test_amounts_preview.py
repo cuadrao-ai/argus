@@ -139,6 +139,7 @@ def test_preview_of_amounts_alone_shows_the_links_follow_the_typed_amount():
     assert (result.inheritance["itbis"].value, result.inheritance["itbis"].inherited) == ("200", True)
 
 
-def test_preview_shows_the_other_side_as_the_rest_of_the_net_while_one_is_typed():
-    services = _preview(typed={"goods_amount": "400.00"}, held=("goods_amount",))["services_amount"]
-    assert (services.field, services.value, services.inherited) == ("net_amount_remainder", "600.00", True)
+@pytest.mark.parametrize("goods,remaining", [("400.00", "600.00"), ("1000.00", "0.00"), ("1000.01", None)])
+def test_preview_shows_the_other_side_as_the_rest_of_the_net_while_one_is_typed(goods, remaining):
+    services = _preview(typed={"goods_amount": goods}, held=("goods_amount",))["services_amount"]
+    assert (services.field, services.value, services.inherited) == ("net_amount_remainder", remaining, True)

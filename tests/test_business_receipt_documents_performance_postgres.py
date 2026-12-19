@@ -182,7 +182,7 @@ def test_switch_off_matches_the_base_for_duplicates_registry_and_joined_drafts(r
     assert other["approved_at"] == dossier["joined"]["approval_result"]["approved_at"]
 
     # Full payloads captured at ad201082c6d2a2aa14d3dd98f15be8e3c4507ca8,
-    # with the additive title provenance field from #2941.
+    # with additive title provenance (#2941) and inherited history fields (#2959).
     fixture = Path(__file__).parent / "business/fixtures/receipt_documents_off.json"
     expected = json.loads(fixture.read_text(encoding="utf-8"))
     actual = {"bandeja": listing.body, **dossier}

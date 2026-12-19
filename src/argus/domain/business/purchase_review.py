@@ -469,14 +469,16 @@ def line_split(facts: BusinessFacts, net: str | None) -> tuple[str, str] | None:
 
 
 def remaining_amount(net: str | None, typed: str | None) -> str | None:
-    """The side a person left linked once they typed the other: the net after
-    discount less ``typed``. None when nothing is left, so it is never negative."""
+    """Return the linked side's exact remainder, including zero.
+
+    Return None if either amount is missing or the typed amount exceeds the net.
+    """
 
     if net is None or typed is None:
         return None
     with exact_money():
         left = Decimal(net) - Decimal(typed)
-        return exact_amount_text(left) if left > 0 else None
+        return exact_amount_text(left) if left >= 0 else None
 
 
 def read_side(kind: object) -> AmountSide | None:

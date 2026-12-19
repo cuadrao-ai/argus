@@ -14,6 +14,7 @@ from argus.domain.business.actions.amounts_preview import preview_amounts
 from argus.domain.business.amount_inheritance import inherit_amounts
 from argus.domain.business.contracts.amounts import AmountsPreviewRequest
 from argus.domain.business.contracts.facts import BusinessResolution
+from argus.domain.business.dgii_export import line_values
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -123,13 +124,15 @@ def test_review_route_refuses_even_a_cent_over_the_discounted_net(review_command
     assert not any("insert into public.business_draft_revisions" in call.args[0] for call in tx.rows.call_args_list)
 
 
-def test_review_route_saves_the_typed_side_and_returns_its_linked_remainder(review_command):  # noqa: F811
+@pytest.mark.parametrize("goods,remaining", [("250.00", "750.00"), ("1000.00", "0.00")])
+def test_review_route_saves_the_typed_side_and_returns_its_linked_remainder(review_command, goods, remaining):  # noqa: F811
     _, tx, event, resolution = review_command
     current = split(event, resolution, ("services_amount",))
-    response = review_route(tx, event, fiscal_body(current, "goods_amount", "250.00"))
+    response = review_route(tx, event, fiscal_body(current, "goods_amount", goods))
     assert response.status_code == 200
     [revision] = response.json()["history"]
-    assert revision["after_dgii"]["services_amount"] == "750.00"
+    assert revision["after_dgii"]["goods_amount"] == goods
+    assert revision["after_dgii"]["services_amount"] == remaining
     assert revision["reviewed_declaration_fields"] == ["goods_amount"]
     assert revision["inherited_declaration_fields"] == ["services_amount"]
     assert saved(tx).fiscal_overrides == ("goods_amount",)
@@ -170,8 +173,12 @@ def test_a_blank_peer_cannot_mask_an_overrun_in_a_full_split(review_command, edi
     tx.imports.put_event.assert_not_called()
 
 
-@pytest.mark.parametrize("net,remaining", [("850.00", "450.00"), ("400.00", None), ("399.99", None)])
-def test_montos_can_lower_the_net_and_only_an_overrun_holds_the_606(review_command, net, remaining):  # noqa: F811
+@pytest.mark.parametrize("net,remaining,goods_cell", [
+    ("850.00", "450.00", "450.00"),
+    ("400.00", "0.00", ""),
+    ("399.99", None, None),
+])
+def test_montos_can_lower_the_net_and_only_an_overrun_holds_the_606(review_command, net, remaining, goods_cell):  # noqa: F811
     review, tx, event, resolution = review_command
     record = table.record(itbis="0.00")
     resolution = resolution.model_copy(update={
@@ -194,12 +201,13 @@ def test_montos_can_lower_the_net_and_only_an_overrun_holds_the_606(review_comma
         declaration=result.dgii, fiscal_overrides=result.fiscal_overrides,
     )
     row = judged((subject,))
-    if net == "399.99":
+    if goods_cell is None:
         assert (row.ready, row.missing, row.missing_fields) == (False, ("fiscal_split_over_net",), ("net_amount",))
         assert row.reasons["fiscal_split_over_net"].field == "billed_amount"
         assert row.reasons["fiscal_split_over_net"].words == "business.transactions.layout.workflow.missing.fiscal_split_over_net"
     else:
         assert (row.ready, row.missing) == (True, ())
+        assert line_values(subject)[7:10] == ("400.00", goods_cell, net)
 
 
 @pytest.mark.parametrize("side,expected", [

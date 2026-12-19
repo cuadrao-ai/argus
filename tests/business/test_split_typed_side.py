@@ -115,10 +115,15 @@ def test_typing_more_than_the_net_leaves_the_other_side_blank_for_the_606_check(
     ]
 
 
-def test_typing_the_whole_net_leaves_the_other_side_blank_and_valid():
+def test_typing_the_whole_net_leaves_the_other_side_at_zero_and_valid():
     edited, overrides = typed(NET_900, "goods", services_amount="900.00")
 
-    assert sides(NET_900, edited, overrides)["goods_amount"] is None
+    shown = sides(NET_900, edited, overrides)
+    assert shown["goods_amount"] == "0.00"
+    assert shown["links"]["goods_amount"] == [
+        "net_amount_remainder", "0.00", True, ["services_amount"],
+    ]
+    assert shown["billed"] == "900.00"
     assert issues(NET_900, edited, overrides) == []
 
 

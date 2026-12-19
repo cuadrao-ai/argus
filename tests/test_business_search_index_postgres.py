@@ -200,7 +200,10 @@ def test_typed_note_text_never_enters_the_index(web, typed_notes_on) -> None:  #
                 **_facts("expense", "450.00", "2026-09-04", account),
                 "counterparty": {"state": "known", "value": "Tornillería Duarte"},
             },
-            "dgii": PURCHASE_606,
+            "dgii": {
+                **PURCHASE_606,
+                "declaration": {**PURCHASE_606["declaration"], "goods_amount": "270.00"},
+            },
         },
     )
     assert reviewed.status_code == 200, reviewed.text

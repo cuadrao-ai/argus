@@ -2042,9 +2042,9 @@ shows a restore button in the status slot. Its tooltip is
 source value, and the check links the field again. Servicios and Bienes
 restore together. Typing one of them holds that one apart, and the other stays
 linked: it shows the rest of the net (Subtotal − Descuento, less the typed
-side) with the link icon and the tooltip "Sale de Montos". It is blank when
-the typed side is the whole net or more, so no amount is ever negative. Typing
-the other side too holds both apart. Servicios and Bienes start from what was
+side) with the link icon and the tooltip "Sale de Montos". It shows 0.00 when
+the typed side is the whole net and stays blank if a later Montos edit makes
+the remainder negative. The last side typed wins. Servicios and Bienes start from what was
 bought, never from the Tipo de gasto: first the side the person last typed for
 that supplier, then the reader's kind of the receipt. Goods put the whole net
 in Bienes and services put it in Servicios, with the link icon and the tooltip

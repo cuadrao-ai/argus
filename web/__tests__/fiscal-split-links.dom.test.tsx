@@ -115,24 +115,36 @@ for (const [language, words, restore] of [["es-419", "Sale de Montos", /^Restaur
   assert.ok(view.restore("goods_amount") === null, "the linked side offers no restore");
 });
 
-test("typing Servicios leaves Bienes linked and shows the rest the server previews", async () => {
+test.each([["200", "700.00"], ["900", "0.00"]] as const)("typing %s in Servicios leaves Bienes linked at the server preview of %s", async (services, remainder) => {
   const drafts: Parameters<typeof previewBusinessAmounts>[2][] = [];
   const preview: typeof previewBusinessAmounts = async (_, __, draft) => {
     drafts.push(draft);
-    return { net_amount: { amount: "900.00", source: "read" }, mismatch: null, dgii_calculated: { billed_amount: "900.00", itbis_advance: null }, inheritance: { services_amount: side("net_amount", null, "goods_amount", false), goods_amount: side("net_amount_remainder", "700.00", "services_amount") } };
+    return { net_amount: { amount: "900.00", source: "read" }, mismatch: null, dgii_calculated: { billed_amount: "900.00", itbis_advance: null }, inheritance: { services_amount: side("net_amount", null, "goods_amount", false), goods_amount: side("net_amount_remainder", remainder, "services_amount") } };
   };
   const linked = { services_amount: side("net_amount", null, "goods_amount"), goods_amount: side("net_amount", "900.00", "services_amount") };
   const view = await mount(await purchase({ services_amount: null, goods_amount: "900.00" }, linked), "es-419", preview);
   assert.equal(view.link("goods_amount"), "Sale del subtotal");
   await view.open("services_amount");
-  await view.enter("services_amount", "200");
+  await view.enter("services_amount", services);
   await view.settle();
   assert.deepEqual(drafts.at(-1)?.override_inherited, ["services_amount"], "only the typed side is held apart");
-  assert.equal(view.read("goods_amount"), "700.00");
+  assert.equal(view.read("goods_amount"), remainder);
   assert.equal(view.link("goods_amount"), "Sale de Montos");
   await view.save("services_amount");
   assert.deepEqual(view.writes[0].montos, { override_inherited: ["services_amount"] });
-  assert.deepEqual([view.writes[0].declaration.services_amount, view.writes[0].declaration.goods_amount], ["200", "900.00"], "the linked side goes as the dossier gave it");
+  assert.deepEqual([view.writes[0].declaration.services_amount, view.writes[0].declaration.goods_amount], [services, "900.00"], "the linked side goes as the dossier gave it");
+});
+
+test("a saved zero stays visible and linked when the typed side changes again", async () => {
+  const held = { services_amount: side("net_amount", null, "goods_amount", false), goods_amount: side("net_amount_remainder", "0.00", "services_amount") };
+  const view = await mount(await purchase({ services_amount: "900.00", goods_amount: "0.00" }, held));
+  assert.equal(view.read("goods_amount"), "0.00");
+  assert.equal(view.link("goods_amount"), "Sale de Montos");
+  await view.open("services_amount");
+  await view.enter("services_amount", "899");
+  await view.save("services_amount");
+  assert.equal(view.writes[0].declaration.goods_amount, "0.00");
+  assert.deepEqual(view.writes[0].montos?.override_inherited, ["services_amount"]);
 });
 
 test("restoring the typed side restores the side paired with it in one save", async () => {

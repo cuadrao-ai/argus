@@ -343,7 +343,12 @@ def test_conflicting_amount_same_ncf_is_refused_before_money_and_review_keeps_ta
     )
     before = service.dossier(context, second[0])
     assert before.dgii is not None
-    assert before.history[-1].before_dgii == before.history[-1].after_dgii
+    change = before.history[-1]
+    assert change.before_dgii.services_amount == "0.00"
+    assert change.after_dgii == change.before_dgii.model_copy(
+        update={"services_amount": "20.00"}
+    )
+    assert change.inherited_declaration_fields == ("services_amount",)
     outcome = approve(service, context, (second[0], changed.version, second[2]))
     assert outcome.code == "duplicate_comprobante"
     assert outcome.existing_record_id == first[0]
@@ -690,7 +695,7 @@ def test_purchase_review_save_applies_payment_withholding_and_the_base(actions):
     assert saved.outcome == "applied", saved
     dossier = service.dossier(context, capture.draft_id)
     assert dossier.dgii.goods_amount == "996.90"
-    assert dossier.dgii.services_amount is None
+    assert dossier.dgii.services_amount == "0.00"
     assert dossier.dgii.payment_method == "04"
     assert dossier.dgii.itbis_withheld == "18.40"
     assert dossier.dgii.income_withholding_type == "02"

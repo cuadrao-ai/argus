@@ -3205,10 +3205,11 @@ The last side in `override_inherited` takes precedence over an echoed amount.
 If a request changes both sides without a marker, the server uses the
 populated side when the other is null or zero. With both populated, the last
 field in 606 order (`goods_amount`) wins.
-While one side is held apart with an amount, the other
-follows `net_amount_remainder`: the net after discount less the typed side
-(`purchase_review.remaining_amount`), or null when nothing is left, so the two
-add up to the net and neither is negative. A side held apart with no amount
+While one side is held apart with an amount, the other follows
+`net_amount_remainder`. `purchase_review.remaining_amount` subtracts the typed
+amount from the net after discount. An exact match leaves `0.00` on the linked
+side. The remainder is null only if an input is missing or the result is
+negative. A side held apart with no amount
 moves nothing to the other. A later Montos edit can lower the net below a
 saved side. The edit succeeds, the typed amount stays, and the other side is
 null. The 606 holds the record with `fiscal_split_over_net` on `billed_amount`
