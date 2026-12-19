@@ -10,7 +10,10 @@ Documents arrive by upload, forwarded email or WhatsApp. Cuadrao reads their fac
 
 The owner or accountant can review and correct a record. Only the owner role can approve it. Nothing is approved automatically. In the pilot, the accountant holds the Dueño seat for the client business. That setup does not grant approval to the accountant role.
 
-Payment and collection are separate from approval. Approved records produce the 606 and 607 reports. Amounts keep the document's currency. The reports declare DOP only. Foreign-currency lines stay marked as awaiting a rate, without conversion.
+Payment and collection are separate from approval. Eligible approved records produce the 606 and 607 reports. A purchase's
+Total mismatch is a review warning, not a filing hold by itself. The 606
+uses the saved fiscal amounts and has no receipt Total column. Amounts keep
+the document's currency. The reports declare DOP only. Foreign-currency lines stay marked as awaiting a rate, without conversion.
 
 <a id="current-production-availability-and-planned-changes"></a><a id="4-product-principles"></a>
 

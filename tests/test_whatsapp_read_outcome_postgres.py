@@ -1,6 +1,6 @@
 """On real Postgres, a held WhatsApp file whose read was refused waits as
 ``read_failed``, which Archivos sin negocio shows as «No se pudo leer» (#2562).
-It never waits as «Sin RNC del comprador» and is never placed by an RNC it
+It never waits as «El documento no trae RNC del comprador» and is never placed by an RNC it
 shows. The WhatsApp reply stays as approved."""
 
 from __future__ import annotations

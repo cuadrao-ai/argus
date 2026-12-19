@@ -82,7 +82,7 @@ const failureWithRetry = spanish.settings.whatsapp.problem_failed + spanish.comm
 
 test("a chosen eligible Business receives the held file only after confirmation", async () => {
   const { submitted, pending, view, counts } = await open();
-  expect(document.body.textContent).toContain("Sin RNC del comprador");
+  expect(document.body.textContent).toContain("El documento no trae RNC del comprador");
   expect(document.body.textContent).toContain("Se borra en 7 días");
   expect(button("Asignar").disabled).toBe(true);
   await click(button("Elige un negocio"));
@@ -91,7 +91,7 @@ test("a chosen eligible Business receives the held file only after confirmation"
   await click(button("Asignar"));
   expect(submitted).toEqual([{ business_id: "0" }]);
   expect(button("Asignar").getAttribute("aria-busy")).toBe("true");
-  expect(document.body.textContent).toContain("Sin RNC del comprador");
+  expect(document.body.textContent).toContain("El documento no trae RNC del comprador");
   view.files = [];
   await act(async () => pending.resolve(new Response(null, { status: 204 })));
   expect(document.activeElement?.textContent).toBe("Todo al día");
@@ -163,6 +163,7 @@ test("the phone opens a content-fit sheet and choosing moves focus to Assign", a
 
 test("a read starting after selection reconciles the pending file out of the list", async () => {
   const { pending, view } = await open([held("no_match")], [businesses[0]]);
+  expect(document.body.textContent).toContain("No encontramos a qué negocio va");
   await click(button("Asignar"));
   view.files = [];
   await act(async () => pending.resolve(Response.json({ code: "document_busy" }, { status: 409 })));
@@ -187,7 +188,7 @@ test("a failed refresh after adoption preserves the confirmed removal and allows
   network.listUnavailable = true;
   await act(async () => pending.resolve(new Response(null, { status: 204 })));
   expect(counts.at(-1)).toBe(1);
-  expect(document.body.textContent).not.toContain("Sin RNC del comprador");
+  expect(document.body.textContent).not.toContain("El documento no trae RNC del comprador");
   expect(document.body.textContent).toContain("Archivo asignado a Taller de prueba.");
   expect(document.querySelector('[role="alert"]')).toBeTruthy();
   network.listUnavailable = false;

@@ -2046,7 +2046,11 @@ restore together. Typing one of them holds that one apart, and the other stays
 linked: it shows the rest of the net (Subtotal − Descuento, less the typed
 side) with the link icon and the tooltip "Sale de Montos". It shows 0.00 when
 the typed side is the whole net and stays blank if a later Montos edit makes
-the remainder negative. The last side typed wins. Servicios and Bienes start from what was
+the remainder negative. The last side saved wins; editing Datos fiscales
+never changes Montos. Saving a side above the net is refused with "Servicios +
+Bienes supera el subtotal". If a later Montos edit causes the same overage,
+the edit succeeds and Registros names that reason. Historial shows the linked
+side's change with "Sale del subtotal". Servicios and Bienes start from what was
 bought, never from the Tipo de gasto: first the side the person last typed for
 that supplier, then the reader's kind of the receipt. Goods put the whole net
 in Bienes and services put it in Servicios, with the link icon and the tooltip
@@ -2415,7 +2419,12 @@ Faltan datos is the only card that acts. A click, Enter or Space selects the
 records with missing data (`ready: false`), and a second press clears that
 selection. The card shows a filter icon at the bottom right, filled while
 active, with hover and focus states. It is disabled at zero unless it is
-active. The other five cards have no click, cue or tab stop.
+active. The other five cards have no click, cue or tab stop. Faltan datos
+counts incomplete records, not everything held out of the file: a complete
+USD purchase still waits for a rate. A saved split over the net shows
+"Servicios + Bienes supera el subtotal" on hover or focus; an older
+both-typed split short by more than a cent shows "Los montos no cuadran".
+Both are named reasons under the existing "Falta 1 dato" pill when alone.
 
 **Toolbar.** Vistas, search, the period, Moneda and Filtros, then Exportar
 registros and the view options. From the tablet stop up, search lives in the
@@ -2573,7 +2582,9 @@ the body while the download action stays in the footer.
   (`dgii.pending_fiscal_count`), with Revisar. Revisar closes the dialog and
   shows that tab and period in pesos with `fiscal_data: missing`, the other
   filters and the search cleared. That selection is the chip "Datos fiscales:
-  Faltan".
+  Faltan". A purchase's Total mismatch still shows "Los montos no cuadran" in
+  review, but does not by itself leave the purchase out of the 606. The 606
+  has no Total column and keeps the saved fiscal amounts.
 - The 606 card counts the foreign-currency purchases it leaves out until they
   have a rate. The summary counts both kinds (`dgii.pending_count`). Table
   filters do not change these counts.

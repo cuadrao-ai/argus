@@ -174,8 +174,8 @@
         "assign": "Asignar",
         "assigned": "Archivo asignado a {{business}}.",
         "reason": {
-          "no_buyer_rnc": "Sin RNC del comprador",
-          "no_match": "El RNC no es de ninguno de tus negocios que reciben",
+          "no_buyer_rnc": "El documento no trae RNC del comprador",
+          "no_match": "No encontramos a qué negocio va",
           "two_matches": "Coincide con más de uno de tus negocios"
         }
       },
