@@ -496,40 +496,107 @@ def test_a_landing_finds_the_bytes_under_the_owner_when_the_held_copy_is_gone(se
     assert marker(sender, row) == ("assigned", True) and records(sender) == 1
 
 
-def test_a_landing_that_fails_for_good_settles_once_and_the_bytes_upload_again(
-    sender, monkeypatch
+def no_record_fits(failures):
+    def broken(*args, **kwargs):
+        failures.append(args)
+        raise ValueError("no record fits")
+
+    return broken
+
+
+@pytest.mark.parametrize("comes_back", ["the same bytes upload again", "a retry"])
+def test_a_landing_that_fails_for_good_settles_once_and_keeps_its_bytes(
+    sender, monkeypatch, comes_back
 ):
     content = b"%PDF-" + uuid4().bytes
     row = read_file(sender, content)
     result = answer(sender, row)
     failures = []
-
-    def broken(*args, **kwargs):
-        failures.append(args)
-        raise ValueError("no record fits")
-
-    monkeypatch.setattr(type(sender.service), "_rebind_batch", broken)
+    monkeypatch.setattr(type(sender.service), "_rebind_batch", no_record_fits(failures))
     assert landing.land_owed(sender.service) == {result.connection_id}
     assert landing.land_owed(sender.service) == set()
     assert len(failures) == 1
 
     draft, reading = business_file(sender, result.connection_id)
-    assert not reading and (draft.status, draft.consent, draft.error_code) == (
+    assert not reading
+    assert (draft.status, draft.consent, draft.error_code, draft.source_available) == (
         "saved",
         False,
         "document_delivery_failed",
+        True,
     )
     assert marker(sender, row) == ("assigned", True) and records(sender) == 0
+    assert sender.service.store.download_source(
+        user_id=sender.custodian, connection_id=result.connection_id
+    ) == (draft.media_type, content)
 
-    again = upload_to_business(sender, content)
-    assert (again.connection_id, again.replayed, again.status) == (
-        result.connection_id,
-        True,
-        "saved",
-    )
-    assert business_file(sender, result.connection_id)[0].source_available
+    if comes_back == "a retry":
+        again = sender.service.queue(
+            user_id=sender.custodian,
+            connection_id=result.connection_id,
+            consent=True,
+            scope=BusinessSpace(sender.space),
+        )
+        assert (again.connection_id, again.replayed, again.status) == (
+            result.connection_id,
+            False,
+            "queued",
+        )
+    else:
+        again = upload_to_business(sender, content)
+        assert (again.connection_id, again.replayed, again.status) == (
+            result.connection_id,
+            True,
+            "saved",
+        )
     assert len(failures) == 1 and records(sender) == 0
 
+
+def test_storage_down_while_a_failed_landing_settles_keeps_it_owed(sender, monkeypatch):
+    row = read_file(sender)
+    result = answer(sender, row)
+    failures = []
+    monkeypatch.setattr(type(sender.service), "_rebind_batch", no_record_fits(failures))
+    with monkeypatch.context() as patch:
+        patch.setattr(sender.service.store.objects, "exists", down)
+        assert not landing.land(sender.service, sender.owner, result.connection_id)
+    draft, reading = business_file(sender, result.connection_id)
+    assert reading and (draft.status, draft.source_available) == ("queued", False)
+    assert marker(sender, row) == ("assigned", False)
+
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    draft, reading = business_file(sender, result.connection_id)
+    assert not reading
+    assert (draft.status, draft.error_code, draft.source_available) == (
+        "saved",
+        "document_delivery_failed",
+        True,
+    )
+    assert marker(sender, row) == ("assigned", True) and len(failures) == 2
+
+
+def test_a_landing_whose_held_file_went_keeps_the_bytes_under_the_owner(sender):
+    """A landing that copied and then waited, and whose held file went after."""
+    row = read_file(sender)
+    result = answer(sender, row)
+    objects = sender.service.store.objects
+    sha256 = business_file(sender, result.connection_id)[0].sha256
+    owned = source_path(user_id=sender.custodian, sha256=sha256)
+    assert objects.copy(source_path(user_id=sender.owner, sha256=sha256), owned) == "created"
+    sender.service.hub.connections.disconnect(
+        user_id=sender.owner, connection_id=row.connection_id, now=sender.now
+    )
+
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+
+    draft, reading = business_file(sender, result.connection_id)
+    assert not reading
+    assert (draft.status, draft.error_code, draft.source_available) == (
+        "saved",
+        "document_delivery_failed",
+        True,
+    )
+    assert marker(sender, row) == ("assigned", True) and records(sender) == 0
 
 def test_the_same_bytes_uploaded_while_a_landing_waits_use_the_saved_read(sender):
     content = b"%PDF-" + uuid4().bytes

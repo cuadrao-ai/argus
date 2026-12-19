@@ -1307,12 +1307,17 @@ or a lock is not there) stays owed, the next pass tries it again, and each
 try logs one line. Any other error fails the landing for good: in a second
 transaction the file is left saved and unread with the error's code, or
 `document_delivery_failed` when it names none, like a refused landing. No pass tries
-it again, and the same bytes can arrive again. The sweep makes one pass and
+it again, and the same bytes can arrive again. The same transaction asks
+storage whether the owner's path holds the bytes and marks the source
+available when it does, so a retry or a download needs no new upload. Storage
+that cannot answer leaves the landing owed. The sweep makes one pass and
 skips the files it found waiting without reading them. A pass that cannot list
 them leaves every staged file to the next sweep.
 The only unavailable end is inside the landing: the held copy is gone and
 the owner's path does not hold the bytes. Then the file ends as
-`document_source_unavailable`.
+`document_source_unavailable`. A landing that cannot copy while the owner's
+path holds the bytes ends saved with `document_delivery_failed` and its source
+available.
 
 **The same bytes arriving again land the file first.** When bytes arrive for
 a Business that already holds a file with those bytes (a web upload, a

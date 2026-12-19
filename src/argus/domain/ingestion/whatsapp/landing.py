@@ -8,8 +8,9 @@ the bytes inside the bucket, then places the reading the file already has, or
 queues the file's first read. The Business file as ``assign`` staged it is the
 only mark that a landing is owed (``held.OWED``): the landing's commit ends
 it, so a crash or a deploy resumes the landing and nothing lands twice. Only
-bytes that are gone end one as unavailable, and a landing that fails for good
-leaves the file saved and unread.
+bytes that are gone end one as unavailable. A landing that fails for good
+leaves the file saved and unread, its source available while the owner's copy
+is there.
 """
 
 from __future__ import annotations
@@ -179,14 +180,14 @@ def _attempt(
                 _land(service.on_connection(db, recovers=False), db, row, held, owner)
     except Exception as error:
         if _waits(error):
-            logger.warning(
-                "whatsapp_landing_waits connection_id={} failure_mode={}",
-                connection_id,
-                getattr(error, "code", type(error).__name__),
-            )
-            return error
+            return _waiting(error, connection_id)
         _failed(error, connection_id)
-        _give_up(service, files, user_id, connection_id, error)
+        try:
+            _give_up(service, files, user_id, connection_id, error)
+        except Exception as settling:
+            if not _waits(settling):
+                raise
+            return _waiting(settling, connection_id)
     return None
 
 
@@ -195,6 +196,15 @@ def _waits(error: Exception) -> bool:
     return getattr(error, "retryable", False) is True or isinstance(
         error, (SourceStorageUnavailable, psycopg.OperationalError)
     )
+
+
+def _waiting(error: Exception, connection_id: str) -> Exception:
+    logger.warning(
+        "whatsapp_landing_waits connection_id={} failure_mode={}",
+        connection_id,
+        getattr(error, "code", type(error).__name__),
+    )
+    return error
 
 
 def _failed(error: Exception, connection_id: str) -> None:
@@ -214,7 +224,8 @@ def _give_up(
     error: Exception,
 ) -> None:
     """The Business file waits saved and unread with the failure's code, as a
-    refused landing does, so no pass tries it again."""
+    refused landing does, so no pass tries it again. Storage or the database
+    that cannot answer raises, and the landing stays owed."""
     code = getattr(error, "code", None)
     with files.landing(user_id, connection_id) as (db, row, _, owner):
         if row is None:
@@ -222,13 +233,20 @@ def _give_up(
         scoped = service.on_connection(db, recovers=False)
         staged = _staged(scoped, db, row, owner)
         if staged is not None:
+            draft = staged[1]
             scoped._update(
                 owner,
-                staged[1],
+                draft,
                 status="saved",
                 consent=False,
                 error_code=code if isinstance(code, str) else LANDING_FAILED,
+                source_available=_kept(scoped, owner, draft),
             )
+
+
+def _kept(scoped: DocumentsService, owner: str, draft: DocumentDraft) -> bool:
+    """Whether the owner's sealed copy is where the store reads the source."""
+    return scoped.store.objects.exists(source_path(user_id=owner, sha256=draft.sha256))
 
 
 def _staged(
@@ -269,13 +287,23 @@ def _land(
     connection, draft = staged
     target = connection.id
     if held is None or not _copy(scoped, owner, held):
-        scoped._update(
-            owner,
-            draft,
-            status="needs_attention",
-            consent=False,
-            error_code="document_source_unavailable",
-        )
+        if _kept(scoped, owner, draft):
+            scoped._update(
+                owner,
+                draft,
+                status="saved",
+                consent=False,
+                error_code=LANDING_FAILED,
+                source_available=True,
+            )
+        else:
+            scoped._update(
+                owner,
+                draft,
+                status="needs_attention",
+                consent=False,
+                error_code="document_source_unavailable",
+            )
         return
     draft = scoped._update(owner, draft, source_available=True)
     try:
