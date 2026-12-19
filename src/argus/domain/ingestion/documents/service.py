@@ -87,6 +87,7 @@ from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 from argus.domain.ingestion.whatsapp.held import (
     MARK,
+    OWED,
     InMemoryHeldFiles,
     PostgresHeldFiles,
     finish_failed_write,
@@ -260,6 +261,8 @@ class DocumentsService:
         # An app with a Postgres pool never falls back to legacy Business
         # delivery; without a pool there is no canonical wiring to require.
         self.business_preparation_required = business_preparation_required
+        #: True for the copy ``on_connection`` binds to a caller's transaction.
+        self.in_caller_transaction = False
         hub.register(self)
 
     def revoke(self, connection: SourceConnection, credential: str | None) -> None:
@@ -411,8 +414,11 @@ class DocumentsService:
             raise DocumentServiceError("document_version_conflict", retryable=True)
         return self._update(user_id, draft, proposal=proposal)
 
-    def on_connection(self, db: Connection) -> DocumentsService:
-        """Use the caller's transaction for publication, preparation and settlement."""
+    def on_connection(self, db: Connection, *, recovers: bool = True) -> DocumentsService:
+        """Use the caller's transaction for publication, preparation and settlement.
+        Each borrow marks a savepoint, so a caller can recover from a failure
+        inside one. ``recovers`` false marks none: that caller recovers only
+        inside the savepoints it marks itself."""
         from argus.domain.business.actions import BusinessActions
         from argus.domain.ingestion.connections_postgres import (
             PostgresConnectionRepository,
@@ -426,9 +432,10 @@ class DocumentsService:
                 with db.transaction():
                     yield db
 
-        pool = Savepoints(db)
+        pool = Savepoints(db) if recovers else BorrowedConnection(db)
         assert isinstance(self.store, PostgresDocumentStore)
         scoped = copy(self)
+        scoped.in_caller_transaction = True
         scoped.hub = copy(self.hub)
         scoped.hub.connections = PostgresConnectionRepository(pool)
         scoped.store = PostgresDocumentStore(pool, self.store.objects)
@@ -558,6 +565,10 @@ class DocumentsService:
                 raise DocumentServiceError("document_unavailable") from None
             connection = self._connection(user_id, error.existing_id, scope=scope)
             replayed = True
+            if space_id(scope) is not None:
+                from argus.domain.ingestion.whatsapp.landing import land_first
+
+                land_first(self, connection.id)
         queue_read = consent and not defer_capture
         draft = DocumentDraft(
             connection_id=connection.id,
@@ -1623,13 +1634,39 @@ class DocumentsService:
         return None
 
     def adopt(self, *, user_id: str, held_id: str, business_id: str) -> DocumentOutcome:
-        """Assign a sender's retained file under their current Business grant."""
-        from argus.domain.ingestion.whatsapp.senders import postgres_senders
+        """Assign a sender's retained file under their current Business grant.
+        The documents worker lands it after the answer (``whatsapp.landing``)."""
+        from argus.domain.ingestion.whatsapp import landing
+        from argus.domain.ingestion.whatsapp.senders import assignable
 
         if not load_whatsapp_settings().webhook_ready or not isinstance(
             self.store, PostgresDocumentStore
         ):
             raise DocumentServiceError("whatsapp_unavailable")
+        with PostgresHeldFiles(self.store).assigning(user_id, held_id) as (db, found):
+            proof = assignable(db, user_id, business_id)
+            row, held = found()
+            if proof is None:
+                raise DocumentServiceError("business_permission_denied")
+            if row is None or row.state in ("expired", "pending"):
+                raise DocumentServiceError("held_file_unavailable")
+            staged = (
+                None
+                if row.state == "assigned"
+                else landing.assign(self, db, row, held, proof)
+            )
+        if staged is None:
+            # Already assigned, or the Business holds these bytes: nothing was
+            # written, and the one-step assignment decides under its own locks.
+            return self._adopt_in_one_step(user_id, held_id, business_id)
+        self._report_whatsapp_arrival(held.draft, user_id, business_id)
+        return staged
+
+    def _adopt_in_one_step(
+        self, user_id: str, held_id: str, business_id: str
+    ) -> DocumentOutcome:
+        from argus.domain.ingestion.whatsapp.senders import postgres_senders
+
         with PostgresHeldFiles(self.store).assignment(user_id, held_id) as (db, row):
             grants = postgres_senders(db).eligible_businesses(user_id)
             grant = next((g for g in grants if g.space_id == business_id), None)
@@ -1755,11 +1792,16 @@ class DocumentsService:
         draft: DocumentDraft,
         business_id: str,
         now: datetime,
+        *,
+        landing: str | None = None,
     ) -> None:
+        """Hand the held read's charge to the Business, once. ``landing`` is
+        the Business file a landing is placing: its hand-over is this call."""
         origin = draft.resolution.get("held_read_id")
         if origin:
             row = db.execute(
-                "select h.state from public.whatsapp_held_files h"
+                f"select h.state,{OWED},h.assigned_connection_id::text"
+                " from public.whatsapp_held_files h"
                 " join public.financial_source_connections c on c.id=h.connection_id and c.user_id=h.user_id"
                 " join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id"
                 " where h.id=%s and h.user_id=%s and c.owner_space_id is null and d.draft->>'sha256'=%s",
@@ -1767,7 +1809,8 @@ class DocumentsService:
             ).fetchone()
             if row is None or row[0] == "expired":
                 raise DocumentServiceError("held_read_charge_missing")
-            if row[0] == "assigned":
+            # An assignment hands the charge over when it lands, not before.
+            if row[0] == "assigned" and not (row[1] or row[2] == landing):
                 return
         instant = self._held_charge_time(connection, draft)
         if instant is None:
@@ -1776,9 +1819,11 @@ class DocumentsService:
             # Older charge records have a time but no held-row ID. A previous
             # assignment after that charge has already settled it under the lock.
             if db.execute(
-                "select 1 from public.whatsapp_held_files where user_id=%s and connection_id=%s"
-                " and state='assigned' and held_at<=%s and settled_at>=%s",
-                (connection.user_id, connection.id, instant, instant),
+                "select 1 from public.whatsapp_held_files h where h.user_id=%s"
+                " and h.connection_id=%s and h.state='assigned' and h.held_at<=%s"
+                f" and h.settled_at>=%s and not {OWED}"
+                " and h.assigned_connection_id::text is distinct from %s",
+                (connection.user_id, connection.id, instant, instant, landing),
             ).fetchone():
                 return
         transfer = (

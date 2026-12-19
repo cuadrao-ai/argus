@@ -151,7 +151,10 @@ The sender works with held files in the same WhatsApp settings panel
   unread photo comes back as a copy rebuilt without its metadata.
 - `POST /api/v1/whatsapp/held-files/{held_id}/assign` moves the file to a
   chosen Business through `DocumentsService.adopt`. It checks eligibility again
-  and refuses with 403 `business_permission_denied` when the sender lost it. A
+  and refuses with 403 `business_permission_denied` when the sender lost it.
+  The answer is immediate: the file leaves the held list, the Business shows
+  it as Leyendo…, and the document worker lands it after the answer
+  (`land` in `src/argus/domain/ingestion/whatsapp/landing.py`). A
   file that was read keeps that read and is never read again. When the
   Business has reads left today, the read moves from the held count to the
   Business count. When the Business is at its limit, the read stays on the held
@@ -240,6 +243,7 @@ document extraction. While intake is off:
 | Held files and their expiry | `src/argus/domain/ingestion/whatsapp/held.py` |
 | Held read count and hand-over | `src/argus/domain/business/read_budget.py` |
 | Assignment, and routing after a held read | `DocumentsService` in `src/argus/domain/ingestion/documents/service.py` |
+| Landing of a manually assigned file | `src/argus/domain/ingestion/whatsapp/landing.py`. The only mark that a landing is owed is the Business file as the assignment staged it (`OWED` in `whatsapp/held.py`). No time limit ends it: the worker tries an owed landing on each pass until it commits |
 | Reply words | `src/argus/domain/ingestion/whatsapp/replies.py` |
 | Reply grouping | `src/argus/domain/ingestion/whatsapp/reply_groups.py` and `reply_groups_postgres.py` |
 | Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py` |

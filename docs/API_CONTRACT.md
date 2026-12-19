@@ -1625,6 +1625,10 @@ become replacement characters. Capture does not require a model, provider key,
 OCR tools, successful extraction or candidate sink. Existing
 registered-owner/accounts/ingestion/document feature gates remain. The model
 stays `ARGUS_VISION_MODEL`; no fallback or retry is implied by capture or recovery.
+When the Business already holds the same bytes in an assigned WhatsApp file
+that still waits for its landing, the upload lands that file first and
+answers with it as a duplicate. If the landing cannot finish, the upload
+answers 409 `document_busy` and changes nothing.
 
 Each person has three counts a minute, kept in process memory by
 `require_document_context` in `src/argus/api/documents.py`. The next call past
@@ -1875,15 +1879,20 @@ Santo Domingo day. Other unlinked text is silent.
   and preview use `Cache-Control: private, no-store`. Preview leaves the
   draft, extraction job and read budget unchanged.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
-  Adoption rechecks the sender's grant and returns 204 after the file reaches
-  the selected Business. A completed read travels with the file. A held read
+  Adoption rechecks the sender's grant and returns 204 once the file is
+  assigned: it has left the held list and the selected Business shows it as
+  being read (`read_pending`). The 204 does not wait for the Business record.
+  The document worker lands the file after the answer. A completed read
+  travels with the file. A held read
   that ended on a code no other read follows (a cut-off answer, or a file that
   cannot be read) travels too: the file lands `needs_attention` with that code
   and is not read again. Its original
-  charge moves to the Business in the same transaction when capacity permits.
+  charge moves to the Business in the landing's transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
-  `document_busy`. Retrying a completed assignment to the same eligible
+  `document_busy`. The same 409 answers an assignment whose Business holds
+  the same bytes in a file that still waits for its landing; the retry
+  succeeds once that file has landed. Retrying a completed assignment to the same eligible
   Business returns 204. A different eligible destination for that file
   returns 409 `held_file_already_assigned`.
 - POST `/api/v1/whatsapp/link-codes` (registered-only) takes `{language, disclosure_token}`.
