@@ -1,9 +1,11 @@
+import serverWords from "@cuadrao/shared/records-file-words.json";
+import type { TFunction } from "i18next";
 import { businessDateMessage } from "@/lib/business-date-errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BusinessDossier, BusinessFactPatch, BusinessMontosReview } from "@/lib/business-dossier";
 import type { DgiiDeclaration, DgiiFields, DgiiReview, PurchaseChoice } from "@/lib/business-dgii";
-import { recordGone, referenceCode } from "@/lib/failure-screen";
+import { recordGone, referenceCode, refusedForGood } from "@/lib/failure-screen";
 import { resolveLanguage } from "@/lib/language-features";
 import { randomId } from "@/lib/random-id";
 import type { BusinessDataSource } from "./business-data";
@@ -24,17 +26,38 @@ export type ReviewChange =
   | { write: "sale_payment"; form: string }
   | { write: "type"; documentType: DocumentType };
 
-/** Where a row's save stands; a row whose save landed holds none. `unknown` is a save whose outcome never came back, so its edit cannot be dropped. */
-export type RowSave =
-  | { state: "saving" }
-  | { state: "failed"; message: string; reference: string; retry: boolean; unknown: boolean };
+export type FailedSave = { state: "failed"; message: string } & (
+  | { kind: "named"; reference: null }
+  | { kind: "refused" | "permanent" | "lost" | "stale"; reference: string }
+);
+export type RowSave = { state: "saving" } | FailedSave;
 
 /** What a person has typed into an open row. */
 export type RowEdit = { change: ReviewChange; invalid: boolean };
 type OpenRow = { edit: RowEdit | null; tried: boolean };
 
 type Attempt = { change: ReviewChange; base?: BusinessDossier; key?: string };
-type Failure = Omit<Extract<RowSave, { state: "failed" }>, "state">;
+const reasonPaths = new Map(Object.entries(serverWords.reason_paths));
+
+/** Both editors use the record's own words first. A newly refused value can be absent from its saved reasons. */
+export function rowSaveFailure(error: unknown, t: TFunction, locale: string, dossier: BusinessDossier, field: string, unconfirmed: string): FailedSave {
+  const problem = (error ?? {}) as { code?: string; status?: number; cause?: { code?: string } };
+  if (refusedForGood(error)) {
+    const refusal = problem.cause && refusedForGood(problem.cause) ? problem.cause : problem;
+    const message = t(refusal.code === "email_capture_unavailable" ? "business.email.activate_failed" : "business.lifecycle.errors.business_unavailable");
+    return { state: "failed", kind: "permanent", message, reference: referenceCode(refusal) };
+  }
+  const { code, status } = problem;
+  if (status && status >= 400 && status < 500) {
+    const path = code && (dossier.reasons?.[code]?.words ?? reasonPaths.get(code));
+    const reason = (path && t(path, "")) || businessDateMessage(error, t, locale, field)
+      || (code === "fact_required" ? t("business.dossier.field_required", { field })
+        : t([`business.dgii.error.${code}`, `business.dossier.blocker.${code}`], { defaultValue: "" }));
+    if (reason) return { state: "failed", kind: "named", message: reason, reference: null };
+    return { state: "failed", kind: "refused", message: t("business.dossier.placeholder.save_refused", { field }), reference: referenceCode(error) };
+  }
+  return { state: "failed", kind: "lost", message: unconfirmed, reference: referenceCode(error) };
+}
 
 function currentFiscal(dossier: BusinessDossier): DgiiReview["fiscal"] {
   const fiscal = dossier.facts.fiscal;
@@ -98,7 +121,7 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
   /** The row's name in a failure message. */
   label: (row: SaveRow) => string;
   onSaved: (next: BusinessDossier) => void;
-  onLost: (reference: string) => void;
+  onLost: (error: unknown) => void;
   onGone: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -114,24 +137,24 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
     return Object.fromEntries(save ? [...others, [row, save]] : others);
   }), []);
 
-  const refused = (row: SaveRow, code?: string) => code === "fact_required" ? t("business.dossier.field_required", { field: label(row) }) : t(`business.dgii.error.${code}`, "") || t(`business.dossier.blocker.${code}`, "") || t("business.dossier.placeholder.save_refused", { field: label(row), defaultValue: "{{field}} wasn't saved. Check the value." });
-
-  const failure = async (row: SaveRow, attempt: Attempt, base: BusinessDossier, key: string, error: unknown): Promise<Failure | null> => {
-    const { code, status } = error as { code?: string; status?: number };
-    const reference = referenceCode(error);
-    if (code === "fields_unavailable") return { message: t("business.dgii.load_failed", "We couldn't load the tax fields."), reference, retry: false, unknown: false };
+  const failure = async (row: SaveRow, attempt: Attempt, base: BusinessDossier, key: string, error: unknown): Promise<FailedSave | null> => {
+    const { code, status } = (error ?? {}) as { code?: string; status?: number };
+    if (code === "fields_unavailable") return { state: "failed", kind: "refused", message: t("business.dgii.load_failed"), reference: referenceCode(error) };
     if (recordGone(error)) { onGone(); return null; }
     if (code === "stale_version") {
       const fresh = await readAfterConflict(source, draftId);
       if (fresh === "deleted") { onGone(); return null; }
       if (fresh) { latest.current = fresh; onSaved(fresh); }
       attempts.current[row] = { change: attempt.change };
-      return { message: t("business.dossier.placeholder.save_stale", "This record changed while you edited. You're seeing the current version; your change is still here."), reference, retry: true, unknown: false };
+      return { state: "failed", kind: "stale", message: t("business.dossier.placeholder.save_stale"), reference: referenceCode(error) };
     }
-    if (status === 401 || status === 403 || status === 404 || code === "permission_denied") { onLost(reference); return null; }
-    if (status && status >= 400 && status < 500) return { message: businessDateMessage(error, t, locale, label(row)) ?? refused(row, code), reference, retry: false, unknown: false };
-    attempts.current[row] = { change: attempt.change, base, key };
-    return { message: t(dossier?.review_state === "accepted" ? "business.dossier.save_unconfirmed" : "business.dossier.placeholder.save_lost", { field: label(row) }), reference, retry: true, unknown: true };
+    if (status === 401 || status === 403 || status === 404 || code === "permission_denied") { onLost(error); return null; }
+    const field = label(row);
+    const unconfirmed = t(base.review_state === "accepted" ? "business.dossier.save_unconfirmed" : "business.dossier.placeholder.save_lost", { field });
+    const failed = rowSaveFailure(error, t, locale, base, field, unconfirmed);
+    if (failed.kind === "lost") attempts.current[row] = { change: attempt.change, base, key };
+    else delete attempts.current[row];
+    return failed;
   };
 
   const run = (row: SaveRow, attempt: Attempt): Promise<boolean> => {
@@ -149,7 +172,7 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
         return true;
       } catch (error) {
         const failed = await failure(row, attempt, base, key, error);
-        mark(row, failed && { state: "failed", ...failed });
+        mark(row, failed);
         return false;
       }
     });

@@ -1375,16 +1375,18 @@ Type the error first; each type has its own surface (Lucas, October 20, 2026):
 | Type | Example | Surface |
 | --- | --- | --- |
 | Validation | A typo in an RNC | Inline under the field, after the owner leaves it and live from then on. The action stays pressable and a failed press lists each broken field (see Forms). |
+| Refused value with a named reason | "Servicios + Bienes supera el subtotal" | Show only the reason under the open field. Use the same words from the server registry as the Registros tooltip. Keep the value and Cancelar. Omit the support line, Ref. and Reintentar. |
+| Refused value without a named reason | "No se guardó {{field}}. Revisa el valor." | Keep the field open with Cancelar and Ref. Omit the support line and Reintentar. |
 | Network | The connection dropped | The banner docked at the top ("Estás sin conexión. Lo que hagas ahora no se guarda hasta que vuelva."). It moves the bar and the page down, never covers them, and leaves when the connection is back. |
-| Server | The save failed on our side | Inline where the work is, with Reintentar and the reference code. A failed confirm says so inside its alert, whose button tries again. Never a toast. |
-| Refused | The server said this Business or this part of it is not available: 404 `business_unavailable`, 503 `email_capture_unavailable` | Inline where the work is, with no Reintentar, since asking again gets the same answer, and "Si crees que es un error, escríbenos a hola@cuadrao.ai." Never blames the connection. Only these status and code pairs (owner `refusedForGood` in `failure-screen.ts`); any other 503, `business_bank_unavailable` included, keeps Reintentar. |
+| Unconfirmed save | The connection dropped during a save or the server returned a 5xx | Say inline that the save is unconfirmed. Show Ref. and Reintentar. A failed confirm says so inside its alert, whose button tries again. Never a toast. |
+| Refused for good | `business_unavailable` (403 or 404) or `email_capture_unavailable` (503) | Only `refusedForGood` in `failure-screen.ts` decides this case. Show the reason, "Si crees que es un error, escríbenos a hola@cuadrao.ai." and Ref. Omit Reintentar. Other 503 responses, including `business_bank_unavailable`, keep Reintentar. |
 | Permission | Access was removed, or the signed-in Business home is unavailable | A full-page notice with the way back. The access-unavailable notice groups the lockup, page heading, support link and sign-out action in one centered, wrapping column, with the foundation type and spacing scale. `BusinessClosedNotice` owns this composition; the home must not grow a separate logo area above it. Its action reads `primaryButtonClass` from `business-ui.tsx`, and the support link uses the shared focus outline. `auth.business_unavailable` owns the selected-locale copy; `support-email.ts` supplies the address. Access decisions and sign-out behavior are unchanged. Session and identity recovery also replace the page under the contract below. |
 
 - When the surface that failed has closed, send the owner to where the work
   lives. A copy of the forwarding address that fails from the Agregar menu or
   from search opens Negocio, Recepción, where the address shows with
   its own copy button.
-- Every error has a way out: Reintentar, Actualizar or "Escríbenos a
+- Every error has a way out. Correct the value, use Cancelar, Reintentar or Actualizar, or follow "Escríbenos a
   hola@cuadrao.ai". A dead end is never shipped.
 - Never "Ocurrió un error". Say what broke and what happens next.
 - A modal is the last resort, for a choice the owner must make before anything else.

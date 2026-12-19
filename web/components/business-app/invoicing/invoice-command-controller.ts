@@ -3,6 +3,7 @@ import * as api from "@/lib/business-invoices-api";
 import { getChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
 import { browserAuthGeneration } from "@/lib/browser-auth-generation";
 import { readSessionStored, removeSessionStored, writeSessionStored } from "@/lib/browser-storage";
+import { referenceCode, refusedForGood } from "@/lib/failure-screen";
 
 const identity = z.object({ userId: z.string().min(1), businessId: z.string().uuid(), grantId: z.string().uuid().nullable() });
 const commandId = { id: z.string().uuid().nullable(), key: z.string().min(1).max(200) };
@@ -43,6 +44,7 @@ function failureOf(error: unknown, command: InvoiceCommand): CommandFailure {
   if (error instanceof api.InvoiceScopeChanged) return "access";
   const status = error instanceof api.InvoiceProblem ? error.status : 0;
   if (status === 401 || status === 403) return "access";
+  if (refusedForGood(error)) return "refused";
   if (status === 409 && error instanceof api.InvoiceProblem && error.code !== "invoice_idempotency_conflict") return "conflict";
   if (status === 422) return "invalid";
   const fiscalCommand = command.kind === "prepare" || command.kind === "submit";
@@ -81,7 +83,7 @@ export function createInvoiceCommandController(scope: api.InvoiceScope, journal:
       const failure = failureOf(error, command);
       const retryable = failure === "uncertain";
       if (!retryable) journal.clear(scope);
-      publish({ kind: "failed", problem: error, command: failure === "access" ? null : command, failure, retryable, fieldErrors: error instanceof api.InvoiceProblem ? error.fieldErrors : {}, reference: error instanceof api.InvoiceProblem ? error.requestId : undefined });
+      publish({ kind: "failed", problem: error, command: failure === "access" ? null : command, failure, retryable, fieldErrors: error instanceof api.InvoiceProblem ? error.fieldErrors : {}, reference: referenceCode(error) });
     }
   }
   return {

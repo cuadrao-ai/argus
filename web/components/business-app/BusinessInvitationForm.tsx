@@ -12,7 +12,7 @@ import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import AccessRolePicker from "@/app/design-workspace/AccessRolePicker";
 import { accessRoleOptions, businessAccessChangedEvent, defaultInvitationRole, readAccessPreview, recordInvitationPreview } from "@/app/design-workspace/businessAccessPreviewState";
 import { getBusinessAccess, inviteBusinessMembers, type BusinessInvitationCommand, type BusinessInvitationResult } from "@/lib/business-api";
-import { referenceCode } from "@/lib/failure-screen";
+import { referenceCode, refusedForGood } from "@/lib/failure-screen";
 import { supportEmail } from "@/lib/support-email";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass, trashButtonClass } from "./business-ui";
 import { formatBusinessName } from "./business-format";
@@ -21,7 +21,7 @@ import { useBusiness } from "./BusinessWorkspace";
 type Row = BusinessInvitationCommand & { id: string; touched: boolean; result?: BusinessInvitationResult };
 type KnownPeople = { members: string[]; pending: string[] };
 type Feedback = { tone: "neutral" | "valid" } | { tone: "error"; key: string };
-type Failure = { kind: "access" | "availability" | "name" | "send"; reference: string };
+type Failure = { kind: "access" | "availability" | "name" | "send"; reference: string; permanent: boolean };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_ROWS = 50;
@@ -134,7 +134,7 @@ export default function BusinessInvitationForm({ onClose, onRefused }: { onClose
   useEffect(() => { drafts.set(businessId, rows); }, [businessId, rows]);
   const refuse = useCallback((error: unknown) => {
     drafts.delete(businessId);
-    setFailure({ kind: "access", reference: referenceCode(error) });
+    setFailure({ kind: "access", reference: referenceCode(error), permanent: refusedForGood(error) });
     onRefused?.(error);
   }, [businessId, onRefused]);
   useEffect(() => {
@@ -152,7 +152,7 @@ export default function BusinessInvitationForm({ onClose, onRefused }: { onClose
   const unavailable = failure?.kind === "availability";
   // Invitations name the Business, so one with no name sends none; the server refuses it the same way.
   const unnamed = !chosen?.name?.trim() || failure?.kind === "name";
-  const blocked = refused || unavailable;
+  const blocked = refused || unavailable || failure?.permanent === true;
   const known = live ? serverKnown : sampleKnownPeople(businessId, bridge?.memberEmail);
   const doneCount = rows.filter(isDone).length;
   const createdCount = rows.filter(isCreated).length;
@@ -200,7 +200,11 @@ export default function BusinessInvitationForm({ onClose, onRefused }: { onClose
       requestAnimationFrame(() => summary.current?.focus());
     } catch (error) {
       if (isRefusal(error)) refuse(error);
-      else setFailure({ kind: refusedAs(error, "business_invitations_unavailable") ? "availability" : refusedAs(error, "business_name_required") ? "name" : "send", reference: referenceCode(error) });
+      else setFailure({
+        kind: refusedAs(error, "business_invitations_unavailable") ? "availability" : refusedAs(error, "business_name_required") ? "name" : "send",
+        reference: referenceCode(error),
+        permanent: refusedForGood(error),
+      });
     } finally {
       setBusy(false);
     }
@@ -236,7 +240,7 @@ export default function BusinessInvitationForm({ onClose, onRefused }: { onClose
   };
 
   const sendable = rows.filter(row => !isDone(row) && row.email.trim()).length;
-  const sendLabel = busy ? t(copy("invite_sending")) : partial || failure ? t(copy("batch_retry")) : sendable > 1 ? t(copy("batch_send_count"), { count: sendable }) : t(copy(sendable === 1 ? "batch_send_one" : "batch_send"));
+  const sendLabel = busy ? t(copy("invite_sending")) : (partial || failure) && !failure?.permanent ? t(copy("batch_retry")) : sendable > 1 ? t(copy("batch_send_count"), { count: sendable }) : t(copy(sendable === 1 ? "batch_send_one" : "batch_send"));
   const actions = finished
     ? <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" className={`${secondaryButtonClass} ${footerButtonShape} w-full sm:w-auto`} onClick={() => { setRows([emptyRow()]); requestAnimationFrame(() => firstField.current?.focus()); }}>{t(copy("batch_more"))}</button>
@@ -255,8 +259,8 @@ export default function BusinessInvitationForm({ onClose, onRefused }: { onClose
     </ul>
     {!finished ? <div className="flex justify-start"><button type="button" className={`${quietButtonClass} -ml-1`} disabled={busy || blocked || rows.length >= MAX_ROWS} onClick={() => { setRows(current => [...current, emptyRow()]); focusLastEmail(); }}><Plus className="h-4 w-4" aria-hidden="true" />{t(copy("batch_add_short"))}</button></div> : null}
     {unnamed ? <p role="alert" className={`mt-3 ${fieldErrorClass}`}>{t(copy("name_required"))}</p> : failure ? <div role="alert" className={`mt-3 space-y-1 ${fieldErrorClass}`}>
-      <p>{t(unavailable ? copy("batch_unavailable") : refused ? "business.lifecycle.errors.business_unavailable" : copy("batch_send_error"))}</p>
-      {refused ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
+      <p>{t(unavailable ? copy("batch_unavailable") : refused ? "business.lifecycle.errors.business_unavailable" : failure.permanent ? "business.email.activate_failed" : copy("batch_send_error"))}</p>
+      {failure.permanent ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
       <ReferenceCode reference={failure.reference} />
     </div> : null}
     {!isBelowDesktop && <div className="mt-4 border-t border-[#DCE0DA] pt-4 dark:border-white/10">{actions}</div>}

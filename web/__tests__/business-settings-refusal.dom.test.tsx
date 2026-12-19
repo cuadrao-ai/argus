@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import {afterAll,afterEach,beforeAll,expect,test} from "bun:test";
 import {GlobalRegistrator} from "@happy-dom/global-registrator";
 import {act} from "react";
@@ -96,12 +97,13 @@ test.each(["profile-action","profile-refresh","fiscal-action","fiscal-read"] as 
 });
 
 
-test.each(["action","refresh"] as const)("an invitation %s refusal clears the parent access list and its open recipient draft",async failure=>{
+test.each(["action","refresh","permanent"] as const)("an invitation %s refusal clears the parent access list and its open recipient draft",async failure=>{
  let posted=false;
  globalThis.fetch=async(_url,init)=>{
   if(init?.method==="POST"){
    posted=true;
    if(failure==="action")return denied(404);
+   if(failure==="permanent")return Response.json({code:"business_unavailable",request_id:"invite-action"},{status:404});
    const recipient=JSON.parse(String(init.body)).recipients[0];
    return Response.json({results:[{command_key:recipient.command_key,email:recipient.email,invite_id:"new-invite",state:"pending",delivery:"uncertain",code:null}]});
   }
@@ -112,7 +114,9 @@ test.each(["action","refresh"] as const)("an invitation %s refusal clears the pa
   await page.click(page.button(messages.workspace_setup_preview.batch_title));await page.type('input[type="email"]',"draft@example.test");await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));
   await page.settle(()=>page.host.textContent?.includes(messages.business.lifecycle.errors.business_unavailable)===true);
   expect(document.body.textContent).not.toContain(member.email);expect(document.querySelector('input') === null).toBe(true);expect(document.querySelector('[data-invitation-modal]') === null).toBe(true);
-  expect(page.host.textContent).toContain(messages.auth.business_unavailable.body.replace("{{supportEmail}}",supportEmail));expect(page.host.querySelector('[data-testid="error-reference"]')).not.toBeNull();
+  assert.equal(page.host.textContent?.includes(messages.auth.business_unavailable.body.replace("{{supportEmail}}",supportEmail)),failure==="permanent");
+  assert.match(page.host.querySelector("[data-reference-short]")?.textContent ?? "",/^Ref\. \S{8}$/);
+  assert.equal(page.button(messages.common.retry)===undefined,true);
  }finally{await page.close();}
 });
 

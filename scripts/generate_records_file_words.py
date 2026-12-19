@@ -49,6 +49,8 @@ def locale_words(language: str) -> dict[str, str | dict[str, str]]:
 
 def build() -> str:
     words = {language: locale_words(language) for language in LANGUAGES}
+    # A refused edit can name a reason the saved record does not yet have.
+    words["reason_paths"] = {code: reason.words for code, reason in REASONS.items()}
     return json.dumps(words, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 

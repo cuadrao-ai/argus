@@ -57,7 +57,8 @@ async function mount(dossier: BusinessDossier, language = "es-419", preview?: ty
       input.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
     }),
     save: (name: string) => act(async () => row(name).querySelector<HTMLButtonElement>('button[aria-busy]')!.click()),
-    refusal: (name: string) => row(name).querySelector('[data-testid="row-save-failed"] p')?.textContent,
+    refusal: (name: string) => row(name).querySelector('[data-testid="row-save-failed"]')?.textContent,
+    cancel: (name: string) => row(name).querySelector<HTMLButtonElement>('button[aria-label^="Cancelar · "], button[aria-label^="Cancel · "]')!,
     settle: () => act(async () => { await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS + 30)); }),
   };
 }
@@ -83,6 +84,10 @@ for (const [language, words] of [["es-419", "Servicios + Bienes supera el subtot
       assert.match(sent[0], /^PATCH .*\/business\/drafts\/[^/]+\/review$/);
       assert.equal(view.refusal("services_amount"), words);
       assert.equal(view.refusal("goods_amount"), undefined);
+      assert.equal(view.cancel("services_amount").disabled, false);
+      await act(async () => view.cancel("services_amount").click());
+      assert.equal(view.refusal("services_amount"), undefined);
+      assert.equal(view.read("services_amount"), "300.00");
     } finally {
       globalThis.fetch = original;
       if (auth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;

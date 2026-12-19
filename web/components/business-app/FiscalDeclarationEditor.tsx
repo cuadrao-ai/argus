@@ -1,13 +1,10 @@
 "use client";
 
-import { businessDateMessage } from "@/lib/business-date-errors";
-
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import MoneyInput from "@/components/money/MoneyInput";
 import type { BusinessDossier, RefundCandidate } from "@/lib/business-dossier";
 import type { DgiiDeclaration, DgiiField, DgiiFields, DgiiReview } from "@/lib/business-dgii";
-import { referenceCode } from "@/lib/failure-screen";
 import { randomId } from "@/lib/random-id";
 import { resolveLanguage } from "@/lib/language-features";
 import { formatAmount, formatDay, formatMoney, UNKNOWN_VALUE } from "./business-format";
@@ -17,7 +14,7 @@ import { REVIEW_INPUT_CLASS, ReviewSelect } from "./ReceiptFieldControls";
 import type { BusinessDataSource } from "./business-data";
 import { DossierRow, RestoreButton, type RowEdit, type RowStatus } from "./dossier/DossierParts";
 import ReceiptRowSave from "./ReceiptRowSave";
-import type { RowSave } from "./receipt-review-save";
+import { rowSaveFailure, type FailedSave } from "./receipt-review-save";
 import { fiscalFieldLabel } from "./dossier/fiscal-field-label";
 import { calculatedRows, fiscalFieldGroups, foldOf, recordForm, type FiscalForm, type FiscalGroup } from "./dossier/fiscal-rows";
 import { dgiiOptionLabel } from "./receipt-fact-presentation";
@@ -62,7 +59,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const [fieldResets, setFieldResets] = useState<Readonly<Record<string, number>>>({});
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [problem, setProblem] = useState<Extract<RowSave, { state: "failed" }> | null>(null);
+  const [problem, setProblem] = useState<FailedSave | null>(null);
   const [unfolded, setUnfolded] = useState<ReadonlySet<FiscalGroup>>(new Set());
   // The purchase the server refused for this refund: the choice stays, and the person picks another.
   const [refused, setRefused] = useState<string | null>(null);
@@ -97,7 +94,8 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const known: Links = unsaved ? preview.last?.inheritance ?? given : given;
   const paired = (name: string) => [name, ...(known[name]?.paired_with ?? [])];
   const save = async (input = draft(), restoring: readonly string[] = []) => {
-    if (!input || !editable || (!editing && !restoring.length)) return;
+    const name = editing ?? restoring[0];
+    if (!input || !editable || !name) return;
     if (!dirty && !restoring.length) { setEditing(null); return; }
     if ([...broken].some(name => !restoring.includes(name))) { setChecked(true); return; }
     const request = pending ?? { key: randomId(), version: dossier.version, input };
@@ -106,19 +104,16 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
       const value = await reviewFiscal(dossier.draft_id, request.version, request.input, request.key);
       setPending(null); setEditing(null); setDirty(false); onDirty(false); onChanged(value);
     } catch (error) {
-      const { status, code } = error as { status?: number; code?: string };
-      const lost = !(status && status >= 400 && status < 500);
-      setPending(lost ? request : null);
+      const { status, code } = (error ?? {}) as { status?: number; code?: string };
+      const field = name === "actual_refund" ? refundLabel : fiscalFieldLabel(t, form, name);
+      const unconfirmed = dossier.review_state === "open" ? t("business.dgii.save_failed")
+        : t("business.dossier.save_unconfirmed", { field: t("business.dossier.tab.fiscal") });
+      const failed = rowSaveFailure(error, t, locale, dossier, field, unconfirmed);
+      setPending(failed.kind === "lost" ? request : null);
       // Until the server leaves owner-paid purchases out of the list, picking one is refused this way.
       const purchase = request.input.declaration.purchase_activity_id;
       if (status === 422 && code === "recorded_correction_unsupported" && typeof purchase === "string") { setRefused(purchase); return; }
-      const fallback = lost && dossier.review_state === "open" ? t("business.dgii.save_failed")
-        : lost ? t("business.dossier.save_unconfirmed", { field: t("business.dossier.tab.fiscal") })
-        : t("business.dossier.placeholder.save_refused", { field: t("business.dossier.tab.fiscal") });
-      const message = code === "fiscal_split_over_net"
-        ? t("business.transactions.layout.workflow.missing.fiscal_split_over_net")
-        : businessDateMessage(error, t, locale) || t(`business.dgii.error.${code}`, "") || fallback;
-      setProblem({ state: "failed", message, reference: referenceCode(error), retry: lost, unknown: lost });
+      setProblem(failed);
     } finally { setSaving(false); onBusy(false); }
   };
   // Restoring is one save, including both sides of a linked amount pair.
