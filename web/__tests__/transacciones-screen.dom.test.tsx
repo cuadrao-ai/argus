@@ -544,6 +544,40 @@ describe("Transacciones decisions", () => {
     } finally { held.resolve(); }
   });
 
+  for (const pending of [false, true]) {
+    test(`leaving Registros retires only its Undo ${pending ? "even if the write answers afterward" : "while it is still offered"}`, async () => {
+      const { showToast } = await import("@/components/business-app/foundation/toasts");
+      const { source } = await bank();
+      const held = Promise.withResolvers<void>();
+      let entered = false;
+      let answered = false;
+      const wrapped: TransaccionesSource = {
+        ...source,
+        async decide(decision, key) {
+          entered = true;
+          if (pending) await held.promise;
+          await source.decide(decision, key);
+          answered = true;
+        },
+      };
+      const page = await mount({ transacciones: wrapped });
+      try {
+        await page.ready();
+        await page.settle(() => page.api().chosen?.space_id === "fixture-space", "Business scope");
+        await page.click(page.row("mv-ferreteria")!.querySelector('[data-row-action="igualar"]'));
+        await page.settle(() => entered, "the confirmation started");
+        if (!pending) await page.settle(() => toastButtons().some(button => button.textContent === "Deshacer"), "Undo is offered");
+        await page.act(async () => { showToast({ kind: "info", text: "Resultado aparte." }); });
+        await page.act(async () => page.api().openPanel({ kind: "overview" }));
+        await page.settle(() => page.screen() === null, "Registros unmounted");
+        await page.act(async () => held.resolve());
+        await page.settle(() => answered, "the write answered");
+        const active = [...page.host.querySelectorAll('[data-testid="toast"]')].map(card => card.textContent).join("|");
+        assert.ok(active === "Resultado aparte.", active);
+      } finally { held.resolve(); }
+    });
+  }
+
   test("a queued Deshacer closes its run before the in-flight igualada lands", async () => {
     const { source, calls } = await bank();
     const held = Promise.withResolvers<void>();

@@ -47,10 +47,12 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
     if (!drawer || isBelowTablet || !drawn) return;
     // The drawer is anchored right. Its layout width does not follow its slide-in transform.
     const footer = drawer.querySelector("[data-footer-slot]")?.parentElement;
+    const rail = document.querySelector('[data-testid="business-sidebar-nav"]')?.closest("aside");
     const measure = () => {
       const strip = window.innerWidth - drawer.offsetWidth;
-      const beside = strip >= DESKTOP_WIDTH + 2 * DESKTOP_MARGIN;
-      setDrawerPlacement(beside ? { right: drawer.offsetWidth } : {
+      const railEdge = rail?.getBoundingClientRect().right ?? 0;
+      const beside = strip - railEdge >= DESKTOP_WIDTH + 2 * DESKTOP_MARGIN;
+      setDrawerPlacement(beside ? { left: railEdge, right: drawer.offsetWidth } : {
         left: strip, right: 0, bottom: (footer?.offsetHeight ?? 0) + FOOTER_GAP,
       });
     };
@@ -58,6 +60,7 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
     const observer = new ResizeObserver(measure);
     observer.observe(drawer);
     if (footer) observer.observe(footer);
+    if (rail) observer.observe(rail);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [drawer, isBelowTablet, drawn]);

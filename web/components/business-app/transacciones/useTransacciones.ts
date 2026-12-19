@@ -10,7 +10,7 @@ import { useMonthCloseSource } from "../BusinessMonthClosePanel";
 import { useBusiness } from "../BusinessWorkspace";
 import { useWorkspaceChangeCount } from "../workspace-changes";
 import { formatMoney, UNKNOWN_VALUE } from "../business-format";
-import { showToast } from "../foundation/toasts";
+import { clearToastScope, showToast } from "../foundation/toasts";
 import { createBankTransaccionesSource, createRecordsTransaccionesSource, decisionProblem, listChanged, readVentas, type DecisionProblem } from "./transacciones-adapter";
 import { useBankTransport, useIgualarEnabled } from "./transacciones-gate";
 import { createSampleBankServer, sampleVentasServer } from "./transacciones-sample";
@@ -51,6 +51,7 @@ function useTransaccionesSource(): TransaccionesSource {
 }
 
 /** A page of the list, and how many rows a re-read asks for so nothing loaded drops off. */
+let nextUndoScope = 0;
 const PAGE = 50;
 const MAX_PAGE = 200;
 
@@ -106,15 +107,20 @@ export function useTransacciones() {
   const [busy, setBusy] = useState<string | null>(null);
   // A serial Deshacer can start its next write before React commits the busy display.
   const writing = useRef<Promise<void> | null>(null);
-  const undoLane = useRef<{ tail: Promise<void> } | null>(null);
+  const undoLane = useRef<{ scope: string; tail: Promise<void> } | null>(null);
+  // Igualadas confirmed in a row share one toast and one Deshacer.
+  const batch = useRef<{ marks: Taken[]; toastId?: number }>({ marks: [] });
   useLayoutEffect(() => {
-    undoLane.current = { tail: Promise.resolve() };
-    return () => { undoLane.current = null; };
+    const scope = `registros-undo:${++nextUndoScope}`;
+    undoLane.current = { scope, tail: Promise.resolve() };
+    return () => {
+      undoLane.current = null;
+      batch.current = { marks: [] };
+      clearToastScope(scope);
+    };
   }, [currencyKey, source]);
   const [failure, setFailure] = useState<DecisionFailure | null>(null);
   const [runWanted, setRunWanted] = useState(false);
-  // Igualadas confirmed in a row share one toast and one Deshacer.
-  const batch = useRef<{ marks: Taken[]; toastId?: number }>({ marks: [] });
   const loaded = useRef(0);
 
   useEffect(() => {
@@ -152,8 +158,9 @@ export function useTransacciones() {
 
   /** Read the segment again with every row already shown, after the server took a decision. */
   const reread = useCallback(async () => {
+    const lane = undoLane.current;
     const view = await read(Math.min(MAX_PAGE, Math.max(PAGE, loaded.current)));
-    setList({ kind: "ready", view, query });
+    if (undoLane.current === lane) setList({ kind: "ready", view, query });
     return view;
   }, [read, query]);
 
@@ -219,7 +226,7 @@ export function useTransacciones() {
     lane.tail = lane.tail.then(run, run);
   }, []);
 
-  const confirmToast = useCallback((decision: Decision, movement: Movement, inRun: boolean) => {
+  const confirmToast = useCallback((decision: Decision, movement: Movement, inRun: boolean, scope: string) => {
     const undoable = inverse(decision) !== null;
     const undo = (taken: readonly Taken[]) => (undoable ? { label: t("business.transactions.undo", "Deshacer"), run: () => void undoAll(taken) } : undefined);
     if (decision.kind === "igualar" || decision.kind === "igualar_con") {
@@ -229,7 +236,7 @@ export function useTransacciones() {
       const text = decisions.length > 1
         ? t("business.transactions.toast.igualadas", "{{count}} igualadas", { count: decisions.length })
         : t("business.transactions.toast.igualada", "Igualada: {{name}}, {{amount}}", { name, amount: formatMoney(magnitude(movement.money).amount, movement.money.currency, locale) });
-      const toastId = showToast({ kind: "success", text, action: undo(decisions), replaces: prior?.toastId });
+      const toastId = showToast({ kind: "success", text, scope, action: undo(decisions), replaces: prior?.toastId });
       batch.current = { marks: decisions, toastId };
       return;
     }
@@ -239,12 +246,13 @@ export function useTransacciones() {
       : decision.kind === "sin_comprobante"
         ? t("business.transactions.toast.sin_comprobante", "Marcada: {{reason}}", { reason: t(`business.transactions.reasons.${decision.reason}`) })
         : t("business.transactions.toast.desigualada", "Desigualada: {{name}}", { name: movementName(movement) });
-    showToast({ kind: "success", text, action: undo([{ decision, movement }]) });
+    showToast({ kind: "success", text, scope, action: undo([{ decision, movement }]) });
   }, [locale, t, undoAll]);
 
   const decide = useCallback(async (decision: Decision, options: { key?: string; undoing?: boolean; row?: Movement } = {}) => {
     const movement = options.row ?? byId.get(decision.movementId) ?? (failure?.movement.id === decision.movementId ? failure.movement : undefined);
-    if (!movement || writing.current) return;
+    const lane = undoLane.current;
+    if (!movement || !lane || writing.current) return;
     const key = options.key ?? newKey();
     const run = options.undoing ? null : tray?.run ?? null;
     let finishWrite!: () => void;
@@ -254,8 +262,10 @@ export function useTransacciones() {
     let after: Awaited<ReturnType<typeof reread>> | null;
     try {
       await source.decide(decision, key);
+      if (undoLane.current !== lane) return;
       after = await reread().catch(() => null);
     } catch (error) {
+      if (undoLane.current !== lane) return;
       setFailure({ movement, decision, key, problem: decisionProblem(error), reference: referenceCode(error) });
       setTray((current) => ({ movementId: decision.movementId, mode: "record", run: current?.run ?? null }));
       return;
@@ -264,7 +274,8 @@ export function useTransacciones() {
       finishWrite();
       setBusy(null);
     }
-    if (!options.undoing) confirmToast(decision, movement, run !== null);
+    if (undoLane.current !== lane) return;
+    if (!options.undoing) confirmToast(decision, movement, run !== null, lane.scope);
     if (!after || after.mode !== "igualar") return;
     // The run moves on to the next suggestion still pending; the last one closes the tray.
     if (run) {

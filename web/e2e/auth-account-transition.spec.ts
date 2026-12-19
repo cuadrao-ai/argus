@@ -237,10 +237,19 @@ test("a failed sign-out brings the workspace back and says so once", async ({ pa
   await expect(signOut).toBeVisible();
   expect(await watchScreen(page, ["No pudimos cargar"], false)).toEqual([]);
   await signOut.click();
-  await expect(page.getByText("No pudimos cerrar la sesión en este navegador. Inténtalo de nuevo.")).toHaveCount(1);
+  const failure = page.getByRole("alert").filter({ has: page.getByText("No pudimos cerrar la sesión.", { exact: true }) });
+  await expect(failure).toHaveCount(1);
+  await expect(failure).toBeVisible();
+  const retry = failure.getByRole("button", { name: "Reintentar", exact: true });
+  await expect(retry).toBeVisible();
   await expect(page.getByText(ownBusiness.name, { exact: true }).first()).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/biz");
   expect.soft(ending.seen).toEqual([]);
+  const retried = page.waitForRequest(request => new URL(request.url()).pathname === "/auth/v1/logout");
+  await retry.click();
+  await retried;
+  await expect(failure).toHaveCount(1);
+  await expect(page.getByText(ownBusiness.name, { exact: true }).first()).toBeVisible();
   expect.soft(ending.navigations).toEqual([]);
 });
 

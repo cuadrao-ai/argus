@@ -210,6 +210,36 @@ describe("toasts", () => {
     } finally { await page.act(async () => clearToasts()); await page.close(); resize(originalWidth); }
   });
 
+  test("a wide drawer-side toast uses the list but never the sidebar", async () => {
+    const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const drawer = document.createElement("section");
+    Object.defineProperty(drawer, "offsetWidth", { value: 640 });
+    const sidebar = document.createElement("aside");
+    sidebar.innerHTML = '<nav data-testid="business-sidebar-nav"></nav>';
+    let rail = 240;
+    sidebar.getBoundingClientRect = () => new DOMRect(0, 0, rail, 800);
+    document.body.append(sidebar);
+    const originalWidth = window.innerWidth;
+    const resize = (width: number) => (window as unknown as { happyDOM: { setInnerWidth: (value: number) => void } }).happyDOM.setInnerWidth(width);
+    resize(1440);
+    const page = await render(<ToastViewport drawer={drawer} />);
+    try {
+      await page.act(async () => { showToast({ kind: "info", text: "Copiado." }); });
+      const geometry = () => {
+        const style = page.host.querySelector<HTMLElement>('[data-testid="toast-viewport"]')!.style;
+        return [style.left, style.right].join("/");
+      };
+      assert.ok(geometry() === "240px/640px", geometry());
+      rail = 64;
+      await page.act(async () => window.dispatchEvent(new Event("resize")));
+      assert.ok(geometry() === "64px/640px", geometry());
+      resize(1024);
+      await page.act(async () => window.dispatchEvent(new Event("resize")));
+      assert.ok(geometry() === "384px/0px", geometry());
+    } finally { await page.act(async () => clearToasts()); await page.close(); resize(originalWidth); sidebar.remove(); }
+  });
+
   test("a scoped action leaves with its subject; the scoped result retains its timer", async () => {
     const { clearToastScope, clearToasts, showToast, toastTimeLeft } = await import("@/components/business-app/foundation/toasts");
     clearToasts();

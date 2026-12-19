@@ -1357,7 +1357,8 @@ recipient acceptance, durable history, and pilot admission remain backend work.
 ### Toasts and saves
 
 - One presenter, bottom center. Desktop: 360px wide, 24px above the bottom.
-  Center beside an open dossier if the strip fits the deck and 24px on each side.
+  With the dossier open, center in the list area between the sidebar and the
+  dossier if it fits the deck and 24px on each side.
   Otherwise center over the dossier, 16px above its action bar. Phone: 16px
   on either side and 16px above the 64px tab bar and bottom safe area.
   The solid surface uses the shared corners and state colours; no side stripe.
