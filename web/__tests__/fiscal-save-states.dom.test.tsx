@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
+import { supportEmail } from "@/lib/support-email";
 import { button, fill, registerReceiptReviewPage, setup } from "./fixtures/receipt-review-page";
 
 registerReceiptReviewPage();
@@ -53,12 +54,39 @@ test("a successful fiscal save returns its row to read mode with the new value a
   } finally { await view.close(); }
 });
 
+const support = `Si crees que es un error, escríbenos a ${supportEmail}.`;
+const emailUnavailable = ["La recepción por correo todavía no está disponible para este negocio.", support];
+for (const { status, code, lines, reference, wrapped } of [
+  { status: 422, code: "itbis_cost_over_itbis", lines: ["El ITBIS al costo supera el ITBIS"], reference: null },
+  { status: 422, code: "fiscal_split_under_net", lines: ["Los montos no cuadran"], reference: null },
+  { status: 422, code: "validation_error", lines: ["No se guardó ITBIS llevado al costo. Revisa el valor."], reference: "Ref. fiscal-r" },
+  { status: 404, code: "business_unavailable", lines: ["Este negocio no está disponible con tu acceso actual.", support], reference: "Ref. fiscal-r" },
+  { status: 503, code: "email_capture_unavailable", lines: emailUnavailable, reference: "Ref. fiscal-r" },
+  { status: 503, code: "email_capture_unavailable", wrapped: true, lines: emailUnavailable, reference: "Ref. fiscal-r" },
+]) {
+  test(`a fiscal save refused with ${wrapped ? "wrapped " : ""}${code} keeps the value and offers Cancelar`, async () => {
+    const refusal = Object.assign(new Error("refused"), { status, code, requestId: "fiscal-refusal" });
+    const view = await fiscalPane(() => async () => { throw wrapped ? new Error("save", { cause: refusal }) : refusal; });
+    try {
+      await view.act(async () => view.save().click());
+      const alert = view.row().querySelector('[data-testid="row-save-failed"]')!;
+      assert.deepEqual([...alert.querySelectorAll("p")].map(p => p.textContent), lines);
+      assert.equal(alert.querySelector("[data-reference-short]")?.textContent ?? null, reference);
+      assert.equal(alert.textContent?.includes("Reintentar"), false);
+      assert.equal(view.row().querySelector("input")?.value, "12.00");
+      assert.equal(view.cancel().disabled, false);
+      await view.act(async () => view.cancel().click());
+      assert.equal(view.row().querySelector('[data-testid="row-save-failed"]') === null, true);
+    } finally { await view.close(); }
+  });
+}
+
 test("a lost save shows below the buttons with its reference and Reintentar, which sends the same request", async () => {
   const keys: string[] = [];
   let lose = true;
   const view = await fiscalPane((fixture) => async (id, version, review, key) => {
     keys.push(key);
-    if (lose) throw Object.assign(new Error("lost"), { status: 503 });
+    if (lose) throw Object.assign(new Error("lost"), { status: 503, code: "business_unavailable", requestId: "outage-123" });
     return fixture.reviewFiscal(id, version, review, key);
   });
   try {
@@ -66,8 +94,8 @@ test("a lost save shows below the buttons with its reference and Reintentar, whi
     await view.wait(() => Boolean(view.pane().querySelector('[data-testid="row-save-failed"]')));
     const failed = view.pane().querySelector('[data-testid="row-save-failed"]')!;
     assert.equal(failed.getAttribute("role"), "alert");
-    assert.ok(failed.textContent?.includes("No se confirmó que los datos fiscales se guardaran."));
-    assert.ok(failed.querySelector('[data-testid="error-reference"]'), "with its reference");
+    assert.deepEqual([...failed.querySelectorAll("p")].map(p => p.textContent), ["No se confirmó que los datos fiscales se guardaran. Revisa el registro actual antes de aceptar."]);
+    assert.equal(failed.querySelector("[data-reference-short]")?.textContent, "Ref. outage-1");
     assert.ok(after(view.cancel().parentElement!, failed), "below the buttons");
     assert.ok(view.row().contains(failed));
     assert.equal(view.cancel().disabled, true, "an edit whose outcome is unknown cannot be dropped");

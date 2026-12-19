@@ -28,7 +28,9 @@ from argus.domain.business.amount_inheritance import (
     APPROVED,
     INHERITANCE,
     PAID_BILL_MARK,
+    edited_side,
     links_of,
+    submitted_side,
 )
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.actions import (
@@ -85,6 +87,7 @@ from argus.domain.business.fiscal_identity import (
     printed_tax_id,
 )
 from argus.domain.business.purchase_review import (
+    AMOUNT_SIDES,
     amount_is_derived,
     apply_payment_split,
     apply_purchase,
@@ -171,6 +174,7 @@ def save_revision(
     shown_dgii: DgiiDeclaration | None = None,
     amount_derived: bool | None = None,
     fiscal_overrides: tuple[str, ...] | None = None,
+    side_edited: bool = False,
     document_type: DocumentType | None = None,
     document_type_detected: bool = False,
     due_on: DueOnInput | None = None,
@@ -226,10 +230,11 @@ def save_revision(
         # A suggestion is not saved: what is stored follows a person's answers alone.
         lambda facts, saved: dossier.linked_original(tx, event.state, facts, saved),
         written=dgii is not None,
+        side_edited=side_edited,
         venta=document_type == "venta",
         amount_derived=bool(amount_derived),
     )
-    amount_derived = isinstance(declaration, PurchaseDeclaration) and not set(fiscal_overrides).intersection({"goods_amount", "services_amount"})
+    amount_derived = isinstance(declaration, PurchaseDeclaration) and not set(fiscal_overrides).intersection(AMOUNT_SIDES)
     resolution["business"] = BusinessResolution(
         facts=after,
         read_purchases=read_purchases,
@@ -467,14 +472,21 @@ def revise(
     # its source even at the same value. Only a saved 606 holds purchase
     # answers; a 607's purchase write is refused in declare.
     saved_purchase = stored if isinstance(stored, PurchaseDeclaration) else None
+    written = ()
+    if purchase is not None:
+        side = submitted_side(purchase, purchase.model_fields_set)
+        written = tuple(
+            name for name in purchase.model_fields_set
+            if (name not in AMOUNT_SIDES or name == side)
+            and (saved_purchase is None or name in INHERITANCE or getattr(purchase, name) != getattr(saved_purchase, name))
+        )
+    if montos:
+        written += montos.override_inherited
     stored, declared, fiscal_overrides = written_declaration(
         before or after, stored, declare,
         previous_resolution.get("fiscal_overrides"), previous_resolution.get("bill_mark"), linked,
         retyped=retyped,
-        written=tuple(
-            name for name in (purchase.model_fields_set if purchase else ())
-            if saved_purchase is None or name in INHERITANCE or getattr(purchase, name) != getattr(saved_purchase, name)
-        ) + (montos.override_inherited if montos else ()),
+        written=written,
         restore=montos.restore_inherited if montos else (),
         amount_derived=amount_derived,
         unsaved=unsaved,
@@ -491,6 +503,7 @@ def revise(
         dgii=declared,
         shown_dgii=shown_answers(stored, linked.suggestions, declared),
         fiscal_overrides=fiscal_overrides,
+        side_edited=edited_side(stored, declared, written, unsaved=unsaved) is not None,
         # A declaration filled under the other type no longer applies.
         clear_dgii=retyped and declared is None,
         amount_derived=amount_is_derived(

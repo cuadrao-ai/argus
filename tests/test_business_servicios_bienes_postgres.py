@@ -146,9 +146,10 @@ def test_with_no_kind_the_side_is_missing_until_a_person_types_it(actions, print
     assert "billed_amount_zero" in recorded.missing
 
     typed = _review(service, context, draft, purchase=PurchaseReview(goods_amount="1000.00"))
-    assert (typed.dgii.services_amount, typed.dgii.goods_amount) == (None, "1000.00")
+    assert (typed.dgii.services_amount, typed.dgii.goods_amount) == ("0.00", "1000.00")
     assert "billed_amount_zero" not in typed.missing
     assert typed.history[-1].reviewed_declaration_fields == ("goods_amount",)
+    assert typed.history[-1].inherited_declaration_fields == ("services_amount",)
 
 
 def _overrides(service, draft) -> list[str]:  # noqa: ANN001
@@ -167,7 +168,7 @@ def test_the_last_side_a_person_typed_for_the_supplier_wins_over_the_reading(act
     first, shown = links._fresh(service, context, 7, receipt_kind="services")
     assert shown.declaration_suggestions.amount_side.source == "reading"
     typed = _review(service, context, first, purchase=PurchaseReview(goods_amount="1000.00"))
-    assert (typed.dgii.services_amount, typed.dgii.goods_amount) == (None, "1000.00")
+    assert (typed.dgii.services_amount, typed.dgii.goods_amount) == ("0.00", "1000.00")
     assert _overrides(service, first) == ["goods_amount"]
 
     _, later = links._fresh(service, context, 8, receipt_kind="services")

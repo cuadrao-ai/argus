@@ -107,6 +107,7 @@ export type BusinessDraftRevision = {
   supporting_filename?: string | null;
   reviewed_fact_fields?: readonly string[] | null;
   reviewed_declaration_fields?: readonly string[] | null;
+  inherited_declaration_fields?: readonly string[];
   before_net_amount?: BusinessDossier["net_amount"];
   after_net_amount?: BusinessDossier["net_amount"];
   /** An approval wrote this revision: it saves what the review showed, so it holds no edit of the person's. */

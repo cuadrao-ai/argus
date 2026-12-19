@@ -11,6 +11,7 @@ from argus.domain.business.contracts.dgii import (
     DeclarationSuggestions,
     DgiiDeclaration,
     PurchaseDeclaration,
+    PurchaseReview,
     SalePaymentSplit,
 )
 from argus.domain.business.contracts.facts import BusinessFacts, InheritedValue, Known
@@ -248,6 +249,19 @@ def _typed_side(
     return held[0]
 
 
+def split_over_net(
+    declaration: PurchaseDeclaration, overrides: tuple[str, ...] | None, net: str | None
+) -> bool:
+    """A typed amount has a hard limit. A linked amount may round up to cents."""
+    if net is None or not overrides:
+        return False
+    return any(
+        Decimal(value) > Decimal(net)
+        for side in AMOUNT_SIDES
+        if side in overrides and (value := getattr(declaration, side)) is not None
+    )
+
+
 def inherit_amounts(
     facts: BusinessFacts,
     declaration: DgiiDeclaration | None,
@@ -372,6 +386,41 @@ def approved_from(
     return take_suggestions(shown, linked.suggestions)
 
 
+def submitted_side(
+    answers: PurchaseReview | PurchaseDeclaration, fields: set[str]
+) -> str | None:
+    """An unmarked 606 can send the unused side as zero or null. Prefer the
+    filled side, then the last field in 606 order when both are filled."""
+    sides = [side for side in AMOUNT_SIDES if side in fields]
+    if len(sides) == 2:
+        for side in reversed(sides):
+            if Decimal(getattr(answers, side) or "0"):
+                return side
+    return sides[-1] if sides else None
+
+
+def edited_side(
+    stored: DgiiDeclaration | None,
+    declared: DgiiDeclaration | None,
+    written: tuple[str, ...],
+    *,
+    unsaved: bool,
+) -> str | None:
+    """An explicit row wins over an echoed remainder. A full 606 without
+    a row marker identifies an edit by the change from the shown value."""
+    for name in reversed(written):
+        if name in AMOUNT_SIDES:
+            return name
+    if not isinstance(declared, PurchaseDeclaration):
+        return None
+    changed = {
+        side for side in AMOUNT_SIDES
+        if not (unsaved and getattr(declared, side) is None)
+        and not same_value(side, getattr(declared, side), getattr(stored, side, None))
+    }
+    return submitted_side(declared, changed)
+
+
 def inheritance_overrides(
     facts: BusinessFacts,
     stored: DgiiDeclaration | None,
@@ -402,9 +451,9 @@ def inheritance_overrides(
     overrides.update(written)
     if declared is not None:
         for name, (form, _) in INHERITANCE.items():
-            if form is not None and declared.form != form:
+            if name in AMOUNT_SIDES or (form is not None and declared.form != form):
                 continue
-            if name in written or (
+            if (
                 not (unsaved and getattr(declared, name) is None)
                 and (stored is not None or getattr(declared, name) is not None)
                 and (stored is None or not same_value(name, getattr(declared, name), getattr(stored, name)))
@@ -412,6 +461,9 @@ def inheritance_overrides(
                 overrides.add(name)
     if set(restore).intersection(AMOUNT_SIDES):
         overrides.difference_update(AMOUNT_SIDES)
+    elif side := edited_side(stored, declared, written, unsaved=unsaved):
+        overrides.difference_update(AMOUNT_SIDES)
+        overrides.add(side)
     overrides.difference_update(restore)
     form = getattr(declared or stored, "form", None)
     return held_apart(facts, form, tuple(overrides))

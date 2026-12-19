@@ -110,7 +110,7 @@ test("a 404 http_error on an invoice or customer save stays refused and never re
   }
 });
 test("definite client rejections are terminal while network and server failures stay retryable", async () => {
-  const cases: [number, string, string, boolean][] = [[404, "invoice_not_found", "refused", false], [400, "http_error", "refused", false], [413, "http_error", "refused", false], [429, "http_error", "uncertain", true], [408, "http_error", "uncertain", true], [500, "http_error", "uncertain", true], [503, "http_error", "uncertain", true]];
+  const cases: [number, string, string, boolean][] = [[404, "invoice_not_found", "refused", false], [400, "http_error", "refused", false], [413, "http_error", "refused", false], [429, "http_error", "uncertain", true], [408, "http_error", "uncertain", true], [500, "http_error", "uncertain", true], [503, "http_error", "uncertain", true], [503, "email_capture_unavailable", "refused", false]];
   for (const [status, code, failure, retryable] of cases) {
     const store = journal(), wire = transport(); wire.prepare = async () => { throw new InvoiceProblem(status, code); };
     const controller = createInvoiceCommandController(invoiceScope, store, wire); await controller.submit(prepare());
