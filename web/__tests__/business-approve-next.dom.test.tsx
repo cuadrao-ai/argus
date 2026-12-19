@@ -552,7 +552,7 @@ describe("a record someone else deleted while it was open", () => {
   type Page = Awaited<ReturnType<typeof mount>>;
   const closedOntoList = (page: Page) => {
     assert.deepEqual(page.panel(), { kind: "inbox" }, "back on the list the record was opened from");
-    assert.deepEqual(page.toasts(), ["Ese documento ya no está"]);
+    assert.deepEqual(page.toasts(), ["Ese documento ya no está."]);
     assert.equal(page.badge(), "2", "the list dropped the row at once");
     assert.ok(!receptionRows(page.host).some((row) => row.textContent?.includes("Uno")), "the row is gone");
     assert.ok(document.querySelector('[role="alertdialog"]') === null, "nothing asks to discard changes");
@@ -644,7 +644,7 @@ describe("a record someone else deleted while it was open", () => {
         await page.release();
         await page.settle(() => page.badge() === "2");
         stayedWhereTheyWent(page, { kind: "receipt", receiptId: "rcpt-tres" });
-        assert.deepEqual(page.toasts(), ["Ese documento ya no está"], "the background notice follows them");
+        assert.deepEqual(page.toasts(), ["Ese documento ya no está."], "the background notice follows them");
       } finally { await page.act(async () => page.root.unmount()); }
     });
   }

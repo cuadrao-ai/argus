@@ -474,7 +474,7 @@ describe("Transacciones decisions", () => {
     await page.ready();
     const mark = page.row("mv-ferreteria")!.querySelector<HTMLButtonElement>('[data-row-action="igualar"]')!;
     await page.act(async () => { mark.click(); mark.click(); });
-    await page.settle(() => page.body().includes("Igualada: Ferretería La Esquina SRL, RD$ 3,450.00"), "the confirm toast");
+    await page.settle(() => page.body().includes("Igualada: Ferretería La Esquina SRL, RD$ 3,450.00."), "the confirm toast");
     await page.settle(() => page.row("mv-ferreteria") === null, "the row to leave Por igualar");
     const confirms = calls.filter(call => call.method === "POST").length;
     assert.ok(confirms === 1, "two fast presses still send one confirmation");
@@ -502,12 +502,12 @@ describe("Transacciones decisions", () => {
       await page.click(document.querySelector<HTMLButtonElement>('[data-tray-action="igualar"]')!);
       if (step < 3) await page.settle(() => (tray()?.textContent ?? "").includes(`Sugerencia ${step + 1} de 3`), `step ${step + 1}`);
     }
-    await page.settle(() => page.body().includes("3 igualadas"), "the shared toast");
+    await page.settle(() => page.body().includes("3 igualadas."), "the shared toast");
     const viewport = document.querySelector('[data-testid="toast-viewport"]')!;
     const cards = viewport.querySelectorAll('[data-testid="toast"]');
     const words = cards[0]?.querySelector("[data-toast-message]")?.textContent;
     const actions = toastButtons().filter(button => button.textContent === "Deshacer");
-    assert.ok(cards.length === 1 && words === "3 igualadas", words);
+    assert.ok(cards.length === 1 && words === "3 igualadas.", words);
     assert.ok(actions.length === 1, "one Deshacer for the entire run");
     await page.settle(() => document.querySelector('[data-testid="transacciones-run"]') === null, "the run button to leave with no suggestions");
     await page.click(actions[0]);
@@ -549,7 +549,7 @@ describe("Transacciones decisions", () => {
     await page.ready();
     await page.click(page.row("mv-repuestos")!.querySelector('[data-row-action="rechazar"]'));
     await page.settle(() => page.row("mv-repuestos")?.dataset.state === "falta_comprobante", "the declined row");
-    assert.match(page.body(), /Quitamos esa sugerencia/);
+    assert.match(page.body(), /Quitamos esa sugerencia\./);
     assert.ok(!toastButtons().some((button) => button.textContent === "Deshacer"));
   });
 

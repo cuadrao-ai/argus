@@ -303,7 +303,7 @@ test("Eliminados uses the server count, lists provenance and restores with a Ver
   await page.click(page.button("Restaurar", row));
   await page.wait(() => !document.querySelector('[data-testid="deleted-document-row"]'));
   assert.deepEqual(page.restores, ["deleted"]);
-  assert.match(document.body.textContent ?? "", /Documento restaurado en la Bandeja/);
+  assert.match(document.body.textContent ?? "", /Documento restaurado en la Bandeja\./);
   await page.click(document.getElementById("reception-tab-all"));
   await page.wait(() => !!document.querySelector('button[aria-label="Eliminar Documento eliminado"]'));
   await page.click(page.button("Ver"));
@@ -552,7 +552,7 @@ test("Borrar definitivamente asks without Estado, retries its key and leaves no 
   assert.equal(page.purges.length, 2);
   assert.equal(page.purges[0].key, page.purges[1].key);
   assert.equal(page.purges[0].id, "deleted");
-  assert.match(document.body.textContent ?? "", /Documento borrado definitivamente/);
+  assert.match(document.body.textContent ?? "", /Documento borrado definitivamente\./);
   assert.ok(page.button("Deshacer") === null);
   assert.match(document.body.textContent ?? "", /Los documentos que elimines aparecerán aquí hasta que se borren definitivamente\./);
 });

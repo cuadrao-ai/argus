@@ -573,7 +573,7 @@ describe("the receipt dossier on an open draft", () => {
         await page.check("counterparty");
         await page.wait(() => page.api().panel.kind === "inbox" && toasts.seen().length > 0);
         assert.deepEqual(page.api().panel, { kind: "inbox" });
-        assert.deepEqual(toasts.seen(), ["Ese documento ya no está"]);
+        assert.deepEqual(toasts.seen(), ["Ese documento ya no está."]);
         assert.ok(lists > listsBefore, "the lists ask the server again, so the row goes at once");
         assert.ok(document.querySelector('[role="alertdialog"]') === null, "nothing asks to discard the typed edit");
         assert.ok(page.host.querySelector('[data-testid="business-record-review"], [data-testid="row-save-failed"], [data-testid="receipt-load-error"]') === null, "no failure line");

@@ -119,7 +119,7 @@ describe("a link to a receipt the server no longer has", () => {
       assert.ok(page.host.querySelector('[data-testid="receipt-load-error"]') === null, "no dead panel");
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("receipt"), null, window.location.search);
-      assert.deepEqual([...page.toasts.values()], ["Ese documento ya no está"], "one notice");
+      assert.deepEqual([...page.toasts.values()], ["Ese documento ya no está."], "one notice");
       assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]').length, 1);
       assert.deepEqual(page.asked, ["rcpt-gone"], "a gone receipt is asked for once");
       assert.ok(!page.text().includes("quitado"));
@@ -135,7 +135,7 @@ describe("a link to a receipt the server no longer has", () => {
     const { act } = await import("react");
     await act(async () => { page.api().openPanel({ kind: "receipt", receiptId: "rcpt-gone", list: "transactions" }); });
     await page.settle(() => page.api().panel.kind === "transactions", "back on Registros");
-    assert.deepEqual([...page.toasts.values()], ["Ese documento ya no está"]);
+    assert.deepEqual([...page.toasts.values()], ["Ese documento ya no está."]);
     assert.equal(new URLSearchParams(window.location.search).get("receipt"), null);
   });
 });
@@ -187,7 +187,7 @@ describe("a link to an expense the server no longer has", () => {
       assert.ok(document.querySelector('[data-testid="business-record-review"]') === null, "no dead panel");
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("expense"), null, window.location.search);
-      assert.deepEqual([...page.toasts.values()], ["Ese gasto ya no está"], "one notice");
+      assert.deepEqual([...page.toasts.values()], ["Ese gasto ya no está."], "one notice");
       assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]').length, 1);
       assert.deepEqual(page.asked, ["exp-gone"], "a gone expense is asked for once");
       assert.ok(!page.text().includes("quitado"));
@@ -228,7 +228,7 @@ describe("a link to a draft the server no longer has", () => {
       assert.ok(document.querySelector('[data-testid="receipt-load-error"]') === null, "no dead panel");
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("draft"), null, window.location.search);
-      assert.deepEqual([...page.toasts.values()], ["Ese documento ya no está"], "one notice");
+      assert.deepEqual([...page.toasts.values()], ["Ese documento ya no está."], "one notice");
       assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]').length, 1);
       assert.deepEqual(page.asked, ["draft-gone"], "a gone draft is asked for once");
       assert.ok(!page.text().includes("acceso actual"));
@@ -278,7 +278,7 @@ describe("a link to an email the server no longer has", () => {
       assert.ok(document.querySelector('[data-testid="email-record"]') === null, "no stuck email panel");
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("email"), null, window.location.search);
-      assert.deepEqual([...page.toasts.values()], ["No encontramos este correo."], "one notice");
+      assert.deepEqual([...page.toasts.values()], ["Ese correo ya no está."], "one notice");
       assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]').length, 1);
       assert.deepEqual(page.asked, ["email-gone"], "a gone email is asked for once");
     });
@@ -309,7 +309,7 @@ describe("an email link the loaded list does not carry", () => {
     const card = document.querySelector('[data-testid="email-load-error"]')!;
     assert.ok(card.querySelector('[role="alert"]')?.textContent?.includes("No pudimos actualizar."), card.textContent ?? "");
     assert.ok(card.querySelector('[data-testid="error-reference"]')?.textContent?.includes("Ref."));
-    assert.ok(!page.text().includes("No encontramos este correo."));
+    assert.ok(!page.text().includes("Ese correo ya no está."));
     assert.equal(page.api().panel.kind, "email");
     assert.equal(new URLSearchParams(window.location.search).get("email"), "email-ferreteria");
     assert.equal(page.toasts.size, 0, "no notice");

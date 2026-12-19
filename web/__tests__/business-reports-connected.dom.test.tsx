@@ -554,8 +554,8 @@ test("a record that left the view says so in a toast, never in a line above the 
   const { createRoot } = await import("react-dom/client");
   const host = document.createElement("div"); document.body.appendChild(host); const root = createRoot(host);
   await act(async () => root.render(<Probe />));
-  await page.settle(() => (document.querySelector('[data-testid="toast-probe"]')?.textContent ?? "").includes("Este registro no está disponible."));
-  assert.equal(document.querySelector('[data-testid="toast-probe"]')!.textContent, "info:Este registro no está disponible.:no-action");
+  await page.settle(() => (document.querySelector('[data-testid="toast-probe"]')?.textContent ?? "").includes("Ese registro ya no está."));
+  assert.equal(document.querySelector('[data-testid="toast-probe"]')!.textContent, "info:Ese registro ya no está.:no-action");
   assert.equal([...document.querySelectorAll('[data-testid="transacciones"] [role="status"]')].filter((node) => /no está disponible/.test(node.textContent ?? "")).length, 0);
   assert.doesNotMatch(document.querySelector('[data-testid="transacciones"]')!.textContent ?? "", /no está disponible/);
   await act(async () => root.unmount());
