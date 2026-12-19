@@ -38,13 +38,18 @@ class SenderBusinesses:
         )
 
 
-def _tax_id(db: Connection, space_id: str) -> TaxId | None:
-    row = db.execute(
-        "select business_tax_id_type, business_rnc from public.spaces"
-        " where id=%s and business_rnc is not null for share",
-        (space_id,),
-    ).fetchone()
+_TAX_ID = (
+    "select business_tax_id_type, business_rnc from public.spaces"
+    " where id=%s and business_rnc is not null for share"
+)
+
+
+def _saved_tax_id(row: tuple | None) -> TaxId | None:
     return TaxId(type=row[0], value=row[1]) if row else None
+
+
+def _tax_id(db: Connection, space_id: str) -> TaxId | None:
+    return _saved_tax_id(db.execute(_TAX_ID, (space_id,)).fetchone())
 
 
 def _reading(db: Connection, space_id: str, owner_id: str) -> dict:
@@ -73,16 +78,17 @@ class Assignable:
 
 def assignable(db: Connection, person_id: str, space_id: str) -> Assignable | None:
     """``with_tax_ids`` asked of one Business: the same three owners answer,
-    and no other Business of the sender is read."""
+    and no other Business of the sender is read. The RNC is asked before the
+    grant and read after it, so on a pipeline both cost one round trip."""
 
+    saved = db.execute(_TAX_ID, (space_id,))
     try:
         sender = whatsapp_uploader(db, person_id, space_id)
     except ActionError:
         return None
-    owner_id = sender.context.owner_id
-    if _tax_id(db, space_id) is None:
+    if _saved_tax_id(saved.fetchone()) is None:
         return None
-    reading = _reading(db, space_id, owner_id)
-    if not reading["enabled"]:
+    consent_id = BusinessReceiptConsentStore(BorrowedConnection(db)).held_under(db, sender)
+    if consent_id is None:
         return None
-    return Assignable(sender, owner_id, reading["consent_id"])
+    return Assignable(sender, sender.context.owner_id, consent_id)

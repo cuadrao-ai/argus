@@ -204,9 +204,6 @@ class PreparationJobs:
                     "document_read_failed connection_id={} code=document_source_unavailable",
                     connection_id,
                 )
-                if job is None:
-                    # A settled file owes no landing: this only closes its mark.
-                    land_if_owed(self.service, connection_id)
             return
         if draft.status in {"queued", "preparing"}:
             if read_expired(draft, job, connection, now):

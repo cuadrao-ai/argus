@@ -21,6 +21,8 @@ import pytest
 from argus.api.request_identity import read_one_row
 from argus.domain.connection_budget import IDENTITY_STATEMENT_TIMEOUT_MS, TRANSACTION
 from argus.domain.db_timing import CappedReadPool, TimedConnectionPool
+from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
+from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
 
 POOLER = os.getenv("CUADRAO_DISPOSABLE_POOLER_URL", "").strip()
 TURNS = 8
@@ -108,4 +110,37 @@ def test_the_identity_read_repeats_and_keeps_its_cap_behind_the_pooler(
     with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
         read_one_row(
             identity_pools[0], "create table public.pooler_write_probe (id int)", ()
+        )
+
+
+def test_an_assignment_is_one_committed_transaction_behind_the_pooler() -> None:
+    """``assigning`` starts and commits in statements of its own, and reads
+    answers in between: every one comes from the same transaction."""
+
+    def assign(files: PostgresHeldFiles, turn: int) -> None:
+        with files.assigning(str(uuid4()), str(uuid4())) as (db, found):
+            assert found() == (None, None)
+            started = db.execute("select pg_current_xact_id()::text").fetchone()
+            db.execute("select pg_advisory_xact_lock(%s)", (turn,))
+            assert db.execute("select pg_current_xact_id()::text").fetchone() == started
+        with files.pool.connection() as db:
+            assert db.execute(
+                "select pg_xact_status(%s::xid8)", started
+            ).fetchone() == ("committed",)
+            assert not db.autocommit
+
+    with ExitStack() as stack:
+        every = [
+            PostgresHeldFiles(
+                PostgresDocumentStore(
+                    stack.enter_context(TimedConnectionPool(POOLER, TRANSACTION.business)),
+                    objects=None,
+                )
+            )
+            for _ in range(2)
+        ]
+
+        assert (
+            _taking_turns([lambda turn, files=files: assign(files, turn) for files in every])
+            is None
         )

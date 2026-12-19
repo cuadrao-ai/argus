@@ -162,6 +162,13 @@ class BusinessReceiptConsentStore:
         the space an open Business of its owner."""
         return _enabled(_row(db, str(authorization.context.actor.space_id)))
 
+    def held_under(self, db: Connection, authorization: Authorization) -> str | None:
+        """The consent a read runs under, held until the transaction ends, for
+        a caller whose ``authorization`` proved the space an open Business of
+        its owner. None when reading is off."""
+        row = _row(db, str(authorization.context.actor.space_id), lock=True)
+        return row["id"] if _enabled(row) else None
+
     def enabled(
         self, space_id: str, owner_id: str, consent_id: str | None = None,
         *, db: Connection | None = None,

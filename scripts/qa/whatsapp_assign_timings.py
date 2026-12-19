@@ -20,7 +20,6 @@ import asyncio
 import json
 import os
 import socket
-import struct
 import sys
 from collections import defaultdict
 from collections.abc import Callable, Iterator
@@ -53,29 +52,32 @@ __all__ = ["actions", "desk", "pool", "sender", "users"]
 
 
 class CountingDatabase(DistantDatabase):
-    """Counts each connection's round trips: the database ends every one with a
-    ReadyForQuery message. Clients connect unencrypted, so its answers parse."""
+    """Counts each connection's round trips: one for every answer that follows
+    something the client sent. Statements a pipeline sends together, for one
+    answer, count once."""
 
     def __init__(self, dsn: str) -> None:
         super().__init__(dsn)
-        self.dsn += ("&" if "?" in self.dsn else "?") + "sslmode=disable&gssencmode=disable"
         self.round_trips: dict[int, int] = defaultdict(int)
+        self.asked: set[int] = set()
 
     async def _connect(self, client_reader, client_writer) -> None:  # noqa: ANN001
         port = client_writer.get_extra_info("peername")[1]
-        write, pending = client_writer.write, bytearray()
+        read, write = client_reader.read, client_writer.write
+
+        async def ask(size: int) -> bytes:
+            data = await read(size)
+            if data:
+                self.asked.add(port)
+            return data
 
         def answer(data: bytes) -> None:
-            pending.extend(data)
-            while len(pending) >= 5:
-                size = 1 + struct.unpack("!I", pending[1:5])[0]
-                if len(pending) < size:
-                    break
-                self.round_trips[port] += pending[:1] == b"Z"
-                del pending[:size]
+            if port in self.asked:
+                self.asked.discard(port)
+                self.round_trips[port] += 1
             write(data)
 
-        client_writer.write = answer
+        client_reader.read, client_writer.write = ask, answer
         await super()._connect(client_reader, client_writer)
 
     def trips(self, connection: Any) -> int:
@@ -106,20 +108,16 @@ MIB = 1024 * 1024
 #: The step a database round trip or a storage call belongs to: the innermost
 #: of these functions on its stack.
 STEPS = {
-    "assigning": "assign: transaction, sender locks, held file",
-    "assignable": "assign: sender's proof for the Business",
-    "claim": "assign: Business file",
-    "stage": "assign: Business file",
-    "record_whatsapp_upload": "assign: upload ledger",
-    "assign_messages": "assign: held rows, messages and wake",
-    "assign": "assign: Business owner locks",
+    "assigning": "assign: commit",
+    "assignable": "assign: start, sender locks, held file, then the sender's proof",
+    "claim": "assign: Business owner locks and the Business file's connection",
+    "assign_messages": "assign: Business file, upload ledger, held rows and wake",
     "landing": "land: transaction, sender locks, held file",
     "_copy": "land: copy the bytes",
     "_settle_held_charge": "land: read counter",
     "bind_preparation": "land: bind the read",
     "record_dispatch_preparation": "land: queue the first read",
     "_finish_read": "land: build the record",
-    "landed": "land: mark landed",
     "_place": "land: lease and saved reading",
     "_land": "land: Business owner locks and file",
 }
@@ -145,6 +143,8 @@ def _boundary() -> str:
         if name in ("__enter__", "__exit__") and "transaction" in frame.f_code.co_filename:
             kind = "savepoint" if getattr(local["self"], "savepoint_name", None) else "top"
             return f"<transaction {name.strip('_')} {kind}>"
+        if name in ("commit", "rollback") and "psycopg" in frame.f_code.co_filename:
+            return f"<{name}>"
         frame = frame.f_back
     return "<other>"
 

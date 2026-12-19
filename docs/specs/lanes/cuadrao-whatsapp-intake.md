@@ -243,7 +243,7 @@ document extraction. While intake is off:
 | Held files and their expiry | `src/argus/domain/ingestion/whatsapp/held.py` |
 | Held read count and hand-over | `src/argus/domain/business/read_budget.py` |
 | Assignment, and routing after a held read | `DocumentsService` in `src/argus/domain/ingestion/documents/service.py` |
-| Landing of a manually assigned file | `src/argus/domain/ingestion/whatsapp/landing.py`; the owed mark is `whatsapp_held_files.landed_at` |
+| Landing of a manually assigned file | `src/argus/domain/ingestion/whatsapp/landing.py`. The only mark that a landing is owed is the Business file as the assignment staged it (`OWED` in `whatsapp/held.py`) |
 | Reply words | `src/argus/domain/ingestion/whatsapp/replies.py` |
 | Reply grouping | `src/argus/domain/ingestion/whatsapp/reply_groups.py` and `reply_groups_postgres.py` |
 | Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py` |

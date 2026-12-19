@@ -5,8 +5,9 @@ the sender's proof. It writes the held rows to ``assigned`` and a Business file
 whose bytes are not there yet, so the file shows as being read, and it tells
 the documents worker in the same commit. ``land`` runs in the worker. It copies
 the bytes inside the bucket, then places the reading the file already has, or
-queues the file's first read. ``whatsapp_held_files.landed_at`` is null from
-the assignment until the landing commits, so a crash or a deploy resumes it.
+queues the file's first read. The Business file as ``assign`` staged it is the
+only mark that a landing is owed (``held.OWED``): the landing's commit ends
+it, so a crash or a deploy resumes the landing and nothing lands twice.
 """
 
 from __future__ import annotations
@@ -154,12 +155,9 @@ def land(service: DocumentsService, user_id: str, connection_id: str) -> bool:
     files = PostgresHeldFiles(service.store)
     try:
         with files.landing(user_id, connection_id) as (db, row, held, owner):
-            if row is None:
-                return True
-            scoped = service.on_connection(db)
-            if owner is not None:
-                _land(scoped, db, row, held, owner)
-            files.landed(db, user_id, connection_id, scoped.hub.clock())
+            if row is not None:
+                # A landing recovers only inside the savepoints it marks itself.
+                _land(service.on_connection(db, recovers=False), db, row, held, owner)
     except (SourceStorageUnavailable, DocumentServiceError) as error:
         if isinstance(error, DocumentServiceError) and not error.retryable:
             raise
@@ -279,7 +277,9 @@ def _place(
         scoped._update(user, held.draft, status="saved", consent=False, error_code=None)
         return
     personal = scoped._connection(user, original, scope=PERSONAL)
-    scoped._settle_held_charge(db, personal, held.draft, scope.space_id, now)
+    scoped._settle_held_charge(
+        db, personal, held.draft, scope.space_id, now, landing=target
+    )
     bind_preparation(destination, target, scope=scope)
     rebound = destination._rebind_batch(batch, target)
     holder = str(uuid.uuid4())

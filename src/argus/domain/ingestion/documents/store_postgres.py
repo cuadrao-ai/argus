@@ -50,6 +50,13 @@ _LIVE_DOCUMENTS = (
 )
 
 
+#: An extraction row ``t`` as ``stage`` writes it, until its bytes arrive.
+STAGED = (
+    "t.draft->>'status'='queued' and not (t.draft->>'source_available')::boolean"
+    " and t.preparation_job is null"
+)
+
+
 class RebuiltCopy(NamedTuple):
     """A rebuilt image as its stored row describes it."""
 

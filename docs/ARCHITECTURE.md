@@ -1242,20 +1242,40 @@ The held list, settings count and bell use only the held state. Pending reads
 do not nudge the bell on arrival; a change into or out of held does.
 
 **A manual assignment answers before the file lands.** `DocumentsService.adopt`
-runs in the request and makes 16 database round trips for any file. It proves
+runs in the request and makes 5 database round trips for any file. It proves
 the sender's grant, the Business RNC and the reading permission for the chosen
 Business only (`assignable` in `whatsapp/senders.py`). It then writes the held
 rows to `assigned`, creates the Business file with status `queued` and no bytes
 yet, writes the upload ledger row, and calls `pg_notify` on
 `cuadrao_document_jobs`. It makes no storage call. The Business shows the file
-as Leyendo… from that commit. `whatsapp_held_files.landed_at` stays null: that
-null is the durable mark that a landing is owed.
+as Leyendo… from that commit.
+
+The request sends 15 statements in those 5 round trips, the start and the
+commit among them. `assigning` in
+`whatsapp/held.py` runs them on a psycopg pipeline: a statement whose answer
+nobody reads (the transaction start, a lock, an insert) waits and travels with
+the next statement whose answer is read. Each owner keeps its own statement.
+The five trips are: the start, the sender's locks, the held file, the RNC and
+the grant; the reading permission; the Business owner's locks and the Business
+file's connection; the Business file, the ledger row, the held rows and the
+wake; the commit. Only `adopt`'s own statements run on the pipeline. A file
+that is already assigned, or whose bytes the Business already holds, writes
+nothing there and goes to the older one-step path (`_adopt_in_one_step`) in a
+transaction of its own.
+
+**The staged Business file is the only mark that a landing is owed.** An
+assigned row owes its landing while the Business file it names is live and
+still as the assignment staged it: `queued`, no bytes, no read asked (`OWED`
+in `whatsapp/held.py`). No column repeats this. The landing's commit ends the
+staged state, so a landing that committed is never owed again and one that
+rolled back still is.
+
 The landing is `land` in `src/argus/domain/ingestion/whatsapp/landing.py`, and
 only the document worker runs it. Under the same locks as the assignment it
 copies the bytes inside the bucket (`SourceObjects.copy`, or `exists` when the
 sender owns the Business), hands the held read's charge over, binds the read,
-places the saved reading through `_finish_read` (the one place a read becomes a
-Business record), and sets `landed_at`, all in one transaction. A file that was
+and places the saved reading through `_finish_read` (the one place a read
+becomes a Business record), all in one transaction. A file that was
 never read gets its first read queued instead. A crash or a deploy rolls the
 transaction back and the next pass lands the file once. A refusal (reading
 turned off, a lost grant) leaves the file in the Business unread with its
@@ -1263,9 +1283,15 @@ reason. The worker lands on two triggers and has no timer for it: the
 notification, and the existing sweep, which calls `land_if_owed` only for a
 queued file with no bytes and no job. A landing that still fails when the
 dispatch window closes ends as `document_source_unavailable`, as a web capture
-does, and the sweep closes its mark. When the
-Business already holds the same bytes, the request keeps the older one-step
-path (`_adopt_locked`) and the row is landed at once.
+does, and that settlement ends the staged state too.
+
+`_finish_read` writes only for the holder of a live lease on the file, so the
+landing takes that lease inside its transaction and releases it before the
+commit. It creates no read job. The landing borrows the service's stores with
+`on_connection(db, recovers=False)`: no step of a landing recovers from a
+failed statement, so a borrow marks no savepoint. A landing of a read file
+makes 111 round trips, 62 of them inside `_finish_read`. A landing of an
+unread file makes 44.
 
 **The document worker owns everything after the save.** The read itself runs
 in `python -m workflows.document_worker`, like every other read. The same

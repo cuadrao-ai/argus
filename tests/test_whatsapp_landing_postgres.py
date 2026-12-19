@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import timedelta
 from functools import partial
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -58,11 +60,14 @@ def records(sender) -> int:
 
 
 def marker(sender, row) -> tuple:
+    """The held row's state, and whether the worker owes it nothing more."""
     with sender.pool.connection() as db:
-        return db.execute(
-            "select state,landed_at is not null from public.whatsapp_held_files where id=%s",
+        state, target = db.execute(
+            "select state,assigned_connection_id::text from public.whatsapp_held_files"
+            " where id=%s",
             (row.id,),
         ).fetchone()
+    return state, sender.files.owing(target) is None
 
 
 def read_file(sender):
@@ -359,11 +364,114 @@ async def test_a_notification_lands_the_file_and_an_idle_worker_never_looks(
         await asyncio.wait_for(running, 7)
 
 
-def test_only_an_assigned_file_can_be_marked_landed(sender):
-    row = adopt.capture(sender)
-    with sender.pool.connection() as db:
-        with pytest.raises(psycopg.errors.CheckViolation):
-            db.execute(
-                "update public.whatsapp_held_files set landed_at=now() where id=%s",
-                (row.id,),
-            )
+def test_the_pool_gets_every_connection_back_as_it_lent_it(sender, monkeypatch):
+    """The assignment and the landing begin and end their own transactions."""
+    row = read_file(sender)
+    with pytest.raises(DocumentServiceError, match="business_permission_denied"):
+        sender.service.adopt(
+            user_id=sender.owner, held_id=row.id, business_id=str(uuid4())
+        )
+    result = answer(sender, row)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            type(sender.service), "_finish_read", lambda *args: 1 / 0
+        )
+        with pytest.raises(ZeroDivisionError):
+            landing.land(sender.service, sender.owner, result.connection_id)
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+
+    with ExitStack() as held_open:
+        every = [
+            held_open.enter_context(sender.pool.connection())
+            for _ in range(sender.pool.max_size)
+        ]
+        assert [
+            (db.autocommit, db.info.transaction_status.name) for db in every
+        ] == [(False, "IDLE")] * len(every)
+    assert records(sender) == 1
+
+
+def _disconnect(sender, connection_id):
+    sender.service.hub.connections.disconnect(
+        user_id=sender.custodian, connection_id=connection_id, now=sender.now
+    )
+
+
+def _change(statement):
+    def changed(sender, connection_id):
+        with sender.pool.connection() as db:
+            db.execute(statement, (connection_id,))
+
+    return changed
+
+
+STAGED_NO_MORE = {
+    "its bytes arrived": _change(
+        "update public.financial_document_extractions set"
+        " draft=draft||'{\"source_available\":true}' where connection_id=%s"
+    ),
+    "it was settled": _change(
+        "update public.financial_document_extractions set"
+        " draft=draft||'{\"status\":\"needs_attention\"}' where connection_id=%s"
+    ),
+    "a read was asked for it": _change(
+        "update public.financial_document_extractions set"
+        " preparation_job='{}' where connection_id=%s"
+    ),
+    "it was disconnected": _disconnect,
+    "no assigned file points at it": _change(
+        "update public.whatsapp_held_files set"
+        " assigned_connection_id=gen_random_uuid() where assigned_connection_id=%s"
+    ),
+}
+
+
+@pytest.mark.parametrize("change", STAGED_NO_MORE)
+def test_only_the_file_an_assignment_staged_owes_a_landing(sender, change):
+    row = read_file(sender)
+    result = answer(sender, row)
+    assert marker(sender, row) == ("assigned", False)
+    assert (sender.owner, result.connection_id) in {
+        found[:2] for found in sender.files.unlanded(1000)
+    }
+    STAGED_NO_MORE[change](sender, result.connection_id)
+
+    assert sender.files.owing(result.connection_id) is None
+    assert result.connection_id not in {
+        found[1] for found in sender.files.unlanded(1000)
+    }
+    assert not landing.land_if_owed(sender.service, result.connection_id)
+    assert landing.land(sender.service, sender.owner, result.connection_id)
+    assert records(sender) == 0 and adopt.counts(sender) == (0, 1)
+
+
+def test_held_reads_ignore_a_column_they_do_not_know(sender):
+    """A later migration adds its column before this code knows of it."""
+    with psycopg.connect(shared.DSN, autocommit=True) as db:
+        db.execute(
+            "alter table public.whatsapp_held_files"
+            " add column added_later text not null default 'unknown'"
+        )
+    try:
+        row = read_file(sender)
+        again = sender.files.hold(
+            user_id=sender.owner,
+            sender_link_id=row.sender_link_id,
+            provider_message_key=row.provider_message_key,
+            connection_id=row.connection_id,
+            reason="no_match",
+            now=sender.now,
+        )
+        assert again.id == row.id
+        assert [file.id for file in sender.files.list_for_user(sender.owner)] == [row.id]
+        [waiting] = sender.files.waiting_for_user(sender.owner)
+        assert waiting.held.id == row.id
+        with sender.files.assignment(sender.owner, row.id) as (_, locked):
+            assert locked.id == row.id
+        result = answer(sender, row)
+        assert landing.land(sender.service, sender.owner, result.connection_id)
+        assert business_file(sender, result.connection_id)[0].status == "review_ready"
+        assert marker(sender, row) == ("assigned", True)
+    finally:
+        with psycopg.connect(shared.DSN, autocommit=True) as db:
+            db.execute("alter table public.whatsapp_held_files drop column added_later")

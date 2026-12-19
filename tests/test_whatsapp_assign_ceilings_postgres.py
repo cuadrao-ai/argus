@@ -11,14 +11,14 @@ reads_finish_inside_the_request = adopt.reads_finish_inside_the_request
 pytestmark = adopt.pytestmark
 
 #: The request costs the same for every file: it never opens the file.
-ASSIGN = {"db_round_trips": 16}
+ASSIGN = {"db_round_trips": 5}
 #: The most one landing may cost.
 LAND = {
-    "read file, another owner's Business": {"db_round_trips": 157, "storage_copy": 1},
-    "read file, sender's own Business": {"db_round_trips": 157, "storage_exists": 1},
-    "unread file": {"db_round_trips": 74, "storage_copy": 1},
-    "read photo with its rebuilt image": {"db_round_trips": 157, "storage_copy": 2},
-    "read file sent twice (two held rows)": {"db_round_trips": 157, "storage_copy": 1},
+    "read file, another owner's Business": {"db_round_trips": 111, "storage_copy": 1},
+    "read file, sender's own Business": {"db_round_trips": 111, "storage_exists": 1},
+    "unread file": {"db_round_trips": 44, "storage_copy": 1},
+    "read photo with its rebuilt image": {"db_round_trips": 111, "storage_copy": 2},
+    "read file sent twice (two held rows)": {"db_round_trips": 111, "storage_copy": 1},
 }
 
 
