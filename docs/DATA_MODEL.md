@@ -1857,7 +1857,8 @@ Personal uploads with `financial_source_connections.owner_space_id` null:
 
 - `whatsapp_held_files`: `id`, `user_id`, captured `sender_link_id`, unique
   32-byte `provider_message_key`, `connection_id`, `reason`, `state`,
-  `assigned_space_id`, `assigned_connection_id`, `held_at` and `settled_at`.
+  `assigned_space_id`, `assigned_connection_id`, `held_at`, `settled_at` and
+  `landed_at`.
   This row owns state (`pending`, `held`, `assigned`, `expired`) and reason (`no_buyer_rnc`,
   `no_match`, `two_matches`, `no_eligible_business`, `held_read_cap`, `read_failed`,
   or `matched` for direct placement). Pending has no reason or `held_at`.
@@ -1868,6 +1869,14 @@ Personal uploads with `financial_source_connections.owner_space_id` null:
   they are not foreign keys. Identical bytes can have multiple message rows
   sharing one Personal draft. `resolution.whatsapp_held` is immutable provenance,
   not a second state or reason.
+  `landed_at` (migration `20261219093210_whatsapp_held_landing.sql`) is set only
+  on an assigned row. Null on an assigned row means the document worker still
+  owes the file its landing in the Business. It is a column and not a fifth
+  state, so every reader of `state` keeps its four values. An assignment made
+  inside one transaction sets it with `settled_at`. A manual assignment leaves
+  it null, and the landing sets it in the transaction that builds the record.
+  The partial `(settled_at, id)` index holds only assigned rows with no
+  `landed_at`. The bell's nudge does not fire on this column.
 - `whatsapp_held_read_usage`: primary key `(user_id, day)`, with nonnegative
   `reads`. `business_day` owns the Santo Domingo day. `read_budget.py` owns the
   counter and `hand_over`: one transaction uses the existing Business
