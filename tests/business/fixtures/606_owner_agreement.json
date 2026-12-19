@@ -1,0 +1,822 @@
+{
+  "seed-0": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "seed-1": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "seed-2": {
+    "disposition": "excluded",
+    "reason": "b02_purchase_not_reportable_in_606"
+  },
+  "seed-3": {
+    "disposition": "606",
+    "reason": "credit_note_positive_magnitude",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": "known"
+  },
+  "rule-0-C4 NCF sequence 0": {
+    "disposition": "needs_review",
+    "reason": "ncf_sequence_zero",
+    "ready": false,
+    "named_reasons": [
+      "invalid_ncf"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-1-C4 e-NCF sequence 0": {
+    "disposition": "needs_review",
+    "reason": "ncf_sequence_zero",
+    "ready": false,
+    "named_reasons": [
+      "invalid_ncf"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-2-G7 modified NCF sequence 0": {
+    "disposition": "needs_review",
+    "reason": "modified_ncf_sequence_zero",
+    "ready": false,
+    "named_reasons": [
+      "modified_ncf_invalid"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-3-B5 invoice dated tomorrow": {
+    "disposition": "needs_review",
+    "reason": "invoice_date_in_future",
+    "ready": false,
+    "named_reasons": [
+      "date_in_future"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-4-B5 invoice dated 2003": {
+    "disposition": "needs_review",
+    "reason": "invoice_date_before_series",
+    "ready": false,
+    "named_reasons": [
+      "date_too_old"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-5-F8 B-series before 2018-05": {
+    "disposition": "needs_review",
+    "reason": "invoice_date_before_series",
+    "ready": false,
+    "named_reasons": [
+      "date_too_old"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-6-F8 E-series before 2019-01": {
+    "disposition": "needs_review",
+    "reason": "invoice_date_before_series",
+    "ready": false,
+    "named_reasons": [
+      "date_too_old"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-7-F8 B17 before 2019-04": {
+    "disposition": "needs_review",
+    "reason": "invoice_date_before_series",
+    "ready": false,
+    "named_reasons": [
+      "date_too_old"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-8-F1 paid tomorrow": {
+    "disposition": "needs_review",
+    "reason": "payment_date_in_future",
+    "ready": false,
+    "named_reasons": [
+      "payment_date_in_future"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-9-F2 paid before the invoice": {
+    "disposition": "needs_review",
+    "reason": "payment_before_invoice",
+    "ready": false,
+    "named_reasons": [
+      "payment_before_invoice"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-10-F2 payment year 0026": {
+    "disposition": "needs_review",
+    "reason": "payment_before_invoice",
+    "ready": false,
+    "named_reasons": [
+      "payment_before_invoice"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-11-B5 invoice year 0026": {
+    "disposition": "needs_review",
+    "reason": "invoice_date_before_series",
+    "ready": false,
+    "named_reasons": [
+      "date_too_old"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-12-E1 ITBIS 30% of base": {
+    "disposition": "needs_review",
+    "reason": "itbis_over_cap",
+    "ready": false,
+    "named_reasons": [
+      "itbis_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-13-E1 ITBIS 18% + 0.56": {
+    "disposition": "needs_review",
+    "reason": "itbis_over_cap",
+    "ready": false,
+    "named_reasons": [
+      "itbis_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-14-E1 ISC raises the base, one cent over": {
+    "disposition": "needs_review",
+    "reason": "itbis_over_cap",
+    "ready": false,
+    "named_reasons": [
+      "itbis_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-15-E1 measured: base 100.03, ITBIS 18.57": {
+    "disposition": "needs_review",
+    "reason": "itbis_over_cap",
+    "ready": false,
+    "named_reasons": [
+      "itbis_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-16-E1 a half cent rounds down to the even cent": {
+    "disposition": "needs_review",
+    "reason": "itbis_over_cap",
+    "ready": false,
+    "named_reasons": [
+      "itbis_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-17-E2 ITBIS above the total": {
+    "disposition": "needs_review",
+    "reason": "itbis_over_cap",
+    "ready": false,
+    "named_reasons": [
+      "itbis_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-18-E6 proporcionalidad above ITBIS": {
+    "disposition": "needs_review",
+    "reason": "itbis_proportionality_over_itbis",
+    "ready": false,
+    "named_reasons": [
+      "itbis_proportionality_over_itbis"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-19-E7 retenido with no ITBIS": {
+    "disposition": "needs_review",
+    "reason": "itbis_withheld_without_itbis",
+    "ready": false,
+    "named_reasons": [
+      "itbis_withheld_over_itbis"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-20-E8 retenido above ITBIS": {
+    "disposition": "needs_review",
+    "reason": "itbis_withheld_over_itbis",
+    "ready": false,
+    "named_reasons": [
+      "itbis_withheld_over_itbis"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-21-E9 propina above 10% of the total": {
+    "disposition": "needs_review",
+    "reason": "tip_over_limit",
+    "ready": false,
+    "named_reasons": [
+      "tip_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-22-E9 measured: total 1234.57, propina 123.46": {
+    "disposition": "needs_review",
+    "reason": "tip_over_limit",
+    "ready": false,
+    "named_reasons": [
+      "tip_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-23-G1 B11 with a 9-digit RNC": {
+    "disposition": "needs_review",
+    "reason": "purchase_receipt_needs_cedula",
+    "ready": false,
+    "named_reasons": [
+      "purchase_receipt_needs_cedula"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-24-G2 B13 with ITBIS": {
+    "disposition": "needs_review",
+    "reason": "minor_expense_has_itbis",
+    "ready": false,
+    "named_reasons": [
+      "minor_expense_has_itbis"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-25-G2 E43 with ITBIS": {
+    "disposition": "needs_review",
+    "reason": "minor_expense_has_itbis",
+    "ready": false,
+    "named_reasons": [
+      "minor_expense_has_itbis"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-26-the billed split exceeds the net": {
+    "disposition": "needs_review",
+    "reason": "fiscal_split_over_net",
+    "ready": false,
+    "named_reasons": [
+      "fiscal_split_over_net"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-27-the two typed sides fall short of the net": {
+    "disposition": "needs_review",
+    "reason": "fiscal_split_under_net",
+    "ready": false,
+    "named_reasons": [
+      "fiscal_split_under_net"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-28-B12 same RNC and NCF twice": {
+    "disposition": "needs_review",
+    "reason": "fiscal_duplicate_document",
+    "ready": false,
+    "named_reasons": [
+      "duplicate_document"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-29-G2 B13 with another RNC": {
+    "disposition": "needs_review",
+    "reason": "fiscal_supplier_must_match_filer",
+    "ready": false,
+    "named_reasons": [
+      "own_rnc_required"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-30-G3 B17 with another RNC": {
+    "disposition": "needs_review",
+    "reason": "fiscal_supplier_must_match_filer",
+    "ready": false,
+    "named_reasons": [
+      "own_rnc_required"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-31-E5 ITBIS al costo above ITBIS": {
+    "disposition": "needs_review",
+    "reason": "fiscal_itbis_cost_exceeds_tax",
+    "ready": false,
+    "named_reasons": [
+      "itbis_cost_over_itbis"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-32-F9 retenido with no payment date": {
+    "disposition": "needs_review",
+    "reason": "fiscal_payment_date_required",
+    "ready": false,
+    "named_reasons": [
+      "payment_date_missing"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-33-F7 paid and withheld the next month": {
+    "disposition": "needs_review",
+    "reason": "fiscal_payment_date_after_period",
+    "ready": false,
+    "named_reasons": [
+      "payment_after_month"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-34-D3 Servicios and Bienes are 0": {
+    "disposition": "needs_review",
+    "reason": "fiscal_billed_amount_must_be_positive",
+    "ready": false,
+    "named_reasons": [
+      "billed_amount_zero"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-35-D3 ITBIS and a tip with no Servicios or Bienes yet": {
+    "disposition": "needs_review",
+    "reason": "fiscal_billed_amount_must_be_positive",
+    "ready": false,
+    "named_reasons": [
+      "billed_amount_zero"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-36-G5 B03 with no NCF modificado": {
+    "disposition": "needs_review",
+    "reason": "fiscal_credit_reference_conflict",
+    "ready": false,
+    "named_reasons": [
+      "credit_note_reference"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-37-G5 B04 not linked to its purchase": {
+    "disposition": "needs_review",
+    "reason": "fiscal_credit_settlement_required",
+    "ready": false,
+    "named_reasons": [
+      "credit_note_reference"
+    ],
+    "only_unnamed": false,
+    "stage": null,
+    "technical": "report_effect_incomplete",
+    "credit": "unknown"
+  },
+  "rule-38-G6 B01 with an NCF modificado": {
+    "disposition": "needs_review",
+    "reason": "fiscal_credit_reference_not_applicable",
+    "ready": false,
+    "named_reasons": [
+      "modified_ncf_not_allowed"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-39-G7 B03 modifies a B02": {
+    "disposition": "needs_review",
+    "reason": "fiscal_ncf_unsupported",
+    "ready": false,
+    "named_reasons": [
+      "modified_ncf_invalid"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-40-B04 dated more than 30 days after its purchase": {
+    "disposition": "needs_review",
+    "reason": "fiscal_credit_tax_treatment_required",
+    "ready": false,
+    "named_reasons": [
+      "credit_note_too_late"
+    ],
+    "only_unnamed": false,
+    "stage": null,
+    "technical": "report_effect_incomplete",
+    "credit": "unknown"
+  },
+  "rule-41-B04 not paid as a nota de crédito": {
+    "disposition": "needs_review",
+    "reason": "fiscal_credit_payment_code_required",
+    "ready": false,
+    "named_reasons": [
+      "credit_note_payment_form"
+    ],
+    "only_unnamed": false,
+    "stage": null,
+    "technical": "report_effect_incomplete",
+    "credit": "unknown"
+  },
+  "rule-42-a total no 606 cell holds": {
+    "disposition": "needs_review",
+    "reason": "fiscal_invoice_total_conflict",
+    "ready": false,
+    "named_reasons": [],
+    "only_unnamed": true,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-43-an ITBIS no 606 cell holds": {
+    "disposition": "needs_review",
+    "reason": "fiscal_amount_precision_or_limit",
+    "ready": false,
+    "named_reasons": [],
+    "only_unnamed": true,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-44-the two typed sides are one cent short": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-45-clean B01": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-46-C4 sequence 1": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-47-B5 invoice dated today": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-48-F8 B-series on 2018-05-01": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-49-F8 E-series on 2019-01-01": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-50-F8 B17 on 2019-04-01": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-51-F1 paid today": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-52-F2 paid the same day": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-53-E1 ITBIS exactly 18% + 0.55": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-54-E1 16% ITBIS": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-55-E1 exempt": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-56-E1 ISC raises the base": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-57-E1 measured: base 100.03, ITBIS 18.56": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-58-E1 a half cent rounds down to the even cent": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-59-E1 a half cent rounds up to the even cent": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-60-E6 proporcionalidad equal to ITBIS": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-61-E8 retenido equal to ITBIS": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-62-E9 propina exactly 10%": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-63-E9 measured: total 1234.57, propina 123.45": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-64-G1 B11 with a cédula": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-65-G2 B13 with the own RNC and no ITBIS": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-66-G7 B03 modifies a B01": {
+    "disposition": "606",
+    "reason": "included",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  },
+  "rule-67-B04 linked to its B01": {
+    "disposition": "606",
+    "reason": "credit_note_positive_magnitude",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": "known"
+  },
+  "linked-purchase-credit-over-itbis-cap": {
+    "disposition": "needs_review",
+    "reason": "itbis_over_cap",
+    "ready": false,
+    "named_reasons": [
+      "itbis_over_limit"
+    ],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": "known"
+  },
+  "foreign-currency-explicit-rate-hold": {
+    "disposition": "needs_review",
+    "reason": "fiscal_conversion_required",
+    "ready": true,
+    "named_reasons": [],
+    "only_unnamed": false,
+    "stage": "ready_for_export",
+    "technical": null,
+    "credit": null
+  }
+}

@@ -18,7 +18,7 @@ from argus.domain.business.accepted_dates import reader_date_reason
 from argus.domain.business.bandeja_group import ListoGap
 from argus.domain.business.contracts.facts import Unknown
 from argus.domain.business.dgii_606_rules import RULES
-from argus.domain.business.dgii_export import line_assessments
+from argus.domain.business.dgii_export import BLOCKER_REASON, line_assessments
 from argus.domain.business.dgii_line import ISSUE_REASON
 from argus.domain.business.missing_reasons import (
     DETAIL_MISSING,
@@ -26,7 +26,6 @@ from argus.domain.business.missing_reasons import (
     REGISTROS_WORDS,
 )
 from argus.domain.business.reporting_projection import (
-    BLOCKER_REASON,
     with_export_verdicts,
 )
 from argus.domain.business.reporting_query import ReportRecord
