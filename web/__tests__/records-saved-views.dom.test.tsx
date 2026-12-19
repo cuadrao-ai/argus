@@ -473,7 +473,7 @@ test("delete asks nothing, and Deshacer recreates the view with its name and rec
   assert.equal(viewWrites(page, "DELETE").length, 1);
   assert.ok(row("Mi vista") === null);
   const toast = document.querySelector('[data-testid="toast-viewport"] [role="status"]');
-  assert.match(toast?.textContent ?? "", /Se eliminó «Mi vista»/);
+  assert.match(toast?.textContent ?? "", /Se eliminó «Mi vista»\./);
   const undo = [...toast!.querySelectorAll("button")].find((button) => button.textContent === "Deshacer");
   await page.click(undo);
   await page.settle(() => page.fixture.views.length === 1);
@@ -586,7 +586,7 @@ test("a failed Deshacer says so and keeps Deshacer to try again", async () => {
   await page.click(undoButton());
   await page.settle(() => Boolean(undoButton()));
   assert.equal(page.fixture.views.length, 1, "nothing was restored");
-  assert.match(document.querySelector('[data-testid="toast-viewport"]')!.textContent!, /Se eliminó «Mi vista»/);
+  assert.match(document.querySelector('[data-testid="toast-viewport"]')!.textContent!, /Se eliminó «Mi vista»\./);
   await openMenu(page);
   assert.match(menu()!.textContent!, /No pudimos confirmar si se guardó/, "the menu shows the failed write");
   await closeMenu(page);
@@ -621,7 +621,7 @@ test("a delete confirmed by Reintentar still offers Deshacer, which restores the
   assert.equal(page.fixture.views.length, 1, "the unconfirmed delete has not landed");
   await retryUnconfirmed(page);
   await page.settle(() => page.fixture.views.length === 0 && Boolean(undoButton()));
-  assert.match(document.querySelector('[data-testid="toast-viewport"]')!.textContent!, /Se eliminó «Mi vista»/);
+  assert.match(document.querySelector('[data-testid="toast-viewport"]')!.textContent!, /Se eliminó «Mi vista»\./);
   await closeMenu(page);
   await page.click(undoButton());
   await page.settle(() => page.fixture.views.length === 1);

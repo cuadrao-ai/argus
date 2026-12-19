@@ -474,7 +474,7 @@ describe("Transacciones decisions", () => {
     const page = await mount({ transacciones: source });
     await page.ready();
     await page.click(page.row("mv-ferreteria")!.querySelector('[data-row-action="igualar"]'));
-    await page.settle(() => page.body().includes("Igualada: Ferretería La Esquina SRL, RD$ 3,450.00"), "the confirm toast");
+    await page.settle(() => page.body().includes("Igualada: Ferretería La Esquina SRL, RD$ 3,450.00."), "the confirm toast");
     await page.settle(() => page.row("mv-ferreteria") === null, "the row to leave Por igualar");
     await page.click(toastButtons().find((button) => button.textContent === "Deshacer")!);
     await page.settle(() => page.row("mv-ferreteria")?.dataset.state === "sugerencia", "the suggestion back");
@@ -500,7 +500,7 @@ describe("Transacciones decisions", () => {
       await page.click(document.querySelector<HTMLButtonElement>('[data-tray-action="igualar"]')!);
       if (step < 3) await page.settle(() => (tray()?.textContent ?? "").includes(`Sugerencia ${step + 1} de 3`), `step ${step + 1}`);
     }
-    await page.settle(() => page.body().includes("3 igualadas"), "the shared toast");
+    await page.settle(() => page.body().includes("3 igualadas."), "the shared toast");
     const viewport = document.querySelector('[data-testid="toast-viewport"]')!;
     assert.equal(viewport.children.length, 1, "one toast on screen");
     assert.equal(toastButtons().filter((button) => button.textContent === "Deshacer").length, 1);
@@ -512,7 +512,7 @@ describe("Transacciones decisions", () => {
     await page.ready();
     await page.click(page.row("mv-repuestos")!.querySelector('[data-row-action="rechazar"]'));
     await page.settle(() => page.row("mv-repuestos")?.dataset.state === "falta_comprobante", "the declined row");
-    assert.match(page.body(), /Quitamos esa sugerencia/);
+    assert.match(page.body(), /Quitamos esa sugerencia\./);
     assert.ok(!toastButtons().some((button) => button.textContent === "Deshacer"));
   });
 
