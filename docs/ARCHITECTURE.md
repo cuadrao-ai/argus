@@ -1321,7 +1321,7 @@ landing takes that lease inside its transaction and releases it before the
 commit. It creates no read job. The landing borrows the service's stores with
 `on_connection(db, recovers=False)`: no step of a landing recovers from a
 failed statement, so a borrow marks no savepoint. A landing of a read file
-makes 111 round trips, 62 of them inside `_finish_read`. A landing of an
+makes 86 round trips, 37 of them inside `_finish_read`. A landing of an
 unread file makes 44.
 
 **The document worker owns everything after the save.** The read itself runs
