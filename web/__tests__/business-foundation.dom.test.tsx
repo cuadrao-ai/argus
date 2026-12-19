@@ -243,6 +243,78 @@ describe("toasts", () => {
     } finally { await page.act(async () => clearToasts()); await page.close(); }
   });
 
+  test("the last viewport releases a running ring and its deck on unmount", async () => {
+    const { StrictMode } = await import("react");
+    const { clearToasts, showToast, toastTimeLeft } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    clearToasts();
+
+    function watch(target: EventTarget, name: string) {
+      const active = new Set<EventListenerOrEventListenerObject>();
+      const add = target.addEventListener;
+      const remove = target.removeEventListener;
+      target.addEventListener = (type, listener, options) => {
+        if (type === name && listener) active.add(listener);
+        add.call(target, type, listener, options);
+      };
+      target.removeEventListener = (type, listener, options) => {
+        if (type === name && listener) active.delete(listener);
+        remove.call(target, type, listener, options);
+      };
+      return { active, restore() { target.addEventListener = add; target.removeEventListener = remove; } };
+    }
+
+    const visibility = watch(document, "visibilitychange");
+    const keyboard = watch(window, "keydown");
+    const actual = { setTimeout, clearTimeout, requestAnimationFrame, cancelAnimationFrame };
+    const timeouts = new Set<ReturnType<typeof setTimeout>>();
+    const frames = new Map<number, FrameRequestCallback>();
+    let serial = 0;
+    globalThis.setTimeout = ((callback: Parameters<typeof setTimeout>[0], ms?: number, ...args: unknown[]) => {
+      if (callback.name !== "tick") return actual.setTimeout(callback, ms, ...args);
+      const id = --serial as unknown as ReturnType<typeof setTimeout>;
+      timeouts.add(id);
+      return id;
+    }) as typeof setTimeout;
+    globalThis.clearTimeout = (id => {
+      if (!timeouts.delete(id as ReturnType<typeof setTimeout>)) actual.clearTimeout(id);
+    }) as typeof clearTimeout;
+    globalThis.requestAnimationFrame = callback => { const id = ++serial; frames.set(id, callback); return id; };
+    globalThis.cancelAnimationFrame = id => { frames.delete(id); };
+
+    let page: Awaited<ReturnType<typeof render>> | null = null;
+    const action = { label: "Deshacer", run() {} };
+    try {
+      let id = showToast({ kind: "success", text: "Guardado.", action });
+      page = await render(<StrictMode><ToastViewport /></StrictMode>);
+      assert.ok(page.host.querySelector("[data-toast-message]")?.textContent === "Guardado.", "pre-mount input survives Strict Mode");
+      const flush = () => {
+        for (const [key, frame] of [...frames]) { frames.delete(key); frame(16); }
+      };
+      for (const text of ["Guardado otra vez.", "Guardado de nuevo."]) {
+        await page.act(async () => { clearToasts(); id = showToast({ kind: "success", text, action }); });
+        await page.act(async () => flush());
+        const running = [timeouts.size, frames.size, visibility.active.size, keyboard.active.size].join("/");
+        assert.ok(running === "1/1/2/1", running);
+        assert.ok(toastTimeLeft(id) > 0, "the ring's clock runs");
+      }
+      await page.close();
+      page = null;
+      const stopped = [timeouts.size, frames.size, visibility.active.size, keyboard.active.size, toastTimeLeft(id)].join("/");
+      assert.ok(stopped === "0/0/0/0/0", stopped);
+
+      page = await render(<ToastViewport />);
+      const count = page.host.querySelectorAll('[data-testid="toast"]').length;
+      assert.ok(count === 0, "a remount cannot bring back the retired deck");
+    } finally {
+      if (page) await page.close();
+      clearToasts();
+      Object.assign(globalThis, actual);
+      visibility.restore();
+      keyboard.restore();
+    }
+  });
+
   test("the Business root owns the mount for workspace, close and held-file entry", () => {
     const source = (path: string) => readFileSync(new URL("../components/" + path, import.meta.url), "utf8");
     const app = source("business-app/BusinessApp.tsx");

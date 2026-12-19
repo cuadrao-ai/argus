@@ -21,13 +21,12 @@ let toasts: readonly Toast[] = [];
 let exits: readonly ToastExit[] = [];
 let nextId = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
-let deckPaused = false;
+let viewports = 0, deckPaused = false;
 let watchingVisibility = false;
 const clocks = new Map<number, Clock>();
 const listeners = new Set<() => void>();
 
-const hidden = () => typeof document !== "undefined" && document.hidden;
-const paused = () => deckPaused || hidden();
+const paused = () => !viewports || deckPaused || (typeof document !== "undefined" && document.hidden);
 
 function syncClocks() {
   const at = Date.now();
@@ -46,11 +45,13 @@ function syncClocks() {
 function schedule() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
-  if (typeof document !== "undefined" && watchingVisibility !== (toasts.length > 0)) {
-    watchingVisibility = toasts.length > 0;
+  const watch = viewports > 0 && toasts.length > 0;
+  if (typeof document !== "undefined" && watchingVisibility !== watch) {
+    watchingVisibility = watch;
     if (watchingVisibility) document.addEventListener("visibilitychange", syncClocks);
     else document.removeEventListener("visibilitychange", syncClocks);
   }
+  if (!viewports) return;
   let due = Infinity;
   for (const clock of clocks.values()) {
     if (clock.started !== null) due = Math.min(due, clock.started + clock.remaining);
@@ -83,6 +84,18 @@ function tick() {
   const done = new Set(toasts.filter(toast => toastTimeLeft(toast.id, at) === 0).map(toast => toast.id));
   retire(done, "dismiss", at);
   publish();
+}
+
+export function mountToastViewport() {
+  viewports++;
+  syncClocks();
+  return () => {
+    if (--viewports > 0) return;
+    deckPaused = false;
+    syncClocks();
+    // Strict Mode can restore the viewport in the same commit.
+    queueMicrotask(() => { if (!viewports) clearToasts(); });
+  };
 }
 
 export function setToastDeckPaused(next: boolean) {

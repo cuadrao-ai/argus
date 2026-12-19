@@ -5,7 +5,7 @@ import { CircleAlert, CircleCheck, Info, X, type LucideIcon } from "lucide-react
 import { useTranslation } from "react-i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { FOCUS_RING, TOAST_CARD, TOAST_TONES } from "./presentation";
-import { dismissToast, runToastAction, setToastDeckPaused, springEasing, TOAST_EXIT_MS, toastDuration, toastTimeLeft, useToastExits, useToasts, type Toast, type ToastExit, type ToastKind } from "./toasts";
+import { dismissToast, mountToastViewport, runToastAction, setToastDeckPaused, springEasing, TOAST_EXIT_MS, toastDuration, toastTimeLeft, useToastExits, useToasts, type Toast, type ToastExit, type ToastKind } from "./toasts";
 
 const SPRING = springEasing(180, 20);
 const GAP = 8;
@@ -50,12 +50,12 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [drawer, isBelowTablet, drawn]);
 
-  useLayoutEffect(() => { setToastDeckPaused(opened); }, [opened]);
   useLayoutEffect(() => {
+    setToastDeckPaused(opened);
     if (focus && !viewport.current?.contains(document.activeElement)) setFocus(false);
     if (!items.length && hover) setHover(false);
-  }, [focus, hover, items]);
-  useLayoutEffect(() => () => setToastDeckPaused(false), []);
+  }, [focus, hover, items, opened]);
+  useLayoutEffect(() => mountToastViewport(), []);
 
   useEffect(() => {
     if (!items.some(toast => toast.action)) return;
