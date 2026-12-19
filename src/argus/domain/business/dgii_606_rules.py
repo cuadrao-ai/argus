@@ -20,7 +20,7 @@ from typing import Literal
 
 from loguru import logger
 
-from argus.domain.business.contracts.dgii import MONEY_LIMIT, cell_date
+from argus.domain.business.contracts.dgii import MONEY_LIMIT, cell_date, to_cents
 from argus.domain.business.fiscal_identity import ncf_code, normalized_ncf
 
 Line = Mapping[str, str]
@@ -57,7 +57,6 @@ _ITBIS_TOLERANCE = Decimal("0.55")
 _ITBIS_RATE = Decimal("0.18")
 _ITBIS_RATE_BEFORE_2013 = Decimal("0.16")
 _TIP_RATE = Decimal("0.10")
-_CENT = Decimal("0.01")
 #: The first invoice date DGII takes for a comprobante: its type's when it has
 #: one, else its series'.
 _TYPE_START = {"B17": date(2019, 4, 1), "E47": date(2019, 4, 1)}
@@ -71,8 +70,7 @@ def itbis_limit(base: Decimal, on: date | None = None) -> Decimal:
     to cents, half to even, and takes up to 0.55 above that.
 
     A base at or past ``MONEY_LIMIT`` fits no 606 cell, and its row is held
-    for the amount. Its share is left unrounded: rounding one with that many
-    digits raises."""
+    for the amount. Its share is left unrounded."""
 
     rate = _ITBIS_RATE_BEFORE_2013 if on and on < date(2013, 1, 1) else _ITBIS_RATE
     share = base * rate
@@ -82,7 +80,7 @@ def itbis_limit(base: Decimal, on: date | None = None) -> Decimal:
             base.adjusted() + 1,
         )
         return share + _ITBIS_TOLERANCE
-    return share.quantize(_CENT, ROUND_HALF_EVEN) + _ITBIS_TOLERANCE
+    return to_cents(share, rounding=ROUND_HALF_EVEN) + _ITBIS_TOLERANCE
 
 
 def _amount(line: Line, name: str) -> Decimal:

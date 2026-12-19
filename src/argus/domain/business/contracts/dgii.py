@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import string
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -22,6 +22,7 @@ MONEY_PATTERN = r"^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$"
 Money = Annotated[str, StringConstraints(pattern=MONEY_PATTERN)]
 #: The first amount the Money shape cannot hold.
 MONEY_LIMIT = Decimal("1000000000")
+_CENT = Decimal("0.01")
 
 _ASCII_UPPER = str.maketrans(string.ascii_lowercase, string.ascii_uppercase)
 _PRINTED_SEPARATOR = re.compile(r"(?<=[0-9])[-\s]+(?=[0-9])")
@@ -309,8 +310,22 @@ def decimal_money(value: str) -> Decimal:
     return Decimal(value)
 
 
+def to_cents(
+    value: Decimal, *, digits: int = 2, rounding: str = ROUND_HALF_UP
+) -> Decimal:
+    """Round half up by default. Month close uses each currency's minor unit."""
+
+    unit = _CENT if digits == 2 else Decimal(1).scaleb(-digits)
+    if value.same_quantum(unit):
+        return value
+    # A read can exceed the default precision. Allow a carry before checking limits.
+    with localcontext() as context:
+        context.prec = max(context.prec, value.adjusted() + digits + 2)
+        return value.quantize(unit, rounding=rounding)
+
+
 def money_text(value: Decimal) -> str:
-    return format(value, ".2f")
+    return format(to_cents(value), "f")
 
 
 def date_cell(value: date) -> str:
