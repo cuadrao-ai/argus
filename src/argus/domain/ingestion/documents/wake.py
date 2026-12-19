@@ -9,6 +9,9 @@ from psycopg import Error
 
 from argus.domain.db_timing import connect_document_listener
 
+CLOSE_SECONDS = 1.0
+CANCEL_RETRY_SECONDS = 0.05
+
 
 class DocumentWake:
     """One socket per worker. The existing pull loop also retries broken sockets."""
@@ -23,9 +26,19 @@ class DocumentWake:
             self._task = asyncio.create_task(self._listen())
 
     async def close(self) -> None:
-        if self._task is not None:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
+        """Waits at most ``CLOSE_SECONDS``. psycopg's socket waits on Python
+        3.10 can return through a cancel, so one cancel may not end the task."""
+
+        task, self._task = self._task, None
+        if task is None:
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + CLOSE_SECONDS
+        while not task.done() and (left := deadline - loop.time()) > 0:
+            task.cancel()
+            await asyncio.wait({task}, timeout=min(CANCEL_RETRY_SECONDS, left))
+        if not task.done():
+            logger.warning("Document listener outlived its stop; shutdown continues")
 
     async def _listen(self) -> None:
         try:

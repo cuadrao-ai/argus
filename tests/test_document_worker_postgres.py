@@ -545,3 +545,32 @@ async def test_a_stop_ends_the_worker_promptly_in_every_listener_phase(pool, mon
             "select count(*) from pg_stat_activity"
             " where application_name='cuadrao-documents-listener'"
         ).fetchone() == (0,)
+
+
+@pytest.mark.asyncio
+async def test_shutdown_waits_on_a_listener_that_never_stops_only_for_its_bound(monkeypatch):
+    released, ended = asyncio.Event(), asyncio.Event()
+
+    async def never_stops(url: str):
+        try:
+            while not released.is_set():
+                try:
+                    await released.wait()
+                except asyncio.CancelledError:
+                    pass
+            raise OperationalError("released")
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(document_wake, "connect_document_listener", never_stops)
+    wake = DocumentWake(shared.DSN)
+    wake.arm()
+    await asyncio.sleep(0)
+    started = time.monotonic()
+    closing = asyncio.create_task(wake.close())
+    await asyncio.wait({closing}, timeout=5)
+    waited = time.monotonic() - started
+    released.set()
+    await asyncio.wait_for(ended.wait(), 1)
+    await closing
+    assert document_wake.CLOSE_SECONDS <= waited < document_wake.CLOSE_SECONDS + 0.5
