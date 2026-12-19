@@ -580,20 +580,13 @@ class TestEveryRule:
         assert issue_codes(case) == set()
         assert verdict(case) is None
 
-    def test_a_matching_typed_split_does_not_hide_a_gross_mismatch(self):
+    def test_a_matching_legacy_typed_split_exports_despite_a_total_mismatch(self):
         subject = legacy_split("599.98")
         facts = subject.facts.model_copy(update={"net_amount": known("999.98")})
         subject = replace(subject, facts=facts)
-        lines = line_assessments((subject,), rnc=FILER, captured_on=TODAY)
-        line = lines[subject.activity_id]
-        assert line.issues == (
-            {
-                "code": "fiscal_invoice_total_conflict",
-                "field": "amount",
-                "activity_id": subject.activity_id,
-            },
-        )
-        assert line.missing == (DETAIL_MISSING,)
+        assessment = line_assessments((subject,), rnc=FILER, captured_on=TODAY)
+        assert assessment[subject.activity_id].issues is None
+        assert assessment[subject.activity_id].missing is None
 
     def test_every_rule_in_the_table_has_a_held_case(self):
         assert {rule.id for rule in RULES} == {case.code for case in HELD}

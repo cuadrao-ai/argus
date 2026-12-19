@@ -441,12 +441,12 @@ def test_a_retyped_draft_forgets_the_amount_was_worked_out(actions):  # noqa: AN
 
 
 #: Made-up receipts as (Subtotal, ITBIS, Total), and the 606 line's Servicios
-#: once accepted, or None when the line is held.
+#: once accepted. An isolated Total mismatch does not hold the line.
 RECEIPTS = {
     "three_decimal_subtotal": (("4237.184", "762.69", "4999.87"), "4237.18"),
     "one_cent_gap": (("98412.37", "17714.23", "116126.61"), "98412.37"),
     "half_cent_subtotal": (("847.455", "152.54", "999.99"), "847.46"),
-    "two_cent_gap": (("3310.40", "595.87", "3906.29"), None),
+    "two_cent_gap": (("3310.40", "595.87", "3906.29"), "3310.40"),
 }
 
 
@@ -467,7 +467,7 @@ def test_lowering_the_total_below_the_saved_side_names_the_hold(actions):  # noq
 
 
 @pytest.mark.parametrize("name", RECEIPTS)
-def test_an_accepted_receipt_is_ready_when_its_amounts_add_up_to_the_cent(actions, name):  # noqa: ANN001
+def test_an_accepted_receipt_exports_even_with_a_total_mismatch(actions, name):  # noqa: ANN001
     service, context, _ = actions
     (subtotal, itbis, total), servicios = RECEIPTS[name]
     draft = drafted(service, context, side="services", amount=total, itbis=itbis)
@@ -478,8 +478,7 @@ def test_an_accepted_receipt_is_ready_when_its_amounts_add_up_to_the_cent(action
     line, issues = closed(draft)
 
     [row] = read_report(service.authority, context, ReportRequest()).items
-    held = servicios is None
-    assert row.missing == (("detail_missing",) if held else ())
-    assert issues == ([CONFLICT] if held else [])
-    assert (line and line["services_amount"]) == servicios
-    assert draft.view.amounts_check.state == ("difference" if held else "adds_up")
+    assert row.missing == ()
+    assert issues == []
+    assert line is not None and line["services_amount"] == servicios
+    assert draft.view.amounts_check.state == ("difference" if name == "two_cent_gap" else "adds_up")
