@@ -3073,6 +3073,9 @@ paths:
       tags:
       - financial-accounts
       - business
+      description: A typed 606 side above the net after discount returns 422 `fiscal_split_over_net`.
+        If a later amount edit puts the split over the net, the record carries the same missing
+        reason on `billed_amount`.
       parameters:
       - name: draft_id
         in: path
@@ -13166,6 +13169,14 @@ components:
               type: string
             type: array
           - type: 'null'
+        inherited_declaration_fields:
+          items:
+            type: string
+            enum:
+            - services_amount
+            - goods_amount
+          type: array
+          default: []
         before_net_amount:
           anyOf:
           - $ref: '#/components/schemas/NetAmount'

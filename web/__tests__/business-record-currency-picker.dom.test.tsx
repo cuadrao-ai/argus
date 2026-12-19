@@ -65,6 +65,12 @@ describe("the currency picker in the Montos heading", () => {
       await page.act(async () => montos.querySelector<HTMLButtonElement>('[role="option"][data-value="USD"]')!.click());
       await page.wait(() => Boolean(montos.querySelector('[data-testid="row-save-failed"]')));
       assert.equal(picker().textContent, "EUR");
+      const alert = montos.querySelector('[data-testid="row-save-failed"]')!;
+      assert.deepEqual([...alert.querySelectorAll("p")].map(p => p.textContent), ["La cuenta de pago y el registro necesitan la misma moneda."]);
+      assert.deepEqual([...alert.querySelectorAll("button")].map(button => button.textContent), ["Cancelar"]);
+      assert.equal(alert.querySelector('[data-testid="error-reference"]') === null, true);
+      await page.act(async () => alert.querySelector("button")!.click());
+      assert.equal(montos.querySelector('[data-testid="row-save-failed"]') === null, true);
     } finally { await page.close(); }
   });
 

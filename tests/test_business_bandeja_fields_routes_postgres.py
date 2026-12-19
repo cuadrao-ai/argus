@@ -585,6 +585,9 @@ def test_the_server_picks_the_purchases_a_credit_note_may_refund(world) -> None:
         modified_ncf=PURCHASE_NCF,
         payment_method="06",
     )
+    other_supplier = _fiscal(EDITED_SUPPLIER, CREDIT_NCF)
+    for credit_note in (declaration, other_supplier):
+        credit_note["declaration"]["goods_amount"] = "100.00"
     dossier = _review_with(world, draft, refund, declaration, alice.headers)
     # The DOP purchase from the account, and only it: not the owner-funded one
     # of the same supplier and day, not the USD one.
@@ -618,9 +621,7 @@ def test_the_server_picks_the_purchases_a_credit_note_may_refund(world) -> None:
             [paid] if listed else []
         ), day
     # Another supplier's credit note refunds none of this supplier's purchases.
-    elsewhere = _review_with(
-        world, draft, refund, _fiscal(EDITED_SUPPLIER, CREDIT_NCF), alice.headers
-    )
+    elsewhere = _review_with(world, draft, refund, other_supplier, alice.headers)
     assert elsewhere["refund_candidates"] == []
     # An ordinary expense with an ordinary invoice refunds nothing.
     plain = _review_with(

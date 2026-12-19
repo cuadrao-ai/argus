@@ -352,7 +352,10 @@ def test_typed_note_words_never_appear(web, typed_notes_on) -> None:  # noqa: AN
                 **_facts("expense", "450.00", "2026-09-04", account),
                 "counterparty": {"state": "known", "value": "Tornillería Duarte"},
             },
-            "dgii": PURCHASE_606,
+            "dgii": {
+                **PURCHASE_606,
+                "declaration": {**PURCHASE_606["declaration"], "goods_amount": "270.00"},
+            },
         },
     )
     assert reviewed.status_code == 200, reviewed.text

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, spyOn, test } from "bun:test";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
+import { supportEmail } from "@/lib/support-email";
 import { button, fill, kindAsked, mount, openList, pick, registerReceiptReviewPage, setup, type Dossier, landed } from "./fixtures/receipt-review-page";
 
 registerReceiptReviewPage();
@@ -432,6 +433,27 @@ describe("the receipt dossier on an open draft", () => {
     }
   });
 
+  test("a named refusal uses the record's reason path even when it differs from the code", async () => {
+    const page = await setup("fiscal", dossier => {
+      dossier.reasons = { amounts_mismatch: { field: "billed_amount", words: "business.dossier.confirm.placeholder.amounts_mismatch" } };
+    }, () => ({
+      reviewFiscal: async () => { throw Object.assign(new Error("refused"), { status: 422, code: "amounts_mismatch", requestId: "sample-under" }); },
+    }));
+    try {
+      await page.openRow("itbis");
+      await fill(page, '[data-testid="dossier-review-itbis"]', "1.00");
+      await page.check("itbis");
+      const alert = page.row("itbis").querySelector('[data-testid="row-save-failed"]')!;
+      assert.equal(alert.textContent, "Los montos no cuadran");
+      assert.equal(alert.textContent?.includes(supportEmail), false);
+      assert.equal(alert.querySelector('[data-testid="error-reference"]') === null, true);
+      assert.equal(page.action("itbis", "Cancelar").disabled, false);
+      assert.equal(page.row("itbis").querySelector("input")?.value, "1.00");
+      await page.dismiss("itbis");
+      assert.equal(button(page.host, "Aceptar").disabled, false);
+    } finally { await page.close(); }
+  });
+
   test("a refused save says what failed with its reference and the way out, and keeps what was typed", async () => {
     const page = await setup("saveRefused");
     try {
@@ -439,11 +461,11 @@ describe("the receipt dossier on an open draft", () => {
       await fill(page, '[data-testid="dossier-review-itbis"]', "1.00");
       await page.check("itbis");
       await page.wait(() => Boolean(page.host.querySelector('[data-testid="row-save-failed"]')));
-      const failure = page.row("itbis").querySelector('[data-testid="row-save-failed"]');
-      assert.equal(failure?.getAttribute("role"), "alert");
-      assert.ok(failure?.textContent?.includes("No se guardó ITBIS. Revisa el valor."));
-      assert.ok(failure?.textContent?.includes("hola@cuadrao.ai"), "a refusal gives the contact line");
-      assert.ok(failure?.querySelector('[data-testid="error-reference"]')?.textContent?.includes("Ref. sample-v"));
+      const failure = page.row("itbis").querySelector('[data-testid="row-save-failed"]')!;
+      assert.equal(failure.getAttribute("role"), "alert");
+      assert.deepEqual([...failure.querySelectorAll("p")].map(p => p.textContent), ["No se guardó ITBIS. Revisa el valor."]);
+      assert.equal(failure.textContent?.includes("Reintentar"), false);
+      assert.equal(failure.querySelector("[data-reference-short]")?.textContent, "Ref. sample-v");
       assert.equal(page.host.querySelector<HTMLInputElement>('[data-testid="dossier-review-itbis"]')?.value, "1.00");
       assert.equal(button(page.host, "Aceptar").disabled, true, "nothing is approved while the row shows a value the record does not hold");
       await page.dismiss("itbis");
@@ -452,6 +474,7 @@ describe("the receipt dossier on an open draft", () => {
       assert.ok(page.row("itbis").textContent?.includes("526.27"));
       await pick(page, "category", "05");
       await page.wait(() => Boolean(page.row("category").querySelector('[data-testid="row-save-failed"]')));
+      assert.equal(page.row("category").textContent?.includes(supportEmail), false);
       assert.equal(button(page.host, "Aceptar").disabled, true);
       await page.act(async () => button(page.row("category"), "Cancelar").click());
       assert.equal(button(page.host, "Aceptar").disabled, false, "a refused choice has a way out, so it never holds approval");
@@ -474,8 +497,8 @@ describe("the receipt dossier on an open draft", () => {
       await page.press('[data-testid="edit-counterparty"] input', "Enter");
       await page.wait(() => Boolean(page.host.querySelector('[data-testid="row-save-failed"]')));
       const failure = page.row("counterparty").querySelector('[data-testid="row-save-failed"]')!;
-      assert.ok(failure.textContent?.includes("No pudimos confirmar si Emisor se guardó."));
-      assert.ok(failure.querySelector('[data-testid="error-reference"]'), "a lost answer still shows a reference");
+      assert.deepEqual([...failure.querySelectorAll("p")].map(p => p.textContent), ["No pudimos confirmar si Emisor se guardó. Aceptar queda en pausa."]);
+      assert.match(failure.querySelector("[data-reference-short]")?.textContent ?? "", /^Ref\. \S{8}$/);
       assert.equal(button(page.host, "Aceptar").disabled, true);
       assert.equal(page.action("counterparty", "Cancelar").disabled, true, "nothing may be dropped while its outcome is unknown");
       await page.press('[data-testid="edit-counterparty"] input', "Escape");
@@ -596,7 +619,7 @@ describe("the receipt dossier on an open draft", () => {
   for (const refusal of [{ status: 403, code: "permission_denied" }, { status: 404, code: "business_unavailable" }]) {
     test(`Guardar after lost access keeps the access line (${refusal.status} ${refusal.code})`, async () => {
       const page = await setup("fiscal", undefined, () => ({
-        reviewDraft: async () => { throw Object.assign(new Error("refused"), refusal); },
+        reviewDraft: async () => { throw Object.assign(new Error("refused"), refusal, { requestId: "access-1234" }); },
       }));
       const toasts = await toastsOf(page);
       try {
@@ -604,7 +627,11 @@ describe("the receipt dossier on an open draft", () => {
         await fill(page, '[data-testid="edit-counterparty"] input', "Ferretería Norte");
         await page.check("counterparty");
         await page.wait(() => page.host.querySelector('[data-testid="receipt-load-error"]') !== null);
-        assert.ok(page.host.querySelector('[data-testid="receipt-load-error"]')?.textContent?.includes("Este registro no está disponible con tu acceso actual."));
+        const panel = page.host.querySelector('[data-testid="receipt-load-error"]')!;
+        assert.ok(panel.textContent?.includes("Este registro no está disponible con tu acceso actual."));
+        assert.equal(panel.textContent?.includes(`Si crees que es un error, escríbenos a ${supportEmail}.`), refusal.code === "business_unavailable");
+        assert.equal(panel.querySelector("[data-reference-short]")?.textContent, "Ref. access-1");
+        if (refusal.code === "business_unavailable") assert.equal(panel.textContent?.includes("Reintentar"), false);
         assert.equal(page.api().panel.kind, "draft");
         assert.deepEqual(toasts.seen(), []);
       } finally { await toasts.close(); await page.close(); }
@@ -961,6 +988,7 @@ describe("the receipt dossier on an open draft", () => {
       await page.act(async () => page.host.querySelector<HTMLButtonElement>('[data-testid="mark-no-receipt"]')!.click());
       await page.wait(() => Boolean(page.row("fiscal_number").querySelector('[data-testid="row-save-failed"]')));
       assert.match(page.row("fiscal_number").textContent ?? "", /Ref\./);
+      assert.equal(page.row("fiscal_number").textContent?.includes(supportEmail), false);
       assert.equal(button(page.host, "Aceptar").disabled, true);
       await page.act(async () => button(page.row("fiscal_number"), "Cancelar").click());
       assert.equal(button(page.host, "Aceptar").disabled, false);

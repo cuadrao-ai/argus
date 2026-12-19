@@ -899,8 +899,8 @@ ITBIS taken out. The rate has no other use and the 606 gains no field. A read
 that fills an existing draft merges every fact `BusinessFacts` names, so a
 new read fact reaches that draft too. When a person holds one side apart with an
 amount, `inheritance_state` gives the other side
-`purchase_review.remaining_amount`: the net less the typed side, or blank
-when nothing is left.
+`purchase_review.remaining_amount`: the net less the typed side, including
+zero. It is blank if an input is missing or the result would be negative.
 
 **The server enforces what it offers.** `editable_fields` and the `*_editable`
 flags describe what a write will accept. They are not the guard. Every write

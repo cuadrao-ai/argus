@@ -2,7 +2,8 @@
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
-import { recordGone, referenceCode } from "@/lib/failure-screen";
+import { recordGone, referenceCode, refusedForGood } from "@/lib/failure-screen";
+import { supportEmail } from "@/lib/support-email";
 import { ReceiptShortcutRegistration, receiptNavigationActions, receiptPlace } from "./BusinessReviewShortcuts";
 import ReceiptSeenBoundary from "./ReceiptSeenBoundary";
 import type { ReceiptDetail } from "@/lib/business-api";
@@ -83,7 +84,7 @@ function rowValues(target: EventTarget): string[] {
 }
 
 type Operation = { kind: "idle" | "approving" } | { kind: "uncertain"; version: number };
-type Problem = { text: string; reference?: string };
+type Problem = { text: string; reference?: string; permanent?: boolean };
 type ApprovalRequest = { next: boolean; acceptGaps?: readonly ListoGap[] };
 type ApprovalSend = { next: boolean } & BusinessApprovalOptions;
 /** The gap list the owner is reviewing for this draft revision. */
@@ -279,8 +280,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const autosave = useReviewAutosave({
     source, draftId, dossier, fields, label: rowName,
     onSaved: (next) => { setDossier(next); changed(RECORD_SAVED); },
-    onLost: (reference) => {
-      setProblem({ text: t("business.dossier.unavailable", "This record isn't available with your current access."), reference });
+    onLost: (error) => {
+      setProblem({ text: t("business.dossier.unavailable"), reference: referenceCode(error), permanent: refusedForGood(error) });
       cache.forget(["dossier", draftId]);
       setDossier(null);
       setUnavailable(true);
@@ -527,8 +528,9 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     {captureRecovery}
     <section className={SURFACE_CARD} data-testid="receipt-load-error">
       <p role="alert" className="flex items-start gap-2 text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{problem?.text ?? t("business.dossier.unavailable", "This record isn't available with your current access.")}</p>
+      {problem?.permanent ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
       {problem?.reference ? <div className="mt-1 text-[#9e2f39] dark:text-[#ec9aa0]"><ReferenceCode reference={problem.reference} /></div> : null}
-      <button type="button" disabled={checking !== null} onClick={() => void refresh()} className={`${secondaryButtonClass} mt-4`}>{t("common.retry", "Retry")}</button>
+      {!problem?.permanent ? <button type="button" disabled={checking !== null} onClick={() => void refresh()} className={`${secondaryButtonClass} mt-4`}>{t("common.retry", "Retry")}</button> : null}
     </section></DossierBare>{captureDialog}{leavingDialog}</>
   );
   if (!dossier) return <><DossierLoading recordId={draftId} back={origin?.list ?? "inbox"} picked={picked} onTab={setTab}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
@@ -650,7 +652,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     return {
       open: Boolean(open),
       saving,
-      locked: save?.state === "failed" && save.unknown,
+      locked: save?.state === "failed" && save.kind === "lost",
       onOpen: mayEdit(row) && mutable ? () => rows.open(row) : undefined,
       disabled: !mayEdit(row) || !mutable,
       onSave: () => { if (!mayEdit(row) || !mutable) return; if (edit?.change.write === "type" && !saving && changesRecord(dossier, edit.change)) void confirmRetype().then((go) => { if (go) rows.save(row); }); else rows.save(row); },

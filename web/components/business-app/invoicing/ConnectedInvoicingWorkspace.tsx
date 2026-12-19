@@ -7,6 +7,7 @@ import { Plus, Search } from "lucide-react";
 import * as api from "@/lib/business-invoices-api";
 import type { RecordsCurrency } from "@/lib/business-reports-api";
 import { browserAuthGeneration } from "@/lib/browser-auth-generation";
+import { refusedForGood } from "@/lib/failure-screen";
 import { currencySymbol } from "@/lib/money-entry";
 import { supportEmail } from "@/lib/support-email";
 import { getChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
@@ -71,12 +72,13 @@ function CommandStatus({ state, retry, reload }: { state: CommandState; retry: (
   if (state.kind === "idle" || state.kind === "disposed") return null;
   if (state.kind === "pending") return <p role="status">{t("business.invoicing.saving")}</p>;
   if (state.kind === "saved") return <p role="status">{t(`business.invoicing.${state.result.kind === "customer" ? "customer_saved" : "saved"}`)}</p>;
-  const terminal = state.failure === "unavailable" || state.failure === "refused";
+  const reason = state.failure === "invalid" ? businessDateMessage(state.problem, t, i18n.resolvedLanguage ?? resolveLanguage({})) : null;
+  const named = reason !== null || (state.failure === "invalid" && Object.keys(state.fieldErrors).length > 0);
   const message = state.failure === "refused" ? t([`business.invoicing.refused_${state.command?.kind ?? "request"}`, "business.invoicing.refused"]) : t(`business.invoicing.${state.failure}`);
   return <div role="alert" className={styles.notice}>
-    <p>{businessDateMessage(state.problem, t, i18n.resolvedLanguage ?? resolveLanguage({})) ?? message}</p>
-    {terminal ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
-    {state.reference ? <ReferenceCode reference={state.reference} /> : null}
+    <p>{reason ?? message}</p>
+    {refusedForGood(state.problem) ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
+    {state.reference && !named ? <ReferenceCode reference={state.reference} /> : null}
     {state.retryable ? <button type="button" className={quietButtonClass} onClick={retry}>{t("business.invoicing.retry")}</button> : state.failure === "conflict" ? <button type="button" className={quietButtonClass} onClick={reload}>{t("business.invoicing.reload")}</button> : null}
   </div>;
 }
@@ -211,7 +213,8 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
       const url = URL.createObjectURL(blob), anchor = document.createElement("a"); anchor.href = url; anchor.download = `fiscal.${kind}`; anchor.click(); URL.revokeObjectURL(url);
     } catch (error) { if (!abort.signal.aborted) { setDownloadFailed(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
   };
-  if (!scopeActive || accessLost || commandState.kind === "disposed" || commandState.kind === "failed" && commandState.failure === "access") return <p role="alert">{t("business.invoicing.access")}</p>;
+  if (!scopeActive || accessLost || commandState.kind === "disposed") return <p role="alert">{t("business.invoicing.access")}</p>;
+  if (commandState.kind === "failed" && commandState.failure === "access") return status;
   const count = section === "invoices" ? invoices?.total ?? null : section === "customers" ? customers?.total ?? null : null;
   const page = section === "invoices" ? query.page : customerQuery.page;
   const pageSize = section === "invoices" ? query.page_size : customerQuery.page_size;

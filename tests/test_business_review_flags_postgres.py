@@ -115,12 +115,15 @@ class TestConfirmedApproval:
 
     def test_a_high_itbis_is_a_gap_the_accept_names(self, actions):
         service, context, _ = actions
-        draft = dgii.reviewed(
+        result, kind = dgii.review(
             service,
             context,
             dgii.cash_account(service, context),
             override={"itbis": "900.00"},
+            declared={"goods_amount": "280.00"},
         )
+        assert result.outcome == "applied", result
+        draft = result.draft_id, result.version, kind
         view = service.dossier(context, draft[0])
         assert [(f.code, f.confirm) for f in view.review_flags] == [("itbis_high", False)]
         assert "review_flag" in view.listo_gaps

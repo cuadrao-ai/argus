@@ -44,7 +44,7 @@ async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; los
     if (options.refuse === "customer" && url.pathname.includes("/business/customers") && method === "POST") return Response.json({ code: "business_unavailable", request_id: "customer-ref-0001" }, { status: 404 });
     if (options.refuse === "prepare" && url.pathname.endsWith("/prepare")) return Response.json({ code: "business_record_not_found", request_id: "prepare-ref-0001" }, { status: 404 });
     if (url.pathname.includes("/business/customers") && ["POST", "PUT"].includes(method)) {
-      if (options.rejectCustomerTax && !/^(?:[0-9]{9}|[0-9]{11})$/.test(body.data.tax_id)) return Response.json({ code: "customer_invalid", context: { field_errors: { tax_id: "tax_id" } } }, { status: 422 });
+      if (options.rejectCustomerTax && !/^(?:[0-9]{9}|[0-9]{11})$/.test(body.data.tax_id)) return Response.json({ code: "customer_invalid", request_id: "tax-id-error", context: { field_errors: { tax_id: "tax_id" } } }, { status: 422 });
       if (method === "PUT") { const index = createdCustomers.findIndex(customer => url.pathname.endsWith(`/${customer.id}`)); assert.ok(index >= 0); assert.equal(body.expected_version, createdCustomers[index].version); createdCustomers[index] = { ...createdCustomers[index], data: body.data, version: createdCustomers[index].version + 1 }; return Response.json(createdCustomers[index]); }
       const key = new Headers(init?.headers).get("Idempotency-Key") ?? "";
       let customer = customerByKey.get(key);
@@ -105,6 +105,8 @@ test("typing a name saves the invoice snapshot without implicitly posting a cust
 test("lost create response reopens the same pending editor and retries one frozen command", async () => {
   const page = await mount({ loseCreate: true }); try {
     await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Keep exact partial input"); await page.click("Save draft");
+    assert.match(document.querySelector("[data-reference-short]")?.textContent ?? "", /^Ref\. \S{8}$/);
+    assert.equal(document.body.textContent?.includes("If you think this is a mistake"), false);
     assert.ok(document.body.textContent?.includes("Retry the same request")); await page.reopen(); await page.click("Retry the same request");
     const writes = page.calls.filter(call => call.method === "POST" && call.path.endsWith("/invoices")); assert.equal(writes.length, 2); assert.deepEqual(writes[1], writes[0]); assert.equal(page.creates(), 1);
   } finally { await page.close(); }
@@ -464,7 +466,7 @@ test("with fiscal issuance off, Prepare issuance becomes a disabled note and edi
     assert.equal(document.body.textContent?.includes("We could not confirm whether it was saved"), false);
     assert.equal(page.button("Prepare issuance").disabled, true);
     assert.ok(document.body.textContent?.includes("Issuance is not available yet."));
-    assert.ok(document.body.textContent?.includes("If you think this is a mistake, email us at hola@cuadrao.ai."), "the unavailable state names a way out");
+    assert.equal(document.body.textContent?.includes("If you think this is a mistake"), false);
     assert.equal(document.querySelector('[data-testid="error-reference"]')?.textContent?.includes("Ref. syntheti"), true, "the unavailable state shows its reference");
     assert.equal(sessionStorage.getItem("cuadrao:invoice_commands:v1"), null);
     await page.click("Edit draft"); await page.click("Save draft");
@@ -504,12 +506,12 @@ test("Issue invoice follows the page's issuance availability before any click", 
     } finally { await page.close(); }
   }
 });
-test("a refused prepare says what was refused, shows its reference and the contact line, with no Retry", async () => {
+test("a refused prepare keeps its reference without offering contact or Retry", async () => {
   const page = await mount({ record: { ...savedInvoice(readyDraft()), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } }, refuse: "prepare" }); try {
     await page.openRow(); await page.click("Prepare issuance");
     const text = document.body.textContent ?? "";
     assert.ok(text.includes("Cuadrao refused to prepare this invoice. Your draft is kept;"));
-    assert.ok(text.includes("If you think this is a mistake, email us at hola@cuadrao.ai."));
+    assert.equal(text.includes("If you think this is a mistake"), false);
     assert.ok(document.querySelector('[data-testid="error-reference"]')?.textContent?.includes("Ref. prepare-"));
     assert.equal(text.includes("Retry the same request"), false); assert.equal(sessionStorage.getItem("cuadrao:invoice_commands:v1"), null);
   } finally { await page.close(); }
@@ -522,6 +524,7 @@ test("a refused customer save keeps draft wording out of the Customer form and s
     assert.equal(text.includes("draft is kept"), false, "no draft exists in the Customer form");
     assert.ok(text.includes("If you think this is a mistake, email us at hola@cuadrao.ai."));
     assert.ok(document.querySelector('[data-testid="error-reference"]')?.textContent?.includes("Ref. customer"));
+    assert.equal(text.includes("Retry the same request"), false);
   } finally { await page.close(); }
 });
 
@@ -645,6 +648,8 @@ test("a rejected new customer keeps the editor open, saves no draft and marks th
     await page.fill("#invoice-taxId", "33"); await page.click("Save draft");
     assert.equal(invoicePosts(page).length, 0); assert.equal(page.customerRecords().length, 0);
     assert.ok(document.querySelector('[data-testid="invoice-editor"]')); assert.ok(document.body.textContent?.includes("The new customer was not saved."));
+    assert.equal(document.body.textContent?.includes("If you think this is a mistake"), false);
+    assert.equal(document.querySelector('[data-testid="error-reference"]') === null, true);
   } finally { await page.close(); }
 });
 

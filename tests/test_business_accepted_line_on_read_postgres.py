@@ -107,9 +107,9 @@ def test_an_expense_approved_with_no_saved_line_reads_the_one_its_facts_state(ac
     )
     assert edited.outcome == "applied", edited
     saved = service.dossier(context, draft_id)
-    kept = {"category", "services_amount"}
-    assert saved.dgii.model_dump(exclude=kept) == view.dgii.model_dump(exclude=kept)
-    assert (saved.dgii.category, saved.dgii.services_amount) == ("02", "1000.00")
+    assert saved.dgii == view.dgii.model_copy(
+        update={"category": "02", "services_amount": "1000.00", "goods_amount": "0.00"}
+    )
     assert saved.history[-1].after_dgii.id_type == "1"
     manifest, row = after_approval.row_606(service, context)
     assert manifest["forms"]["606"]["status"] == "prepared_candidate", manifest["issues"]
