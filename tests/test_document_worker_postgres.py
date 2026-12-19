@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from argus.domain.db_timing import connect_document_listener
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
+from argus.domain.ingestion.documents import wake as document_wake
 from argus.domain.ingestion.documents import worker as document_worker
 from argus.domain.ingestion.documents.config import DocumentJobSettings
 from argus.domain.ingestion.documents.jobs import (
@@ -28,6 +30,7 @@ from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStor
 from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.owner_scope import PERSONAL
+from psycopg import OperationalError
 from psycopg_pool import ConnectionPool
 
 from tests import test_document_jobs_postgres as support
@@ -460,3 +463,85 @@ async def test_the_next_poll_reopens_a_lost_document_listener(pool, monkeypatch)
     finally:
         stop.set()
         await asyncio.wait_for(running, 3)
+
+
+STOP_SECONDS = 3
+
+
+async def wait_dropping_one_cancel() -> None:
+    """psycopg's socket waits on Python 3.10 can return through one cancel."""
+    try:
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        pass
+    await asyncio.Event().wait()
+
+
+class ListensDroppingOneCancel:
+    def __init__(self, connection) -> None:
+        self.connection = connection
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        await self.connection.__aexit__(*exc)
+
+    async def execute(self, query: str) -> None:
+        await self.connection.execute(query)
+
+    async def notifies(self):
+        try:
+            async for notice in self.connection.notifies():
+                yield notice
+        except asyncio.CancelledError:
+            pass
+        async for notice in self.connection.notifies():
+            yield notice
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["connecting", "listening", "reconnecting"])
+async def test_a_stop_ends_the_worker_promptly_in_every_listener_phase(pool, monkeypatch, phase):
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "false")
+    monkeypatch.setattr(document_worker, "POLL_SECONDS", 0.1)
+    attempts: list[str] = []
+    connecting = asyncio.Event()
+
+    async def connect(url: str):
+        attempts.append(url)
+        if phase == "listening":
+            return ListensDroppingOneCancel(await connect_document_listener(url))
+        if phase == "reconnecting" and len(attempts) == 1:
+            raise OperationalError("the listener's database is down")
+        connecting.set()
+        await wait_dropping_one_cancel()
+
+    monkeypatch.setattr(document_wake, "connect_document_listener", connect)
+    api = support.instance(pool, support.Clock(), Gauge())
+    worker = DocumentWorker(
+        api.service, DocumentJobSettings(idle_poll_seconds=1), wake=DocumentWake(shared.DSN)
+    )
+    stop = asyncio.Event()
+    running = asyncio.create_task(worker.run(stop))
+    try:
+        if phase == "listening":
+            await listener_pid(pool)
+        else:
+            await asyncio.wait_for(connecting.wait(), 3)
+        assert len(attempts) == (2 if phase == "reconnecting" else 1)
+        stop.set()
+        started = time.monotonic()
+        await asyncio.wait({running}, timeout=STOP_SECONDS)
+        assert running.done(), f"the worker still waits on its listener while {phase}"
+        assert time.monotonic() - started < STOP_SECONDS
+    finally:
+        stop.set()
+        while not running.done():
+            running.cancel()
+            await asyncio.wait({running}, timeout=0.1)
+    with pool.connection() as observer:
+        assert observer.execute(
+            "select count(*) from pg_stat_activity"
+            " where application_name='cuadrao-documents-listener'"
+        ).fetchone() == (0,)
