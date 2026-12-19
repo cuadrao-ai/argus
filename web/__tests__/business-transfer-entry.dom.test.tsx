@@ -93,7 +93,7 @@ test("the email link opens one question; accepting once enters the Business with
     await view.press("Aceptar traspaso", 2);
     assert.deepEqual(view.posts().map(call => call.path), [`/ownership-transfers/${id}/accept`], "one answer, sent once");
     assert.deepEqual(view.workspace, [`choose:${grant}`, "reload"], "the app enters the Business");
-    assert.ok(view.toast()?.includes("Traspaso completado"));
+    assert.ok(view.toast()?.includes("Traspaso completado."));
     assert.ok(view.dialog() === null);
     assert.equal(new URL(window.location.href).searchParams.has("transfer"), false);
     assert.equal(reload.mock.calls.length, 0, "no page reload");
@@ -105,7 +105,7 @@ test("declining shows its toast and leaves the person where they were", async ()
   try {
     await view.press("Rechazar");
     assert.deepEqual(view.posts().map(call => call.path), [`/ownership-transfers/${id}/decline`]);
-    assert.ok(view.toast()?.includes("Traspaso rechazado"));
+    assert.ok(view.toast()?.includes("Traspaso rechazado."));
     assert.ok(view.dialog() === null);
     assert.deepEqual(view.workspace, []);
   } finally { await view.close(); }
@@ -120,7 +120,7 @@ test("the owner's pending request opens in the same dialog; withdrawing shows th
     assert.deepEqual(view.labels(), ["Retirar solicitud"]);
     await view.press("Retirar solicitud", 2);
     assert.deepEqual(view.posts().map(call => call.path), [`/ownership-transfers/${id}/withdraw`]);
-    assert.ok(view.toast()?.includes("Traspaso retirado"));
+    assert.ok(view.toast()?.includes("Traspaso retirado."));
     assert.ok(view.dialog() === null);
   } finally { await view.close(); }
 });
@@ -139,7 +139,7 @@ for (const action of ["accept", "decline", "withdraw"] as const) {
       assert.equal(view.posts().length, 1);
       assert.equal(view.calls.filter(call => call.method === "GET").length, 2);
       // The server says the answer landed, so the dialog ends as it would have.
-      assert.ok(view.toast()?.includes(action === "accept" ? "Traspaso completado" : action === "decline" ? "Traspaso rechazado" : "Traspaso retirado"));
+      assert.ok(view.toast()?.includes(action === "accept" ? "Traspaso completado." : action === "decline" ? "Traspaso rechazado." : "Traspaso retirado."));
       assert.ok(view.dialog() === null);
       assert.deepEqual(view.workspace.filter(step => step.startsWith("choose")), action === "accept" ? [`choose:${grant}`] : action === "withdraw" ? [`choose:${grant}`] : []);
     } finally { await view.close(); }
@@ -150,12 +150,12 @@ const LINK_STATES: [string, Server, string, string[]][] = [
   ["a link that is not the person's", { role: "nonmember" }, "Este traspaso no está disponible con tu acceso actual.", []],
   ["a withdrawn request, to its recipient", { status: "cancelled" }, "Este traspaso no está disponible con tu acceso actual.", []],
   ["an expired request, to its recipient", { status: "expired" }, "Esta solicitud venció.", []],
-  ["a declined request, to its recipient", { status: "declined" }, "Traspaso rechazado", []],
-  ["an accepted request, to its recipient", { status: "accepted" }, "Traspaso completado", []],
+  ["a declined request, to its recipient", { status: "declined" }, "Traspaso rechazado.", []],
+  ["an accepted request, to its recipient", { status: "accepted" }, "Traspaso completado.", []],
   ["a declined request, to the owner", { role: "owner", status: "declined" }, "Rosa rechazó el traspaso. Colmado Rosa sigue siendo tuyo.", []],
   ["an expired request, to the owner", { role: "owner", status: "expired" }, "La solicitud a Rosa venció.", []],
-  ["an accepted request, to the former owner", { role: "owner", status: "accepted" }, "Traspaso completado", []],
-  ["a withdrawn request, to the owner", { role: "owner", status: "cancelled" }, "Traspaso retirado", []],
+  ["an accepted request, to the former owner", { role: "owner", status: "accepted" }, "Traspaso completado.", []],
+  ["a withdrawn request, to the owner", { role: "owner", status: "cancelled" }, "Traspaso retirado.", []],
 ];
 for (const [name, server, words, actions] of LINK_STATES) {
   test(`${name}: the same dialog, existing words, no answer sent`, async () => {
@@ -222,7 +222,7 @@ test("the owner starts over Negocio; Solicitar sends once and the same dialog tu
     assert.deepEqual(view.labels(), ["Retirar solicitud"]);
     assert.equal(reload.mock.calls.length, 0, "no page reload");
     await view.press("Retirar solicitud");
-    assert.ok(view.toast()?.includes("Traspaso retirado"));
+    assert.ok(view.toast()?.includes("Traspaso retirado."));
     assert.ok(view.dialog() === null);
     assert.equal(window.location.search, "", "closing leaves no transfer address behind");
   } finally { reload.mockRestore(); await view.close(); }

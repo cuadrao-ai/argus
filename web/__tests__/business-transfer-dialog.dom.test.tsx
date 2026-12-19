@@ -227,9 +227,9 @@ test("accept not confirmed: its sentence and reference stay in the dialog with A
 const NOTICES: [string, BusinessTransferView, string, "status" | "alert", string[]][] = [
   ["the recipient declined", { kind: "declined", businessName: "Taller Luna", targetName: "Rosa" }, "Rosa rechazó el traspaso. Taller Luna sigue siendo tuyo.", "status", []],
   ["the request expired", { kind: "expired", targetName: "Rosa" }, "La solicitud a Rosa venció.", "status", []],
-  ["the transfer completed", { kind: "accepted" }, "Traspaso completado", "status", []],
-  ["the request was withdrawn", { kind: "cancelled" }, "Traspaso retirado", "status", []],
-  ["the recipient had declined", { kind: "declinedRecipient" }, "Traspaso rechazado", "status", []],
+  ["the transfer completed", { kind: "accepted" }, "Traspaso completado.", "status", []],
+  ["the request was withdrawn", { kind: "cancelled" }, "Traspaso retirado.", "status", []],
+  ["the recipient had declined", { kind: "declinedRecipient" }, "Traspaso rechazado.", "status", []],
   ["the link is not available", { kind: "unavailable", of: "transfer" }, "Este traspaso no está disponible con tu acceso actual.", "alert", []],
   ["the link expired", { kind: "expiredLink" }, "Esta solicitud venció.", "alert", []],
   ["the link did not load", { kind: "failed", of: "transfer", reference: null, onRetry: () => undefined }, "No pudimos cargar el traspaso. Intenta otra vez.", "alert", ["Reintentar"]],

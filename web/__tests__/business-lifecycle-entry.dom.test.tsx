@@ -113,7 +113,7 @@ test("close export uses only server windows for the selected Business and resume
     assert.deepEqual(saved, [PACKAGE_NAMES["2024-01-01"], PACKAGE_NAMES["2025-01-01"]]);
     // The same toast as Exportar registros: the same bytes again, never a second request.
     const toast = document.querySelector('[data-testid="toast"]');
-    assert.ok(toast?.textContent?.includes("Listo. Revisa tus descargas"));
+    assert.ok(toast?.textContent?.includes("Listo. Revisa tus descargas."));
     await act(async () => button("Descargar de nuevo").click());
     assert.deepEqual(saved.slice(2), [PACKAGE_NAMES["2025-01-01"]]);
     assert.equal(view.calls.filter(call => call.path.endsWith("/business/exports")).length, 3);
