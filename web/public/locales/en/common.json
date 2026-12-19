@@ -174,8 +174,8 @@
         "assign": "Assign",
         "assigned": "File assigned to {{business}}.",
         "reason": {
-          "no_buyer_rnc": "No buyer RNC",
-          "no_match": "The RNC isn't one of your receiving businesses",
+          "no_buyer_rnc": "The document has no buyer RNC",
+          "no_match": "We couldn't find which business it goes to",
           "two_matches": "Matches more than one of your businesses"
         }
       },
