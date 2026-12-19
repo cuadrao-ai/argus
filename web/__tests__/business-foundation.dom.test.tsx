@@ -60,7 +60,7 @@ describe("toasts", () => {
     assert.ok(typeof warning === "function", "the compiler rejects warning, not error");
   });
 
-  test("the fourth card pushes the oldest and its action out; matching kind and text dedupe", async () => {
+  test("the fourth card pushes the oldest and its action out", async () => {
     const { clearToasts, runToastAction, showToast } = await import("@/components/business-app/foundation/toasts");
     const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
     const page = await render(<ToastViewport />);
@@ -68,8 +68,6 @@ describe("toasts", () => {
     try {
       await page.act(async () => {
         const first = showToast({ kind: "info", text: "Primero", action: { label: "Deshacer", run: () => { ran++; } } });
-        const same = showToast({ kind: "info", text: "Primero" });
-        assert.ok(first === same, "an exact repeat keeps the first card");
         showToast({ kind: "success", text: "Primero" });
         showToast({ kind: "error", text: "Tercero" });
         showToast({ kind: "info", text: "Cuarto" });
@@ -84,7 +82,49 @@ describe("toasts", () => {
     } finally { await page.act(async () => clearToasts()); await page.close(); }
   });
 
-  test("an explicit replacement holds its place and id, resets the clock and ring, and updates the action", async () => {
+  test("matching actions stay independent and only matching actionless clocks restart", async () => {
+    const { clearToasts, runToastAction, showToast, toastTimeLeft } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const page = await render(<ToastViewport />);
+    const ran: string[] = [];
+    const now = Date.now;
+    let at = 1000;
+    Date.now = () => at;
+    try {
+      await page.act(async () => {
+        const first = showToast({ kind: "success", text: "Quitamos esa sugerencia.", action: { label: "Deshacer", run: () => { ran.push("first"); } } });
+        const second = showToast({ kind: "success", text: "Quitamos esa sugerencia.", action: { label: "Deshacer", run: () => { ran.push("second"); } } });
+        const result = showToast({ kind: "success", text: "Quitamos esa sugerencia." });
+        assert.ok(new Set([first, second, result]).size === 3, "identical words do not identify a write");
+        at += 3900;
+        const repeat = showToast({ kind: "success", text: "Quitamos esa sugerencia." });
+        assert.ok(repeat === result && toastTimeLeft(result) === 4000, "a repeated result gets a fresh clock");
+        assert.ok(toastTimeLeft(first) === 4100 && toastTimeLeft(second) === 4100, "other clocks stay untouched");
+        runToastAction(second);
+        runToastAction(first);
+        assert.ok(ran.join() === "second,first", ran.join());
+      });
+    } finally { Date.now = now; await page.act(async () => clearToasts()); await page.close(); }
+  });
+
+  test("repeating an actionless result at 3.9 seconds restarts its clock", async () => {
+    const { clearToasts, showToast, toastTimeLeft } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const page = await render(<ToastViewport />);
+    const now = Date.now;
+    let at = 1000;
+    Date.now = () => at;
+    try {
+      await page.act(async () => {
+        const first = showToast({ kind: "info", text: "Copiado." });
+        at += 3900;
+        const second = showToast({ kind: "info", text: "Copiado." });
+        assert.ok(second === first && toastTimeLeft(first) === 4000, String(toastTimeLeft(first)));
+      });
+    } finally { Date.now = now; await page.act(async () => clearToasts()); await page.close(); }
+  });
+
+  test("an explicit replacement moves to the front with its same id, resets the clock and ring, and updates the action", async () => {
     const { clearToasts, dismissToast, runToastAction, showToast, toastTimeLeft } = await import("@/components/business-app/foundation/toasts");
     const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
     const now = Date.now;
@@ -106,7 +146,7 @@ describe("toasts", () => {
       });
       const order = [...page.host.querySelectorAll('[data-testid="toast"] [data-toast-message]')].map(node => node.textContent).join("|");
       const ring = page.host.querySelector<SVGCircleElement>(`[data-toast-ring="${first}"]`)?.style.strokeDashoffset;
-      assert.ok(replacement === first && order === "Copiado.|2 igualadas", order);
+      assert.ok(replacement === first && order === "2 igualadas|Copiado.", order);
       assert.ok(toastTimeLeft(first) === 8000 && ring === "0", "the replaced card restarts its clock and ring");
       await page.act(async () => runToastAction(first));
       assert.ok(ran.join() === "new", ran.join());
@@ -120,6 +160,54 @@ describe("toasts", () => {
       Date.now = now;
       await page.close();
     }
+  });
+
+  test("phone toasts leave 16px above the tab bar and safe area", async () => {
+    const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const media = window.matchMedia;
+    window.matchMedia = query => Object.defineProperty(media.call(window, query), "matches", { value: true });
+    const page = await render(<ToastViewport />);
+    try {
+      await page.act(async () => { showToast({ kind: "info", text: "Copiado." }); });
+      const view = page.host.querySelector<HTMLElement>('[data-testid="toast-viewport"]')!;
+      const bottom = view.style.getPropertyValue("--toast-phone-bottom");
+      assert.ok(view.classList.contains("bottom-[var(--toast-phone-bottom)]") && bottom === "calc(64px + env(safe-area-inset-bottom) + 16px)", bottom);
+    } finally { await page.act(async () => clearToasts()); await page.close(); window.matchMedia = media; }
+  });
+
+  test("desktop centers a 360px deck above the real drawer footer when its side strip won't fit", async () => {
+    const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const drawer = document.createElement("section");
+    drawer.innerHTML = '<div><div data-footer-slot="">Aceptar</div></div>';
+    const footer = drawer.firstElementChild!;
+    Object.defineProperty(footer, "offsetHeight", { value: 71 });
+    let width = 640;
+    Object.defineProperty(drawer, "offsetWidth", { get: () => width });
+    const originalWidth = window.innerWidth;
+    const resize = (width: number) => (window as unknown as { happyDOM: { setInnerWidth: (value: number) => void } }).happyDOM.setInnerWidth(width);
+    resize(1448);
+    const page = await render(<ToastViewport drawer={drawer} />);
+    try {
+      await page.act(async () => { showToast({ kind: "info", text: "Copiado." }); });
+      const view = page.host.querySelector<HTMLElement>('[data-testid="toast-viewport"]')!;
+      const beside = view.style.right;
+      assert.ok(beside === "640px", view.style.cssText);
+      width = 1040;
+      await page.act(async () => window.dispatchEvent(new Event("resize")));
+      const atThreshold = view.style.right;
+      assert.ok(atThreshold === "1040px", "a 408px side strip fits");
+      resize(1440);
+      await page.act(async () => window.dispatchEvent(new Event("resize")));
+      const geometry = [view.style.left, view.style.right, view.style.bottom].join("/");
+      assert.ok(geometry === "400px/0px/87px", geometry);
+      resize(1024);
+      width = 819;
+      await page.act(async () => window.dispatchEvent(new Event("resize")));
+      const fallback = [view.style.left, view.style.right, view.style.bottom, page.host.querySelector<HTMLElement>("[data-toast-deck]")?.style.width].join("/");
+      assert.ok(fallback === "205px/0px/87px/360px", fallback);
+    } finally { await page.act(async () => clearToasts()); await page.close(); resize(originalWidth); }
   });
 
   test("a scoped action leaves with its subject; the scoped result retains its timer", async () => {

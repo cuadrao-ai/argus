@@ -10,6 +10,10 @@ import { dismissToast, mountToastViewport, runToastAction, setToastDeckPaused, s
 const SPRING = springEasing(180, 20);
 const GAP = 8;
 const PEEK = 10;
+const DESKTOP_WIDTH = 360;
+const DESKTOP_MARGIN = 24;
+const FOOTER_GAP = 16;
+const PHONE_BOTTOM = { "--toast-phone-bottom": "calc(64px + env(safe-area-inset-bottom) + 16px)" } as CSSProperties;
 const SWIPE_DISTANCE = 45;
 const SWIPE_FLICK = 0.5;
 const ICON: Record<ToastKind, LucideIcon> = { info: Info, success: CircleCheck, error: CircleAlert };
@@ -33,7 +37,7 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [heights, setHeights] = useState<Record<number, number>>({});
-  const [drawerWidth, setDrawerWidth] = useState(0);
+  const [drawerPlacement, setDrawerPlacement] = useState<CSSProperties>();
   const viewport = useRef<HTMLDivElement>(null);
   const opened = hover || focus;
   const drawn = items.length > 0 || exits.length > 0;
@@ -42,10 +46,18 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
   useLayoutEffect(() => {
     if (!drawer || isBelowTablet || !drawn) return;
     // The drawer is anchored right. Its layout width does not follow its slide-in transform.
-    const measure = () => setDrawerWidth(drawer.offsetWidth);
+    const footer = drawer.querySelector("[data-footer-slot]")?.parentElement;
+    const measure = () => {
+      const strip = window.innerWidth - drawer.offsetWidth;
+      const beside = strip >= DESKTOP_WIDTH + 2 * DESKTOP_MARGIN;
+      setDrawerPlacement(beside ? { right: drawer.offsetWidth } : {
+        left: strip, right: 0, bottom: (footer?.offsetHeight ?? 0) + FOOTER_GAP,
+      });
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(drawer);
+    if (footer) observer.observe(footer);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [drawer, isBelowTablet, drawn]);
@@ -115,11 +127,11 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
   return <div
     ref={viewport}
     data-testid="toast-viewport"
-    className="pointer-events-none fixed inset-x-0 bottom-6 z-[140]"
-    style={drawer && !isBelowTablet ? { right: drawerWidth } : undefined}
+    className={`pointer-events-none fixed inset-x-0 z-[140] ${isBelowTablet ? "bottom-[var(--toast-phone-bottom)]" : "bottom-6"}`}
+    style={isBelowTablet ? PHONE_BOTTOM : drawer ? drawerPlacement : undefined}
   >
-    <div className={`relative mx-auto ${isBelowTablet ? "w-[calc(100%-2rem)]" : "w-[min(360px,calc(100%-2rem))]"} ${items.length ? "pointer-events-auto" : ""}`}
-      style={{ height: deckHeight }}
+    <div className={`relative mx-auto ${items.length ? "pointer-events-auto" : ""}`}
+      style={{ height: deckHeight, width: isBelowTablet ? "calc(100% - 2rem)" : DESKTOP_WIDTH }}
       data-toast-deck={opened ? "open" : "closed"}
       onPointerEnter={event => { if (event.pointerType !== "touch") setHover(true); }}
       onPointerLeave={() => setHover(false)}

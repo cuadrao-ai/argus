@@ -1356,14 +1356,17 @@ recipient acceptance, durable history, and pilot admission remain backend work.
 
 ### Toasts and saves
 
-- One presenter, bottom center. Desktop leaves 24px at the bottom, at most
-  360px wide and centered in the space beside an open dossier. Phone leaves
-  16px at each side. The solid surface uses the shared corners and state colours;
-  no side stripe.
+- One presenter, bottom center. Desktop: 360px wide, 24px above the bottom.
+  Center beside an open dossier if the strip fits the deck and 24px on each side.
+  Otherwise center over the dossier, 16px above its action bar. Phone: 16px
+  on either side and 16px above the 64px tab bar and bottom safe area.
+  The solid surface uses the shared corners and state colours; no side stripe.
 - Newest in front, with older cards peeking 10px behind and 5% smaller per step.
   Pointer hover or keyboard focus opens the deck, with 8px between cards.
-  A fourth pushes the oldest and its action out. Matching kind and words
-  do not add a card.
+  A fourth pushes the oldest and its action out. For toasts with no action,
+  matching kind and words restart the existing clock. Action toasts stay
+  independent even when their words match. An explicit batch replacement
+  moves the same card to the front, with a fresh clock and no enter motion.
 - A toast lasts 4 seconds, or 8 with an action. Every timer pauses on hover,
   focus inside the deck or a hidden tab. The action’s 2px ring shows the
   remaining time in the state colour.

@@ -986,6 +986,7 @@ function BusinessWorkspaceContent({
 export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; children: ReactNode;userId?:string|null }) {
   const [access, setAccess] = useState<WorkspaceAccess>("open");
   const [readCache] = useState(createReadCache);
+  useLayoutEffect(() => clearToasts, []);
   useLayoutEffect(() => subscribeBusinessReadRefusal((_grant, kind) => {
     // A later answer from the same retired screen cannot replace its first refusal.
     setAccess(current => current === "open" ? (kind === "business_closed" ? "closed" : "removed") : current);

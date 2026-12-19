@@ -51,28 +51,37 @@ test("a failed sign-out tells the returning Business owner what happened", async
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { default: Workspace } = await import("@/components/business-app/BusinessWorkspaceView");
   const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
-  const { clearToasts } = await import("@/components/business-app/foundation/toasts");
+  const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
   const recovery = createSessionRecovery({initialOwner:id});
   const stop = recovery.start();
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
+  const source = createFixtureBusinessDataSource();
+  const render = (business: boolean) => <I18nextProvider i18n={i18n}>
+    <BusinessConsentTestProvider accepted><SessionRecoveryContext.Provider value={recovery}>
+      <ToastBoundary>{business
+        ? <BusinessWorkspaceProvider userId={id} source={source}>
+            <BusinessNamingProvider><Workspace /></BusinessNamingProvider>
+          </BusinessWorkspaceProvider>
+        : <main>Recovery</main>}</ToastBoundary>
+    </SessionRecoveryContext.Provider></BusinessConsentTestProvider>
+  </I18nextProvider>;
   try {
+    globalThis.fetch = async input => String(input).endsWith("/me") ? Response.json({
+      user: {id, kind:"registered", language:"es"}, account_kind:"registered"
+    }) : Response.json({}, {status:404});
+    await act(async () => root.render(render(true)));
+    await act(async () => { showToast({kind: "success", text: "Old owner amount: RD$100", action: {label: "Deshacer", run() {}}}); });
+    assert.ok(host.textContent?.includes("Old owner amount"), "previous Business toast is visible");
+    await act(async () => root.render(render(false)));
+    assert.ok(host.textContent === "Recovery", host.textContent);
     const result = await leaveSession({boundary:recovery,currentUserId:id,
       signOut:async () => ({revocation:"failed"}), clearLocalState:() => assert.fail("cleared"),
       navigate:() => assert.fail("navigated"),businessBuild:true});
     assert.equal(result,"failed");
     assert.equal(recovery.getSnapshot().kind,"same-owner");
-    globalThis.fetch = async input => String(input).endsWith("/me") ? Response.json({
-      user: {id, kind:"registered", language:"es"}, account_kind:"registered"
-    }) : Response.json({}, {status:404});
-    await act(async () => root.render(<I18nextProvider i18n={i18n}>
-      <BusinessConsentTestProvider accepted><SessionRecoveryContext.Provider value={recovery}>
-        <BusinessWorkspaceProvider userId={id} source={createFixtureBusinessDataSource()}>
-          <BusinessNamingProvider><ToastBoundary><Workspace /></ToastBoundary></BusinessNamingProvider>
-        </BusinessWorkspaceProvider>
-      </SessionRecoveryContext.Provider></BusinessConsentTestProvider>
-    </I18nextProvider>));
+    await act(async () => root.render(render(true)));
     const home = Boolean(host.querySelector('[data-testid="home-overview"]'));
     assert.ok(home, "Inicio returned");
     const count = host.querySelectorAll('[data-testid="toast-viewport"]').length;

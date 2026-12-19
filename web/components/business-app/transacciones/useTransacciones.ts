@@ -206,9 +206,9 @@ export function useTransacciones() {
   const undoAll = useCallback((taken: readonly Taken[]) => {
     const lane = undoLane.current;
     if (!lane) return;
+    if (batch.current.marks === taken) batch.current = { marks: [] };
     const run = async () => {
       if (undoLane.current !== lane) return;
-      if (batch.current.marks === taken) batch.current = { marks: [] };
       for (const { decision, movement } of [...taken].reverse()) {
         while (writing.current && undoLane.current === lane) await writing.current;
         if (undoLane.current !== lane) return;

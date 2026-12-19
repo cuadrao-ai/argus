@@ -115,13 +115,17 @@ export function showToast({ replaces, ...input }: ToastInput & { replaces?: numb
   const started = paused() ? null : Date.now();
   if (prior !== -1) {
     const id = toasts[prior].id;
-    toasts = toasts.map(toast => toast.id === id ? { ...input, id } : toast);
+    toasts = [{ ...input, id }, ...toasts.filter(toast => toast.id !== id)];
     clocks.set(id, { remaining: toastDuration(input), started });
     publish();
     return id;
   }
-  const duplicate = toasts.find(toast => toast.kind === input.kind && toast.text === input.text);
-  if (duplicate) return duplicate.id;
+  const duplicate = !input.action && toasts.find(toast => !toast.action && toast.kind === input.kind && toast.text === input.text);
+  if (duplicate) {
+    clocks.set(duplicate.id, { remaining: toastDuration(input), started });
+    schedule();
+    return duplicate.id;
+  }
   const id = ++nextId;
   toasts = [{ ...input, id }, ...toasts];
   const oldest = toasts[DECK_LIMIT];

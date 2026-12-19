@@ -544,6 +544,53 @@ describe("Transacciones decisions", () => {
     } finally { held.resolve(); }
   });
 
+  test("a queued Deshacer closes its run before the in-flight igualada lands", async () => {
+    const { source, calls } = await bank();
+    const held = Promise.withResolvers<void>();
+    let blocked = false;
+    let marks = 0;
+    const wrapped: TransaccionesSource = {
+      ...source,
+      async decide(decision, key) {
+        if (decision.kind === "igualar" && ++marks === 3) {
+          blocked = true;
+          await held.promise;
+        }
+        return source.decide(decision, key);
+      },
+    };
+    const page = await mount({ transacciones: wrapped });
+    await page.ready();
+    await page.settle(() => page.api().chosen?.space_id === "fixture-space", "the Business scope");
+    await page.click(page.row("mv-ferreteria")!.querySelector('[data-row-action="igualar"]'));
+    await page.settle(() => /Igualar sugerencias\s*2/.test(document.querySelector('[data-testid="transacciones-run"]')?.textContent ?? "") && !document.querySelector<HTMLButtonElement>('[data-testid="transacciones-run"]')?.disabled, "the two remaining suggestions");
+    await page.click(document.querySelector('[data-testid="transacciones-run"]'));
+    const tray = () => document.querySelector('[data-testid="transacciones-tray"]');
+    const mark = () => document.querySelector<HTMLButtonElement>('[data-tray-action="igualar"]') ?? null;
+    await page.settle(() => Boolean(mark()), "first run mark available");
+    await page.click(mark());
+    await page.settle(() => (tray()?.textContent ?? "").includes("Sugerencia 2 de 2"), "last run mark available");
+    try {
+      await page.click(mark());
+      await page.settle(() => blocked, "last mark is in flight");
+      const deck = document.querySelector('[data-toast-deck]')!;
+      await page.act(async () => deck.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse", relatedTarget: document.body })));
+      const actions = toastButtons().filter(button => button.textContent === "Deshacer");
+      assert.ok(actions.length === 2, "standalone and run actions are visible");
+      await page.click(actions[1]);
+      await page.click(actions[0]);
+      const unmatches = () => calls.filter(call => call.path.endsWith("/unmatch")).map(call => call.path);
+      assert.ok(unmatches().length === 0, "both inverses are waiting");
+      await page.act(async () => held.resolve());
+      await page.settle(() => unmatches().length === 2, "both originally queued inverses");
+      const active = document.querySelector('[data-testid="toast"] [data-toast-message]')?.textContent ?? "";
+      assert.ok(active.startsWith("Igualada:"), active);
+      await page.click(toastButtons().find(button => button.textContent === "Deshacer") ?? null);
+      await page.settle(() => unmatches().length === 3, "the last mark is undone independently");
+      assert.ok(new Set(unmatches()).size === 3, unmatches().join());
+    } finally { held.resolve(); }
+  });
+
   test("No es este declines the pair, the row waits for its comprobante, and the toast offers no Deshacer the server cannot do", async () => {
     const page = await mount();
     await page.ready();
