@@ -21,9 +21,10 @@ from functools import partial
 from typing import Any
 
 from argus.domain.business.actions.document_purge import DocumentExpiry
-from argus.domain.connection_budget import budget_for
+from argus.domain.connection_budget import budget_for, document_listener_url
 from argus.domain.db_timing import TimedConnectionPool
 from argus.domain.ingestion.documents.config import load_document_job_settings
+from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
 from argus.domain.ingestion.whatsapp.document_step import FailureReplyUpkeep
@@ -124,6 +125,10 @@ async def serve() -> None:
     for signum in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signum, stop.set)
     database_url = require_database_url()
+    listener_url = document_listener_url(database_url)
+    wake = DocumentWake(listener_url) if listener_url is not None else None
+    if wake is None:
+        logger.warning("No document listener session endpoint; polling continues")
     with TimedConnectionPool(
         database_url, budget_for(database_url).worker(settings.max_reads)
     ) as pool:
@@ -141,7 +146,9 @@ async def serve() -> None:
             reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
         )
         upkeep = in_turn(purge_pass.tick, ReadResume(service).tick, replies.cleanup)
-        await DocumentWorker(service, settings, upkeep, scheduled_upkeep=replies.send_due).run(stop)
+        await DocumentWorker(
+            service, settings, upkeep, scheduled_upkeep=replies.send_due, wake=wake
+        ).run(stop)
 
 
 def main() -> None:

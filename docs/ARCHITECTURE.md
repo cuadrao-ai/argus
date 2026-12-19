@@ -1372,9 +1372,13 @@ on another server connection.
   the server connections left after the session-mode share. In session mode
   (port 5432 or a direct connection) each client pins a server connection, so
   both generations of a deploy fit at once. The worker takes what the API
-  leaves. `tests/test_connection_budget.py` checks the arithmetic, so the port
-  change is safe in either direction.
-- **One way to connect.** `TimedConnectionPool` and `connect` in
+  leaves. In addition to its SQL pool, each worker holds one listener session.
+  Reserve both sessions when transaction-mode worker generations overlap, or
+  one in each generation's session-mode budget. The worker's SQL pool gives up
+  those slots, not the API pools. `tests/test_connection_budget.py` checks
+  both modes.
+- **One way to connect.** `TimedConnectionPool`, `connect` and
+  `connect_document_listener` in
   `src/argus/domain/db_timing.py` build every pool and every single
   connection. They turn off prepared statements (`prepare_threshold=None`),
   which the pooler cannot keep across transactions, and set TCP keepalives.
@@ -1383,8 +1387,18 @@ on another server connection.
 - **No session state.** App SQL sets only transaction-scoped settings
   (`SET LOCAL`, `set_config(..., true)`), takes only transaction-scoped
   advisory locks (`pg_advisory_xact_lock`, `pg_advisory_xact_lock_shared`),
-  and never uses `LISTEN`, `NOTIFY`, temporary tables or held cursors.
-  `tests/test_session_state_guard.py` enforces it.
+  and never uses `LISTEN`, `NOTIFY`, temporary tables or held cursors on
+  pooled SQL connections. The one exception is the document worker's
+  dedicated socket, named `cuadrao-documents-listener`, which subscribes to
+  `cuadrao_document_jobs` once per connection. A Supabase transaction-pooler
+  URL uses the same host and credentials on the session port (5432) for this
+  socket only. A direct or session URL keeps its port; unknown transaction
+  endpoints stay polling-only. The listener does no SQL while waiting. A
+  committed notification wakes the existing document pull loop without
+  carrying any work data. The existing poll is the fallback for a missing
+  notification and retries a lost listener connection. No queue sender or
+  cadence changes in this slice. `tests/test_session_state_guard.py` keeps the
+  exception on the dedicated connection path only.
 - **The Business lock.** `lock_owner` in
   `src/argus/domain/business/transactions.py` takes one advisory lock per
   Business (`financial_import:<owner>`). Every write, the export freeze and
