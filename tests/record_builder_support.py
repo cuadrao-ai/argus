@@ -98,8 +98,12 @@ _HASH = r"(?<![0-9a-f])(?:[0-9a-f]{64}|[0-9a-f]{40})(?![0-9a-f])"
 _INSTANT = r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}(?::?\d{2})?)?"
 _ADDRESS = r"[a-z]+-[a-z]+-[0-9a-f]{8}@example\.test"
 _EPOCH = r"(?<![0-9.])\d{10}\.\d{3,}"
+#: The minute an export file is named after.
+_MINUTE = r"\d{4}-\d{2}-\d{2} \d{4}(?=\.(?:csv|xlsx))"
 _VARIES = re.compile(
-    f"(?P<id>{_ID})|(?P<hash>{_HASH})|(?P<instant>{_INSTANT})|(?P<address>{_ADDRESS})|(?P<epoch>{_EPOCH})", re.I
+    f"(?P<id>{_ID})|(?P<hash>{_HASH})|(?P<instant>{_INSTANT})|(?P<address>{_ADDRESS})"
+    f"|(?P<epoch>{_EPOCH})|(?P<minute>{_MINUTE})",
+    re.I,
 )
 #: Columns that say who or which Business a row belongs to.
 _OF_BUSINESS, _OF_PERSON = ("space_id", "owner_space_id"), ("user_id", "owner_id")
@@ -226,8 +230,8 @@ def held(rig) -> str:  # noqa: ANN001
         if kind == "instant":
             # Two instants of one run are the same or apart by the clock's chance.
             return f"<instant {(_instant(value).astimezone(timezone.utc).date() - today).days:+d}d>"
-        if kind == "epoch":
-            return "<epoch>"
+        if kind in {"epoch", "minute"}:
+            return f"<{kind}>"
         return f"<{kind} {seen.setdefault((kind, value), len(seen))}>"
 
     return _VARIES.sub(named, text)

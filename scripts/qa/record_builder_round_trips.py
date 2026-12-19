@@ -54,6 +54,12 @@ PATHS = ("web", "landing")
 RUNS = 5
 
 
+def _brief(sent: str) -> str:
+    """The statements one round trip carried, each cut to its start."""
+
+    return " + ".join(statement[:90] for statement in sent.splitlines())
+
+
 def _measure(rig, hop, path: str) -> dict[str, Any]:  # noqa: ANN001
     cases = {}
     for case in CASES:
@@ -65,7 +71,7 @@ def _measure(rig, hop, path: str) -> dict[str, Any]:  # noqa: ANN001
             "upload_path_round_trips": len(seen),
             "builder_round_trips": len(built),
             "builder_savepoint_marks": sum(trip.sent.startswith("<savepoint") for trip in built),
-            "builder": [{"sent": trip.sent[:160], "owner": trip.site} for trip in built],
+            "builder": [{"sent": _brief(trip.sent), "owner": trip.site} for trip in built],
             "builder_by_owner": dict(Counter(trip.stack[0] for trip in built).most_common()),
         }
     return cases

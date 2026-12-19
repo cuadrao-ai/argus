@@ -24,32 +24,64 @@ SOURCE = str(Path(__file__).resolve().parents[1] / "src" / "argus") + "/"
 CARRIERS = ("domain/db_timing.py",)
 
 
+#: Requests to encrypt that come before the startup message.
+_ENCRYPTION = (80877103, 80877104)
+_PROTOCOL_3 = 3
+
+
+class _Asked:
+    """The round trips in one connection's frontend stream: every simple
+    query and every sync, and a flush that has statements to answer. A flush
+    after a sync asks for nothing more."""
+
+    def __init__(self) -> None:
+        self._unread = b""
+        self._started = False
+        self._unanswered = False
+
+    def count(self, data: bytes) -> int:
+        self._unread += data
+        found = 0
+        while True:
+            # A startup message has no type byte before its length.
+            typed = 1 if self._started else 0
+            if len(self._unread) < typed + 4:
+                return found
+            end = typed + int.from_bytes(self._unread[typed : typed + 4], "big")
+            if len(self._unread) < end:
+                return found
+            message, self._unread = self._unread[:end], self._unread[end:]
+            if self._started:
+                kind = message[:1]
+                found += kind in (b"Q", b"S") or (kind == b"H" and self._unanswered)
+                self._unanswered = kind not in (b"Q", b"S", b"H")
+                continue
+            code = int.from_bytes(message[4:8], "big")
+            if code in _ENCRYPTION:
+                continue
+            if code >> 16 != _PROTOCOL_3:
+                raise ValueError("the hop cannot count this connection")
+            self._started = True
+
+
 class CountingDatabase(DistantDatabase):
-    """Counts each connection's round trips: one for every answer that follows
-    something the client sent."""
+    """Counts each connection's round trips from the messages it sends
+    (``_Asked``), however their bytes arrive."""
 
     def __init__(self, dsn: str) -> None:
         super().__init__(dsn)
         self.round_trips: dict[int, int] = defaultdict(int)
-        self.asked: set[int] = set()
 
     async def _connect(self, client_reader, client_writer) -> None:  # noqa: ANN001
         port = client_writer.get_extra_info("peername")[1]
-        read, write = client_reader.read, client_writer.write
+        read, asked = client_reader.read, _Asked()
 
-        async def ask(size: int) -> bytes:
+        async def counted(size: int) -> bytes:
             data = await read(size)
-            if data:
-                self.asked.add(port)
+            self.round_trips[port] += asked.count(data)
             return data
 
-        def answer(data: bytes) -> None:
-            if port in self.asked:
-                self.asked.discard(port)
-                self.round_trips[port] += 1
-            write(data)
-
-        client_reader.read, client_writer.write = ask, answer
+        client_reader.read = counted
         await super()._connect(client_reader, client_writer)
 
     def trips(self, connection: Any) -> int:
@@ -101,11 +133,12 @@ def round_trips(hop: CountingDatabase) -> Iterator[list[RoundTrip]]:
 
     wait, execute = psycopg.Connection.wait, psycopg.Cursor.execute
     seen: list[RoundTrip] = []
-    sent: list[str] = []
+    #: By connection, the statements sent since its last answer.
+    sent: dict[int, list[str]] = defaultdict(list)
 
     def noted(self: Any, query: Any, *args: Any, **kwargs: Any) -> Any:
         text = query if isinstance(query, str) else query.as_string(self.connection)
-        sent.append(" ".join(text.split()))
+        sent[id(self.connection)].append(" ".join(text.split()))
         return execute(self, query, *args, **kwargs)
 
     def counted(self: Any, gen: Any, *args: Any, **kwargs: Any) -> Any:
@@ -114,12 +147,12 @@ def round_trips(hop: CountingDatabase) -> Iterator[list[RoundTrip]]:
             return wait(self, gen, *args, **kwargs)
         finally:
             trips, site = hop.trips(self) - before, _stack()
-            statement = sent.pop() if sent else _boundary()
-            sent.clear()
-            # An implicit BEGIN travels alone, before its statement.
-            seen.extend(RoundTrip("<transaction start>", site) for _ in range(trips - 1))
             if trips:
-                seen.append(RoundTrip(statement, site))
+                # A pipeline carries every statement since the last answer.
+                carried = "\n".join(sent.pop(id(self), ())) or _boundary()
+                # An implicit BEGIN travels alone, before its statement.
+                seen.extend(RoundTrip("<transaction start>", site) for _ in range(trips - 1))
+                seen.append(RoundTrip(carried, site))
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(psycopg.Connection, "wait", counted)
