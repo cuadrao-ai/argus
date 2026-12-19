@@ -273,6 +273,7 @@ def test_kill_before_the_provider_marker_recovers_with_one_provider_call(
     assert len(imports(owner)) == 1
 
     before = document(owner, connection)
+    wait_for(lambda: len(stale_attempts(reader)) == 1)
     [stale] = stale_attempts(reader)
     held.release.set()
     wait_for(stale.done)
