@@ -27,7 +27,7 @@ from argus.domain.business.read_budget import (
 )
 from argus.domain.business.transactions import lock_owner
 from argus.domain.ingestion.documents.models import DocumentDraft
-from argus.domain.ingestion.documents.store import InMemoryDocumentStore
+from argus.domain.ingestion.documents.store import DocumentStore, InMemoryDocumentStore
 from argus.domain.ingestion.documents.store_postgres import (
     PostgresDocumentStore,
     lock_sources,
@@ -44,7 +44,8 @@ Reason = Literal[
     "held_read_cap",
     "read_failed",
 ]
-State = Literal["held", "assigned", "expired"]
+State = Literal["pending", "held", "assigned", "expired"]
+StoredReason = Reason | Literal["matched"]
 
 
 @dataclass(frozen=True)
@@ -54,8 +55,8 @@ class HeldFile:
     sender_link_id: str
     provider_message_key: bytes
     connection_id: str
-    reason: Reason
-    held_at: datetime
+    reason: StoredReason | None
+    held_at: datetime | None
     state: State = "held"
     assigned_space_id: str | None = None
     assigned_connection_id: str | None = None
@@ -63,10 +64,9 @@ class HeldFile:
 
 
 @dataclass(frozen=True)
-class PendingFile:
+class WaitingFile:
     held: HeldFile
     draft: DocumentDraft
-    lease_until: datetime | None
 
 
 def is_held(draft: DocumentDraft) -> bool:
@@ -112,7 +112,7 @@ class PostgresHeldFiles:
         user_id: str,
         sender_link_id: str,
         provider_message_key: bytes,
-        reason: Reason,
+        reason: Reason | None,
         now: datetime,
     ) -> Callable[[Any, str], None]:
         """An upload hook commits row and mark before dispatch sees the draft."""
@@ -137,7 +137,7 @@ class PostgresHeldFiles:
         sender_link_id: str,
         provider_message_key: bytes,
         connection_id: str,
-        reason: Reason,
+        reason: Reason | None,
         now: datetime,
     ) -> HeldFile:
         found = db.execute(
@@ -154,14 +154,15 @@ class PostgresHeldFiles:
             raise ValueError("held_file_already_read")
         with db.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
-                "insert into public.whatsapp_held_files(user_id,sender_link_id,provider_message_key,connection_id,reason,held_at) values(%s,%s,%s,%s,%s,%s) on conflict(provider_message_key) do nothing returning *",
+                "insert into public.whatsapp_held_files(user_id,sender_link_id,provider_message_key,connection_id,state,reason,held_at) values(%s,%s,%s,%s,%s,%s,%s) on conflict(provider_message_key) do nothing returning *",
                 (
                     user_id,
                     sender_link_id,
                     provider_message_key,
                     connection_id,
+                    "pending" if reason is None else "held",
                     reason,
-                    now,
+                    now if reason is not None else None,
                 ),
             )
             saved = cursor.fetchone()
@@ -187,7 +188,7 @@ class PostgresHeldFiles:
         sender_link_id: str,
         provider_message_key: bytes,
         connection_id: str,
-        reason: Reason,
+        reason: Reason | None,
         now: datetime,
     ) -> HeldFile:
         with self.pool.connection() as db, db.transaction():
@@ -203,6 +204,69 @@ class PostgresHeldFiles:
                 now,
             )
 
+    def waiting_run(self, user_id: str) -> tuple[str, datetime, datetime, int] | None:
+        with self.pool.connection() as db:
+            return db.execute(
+                """
+                with waiting as (
+                    select h.id, h.held_at, h.state,
+                           coalesce(h.held_at > max(h.settled_at) over (
+                               order by h.held_at, h.id
+                               rows between unbounded preceding and 1 preceding), true) as starts
+                    from public.whatsapp_held_files h
+                    where h.user_id = %(user)s and h.held_at is not null
+                      and exists (
+                          select 1 from public.whatsapp_held_files e
+                          where e.user_id = %(user)s and e.state = 'held')
+                ), runs as (
+                    select w.*, max(held_at) filter (where starts) over (
+                        order by held_at, id rows unbounded preceding) as started_at
+                    from waiting w
+                )
+                select id::text, held_at,
+                       min(started_at) over (), count(*) over ()
+                from runs where state = 'held'
+                order by held_at desc, id desc limit 1
+                """,
+                {"user": user_id},
+            ).fetchone()
+
+    def waiting_count(self, user_id: str) -> int:
+        with self.pool.connection() as db:
+            return db.execute(
+                "select count(*) from public.whatsapp_held_files where user_id=%s and state='held'",
+                (user_id,),
+            ).fetchone()[0]
+
+    def requeue(self, db: Any, user_id: str, connection_id: str) -> bool:
+        changed = db.execute(
+            "update public.whatsapp_held_files set state='pending',reason=null,held_at=null"
+            " where user_id=%s and connection_id=%s and state='held' and reason='held_read_cap'",
+            (user_id, connection_id),
+        )
+        return changed.rowcount > 0
+
+    def finish(self, db: Any, user_id: str, connection_id: str, reason: Reason, now: datetime) -> None:
+        db.execute(
+            "update public.whatsapp_held_files set state='held',reason=%s,held_at=coalesce(held_at,%s)"
+            " where user_id=%s and connection_id=%s and state in ('pending','held')",
+            (reason, now, user_id, connection_id),
+        )
+
+    def open_id(self, db: Any, user_id: str, connection_id: str) -> tuple[str, str] | None:
+        return db.execute(
+            "select sender_link_id::text,id::text from public.whatsapp_held_files where user_id=%s"
+            " and connection_id=%s and state in ('pending','held') order by held_at,id limit 1",
+            (user_id, connection_id),
+        ).fetchone()
+
+    def open_siblings(self, db: Any, user_id: str, connection_id: str) -> list[tuple]:
+        return db.execute(
+            "select id::text,provider_message_key,sender_link_id from public.whatsapp_held_files"
+            " where user_id=%s and connection_id=%s and state in ('pending','held') for update",
+            (user_id, connection_id),
+        ).fetchall()
+
     def list_for_user(self, user_id: str) -> list[HeldFile]:
         with self.pool.connection() as db, db.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
@@ -211,23 +275,21 @@ class PostgresHeldFiles:
             )
             return [_row(row) for row in cursor.fetchall()]
 
-    def pending_for_user(
+    def waiting_for_user(
         self, user_id: str, held_id: str | None = None
-    ) -> list[PendingFile]:
+    ) -> list[WaitingFile]:
         with self.pool.connection() as db, db.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
-                "select h.*, d.draft, c.lease_until from public.whatsapp_held_files h"
+                "select h.*, d.draft from public.whatsapp_held_files h"
                 " join public.financial_document_extractions d on (d.user_id,d.connection_id)=(h.user_id,h.connection_id)"
-                " join public.financial_source_connections c on (c.user_id,c.id)=(h.user_id,h.connection_id)"
-                " where h.user_id=%s and h.state='held' and c.owner_space_id is null"
+                " where h.user_id=%s and h.state='held'"
                 " and (%s::uuid is null or h.id=%s) order by h.held_at desc,h.id",
                 (user_id, held_id, held_id),
             )
             pending = []
             for row in cursor.fetchall():
                 draft = DocumentDraft.model_validate(row.pop("draft"))
-                lease_until = row.pop("lease_until")
-                pending.append(PendingFile(_row(row), draft, lease_until))
+                pending.append(WaitingFile(_row(row), draft))
             return pending
 
     @contextmanager
@@ -256,7 +318,7 @@ class PostgresHeldFiles:
         now: datetime,
     ) -> bool:
         with self.assignment(user_id, held_id) as (db, row):
-            if row is None or row.state != "held":
+            if row is None or row.state not in ("held", "pending"):
                 return False
             source = db.execute(
                 "select c.lease_until,d.source_path,d.rebuilt_path from public.financial_source_connections c join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id where c.user_id=%s and c.id=%s for update of c,d",
@@ -268,7 +330,7 @@ class PostgresHeldFiles:
             if any(path and self.store.objects.get(path) is None for path in source[1:]):
                 return False
             db.execute(
-                "update public.whatsapp_held_files set state='assigned',assigned_space_id=%s,assigned_connection_id=%s,settled_at=%s where id=%s",
+                "update public.whatsapp_held_files set state='assigned',reason=coalesce(reason,'matched'),assigned_space_id=%s,assigned_connection_id=%s,settled_at=%s where id=%s",
                 (business_id, connection_id, now, held_id),
             )
             return True
@@ -280,7 +342,7 @@ class PostgresHeldFiles:
             lock_owner(db, user_id)
             lock_sources(db, user_id)
             active = db.execute(
-                "select 1 from public.whatsapp_held_files h join public.financial_source_connections c on c.id=h.connection_id and c.user_id=h.user_id where h.user_id=%s and h.connection_id=%s and h.state='held' and c.owner_space_id is null limit 1",
+                "select 1 from public.whatsapp_held_files h join public.financial_source_connections c on c.id=h.connection_id and c.user_id=h.user_id where h.user_id=%s and h.connection_id=%s and h.state in ('held','pending') and c.owner_space_id is null limit 1",
                 (user_id, connection_id),
             ).fetchone()
             if active is None:
@@ -318,7 +380,7 @@ class PostgresHeldFiles:
                 return False
             paths = [path for path in draft[:2] if path]
             protected = db.execute(
-                "select exists(select 1 from public.whatsapp_held_files where user_id=%s and connection_id=%s and (state='assigned' or state='held' and held_at>%s))"
+                "select exists(select 1 from public.whatsapp_held_files where user_id=%s and connection_id=%s and (state in ('assigned','pending') or state='held' and held_at>%s))"
                 " or exists(select 1 from public.financial_document_extractions where connection_id<>%s and (source_path=any(%s) or rebuilt_path=any(%s)))"
                 " or exists(select 1 from argus_private.business_custody_objects where source_path=any(%s) or destination_path=any(%s))"
                 " or exists(select 1 from public.business_sources where connection_id=%s)"
@@ -366,7 +428,7 @@ class InMemoryHeldFiles:
         sender_link_id: str,
         provider_message_key: bytes,
         connection_id: str,
-        reason: Reason,
+        reason: Reason | None,
         now: datetime,
     ) -> HeldFile:
         with self._lock:
@@ -401,18 +463,31 @@ class InMemoryHeldFiles:
                 provider_message_key,
                 connection_id,
                 reason,
-                now,
+                now if reason is not None else None,
+                state="pending" if reason is None else "held",
             )
             self.rows[row.id] = row
             return row
+
+    def waiting_count(self, user_id: str) -> int:
+        with self._lock:
+            return sum(row.state == "held" for row in self.list_for_user(user_id))
+
+    def finish(self, user_id: str, connection_id: str, reason: Reason, now: datetime) -> None:
+        with self._lock:
+            for row in self.list_for_user(user_id):
+                if row.connection_id == connection_id and row.state in ("pending", "held"):
+                    self.rows[row.id] = replace(
+                        row, state="held", reason=reason, held_at=row.held_at or now
+                    )
 
     def list_for_user(self, user_id: str) -> list[HeldFile]:
         with self._lock:
             return [row for row in self.rows.values() if row.user_id == user_id]
 
-    def pending_for_user(
+    def waiting_for_user(
         self, user_id: str, held_id: str | None = None
-    ) -> list[PendingFile]:
+    ) -> list[WaitingFile]:
         with self._lock:
             pending = []
             for row in self.list_for_user(user_id):
@@ -420,9 +495,8 @@ class InMemoryHeldFiles:
                     continue
                 key = {"user_id": user_id, "connection_id": row.connection_id}
                 draft = self.store.draft(**key)
-                connection = self.store.connections.get_any_scope(**key)
-                if draft is not None and space_id(connection.scope) is None:
-                    pending.append(PendingFile(row, draft, connection.lease_until))
+                if draft is not None:
+                    pending.append(WaitingFile(row, draft))
             return sorted(
                 pending, key=lambda item: (-item.held.held_at.timestamp(), item.held.id)
             )
@@ -488,7 +562,7 @@ class InMemoryHeldFiles:
             if any(
                 other.connection_id == row.connection_id
                 and (
-                    other.state == "assigned"
+                    other.state in ("assigned", "pending")
                     or other.state == "held"
                     and other.held_at + PURGE_AFTER > now
                 )
@@ -521,6 +595,32 @@ def held_files(store: Any) -> PostgresHeldFiles | InMemoryHeldFiles:
         return store._whatsapp_held_files
 
 
+def finish_failed_write(
+    store: DocumentStore,
+    user_id: str,
+    draft: DocumentDraft,
+    now: datetime,
+    write: Callable[[DocumentStore], bool],
+) -> bool:
+    """A terminal queue write must not leave a private file pending."""
+    if not is_held(draft):
+        return write(store)
+    files = held_files(store)
+    if isinstance(files, InMemoryHeldFiles):
+        with files._lock:
+            if not write(store):
+                return False
+            files.finish(user_id, draft.connection_id, "read_failed", now)
+            return True
+    with files.pool.connection() as db, db.transaction():
+        lock_owner(db, user_id)
+        lock_sources(db, user_id)
+        if not write(PostgresDocumentStore(BoundPool(db), store.objects)):
+            return False
+        files.finish(db, user_id, draft.connection_id, "read_failed", now)
+        return True
+
+
 def charge_read(
     store: Any, user_id: str, connection_id: str, now: datetime, business: Any
 ) -> str | None:
@@ -531,7 +631,7 @@ def charge_read(
         return files.charge(user_id, connection_id, now, business)
     with files._lock:
         if not any(
-            row.connection_id == connection_id and row.state == "held"
+            row.connection_id == connection_id and row.state in ("held", "pending")
             for row in files.list_for_user(user_id)
         ):
             return "document_reading_not_allowed"

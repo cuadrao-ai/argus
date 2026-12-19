@@ -35,7 +35,6 @@ from argus.api.whatsapp import (
 )
 from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.contracts.dgii import TaxId
-from argus.domain.business.notifications.held import waiting_count
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.documents.objects import (
@@ -49,7 +48,7 @@ from argus.domain.ingestion.whatsapp.ai_consent import (
     accepted_link_disclosure,
     link_disclosure,
 )
-from argus.domain.ingestion.whatsapp.held import Reason, held_files, held_read_pending
+from argus.domain.ingestion.whatsapp.held import Reason, held_files
 from argus.domain.ingestion.whatsapp.identity import link_message, signature_matches
 from argus.domain.ingestion.whatsapp.payload import PayloadInvalid, parse_delivery
 from argus.domain.ingestion.whatsapp.store import ReplyLanguage
@@ -102,7 +101,6 @@ class ReceivingBusiness(HeldBusiness):
 class HeldFileResponse(BaseModel):
     id: str
     reason: Reason
-    reading: bool
     held_at: datetime
     expires_at: datetime
     media_type: str
@@ -305,7 +303,6 @@ def list_held_files(
     documents = documents_service()
     assert documents is not None
     response.headers.update(_PRIVATE)
-    now = documents.hub.clock()
     files = [
         HeldFileResponse(
             id=item.held.id,
@@ -313,12 +310,11 @@ def list_held_files(
             held_at=item.held.held_at,
             expires_at=item.held.held_at + PURGE_AFTER,
             media_type=item.draft.media_type,
-            reading=held_read_pending(item.draft, lease_until=item.lease_until, now=now),
             preview_url=str(
                 request.app.url_path_for("preview_held_file", held_id=item.held.id)
             ),
         )
-        for item in held_files(documents.store).pending_for_user(context.person_id)
+        for item in held_files(documents.store).waiting_for_user(context.person_id)
     ]
     return HeldFilesResponse(
         files=files,
@@ -351,7 +347,7 @@ def preview_held_file(request: Request, held_id: UUID, context: _Sender) -> Resp
     assert documents is not None
     files = held_files(documents.store)
     owner = context.person_id
-    pending = files.pending_for_user(owner, str(held_id))
+    pending = files.waiting_for_user(owner, str(held_id))
     if not pending:
         raise _held_problem(request, "held_file_unavailable", 404)
     draft = pending[0].draft
@@ -366,7 +362,7 @@ def preview_held_file(request: Request, held_id: UUID, context: _Sender) -> Resp
     except (SourceStorageUnavailable, DocumentExtractionError) as error:
         raise document_problem(request, error) from None
     # Assignment and expiry may have completed during the object download.
-    if download is None or not files.pending_for_user(owner, str(held_id)):
+    if download is None or not files.waiting_for_user(owner, str(held_id)):
         raise _held_problem(request, "held_file_unavailable", 404)
     media_type, content = download
     return Response(
@@ -431,8 +427,7 @@ def get_whatsapp_link(
     response.headers["Cache-Control"] = "no-store"
     documents = documents_service()
     assert documents is not None
-    held = held_files(documents.store).list_for_user(context.person_id)
-    held_count = waiting_count(held)
+    held_count = held_files(documents.store).waiting_count(context.person_id)
     link = context.link
     if not whatsapp_settings_available(
         context.person_id, linked=link is not None, held_count=held_count

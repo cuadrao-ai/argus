@@ -267,18 +267,22 @@ async def test_held_file_routes_by_the_tax_id_as_printed(
     adopt = Mock(return_value=(outcome, None))
     monkeypatch.setattr(world.documents, "_adopt_locked", adopt)
 
+    files = Mock()
+    monkeypatch.setattr(
+        "argus.domain.ingestion.documents.service.PostgresHeldFiles", lambda store: files
+    )
+
     result = world.documents._route_held(db, row, batch, new_delivery=False)
 
     if matches:
         assert result == (target.space_id, outcome)
         adopt.assert_called_once_with(db, row, target)
+        files.finish.assert_not_called()
     else:
         assert result is None
         adopt.assert_not_called()
-        assert db.execute.call_args.args[1] == (
-            "no_buyer_rnc",
-            world.alice,
-            row.connection_id,
+        files.finish.assert_called_once_with(
+            db, world.alice, row.connection_id, "no_buyer_rnc", world.clock.now
         )
 
 

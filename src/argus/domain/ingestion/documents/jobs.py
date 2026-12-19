@@ -59,6 +59,8 @@ from argus.domain.ingestion.documents.service import (
     DocumentsService,
     lease_live,
 )
+from argus.domain.ingestion.documents.store import DocumentStore
+from argus.domain.ingestion.whatsapp.held import finish_failed_write
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -317,12 +319,12 @@ class PreparationJobs:
             if draft.status == "needs_attention"
             else self.service.revise(draft, status="needs_attention", error_code=code)
         )
-        if job is None:
-            ended = settled is not None and self.service.store.update(
-                user_id=user_id, draft=settled, expected_version=draft.version
-            )
-        else:
-            ended = self.service.store.advance(
+        def write(store: DocumentStore) -> bool:
+            if job is None:
+                return settled is not None and store.update(
+                    user_id=user_id, draft=settled, expected_version=draft.version
+                )
+            return store.advance(
                 user_id=user_id,
                 connection_id=connection_id,
                 now=now,
@@ -330,6 +332,8 @@ class PreparationJobs:
                 job=job.model_copy(update={"retry": False}),
                 draft=settled,
             )
+
+        ended = finish_failed_write(self.service.store, user_id, draft, now, write)
         if ended:
             asked = (job.asked_at if job else None) or draft.created_at
             log_ready(

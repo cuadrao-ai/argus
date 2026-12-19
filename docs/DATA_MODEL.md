@@ -1858,8 +1858,12 @@ Personal uploads with `financial_source_connections.owner_space_id` null:
 - `whatsapp_held_files`: `id`, `user_id`, captured `sender_link_id`, unique
   32-byte `provider_message_key`, `connection_id`, `reason`, `state`,
   `assigned_space_id`, `assigned_connection_id`, `held_at` and `settled_at`.
-  This row owns state (`held`, `assigned`, `expired`) and reason (`no_buyer_rnc`,
-  `no_match`, `two_matches`, `no_eligible_business`, `held_read_cap`, `read_failed`).
+  This row owns state (`pending`, `held`, `assigned`, `expired`) and reason (`no_buyer_rnc`,
+  `no_match`, `two_matches`, `no_eligible_business`, `held_read_cap`, `read_failed`,
+  or `matched` for direct placement). Pending has no reason or `held_at`.
+  `settled_at` is null exactly while pending or held. `held_at` is the start
+  of the current hold, not the upload time; a file assigned directly need
+  never have been held. Only held rows are eligible for expiry.
   Captured message and connection identifiers survive expiry as tombstones;
   they are not foreign keys. Identical bytes can have multiple message rows
   sharing one Personal draft. `resolution.whatsapp_held` is immutable provenance,
@@ -2009,7 +2013,7 @@ The message carries no notice data. The database defines the topic name
 
 | Table | Statements | Person nudged |
 | --- | --- | --- |
-| `whatsapp_held_files` | Insert, update | `user_id` |
+| `whatsapp_held_files` | Insert held; update that crosses into or out of held | `user_id` |
 | `whatsapp_held_notice_reads` | Insert, update | `user_id` |
 | `business_notifications` | Insert, update | `recipient_user_id` |
 | `business_access_invites` | Insert. Update that changes `revoked_at` or `accepted_at` | The invitation's addressee |

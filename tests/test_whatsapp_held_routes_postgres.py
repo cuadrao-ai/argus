@@ -42,6 +42,45 @@ def recovery(sender, monkeypatch):
         yield client, signed_in
 
 
+def test_pending_file_never_appears_as_held_and_expires_from_placement(sender, recovery):
+    client, _ = recovery
+    row = adopt.held.upload(sender, reason=None)
+    adopt.inbound(sender, row)
+    assert (row.state, row.reason, row.held_at, row.settled_at) == ("pending", None, None, None)
+    assert client.get(LIST).json()["files"] == []
+    assert sender.files.waiting_count(sender.owner) == 0
+    assert client.get(f"{LIST}/{row.id}/preview").status_code == 404
+    assert not sender.files.expire(row.id, sender.now + timedelta(days=8))
+    sender.now += timedelta(seconds=1)
+    assert adopt.held.read(sender, row) == "prepared"
+    [file] = client.get(LIST).json()["files"]
+    assert "reading" not in file
+    assert file["id"] == row.id
+    assert file["held_at"] == sender.now.isoformat().replace("+00:00", "Z")
+    assert file["expires_at"] == (sender.now + PURGE_AFTER).isoformat().replace("+00:00", "Z")
+    assert sender.files.waiting_count(sender.owner) == 1
+
+
+def test_cap_retry_leaves_archivos_sin_negocio_until_it_finishes(sender, recovery):
+    from argus.domain.business.read_budget import HELD_READ_REFUSAL
+    from argus.domain.ingestion.email_intake.budget import next_business_day
+
+    from workflows.read_resume import ReadResume
+
+    client, _ = recovery
+    first = adopt.held.upload(sender, reason=None)
+    retry = adopt.held.upload(sender, reason=None)
+    assert adopt.held.read(sender, first) == "prepared"
+    assert adopt.held.read(sender, retry) == HELD_READ_REFUSAL
+    assert {row["id"] for row in client.get(LIST).json()["files"]} == {first.id, retry.id}
+
+    sender.now = next_business_day(sender.now) + timedelta(seconds=1)
+    assert ReadResume(sender.service).run(sender.now) == {"due": 1, "requeued": 1}
+    assert {row["id"] for row in client.get(LIST).json()["files"]} == {first.id}
+    assert adopt.held.read(sender, retry) == "prepared"
+    assert {row["id"] for row in client.get(LIST).json()["files"]} == {first.id, retry.id}
+
+
 @pytest.mark.parametrize("at_limit", [False, True], ids=["hand-over", "business-full"])
 def test_preview_only_while_held_by_sender_and_never_dispatches_a_read(
     sender, recovery, at_limit
@@ -56,7 +95,6 @@ def test_preview_only_while_held_by_sender_and_never_dispatches_a_read(
     assert set(file) == {
         "id",
         "reason",
-        "reading",
         "held_at",
         "expires_at",
         "media_type",
@@ -110,7 +148,7 @@ def test_unread_photo_previews_without_writing_a_rebuilt_copy(sender, recovery):
     draft = sender.service.store.draft(**key)
     assert sender.service.store.rebuilt(**key) is None
     [file] = client.get(LIST).json()["files"]
-    assert file["media_type"] == "image/png" and file["reading"] is False
+    assert file["media_type"] == "image/png"
     preview = client.get(file["preview_url"])
     assert preview.status_code == 200 and preview.headers["content-type"] == "image/jpeg"
     assert preview.content.startswith(bytes.fromhex("ffd8ff"))
@@ -133,7 +171,7 @@ def test_refused_assignment_preserves_the_file_without_naming_revoked_business(
         )
     busy = client.post(path, json=selection)
     assert (busy.status_code, busy.json()["code"]) == (409, "document_busy")
-    assert client.get(LIST).json()["files"][0]["reading"] is True
+    assert client.get(LIST).json()["files"][0]["id"] == row.id
     with sender.pool.connection() as db:
         name = db.execute(
             "select name from public.spaces where id=%s", (sender.space,)

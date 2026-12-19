@@ -313,7 +313,7 @@ def test_the_bell_reads_the_run_the_whole_history_gives(pool, people, seed):
             chance.choice((assign, expire))(pool, leaves, minutes)
         else:
             waiting.append(hold(pool, sender, minutes))
-        assert open_run(files_of, sender, START) == waiting_run(
+        assert open_run(files_of, sender) == waiting_run(
             files_of.list_for_user(sender)
         )
 
@@ -351,7 +351,6 @@ def ajustes(pool, monkeypatch):
 
 
 def test_the_bell_and_ajustes_show_one_waiting_count(pool, people, bell, ajustes):
-    from argus.domain.business.notifications.held import waiting_count
     from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
 
     files_of = PostgresHeldFiles(PostgresDocumentStore(pool, InMemorySourceObjects()))
@@ -362,7 +361,7 @@ def test_the_bell_and_ajustes_show_one_waiting_count(pool, people, bell, ajustes
         bell_count = next(
             (i["count"] for i in items if i["kind"] == "whatsapp_files_waiting"), 0
         )
-        owner = waiting_count(files_of.list_for_user(person_id))
+        owner = files_of.waiting_count(person_id)
         return bell_count, ajustes(person_id), owner
 
     earlier = hold(pool, sender, -60)

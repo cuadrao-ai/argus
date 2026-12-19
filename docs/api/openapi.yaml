@@ -14417,8 +14417,6 @@ components:
           - no_eligible_business
           - held_read_cap
           - read_failed
-        reading:
-          type: boolean
         held_at:
           type: string
           format: date-time
@@ -14433,7 +14431,6 @@ components:
       required:
       - id
       - reason
-      - reading
       - held_at
       - expires_at
       - media_type
