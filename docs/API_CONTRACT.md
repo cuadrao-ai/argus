@@ -5317,7 +5317,9 @@ accept path recorded.
   `missing_fiscal_data` words, and `export_missing_several` is true when there
   is more than one.
   Independently of these legacy fields, every row carries `ready` and `missing`,
-  the full ordered list of reason keys. `readiness` is their one owner. Every
+  the full ordered list of reason keys. `readiness` delegates to
+  `dgii_export.LineAssessment`, the owner of data completeness, export
+  eligibility and the separate credit adjustment verdict. Every
   row also needs the answers its form asks of a person, by one rule,
   `dgii_line.unanswered`: a purchase its Tipo de gasto (`expense_type_missing`),
   Forma de pago (`payment_method_missing`) and an amount in Servicios or Bienes
@@ -5341,12 +5343,15 @@ accept path recorded.
   for those reason fields, in registry order and limited to the record's family.
   It includes hidden columns. A clean record has an empty list. A reason without
   a matching column stays in `missing`. Distinct blocker reasons
-  follow in the projection's blocker-table order; repeated reasons appear once.
+  follow in the assessment's blocker-table order; repeated reasons appear once.
   The `possible_duplicate` blocker (a repeated read) yields its own word,
   `duplicate`; `duplicate_document` stays the fiscal number already
   recorded.
   Unmapped blockers yield `detail_missing` and log a warning. Technical failures
-  also yield `detail_missing`. Blocker rows and rows downloaded in the retired
+  also yield `detail_missing`, except when a readable purchase credit with
+  an unknown adjustment already has a named fiscal reason. This exception
+  does not change `technical_state`. A credit adjustment can be known even
+  if the 606 ITBIS ceiling holds its line. Blocker rows and rows downloaded in the retired
   DGII TXT receive the current verdict; export history cannot make missing data ready. Rows excluded
   by a fiscal rule are ready unless they have a blocker or technical failure.
   `fiscal_conversion_required` alone leaves a complete foreign-currency row
@@ -5437,8 +5442,9 @@ accept path recorded.
   purchases from their own currency's coverage.
 
   A purchase adds up when it has Servicios or Bienes and the two, a blank one
-  as zero, are its `net_amount`. The 606 export makes the same check
-  (`billed_is_net` in `dgii_validation.py`). In a purchase that adds up, a
+  as zero, are within 0.01 (inclusive) of its net after discount. The 606
+  export uses the same comparison (`billed_is_net` in `dgii_validation.py`),
+  separately from the strict cap on a typed side. In a purchase that adds up, a
   blank side is a known zero: it adds no money and no `unknown_count`, and
   stays out of `populated_count`. In a purchase that does not add up, each
   side increments `unknown_count`, so neither total is complete. A typed side
@@ -5448,12 +5454,16 @@ accept path recorded.
   `known_amount_minor` is the exact signed sum of known effects, with decimal
   `known_amount` for display. Missing ITBIS, the sides of a purchase that does
   not add up, unknown currency/family, or unknown effects increment
-  `unknown_count`; unsupported effects increment `unsupported_count`. Fiscal amounts with only redundant fractional zeroes
-  are normalized exactly to the currency's precision and counted. A populated
-  fiscal amount that the exact minor-unit parser cannot represent, including
-  real extra precision such as DOP `1.234`, contributes no money and increments
-  `unsupported_count` without failing the query or changing other records.
-  It is never rounded. `complete` requires both counts to be zero, otherwise
+  `unknown_count`; unsupported effects increment `unsupported_count`. Bienes
+  and Servicios amounts that need more precision in a two-decimal currency
+  round half up to cents before the exact minor-unit parser. At other currency
+  scales, only redundant zeros may be removed; an unrepresentable value
+  increments `unsupported_count` without failing the query. Document totals,
+  including Compras sin ITBIS and Inicio Gastos, use the currency's minor units,
+  rounded half up. The 606 file writes monetary cells half up to cents from
+  the saved facts and declaration. These conversions do not rewrite read
+  values or relax the two-decimal limit on hand-entered fiscal amounts.
+  `complete` requires both counts to be zero, otherwise
   final `amount_minor` and `amount` are null. A goods or services total
   is a complete zero only when every purchase it covers adds up. Coverage counts field presence
   even when an effect cannot be included safely. A validated linked credit is
