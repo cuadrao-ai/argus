@@ -526,3 +526,23 @@ def test_the_installed_storage_client_reports_a_missing_object_as_none(
     rig: dict,
 ) -> None:
     assert rig["objects"].get(f"{rig['owner']}/{uuid4()}/{DIGEST}") is None
+
+
+def test_the_installed_storage_client_copies_inside_the_bucket(rig: dict) -> None:
+    objects, owner, other = rig["objects"], rig["owner"], rig["other"]
+    held = f"sealed/{owner}/{DIGEST}"
+    taken = f"sealed/{other}/{DIGEST}"
+    assert not objects.exists(held)
+    assert objects.copy(held, taken) == "missing"
+    objects.put(held, PDF, "application/pdf")
+    try:
+        assert objects.exists(held)
+        assert objects.copy(held, taken) == "created"
+        assert objects.get(taken) == PDF
+        # A second copy keeps the object that is there.
+        assert objects.copy(held, taken) == "present"
+        objects.remove(held)
+        assert objects.copy(held, taken) == "missing"
+    finally:
+        objects.remove(held)
+        objects.remove(taken)
