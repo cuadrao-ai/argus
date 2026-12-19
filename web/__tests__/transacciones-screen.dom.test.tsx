@@ -466,16 +466,18 @@ describe("Transacciones currency", () => {
 });
 
 describe("Transacciones decisions", () => {
-  // The workspace and the harness each mount a viewport over the one presenter; the first is enough.
   const toastButtons = () => [...(document.querySelector('[data-testid="toast-viewport"]')?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
 
   test("Igualar from the row confirms, moves the row to Igualadas, and Deshacer desiguala it back to its suggestion", async () => {
     const { source, calls } = await bank();
     const page = await mount({ transacciones: source });
     await page.ready();
-    await page.click(page.row("mv-ferreteria")!.querySelector('[data-row-action="igualar"]'));
+    const mark = page.row("mv-ferreteria")!.querySelector<HTMLButtonElement>('[data-row-action="igualar"]')!;
+    await page.act(async () => { mark.click(); mark.click(); });
     await page.settle(() => page.body().includes("Igualada: Ferretería La Esquina SRL, RD$ 3,450.00"), "the confirm toast");
     await page.settle(() => page.row("mv-ferreteria") === null, "the row to leave Por igualar");
+    const confirms = calls.filter(call => call.method === "POST").length;
+    assert.ok(confirms === 1, "two fast presses still send one confirmation");
     await page.click(toastButtons().find((button) => button.textContent === "Deshacer")!);
     await page.settle(() => page.row("mv-ferreteria")?.dataset.state === "sugerencia", "the suggestion back");
     const writes = calls.filter((call) => call.method !== "GET");
@@ -502,9 +504,44 @@ describe("Transacciones decisions", () => {
     }
     await page.settle(() => page.body().includes("3 igualadas"), "the shared toast");
     const viewport = document.querySelector('[data-testid="toast-viewport"]')!;
-    assert.equal(viewport.children.length, 1, "one toast on screen");
-    assert.equal(toastButtons().filter((button) => button.textContent === "Deshacer").length, 1);
+    const cards = viewport.querySelectorAll('[data-testid="toast"]');
+    const words = cards[0]?.querySelector("[data-toast-message]")?.textContent;
+    const actions = toastButtons().filter(button => button.textContent === "Deshacer");
+    assert.ok(cards.length === 1 && words === "3 igualadas", words);
+    assert.ok(actions.length === 1, "one Deshacer for the entire run");
     await page.settle(() => document.querySelector('[data-testid="transacciones-run"]') === null, "the run button to leave with no suggestions");
+    await page.click(actions[0]);
+    await page.settle(() => /Igualar sugerencias\s*3/.test(document.querySelector('[data-testid="transacciones-run"]')?.textContent ?? ""), "Deshacer restores the three suggestions");
+  });
+
+  test("an older Deshacer waits for the confirmation already in flight", async () => {
+    const { source, calls } = await bank();
+    const held = Promise.withResolvers<void>();
+    let waiting = false;
+    const wrapped: TransaccionesSource = {
+      ...source,
+      async decide(decision, key) {
+        if (decision.kind === "igualar" && decision.movementId !== "mv-ferreteria") {
+          waiting = true;
+          await held.promise;
+        }
+        return source.decide(decision, key);
+      },
+    };
+    const page = await mount({ transacciones: wrapped });
+    await page.ready();
+    await page.click(page.row("mv-ferreteria")!.querySelector('[data-row-action="igualar"]'));
+    await page.settle(() => page.row("mv-ferreteria") === null, "the first mark lands");
+    try {
+      await page.click(document.querySelector('[data-row-action="igualar"]'));
+      await page.settle(() => waiting, "the different mark is in flight");
+      await page.click(toastButtons().find(button => button.textContent === "Deshacer") ?? null);
+      const unmatches = () => calls.filter(call => call.path.endsWith("/unmatch")).map(call => call.path).join();
+      assert.ok(unmatches() === "", "the older action has not raced the pending write");
+      await page.act(async () => held.resolve());
+      await page.settle(() => page.row("mv-ferreteria")?.dataset.state === "sugerencia", "the older action lands once the pending mark settles");
+      assert.ok(unmatches() === "/business/bank/movements/mv-ferreteria/unmatch", unmatches());
+    } finally { held.resolve(); }
   });
 
   test("No es este declines the pair, the row waits for its comprobante, and the toast offers no Deshacer the server cannot do", async () => {

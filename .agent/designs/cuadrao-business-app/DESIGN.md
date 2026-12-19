@@ -159,6 +159,9 @@ Lucas set these on October 20, 2026:
 5. **Reduced motion is a fade.** Never a flight. Loading placeholders stop.
 6. **Composited only.** Animate `transform` and `opacity`. Never width, height,
    top or left on every frame.
+7. **Toast.** The same spring enters from 16px below, with a 160ms fade.
+   Leaving fades and drops 8px in 180ms; overflow pushes back in 220ms.
+   Reduced motion fades without sliding.
 
 ## 2. Status
 
@@ -1249,15 +1252,14 @@ news at four volumes:
 
 | Surface | When | How it leaves |
 | --- | --- | --- |
-| **Toast** | Confirmations only: something the owner just did finished, such as a save, a copy or a download. Never an error. | On its own after 4 seconds; 8 with **Deshacer**, which every destructive action offers. |
+| **Toast** | A finished save, copy or download. | On its own after 4 seconds; 8 with an action. |
+| **Error toast** | The failed action’s place is gone (see Errors). | After 8 seconds, with Reintentar. |
 | **Banner** | A condition of the whole app: the service is degraded, access changed, offline. | Docked at the top of the app, never inserted mid-page. Stays until the owner closes it or the condition ends. |
 | **Alert** | A choice that must come before anything else: delete, close a month, remove access. | Only by choosing. Never two at once. |
 | **Badge** | Something waiting quietly: receipts to review, new since the last visit. | When it is cleared. |
 
-One toast at a time (Lucas, October 21, 2026): the newest replaces the one on
-screen, Deshacer included, because stacked undos act on work the owner has
-moved past. Marks in a row share one toast ("3 facturas cobradas") with one
-Deshacer for all of them. An alert never stacks.
+Toasts form a deck of up to three. Marks in a row still share one toast and
+one Deshacer for all of them. A choice alert never stacks.
 
 ### Business notification list, local design preview
 
@@ -1354,9 +1356,22 @@ recipient acceptance, durable history, and pilot admission remain backend work.
 
 ### Toasts and saves
 
-- One toast at a time, from one presenter, clear of the page's controls.
-- A plain confirmation lasts 4 seconds. A toast with Undo lasts longer and its
-  timer pauses on hover and focus.
+- One presenter, bottom center. Desktop leaves 24px at the bottom, at most
+  360px wide and centered in the space beside an open dossier. Phone leaves
+  16px at each side. The solid surface uses the shared corners and state colours;
+  no side stripe.
+- Newest in front, with older cards peeking 10px behind and 5% smaller per step.
+  Pointer hover or keyboard focus opens the deck, with 8px between cards.
+  A fourth pushes the oldest and its action out. Matching kind and words
+  do not add a card.
+- A toast lasts 4 seconds, or 8 with an action. Every timer pauses on hover,
+  focus inside the deck or a hidden tab. The action’s 2px ring shows the
+  remaining time in the state colour.
+- Swipe down or sideways past 45px, or with a quick flick, to dismiss; an
+  upward swipe resists. The 28px X has a 44px target. Cmd+Z or Ctrl+Z runs
+  the frontmost Deshacer, except in an editor.
+- Clearing a scope removes its action toasts. Toasts with no action keep
+  their remaining time.
 - Never insert a banner mid-page that shifts the content. Field errors stay beside their field.
 - A failed save never shows as success. Keep the owner's input and offer one
   honest retry.
@@ -1367,8 +1382,9 @@ recipient acceptance, durable history, and pilot admission remain backend work.
   and shows saving progress. Clear only that item's error after its save
   succeeds. A different item's save never clears it. Keep the error announcement
   separate from the changing retry control so progress does not repeat it.
-- Announce confirmations politely. An inline error is `role="alert"`. The
-  toast type has no error or warning kind, so the compiler refuses one.
+- Info and success are polite (`role="status"`); an error is `role="alert"`.
+  Toasts do not take focus, and their actions are reachable by keyboard.
+  The compiler still refuses a warning toast.
 
 ### Errors
 
@@ -1380,7 +1396,8 @@ Type the error first; each type has its own surface (Lucas, October 20, 2026):
 | Refused value with a named reason | "Servicios + Bienes supera el subtotal" | Show only the reason under the open field. Use the same words from the server registry as the Registros tooltip. Keep the value and Cancelar. Omit the support line, Ref. and Reintentar. |
 | Refused value without a named reason | "No se guardó {{field}}. Revisa el valor." | Keep the field open with Cancelar and Ref. Omit the support line and Reintentar. |
 | Network | The connection dropped | The banner docked at the top ("Estás sin conexión. Lo que hagas ahora no se guarda hasta que vuelva."). It moves the bar and the page down, never covers them, and leaves when the connection is back. |
-| Unconfirmed save | The connection dropped during a save or the server returned a 5xx | Say inline that the save is unconfirmed. Show Ref. and Reintentar. A failed confirm says so inside its alert, whose button tries again. Never a toast. |
+| Unconfirmed save | The connection dropped during a save or the server returned a 5xx | Say inline that the save is unconfirmed. Show Ref. and Reintentar. A failed confirm says so inside its alert, whose button tries again. |
+| Failed action with no place left on screen | Sign-out failed | One error toast with Reintentar. If the action's original place still shows, failure stays there instead. |
 | Refused for good | `business_unavailable` (403 or 404) or `email_capture_unavailable` (503) | Only `refusedForGood` in `failure-screen.ts` decides this case. Show the reason, "Si crees que es un error, escríbenos a hola@cuadrao.ai." and Ref. Omit Reintentar. Other 503 responses, including `business_bank_unavailable`, keep Reintentar. |
 | Permission | Access was removed, or the signed-in Business home is unavailable | A full-page notice with the way back. The access-unavailable notice groups the lockup, page heading, support link and sign-out action in one centered, wrapping column, with the foundation type and spacing scale. `BusinessClosedNotice` owns this composition; the home must not grow a separate logo area above it. Its action reads `primaryButtonClass` from `business-ui.tsx`, and the support link uses the shared focus outline. `auth.business_unavailable` owns the selected-locale copy; `support-email.ts` supplies the address. Access decisions and sign-out behavior are unchanged. Session and identity recovery also replace the page under the contract below. |
 
@@ -1595,7 +1612,7 @@ Pendientes shows the server's count of waiting rows and up to six rows from Band
 - A card is a small muted label, the total at 22px with its currency, and, when anything is overdue, a red line: "2 vencidas · RD$ 12,300.00", summed exactly per currency.
 - A row is a round 44px check, the name, a lateness chip ("30 días tarde" in red, "vence hoy", "vence en 8 días"; owner `formatLateness`), and the amount. A row with no due day shows its issue day instead.
 - Overdue rows come first, oldest first, then the nearest due. Four rows show, then "Ver las N".
-- The check removes the row and offers Deshacer, which sets it back to pendiente. A failed mark puts the row back and says so within the affected row, with Reintentar when trying again can help. The toast only confirms a mark; there is no error toast.
+- The check removes the row and offers Deshacer, which sets it back to pendiente. A failed mark puts the row back and says so within the affected row, with Reintentar when trying again can help. The toast only confirms the mark on this screen.
 - A Por pagar row opens its expense. A Por cobrar row is plain until an invoice has a record screen.
 
 - Keep the received-document outcome separate from opening an intake action.
@@ -2798,7 +2815,7 @@ Registros Revisión's parent mixed/all/none and search-results selection behavio
 
 Bulk organization confirms through the shared success toast with Deshacer, not
 an inline banner. Undo restores prior values per item, including mixed seen
-states. The existing single-toast timing, keyboard, focus/hover pause, phone
+states. The shared toast timing, keyboard, focus/hover pause, phone
 placement and reduced-motion behavior apply. Local undo is not durable API proof.
 
 Bandeja table cells use Registros' 12px left/right padding. Documento reserves

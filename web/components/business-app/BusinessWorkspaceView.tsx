@@ -4,8 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { Avatar } from "@/components/ui/Avatar";
-import ChatToast from "@/components/chat/ChatToast";
-import { useChatToast } from "@/components/chat/useChatToast";
+import { showToast } from "./foundation/toasts";
 import FullscreenLoading from "@/components/FullscreenLoading";
 import { BANNER_HEIGHT_PX, ConnectionBanner, useOnline } from "@/components/ui/ConnectionBanner";
 import { useProfileUpdates } from "@/components/chat/useProfileUpdates";
@@ -39,12 +38,6 @@ export default function BusinessWorkspaceView() {
   const router = useRouter();
   const workspace = useChatWorkspace();
   const recovery = useContext(SessionRecoveryContext);
-  const { toast, showToast } = useChatToast();
-  useEffect(() => {
-    if (recovery?.takeLogoutFailure()) {
-      showToast(t("settings.logout_error", "We couldn’t sign out this browser. Try again."), "error");
-    }
-  }, [recovery, showToast, t]);
   const [account, setAccount] = useState<Awaited<ReturnType<typeof getMe>> | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -121,14 +114,19 @@ export default function BusinessWorkspaceView() {
     openSearch: () => setSearchOverlayOpen(true),
   });
 
-  const onLogout = (options?: LogoutOptions) => {
+  const currentUserId = account?.user.id ?? null;
+  const onLogout = useCallback((options?: LogoutOptions) => {
     if (!recovery) return;
     void leaveSession({
-      boundary: recovery, currentUserId: account?.user.id ?? null, signOut: logoutFromApi,
+      boundary: recovery, currentUserId, signOut: logoutFromApi,
       clearLocalState: () => synchronizeBusinessAccount(null), navigate: href => { window.location.href = href; },
       businessBuild: true, accountDeleted: options?.accountDeleted,
     });
-  };
+  }, [currentUserId, recovery]);
+  useEffect(() => {
+    if (!ready || !recovery?.takeLogoutFailure()) return;
+    showToast({ kind: "error", text: t("settings.logout_toast_error"), action: { label: t("common.retry"), run: onLogout } });
+  }, [onLogout, ready, recovery, t]);
   const profilePhoto = activeProfilePhoto(account?.user);
   const avatar = (size: 32 | 40) => <Avatar key={profilePhoto} name={profileAvatarName(account?.user)} src={profilePhoto} version={account?.user.photo_version} theme={account?.user.avatar_theme} size={size} testId={size === 40 ? "header-avatar" : undefined} />;
   const profile = { onProfileUpdated, onLogout, onFeedback: setFeedback, onOpenKeyboardShortcuts: () => setShortcutsOpen(true), settingsOpenRequest, heldFilesRequest };
@@ -173,7 +171,6 @@ export default function BusinessWorkspaceView() {
             </div>
           </header>
         <BusinessWorkspaceCanvas phone={mobileShell.isBelowTablet}>{workspace.panel(shellBridge)}</BusinessWorkspaceCanvas>
-        <ChatToast message={toast?.message ?? null} variant={toast?.variant} action={toast?.action} />
       </section>
       <FeedbackDialog isOpen={feedback !== null || searchFeedback !== undefined} onClose={() => { setFeedback(null); setSearchFeedback(undefined); }} type={feedback ?? "general"} search={searchFeedback} context={{ surface: "sidebar" }} />
       {workspace.bottomNavigation?.(shellBridge)}

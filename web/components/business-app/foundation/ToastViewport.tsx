@@ -1,160 +1,245 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { CircleCheck, Info, X, type LucideIcon } from "lucide-react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { CircleAlert, CircleCheck, Info, X, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
-import { quietButtonClass } from "../business-ui";
-import { FOCUS_RING } from "./presentation";
-import { dismissToast, springEasing, toastDuration, useToasts, type Toast, type ToastKind } from "./toasts";
+import { FOCUS_RING, TOAST_CARD, TOAST_TONES } from "./presentation";
+import { dismissToast, runToastAction, setToastDeckPaused, springEasing, TOAST_EXIT_MS, toastDuration, toastTimeLeft, useToastExits, useToasts, type Toast, type ToastExit, type ToastKind } from "./toasts";
 
 const SPRING = springEasing(180, 20);
-const GAP_PX = 8;
-const SWIPE_DISMISS_PX = 80;
+const GAP = 8;
+const PEEK = 10;
+const SWIPE_DISTANCE = 45;
 const SWIPE_FLICK = 0.5;
+const ICON: Record<ToastKind, LucideIcon> = { info: Info, success: CircleCheck, error: CircleAlert };
 
-/**
- * Every kind carries an icon and a left border, so colour is never the only signal.
- * Each stripe names its dark colour too: the card's dark hairline would otherwise win it.
- */
-const TONE: Record<ToastKind, { icon: LucideIcon; stripe: string; ink: string }> = {
-  info: { icon: Info, stripe: "border-l-[#56635e] dark:border-l-white/70", ink: "text-[#56635e] dark:text-white/70" },
-  success: { icon: CircleCheck, stripe: "border-l-[var(--cuadrao-green)] dark:border-l-[var(--cuadrao-green)]", ink: "text-[#2f5a49] dark:text-[#8fcbb0]" },
-};
+export const ReportToastDrawer = createContext<(drawer: HTMLElement | null) => void>(() => {});
 
-/**
- * The one place toasts appear: bottom right on desktop, top on a phone, never
- * over the middle of the work. One at a time: a new one springs in and the
- * one it replaces leaves.
- */
-export function ToastViewport() {
-  const items = useToasts();
-  const { isBelowTablet } = useResponsiveLayout();
-  const [heights, setHeights] = useState<Record<number, number>>({});
-  const edge = isBelowTablet || items.at(-1)?.edge === "top" ? "top" : "bottom";
-  const newestFirst = [...items].reverse();
-  // Each toast sits past every newer one: the sum of their heights and gaps.
-  const offsets = newestFirst.map((_, index) => newestFirst.slice(0, index).reduce((sum, newer) => sum + (heights[newer.id] ?? 64) + GAP_PX, 0));
-  return (
-    <div
-      data-testid="toast-viewport"
-      data-edge={edge}
-      className={`pointer-events-none fixed z-[140] ${edge === "top" ? isBelowTablet ? "inset-x-4 top-[max(1rem,env(safe-area-inset-top))]" : "right-6 top-6 w-[min(380px,calc(100vw-3rem))]" : "bottom-6 right-6 w-[min(380px,calc(100vw-3rem))]"}`}
-    >
-      {newestFirst.map((toast, index) => (
-        <ToastCard
-          key={toast.id}
-          toast={toast}
-          edge={edge}
-          offset={offsets[index]}
-          onHeight={(height) => setHeights((current) => (current[toast.id] === height ? current : { ...current, [toast.id]: height }))}
-        />
-      ))}
-    </div>
-  );
+export function ToastBoundary({ children }: { children: ReactNode }) {
+  const [drawer, setDrawer] = useState<HTMLElement | null>(null);
+  return <ReportToastDrawer.Provider value={setDrawer}>
+    {children}
+    <ToastViewport drawer={drawer} />
+  </ReportToastDrawer.Provider>;
 }
 
-function ToastCard({ toast, edge, offset, onHeight }: { toast: Toast; edge: "top" | "bottom"; offset: number; onHeight: (height: number) => void }) {
+/** One deck for the Business app. Drawer geometry comes from the mounted drawer. */
+export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }) {
+  const { t } = useTranslation();
+  const items = useToasts();
+  const exits = useToastExits();
+  const { isBelowTablet } = useResponsiveLayout();
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const [heights, setHeights] = useState<Record<number, number>>({});
+  const [drawerWidth, setDrawerWidth] = useState(0);
+  const viewport = useRef<HTMLDivElement>(null);
+  const opened = hover || focus;
+  const drawn = items.length > 0 || exits.length > 0;
+  const frontToast = items[0];
+
+  useLayoutEffect(() => {
+    if (!drawer || isBelowTablet || !drawn) return;
+    // The drawer is anchored right. Its layout width does not follow its slide-in transform.
+    const measure = () => setDrawerWidth(drawer.offsetWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(drawer);
+    window.addEventListener("resize", measure);
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, [drawer, isBelowTablet, drawn]);
+
+  useLayoutEffect(() => { setToastDeckPaused(opened); }, [opened]);
+  useLayoutEffect(() => {
+    if (focus && !viewport.current?.contains(document.activeElement)) setFocus(false);
+    if (!items.length && hover) setHover(false);
+  }, [focus, hover, items]);
+  useLayoutEffect(() => () => setToastDeckPaused(false), []);
+
+  useEffect(() => {
+    if (!items.some(toast => toast.action)) return;
+    const undo = new Set([t("business.transactions.undo"), t("business.dossier.supporting.undo")]);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey
+        || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
+      const active = event.target instanceof Element ? event.target : document.activeElement;
+      if (active instanceof Element && active.closest("input,textarea,[contenteditable]:not([contenteditable='false']),[role='textbox']")) return;
+      const front = items.find(toast => toast.action && undo.has(toast.action.label));
+      if (!front) return;
+      event.preventDefault();
+      runToastAction(front.id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [items, t]);
+
+  useLayoutEffect(() => {
+    if (!frontToast?.action || opened) return;
+    let frame = 0;
+    const ring = viewport.current?.querySelector<SVGCircleElement>(`[data-toast-ring="${frontToast.id}"]`);
+    if (!ring) return;
+    const draw = () => {
+      ring.style.strokeDashoffset = String(1 - toastTimeLeft(frontToast.id) / toastDuration(frontToast));
+      frame = requestAnimationFrame(draw);
+    };
+    const sync = () => { cancelAnimationFrame(frame); if (!document.hidden) draw(); };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener("visibilitychange", sync); };
+  }, [frontToast, opened]);
+
+  const measure = useCallback((id: number, height: number | null) => {
+    setHeights(current => {
+      if (height === null) {
+        if (!(id in current)) return current;
+        const kept = { ...current };
+        delete kept[id];
+        return kept;
+      }
+      return current[id] === height ? current : { ...current, [id]: height };
+    });
+  }, []);
+
+  const height = (id: number) => heights[id] || 60;
+  const frontHeight = items[0] ? height(items[0].id) : 0;
+  const offsets = items.map((toast, index) => opened
+    ? -items.slice(0, index).reduce((sum, newer) => sum + height(newer.id) + GAP, 0)
+    : height(toast.id) - frontHeight - index * PEEK);
+  const deckHeight = Math.max(0, ...items.map((toast, index) => height(toast.id) - offsets[index]));
+  const cards = [
+    ...items.map((toast, index) => ({ toast, index, y: offsets[index], folded: !opened && index > 0, exit: undefined })),
+    ...exits.map(({ toast, index, reason }) => ({ toast, index, y: 0, folded: index > 0, exit: reason })),
+  ];
+
+  return <div
+    ref={viewport}
+    data-testid="toast-viewport"
+    className="pointer-events-none fixed inset-x-0 bottom-6 z-[140]"
+    style={drawer && !isBelowTablet ? { right: drawerWidth } : undefined}
+  >
+    <div className={`relative mx-auto ${isBelowTablet ? "w-[calc(100%-2rem)]" : "w-[min(360px,calc(100%-2rem))]"} ${items.length ? "pointer-events-auto" : ""}`}
+      style={{ height: deckHeight }}
+      data-toast-deck={opened ? "open" : "closed"}
+      onPointerEnter={event => { if (event.pointerType !== "touch") setHover(true); }}
+      onPointerLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)}
+      onBlur={event => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocus(false);
+      }}
+    >
+      {cards.map(card => <ToastCard key={card.toast.id} {...card} onHeight={measure} />)}
+    </div>
+  </div>;
+}
+
+function ToastCard({
+  toast, index, y, folded, exit, onHeight,
+}: {
+  toast: Toast;
+  index: number;
+  y: number;
+  folded: boolean;
+  exit?: ToastExit["reason"];
+  onHeight: (id: number, height: number | null) => void;
+}) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
-  const duration = toastDuration(toast);
-  const remaining = useRef(duration);
-  const swipe = useRef<{ x: number; at: number } | null>(null);
+  const swipe = useRef<{ x: number; y: number; at: number; axis?: "x" | "y" } | null>(null);
   const [entered, setEntered] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const [dragX, setDragX] = useState(0);
-  const tone = TONE[toast.kind];
-  const Icon = tone.icon;
+  const [drag, setDrag] = useState({ x: 0, y: 0 });
+  const tone = TOAST_TONES[toast.kind];
+  const Icon = ICON[toast.kind];
 
   useLayoutEffect(() => {
     const node = ref.current;
-    if (!node) return undefined;
-    onHeight(node.offsetHeight);
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(() => onHeight(node.offsetHeight));
+    if (!node) return;
+    const measure = () => onHeight(toast.id, node.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(node);
-    return () => observer.disconnect();
-    // The measure callback changes every render; the node does not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => { observer.disconnect(); onHeight(toast.id, null); };
+  }, [onHeight, toast.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || exit) return;
+    node.dataset.toastFolded = String(folded);
+    node.style.setProperty("--toast-y", `${y}px`);
+    node.style.setProperty("--toast-scale", String(folded ? 1 - index * 0.05 : 1));
+  }, [exit, folded, index, y]);
+
+  useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => setEntered(true));
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  // Hover or focus pauses the clock; the time left resumes where it stopped.
-  useEffect(() => {
-    if (paused) return undefined;
-    const started = Date.now();
-    const timer = window.setTimeout(() => dismissToast(toast.id), remaining.current);
-    return () => {
-      window.clearTimeout(timer);
-      remaining.current = Math.max(0, remaining.current - (Date.now() - started));
-    };
-  }, [duration, paused, toast.id]);
-
+  const release = () => { swipe.current = null; setDrag({ x: 0, y: 0 }); };
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.target instanceof Element && event.target.closest("button")) return;
-    swipe.current = { x: event.clientX, at: event.timeStamp };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (!event.isPrimary || event.button !== 0 || (event.target instanceof Element && event.target.closest("button"))) return;
+    swipe.current = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (swipe.current) setDragX(event.clientX - swipe.current.x);
+    const start = swipe.current;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.axis && Math.max(Math.abs(dx), Math.abs(dy)) >= 4) start.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+    if (start.axis === "x") setDrag({ x: dx, y: 0 });
+    else if (start.axis === "y") setDrag({ x: 0, y: dy >= 0 ? dy : dy * 0.2 });
   };
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const start = swipe.current;
     swipe.current = null;
     if (!start) return;
     const dx = event.clientX - start.x;
-    const speed = Math.abs(dx) / Math.max(1, event.timeStamp - start.at);
-    if (Math.abs(dx) > SWIPE_DISMISS_PX || speed > SWIPE_FLICK) dismissToast(toast.id);
-    else setDragX(0);
+    const dy = event.clientY - start.y;
+    const distance = (start.axis ?? (Math.abs(dx) >= Math.abs(dy) ? "x" : "y")) === "x" ? Math.abs(dx) : dy;
+    const speed = distance / Math.max(1, event.timeStamp - start.at);
+    if (distance > SWIPE_DISTANCE || (distance > 4 && speed > SWIPE_FLICK)) dismissToast(toast.id);
+    else setDrag({ x: 0, y: 0 });
   };
 
-  const y = edge === "bottom" ? -offset : offset;
-  const enterFrom = edge === "bottom" ? 24 : -24;
-  return (
-    <div
-      ref={ref}
-      role="status"
-      aria-live="polite"
-      data-testid="toast"
-      data-kind={toast.kind}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={() => { swipe.current = null; setDragX(0); }}
-      style={{
-        transform: `translate3d(${dragX}px, ${entered ? y : y + enterFrom}px, 0)`,
-        opacity: entered ? Math.max(0.2, 1 - Math.abs(dragX) / 240) : 0,
-        transition: dragX !== 0 ? "none" : `transform ${SPRING.durationMs}ms ${SPRING.easing}, opacity 160ms ease-out`,
-      }}
-      className={`pointer-events-auto absolute inset-x-0 ${edge === "bottom" ? "bottom-0" : "top-0"} flex touch-pan-y items-start gap-3 rounded-surface border border-l-4 border-[#DCE0DA] bg-white py-2 pl-3 pr-1 motion-reduce:!transition-none dark:border-white/10 dark:bg-[#1f2225] ${tone.stripe}`}
-    >
-      <Icon className={`mt-2.5 h-5 w-5 shrink-0 ${tone.ink}`} aria-hidden="true" />
-      <p className="min-w-0 flex-1 break-words py-2 text-[14px] leading-5 text-[#172b26] dark:text-white">{toast.text}</p>
-      {toast.action ? (
-        <button
-          type="button"
-          onClick={() => { toast.action?.run(); dismissToast(toast.id); }}
-          className={`${quietButtonClass} shrink-0 px-3`}
-        >
-          {toast.action.label}
-        </button>
-      ) : null}
-      <button
-        type="button"
-        aria-label={t("common.close", "Close")}
-        onClick={() => dismissToast(toast.id)}
-        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#56635e] hover:bg-black/5 ${FOCUS_RING} dark:text-white/70 dark:hover:bg-white/10`}
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
+  const hidden = folded || Boolean(exit);
+  const slide = exit === "overflow" ? -PEEK : exit ? 8 : entered ? 0 : 16;
+  const transition = exit
+    ? `transform ${TOAST_EXIT_MS[exit]}ms ease-out, opacity ${TOAST_EXIT_MS[exit]}ms ease-out`
+    : drag.x || drag.y ? "none" : `transform ${SPRING.durationMs}ms ${SPRING.easing}, opacity 160ms ease-out`;
+
+  return <div ref={ref}
+    role={hidden ? undefined : toast.kind === "error" ? "alert" : "status"}
+    aria-live={hidden ? undefined : toast.kind === "error" ? "assertive" : "polite"}
+    aria-hidden={hidden || undefined}
+    data-testid={exit ? undefined : "toast"}
+    data-toast-exit={exit}
+    data-kind={toast.kind}
+    onPointerDown={hidden ? undefined : onPointerDown}
+    onPointerMove={hidden ? undefined : onPointerMove}
+    onPointerUp={hidden ? undefined : onPointerUp}
+    onPointerCancel={hidden ? undefined : release}
+    style={{
+      "--toast-slide": `${slide}px`,
+      transform: `translate3d(${drag.x}px,calc(var(--toast-y,0px) + ${drag.y}px + var(--toast-slide)),0) scale(${exit === "overflow" ? 0.85 : "var(--toast-scale,1)"})`,
+      opacity: !entered || exit ? 0 : Math.max(0.25, 1 - (Math.abs(drag.x) + Math.max(0, drag.y)) / 240),
+      transition, zIndex: exit ? 0 : 4 - index,
+    } as CSSProperties}
+    className={`group absolute inset-x-0 bottom-0 origin-top touch-none rounded-surface border motion-reduce:!transition-[opacity] motion-reduce:![--toast-slide:0px] ${TOAST_CARD} ${tone.border} ${exit ? "pointer-events-none" : ""}`}
+  >
+    <span className="pointer-events-none absolute inset-0 hidden rounded-surface bg-black/5 group-data-[toast-folded=true]:block dark:bg-black/15" />
+    <div inert={hidden || undefined} className="flex min-h-[58px] items-center gap-2 py-1.5 pl-3 pr-1 group-data-[toast-folded=true]:invisible">
+      <Icon className={`size-5 shrink-0 ${tone.ink}`} aria-hidden="true" data-toast-icon="" />
+      <p className="min-w-0 flex-1 break-words py-2 text-[14px] leading-5" data-toast-message="">{toast.text}</p>
+      {toast.action && <button type="button" onClick={() => runToastAction(toast.id)}
+        className={`min-h-11 max-w-[40%] shrink-0 break-words rounded-full px-2 text-sm font-medium underline-offset-4 hover:underline ${FOCUS_RING}`}>{toast.action.label}</button>}
+      <button type="button" aria-label={t("common.close", "Close")} onClick={() => dismissToast(toast.id)}
+        className={`relative flex size-11 shrink-0 items-center justify-center rounded-full ${TOAST_TONES.info.ink} hover:bg-black/5 ${FOCUS_RING} dark:hover:bg-white/10`}>
+        {toast.action && <svg viewBox="0 0 28 28" className={`pointer-events-none absolute size-7 ${tone.ink}`} fill="none" aria-hidden="true">
+          <circle cx="14" cy="14" r="13" stroke="currentColor" strokeWidth="2" pathLength="1" strokeDasharray="1" transform="rotate(-90 14 14)"
+            data-toast-ring={toast.id} style={{ strokeDashoffset: 1 - toastTimeLeft(toast.id) / toastDuration(toast) }} />
+        </svg>}
+        <span className="grid size-7 place-items-center" aria-hidden="true"><X className="size-4" /></span>
       </button>
     </div>
-  );
+  </div>;
 }

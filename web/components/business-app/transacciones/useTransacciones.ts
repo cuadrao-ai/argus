@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { LOCAL_BUSINESS_PREFIX } from "@/lib/business-grant";
 import { businessWorkspaceCurrency } from "@/lib/business-api";
@@ -104,10 +104,17 @@ export function useTransacciones() {
   const [reloads, setReloads] = useState(0);
   const [tray, setTray] = useState<TrayState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // A serial Deshacer can start its next write before React commits the busy display.
+  const writing = useRef<Promise<void> | null>(null);
+  const undoLane = useRef<{ tail: Promise<void> } | null>(null);
+  useLayoutEffect(() => {
+    undoLane.current = { tail: Promise.resolve() };
+    return () => { undoLane.current = null; };
+  }, [currencyKey, source]);
   const [failure, setFailure] = useState<DecisionFailure | null>(null);
   const [runWanted, setRunWanted] = useState(false);
   // Igualadas confirmed in a row share one toast and one Deshacer.
-  const batch = useRef<Taken[]>([]);
+  const batch = useRef<{ marks: Taken[]; toastId?: number }>({ marks: [] });
   const loaded = useRef(0);
 
   useEffect(() => {
@@ -195,29 +202,38 @@ export function useTransacciones() {
   // Deshacer runs back through `decide`, which shows the toast that offers it; the ref breaks that loop.
   const decideRef = useRef<(decision: Decision, options?: { key?: string; undoing?: boolean; row?: Movement }) => Promise<void>>(async () => undefined);
 
-  /** Deshacer: each decision's inverse, newest first, each its own request through the same path. */
-  const undoAll = useCallback(async (taken: readonly Taken[]) => {
-    batch.current = [];
-    for (const { decision, movement } of [...taken].reverse()) {
-      const back = inverse(decision);
-      if (back) await decideRef.current(back, { undoing: true, row: movement });
-    }
+  /** Deshacer waits behind a write or an older undo; the queue belongs to this Business visit. */
+  const undoAll = useCallback((taken: readonly Taken[]) => {
+    const lane = undoLane.current;
+    if (!lane) return;
+    const run = async () => {
+      if (undoLane.current !== lane) return;
+      if (batch.current.marks === taken) batch.current = { marks: [] };
+      for (const { decision, movement } of [...taken].reverse()) {
+        while (writing.current && undoLane.current === lane) await writing.current;
+        if (undoLane.current !== lane) return;
+        const back = inverse(decision);
+        if (back) await decideRef.current(back, { undoing: true, row: movement });
+      }
+    };
+    lane.tail = lane.tail.then(run, run);
   }, []);
 
   const confirmToast = useCallback((decision: Decision, movement: Movement, inRun: boolean) => {
     const undoable = inverse(decision) !== null;
     const undo = (taken: readonly Taken[]) => (undoable ? { label: t("business.transactions.undo", "Deshacer"), run: () => void undoAll(taken) } : undefined);
     if (decision.kind === "igualar" || decision.kind === "igualar_con") {
-      batch.current = inRun ? [...batch.current, { decision, movement }] : [{ decision, movement }];
-      const decisions = batch.current;
+      const prior = inRun ? batch.current : null;
+      const decisions = [...(prior?.marks ?? []), { decision, movement }];
       const name = movement.match.state === "sugerencia" ? movement.match.suggestion.document.counterparty ?? movementName(movement) : movementName(movement);
       const text = decisions.length > 1
         ? t("business.transactions.toast.igualadas", "{{count}} igualadas", { count: decisions.length })
         : t("business.transactions.toast.igualada", "Igualada: {{name}}, {{amount}}", { name, amount: formatMoney(magnitude(movement.money).amount, movement.money.currency, locale) });
-      showToast({ kind: "success", text, action: undo(decisions) });
+      const toastId = showToast({ kind: "success", text, action: undo(decisions), replaces: prior?.toastId });
+      batch.current = { marks: decisions, toastId };
       return;
     }
-    batch.current = [];
+    batch.current = { marks: [] };
     const text = decision.kind === "rechazar"
       ? t("business.transactions.toast.rechazada", "Quitamos esa sugerencia")
       : decision.kind === "sin_comprobante"
@@ -228,21 +244,26 @@ export function useTransacciones() {
 
   const decide = useCallback(async (decision: Decision, options: { key?: string; undoing?: boolean; row?: Movement } = {}) => {
     const movement = options.row ?? byId.get(decision.movementId) ?? (failure?.movement.id === decision.movementId ? failure.movement : undefined);
-    if (!movement || busy) return;
+    if (!movement || writing.current) return;
     const key = options.key ?? newKey();
-    const run = tray?.run ?? null;
+    const run = options.undoing ? null : tray?.run ?? null;
+    let finishWrite!: () => void;
+    writing.current = new Promise<void>(resolve => { finishWrite = resolve; });
     setBusy(decision.movementId);
     setFailure(null);
+    let after: Awaited<ReturnType<typeof reread>> | null;
     try {
       await source.decide(decision, key);
+      after = await reread().catch(() => null);
     } catch (error) {
-      setBusy(null);
       setFailure({ movement, decision, key, problem: decisionProblem(error), reference: referenceCode(error) });
       setTray((current) => ({ movementId: decision.movementId, mode: "record", run: current?.run ?? null }));
       return;
+    } finally {
+      writing.current = null;
+      finishWrite();
+      setBusy(null);
     }
-    const after = await reread().catch(() => null);
-    setBusy(null);
     if (!options.undoing) confirmToast(decision, movement, run !== null);
     if (!after || after.mode !== "igualar") return;
     // The run moves on to the next suggestion still pending; the last one closes the tray.
@@ -255,7 +276,7 @@ export function useTransacciones() {
       const stays = after.movements.some((row) => row.id === decision.movementId);
       setTray((current) => (current && stays ? { ...current, mode: "record" } : null));
     }
-  }, [busy, byId, confirmToast, failure, reread, source, tray]);
+  }, [byId, confirmToast, failure, reread, source, tray]);
   useEffect(() => { decideRef.current = decide; }, [decide]);
 
   /** The way out of a failed decision: the same request with the same key, or a fresh read of the list. */
@@ -291,7 +312,7 @@ export function useTransacciones() {
     if (!runWanted || !view || view.segment !== "por_igualar") return;
     setRunWanted(false);
     const run = suggestionRun(view).map((row) => row.id);
-    batch.current = [];
+    batch.current = { marks: [] };
     if (run.length) setTray({ movementId: run[0], mode: "record", run });
   }, [runWanted, view]);
 
@@ -301,7 +322,7 @@ export function useTransacciones() {
   }, [segment]);
 
   const close = useCallback(() => {
-    batch.current = [];
+    batch.current = { marks: [] };
     setTray(null);
     setFailure(null);
   }, []);

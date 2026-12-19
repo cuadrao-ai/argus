@@ -3,18 +3,15 @@
 import CutText from "@/components/ui/CutText";
 import { businessDay } from "@/lib/business-day";
 import { Briefcase, Check, ChevronDown, Inbox, LoaderCircle } from "lucide-react";
-import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { createPortal } from "react-dom";
 import type { TFunction } from "i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import BottomSheet from "@/components/ui/BottomSheet";
-import { BusinessContext } from "@/components/business-app/business-context";
 import { primaryButtonClass, secondaryButtonClass } from "@/components/business-app/business-ui";
 import { dismissToast, showToast } from "@/components/business-app/foundation/toasts";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
-import { ToastViewport } from "@/components/business-app/foundation/ToastViewport";
 import { dueDistance } from "@/lib/business-month-close";
 import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
 import { signalReads } from "@/lib/signal-reads";
@@ -164,7 +161,6 @@ function FileRow({ file, businesses, busy, problem, onAssign }: {
 
 export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: () => void; onCountChange: (count: number) => void }) {
   const { t } = useTranslation();
-  const business = useContext(BusinessContext);
   const cache = usePersonCache();
   const readCache = useReadCache();
   const [data, setData] = useState<WhatsAppHeldFilesResponse | null>(() => cache.kept<WhatsAppHeldFilesResponse>(WHATSAPP_HELD) ?? null);
@@ -263,6 +259,5 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       <p className={`max-w-[300px] ${muted}`}>{t("settings.whatsapp.routing_help")}</p>
       <button type="button" className={`mt-2 ${secondaryButtonClass}`} onClick={onBack}>{t("common.back")}</button>
     </div>)}
-    {!business && data && createPortal(<ToastViewport />, document.body)}
   </div>;
 }

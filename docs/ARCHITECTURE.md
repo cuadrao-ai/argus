@@ -66,6 +66,15 @@ and only reconciliation confirmation through MoneyService writes financial activ
 Plan proposals grant no sharing or authority to change plan currency. No separate
 ledger, draft store, OCR vendor or conversational runtime is introduced.
 
+## Business toast ownership
+
+`foundation/toasts.ts` owns the deck, deduplication, clocks and scope. The one
+`ToastViewport` at the Business root owns rendering, placement, motion, gestures
+and announcements. The dossier supplies the mounted drawer, not toast placement.
+The upload island still owns work in progress and its failures. A failed action
+with its place still visible speaks there; only an action with no place left
+uses an error toast.
+
 ## Cuadrao action and integration principles
 
 These principles constrain future assigned Cuadrao contracts. They do not declare

@@ -44,6 +44,7 @@ type Setup = { spaces?: GrantedSpace[]; notices?: BusinessNotice[]; link?: strin
 /** `link` arrives by the email link; `reload` loads the page again at the address and with the storage the last one left. */
 async function open({ spaces = [], notices = [], link, reload = false, listFails = false, acceptStatus = 200, width = 1280 }: Setup) {
   const { BusinessWorkspaceProvider, useBusiness } = await import("@/components/business-app/BusinessWorkspace");
+  const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
   const { BusinessContextCue } = await import("@/components/business-app/BusinessPanel");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
@@ -116,7 +117,7 @@ async function open({ spaces = [], notices = [], link, reload = false, listFails
   let left = false;
   const leave = async () => { if (!left) await act(async () => root.unmount()); left = true; };
   cleanups.push(async () => { await leave(); forgetPendingInvite(); clearToasts(); synchronizeBusinessAccount(null); });
-  await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><BusinessWorkspaceProvider source={source as never} userId="bell-person"><Probe /></BusinessWorkspaceProvider></BusinessConsentTestProvider></I18nextProvider>));
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><ToastBoundary><BusinessWorkspaceProvider source={source as never} userId="bell-person"><Probe /></BusinessWorkspaceProvider></ToastBoundary></BusinessConsentTestProvider></I18nextProvider>));
   const until = async (ready: () => boolean, what: string) => {
     for (let turn = 0; turn < 200 && !ready(); turn += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
     if (!ready()) throw new Error(`never happened: ${what}`);
