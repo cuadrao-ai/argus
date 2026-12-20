@@ -98,7 +98,12 @@ from argus.domain.business.contracts.facts import (
 from argus.domain.business.dgii_snapshot import account_types
 from argus.domain.business.dgii_validation import purchase_calculated
 from argus.domain.business.document_type import DocumentType, direction, kind_disagrees
-from argus.domain.business.fact_blockers import blockers, comprobante_type, record_note
+from argus.domain.business.fact_blockers import (
+    account_blocker,
+    blockers,
+    comprobante_type,
+    record_note,
+)
 from argus.domain.business.fiscal_identity import identity_digits
 from argus.domain.business.people import (
     actor_ids,
@@ -417,6 +422,13 @@ def workflow_blockers(
         (event.resolution.get("business") or {}).get("document_type", "recibo"), facts
     ):
         blocked.append(Blocker(code="activity_kind_unsupported", field="kind"))
+    expense = isinstance(facts.kind, Known) and facts.kind.value == "expense"
+    if event.state == "open" and expense:
+        # Only an open expense waits for an account approval may record on: a
+        # recorded one keeps the account it was written to.
+        held = account_blocker(facts, accounts)
+        if held is not None:
+            blocked.append(held)
     if any(
         q.state in {"open", "owner_does_not_know", "waiting_for_window"}
         for q in questions

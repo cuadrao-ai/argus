@@ -6,8 +6,9 @@ import pytest
 from argus.domain.business.actions.approval import _money_request
 from argus.domain.business.actions.dossier import blockers
 from argus.domain.business.authority import ActionError
-from argus.domain.business.contracts.dossier import AccountChoice
+from argus.domain.business.contracts.dossier import AccountChoice, Blocker
 from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts
+from argus.domain.business.fact_blockers import account_blocker
 from faker import Faker
 
 
@@ -37,6 +38,12 @@ def _facts(kind: str = "income", funding: dict | None = None) -> BusinessFacts:
             ),
             "business_share": _known({"kind": "all"}),
         }
+    )
+
+
+def facts_account(facts: BusinessFacts) -> AccountChoice:
+    return AccountChoice(
+        id=facts.funding.value.account_id, nickname=None, type="cash", currency="DOP"
     )
 
 
@@ -106,15 +113,20 @@ def test_income_readiness_requires_scoped_liquid_matching_currency_account() -> 
     assert _blockers(expense, "credit_card") == []
 
 
-def test_an_expense_from_an_account_approval_refuses_is_held() -> None:
+def test_an_account_approval_cannot_record_on_holds_an_expense() -> None:
     expense = _facts("expense")
+    account = facts_account(expense)
 
-    assert {(item.code, item.field) for item in _blockers(expense, currency="USD")} == {
-        ("import_currency_mismatch", "funding")
-    }
-    assert {(item.code, item.field) for item in blockers(expense, ())} == {
-        ("business_record_not_found", "funding")
-    }
+    assert account_blocker(expense, (account,)) is None
+    assert account_blocker(expense, ()) == Blocker(
+        code="business_record_not_found", field="funding"
+    )
+    assert account_blocker(
+        expense, (account.model_copy(update={"currency": "USD"}),)
+    ) == Blocker(code="import_currency_mismatch", field="funding")
+    assert account_blocker(
+        expense, (account.model_copy(update={"type": "other_debt"}),)
+    ) is None
 
 
 def test_income_money_request_uses_receiving_business_account_only() -> None:
