@@ -719,3 +719,13 @@ body[data-workspace-bounded] [data-workspace-canvas] {
 :root.dark[data-amounts-hidden="true"] .cuadrao-amount {
   --cuadrao-amount-blur-ink: rgba(255, 255, 255, 0.6);
 }
+
+/* Native popovers paint above author layers, including the shared toast deck. */
+:where([data-floating-layer]) {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  color: inherit;
+  overflow: auto;
+}

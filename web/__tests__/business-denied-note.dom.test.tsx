@@ -43,8 +43,13 @@ async function mountReview(typedNotes: boolean, onCapture: (body: string) => voi
   const es = (await import("@/public/locales/es-419/common.json")).default;
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: es } }, interpolation: { escapeValue: false } });
+  const { getChosenGrant, setChosenGrant } = await import("@/lib/business-grant");
+  const previousGrant = getChosenGrant();
+  const grant = "00000000-0000-4000-8000-000000000033";
+  setChosenGrant(grant);
   const context = (typedNotesAvailable: boolean) => ({
     source: liveBusinessDataSource,
+    chosen: { grant_id: grant },
     reload: () => undefined,
     records: { inbox: [], notes: [], notesError: false, notesTruncated: false, error: false, workspace: { typed_notes_available: typedNotesAvailable } },
     openPanel: () => undefined,
@@ -60,7 +65,7 @@ async function mountReview(typedNotes: boolean, onCapture: (body: string) => voi
   const render = async (element: ReactElement, typedNotesAvailable = typedNotes) => { await act(async () => { root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context(typedNotesAvailable)}>{element}</BusinessContext.Provider></I18nextProvider>); }); await settle(); };
   const review = <Review draftId={dossier.draft_id} />;
   await render(review);
-  return { act, settle, button, render, review, ManualCaptureDialog, unmount: async () => { await act(async () => root.unmount()); host.remove(); } };
+  return { act, settle, button, render, review, ManualCaptureDialog, unmount: async () => { await act(async () => root.unmount()); host.remove(); setChosenGrant(previousGrant); } };
 }
 
 test("the dossier offers Agregar nota only when the server says typed notes are on", async () => {

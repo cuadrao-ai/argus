@@ -1354,6 +1354,13 @@ from those local rows; joined remains zero. Closing and reopening preserves rows
 while ProfileMenu remains mounted. Reloading or remounting clears them. Real delivery,
 recipient acceptance, durable history, and pilot admission remain backend work.
 
+### Floating layers
+
+An anchored overlay opens in the top layer, above content and the toast deck.
+It flips when it would run out of room and stays inside the viewport, without
+moving the anchor's content. The dossier's problem jump washes the target for
+2.4 seconds without changing its stacking order; the wash clears at the end.
+
 ### Toasts and saves
 
 - One presenter, bottom center. Desktop: 360px wide, 24px above the bottom.

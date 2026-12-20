@@ -72,6 +72,7 @@ cd web && bun run lint && bun test && bun run build
 cd marketing && bun run lint && bun run typecheck && bun test && bun run build
 ```
 
+- The UI interaction suite runs on web UI changes; every new floating layer (dialog, menu, listbox, tooltip or popover) joins its test table or CI fails.
 - Web tests never hand a DOM node to an assertion, because a failed one prints without end. Compare first:
   `assert.ok(a === b, "...")`. `bun run lint` refuses the rest. Every `bun test` in `web/` stops at the
   memory ceiling in `web/__tests__/memory-ceiling-worker.ts`.

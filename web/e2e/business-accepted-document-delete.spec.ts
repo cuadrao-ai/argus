@@ -6,26 +6,33 @@ import { atMidMonth, installReceiptBusiness } from "./support/business-receipt-f
 
 /** Deliberately overlap an already open overlay with the live card without
  * changing either layer. Some anchors normally open far from the bottom. */
-async function expectOverlayAboveToast(overlay: Locator) {
+async function expectOverlayAboveToast(overlay: Locator, nested = false) {
   await expect(overlay).toBeVisible();
   // A loading popover can change size on the first frame. Sample its current
   // geometry until both layers share the same point in one settled frame.
-  await expect.poll(() => overlay.evaluate(async panel => {
+  await expect.poll(() => overlay.evaluate(async (panel, nested) => {
     const card = document.querySelector<HTMLElement>('[data-testid="toast"]')!;
     const old = panel.getAttribute("style");
+    // Put the anchor below the toast's stacking context. A child z-index alone cannot escape it.
+    const header = nested ? panel.closest("header") : null;
+    const oldHeader = header?.getAttribute("style");
     const toast = card.getBoundingClientRect();
     const box = panel.getBoundingClientRect();
     const x = toast.x + toast.width / 2;
     const y = toast.y + toast.height / 2;
     try {
+      header?.style.setProperty("z-index", "1", "important");
       panel.style.setProperty("transform", `translate(${x - box.x - box.width / 2}px, ${y - box.y - box.height / 2}px)`, "important");
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       const stack = document.elementsFromPoint(x, y);
       return { overlay: panel.contains(stack[0]), toast: stack.some(element => card.contains(element)), hit: stack[0]?.tagName };
     } finally {
       if (old === null) panel.removeAttribute("style"); else panel.setAttribute("style", old);
+      if (header) {
+        if (oldHeader == null) header.removeAttribute("style"); else header.setAttribute("style", oldHeader);
+      }
     }
-  })).toMatchObject({ overlay: true, toast: true });
+  }, nested)).toMatchObject({ overlay: true, toast: true });
 }
 
 for (const width of [1280, 1024]) test(`an accepted record can be deleted, undone, and restored from Eliminados at ${width}px`, async ({ page }, testInfo) => {
@@ -150,8 +157,12 @@ for (const width of [1280, 1024]) test(`an accepted record can be deleted, undon
     await page.keyboard.press("Escape");
     const bell = page.getByTestId("business-notifications-trigger");
     await bell.click();
-    await expectOverlayAboveToast(page.getByTestId("business-notifications-popover"));
-    await bell.click();
+    const notices = page.getByTestId("business-notifications-popover");
+    await expectOverlayAboveToast(notices);
+    await expectOverlayAboveToast(notices, true);
+    await page.keyboard.press("Escape");
+    await expect(notices).toBeHidden();
+    await expect(bell).toBeFocused();
     await page.getByTestId("business-switcher").getByRole("button").click();
     await expectOverlayAboveToast(page.getByRole("menu"));
     await page.keyboard.press("Escape");
