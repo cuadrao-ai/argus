@@ -294,8 +294,8 @@ def test_a_shared_rnc_and_ncf_is_one_comprobante_whatever_was_stored(actions):
         assert (stays.basis, stays.decisions) == ("fiscal_number", ("same_purchase",))
     standings = _standings(service, context, first, second)
     assert {draft_id: s.repeated for draft_id, s in standings.items()} == {
-        first: True,
-        second: True,
+        first: "open",
+        second: "open",
     }
     assert set(_listo(service, context, first, second).values()) == {"duplicate"}
     assert _approve(service, context, first).outcome == "applied"
@@ -356,7 +356,7 @@ def test_readiness_and_approval_read_one_comprobante_identity(
     else:
         _settled_before(service, context, second, first)
     assert _approve(service, context, first).outcome == "applied"
-    held = _standings(service, context, second)[second].repeated
+    held = _standings(service, context, second)[second].repeated == "recorded"
     offered = {
         (c.draft_id, c.basis)
         for c in service.dossier(context, second).duplicate_candidates

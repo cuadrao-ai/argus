@@ -619,12 +619,14 @@ def test_a_second_approval_of_one_purchase_comprobante_is_refused_by_the_databas
     actions, monkeypatch
 ):
     from argus.domain.business.actions import approval as approval_module
+    from argus.domain.business.actions import dossier
 
-    # With the approval's own read switched off, only the index stands between
+    # With the approval's own reads switched off, only the index stands between
     # two approvals of one supplier's comprobante.
     monkeypatch.setattr(
         approval_module, "require_distinct_fiscal_document", lambda *_: None
     )
+    monkeypatch.setattr(dossier, "repeated_comprobantes", lambda tx, events: {})
     service, context = actions
     first, version = receipt_draft(service, context, colmado(), "DOP")
     assert approve(

@@ -552,9 +552,9 @@ def test_one_comprobante_on_two_receipts_needs_a_person_on_both(rig) -> None:  #
         422,
         "duplicate_comprobante",
     )
-    # A list takes no gap, so the repeat is refused for its gap first.
     [result] = _approve_many(rig, [_named(rig, second)]).json()["results"]
-    assert (result["outcome"], result["code"]) == ("refused", "not_listo")
+    assert (result["outcome"], result["code"]) == ("refused", "duplicate_comprobante")
+    assert result["existing_record_id"] == _named_draft(rig, first)
 
 
 def test_a_sale_with_the_same_comprobante_is_no_repeat_of_a_purchase(rig) -> None:  # noqa: ANN001
