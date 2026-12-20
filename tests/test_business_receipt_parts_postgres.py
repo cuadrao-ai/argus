@@ -162,6 +162,28 @@ def test_joining_reads_both_files_once_and_that_reading_is_the_record(rig):
     assert _part_actions(got) == ["joined"]
 
 
+def test_a_repeat_of_a_joined_record_points_at_the_file_bandeja_shows(rig):
+    receipts, drafts = _pair(rig)
+    kept = drafts[0]
+    inbox._set_read(rig, 77, {})
+    assert _join(rig, [drafts[1], kept]).json()["draft_id"] == kept
+    # Storage now holds the joined part before the record's own file: no
+    # storage or plan order may choose which file the repeat points at.
+    with inbox.Connection.connect(inbox.shared.DSN) as db:
+        db.execute(
+            "update public.business_draft_sources set created_at=created_at"
+            " where draft_id=%s and not receipt_part",
+            (kept,),
+        )
+    inbox._set_read(rig, 77, {"ncf": "B0100000079"})
+    repeat = inbox._upload(rig, inbox.RECEIPT + b"same facts as the joined purchase").json()["id"]
+
+    rows = {row["id"]: row for row in _rows(rig)}
+    assert set(rows) == {receipts[0], repeat}
+    assert rows[repeat]["attention"] == "duplicate"
+    assert rows[repeat]["duplicate_of"] == receipts[0], (rows[repeat]["duplicate_of"], receipts)
+
+
 def test_no_value_of_an_earlier_reading_stays_and_a_typed_one_does(rig):
     first, second = inbox._read(rig), inbox._read(rig)
     kept, other = (inbox._named_draft(rig, receipt) for receipt in (first, second))

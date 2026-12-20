@@ -456,7 +456,8 @@ def linked_drafts(
         "   select s2.connection_id from public.business_draft_sources l2"
         "   join public.business_sources s2 on s2.id=l2.source_id and s2.space_id=l2.space_id"
         "   where l2.space_id=e.owner_space_id and l2.draft_id=(e.possible_duplicates)[1]"
-        f"   and s2.connection_id is not null and {own_source_sql('s2')} limit 1"
+        f"   and s2.connection_id is not null and {own_source_sql('s2')}"
+        "   order by l2.receipt_part,s2.received_at,s2.id limit 1"
         " ) o on true"
         + MARKER_JOIN
         + " where s.space_id=%s and s.connection_id = any(%s) and e.user_id=%s"
