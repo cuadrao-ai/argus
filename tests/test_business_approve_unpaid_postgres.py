@@ -617,7 +617,9 @@ def test_a_credit_number_read_as_a_purchase_or_a_sale_stays_account_only(
     assert dossier["blockers"] == [{"code": "fact_required", "field": "funding"}]
     refused = _approve(world, draft, dossier["version"], kind)
     assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "fact_required"
+    context = refused.json()["context"]
+    assert refused.json()["code"] == "not_listo"
+    assert "blocked" in context["gaps"] and "blocked" not in context["confirmable"]
     assert _counts(world) == (0, 0, 0)
 
 
@@ -633,5 +635,6 @@ def test_income_stays_refused_on_the_owners_money(world) -> None:  # noqa: ANN00
     ]
     refused = _approve(world, draft, dossier["version"], "income")
     assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "business_funding_unsupported"
+    assert refused.json()["code"] == "not_listo"
+    assert "blocked" in refused.json()["context"]["gaps"]
     assert _counts(world) == (0, 0, 0)
