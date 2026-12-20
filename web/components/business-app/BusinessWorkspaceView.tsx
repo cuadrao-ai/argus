@@ -127,7 +127,7 @@ export default function BusinessWorkspaceView() {
   }, [currentUserId, recovery]);
   useEffect(() => {
     if (!ready || !recovery?.takeLogoutFailure()) return;
-    showToast({ kind: "error", text: t("settings.logout_toast_error"), action: { label: t("common.retry"), run: onLogout } });
+    showToast({ kind: "error", text: t("settings.logout_toast_error"), scope: "session", action: { label: t("common.retry"), run: onLogout } });
   }, [onLogout, ready, recovery, t]);
   const profilePhoto = activeProfilePhoto(account?.user);
   const avatar = (size: 32 | 40) => <Avatar key={profilePhoto} name={profileAvatarName(account?.user)} src={profilePhoto} version={account?.user.photo_version} theme={account?.user.avatar_theme} size={size} testId={size === 40 ? "header-avatar" : undefined} />;

@@ -44,7 +44,7 @@ const ALLOWED: Record<string, Record<string, string>> = {
   "components/business-app/BusinessWorkspace.tsx": {
     'chosenGrant ? space.grant_id === chosenGrant : space.role === "owner"': "with no grant chosen, the person's own Business",
     'listed.find(space => space.role === "owner")?.grant_id': "the person's own Business opens first",
-    'if (!chosen || chosen.role === "owner") return;': "the owner holds no grant whose access notice to mark seen",
+    'if (!granted || granted.role === "owner") return;': "the owner holds no grant whose access notice to mark seen",
   },
   "components/business-app/ReceiptMarksCard.tsx": {
     'const owner = !chosen || chosen.role === "owner"': "the owner reads who answered; the answer itself is gated on the dossier's capabilities",

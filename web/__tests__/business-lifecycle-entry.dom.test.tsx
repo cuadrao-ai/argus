@@ -112,11 +112,7 @@ test("close export uses only server windows for the selected Business and resume
     assert.deepEqual(exported.map(call => call.query), ["?start=2024-01-01&end=2024-12-31", "?start=2025-01-01&end=2025-12-31", "?start=2025-01-01&end=2025-12-31"]);
     assert.ok(exported.every(call => call.grant === businesses[1].grant_id && call.method === "GET"));
     assert.deepEqual(saved, [PACKAGE_NAMES["2024-01-01"], PACKAGE_NAMES["2025-01-01"]]);
-    // The same toast as Exportar registros: the same bytes again, never a second request.
-    const toast = document.querySelector('[data-testid="toast"]');
-    assert.ok(toast?.textContent?.includes("Listo. Revisa tus descargas."));
-    await act(async () => button("Descargar de nuevo").click());
-    assert.deepEqual(saved.slice(2), [PACKAGE_NAMES["2025-01-01"]]);
+    assert.equal(document.querySelectorAll('[data-testid="toast"]').length, 0);
     assert.equal(view.calls.filter(call => call.path.endsWith("/business/exports")).length, 3);
     assert.ok(document.querySelector('[data-testid="toast"]') === null);
     const downloaded = () => [...document.querySelectorAll('[data-testid="business-close-period"]')].map(row => row.getAttribute("data-status"));

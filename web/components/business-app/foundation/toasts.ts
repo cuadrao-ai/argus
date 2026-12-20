@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 /** A failure speaks here only when its original surface is gone. */
 export type ToastKind = "info" | "success" | "error";
 export type ToastAction = { label: string; run: () => void };
-export type ToastInput = { kind: ToastKind; text: string; action?: ToastAction; scope?: string };
+export type ToastInput = { kind: ToastKind; text: string; } & ({ action: ToastAction; scope: string } | { action?: undefined; scope?: string });
 export type Toast = ToastInput & { id: number };
 export type ToastExit = { toast: Toast; reason: "dismiss" | "overflow"; index: number; until: number };
 

@@ -9,7 +9,9 @@ import { useBusiness } from "./BusinessWorkspace";
 import { RECORD_SAVED, useWorkspaceChanged } from "./workspace-changes";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { SURFACE_CARD } from "./foundation/surfaces";
-import { dismissToast, showToast } from "./foundation/toasts";
+import { useShownRecord } from "./useShownRecord";
+import { recordToastScope, retryUndo, showPurged, showUndoFailed } from "./foundation/toast-outcomes";
+import { clearToastScope, showToast } from "./foundation/toasts";
 import { MenuCheckItem, useCloseMoreMenu } from "./ReceiptReviewFooter";
 import { Switch } from "@/components/ui/Switch";
 
@@ -33,13 +35,11 @@ export function useReceiptMarksActions({ dossier, busy = false, onBusyChange, on
   const { t } = useTranslation();
   const { source } = useBusiness();
   const changed = useWorkspaceChanged();
-  const [undoToast, setUndoToast] = useState<number | null>(null);
+  const scope = dossier ? recordToastScope(dossier.draft_id, dossier.version) : null;
+  const shown = useShownRecord(scope ?? "");
   useEffect(() => {
-    if (busy && undoToast !== null) dismissToast(undoToast);
-  }, [busy, undoToast]);
-  useEffect(() => () => {
-    if (undoToast !== null) dismissToast(undoToast);
-  }, [dossier?.draft_id, undoToast]);
+    if (busy && scope) clearToastScope(scope);
+  }, [busy, scope]);
   const [working, setLocalWorking] = useState(false);
   const inFlight = useRef(false);
   const setWorking = (value: boolean) => { setLocalWorking(value); onBusyChange?.(value); };
@@ -74,6 +74,24 @@ export function useReceiptMarksActions({ dossier, busy = false, onBusyChange, on
       fail(failure, () => void run(call, failure));
     }
   });
+  const offerUndo = (record: BusinessDossier, text: string, restored: string, call: (key: string) => Promise<BusinessDossier>) => {
+    const undoScope = recordToastScope(record.draft_id, record.version);
+    const restore = retryUndo(call);
+    let offered: number | undefined;
+    const undo = () => { if (shown(undoScope)) void whileWorking(async () => {
+      try {
+        const next = await restore();
+        if (!shown(undoScope)) return;
+        onChanged(next);
+        changed(RECORD_SAVED);
+        showToast({ kind: "success", text: restored });
+      } catch (error) {
+        if (!shown(undoScope)) return;
+        if (!showPurged(t, error)) offered = showUndoFailed(t, undoScope, undo, offered);
+      }
+    }); };
+    offered = showToast({ kind: "success", text, scope: undoScope, action: { label: t("business.transactions.undo"), run: undo } });
+  };
   const disabled = busy || working;
   // Flips first; a refusal rolls the switch back and says so. A done change offers Deshacer.
   const markPersonal = async (next: boolean) => {
@@ -83,11 +101,8 @@ export function useReceiptMarksActions({ dossier, busy = false, onBusyChange, on
       const marked = await source.markPersonal(dossier.draft_id, dossier.version, next, crypto.randomUUID());
       onChanged(marked);
       changed(RECORD_SAVED);
-      setUndoToast(showToast({
-        kind: "success",
-        text: next ? t("business.marks.marked_personal", "Marked as personal. It does not count in the Business totals.") : t("business.marks.unmarked_personal", "No longer personal. It counts in the totals again."),
-        action: { label: t("business.transactions.undo", "Undo"), run: () => void run(() => source.markPersonal(dossier.draft_id, marked.version, !next, crypto.randomUUID()), t("business.marks.mark_failed", "We could not save the change. Try again.")) },
-      }));
+      const words = (on: boolean) => t(on ? "business.marks.marked_personal" : "business.marks.unmarked_personal");
+      offerUndo(marked, words(next), words(!next), key => source.markPersonal(dossier.draft_id, marked.version, !next, key));
     } catch (error) {
       fail(t("business.marks.mark_failed", "We could not save the change. Try again."), () => void once(markPersonal, next).catch(() => undefined));
       throw error;
@@ -117,11 +132,8 @@ export function useReceiptMarksActions({ dossier, busy = false, onBusyChange, on
       const typed = await source.setDocumentType(dossier.draft_id, dossier.version, type(next), key);
       onChanged(typed);
       changed(RECORD_SAVED);
-      setUndoToast(showToast({
-        kind: "success",
-        text: next ? t("business.marks.marked_sale") : t("business.marks.marked_purchase"),
-        action: { label: t("business.transactions.undo", "Undo"), run: () => void run(() => source.setDocumentType(dossier.draft_id, typed.version, type(!next), crypto.randomUUID()), failed) },
-      }));
+      const words = (on: boolean) => t(on ? "business.marks.marked_sale" : "business.marks.marked_purchase");
+      offerUndo(typed, words(next), words(!next), key => source.setDocumentType(dossier.draft_id, typed.version, type(!next), key));
     } catch (error) {
       fail(failed, () => void once((value) => markSale(value, key), next).catch(() => undefined));
       throw error;

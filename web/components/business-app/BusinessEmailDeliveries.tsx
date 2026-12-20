@@ -21,7 +21,7 @@ import { Settle } from "./business-skeletons";
 import { canManageBusiness, cardClass, primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { CopyButton, useCopyLabels, WrappingAddress } from "./foundation/CopyButton";
 import { EmptyState } from "./foundation/EmptyState";
-import { showToast } from "./foundation/toasts";
+import { showGone } from "./foundation/toast-outcomes";
 import BusinessEmailAliasPreview, {useReceptionPreview} from "@/app/design-workspace/BusinessEmailAliasPreview";
 import { resolveLanguage } from "@/lib/language-features";
 
@@ -311,7 +311,7 @@ function AvailableEmailRecord({ emailId }: { emailId: string }) {
       return;
     }
     openPanel({ kind: "inbox" });
-    showToast({ kind: "info", text: t("business.email.not_found", "We couldn't find this email.") });
+    showGone(t, "email", { error });
   });
   // An email still moving is asked for again a few times, as the list does; a retry asks afresh with the panel kept.
   useEffect(() => {

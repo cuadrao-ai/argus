@@ -52,6 +52,7 @@ for (const width of [1280, 1024]) test(`an accepted record can be deleted, undon
   record.attachment_sources = [{ source_id: draftId, receipt_id: receiptId, filename: "factura.pdf", media_type: "application/pdf", source_available: true, download_available: true }];
   reports.records.splice(0, reports.records.length, record, reports.records[5]);
   let deleted = false;
+  const undoKeys: string[] = [];
   const deletion = {
     actor: { actor_id: "30000000-0000-4000-8000-000000000001", display_name: "Ana Peña", shown_as: "name" },
     at: now, purge_at: purgeAt, key: "delete-test", previous_state: { state: "accepted", group: null },
@@ -97,6 +98,13 @@ for (const width of [1280, 1024]) test(`an accepted record can be deleted, undon
       if (action === "delete" || action === "restore") {
         expect(request.method()).toBe("POST");
         expect(request.headers()["idempotency-key"]).toBeTruthy();
+        if (action === "restore" && undoKeys.length < 3) {
+          undoKeys.push(request.headers()["idempotency-key"]);
+          if (undoKeys.length < 3) return route.fulfill({
+            status: undoKeys.length === 1 ? 503 : 409,
+            json: { code: undoKeys.length === 1 ? "service_unavailable" : "stale_version" },
+          }).then(() => null);
+        }
         deleted = action === "delete";
         if (deleted) reports.records.splice(reports.records.indexOf(record), 1);
         else reports.records.unshift(record);
@@ -144,7 +152,17 @@ for (const width of [1280, 1024]) test(`an accepted record can be deleted, undon
   await deleteRecord();
   await page.screenshot({ path: testInfo.outputPath("accepted-delete-undo.png"), animations: "disabled" });
   await toast.getByRole("button", { name: "Deshacer", exact: true }).click();
+  const failedUndo = toast.getByRole("alert").filter({ hasText: "No pudimos deshacerlo." });
+  await expect(failedUndo).toHaveCount(1);
+  if (process.env.TOAST_EVIDENCE_DIR) await page.screenshot({
+    path: join(process.env.TOAST_EVIDENCE_DIR, `record-undo-error-${width}-${theme}.png`), animations: "disabled",
+  });
+  await failedUndo.getByRole("button", { name: "Reintentar" }).click();
+  await expect(failedUndo).toHaveCount(1);
+  await failedUndo.getByRole("button", { name: "Reintentar" }).click();
   await expect(recordRow).toBeVisible();
+  expect(undoKeys[1]).toBe(undoKeys[0]);
+  expect(undoKeys[2]).not.toBe(undoKeys[1]);
 
   if (width === 1024) {
     const views = page.getByRole("button", { name: "Vistas", exact: true });
@@ -237,6 +255,7 @@ for (const width of [1440, 390]) test.describe(`Eliminados at ${width}px`, () =>
 });
 
 test("two receipts join and separate; adding a file only confirms the part was saved", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const first = "rcpt-need-info";
   const second = "rcpt-need-info-two";
   const draftId = dossierFixtureIds.ready;
@@ -327,6 +346,15 @@ test("two receipts join and separate; adding a file only confirms the part was s
   await partPanel.locator('input[type="file"]:not([capture])').setInputFiles({ name: "parte.png", mimeType: "image/png", buffer: Buffer.from("synthetic file") });
   const toast = page.getByTestId("toast-viewport");
   await expect(toast).toContainText("Parte agregada.");
+  if (process.env.TOAST_EVIDENCE_DIR) {
+    const partToast = toast.getByTestId("toast").filter({ hasText: "Parte agregada." });
+    await expect(partToast).toBeVisible();
+    await expect.poll(() => partToast.evaluate(element => document.elementsFromPoint(
+      element.getBoundingClientRect().left + element.clientWidth / 2,
+      element.getBoundingClientRect().top + element.clientHeight / 2,
+    ).some(hit => element === hit || element.contains(hit)))).toBe(true);
+    await page.screenshot({ path: join(process.env.TOAST_EVIDENCE_DIR, "part-upload-finished.png") });
+  }
   await expect(toast.getByText("Deshacer")).toHaveCount(0);
   expect([joins, separations, attachments]).toEqual([1, 1, 1]);
 });

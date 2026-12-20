@@ -27,7 +27,7 @@ import { ReceiptReadingOption, useReceiptReading } from "./ReceiptReadingControl
 import { CopyButton, WrappingAddress, useCopyLabels } from "./foundation/CopyButton";
 import { CHANNEL_ICON } from "./foundation/channel-icons";
 import { EmptyState } from "./foundation/EmptyState";
-import { showToast } from "./foundation/toasts";
+import { BUSINESS_VISIT_TOAST_SCOPE, showRepeatedToast } from "./foundation/toast-outcomes";
 import { enteredIn, getChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
 import { useForwardAddress } from "./useForwardAddress";
 import { useInputCapabilities } from "./useInputCapabilities";
@@ -184,7 +184,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
       restoreInFlight.current = false;
       setRestoring(false);
     }
-    if (restored.length > 0) showToast({ kind: "success", text: t("business.document_delete.restored"), action: { label: t("business.document_delete.view"), run: () => openPanel(view === "receipt" ? { kind: "receipt", receiptId: restored[0], list: "inbox" } : { kind: "inbox" }) } });
+    if (restored.length > 0) showRepeatedToast("document-restore", { kind: "success", text: t("business.document_delete.restored"), scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.document_delete.view"), run: () => openPanel(view === "receipt" ? { kind: "receipt", receiptId: restored[0], list: "inbox" } : { kind: "inbox" }) } });
   };
   const renderRow = (item: ReceiptUpload) => {
     const restoreFailure = item.status === "saved" && "receipt" in item ? restoreFailures.get(item.receipt.id) : undefined;

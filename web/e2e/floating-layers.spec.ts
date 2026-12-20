@@ -452,3 +452,68 @@ for (const mark of ["personal", "sale"] as const) {
     expect(writes).toBe(1);
   });
 }
+
+for (const mark of ["personal", "sale"] as const) {
+  test(`Más Undo: a failed ${mark} undo retries the same change outside the menu`, async ({ page }, testInfo) => {
+    const draft = dossierFixtureIds.fiscalDeclared;
+    const keys: string[] = [];
+    await open(page, draft, { override: (parts, route, source) => {
+      const request = route.request();
+      if (parts.join("/") !== `drafts/${draft}/${mark === "sale" ? "review" : "personal"}` || request.method() === "GET") return;
+      keys.push(request.headers()["idempotency-key"]);
+      if (keys.length === 2) return route.fulfill({ status: 503, json: { code: "service_unavailable" } }).then(() => null);
+      const { version, document_type, personal } = request.postDataJSON();
+      return mark === "sale" ? source.setDocumentType(draft, version, document_type) : source.markPersonal(draft, version, personal, "test-mark");
+    } });
+    await moreTrigger(page).click();
+    await page.getByTestId(`receipt-mark-${mark}`).click();
+    if (mark === "sale") await page.getByRole("alertdialog").getByRole("button", { name: "Guardar" }).click();
+    if (await morePopup(page).isVisible()) await page.keyboard.press("Escape");
+    const deck = page.getByTestId("toast-viewport");
+    await deck.getByRole("button", { name: "Deshacer", exact: true }).click();
+    const failure = deck.getByRole("alert").filter({ hasText: "No pudimos deshacerlo." });
+    await expect(failure).toHaveCount(1);
+    await expect(morePopup(page)).toBeHidden();
+    if (process.env.TOAST_EVIDENCE_DIR) await page.screenshot({
+      path: `${process.env.TOAST_EVIDENCE_DIR}/${mark}-undo-error-${testInfo.project.name}.png`, animations: "disabled",
+    });
+    await failure.getByRole("button", { name: "Reintentar", exact: true }).click();
+    await expect.poll(() => keys.length).toBe(3);
+    expect(keys[2]).toBe(keys[1]);
+    await expect(failure).toHaveCount(0);
+  });
+}
+
+test("the dossier footer stays clickable while an Undo error toast is visible", async ({ page }, testInfo) => {
+  test.skip(!["drawer", "phone"].includes(testInfo.project.name), "Exercise the minimum desktop drawer and the phone.");
+  if (testInfo.project.name === "phone") await page.setViewportSize({ width: 390, height: 812 });
+  const draft = dossierFixtureIds.fiscalDeclared;
+  let writes = 0;
+  await open(page, draft, { override: (parts, route, source) => {
+    if (parts.join("/") !== `drafts/${draft}/review` || route.request().method() === "GET") return;
+    if (++writes === 2) return route.fulfill({ status: 503, json: { code: "service_unavailable" } }).then(() => null);
+    const { version, document_type } = route.request().postDataJSON();
+    return source.setDocumentType(draft, version, document_type);
+  } });
+  await moreTrigger(page).click();
+  await page.getByTestId("receipt-mark-sale").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Guardar" }).click();
+  if (await morePopup(page).isVisible()) await page.keyboard.press("Escape");
+  const deck = page.getByTestId("toast-viewport");
+  await deck.getByRole("button", { name: "Deshacer", exact: true }).click();
+  const failure = deck.getByRole("alert").filter({ hasText: "No pudimos deshacerlo." });
+  await expect(failure).toBeVisible();
+
+  const accept = page.getByTestId("receipt-review-footer").getByRole("button", { name: /^Aceptar(?: |$)/ });
+  await expectTopLayer(moreTrigger(page));
+  await expectTopLayer(accept);
+  if (process.env.TOAST_EVIDENCE_DIR) await page.screenshot({
+    path: `${process.env.TOAST_EVIDENCE_DIR}/toast-above-footer-${page.viewportSize()?.width}.png`, animations: "disabled",
+  });
+
+  await moreTrigger(page).click();
+  await expect(morePopup(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await accept.click({ trial: true });
+  await expect(failure).toBeVisible();
+});
