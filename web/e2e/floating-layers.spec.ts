@@ -348,6 +348,7 @@ test("Más recovery: the note editor retains its error and same-request retry", 
   await expect(dialog.getByRole("alert")).toContainText("No pudimos confirmar");
   await expect(note).toHaveValue(text);
   const retry = dialog.getByRole("button", { name: "Reintentar la misma nota" });
+  await retry.scrollIntoViewIfNeeded();
   await expectTopLayer(retry);
   await retry.click();
   await expect(dialog).toBeHidden();
@@ -395,9 +396,9 @@ test("Más recovery: Agregar otra parte keeps the upload failure and retry", asy
   await dialog.locator('input[type="file"]:not([capture])').setInputFiles({
     name: "parte-sintetica.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-synthetic"),
   });
-  const failure = dialog.getByTestId("server-error-screen");
-  await expect(failure).toContainText("Algo salió mal de nuestro lado.");
-  const retry = failure.getByRole("button", { name: "Intentar de nuevo", exact: true });
+  const failure = dialog.getByRole("alert").filter({ hasText: "No pudimos cargar todo el contenido." });
+  await expect(failure).toBeVisible();
+  const retry = failure.getByRole("button", { name: "Reintentar", exact: true });
   await retry.scrollIntoViewIfNeeded();
   await expectTopLayer(retry);
   await retry.click();

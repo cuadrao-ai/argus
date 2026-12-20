@@ -384,7 +384,11 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
           />
 
         {isPart ? (
-          failed?.status === "failed" && failed.partFailure ? <p role="alert" className={DANGER}>{t([failed.partFailure, "business.reception_preview.error"])}</p>
+          failed?.status === "failed" && failed.partFailure ? <div role="alert" className={DANGER}>
+            <p>{t([failed.partFailure, "business.reception_preview.error"])}</p>
+            {failure === "server" || failure === "unavailable" || failure === "offline"
+              ? <button type="button" className={intakeLinkClass} onClick={() => queue.retry(failed.key)}>{t("common.retry")}</button> : null}
+          </div>
           : batch.attention.length ? <ul className="shrink-0">{batch.attention.map(renderRow)}</ul> : null
         ) : <>
         <section className={`${CARD} pr-3`} aria-label={t("business.intake.options_label")} data-testid="intake-options">

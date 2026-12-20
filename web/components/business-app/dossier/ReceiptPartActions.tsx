@@ -47,7 +47,7 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
       if (failure === STALE_PART_WORD) changed(RECORD_SAVED);
       onProblem({
         text: t(failure ? [failure, "business.reception_preview.error"] : "business.reception_preview.error"),
-        ...(failure === STALE_PART_WORD ? {} : { retry: () => { if (getChosenGrant() === grant && shown(dossier.draft_id)) void separate(); } }),
+        ...(failure === STALE_PART_WORD ? {} : { retry: () => { if (getChosenGrant() === grant) void separate(); } }),
       });
     } finally {
       inFlight.current = false;
