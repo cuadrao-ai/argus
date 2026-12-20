@@ -409,7 +409,7 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
   };
   const onLoaded = useEffectEvent((expense: BusinessExpenseDetail) => {
     const target = expensePanel(expense);
-    if (target.kind === "expense") gone();
+    if (target.kind === "expense") openPanel({ kind: "transactions" });
     else openPanel({ ...target, ...(detailsCard ? { detailsCard } : {}), ...(picked ? { dossierTab: picked } : {}) });
   });
   // A record that is gone closes onto Registros, so a dead link never leaves a panel whose Reintentar cannot work.

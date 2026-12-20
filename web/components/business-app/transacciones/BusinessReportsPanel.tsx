@@ -25,7 +25,6 @@ import { cardClass, quietButtonClass } from "../business-ui";
 import { EmptyState } from "../foundation/EmptyState";
 import GuideCard from "../foundation/GuideCard";
 import { activeFilterGroups, emptyPreviewFilters, type PreviewFilters } from "./records-filter-preview-model";
-import { showToast } from "../foundation/toasts";
 import { RecordsToolbar, RecordsToolbarPending, type RecordsFilter } from "./RecordsToolbar";
 import { sameRecipe, type RecordsViews } from "./RecordsViewsPreview";
 import RecordsTypeTabs from "./RecordsTypeTabs";
@@ -81,7 +80,7 @@ function startingReport(scopeKey: string | null, initial?: ReportRequest) {
   const params = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const other = scopeKey !== null && params.has("report_scope") && params.get("report_scope") !== scopeKey;
   const saved = restoreReportLocation(other ? new URLSearchParams() : params);
-  return { ...saved, request: initial ?? (params.has("report") && !other ? saved.request : defaultRecordsReport()) };
+  return { anchor: initial ? null : saved.anchor, request: initial ?? (params.has("report") && !other ? saved.request : defaultRecordsReport()) };
 }
 
 /** A phone's heading and Agregar; from the tablet stop up the top bar holds both, also beside an open record. */
@@ -215,7 +214,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const filters = reportFiltersForUi(state.request.filters);
   const selectedPeriod = periodForUi(state.request.filters.period, periodAnswer);
   const updateUrl = (request: ReportRequest, anchor = state.anchor, push = false) => writeReportLocation(request, anchor, scopeKey, push);
-  const load = (request: ReportRequest, push = true) => { updateUrl(request, state.anchor, push); void controller.load(request); };
+  const load = (request: ReportRequest, push = true) => { void controller.load(request); updateUrl(request, controller.getSnapshot().anchor, push); };
   const { toggle: toggleFiscal, clear: clearFiscal } = useFiscalStageToggle(filters, (selection) => load(reportRequestSchema.parse({ ...state.request, filters: { ...state.request.filters, ready: selection.ready, review_stages: [] }, page: 1 })));
   useEffect(() => { updateUrl(state.request); }, [state.request, state.anchor]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -260,12 +259,6 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   useEffect(() => {
     if (upgrading) void controller.load(currentReportRequest(state.request));
   }, [controller, upgrading, state.request]);
-  // A record that left the current view says so once, in a toast; nothing above the table moves.
-  useEffect(() => {
-    if (state.load.kind !== "ready" || !state.missingAnchor || clearedByDelete) return;
-    showToast({ kind: "info", text: t("business.search.record_unavailable") });
-    controller.rememberAnchor(null);
-  }, [controller, state.load.kind, state.missingAnchor, clearedByDelete, t]);
   const recipe = (patch: Partial<ReportRequest>, push = true) => {
     if (patch.filters && patch.filters.ready !== state.request.filters.ready) clearFiscal();
     load(singleCurrency(reportRequestSchema.parse({ ...state.request, ...patch, page: 1 })), push);

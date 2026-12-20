@@ -545,17 +545,17 @@ test("a late empty-selection read cannot replace the current tab's empty state",
   assert.ok(document.querySelector('[data-testid="transacciones-records-empty"]') === null);
 });
 
-test("a record that left the view says so in a toast, never in a line above the table", async () => {
+test("a stale focus anchor does not announce that a record is gone", async () => {
   const { useToasts, clearToasts } = await import("@/components/business-app/foundation/toasts");
   clearToasts();
   (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(`http://localhost/biz?report_row=draft:${fixtureId(999)}&report_scope=synthetic-person:${fixtureId(3000)}`);
   const page = await mount();
-  function Probe() { return <output data-testid="toast-probe">{useToasts().map((toast) => `${toast.kind}:${toast.text}:${toast.action ? "action" : "no-action"}`).join("|")}</output>; }
+  function Probe() { return <output data-testid="toast-probe">{useToasts().length}</output>; }
   const { createRoot } = await import("react-dom/client");
   const host = document.createElement("div"); document.body.appendChild(host); const root = createRoot(host);
   await act(async () => root.render(<Probe />));
-  await page.settle(() => (document.querySelector('[data-testid="toast-probe"]')?.textContent ?? "").includes("Ese registro ya no está."));
-  assert.equal(document.querySelector('[data-testid="toast-probe"]')!.textContent, "info:Ese registro ya no está.:no-action");
+  await page.settle(() => document.querySelectorAll("tbody tr").length > 0);
+  assert.equal(document.querySelector('[data-testid="toast-probe"]')?.textContent, "0");
   assert.equal([...document.querySelectorAll('[data-testid="transacciones"] [role="status"]')].filter((node) => /no está disponible/.test(node.textContent ?? "")).length, 0);
   assert.doesNotMatch(document.querySelector('[data-testid="transacciones"]')!.textContent ?? "", /no está disponible/);
   await act(async () => root.unmount());

@@ -83,7 +83,7 @@ export type ReportOperation = { kind: "idle" | "busy" } | { kind: "failed"; prob
 export type ViewOperation = ReportOperation & { command?: ReportViewCommand };
 /** What one view write did: the saved view the server returned, or why it did not land. An unconfirmed write also carries `confirmed`, its outcome once a retry with its key is answered. */
 export type ViewWriteResult = { kind: "done"; view: SavedReportView | null } | { kind: "failed"; problem: ReportFailure; confirmed?: Promise<ViewWriteResult> };
-export type ReportState = Readonly<{ request: ReportRequest; load: ReportLoad; views: ViewLoad; viewOperation: ViewOperation; anchor: string | null; missingAnchor: boolean }>;
+export type ReportState = Readonly<{ request: ReportRequest; load: ReportLoad; views: ViewLoad; viewOperation: ViewOperation; anchor: string | null }>;
 export type ReportingTransport = {
   query: typeof queryBusinessReport; exportPreview: typeof previewRecordsExport; exportFile: typeof downloadRecordsExport;
   listViews: typeof listBusinessReportViews; mutateView: typeof mutateBusinessReportView;
@@ -102,7 +102,7 @@ export function createBusinessReportController(scope: ReportScope, initial = def
   const request = reportRequestSchema.parse(initial);
   const keptAnswer = cache.kept<ReportAnswer>(keptReport(request));
   const keptViews = cache.kept<SavedReportView[]>(KEPT_VIEWS);
-  let state: ReportState = { request, load: keptAnswer ? { kind: "ready", answer: keptAnswer } : { kind: "idle" }, views: keptViews ? { kind: "ready", items: keptViews } : { kind: "idle" }, viewOperation: { kind: "idle" }, anchor: null, missingAnchor: false };
+  let state: ReportState = { request, load: keptAnswer ? { kind: "ready", answer: keptAnswer } : { kind: "idle" }, views: keptViews ? { kind: "ready", items: keptViews } : { kind: "idle" }, viewOperation: { kind: "idle" }, anchor: null };
   const listeners = new Set<() => void>();
   let generation = 0;
   let queryVersion = 0;
@@ -169,7 +169,8 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       const currentGeneration = generation;
       const kept = cache.kept<ReportAnswer>(keptReport(report));
       const keep = cache.begin<ReportAnswer>(keptReport(report));
-      publish({ request: report, load: kept ? { kind: "ready", answer: kept } : { kind: "loading" }, missingAnchor: false });
+      const anchor = keptReport(report)[1] === keptReport(state.request)[1] ? state.anchor : null;
+      publish({ request: report, anchor, load: kept ? { kind: "ready", answer: kept } : { kind: "loading" } });
       try {
         const answer = await transport.query(scope, report, abort.signal);
         if (abort.signal.aborted || version !== queryVersion || currentGeneration !== generation) return;
@@ -181,7 +182,7 @@ export function createBusinessReportController(scope: ReportScope, initial = def
         // The request's layout becomes the server's upgrade of it, unless the person changed it while this answer was on its way.
         const sent = report.schema_version === 2 ? report.presentation : undefined;
         const request = sent && state.request.schema_version === 2 && state.request.presentation === sent ? { ...state.request, presentation: answer.presentation } : state.request;
-        publish({ request, load: { kind: "ready", answer }, missingAnchor: state.anchor !== null && !answer.items.some((row) => row.row_id === state.anchor) });
+        publish({ request, load: { kind: "ready", answer } });
       } catch (error) {
         if (abort.signal.aborted || version !== queryVersion || currentGeneration !== generation) return;
         const problem = reportFailure(error);
@@ -224,7 +225,7 @@ export function createBusinessReportController(scope: ReportScope, initial = def
         keep(answer);
         // A page the records no longer have opens the last one that exists.
         if (report.page > Math.max(1, answer.page_count)) { await controller.load({ ...report, page: Math.max(1, answer.page_count) }); return state.load.kind === "ready" ? [] : null; }
-        publish({ load: { kind: "ready", answer }, missingAnchor: state.anchor !== null && !answer.items.some((row) => row.row_id === state.anchor) });
+        publish({ load: { kind: "ready", answer } });
         const before = new Set(shown.items.map((row) => row.row_id));
         return answer.items.filter((row) => !before.has(row.row_id)).map((row) => row.row_id);
       } catch (error) {
@@ -234,7 +235,7 @@ export function createBusinessReportController(scope: ReportScope, initial = def
         return null;
       }
     },
-    rememberAnchor: (rowId: string | null) => publish({ anchor: rowId, missingAnchor: false }),
+    rememberAnchor: (rowId: string | null) => publish({ anchor: rowId }),
     async listViews() {
       const currentGeneration = generation;
       const version = ++viewsVersion;

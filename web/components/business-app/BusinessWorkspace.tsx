@@ -304,6 +304,11 @@ function writePanelToUrl(panel: BusinessPanelState, fromSearch = false) {
     url.searchParams.delete("email");
     url.searchParams.delete("segment");
     url.searchParams.delete("tab");
+    if (panel.kind !== "transactions" && recordList(panel) !== "transactions" && onBandeja(panel) !== undefined) {
+      url.searchParams.delete("report");
+      url.searchParams.delete("report_row");
+      url.searchParams.delete("report_scope");
+    }
     if (onBandeja(panel) === false) url.searchParams.delete(RECEPTION_VIEW_PARAM);
     if (panel.kind === "business" && panel.tab) url.searchParams.set("tab", panel.tab);
     if (panel.kind === "receipt") url.searchParams.set("receipt", panel.receiptId);
