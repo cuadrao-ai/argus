@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { getChosenGrant } from "@/lib/business-grant";
 import type { ReceiptFilePurpose } from "@/lib/business-api";
@@ -15,7 +15,7 @@ import { useShownRecord } from "../useShownRecord";
 type Edit = { kind: "note"; note: string } | { kind: "append"; file: File } | { kind: "unlink" | "restore"; sourceId: string };
 
 /** Mutations return the full dossier, including the next version and the server's restore offers. */
-export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: boolean, onChanged: (next: BusinessDossier) => void, onReadFailure: (error: unknown) => void, onUndoFailure: (error: unknown) => void) {
+export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: boolean, onBusy: (busy: boolean) => void, onChanged: (next: BusinessDossier) => void, onReadFailure: (error: unknown) => void, onUndoFailure: (error: unknown) => void) {
   const { chosen, userId, source, reload } = useBusiness();
   const changed = useWorkspaceChanged();
   const { t } = useTranslation();
@@ -29,7 +29,6 @@ export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: 
   }, [scope]);
   const identity = JSON.stringify([userId, grantId, dossier?.draft_id]);
   const shown = useShownRecord(identity);
-  const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
   const pending = useRef<{ version: number; value: string | File; kind: Edit["kind"]; key: string } | null>(null);
   const undo = useRef<{ toast: number; version: number; sourceId: string } | null>(null);
@@ -54,7 +53,7 @@ export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: 
     const command = { draftId: record.draft_id, expectedVersion: record.version, key };
     const abort = new AbortController();
     request.current = abort;
-    setBusy(true);
+    onBusy(true);
     try {
       const answer = edit.kind === "note" ? await setBusinessReportCurrentNote(scope, { ...command, note: edit.note }, abort.signal)
         : edit.kind === "append" ? await appendBusinessReportSupportingFile(scope, { ...command, file: edit.file }, abort.signal)
@@ -84,11 +83,10 @@ export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: 
       throw error;
     } finally {
       request.current = null;
-      if (shown(identity)) setBusy(false);
+      if (shown(identity)) onBusy(false);
     }
   };
   return {
-    busy,
     readFile: scope && chosen?.permissions?.includes("read") ? readFile : undefined,
     onSaveNote: scope && dossier?.note_edit_available ? (note: string) => send({ kind: "note", note }, dossier) : undefined,
     onAppend: scope && dossier?.supporting_append_available && !dossier.supporting_limit_reached ? (file: File) => send({ kind: "append", file }, dossier) : undefined,

@@ -107,14 +107,14 @@ describe("the Venta switch in Más", () => {
     } finally { await page.close(); }
   });
 
-  test("a refused change rolls the switch back and says so in Más", async () => {
+  test("a refused change rolls the switch back and says so in the dossier", async () => {
     const page = await setup("saveRefused");
     try {
       const toggle = () => page.host.querySelector<HTMLButtonElement>('[data-testid="receipt-mark-sale"]')!;
       await page.act(async () => toggle().click());
-      await page.wait(() => Boolean(page.host.querySelector('[data-testid="receipt-marks-problem"]')));
+      await page.wait(() => Boolean(page.host.querySelector('[data-testid="dossier-problem"]')));
       assert.equal(toggle().getAttribute("aria-checked"), "false");
-      assert.match(page.host.querySelector('[data-testid="receipt-marks-problem"]')!.textContent ?? "", /No pudimos guardar el cambio/);
+      assert.match(page.host.querySelector('[data-testid="dossier-problem"]')!.textContent ?? "", /No pudimos guardar el cambio/);
     } finally { await page.close(); }
   });
 

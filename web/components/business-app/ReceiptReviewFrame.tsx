@@ -132,7 +132,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
   return (
     <section aria-labelledby="receipt-review-title" data-testid="business-record-review" data-presentation="page" data-size="narrow" className={styles.scope}>
       {/* Opaque, and its shadow fills the see-through app bar above it, so the form never shows through either while it scrolls under. */}
-      <header className="sticky top-0 z-20 has-[[role=listbox]:not([hidden])]:z-[var(--cuadrao-layer-inline-overlay)] -mx-4 border-b border-[#DCE0DA] bg-[#F7F5EE] px-4 pb-3 pt-2 shadow-[0_-6rem_0_0_#F7F5EE] tablet:-mx-8 tablet:px-8 dark:border-white/10 dark:bg-[#141517] dark:shadow-[0_-6rem_0_0_#141517]">
+      <header className="sticky top-0 z-20 -mx-4 border-b border-[#DCE0DA] bg-[#F7F5EE] px-4 pb-3 pt-2 shadow-[0_-6rem_0_0_#F7F5EE] tablet:-mx-8 tablet:px-8 dark:border-white/10 dark:bg-[#141517] dark:shadow-[0_-6rem_0_0_#141517]">
         <div className="flex items-center justify-between gap-2">
           <button type="button" onClick={() => openPanel(back === "transactions" && (panel.kind === "receipt" || panel.kind === "draft" || panel.kind === "expense") ? { kind: back, cameFrom: panel } : { kind: back })} className={`flex min-h-11 items-center gap-2 rounded-full pr-3 text-[15px] text-[#56635e] ${FOCUS_RING} dark:text-white/70`}>
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
@@ -146,7 +146,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
       <div className="-mx-4 tablet:-mx-8">{body}</div>
       {footer ? (
         // The workspace region pads its bottom by 48px and sticky offsets count from inside that padding; -48px on both puts the footer on the pane's edge.
-        <div data-testid="receipt-review-footer" className="sticky bottom-[-48px] z-10 has-[[role=menu]:not([hidden])]:z-[var(--cuadrao-layer-inline-overlay)] -mx-4 -mb-12 border-t border-[#DCE0DA] bg-[#FFFEFA] px-4 py-3 tablet:-mx-8 tablet:px-6 dark:border-white/10 dark:bg-[#1f2225]">
+        <div data-testid="receipt-review-footer" className="sticky bottom-[-48px] z-10 -mx-4 -mb-12 border-t border-[#DCE0DA] bg-[#FFFEFA] px-4 py-3 tablet:-mx-8 tablet:px-6 dark:border-white/10 dark:bg-[#1f2225]">
           {footer}
         </div>
       ) : null}

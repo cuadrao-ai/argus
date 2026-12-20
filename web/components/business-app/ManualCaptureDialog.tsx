@@ -21,7 +21,7 @@ export function captureOutcomeUnknown(status: number | undefined, code: string |
 
 type Phase = "idle" | "saving" | "uncertain" | "refused";
 
-export default function ManualCaptureDialog({ isOpen, target, revision, onClose, onSaved, onPending, onRetained, onUnavailable }: {
+export function useManualCaptureDialog({ isOpen, target, revision, onClose, onSaved, onPending, onRetained, onUnavailable }: {
   isOpen: boolean;
   target?: BusinessCaptureInput["draft"];
   /** The facts revision the note is added to, as the record's history lists it; `target.version` is what the API checks. */
@@ -88,7 +88,7 @@ export default function ManualCaptureDialog({ isOpen, target, revision, onClose,
   if (!available || !isOpen) return null;
   const saving = phase === "saving";
   const displayedTarget = submittedTarget ?? target;
-  return <AdaptivePanel title={t(target ? "business.capture.append" : "business.capture.write", target ? "Add a note to this record" : "Save a note")} closeLabel={t("common.close", "Close")} onClose={() => { if (!saving) onClose(); }} width="md">
+  return <AdaptivePanel key="capture" title={t(target ? "business.capture.append" : "business.capture.write", target ? "Add a note to this record" : "Save a note")} closeLabel={t("common.close", "Close")} onClose={() => { if (!saving) onClose(); }} width="md">
     <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-4 p-5">
       <p className="text-[14px] leading-relaxed text-black/65 dark:text-white/65">{t("business.capture.help", "Save your original words for review. This creates no assistant reply and records no money movement.")}</p>
       {displayedTarget && revision !== undefined ? <p className="text-[13px] text-black/60 dark:text-white/60">{t("business.capture.target_revision", "Record revision {{version}}", { version: revision })}</p> : null}
@@ -101,4 +101,8 @@ export default function ManualCaptureDialog({ isOpen, target, revision, onClose,
       </div>
     </form>
   </AdaptivePanel>;
+}
+
+export default function ManualCaptureDialog(props: Parameters<typeof useManualCaptureDialog>[0]) {
+  return useManualCaptureDialog(props);
 }

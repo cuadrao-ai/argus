@@ -3,6 +3,8 @@
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, Info, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
+import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { SwitchIndicator, useOptimisticToggle } from "@/components/ui/Switch";
 import { secondaryButtonClass } from "./business-ui";
 import { FOCUS_RING, dangerHoverLook } from "./foundation/presentation";
@@ -15,8 +17,9 @@ const MENU_ICON = "shrink-0 text-[#56635e] dark:text-white/70";
 
 /** One action in Más: its icon, its label, 44px high. Danger is the red one, kept last. */
 export function MenuItem({ icon: Icon, label, onSelect, disabled, danger = false, testId }: { icon: LucideIcon; label: string; onSelect: () => void; disabled?: boolean; danger?: boolean; testId?: string }) {
+  const closeMenu = useCloseMoreMenu();
   return (
-    <button type="button" role="menuitem" data-testid={testId} disabled={disabled} onClick={onSelect} className={`${MENU_ROW} ${danger ? MENU_ROW_DANGER : MENU_ROW_NEUTRAL}`}>
+    <button type="button" role="menuitem" data-testid={testId} disabled={disabled} onClick={() => { closeMenu(); onSelect(); }} className={`${MENU_ROW} ${danger ? MENU_ROW_DANGER : MENU_ROW_NEUTRAL}`}>
       <Icon size={16} className={danger ? "shrink-0" : MENU_ICON} aria-hidden="true" />
       {label}
     </button>
@@ -60,8 +63,7 @@ function walkRows(event: KeyboardEvent<HTMLDivElement>) {
 /**
  * The record's less frequent actions behind one "Más" control in the footer:
  * a menu of groups, each an action or a decision, with a line between groups.
- * Its contents stay mounted while it is closed, so a change in flight inside
- * it (a Personal mark, a note) keeps its state. Escape and a click outside close it.
+ * The rows only start commands. The dossier owns commands even after Escape or an outside click closes this menu.
  * On a phone the trigger is an icon, so the footer's actions fit one row when their
  * labels are short and wrap when they are not, and the panel spans the footer instead
  * of hanging off the trigger past the screen's edge. Más sits at the footer's left, so
@@ -73,8 +75,10 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
   const host = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const { isBelowTablet } = useResponsiveLayout();
+  useFloatingLayer(open, trigger, panel, { side: "up", width: isBelowTablet ? "viewport" : undefined, onHidden: () => setOpen(false) });
   const close = () => { setOpen(false); trigger.current?.focus(); };
-  usePopover(host, open, close);
+  usePopover(host, open, (escape) => escape ? close() : setOpen(false));
   useEffect(() => {
     if (!open) return undefined;
     panel.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();
@@ -91,7 +95,7 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
         <Ellipsis className="h-5 w-5 tablet:hidden" aria-hidden="true" />
         <ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none max-tablet:hidden ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
-      <div ref={panel} id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={walkRows} className="absolute inset-x-0 bottom-full z-[var(--cuadrao-layer-inline-overlay)] mb-2 tablet:right-auto tablet:w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
+      <div ref={panel} popover="manual" data-floating-layer="" id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={walkRows} className="w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
         {shown.map((group, index) => <Fragment key={index}>{index ? <div role="separator" className="my-1.5 h-px bg-[#DCE0DA] dark:bg-white/10" /> : null}{group}</Fragment>)}
       </div>
     </div></CloseMenu.Provider>
