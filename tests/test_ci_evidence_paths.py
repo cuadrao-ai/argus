@@ -56,6 +56,17 @@ def test_evidence_workflow_paths_cover_source_inputs():
     assert problems() == []
 
 
+def test_ci_evidence_path_that_names_no_file_fails(tmp_path):
+    workflow = fixture_tree(tmp_path)
+    text = workflow.read_text().replace(
+        "      - web/**\n", "      - web/**\n      - web/components/Deleted.tsx\n"
+    )
+    workflow.write_text(text)
+    assert problems(tmp_path) == [
+        "sample-evidence.yml: path web/components/Deleted.tsx names no file"
+    ]
+
+
 def test_ci_evidence_follows_route_imports_fixtures_and_generated_pages(tmp_path):
     workflow = fixture_tree(tmp_path)
     found = dependencies(tmp_path, workflow)

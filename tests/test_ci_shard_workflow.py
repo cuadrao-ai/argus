@@ -122,7 +122,8 @@ def test_frontend_shards_let_bun_split_every_test_file() -> None:
     assert count > 1
     assert job["strategy"]["fail-fast"] is False
     assert job["strategy"]["matrix"]["shard"] == list(range(count))
-    assert job["if"] == JOBS["frontend-checks"]["if"]
+    # Web unit tests grep the whole repository, so they run on every non-docs change.
+    assert job["if"] == JOBS["backend-shards"]["if"]
     run = next(s for s in job["steps"] if s["name"] == "Run frontend tests")["run"]
     assert "set -o pipefail" in run
     assert 'bun test --shard="$((CI_SHARD_INDEX + 1))/${CI_SHARD_COUNT}"' in run
