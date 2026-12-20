@@ -66,7 +66,6 @@ describe("Business toast copy", () => {
     ["cuadrao_invitation.sent_confirmation", "Invitación enviada a {{email}}.", "Invitation sent to {{email}}."],
     ["business.review.gone", "Ese documento ya no está.", "That document is no longer here."],
     ["business.expenses.gone", "Ese gasto ya no está.", "That expense is no longer here."],
-    ["business.search.record_unavailable", "Ese registro ya no está.", "That record is no longer here."],
     ["business.email.not_found", "Ese correo ya no está.", "That email is no longer here."],
   ])("%s carries the approved words and period in both languages", (key, spanish, english) => {
     expect(translationAt(es419, key)).toBe(spanish);

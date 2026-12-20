@@ -3321,7 +3321,6 @@
       "scope_clear": "Buscar en todo el negocio",
       "scoped_label": "Buscar en {{place}}",
       "open_record": "Abrir registro",
-      "record_unavailable": "Ese registro ya no está.",
       "no_results_hint": "Busca por comercio, monto, categoría, cuenta o el texto de una nota.",
       "region": "Registros del negocio",
       "loading": "Buscando en este negocio",

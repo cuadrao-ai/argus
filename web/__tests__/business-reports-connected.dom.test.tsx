@@ -179,7 +179,9 @@ test("canonical filters normalize legacy all families and keep one currency", ()
 });
 
 test("saved views persist only recipes, rename with versions, restore page one and delete", async () => {
+  window.history.replaceState(null, "", "?report_row=draft:previous-screen");
   const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"] }, sort: "amount_desc" }) });
+  assert.equal(new URLSearchParams(window.location.search).get("report_row"), null, "an explicit starting request does not take the address anchor");
   await page.click(document.querySelector('button[aria-label="Última página"]'));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "3");
   await page.click(page.button("Vistas")); await page.click(page.button("Guardar vista actual"));
@@ -189,9 +191,13 @@ test("saved views persist only recipes, rename with versions, restore page one a
   assert.equal(saved.schema_version, 2); assert.ok(saved.presentation); assert.equal(saved.page_size, 25); assert.equal(saved.page, undefined); assert.equal(saved.totals, undefined);
   await page.type(document.querySelector('input[type="search"]')!, "pena");
   await page.settle(() => document.querySelectorAll("tbody tr").length === 1);
+  const row = document.querySelector("tbody tr[data-record-key]");
+  await page.click(row);
+  assert.equal(new URLSearchParams(window.location.search).get("report_row"), row?.getAttribute("data-record-key"));
   await page.click(page.button("Vistas")); await page.click(viewRowInOpenMenu("Mi vista"));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "1" && document.querySelectorAll("tbody tr").length === 25);
   assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')!.value, "");
+  assert.equal(new URLSearchParams(window.location.search).get("report_row"), null, "selecting a saved view changes the list, not the focus");
   await page.click(page.button("Vistas: Mi vista")); await page.click(page.button("Renombrar Mi vista"));
   await page.type(document.querySelector('input[maxlength="120"]')!, "Mi vista nueva"); await page.click(page.button("Guardar nombre"));
   await page.settle(() => page.fixture.views[0].version === 2);
@@ -545,17 +551,17 @@ test("a late empty-selection read cannot replace the current tab's empty state",
   assert.ok(document.querySelector('[data-testid="transacciones-records-empty"]') === null);
 });
 
-test("a record that left the view says so in a toast, never in a line above the table", async () => {
+test("a stale focus anchor does not announce that a record is gone", async () => {
   const { useToasts, clearToasts } = await import("@/components/business-app/foundation/toasts");
   clearToasts();
   (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(`http://localhost/biz?report_row=draft:${fixtureId(999)}&report_scope=synthetic-person:${fixtureId(3000)}`);
   const page = await mount();
-  function Probe() { return <output data-testid="toast-probe">{useToasts().map((toast) => `${toast.kind}:${toast.text}:${toast.action ? "action" : "no-action"}`).join("|")}</output>; }
+  function Probe() { return <output data-testid="toast-probe">{useToasts().length}</output>; }
   const { createRoot } = await import("react-dom/client");
   const host = document.createElement("div"); document.body.appendChild(host); const root = createRoot(host);
   await act(async () => root.render(<Probe />));
-  await page.settle(() => (document.querySelector('[data-testid="toast-probe"]')?.textContent ?? "").includes("Ese registro ya no está."));
-  assert.equal(document.querySelector('[data-testid="toast-probe"]')!.textContent, "info:Ese registro ya no está.:no-action");
+  await page.settle(() => document.querySelectorAll("tbody tr").length > 0);
+  assert.equal(document.querySelector('[data-testid="toast-probe"]')?.textContent, "0");
   assert.equal([...document.querySelectorAll('[data-testid="transacciones"] [role="status"]')].filter((node) => /no está disponible/.test(node.textContent ?? "")).length, 0);
   assert.doesNotMatch(document.querySelector('[data-testid="transacciones"]')!.textContent ?? "", /no está disponible/);
   await act(async () => root.unmount());

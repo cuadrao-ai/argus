@@ -43,6 +43,7 @@ async function openById(detail: () => Promise<BusinessExpenseDetail>) {
   const { I18nextProvider } = await import("react-i18next");
   const spanish = (await import("@/public/locales/es-419/common.json")).default;
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
+  const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
   const { default: ReceiptReviewPanel } = await import("@/components/business-app/ReceiptReviewPanel");
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
@@ -67,9 +68,11 @@ async function openById(detail: () => Promise<BusinessExpenseDetail>) {
     } as unknown as BusinessContextValue;
     return (
       <I18nextProvider i18n={i18n}>
+        <ToastBoundary>
         <BusinessContext.Provider value={value}>
           {panel.kind === "expense" ? <ReceiptReviewPanel key={panel.expenseId} target={{ kind: "expense", id: panel.expenseId }} detailsCard={panel.detailsCard} /> : <p data-testid="elsewhere">{panel.kind}</p>}
         </BusinessContext.Provider>
+        </ToastBoundary>
       </I18nextProvider>
     );
   }
@@ -104,6 +107,7 @@ describe("a record opened by its own id", () => {
   test("with neither a receipt nor a draft has no dossier: it closes onto Registros and never draws the old record view", async () => {
     const page = await openById(async () => expense({}));
     assert.deepEqual(page.opened, [{ kind: "transactions" }]);
+    assert.ok(page.host.querySelectorAll('[data-testid="toast"]').length === 0, "a successfully loaded record is not gone");
     assert.ok(page.host.querySelector('[data-testid="business-record-review"]') === null, "no record frame of its own");
     assert.deepEqual(oldRecordView(page.host), []);
     await page.close();
