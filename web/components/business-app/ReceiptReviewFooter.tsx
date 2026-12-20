@@ -91,7 +91,7 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
         <Ellipsis className="h-5 w-5 tablet:hidden" aria-hidden="true" />
         <ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none max-tablet:hidden ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
-      <div ref={panel} id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={walkRows} className="absolute inset-x-0 bottom-full z-20 mb-2 tablet:right-auto tablet:w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
+      <div ref={panel} id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={walkRows} className="absolute inset-x-0 bottom-full z-[var(--cuadrao-layer-inline-overlay)] mb-2 tablet:right-auto tablet:w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
         {shown.map((group, index) => <Fragment key={index}>{index ? <div role="separator" className="my-1.5 h-px bg-[#DCE0DA] dark:bg-white/10" /> : null}{group}</Fragment>)}
       </div>
     </div></CloseMenu.Provider>

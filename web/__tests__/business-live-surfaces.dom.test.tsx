@@ -53,6 +53,7 @@ async function mount(query: string, overrides: Partial<BusinessDataSource> = {},
   const i18next = (await import("i18next")).default;
   const { I18nextProvider } = await import("react-i18next");
   const { BusinessWorkspaceProvider } = await import("@/components/business-app/BusinessWorkspace");
+  const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { useChatWorkspace } = await import("@/components/chat/ChatWorkspace");
@@ -75,9 +76,9 @@ async function mount(query: string, overrides: Partial<BusinessDataSource> = {},
     root.render(
       <I18nextProvider i18n={i18n}>
         <BusinessConsentTestProvider accepted>
-          <BusinessWorkspaceProvider source={source as never} userId={userId}>
+          <ToastBoundary><BusinessWorkspaceProvider source={source as never} userId={userId}>
             <Shell />
-          </BusinessWorkspaceProvider>
+          </BusinessWorkspaceProvider></ToastBoundary>
         </BusinessConsentTestProvider>
       </I18nextProvider>,
     );
@@ -281,7 +282,7 @@ describe("an Actividad row opens what it is about", () => {
     try {
       await page.settle(() => Boolean(activityRow(page, "subió un documento")));
       await page.click(activityRow(page, "subió un documento")!);
-      const notices = () => [...document.querySelectorAll('[data-testid="toast-viewport"] > *')].map((toast) => toast.textContent ?? "");
+      const notices = () => [...document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]')].map((toast) => toast.textContent ?? "");
       await page.settle(() => notices().length > 0);
       assert.equal(notices().length, 1, "one notice");
       assert.ok(notices()[0].includes("Ese documento ya no está."), notices()[0]);

@@ -46,6 +46,7 @@ async function mount({ width = 800, overrides = () => ({}), panel }: { width?: n
   const { I18nextProvider } = await import("react-i18next");
   const spanish = (await import("@/public/locales/es-419/common.json")).default;
   const { BusinessWorkspaceProvider, useBusiness } = await import("@/components/business-app/BusinessWorkspace");
+  const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const BusinessPanel = (await import("@/components/business-app/BusinessPanel")).default;
@@ -70,9 +71,9 @@ async function mount({ width = 800, overrides = () => ({}), panel }: { width?: n
     root.render(
       <I18nextProvider i18n={i18n}>
         <BusinessConsentTestProvider accepted>
-          <BusinessWorkspaceProvider source={source as BusinessDataSource}>
+          <ToastBoundary><BusinessWorkspaceProvider source={source as BusinessDataSource}>
             <Probe />
-          </BusinessWorkspaceProvider>
+          </BusinessWorkspaceProvider></ToastBoundary>
         </BusinessConsentTestProvider>
       </I18nextProvider>,
     );

@@ -55,6 +55,7 @@ async function mount(url: string, viewport: Viewport, override: (fixture: Source
   const { default: BusinessPanel } = await import("@/components/business-app/BusinessPanel");
   const { useChatWorkspace } = await import("@/components/chat/ChatWorkspace");
   const { useToasts } = await import("@/components/business-app/foundation/toasts");
+  const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
   const { setChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(null);
   const i18n = i18next.createInstance();
@@ -88,10 +89,10 @@ async function mount(url: string, viewport: Viewport, override: (fixture: Source
     root.render(
       <I18nextProvider i18n={i18n}>
         <BusinessConsentTestProvider accepted>
-          <BusinessWorkspaceProvider source={source} userId="user-1">
+          <ToastBoundary><BusinessWorkspaceProvider source={source} userId="user-1">
             <Shell />
             <BusinessPanel />
-          </BusinessWorkspaceProvider>
+          </BusinessWorkspaceProvider></ToastBoundary>
         </BusinessConsentTestProvider>
       </I18nextProvider>,
     );
@@ -119,7 +120,7 @@ describe("a link to a receipt the server no longer has", () => {
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("receipt"), null, window.location.search);
       assert.deepEqual([...page.toasts.values()], ["Ese documento ya no está."], "one notice");
-      assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] > *').length, 1);
+      assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]').length, 1);
       assert.deepEqual(page.asked, ["rcpt-gone"], "a gone receipt is asked for once");
       assert.ok(!page.text().includes("quitado"));
     });
@@ -187,7 +188,7 @@ describe("a link to an expense the server no longer has", () => {
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("expense"), null, window.location.search);
       assert.deepEqual([...page.toasts.values()], ["Ese gasto ya no está."], "one notice");
-      assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] > *').length, 1);
+      assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]').length, 1);
       assert.deepEqual(page.asked, ["exp-gone"], "a gone expense is asked for once");
       assert.ok(!page.text().includes("quitado"));
     });
@@ -228,7 +229,7 @@ describe("a link to a draft the server no longer has", () => {
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("draft"), null, window.location.search);
       assert.deepEqual([...page.toasts.values()], ["Ese documento ya no está."], "one notice");
-      assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] > *').length, 1);
+      assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]').length, 1);
       assert.deepEqual(page.asked, ["draft-gone"], "a gone draft is asked for once");
       assert.ok(!page.text().includes("acceso actual"));
     });
@@ -278,7 +279,7 @@ describe("a link to an email the server no longer has", () => {
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("email"), null, window.location.search);
       assert.deepEqual([...page.toasts.values()], ["Ese correo ya no está."], "one notice");
-      assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] > *').length, 1);
+      assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [data-testid="toast"]').length, 1);
       assert.deepEqual(page.asked, ["email-gone"], "a gone email is asked for once");
     });
   }

@@ -320,6 +320,7 @@
     },
     "logout": "Cerrar sesión",
     "logout_error": "No pudimos cerrar la sesión en este navegador. Inténtalo de nuevo.",
+    "logout_toast_error": "No pudimos cerrar la sesión.",
     "search_language": "Buscar idioma",
     "no_languages": "No se encontraron idiomas."
   },
