@@ -826,7 +826,7 @@ DOM ancestry, so the existing keyboard and focus owners still work. It flips
 on collision, clamps to the viewport, and observes geometry only while open.
 `web/app/globals.css` owns the layer order below the native top layer,
 including the toast deck. Existing surfaces outside the dossier keep their
-placement until the inventory follow-up.
+placement until [#3004](https://github.com/cuadrao-ai/argus/issues/3004).
 
 **The server owns every value, every editable field and every link.**
 `dossier` in `src/argus/domain/business/actions/dossier.py` builds the whole

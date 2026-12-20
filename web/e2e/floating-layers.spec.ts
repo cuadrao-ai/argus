@@ -4,6 +4,17 @@ import { installReceiptBusiness, openReceipt } from "./support/business-receipt-
 import { expectTopLayer } from "./support/top-layer";
 
 const facts = (page: Page, key: string) => page.locator(`[data-fact="${key}"]`);
+const observerErrors: string[] = [];
+test.beforeEach(({ page }) => {
+  observerErrors.length = 0;
+  page.on("console", message => { if (/ResizeObserver loop/i.test(message.text())) observerErrors.push(message.text()); });
+  page.on("pageerror", error => { if (/ResizeObserver loop/i.test(error.message)) observerErrors.push(error.message); });
+  return page.addInitScript(() => window.addEventListener("error", event => {
+    if (/ResizeObserver loop/i.test(event.message)) console.error(event.message);
+  }));
+});
+test.afterEach(() => expect(observerErrors).toEqual([]));
+
 async function evidence(page: Page, state: string) {
   const pass = process.env.UI_INTERACTION_EVIDENCE;
   if (pass !== "before" && pass !== "after") return;
@@ -16,7 +27,12 @@ const calendar = (page: Page) => page.getByTestId("date-picker-dialog").or(page.
 async function open(page: Page, draft: string, { sale = false, problems = false } = {}) {
   let changed = false;
   await installReceiptBusiness(page, (parts, route, source) => {
+    if (parts.join("/") === "workspace") return source.workspace().then(workspace => ({ ...workspace, typed_notes_available: true }));
     if (parts.join("/") === "fiscal-profile/fields") return source.dgiiFields();
+    if (parts.join("/") === `drafts/${draft}/review` && route.request().method() === "PATCH") {
+      const { version, document_type } = route.request().postDataJSON();
+      return source.setDocumentType(draft, version, document_type);
+    }
     if ((!sale && !problems) || parts.join("/") !== `drafts/${draft}/dossier` || route.request().method() !== "GET") return;
     return (async () => {
       const dossier = await source.dossier(draft);
@@ -106,6 +122,122 @@ const headerCases = [
 for (const entry of headerCases) {
   test(entry.name, async ({ page }) => {
     await entry.setup(page);
-    await expectTopLayer(page.getByTestId(entry.layer));
+    const layer = page.getByTestId(entry.layer);
+    await expectTopLayer(layer);
+    await page.keyboard.press("Escape");
+    await expect(layer).toBeHidden();
+    await expect(page.getByTestId(entry.layer === "dossier-jump-card" ? "dossier-jump" : "dossier-problems")).toBeFocused();
   });
 }
+
+test("Más closes before Venta confirmation takes the pointer", async ({ page }) => {
+  await open(page, dossierFixtureIds.fiscalDeclared);
+  await page.getByTestId("receipt-more").getByRole("button", { name: "Más", exact: true }).click();
+  await page.getByTestId("receipt-mark-sale").click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole("menu", { name: "Más" })).toBeHidden();
+  await expectTopLayer(dialog.getByRole("button", { name: "Guardar" }));
+  await expectTopLayer(dialog.getByRole("button", { name: "Cancelar" }));
+  if (process.env.UI_INTERACTION_EVIDENCE === "after" && ["drawer", "phone"].includes(test.info().project.name)) {
+    await page.screenshot({ path: `../temp/calendar-fix/round-2/mas-venta-confirm-${test.info().project.name}.png` });
+  }
+});
+
+test("reduced motion keeps the date wash during the flash", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, dossierFixtureIds.fiscalBlocked);
+  const chooser = page.getByTestId("dossier-problems");
+  if (await chooser.isVisible()) {
+    await chooser.click();
+    await page.locator('[data-reason="missing_date"]').click();
+  } else await page.getByTestId("dossier-reason").click();
+  const row = facts(page, "occurred_on");
+  await expect(row).toHaveAttribute("data-flash", /a|b/);
+  await expect.poll(() => row.evaluate(node => getComputedStyle(node, "::before").left)).toBe("-6px");
+  if (process.env.UI_INTERACTION_EVIDENCE === "after" && test.info().project.name === "drawer") {
+    await page.screenshot({ path: "../temp/calendar-fix/round-2/head-dossier-reduced.png" });
+  }
+  await expect(row).not.toHaveAttribute("data-flash", /a|b/, { timeout: 4000 });
+});
+
+test("Más closes before the note editor takes the pointer", async ({ page }) => {
+  await open(page, dossierFixtureIds.fiscal);
+  await page.getByTestId("receipt-more").getByRole("button", { name: "Más", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Agregar nota", exact: true }).click();
+  const note = page.getByRole("textbox", { name: "Nota original", exact: true });
+  await expect(page.getByRole("menu", { name: "Más" })).toBeHidden();
+  await note.scrollIntoViewIfNeeded();
+  await expectTopLayer(note);
+  await note.click();
+  await expect(note).toBeFocused();
+});
+
+async function scrollAnchorOut(page: Page, anchor: string) {
+  await facts(page, anchor).evaluate(node => {
+    const spacer = document.createElement("div");
+    spacer.style.cssText = "height: 100vh; flex: none;";
+    node.closest('[role="tabpanel"]')!.append(spacer);
+    let panel = node.parentElement!;
+    while (panel.parentElement && (!["auto", "scroll"].includes(getComputedStyle(panel).overflowY) || panel.scrollHeight <= panel.clientHeight)) {
+      panel = panel.parentElement;
+    }
+    panel.scrollTop = panel.scrollHeight;
+  });
+}
+
+for (const field of ["occurred_on", "category", "payment_method", "currency"]) {
+  test(`a layer closes after its ${field} anchor scrolls out`, async ({ page }) => {
+    if (field === "occurred_on") test.skip(test.info().project.name === "phone", "The phone calendar is a separate BottomSheet.");
+    await open(page, dossierFixtureIds.fiscal);
+    const row = facts(page, field);
+    if (field === "occurred_on") await row.locator("[data-row-value]").click();
+    const trigger = field === "occurred_on" ? row.getByRole("button", { name: "Abrir calendario" })
+      : field === "currency" ? row : row.getByRole("button", { expanded: false });
+    await trigger.click();
+    const overlay = field === "occurred_on" ? calendar(page) : page.getByRole("listbox").last();
+    await expect(overlay).toBeVisible();
+    await scrollAnchorOut(page, field);
+    await expect(overlay).toBeHidden();
+  });
+}
+
+test("a result toast does not take the open dossier popover's pointer", async ({ page }) => {
+  await open(page, dossierFixtureIds.fiscalDeclared);
+  const more = page.getByTestId("receipt-more").getByRole("button", { name: "Más", exact: true });
+  await more.click();
+  await page.getByTestId("receipt-mark-sale").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(page.getByTestId("toast-viewport")).toContainText("Ahora es una venta.");
+  await more.click();
+  await expectTopLayer(page.getByRole("menu", { name: "Más" }));
+});
+
+test("observer deliveries defer floating-layer measurement out of the callback", async ({ page }) => {
+  await page.addInitScript(() => {
+    const NativeObserver = window.ResizeObserver;
+    const nativeFrame = window.requestAnimationFrame.bind(window);
+    let checking = false;
+    const counts = { delivered: 0, scheduled: 0 };
+    Object.assign(window, { floatingMeasureCounts: counts });
+    window.requestAnimationFrame = (callback) => {
+      if (checking) counts.scheduled += 1;
+      return nativeFrame(callback);
+    };
+    window.ResizeObserver = class extends NativeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          checking = entries.some(entry => entry.target.hasAttribute("data-floating-layer"));
+          if (checking) counts.delivered += 1;
+          try { callback(entries, observer); } finally { checking = false; }
+        });
+      }
+    };
+  });
+  await open(page, dossierFixtureIds.fiscal);
+  await facts(page, "category").getByRole("button", { expanded: false }).click();
+  const read = () => page.evaluate(() => (window as Window & { floatingMeasureCounts?: { delivered: number; scheduled: number } }).floatingMeasureCounts!);
+  await expect.poll(async () => (await read()).delivered).toBeGreaterThan(0);
+  const { delivered, scheduled } = await read();
+  expect(scheduled).toBe(delivered);
+});

@@ -44,15 +44,16 @@ export function usePopover(host: RefObject<HTMLElement | null>, open: boolean, c
   useEffect(() => { onClose.current = close; });
   useEffect(() => {
     if (!open) return undefined;
-    const outside = (event: PointerEvent) => { if (!host.current?.contains(event.target as Node)) onClose.current(false); };
+    const outside = (event: Event) => { if (!host.current?.contains(event.target as Node)) onClose.current(false); };
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       onClose.current(true);
     };
     document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
     document.addEventListener("keydown", escape, true);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape, true); };
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("focusin", outside); document.removeEventListener("keydown", escape, true); };
   }, [host, open]);
 }
 
@@ -128,6 +129,9 @@ export type DossierRowProps = {
  */
 export function DossierRow({ row, label, help, value, empty: emptyText, action, wide, status, statusAction, look = "text", total, wrap, edit, below, flash, attention, match, testId, data }: DossierRowProps) {
   const { t } = useTranslation();
+  const [wash, setWash] = useState({ mark: flash, done: false });
+  if (wash.mark !== flash) setWash({ mark: flash, done: false });
+
   const item = useRef<HTMLLIElement>(null);
   const editing = edit?.open === true;
   useEffect(() => {
@@ -157,7 +161,9 @@ export function DossierRow({ row, label, help, value, empty: emptyText, action, 
   const cancel = t("common.cancel", "Cancel");
   const pencil = edit?.onOpen ? <button type="button" aria-label={`${t("business.dossier.edit", "Edit details")} · ${label}`} className={styles.pen} onClick={edit.onOpen}><Pencil size={15} aria-hidden="true" /></button> : null;
   return (
-    <li ref={item} {...data} data-testid={testId} data-fact={row} data-attention={attention ? "true" : undefined} data-flash={flash ? (flash % 2 ? "a" : "b") : undefined} data-match={match} data-wide={wide || undefined} className={`${styles.row} ${total ? styles.total : ""}`}>
+    <li ref={item} {...data} data-testid={testId} data-fact={row} data-attention={attention ? "true" : undefined} data-flash={flash && !wash.done ? (flash % 2 ? "a" : "b") : undefined} onAnimationEnd={(event) => {
+      if (event.target === event.currentTarget && event.animationName.includes("dossierFlash")) setWash({ mark: flash, done: true });
+    }} data-match={match} data-wide={wide || undefined} className={`${styles.row} ${total ? styles.total : ""}`}>
       <span data-row-label="" className={styles.label}>{label}{help ? <span data-row-help="" className={styles.help}>{help}</span> : null}</span>
       <span className={styles.slot}>{status ? <StatusIcon status={status} testId={`row-status-${row}`} /> : statusAction}</span>
       {wide ? null : editing ? <div data-row-open="" className={styles.field} onKeyDown={onKeyDown}>{edit.editor}</div>
@@ -200,8 +206,8 @@ export type RowPick = {
 export function PickList({ label, value, options, anchor, withinTab, onChoose, onLeave }: { label: string; value: string; options: readonly PickOption[]; anchor: RefObject<HTMLElement | null>; withinTab?: boolean; onChoose: (value: string) => void; onLeave: (key: "Escape" | "Tab") => void }) {
   const list = useRef<HTMLUListElement>(null);
   useFloatingLayer(true, anchor, list, withinTab
-    ? { side: "up", width: "anchor", withinTab, gap: -4 }
-    : { align: "end", gap: 4 });
+    ? { side: "up", width: "anchor", withinTab, gap: -4, onHidden: () => onLeave("Tab") }
+    : { align: "end", gap: 4, onHidden: () => onLeave("Tab") });
   useEffect(() => {
     (list.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.current?.querySelector<HTMLElement>('[role="option"]'))?.focus();
   }, []);

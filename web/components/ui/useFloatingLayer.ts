@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 type Placement = {
   side?: "up" | "down";
@@ -8,6 +8,7 @@ type Placement = {
   width?: "anchor" | "viewport";
   gap?: number;
   withinTab?: boolean;
+  onHidden?: () => void;
 };
 
 const EDGE = 8;
@@ -17,18 +18,31 @@ export function useFloatingLayer(
   open: boolean,
   anchor: RefObject<HTMLElement | null>,
   surface: RefObject<HTMLElement | null>,
-  { side = "down", align = "start", width, gap = 8, withinTab = false }: Placement = {},
+  { side = "down", align = "start", width, gap = 8, withinTab = false, onHidden }: Placement = {},
 ) {
+  const close = useRef(onHidden);
+  useLayoutEffect(() => { close.current = onHidden; }, [onHidden]);
   useLayoutEffect(() => {
     const target = anchor.current, layer = surface.current;
     if (!open || !target || !layer || typeof layer.showPopover !== "function") return;
     layer.showPopover();
-    const scrollport = withinTab ? target.closest('[role="tabpanel"]') : null;
+    const scrollport = target.closest('[role="tabpanel"]');
+    let frame = 0;
     const measure = () => {
       const box = target.getBoundingClientRect();
       const tab = scrollport?.getBoundingClientRect();
       const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-      const top = Math.max(EDGE, tab?.top ?? 0), bottom = Math.min(vh - EDGE, tab?.bottom ?? vh);
+      const visibleTop = Math.max(EDGE, tab?.top ?? 0);
+      const visibleBottom = Math.min(vh - EDGE, tab?.bottom ?? vh);
+      const xCenter = Math.min(vw - EDGE, Math.max(EDGE, (box.left + box.right) / 2));
+      const yCenter = (Math.max(visibleTop, box.top) + Math.min(visibleBottom, box.bottom)) / 2;
+      const hit = document.elementsFromPoint(xCenter, yCenter).find(node => !layer.contains(node));
+      if (box.bottom <= visibleTop || box.top >= visibleBottom || box.right <= EDGE || box.left >= vw - EDGE
+        || !hit || !target.contains(hit)) {
+        close.current?.();
+        return;
+      }
+      const top = withinTab ? visibleTop : EDGE, bottom = withinTab ? visibleBottom : vh - EDGE;
       layer.style.setProperty("max-width", `${vw - EDGE * 2}px`);
       if (width) layer.style.setProperty("width", `${width === "anchor" ? box.width : vw - 32}px`);
       const w = layer.offsetWidth;
@@ -44,7 +58,10 @@ export function useFloatingLayer(
       layer.setAttribute("data-side", placed);
     };
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
     observer.observe(target);
     observer.observe(layer);
     window.addEventListener("resize", measure);
@@ -52,6 +69,7 @@ export function useFloatingLayer(
     window.addEventListener("scroll", onScroll, true);
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", onScroll, true);
       if (layer.matches(":popover-open")) layer.hidePopover();

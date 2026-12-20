@@ -23,7 +23,7 @@ import { secondaryButtonClass, quietButtonClass } from "./business-ui";
 import { CONFIRM_ACTION, FOCUS_RING } from "./foundation/presentation";
 import { showToast } from "./foundation/toasts";
 import { Unknown } from "./transacciones/transacciones-parts";
-import { MenuItem, useCloseMoreMenu } from "./ReceiptReviewFooter";
+import { MenuItem } from "./ReceiptReviewFooter";
 import { previewFile } from "./useReceiptSource";
 import { loadReceiptPdf } from "./receipt-pdf-renderer";
 
@@ -171,8 +171,7 @@ export function useDocumentDelete(target: DeleteDocumentTarget | null, { initial
 
 export function DeleteDocumentMenuItem({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
   const { t } = useTranslation();
-  const closeMenu = useCloseMoreMenu();
-  return <MenuItem icon={Trash2} label={t("business.document_delete.menu")} onSelect={() => { closeMenu(); onClick(); }} disabled={disabled} danger testId="delete-document-menu" />;
+  return <MenuItem icon={Trash2} label={t("business.document_delete.menu")} onSelect={onClick} disabled={disabled} danger testId="delete-document-menu" />;
 }
 
 /** The server's answer when the document was already purged: the row leaves on the next read. */

@@ -132,13 +132,17 @@ button.value { cursor:text; }
 .icon[data-tone="ok"] { color:var(--d-green); }
 .icon[data-tone="warn"] { color:var(--d-warn); }
 .icon[data-tone="bad"] { color:var(--d-bad); }
-.row[data-flash], .currency[data-flash] { --row-wash:var(--d-warn-bg); }
-.row[data-flash] { border-radius:var(--radius-surface); }
-:is(.row,.currency)[data-flash="a"] { animation:dossierFlashA 2.4s ease-out; }
-:is(.row,.currency)[data-flash="b"] { animation:dossierFlashB 2.4s ease-out; }
+.row[data-flash] { --row-wash:var(--d-warn-bg); --row-wash-steady:var(--d-warn-hover); }
+.row[data-flash]::before { content:""; position:absolute; inset:4px -6px; border-radius:var(--radius-surface); corner-shape:squircle; pointer-events:none; }
+.row[data-flash] > * { position:relative; }
+.row[data-flash="a"]::before { animation:dossierFlashA 2.4s ease-out; }
+.row[data-flash="b"]::before { animation:dossierFlashB 2.4s ease-out; }
 @keyframes dossierFlashA { from, 70% { background-color:var(--row-wash); } }
 @keyframes dossierFlashB { from, 70% { background-color:var(--row-wash); } }
-@media (prefers-reduced-motion:reduce) { .row[data-flash], .currency[data-flash] { animation-timing-function:steps(1,end); } }
+@media (prefers-reduced-motion:reduce) {
+  .row[data-flash] { --row-wash:var(--row-wash-steady); }
+  .row[data-flash]::before { animation-duration:2.4s !important; animation-timing-function:steps(1,end); }
+}
 .currency { display:inline-flex; align-items:center; gap:4px; height:36px; padding:0 6px 0 10px; border:1px solid var(--segment-thumb-border); border-radius:var(--radius-item); background:var(--d-field); font:inherit; font-size:13px; font-weight:600; color:var(--d-ink); cursor:pointer; }
 .currency:disabled { cursor:default; }
 .currency[aria-expanded="true"] { border-color:var(--d-green); }
@@ -169,7 +173,8 @@ button.value { cursor:text; }
 .settings .row[data-wide] .help { max-width:62ch; }
 .settings .row[data-wide] .actions { width:auto; }
 .settings .row[data-wide] .below { grid-column:1 / -1; }
-.settings .row[data-flash] { --row-wash:var(--d-ok-bg); }
+.settings .row[data-flash] { --row-wash:var(--d-ok-bg); --row-wash-steady:var(--d-ok-bg); }
+.settings .row[data-flash]::before { inset:0 -12px; }
 @container (max-width:39.99rem) {
   .settings .row { grid-template-columns:minmax(0,1fr) auto; column-gap:12px; row-gap:2px; }
   .settings .label { grid-column:1; grid-row:1; padding-top:0; }

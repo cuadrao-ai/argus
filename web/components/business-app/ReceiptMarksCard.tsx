@@ -113,14 +113,15 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
     // The type changes through the one command that owns it; Deshacer sends the other type on the revision this change left.
     const markSale = async (next: boolean) => {
       setProblem(null);
-      if (!retype || !(await retype.confirm())) return;
+      if (!retype) return;
+      closeMenu();
+      if (!(await retype.confirm())) return;
       const failed = t("business.marks.mark_failed", "We could not save the change. Try again.");
       const type = (on: boolean) => on ? "venta" as const : "recibo" as const;
       try {
         const typed = await source.setDocumentType(dossier.draft_id, dossier.version, type(next), crypto.randomUUID());
         onChanged(typed);
         changed(RECORD_SAVED);
-        closeMenu();
         setUndoToast(showToast({
           kind: "success",
           text: next ? t("business.marks.marked_sale") : t("business.marks.marked_purchase"),

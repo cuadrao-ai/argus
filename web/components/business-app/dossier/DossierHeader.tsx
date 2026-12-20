@@ -41,8 +41,8 @@ export function DossierStatus({ label, deleted = false, problems = [], onProblem
   const firstRow = useRef<HTMLButtonElement>(null);
   const accepting = Boolean(approval);
   const open = browsing || accepting;
-  useFloatingLayer(open && problems.length > 0, host, layer, { gap: 6 });
-  const close = (escape: boolean) => { setBrowsing(false); approval?.close(escape); };
+  useFloatingLayer(open && problems.length > 0, host, layer, { gap: 6, onHidden: () => close(false) });
+  const close = (escape: boolean) => { setBrowsing(false); approval?.close(escape); if (escape && !approval) host.current?.querySelector<HTMLElement>('[data-testid="dossier-problems"]')?.focus(); };
   usePopover(host, open, close);
   useEffect(() => { if (accepting) firstRow.current?.focus(); }, [accepting]);
   const pill = label && label !== "accepted" ? <BandejaLabelPill label={label} /> : null;
@@ -97,8 +97,8 @@ export function DossierPlaceNav({ place, jump }: { place: DossierPlace; jump?: {
   const [active, setActive] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  useFloatingLayer(open && Boolean(jump), host, card, { align: "end" });
-  usePopover(host, open, () => setOpen(false));
+  useFloatingLayer(open && Boolean(jump), host, card, { align: "end", onHidden: () => setOpen(false) });
+  usePopover(host, open, (escape) => { setOpen(false); if (escape) host.current?.querySelector<HTMLElement>('[data-testid="dossier-jump"]')?.focus(); });
   useEffect(() => { if (open) card.current?.focus(); }, [open]);
   const listed = jump?.rows;
   const currentId = jump?.current;

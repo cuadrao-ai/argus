@@ -17,8 +17,9 @@ const MENU_ICON = "shrink-0 text-[#56635e] dark:text-white/70";
 
 /** One action in Más: its icon, its label, 44px high. Danger is the red one, kept last. */
 export function MenuItem({ icon: Icon, label, onSelect, disabled, danger = false, testId }: { icon: LucideIcon; label: string; onSelect: () => void; disabled?: boolean; danger?: boolean; testId?: string }) {
+  const closeMenu = useCloseMoreMenu();
   return (
-    <button type="button" role="menuitem" data-testid={testId} disabled={disabled} onClick={onSelect} className={`${MENU_ROW} ${danger ? MENU_ROW_DANGER : MENU_ROW_NEUTRAL}`}>
+    <button type="button" role="menuitem" data-testid={testId} disabled={disabled} onClick={() => { closeMenu(); onSelect(); }} className={`${MENU_ROW} ${danger ? MENU_ROW_DANGER : MENU_ROW_NEUTRAL}`}>
       <Icon size={16} className={danger ? "shrink-0" : MENU_ICON} aria-hidden="true" />
       {label}
     </button>
@@ -76,9 +77,9 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const { isBelowTablet } = useResponsiveLayout();
-  useFloatingLayer(open, trigger, panel, { side: "up", width: isBelowTablet ? "viewport" : undefined });
+  useFloatingLayer(open, trigger, panel, { side: "up", width: isBelowTablet ? "viewport" : undefined, onHidden: () => setOpen(false) });
   const close = () => { setOpen(false); trigger.current?.focus(); };
-  usePopover(host, open, close);
+  usePopover(host, open, (escape) => escape ? close() : setOpen(false));
   useEffect(() => {
     if (!open) return undefined;
     panel.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();

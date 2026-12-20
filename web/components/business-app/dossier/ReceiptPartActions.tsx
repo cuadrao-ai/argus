@@ -12,7 +12,7 @@ import { receiptPartFailure, STALE_PART_WORD } from "@/lib/receipt-part-errors";
 import { sentByName } from "@/lib/sent-by";
 import { useBusiness } from "../BusinessWorkspace";
 import { DeleteFacts, DocumentThumbnail } from "../DocumentDeleteControls";
-import { MenuItem, useCloseMoreMenu } from "../ReceiptReviewFooter";
+import { MenuItem } from "../ReceiptReviewFooter";
 import { useChannelLabel } from "../business-ui";
 import { useShownRecord } from "../useShownRecord";
 import { RECORD_SAVED, useWorkspaceChanged } from "../workspace-changes";
@@ -24,7 +24,6 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
   const { openReceiptPart, openPanel, source } = useBusiness();
   const changed = useWorkspaceChanged();
   const shown = useShownRecord(dossier.draft_id);
-  const closeMenu = useCloseMoreMenu();
   const channelLabel = useChannelLabel();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -58,9 +57,9 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
   const title = dossier.title ?? t("business.document_delete.unnamed");
   return <>
     {dossier.add_part_available ? <MenuItem icon={FilePlus2} label={t("business.intake.add_part")} testId="receipt-add-part" disabled={disabled}
-      onSelect={() => { closeMenu(); openReceiptPart?.(dossier.draft_id); }} /> : null}
+      onSelect={() => { openReceiptPart?.(dossier.draft_id); }} /> : null}
     {dossier.separate_available ? <MenuItem icon={Unlink} label={t("business.dossier.parts.separate")} testId="receipt-separate" disabled={disabled || busy}
-      onSelect={() => { closeMenu(); if (dossier.hand_edits) setConfirm(true); else void separate(); }} /> : null}
+      onSelect={() => { if (dossier.hand_edits) setConfirm(true); else void separate(); }} /> : null}
     {confirm ? <ConfirmDialog isOpen title={t("business.dossier.parts.separate_title")} description={t("business.dossier.parts.separate_warning")}
       confirmLabel={t("business.dossier.parts.separate")} cancelLabel={t("common.cancel")} isBusy={busy}
       onCancel={() => setConfirm(false)} onConfirm={() => void separate()}>

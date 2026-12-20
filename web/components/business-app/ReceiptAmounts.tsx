@@ -45,7 +45,7 @@ function CurrencyPicker({ currency, pick, flash }: { currency: string | null; pi
   };
   return (
     <div ref={host} className={styles.currencyHost}>
-      <button ref={trigger} type="button" data-fact="currency" data-flash={flash ? (flash % 2 ? "a" : "b") : undefined} data-testid="montos-currency" data-missing={currency ? undefined : true} className={styles.currency} disabled={!pick} aria-haspopup="listbox" aria-expanded={open} aria-busy={pick?.saving || undefined} aria-label={`${label}: ${currency ?? t("business.terms.currency_missing")}`} onClick={pick?.saving ? undefined : () => setOpen(!open)}>
+      <button ref={trigger} type="button" data-fact="currency" data-testid="montos-currency" data-missing={currency ? undefined : true} className={styles.currency} disabled={!pick} aria-haspopup="listbox" aria-expanded={open} aria-busy={pick?.saving || undefined} aria-label={`${label}: ${currency ?? t("business.terms.currency_missing")}`} onClick={pick?.saving ? undefined : () => setOpen(!open)}>
         {currency ?? t("business.terms.currency_choose")}
         {pick?.saving ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : pick ? <ChevronDown size={14} aria-hidden="true" /> : null}
       </button>

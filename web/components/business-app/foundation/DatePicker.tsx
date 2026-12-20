@@ -109,7 +109,7 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
   const { isBelowTablet } = useResponsiveLayout();
   const root = useRef<HTMLDivElement>(null);
   const floating = useRef<HTMLDivElement>(null);
-  useFloatingLayer(open && !isBelowTablet, root, floating);
+  useFloatingLayer(open && !isBelowTablet, root, floating, { onHidden: () => setOpen(false) });
   const activeDay = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);

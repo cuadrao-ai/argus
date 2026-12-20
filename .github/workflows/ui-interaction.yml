@@ -15,6 +15,7 @@ on:
       - scripts/check_floating_layer_inventory.py
       - .github/workflows/ui-interaction.yml
   push:
+    branches: [codex/private-alpha-next, main]
     paths: *interaction_paths
 
 permissions:
