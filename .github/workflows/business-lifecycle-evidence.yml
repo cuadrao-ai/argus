@@ -31,7 +31,6 @@ on:
       - web/components/business-app/recepcion/assets/inbox-empty.png
       - web/components/business-app/transacciones/*
       - web/components/chat/*
-      - web/components/feedback/FeedbackAsk.tsx
       - web/components/feedback/FeedbackDialog.tsx
       - web/components/identity/IdentityEditor.tsx
       - web/components/identity/IdentityMark.tsx
@@ -39,10 +38,6 @@ on:
       - web/components/keyboard/*
       - web/components/layout/*
       - web/components/money/MoneyInput.tsx
-      - web/components/receipt/ReceiptBody.tsx
-      - web/components/receipt/ReceiptChart.tsx
-      - web/components/receipt/ReceiptFollowupBox.tsx
-      - web/components/receipt/ReceiptTurnContent.tsx
       - web/components/settings/*
       - web/components/sidebar/*
       - web/components/sidebar/command-palette/*

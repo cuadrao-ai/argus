@@ -1,8 +1,9 @@
 """Change-based CI job selection: run the real classifier and the real aggregate.
 
-Each case names the jobs a ready pull request runs. The marketing guard below
-proves the one narrowing the classifier makes: marketing-checks reads nothing
-outside marketing/, supabase/functions/ and shared/.
+Each case names the jobs a ready pull request runs. The guards below prove the
+two narrowings the classifier makes: frontend-checks reads nothing outside web/,
+shared/ and temp/home-setup/, and marketing-checks reads nothing outside
+marketing/, supabase/functions/ and shared/.
 """
 
 from __future__ import annotations
@@ -26,13 +27,15 @@ ALWAYS = {"docs-change-gate", "ownership-gate", "ci"}
 HEAVY = ALWAYS | {
     "backend-checks",
     "backend-shards",
-    "frontend-checks",
     "frontend-test-checks",
     "frontend-test-shards",
     "database-checks",
     "database-shards",
 }
-EVERY = HEAVY | {"marketing-checks"}
+WEB = HEAVY | {"frontend-checks"}
+MARKETING = HEAVY | {"marketing-checks"}
+EVERY = WEB | MARKETING
+FLAGS = {"docs_only", "run_heavy", "run_web", "run_marketing"}
 DOCS = ALWAYS | {"docs-checks"}
 
 
@@ -52,7 +55,7 @@ def outputs(result: subprocess.CompletedProcess[str]) -> dict[str, str]:
     return dict(
         line.split("=", 1)
         for line in result.stdout.splitlines()
-        if line.split("=", 1)[0] in {"docs_only", "run_heavy", "run_marketing"}
+        if line.split("=", 1)[0] in FLAGS
     )
 
 
@@ -71,9 +74,15 @@ def jobs_for(*paths: str) -> set[str]:
 
 
 CASES = {
-    "backend-only": ([f"src/argus/api/{FAKE.word()}.py"], HEAVY),
-    "web-only": ([f"web/components/{FAKE.word()}.tsx"], HEAVY),
-    "marketing-only": ([f"marketing/app/{FAKE.word()}/page.tsx"], EVERY),
+    "backend-only": ([f"src/argus/api/{FAKE.word()}.py", "tests/test_x.py"], HEAVY),
+    "web-component": ([f"web/components/{FAKE.word()}.tsx"], WEB),
+    # Nearly every browser spec asserts visible words, so a locale change runs them.
+    "locale-only": (["web/public/locales/es-419/common.json"], WEB),
+    "browser-spec": ([f"web/e2e/{FAKE.word()}.spec.ts"], WEB),
+    "web-unit-test": ([f"web/__tests__/{FAKE.word()}.test.ts"], WEB),
+    "design-route-input": (["temp/home-setup/index.html"], WEB),
+    "backend-script": ([f"scripts/ci/{FAKE.word()}.py"], HEAVY),
+    "marketing-only": ([f"marketing/app/{FAKE.word()}/page.tsx"], MARKETING),
     "migration-only": ([f"supabase/migrations/20261021120000_{FAKE.word()}.sql"], HEAVY),
     "database-test-only": ([f"tests/test_{FAKE.word()}_postgres.py"], HEAVY),
     "schema-docs-and-migration": (
@@ -81,11 +90,11 @@ CASES = {
         HEAVY,
     ),
     "python-lockfile": (["poetry.lock", "pyproject.toml"], HEAVY),
-    "web-lockfile": (["web/bun.lock", "web/package.json"], HEAVY),
-    "marketing-lockfile": (["marketing/bun.lock"], EVERY),
+    "web-lockfile": (["web/bun.lock", "web/package.json"], WEB),
+    "marketing-lockfile": (["marketing/bun.lock"], MARKETING),
     "edge-function-shared-with-marketing": (
         ["supabase/functions/waitlist-reminders/handler.ts"],
-        EVERY,
+        MARKETING,
     ),
     "supabase-config": (["supabase/config.toml"], HEAVY),
     "ci-workflow-defines-marketing-job": ([".github/workflows/ci.yml"], EVERY),
@@ -105,6 +114,10 @@ CASES = {
     "readme-beside-code": (["README.md", f"src/argus/{FAKE.word()}.py"], HEAVY),
     "marketing-beside-backend": (
         [f"src/argus/{FAKE.word()}.py", f"marketing/lib/{FAKE.word()}.ts"],
+        MARKETING,
+    ),
+    "web-beside-marketing": (
+        [f"web/lib/{FAKE.word()}.ts", f"marketing/lib/{FAKE.word()}.ts"],
         EVERY,
     ),
     "edge-function-beside-workflow": (
@@ -113,8 +126,9 @@ CASES = {
     ),
     "docs-beside-marketing": (
         [f"docs/{FAKE.word()}.md", "marketing/app/page.tsx"],
-        EVERY,
+        MARKETING,
     ),
+    "docs-beside-web": ([f"docs/{FAKE.word()}.md", "web/app/page.tsx"], WEB),
     "docs-beside-workflow": (
         [f"docs/{FAKE.word()}.md", ".github/workflows/ci.yml"],
         EVERY,
@@ -124,6 +138,7 @@ CASES = {
         ["marketing-notes.md", "supabase/functions.md"],
         HEAVY,
     ),
+    "web-prefix-lookalike": (["web-notes.md", "webhooks/x.py", "temp/home.md"], HEAVY),
 }
 
 
@@ -198,13 +213,13 @@ def commit_change(repo: Path, *args: str) -> set[str]:
 @pytest.mark.parametrize(
     "change,expected",
     [
-        (("rm", "-q", "marketing/app/page.tsx"), EVERY),
+        (("rm", "-q", "marketing/app/page.tsx"), MARKETING),
         (("mv", "marketing/app/page.tsx", "web/lib/page.tsx"), EVERY),
-        (("mv", "web/lib/a.ts", "web/lib/b.ts"), HEAVY),
-        (("rm", "-q", "web/lib/a.ts"), HEAVY),
+        (("mv", "web/lib/a.ts", "web/lib/b.ts"), WEB),
+        (("rm", "-q", "web/lib/a.ts"), WEB),
         (("mv", "docs/notes.md", "docs/moved.md"), DOCS),
         (("rm", "-q", "docs/notes.md"), DOCS),
-        (("mv", "web/lib/a.ts", "docs/a.md"), HEAVY),
+        (("mv", "web/lib/a.ts", "docs/a.md"), WEB),
     ],
     ids=[
         "delete-marketing",
@@ -223,10 +238,10 @@ def test_deleted_and_renamed_paths_count_both_sides(repo, change, expected):
 @pytest.mark.parametrize(
     "path,expected",
     [
-        ("marketing/app/espa\u00f1ol.tsx", EVERY),
-        ("marketing/my page/index.tsx", EVERY),
-        ("supabase/functions/se\u00f1al/index.ts", EVERY),
-        ("web/lib/espa\u00f1ol.ts", HEAVY),
+        ("marketing/app/espa\u00f1ol.tsx", MARKETING),
+        ("marketing/my page/index.tsx", MARKETING),
+        ("supabase/functions/se\u00f1al/index.ts", MARKETING),
+        ("web/lib/espa\u00f1ol.ts", WEB),
         ("docs/gu\u00eda r\u00e1pida.md", DOCS),
     ],
     ids=[
@@ -286,7 +301,7 @@ def aggregate(tmp_path: Path, flags: dict[str, str], **results: str):
     picked = selected_jobs(flags)
     env = {"DOCS_CHANGE_GATE": "success", "OWNERSHIP_GATE": "success"}
     env.update(DOCS_ONLY=flags["docs_only"], RUN_HEAVY=flags["run_heavy"])
-    env["RUN_MARKETING"] = flags["run_marketing"]
+    env.update(RUN_WEB=flags["run_web"], RUN_MARKETING=flags["run_marketing"])
     for job, key in RESULT_KEYS.items():
         env[key] = "success" if job in picked else "skipped"
     env.update(results)
@@ -316,44 +331,51 @@ def test_aggregate_passes_each_selection_and_rejects_each_unexpected_skip(
             assert aggregate(tmp_path, flags, **{key: "failure"}).returncode != 0
 
 
+# DOCS_ONLY, RUN_HEAVY, RUN_WEB, RUN_MARKETING
 @pytest.mark.parametrize(
     "flags",
     [
-        {"docs_only": "true", "run_heavy": "true", "run_marketing": "false"},
-        {"docs_only": "false", "run_heavy": "false", "run_marketing": "false"},
-        {"docs_only": "true", "run_heavy": "false", "run_marketing": "true"},
-        {"docs_only": "false", "run_heavy": "true", "run_marketing": ""},
-        {"docs_only": "false", "run_heavy": "yes", "run_marketing": "true"},
+        ("true", "true", "false", "false"),
+        ("false", "false", "false", "false"),
+        ("true", "false", "false", "true"),
+        ("true", "false", "true", "false"),
+        ("false", "true", "true", ""),
+        ("false", "true", "", "true"),
+        ("false", "yes", "true", "true"),
     ],
 )
 def test_aggregate_rejects_inconsistent_or_invalid_selection(tmp_path, flags):
-    defaults = {"docs_only": "false", "run_heavy": "true", "run_marketing": "true"}
-    result = aggregate(
-        tmp_path,
-        defaults,
-        DOCS_ONLY=flags["docs_only"],
-        RUN_HEAVY=flags["run_heavy"],
-        RUN_MARKETING=flags["run_marketing"],
-    )
+    defaults = dict.fromkeys(FLAGS, "true") | {"docs_only": "false"}
+    keys = ("DOCS_ONLY", "RUN_HEAVY", "RUN_WEB", "RUN_MARKETING")
+    result = aggregate(tmp_path, defaults, **dict(zip(keys, flags, strict=True)))
     assert result.returncode != 0
+    assert "Invalid" in result.stdout or "Inconsistent" in result.stdout, result.stdout
 
 
 def test_aggregate_reports_a_failed_gate_before_its_missing_outputs(tmp_path):
     result = aggregate(
         tmp_path,
-        {"docs_only": "false", "run_heavy": "true", "run_marketing": "true"},
+        dict.fromkeys(FLAGS, "true") | {"docs_only": "false"},
         DOCS_CHANGE_GATE="failure",
         DOCS_ONLY="",
         RUN_HEAVY="",
+        RUN_WEB="",
         RUN_MARKETING="",
     )
     assert result.returncode != 0
     assert "docs-change-gate: failure" in result.stdout
 
 
-# Marketing independence: the evidence behind every path that skips marketing.
+# Package independence: the evidence behind every path that skips frontend-checks
+# or marketing-checks.
 
 MARKETING_INPUTS = ("marketing", "supabase/functions")
+WEB_INPUTS = ("web",)
+# Bun unit tests run in frontend-test-shards on every non-docs change.
+WEB_UNIT_TEST = re.compile(r"web/__tests__/.+\.test\.tsx?")
+# Turbopack resolves the linked shared/ package from the repository root and
+# bundles only what web/ imports.
+TURBOPACK_ROOT = ("web/next.config.ts", ".")
 SOURCE_SUFFIXES = {".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".json", ".toml"}
 # Manual evidence tools that read the whole checkout. No package script, test or
 # workflow runs them (test_manual_capture_scripts_stay_unwired).
@@ -361,21 +383,26 @@ MANUAL_CAPTURE = re.compile(r"marketing/scripts/capture-[\w-]+\.mjs")
 RELATIVE = re.compile(r"""["'`]((?:\.\./)+[^"'`]*)["'`]""")
 SEGMENT = re.compile(r"""["'`]\.\.["'`]""")
 REPO_WIDE = re.compile(r"""ls-files|git grep|["'`]git["'`],\s*\[\s*["'`]grep""")
+SHARED_PACKAGE = re.compile(r"""["'`]@cuadrao/shared[/"'`]""")
 
 
-def outside_reads(path: str, text: str) -> set[str]:
-    """Repository paths a file may read outside the marketing inputs.
+def outside_reads(
+    path: str, text: str, inputs: tuple[str, ...] = MARKETING_INPUTS
+) -> set[str]:
+    """Repository paths a file may read outside its package inputs.
 
     Relative literals resolve from the file (imports, import.meta.url) and from
     the package root (the cwd of bun and Playwright); both are kept. A "." result
     is the repository root: a whole-checkout read.
     """
-    package = next(root for root in MARKETING_INPUTS if path.startswith(root + "/"))
+    package = next(root for root in inputs if path.startswith(root + "/"))
     folder = posixpath.dirname(path)
     reads = set()
     for line in text.splitlines():
         if REPO_WIDE.search(line):
             reads.add(".")
+        if SHARED_PACKAGE.search(line):
+            reads.add("shared")
         for literal in RELATIVE.findall(line):
             reads.update(
                 posixpath.normpath(posixpath.join(base, literal))
@@ -389,9 +416,7 @@ def outside_reads(path: str, text: str) -> set[str]:
         read
         for read in reads
         if not read.startswith("..")
-        and not any(
-            read == root or read.startswith(root + "/") for root in MARKETING_INPUTS
-        )
+        and not any(read == root or read.startswith(root + "/") for root in inputs)
     }
 
 
@@ -402,12 +427,27 @@ def tracked(*paths: str) -> list[str]:
     return listing.stdout.decode().split("\0")[:-1]
 
 
-def marketing_reads() -> set[str]:
+def package_reads(inputs: tuple[str, ...], skip: re.Pattern[str]) -> set[tuple[str, str]]:
     reads = set()
-    for path in tracked(*MARKETING_INPUTS):
-        if Path(path).suffix in SOURCE_SUFFIXES and not MANUAL_CAPTURE.fullmatch(path):
-            reads |= outside_reads(path, (ROOT / path).read_text(encoding="utf-8"))
+    for path in tracked(*inputs):
+        if Path(path).suffix in SOURCE_SUFFIXES and not skip.fullmatch(path):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            reads |= {(path, read) for read in outside_reads(path, text, inputs)}
     return reads
+
+
+def unselected_reads(reads: set[tuple[str, str]], flag: str) -> list[str]:
+    files = tracked()
+    violations = []
+    for source, read in sorted(reads):
+        if read == ".":
+            violations.append(f"{source}: whole-repository read")
+            continue
+        for path in files:
+            if path == read or path.startswith((read + "/", read + ".")):
+                if outputs(classify("--files", path))[flag] != "true":
+                    violations.append(f"{source}: {read} -> {path}")
+    return violations
 
 
 @pytest.mark.parametrize(
@@ -439,20 +479,30 @@ def test_marketing_scan_ignores_reads_inside_the_package():
 
 
 def test_marketing_reads_only_paths_that_select_marketing_checks():
-    files = tracked()
-    violations = []
-    for read in sorted(marketing_reads()):
-        if read == ".":
-            violations.append("whole-repository read")
-            continue
-        for path in files:
-            if path == read or path.startswith((read + "/", read + ".")):
-                if outputs(classify("--files", path))["run_marketing"] != "true":
-                    violations.append(f"{read} -> {path}")
+    reads = package_reads(MARKETING_INPUTS, MANUAL_CAPTURE)
+    violations = unselected_reads(reads, "run_marketing")
     assert not violations, (
         "marketing-checks reads paths that skip it; make selects_marketing in "
         f"{SCRIPT.name} select marketing for them: {violations}"
     )
+
+
+def test_web_checks_read_only_paths_that_select_them():
+    reads = package_reads(WEB_INPUTS, WEB_UNIT_TEST) - {TURBOPACK_ROOT}
+    violations = unselected_reads(reads, "run_web")
+    assert not violations, (
+        "frontend-checks reads paths that skip it; make selects_web in "
+        f"{SCRIPT.name} select frontend-checks for them: {violations}"
+    )
+
+
+def test_web_scan_detects_reads_outside_the_web_inputs():
+    line = 'await readFile(resolve(process.cwd(), "../temp/home-setup/index.html"));'
+    assert "temp/home-setup/index.html" in outside_reads(
+        "web/app/design-workspace/card/route.ts", line, WEB_INPUTS
+    )
+    shared = 'import brand from "@cuadrao/shared/brand.json";'
+    assert outside_reads("web/lib/brand.ts", shared, WEB_INPUTS) == {"shared"}
 
 
 def test_manual_capture_scripts_stay_unwired():
