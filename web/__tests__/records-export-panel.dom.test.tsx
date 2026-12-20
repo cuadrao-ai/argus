@@ -343,8 +343,17 @@ test("an unknown fiscal form does not break the report and hides its card", asyn
   assert.ok(Boolean(exportMode("table")));
 });
 
-test("an older API without the offer field still shows its 606 after the preview", async () => {
-  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_file_form: undefined }) });
+test("the unchanged purchase wire offers 606 before preview", async () => {
+  const page = await mount();
+  const held = holdPreview();
+  await page.click(exportButton());
+  assert.ok(exportMode("dgii") !== null);
+  held.release();
+  await page.settle(() => downloadButton()?.disabled === false);
+});
+
+test("an older API without either offer field still shows its 606 after the preview", async () => {
+  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_file_form: undefined, dgii_export_form: undefined }) });
   const held = holdPreview();
   await page.click(exportButton());
   assert.ok(exportMode("dgii") === null);

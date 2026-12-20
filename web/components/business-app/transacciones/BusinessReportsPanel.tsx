@@ -278,7 +278,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   useEffect(() => { exportJob.previews.setGeneration(exportGeneration); }, [exportJob, exportGeneration]);
   const exportPanel = answer && presentation ? { scope, request: { ...currentReportRequest(state.request), presentation },
     periodLabel: periodLabel(selectedPeriod, state.request.filters.period), filterCount: activeFilterGroups(filters).length + (filter.query.trim() ? 1 : 0),
-    dgiiForm: answer.dgii_file_form } : null;
+    dgiiForm: answer.dgii_file_form === undefined ? answer.dgii_export_form : answer.dgii_file_form } : null;
   const openExport = () => { if (exportPanel) exportJob.open(exportPanel); };
   const warmExport = () => { if (exportPanel) exportJob.previews.warm(exportPreviewKey(exportPanel, exportGeneration), exportPanel, exportTransport.exportPreview); };
   useEffect(() => { if (accessDenied) { exportJob.previews.clear(); exportJob.close(); } }, [exportJob, accessDenied]);

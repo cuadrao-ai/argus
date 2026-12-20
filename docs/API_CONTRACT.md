@@ -2486,7 +2486,8 @@ declaration (`declaration_editable` true, and a saved purchase declaration or
 an RNC and a 606-reported fiscal number), null where the draft has that answer
 of its own, and it never reads another Business.
 Sales use `income_type` (the latest choice in the Business) and `sale_payment`
-(the receipt's printed form, then this buyer's last choice). A chosen form owns
+(the receipt's printed form, then this buyer's last choice). These suggestion
+keys are omitted when not offered and do not appear on purchases. A chosen form owns
 one bucket for the whole sale total. Tipo Id follows the buyer identity's digit
 length except when a passport is explicitly picked.
 `amount_side` is a third suggestion in the same shape: the side Servicios and
@@ -5217,9 +5218,9 @@ accept path recorded.
   The strict body is `{schema_version:1, filters, sort:"date_desc",
   page:1, page_size:25}`. A `columns` list from the first table, in an old
   link or saved view, is accepted and dropped; nothing reads it. Pages are positive integers; sizes are 25, 50 or 100.
-  `dgii_file_form` is `"606"` for Compras, `"607"` for Ventas, and null
-  for other family selections. It does not depend on preview counts. The
-  deprecated `dgii_export_form` keeps the old wire values (`"606"` or null).
+  `dgii_file_form` is `"607"` for Ventas and absent otherwise.
+  `dgii_export_form` remains `"606"` for Compras and null otherwise.
+  Neither depends on preview counts.
   `matching_count`, `page_count` and totals cover all matches before slicing.
   A page above the last is empty with unchanged counts. Sorting is report date
   descending, then stable row ID ascending, with unknown dates last. No query

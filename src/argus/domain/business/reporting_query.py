@@ -273,8 +273,10 @@ class ReportAnswer(Contract):
     columns: tuple[ReportColumn, ...]
     items: tuple[ReportRecord, ...]
     overview: ReportOverview = ReportOverview()
-    dgii_export_form: Literal["606"] | None = Field(json_schema_extra={"deprecated": True})
-    dgii_file_form: Literal["606", "607"] | None = None
+    dgii_export_form: Literal["606"] | None
+    dgii_file_form: Literal["607"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     effective_sort: str = "date_desc"
     sort_unavailable_reason: str | None = None
     matching_count: int
@@ -809,7 +811,7 @@ def run_query(
     form = dgii_export_form(request.filters.record_families)
     return ReportAnswer(
         dgii_export_form=form if form == PURCHASE.form else None,
-        dgii_file_form=form,
+        dgii_file_form=form if form == SALE.form else None,
         presentation=presentation,
         columns=report_columns(presentation, request.filters.record_families, country),
         excluded_personal=ExcludedPersonal(

@@ -131,8 +131,13 @@ class DeclarationSuggestions(BaseModel):
     category: ExpenseTypeSuggestion | None = None
     payment_method: PaymentFormSuggestion | None = None
     amount_side: AmountSideSuggestion | None = None
-    income_type: SaleIncomeSuggestion | None = None
-    sale_payment: SalePaymentSuggestion | None = None
+    #: Sale suggestions are present only when offered.
+    income_type: SaleIncomeSuggestion | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    sale_payment: SalePaymentSuggestion | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class PurchaseDeclaration(Declaration):

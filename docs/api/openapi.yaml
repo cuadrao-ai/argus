@@ -18669,16 +18669,13 @@ components:
           - type: string
             const: "606"
           - type: 'null'
-          deprecated: true
-          description: Legacy offer. Only 606 or null while older tabs remain open.
+          description: The 606 offer for Compras before preview counts, or null.
         dgii_file_form:
           anyOf:
           - type: string
-            enum:
-            - '606'
-            - '607'
+            const: '607'
           - type: 'null'
-          description: The export form for the selected family before preview counts.
+          description: The 607 offer for Ventas before preview counts, omitted otherwise.
         items:
           items:
             $ref: '#/components/schemas/ReportRecord'

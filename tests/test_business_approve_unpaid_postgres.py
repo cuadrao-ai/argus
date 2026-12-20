@@ -137,6 +137,17 @@ def _recorded(world, kind: str, ncf: str, **declared) -> tuple[str, dict]:  # no
     return draft, answer.json()
 
 
+def test_purchase_dossier_has_only_the_original_suggestion_keys(world, faker) -> None:  # noqa: ANN001
+    draft, _ = _reviewed(world, "expense", faker.numerify("B01########"))
+    dossier = _get(world, f"/business/drafts/{draft}/dossier").json()
+    assert set(dossier["declaration_suggestions"]) == {
+        "category",
+        "payment_method",
+        "amount_side",
+    }
+    assert "income_type" not in dossier["dgii"]
+
+
 def _ledger(activity: str) -> list[tuple]:
     with Connection.connect(shared.DSN) as db:
         return db.execute(

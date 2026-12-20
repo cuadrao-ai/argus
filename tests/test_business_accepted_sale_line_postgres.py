@@ -56,11 +56,12 @@ def test_accepted_sale_dossier_and_export_read_amounts_and_report_unanswered_fie
     line = dossier["dgii"]
     assert line is not None
     assert (line["form"], line["billed_amount"], line["itbis"]) == ("607", "1000.00", "180.00")
-    assert line["id_type"] is None and line["income_type"] is None
+    buyer = dossier["facts"]["fiscal"]["rnc"]["value"]
+    assert buyer == http.BUYER_OR_SUPPLIER and len(buyer) == 9
+    assert line["id_type"] == "1" and line["income_type"] is None
     assert dossier["sale_payment"]["form"] is None
     assert forms["607"] == "needs_review"
     assert {(issue["code"], issue["field"]) for issue in manifest["dgii"]["issues"]} == {
-        ("fiscal_fact_required", "id_type"),
         ("fiscal_fact_required", "income_type"),
         ("fiscal_payment_total_conflict", "cash"),
     }
