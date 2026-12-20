@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -56,7 +57,7 @@ import BusinessClosedView from "./BusinessClosedView";
 import { BusinessClosedNotice } from "@/components/status/BusinessClosedNotice";
 import { RemovedMemberScreen } from "@/components/status/RemovedMemberScreen";
 import type { BusinessDirectory, ClosedGrantedSpace } from "@/lib/business-api";
-import { ToastViewport } from "./foundation/ToastViewport";
+import { ReportToastDrawer } from "./foundation/ToastViewport";
 import { clearToasts,showToast } from "./foundation/toasts";
 import { BusinessReviewShortcutsProvider } from "./BusinessReviewShortcuts";
 import { useBusinessKeyboardShortcuts } from "./business-keyboard-shortcuts";
@@ -481,6 +482,11 @@ function BusinessWorkspaceContent({
   }, [chosen, source]);
   const [bridge, setBridge] = useState<ChatShellBridge | null>(null);
   const [recordDrawer, setRecordDrawer] = useState<RecordDrawer | null>(null);
+  const reportToastDrawer = useContext(ReportToastDrawer);
+  const reportDrawer = useCallback((drawer: RecordDrawer | null) => {
+    setRecordDrawer(drawer);
+    reportToastDrawer(drawer?.node ?? null);
+  }, [reportToastDrawer]);
   const [intake, setIntake] = useState<{ target: IntakeTarget; fromIsland: boolean } | null>(null);
   const intakeTarget = intake?.target ?? null;
   const [attachedReceipt, setAttachedReceipt] = useState<ReceiptSummary | null>(null);
@@ -606,7 +612,7 @@ function BusinessWorkspaceContent({
       if (source.mode !== "live") setCheckedPart(saved);
       changed(["record"]);
       setIntake(current => current?.target === target ? null : current);
-      showToast({ kind: "success", text: t("business.intake.part_added"), edge: "top" });
+      showToast({ kind: "success", text: t("business.intake.part_added") });
     }, grant => {
       if (grant === chosenGrant) changed(["lists", "record"]);
     });
@@ -942,7 +948,7 @@ function BusinessWorkspaceContent({
       <WorkspaceChangesContext.Provider value={announced}>
       <RecordsExportJobContext.Provider value={exportJob}>
       <ChatWorkspaceProvider value={workspace}>
-        <ReportRecordDrawer.Provider value={setRecordDrawer}>{children}</ReportRecordDrawer.Provider>
+        <ReportRecordDrawer.Provider value={reportDrawer}>{children}</ReportRecordDrawer.Provider>
         {creatingBusiness?<CreateBusinessPreview countries={countries} accountKey={source.mode==="live"?userId??"":"preview"} live={source.mode==="live"} onClose={()=>setCreatingBusiness(false)} onCreated={business=>{setCreatingBusiness(false);window.dispatchEvent(new Event(LOCAL_BUSINESS_EVENT));chooseBusiness(business.grant_id??business.id);reload();openPanel({kind:"overview"});showToast({kind:"success",text:t("identity.business_created",{name:formatBusinessName(business.name,t("business.overview.title","My business"))})});}}/>:null}
         {canInvite && invitationBusiness === chosen?.space_id ? <BusinessInvitationForm onClose={() => setInvitationBusiness(null)} /> : null}
         <ReceiptIntakeDialog
@@ -970,7 +976,6 @@ function BusinessWorkspaceContent({
             });
           }}
         />
-        <ToastViewport />
       </ChatWorkspaceProvider>
       </RecordsExportJobContext.Provider>
       </WorkspaceChangesContext.Provider>
@@ -981,6 +986,7 @@ function BusinessWorkspaceContent({
 export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; children: ReactNode;userId?:string|null }) {
   const [access, setAccess] = useState<WorkspaceAccess>("open");
   const [readCache] = useState(createReadCache);
+  useLayoutEffect(() => clearToasts, []);
   useLayoutEffect(() => subscribeBusinessReadRefusal((_grant, kind) => {
     // A later answer from the same retired screen cannot replace its first refusal.
     setAccess(current => current === "open" ? (kind === "business_closed" ? "closed" : "removed") : current);

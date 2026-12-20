@@ -68,6 +68,7 @@ function requests() {
 }
 
 async function mount() {
+  (await import("@/components/business-app/foundation/toasts")).clearToasts();
   const { default: BusinessApp } = await import("@/components/business-app/BusinessApp");
   const host = document.createElement("div");
   document.body.append(host);

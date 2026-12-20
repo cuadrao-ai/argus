@@ -60,6 +60,9 @@
   --cuadrao-green: #2f5a49;
   /* A floating menu's surface, light and dark, one owner for Business menus. */
   --cuadrao-menu-surface: #ffffff;
+  /* Within a Business surface: ordinary content, toast, then interaction. */
+  --cuadrao-layer-toast: 35;
+  --cuadrao-layer-inline-overlay: 70;
   --argus-scroll-indicator: rgba(0, 0, 0, 0.12);
   --argus-scroll-indicator-dark: rgba(255, 255, 255, 0.16);
   /* The segmented control's states, one owner for every selector and set of page tabs.

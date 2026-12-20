@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { ToastBoundary } from "@/components/business-app/foundation/ToastViewport";
 import { afterAll, beforeAll, test, spyOn } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
@@ -47,7 +48,7 @@ async function mount(element: React.ReactNode, {
   };
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const i18n = i18next.createInstance(); await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}>{element}</I18nextProvider>); });
+  await act(async () => { root.render(<I18nextProvider i18n={i18n}><ToastBoundary>{element}</ToastBoundary></I18nextProvider>); });
   return { calls, close: async () => { await act(async () => root.unmount()); host.remove(); } };
 }
 function button(label: string) { const found = [...document.querySelectorAll("button")].find(item => item.textContent === label); assert.ok(found); return found; }

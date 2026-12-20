@@ -24,3 +24,11 @@ export function contrastRatio(foreground: string, background: string): number {
 
 /** The hover of every red action, pill or menu row. */
 export const dangerHoverLook = "hover:bg-[#f6dfe0]/50 dark:hover:bg-[#ec9aa0]/10";
+
+export const TOAST_CARD = "bg-white text-[#172b26] shadow-[0_3px_8px_var(--tw-shadow-color)] shadow-black/10 dark:bg-[#26292c] dark:text-white dark:shadow-black/40";
+const TOAST_HAIRLINE = "border-[#DCE0DA] dark:border-white/[.12]";
+export const TOAST_TONES = {
+  success: { ink: "text-[#2f5a49] dark:text-[#8fcbb0]", border: TOAST_HAIRLINE },
+  info: { ink: "text-[#56635e] dark:text-white/70", border: TOAST_HAIRLINE },
+  error: { ink: "text-[#9e2f39] dark:text-[#ec9aa0]", border: "border-[#9e2f39]/35 dark:border-[#ec9aa0]/40" },
+} as const;
