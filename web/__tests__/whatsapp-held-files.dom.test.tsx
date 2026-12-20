@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import i18next from "i18next";
 import WhatsAppHeldFiles from "@/components/settings/WhatsAppHeldFiles";
+import { ToastBoundary } from "@/components/business-app/foundation/ToastViewport";
 import { clearToasts } from "@/components/business-app/foundation/toasts";
 import { ReadCacheContext } from "@/components/business-app/read-cache-context";
 import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
@@ -69,9 +70,9 @@ async function open(files = [held("no_buyer_rnc")], receiving = businesses, firs
   document.body.append(host);
   root = createRoot(host);
   const counts: number[] = [];
-  await act(async () => root.render(<I18nextProvider i18n={i18n}><ReadCacheContext.Provider value={cache}>
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><ToastBoundary><ReadCacheContext.Provider value={cache}>
     <WhatsAppHeldFiles onBack={() => {}} onCountChange={count => counts.push(count)} />
-  </ReadCacheContext.Provider></I18nextProvider>));
+  </ReadCacheContext.Provider></ToastBoundary></I18nextProvider>));
   return { pending, view, submitted, counts, network };
 }
 const button = (text: string) => [...document.querySelectorAll("button")].find(node => node.textContent === text)!;

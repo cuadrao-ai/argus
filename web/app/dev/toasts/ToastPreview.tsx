@@ -1,31 +1,27 @@
 "use client";
 
+import { useTranslation } from "react-i18next";
 import { ToastViewport } from "@/components/business-app/foundation/ToastViewport";
 import { secondaryButtonClass } from "@/components/business-app/business-ui";
-import { showToast, type ToastInput } from "@/components/business-app/foundation/toasts";
-
-// Neutral sample text: this page demonstrates the presenter, not product copy.
-const SAMPLES: { id: string; label: string; toast: ToastInput }[] = [
-  { id: "info", label: "Info, 4 s", toast: { kind: "info", text: "Dirección copiada." } },
-  { id: "success", label: "Success with Deshacer, 8 s", toast: { kind: "success", text: "Marcado como personal. No cuenta en los totales del negocio.", action: { label: "Deshacer", run: () => undefined } } },
-];
+import { clearToasts, showToast, type ToastInput } from "@/components/business-app/foundation/toasts";
 
 export default function ToastPreview() {
+  const { t } = useTranslation();
+  const samples = [
+    { kind: "success", text: t("business.intake.part_added"), action: { label: t("business.transactions.undo"), run() {} } },
+    { kind: "info", text: t("business.email.copied") },
+    { kind: "error", text: t("settings.logout_toast_error"), action: { label: t("common.retry"), run() {} } },
+  ] satisfies ToastInput[];
   return (
-    <main className="min-h-[100dvh] bg-[#F7F5EE] px-4 py-6 text-[#172b26] dark:bg-[#141517] dark:text-white">
+    <main className="min-h-[100dvh] bg-background px-4 py-6 text-foreground">
       <div className="mx-auto flex max-w-xl flex-col gap-3">
         <h1 className="font-display text-[28px] font-medium">Toasts</h1>
-        {SAMPLES.map((sample) => (
-          <button
-            key={sample.id}
-            type="button"
-            data-testid={`toast-${sample.id}`}
-            onClick={() => showToast(sample.toast)}
-            className={`${secondaryButtonClass} w-full justify-start`}
-          >
-            {sample.label}
-          </button>
-        ))}
+        {samples.map(sample => <button key={sample.kind} type="button" data-testid={`toast-${sample.kind}`}
+          onClick={() => showToast(sample)} className={`${secondaryButtonClass} w-full justify-start`}>
+          {sample.kind}
+        </button>)}
+        <button type="button" data-testid="toast-deck-sample" className={`${secondaryButtonClass} w-full justify-start`}
+          onClick={() => { clearToasts(); samples.forEach(sample => showToast(sample)); }}>3</button>
       </div>
       <ToastViewport />
     </main>
