@@ -556,7 +556,7 @@ class WhatsAppIntake:
             if timeout is not None
             else self.processing_seconds
         )
-        deadline = monotonic() + self.processing_seconds
+        deadline = monotonic() + duration
         work = asyncio.create_task(
             self._decide(message, sender)
             if owed is None

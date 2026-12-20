@@ -176,6 +176,10 @@ async def serve() -> None:
                 assert worker.landings is not None
                 loop.call_soon_threadsafe(worker.landings.download_wanted.set)
 
+            async def download() -> bool:
+                assert intake is not None
+                return bool(await intake.download_due(limit=8, budget_seconds=45))
+
             upkeep = in_turn(
                 purge_pass.tick,
                 ReadResume(service).tick,
@@ -195,9 +199,7 @@ async def serve() -> None:
                 )
                 if landing
                 else None,
-                download=partial(intake.download_due, limit=8, budget_seconds=45)
-                if intake
-                else None,
+                download=download if intake is not None else None,
             )
             await worker.run(stop)
 

@@ -1956,8 +1956,8 @@ and identifies the person who linked the number.
   worker retries. A partial index covers only owed downloads, ordered by due
   time and message key. The envelope is allowed only on received or failed rows;
   settling a row clears its download work. Intake off keeps owed work sealed.
-  The first due pass after it is turned on again settles and clears work past
-  the 24-hour window without fetching. Account erasure deletes owed rows even
+  When it is turned on again, the worker drains overdue rows in bounded
+  batches and clears work past the 24-hour window without fetching. Account erasure deletes owed rows even
   if a surviving document keeps the masked link. That link retains only its
   last four digits as contact information.
   The revoked link and the receipt lose the person and sender hash. Removing

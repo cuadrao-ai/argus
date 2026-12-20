@@ -246,7 +246,10 @@ def phone(web, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
         message = str(uuid4())
         _post_phone_message(web, image(media_id, message, number))
         intake = whatsapp_api.whatsapp_runtime().intake
-        inbound = intake.store.inbound(intake.keys.message(message))
+        key = intake.keys.message(message)
+        assert intake.store.inbound(key).status == "received"
+        assert asyncio.run(intake.download_due(limit=1)) == 1
+        inbound = intake.store.inbound(key)
         assert inbound and inbound.connection_id
         with Connection.connect(shared.DSN) as db:
             [personal] = db.execute(

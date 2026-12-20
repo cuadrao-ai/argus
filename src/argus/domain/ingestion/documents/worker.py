@@ -47,7 +47,7 @@ class DocumentWorker:
         *,
         wake: DocumentWake | None = None,
         land: Callable[[], object] | None = None,
-        download: Callable[[], Awaitable[object]] | None = None,
+        download: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self.service, self.settings, self.upkeep = service, settings, upkeep
         self.scheduled_upkeep = scheduled_upkeep

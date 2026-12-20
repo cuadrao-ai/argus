@@ -161,7 +161,7 @@ class LandingPasses:
     """The landing passes asked of the sweep."""
 
     land: Callable[[], object]
-    download: Callable[[], Awaitable[object]] | None = None
+    download: Callable[[], Awaitable[bool]] | None = None
     download_wanted: asyncio.Event = field(default_factory=asyncio.Event)
     wanted: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -507,11 +507,13 @@ async def _rest(seconds: float, landings: LandingPasses | None) -> None:
         if landings.download is not None and landings.download_wanted.is_set():
             landings.download_wanted.clear()
             try:
-                await landings.download()
+                if await landings.download():
+                    landings.wanted.set()
             except Exception as error:
                 logger.warning(
                     "WhatsApp download pass failed", failure_mode=type(error).__name__
                 )
+            return
         left = until - loop.time()
         if left <= 0:
             return
