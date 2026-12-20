@@ -17,32 +17,31 @@ import { useChannelLabel } from "../business-ui";
 import { useShownRecord } from "../useShownRecord";
 import { RECORD_SAVED, useWorkspaceChanged } from "../workspace-changes";
 
-export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
-  dossier: BusinessDossier; disabled: boolean; onProblem: (problem: { text: string; retry?: () => void } | null) => void;
+export function useReceiptPartActions({ dossier, onProblem }: {
+  dossier: BusinessDossier | null; onProblem: (problem: { text: string; retry?: () => void } | null) => void;
 }) {
   const { t } = useTranslation();
   const { openReceiptPart, openPanel, source } = useBusiness();
   const changed = useWorkspaceChanged();
-  const shown = useShownRecord(dossier.draft_id);
-  const channelLabel = useChannelLabel();
+  const shown = useShownRecord(dossier?.draft_id ?? "");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const key = useRef<string | null>(null);
   const separate = async () => {
-    if (!source.separateParts || inFlight.current) return;
+    if (!dossier || !source.separateParts || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     onProblem(null);
     const grant = getChosenGrant();
     try {
       await source.separateParts(dossier.draft_id, key.current ??= randomId());
-      if (getChosenGrant() !== grant) return;
+      if (getChosenGrant() !== grant || !shown(dossier.draft_id)) return;
       key.current = null;
       changed(RECORD_SAVED);
-      if (shown(dossier.draft_id)) openPanel({ kind: "inbox" });
+      openPanel({ kind: "inbox" });
     } catch (error) {
-      if (getChosenGrant() !== grant) return;
+      if (getChosenGrant() !== grant || !shown(dossier.draft_id)) return;
       const failure = receiptPartFailure(error);
       if (failure === STALE_PART_WORD) changed(RECORD_SAVED);
       onProblem({
@@ -55,18 +54,39 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
       setConfirm(false);
     }
   };
-  if (!dossier.add_part_available && !dossier.separate_available) return null;
+  return {
+    busy, confirm,
+    add: () => { if (dossier) openReceiptPart?.(dossier.draft_id); },
+    ask: () => { if (dossier?.hand_edits) setConfirm(true); else void separate(); },
+    cancel: () => setConfirm(false),
+    separate: () => void separate(),
+  };
+}
+
+type PartActions = ReturnType<typeof useReceiptPartActions>;
+
+export function ReceiptPartActions({ dossier, disabled, actions }: {
+  dossier: BusinessDossier; disabled: boolean; actions: PartActions;
+}) {
+  const { t } = useTranslation();
+  return <>
+    {dossier.add_part_available ? <MenuItem icon={FilePlus2} label={t("business.intake.add_part")} testId="receipt-add-part" disabled={disabled}
+      onSelect={actions.add} /> : null}
+    {dossier.separate_available ? <MenuItem icon={Unlink} label={t("business.dossier.parts.separate")} testId="receipt-separate" disabled={disabled || actions.busy}
+      onSelect={actions.ask} /> : null}
+  </>;
+}
+
+export function ReceiptPartConfirmation({ dossier, actions }: { dossier: BusinessDossier; actions: PartActions }) {
+  const { t } = useTranslation();
+  const channelLabel = useChannelLabel();
+  if (!actions.confirm) return null;
   const { facts } = dossier;
   const parts = dossier.parts ?? [];
   const title = dossier.title ?? t("business.document_delete.unnamed");
-  return <>
-    {dossier.add_part_available ? <MenuItem icon={FilePlus2} label={t("business.intake.add_part")} testId="receipt-add-part" disabled={disabled}
-      onSelect={() => { openReceiptPart?.(dossier.draft_id); }} /> : null}
-    {dossier.separate_available ? <MenuItem icon={Unlink} label={t("business.dossier.parts.separate")} testId="receipt-separate" disabled={disabled || busy}
-      onSelect={() => { if (dossier.hand_edits) setConfirm(true); else void separate(); }} /> : null}
-    {confirm ? <ConfirmDialog isOpen title={t("business.dossier.parts.separate_title")} description={t("business.dossier.parts.separate_warning")}
-      confirmLabel={t("business.dossier.parts.separate")} cancelLabel={t("common.cancel")} isBusy={busy}
-      onCancel={() => setConfirm(false)} onConfirm={() => void separate()}>
+  return <ConfirmDialog isOpen title={t("business.dossier.parts.separate_title")} description={t("business.dossier.parts.separate_warning")}
+      confirmLabel={t("business.dossier.parts.separate")} cancelLabel={t("common.cancel")} isBusy={actions.busy}
+      onCancel={actions.cancel} onConfirm={actions.separate}>
       <DeleteFacts withThumbnail={false} target={{
         id: dossier.draft_id, name: title, merchant: facts.counterparty.value,
         family: documentFamily(dossier.document_type), date: facts.occurred_on.value,
@@ -85,6 +105,5 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
           </li>;
         })}
       </ul>
-    </ConfirmDialog> : null}
-  </>;
+    </ConfirmDialog>;
 }

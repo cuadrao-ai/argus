@@ -305,23 +305,39 @@ for (const handEdits of [false, true]) {
   test(`Más recovery: Separar ${handEdits ? "confirmed" : "direct"}`, async ({ page }) => {
     test.skip(!["drawer", "phone"].includes(test.info().project.name), "Use the two widths with least room for the menu.");
     const draft = dossierFixtureIds.fiscal;
+    const grants: (string | undefined)[] = [];
     const keys: (string | undefined)[] = [];
+    let directoryRequests = 0;
+    let releaseDirectory!: () => void;
+    const directoryReady = new Promise<void>(resolve => { releaseDirectory = resolve; });
     await open(page, draft, { override: (parts, route, source) => {
+      // The app first discovers the workspace. Its next request selects the command's grant.
+      if (parts.join("/") === "spaces" && ++directoryRequests > 1) return directoryReady.then(async () => ({ spaces: await source.spaces() }));
       if (parts.join("/") === `drafts/${draft}/dossier`) return source.dossier(draft).then(dossier => ({ ...dossier, separate_available: true, hand_edits: handEdits }));
       if (parts.join("/") !== `drafts/${draft}/separate`) return;
+      grants.push(route.request().headers()["x-business-grant"]);
       keys.push(route.request().headers()["idempotency-key"]);
       return keys.length === 1 ? route.abort("failed").then(() => null) : Promise.resolve({});
     } });
-    await moreTrigger(page).click();
-    await page.getByTestId("receipt-separate").click();
+    const separate = page.getByTestId("receipt-separate");
+    try {
+      await moreTrigger(page).click();
+      await expect(separate).toBeDisabled();
+      expect(keys.length).toBe(0);
+    } finally { releaseDirectory(); }
+    await separate.click();
     if (handEdits) await page.getByRole("alertdialog").getByRole("button", { name: "Separar", exact: true }).click();
     await expect(morePopup(page)).toBeHidden();
     const error = page.getByTestId("dossier-notices").getByRole("alert");
     await expect(error).toBeVisible();
     const retry = error.getByRole("button", { name: "Reintentar", exact: true });
     await expectTopLayer(retry);
-    await retry.click();
+    await (test.info().project.name === "phone" ? retry.tap() : retry.click());
     await expect.poll(() => keys.length).toBe(2);
+    await expect(error).toBeHidden();
+    expect(keys.length).toBe(2);
+    expect(grants[0]).toBeTruthy();
+    expect(grants[1]).toBe(grants[0]);
     expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
   });

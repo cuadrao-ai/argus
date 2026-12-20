@@ -63,8 +63,7 @@ function walkRows(event: KeyboardEvent<HTMLDivElement>) {
 /**
  * The record's less frequent actions behind one "Más" control in the footer:
  * a menu of groups, each an action or a decision, with a line between groups.
- * Its contents stay mounted while it is closed, so a change in flight inside
- * it (a Personal mark, a note) keeps its state. Escape and a click outside close it.
+ * The rows only start commands. The dossier owns commands even after Escape or an outside click closes this menu.
  * On a phone the trigger is an icon, so the footer's actions fit one row when their
  * labels are short and wrap when they are not, and the panel spans the footer instead
  * of hanging off the trigger past the screen's edge. Más sits at the footer's left, so

@@ -9,7 +9,7 @@ import { BusinessContext, type BusinessContextValue } from "@/components/busines
 import { createDossierFixtures, dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
 import DossierDetails from "@/components/business-app/dossier/DossierDetails";
 import DossierDocument from "@/components/business-app/dossier/DossierDocument";
-import ReceiptPartActions from "@/components/business-app/dossier/ReceiptPartActions";
+import { ReceiptPartActions, ReceiptPartConfirmation, useReceiptPartActions } from "@/components/business-app/dossier/ReceiptPartActions";
 import { ReceiptMoreMenu } from "@/components/business-app/ReceiptReviewFooter";
 import { receiptPartFailure } from "@/lib/receipt-part-errors";
 import type { BusinessDossier, ReceiptPart } from "@/lib/business-dossier";
@@ -44,12 +44,18 @@ async function mount(overrides: Partial<BusinessDossier>, render: (dossier: Busi
   return { calls, id: dossier.draft_id, host };
 }
 
+function PartActionsHarness({ dossier, menu = false }: { dossier: BusinessDossier; menu?: boolean }) {
+  const actions = useReceiptPartActions({ dossier, onProblem: problem => { if (problem) assert.fail(problem.text); } });
+  const rows = <ReceiptPartActions dossier={dossier} disabled={false} actions={actions} />;
+  return <>{menu ? <ReceiptMoreMenu groups={[rows]} /> : rows}<ReceiptPartConfirmation dossier={dossier} actions={actions} /></>;
+}
+
 for (const [state, add, separate, edits] of [
   ["Lector", false, false, false], ["single file", true, false, false],
   ["joined unchanged", false, true, false], ["joined with manual edits", false, true, true],
 ] as const) test(`Más follows the server's actions and hand-edits flag: ${state}`, async () => {
   const { calls, id, host } = await mount({ add_part_available: add, separate_available: separate, hand_edits: edits },
-    dossier => <ReceiptPartActions dossier={dossier} disabled={false} onProblem={problem => { if (problem) assert.fail(problem.text); }} />);
+    dossier => <PartActionsHarness dossier={dossier} />);
   const addRow = host.querySelector<HTMLButtonElement>('[data-testid="receipt-add-part"]');
   const separateRow = host.querySelector<HTMLButtonElement>('[data-testid="receipt-separate"]');
   assert.ok((addRow !== null) === add);
@@ -70,7 +76,7 @@ for (const [state, add, separate, edits] of [
 
 test("opening the edited record's Separar confirmation closes Más", async () => {
   const { host } = await mount({ separate_available: true, hand_edits: true }, dossier =>
-    <ReceiptMoreMenu groups={[<ReceiptPartActions key="part-actions" dossier={dossier} disabled={false} onProblem={problem => { if (problem) assert.fail(problem.text); }} />]} />);
+    <PartActionsHarness dossier={dossier} menu />);
   const more = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
   await act(async () => more?.click());
   assert.equal(more?.getAttribute("aria-expanded"), "true");
