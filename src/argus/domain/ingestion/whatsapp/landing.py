@@ -125,6 +125,7 @@ def land_owed(
     page: int = PAGE,
     *,
     download_due: Callable[[], None] | None = None,
+    reaction_due: Callable[[], None] | None = None,
 ) -> set[str]:
     """Try each assigned file that waits, once, and none after storage is down.
     Returns the Business files the pass found waiting, landed or not."""
@@ -133,11 +134,19 @@ def land_owed(
         return found
     files, after, storage_down = PostgresHeldFiles(service.store), None, False
     while True:
-        if after is None and download_due is not None:
-            rows = files.unlanded(page, after, check_downloads_at=service.hub.clock())
+        if after is None and (download_due is not None or reaction_due is not None):
+            now = service.hub.clock()
+            rows = files.unlanded(
+                page, after,
+                check_downloads_at=now if download_due is not None else None,
+                check_reactions_at=now if reaction_due is not None else None,
+            )
             waiting = [row for row in rows if row[0]]
-            if len(waiting) != len(rows):
+            signals = {row[1] for row in rows if not row[0]}
+            if download_due is not None and "" in signals:
                 download_due()
+            if reaction_due is not None and "reaction" in signals:
+                reaction_due()
         else:
             waiting = files.unlanded(page, after)
         for user_id, connection_id, since in waiting:

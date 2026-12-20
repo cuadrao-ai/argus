@@ -1953,9 +1953,12 @@ and identifies the person who linked the number.
   `download_envelope` holds the media ID, MIME type, file name, caption,
   provider message ID, sender number, sent time and sender link ID, sealed
   against the message key. `download_due_at` and `download_attempts` schedule
-  worker retries. A partial index covers only owed downloads, ordered by due
-  time and message key. The envelope is allowed only on received or failed rows;
-  settling a row clears its download work. Intake off keeps owed work sealed.
+  worker retries. A partial index covers owed work, ordered by due time and
+  message key. A linked media rejection may keep an envelope with only the
+  fields needed to mark it as read; it stays rejected, and clearing that work
+  spends no download attempt. Download work otherwise belongs only to received
+  or failed rows. Settling a row clears its download work. Intake off keeps
+  owed work sealed.
   When it is turned on again, the worker drains overdue rows in bounded
   batches and clears work past the 24-hour window without fetching. Account erasure deletes owed rows even
   if a surviving document keeps the masked link. That link retains only its
@@ -1978,8 +1981,10 @@ Migrations `20261128052939_whatsapp_outcome_replies.sql` and
 - `whatsapp_inbound_messages.reply_group_id` records each file’s membership before download.
   It survives consumption of the group, so a late save or redelivery cannot create another reply.
   A failed settlement releases its own claim and stays retryable without a receipt.
-  The capture transaction records `capture_duplicate`. The worker reads the saved connection,
-  extraction, held-file state and current Business grants to compose the summary.
+  Capture or a read-time repeat records `capture_duplicate`. For saved files,
+  the worker uses that mark, then the held-file state, to count the outcomes.
+  It reads the extraction only for a reading-limit code and the current
+  Business grants to show permitted names.
 - `whatsapp_reply_attempts` reserves a dispatch. Its `member_count` covers the group.
   A null `day` permits a summary without a daily failure charge. A known drop releases its
   reservation. An uncertain send retains its charge and is never replayed automatically.
@@ -1993,27 +1998,26 @@ backfills `reply_group_id` from the first migration’s temporary `member_keys` 
 
 ### WhatsApp file reactions (#2562)
 
-Migration `20261129220223_whatsapp_file_reactions.sql` adds four columns to
-`whatsapp_inbound_messages`. Only a newly saved file (`captured`, not
-`capture_duplicate`) uses them.
+Migrations `20261129220223_whatsapp_file_reactions.sql` and
+`20261220180246_whatsapp_state_signals.sql` extend `whatsapp_inbound_messages`.
 
-- `reaction_envelope` holds the sealed reply sample (sender, message id, file label) that a
-  reaction answers. `reaction_window_ends_at` is the end of the 24-hour service window. The
-  capture transaction sets both. Both are erased when ✅ is shown, when Graph refuses the
-  request itself (codes 100, 131008, 131009, 131051), or by the document worker once the
-  window or the sender link ends. Any other send failure, throttling included, is retried.
-  The worker's hourly cleanup runs while intake is on, as the reply groups' cleanup does.
-- `reaction` is the reaction WhatsApp accepted: null, `👀` or `✅`. It only moves forward.
-- `reaction_due_at` is the claim that one sender holds for 60 seconds, and then the next time
-  the document worker checks the file. A file being read is checked every minute. A file that
-  the read limit holds is checked every ten minutes.
+- `reaction_envelope` holds the sealed reply sample for a captured file.
+  `reaction_window_ends_at` holds the 24-hour cutoff. Both are erased when
+  the final reaction or repeat removal is sent, when the transport permanently
+  refuses it, or when the sender link or service window ends.
+- `reaction` is null, 👀, 📌 or ✅. It normally advances in that order.
+  A captured repeat that still has an envelope requests removal even if no
+  reaction was confirmed.
+- `reaction_due_at` schedules the next attempt. `reaction_lease_until` fences
+  one sender for 60 seconds. Pending and held files otherwise wait until
+  their window ends; the state-change trigger wakes the existing pass sooner
+  without rewriting a leased row. On release the worker rereads the state.
 
-`whatsapp_inbound_reaction_shape` keeps the envelope and window end together and limits
-them to newly saved files. The `forget_erased_whatsapp_reaction` trigger erases all three
-when account erasure drops a retained row's `sender_hash`. `whatsapp_inbound_reaction_due_idx`
-covers the files whose reaction can still change. The state that picks the reaction is
-`in_leyendo` in `bandeja_group.py` for a Business file and the held-file read for a file in
-Archivos sin negocio (`src/argus/domain/ingestion/whatsapp/reactions.py`).
+`whatsapp_inbound_reaction_shape` keeps the envelope and window together and
+allows a captured repeat to keep them until removal. The sender erasure
+trigger clears the envelope, its window, the next attempt and the lease.
+The existing due index covers only rows keeping an envelope. The reaction
+uses `whatsapp_held_files.state`, not the document draft or the Bandeja label.
 
 ### Notice nudges (#2913)
 

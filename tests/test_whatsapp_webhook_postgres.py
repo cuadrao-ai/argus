@@ -272,7 +272,9 @@ def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
         None,
         connection_id,
     )
-    [reply, reaction] = webhook.replies
+    [reply] = [event for event in webhook.replies if event.get("status") == "read"]
+    [reaction] = [event for event in webhook.replies if event.get("type") == "reaction"]
+    assert len(webhook.replies) == 2
     assert reply == {
         "messaging_product": "whatsapp",
         "status": "read",

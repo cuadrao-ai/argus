@@ -1863,9 +1863,12 @@ Santo Domingo day. Other unlinked text is silent.
   answers 503 `whatsapp_webhook_retry`; redelivery can retake an unsaved lapsed
   claim. Unlinked media and ordinary text still settle silently. Code-shaped
   text may receive one link-flow reply per Santo Domingo day in the request.
-  The worker rechecks the link, downloads and saves accepted files, queues
-  their reads, and handles mark-as-read, reactions and due replies. Temporary
-  download failures are retried by the worker, not by webhook redelivery.
+  The worker rechecks the link, downloads and saves accepted files, and queues
+  eligible reads. It marks the newest file settled per linked sender in each
+  download pass as read. Rejected media can be marked without a download.
+  File reactions and grouped replies use the held-file state and duplicate
+  mark. Temporary download failures are retried by the worker, not by
+  webhook redelivery.
   The webhook query string is redacted from access logs.
 - GET `/api/v1/whatsapp/held-files` returns only the signed-in sender's held files,
   newest first. Each row includes `id`, `reason`, `held_at`, `expires_at`,

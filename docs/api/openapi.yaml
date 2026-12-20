@@ -8627,8 +8627,10 @@ paths:
       - whatsapp
       description: The webhook verifies the signature and commits sealed download work
         before acknowledging the delivery. Saved and settled replays return 200.
-        The documents worker downloads files and queues eligible reads. When
-        the delivery cannot commit, the webhook returns 503 whatsapp_webhook_retry.
+        The documents worker downloads files and queues eligible reads. Each
+        download pass marks the newest settled file per linked sender as read;
+        rejected media need not be fetched. When the delivery cannot commit,
+        the webhook returns 503 whatsapp_webhook_retry.
       responses:
         '200':
           description: Successful Response

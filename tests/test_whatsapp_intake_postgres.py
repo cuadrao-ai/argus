@@ -232,6 +232,11 @@ def test_migrating_a_pre_w4_capture_names_the_original_person(
         "select sender_link_id from public.whatsapp_inbound_messages where connection_id=%s",
         (receipt,),
     ).fetchone() == (link,)
+    # Check the original attribution with the reader's duplicate marker present.
+    outcomes = "20261128052939_whatsapp_outcome_replies.sql"
+    for migration in sorted(W4_MIGRATION.parent.glob("*.sql")):
+        if W4_MIGRATION.name < migration.name <= outcomes:
+            db.execute(migration.read_text())
     auth = authorize(
         db, TrustedActor(actor_id=owner, space_id=business, actor_kind="member")
     )

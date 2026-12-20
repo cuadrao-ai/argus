@@ -37,6 +37,7 @@ from argus.domain.ingestion.documents.store_postgres import (
 from argus.domain.ingestion.documents.wake import CHANNEL
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 from argus.domain.ingestion.whatsapp.downloads import DOWNLOAD_DUE
+from argus.domain.ingestion.whatsapp.reactions import REACTION_DUE
 from argus.domain.ingestion.whatsapp.routing import Reason as Reason
 from argus.domain.owner_scope import space_id
 
@@ -493,6 +494,7 @@ class PostgresHeldFiles:
         after: tuple[datetime, str] | None = None,
         *,
         check_downloads_at: datetime | None = None,
+        check_reactions_at: datetime | None = None,
     ) -> list[tuple[str, str, datetime]]:
         """Assigned files the worker still owes a landing, oldest first, past
         ``after``: sender, Business file, when it was assigned. Read from the
@@ -508,6 +510,12 @@ class PostgresHeldFiles:
             if check_downloads_at is not None
             else ()
         )
+        if check_reactions_at is not None:
+            due += (
+                f" union all select '', 'reaction', null"
+                f" where exists(select from public.whatsapp_inbound_messages where {REACTION_DUE})"
+            )
+            args += (check_reactions_at, check_reactions_at)
         with self.pool.connection() as db:
             return db.execute(
                 "(select h.user_id::text,h.assigned_connection_id::text,min(h.settled_at)"

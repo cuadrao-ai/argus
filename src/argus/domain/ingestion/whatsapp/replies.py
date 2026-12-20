@@ -28,8 +28,8 @@ REPLIES: dict[str, tuple[str, str]] = {
         "Recibimos tu factura, gracias.",
         "We received your invoice, thank you.",
     ),
-    "batch_in_inbox": ("Ya están en la Bandeja:", "They're in your Inbox:"),
-    "batch_in_inbox_one": ("Ya está en la Bandeja:", "It's in your Inbox:"),
+    "batch_in_inbox": ("✅  Ya están en la Bandeja:", "✅  They're in your Inbox:"),
+    "batch_in_inbox_one": ("✅  Ya está en la Bandeja:", "✅  It's in your Inbox:"),
     "batch_business_line": ("• {business}: {n}", "• {business}: {n}"),
     "batch_more_businesses": (
         "y {k} negocios más: {n} facturas",
@@ -40,12 +40,12 @@ REPLIES: dict[str, tuple[str, str]] = {
         "and 1 more business: {n} invoices",
     ),
     "batch_held": (
-        "{n} quedaron sin negocio. Te esperan en Cuadrao.",
-        "{n} have no business yet. They're waiting for you in Cuadrao.",
+        "📌  {n} quedaron sin negocio. Te esperan en Cuadrao.",
+        "📌  {n} have no business yet. They're waiting for you in Cuadrao.",
     ),
     "batch_held_one": (
-        "1 quedó sin negocio. Te espera en Cuadrao.",
-        "1 has no business yet. It's waiting for you in Cuadrao.",
+        "📌  1 quedó sin negocio. Te espera en Cuadrao.",
+        "📌  1 has no business yet. It's waiting for you in Cuadrao.",
     ),
     "batch_duplicates": ("{n} ya las teníamos.", "We already had {n}."),
     "batch_duplicates_one": ("1 ya la teníamos.", "We already had 1."),

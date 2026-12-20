@@ -47,7 +47,7 @@ def _group(row: tuple) -> ReplyGroup:
 # Columns after the key describe only the facts used to classify one outcome.
 _MEMBERS = (
     "select m.provider_message_key,m.status,m.capture_duplicate,c.owner_space_id::text,"
-    "d.draft->>'status',d.draft->>'error_code',h.state,m.claim_until,"
+    "d.draft->>'error_code',h.state,m.claim_until,"
     "m.destination_owner_id::text "
     "from public.whatsapp_inbound_messages m "
     "left join public.financial_source_connections c on c.id=m.connection_id "
@@ -59,7 +59,7 @@ _MEMBERS = (
 
 
 def _member_outcome(row: tuple, owner_id: str, now: datetime) -> str:
-    _, status, duplicate, _, draft_status, _, held_state, claim_until, destination = row
+    _, status, duplicate, _, _, held_state, claim_until, destination = row
     pending = status == "received" or (
         status == "failed" and claim_until is not None and claim_until > now
     )
@@ -69,13 +69,11 @@ def _member_outcome(row: tuple, owner_id: str, now: datetime) -> str:
         return "reading"
     if status != "captured":
         return "failed"
-    if draft_status is None or held_state == "expired":
-        return "absent"
     if duplicate:
         return "duplicate"
-    if draft_status in ("queued", "preparing"):
-        return "reading"
-    return "ready"
+    return {"pending": "reading", "held": "held", "assigned": "placed"}.get(
+        held_state, "absent"
+    )
 
 
 def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutcomes:
@@ -99,7 +97,7 @@ def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutco
     failed = set()
     businesses: Counter[str] = Counter()
     for row in rows:
-        key, _, _, space, _, code, held_state, _, _ = row
+        key, _, _, space, code, _, _, _ = row
         outcome = _member_outcome(row, group.owner_id, now)
         if outcome == "reading":
             reading += 1
@@ -107,16 +105,17 @@ def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutco
             failed.add(key.hex())
         elif outcome == "duplicate":
             duplicates += 1
-        elif outcome == "ready":
-            if held_state != "held" and space in names:
-                businesses[space] += 1
-            else:
-                held += 1
-            if code in ("business_read_budget_day", HELD_READ_REFUSAL):
-                tomorrow += 1
+        elif outcome == "placed":
+            businesses[space] += 1
+        elif outcome == "held":
+            held += 1
+        if outcome in ("held", "placed") and code in (
+            "business_read_budget_day", HELD_READ_REFUSAL,
+        ):
+            tomorrow += 1
     return BatchOutcomes(
         businesses=tuple(
-            sorted((names[space], count) for space, count in businesses.items())
+            sorted((names.get(space, ""), count) for space, count in businesses.items())
         ),
         held=held,
         duplicates=duplicates,
@@ -341,12 +340,6 @@ class CaptureForReply:
         # A recovered staged upload reuses bytes but publishes a new receipt.
         if result.duplicate and result.report_arrival:
             result = replace(result, duplicate=False)
-        if connection is not None and result.duplicate:
-            connection.execute(
-                "update public.whatsapp_inbound_messages set capture_duplicate=true"
-                " where provider_message_key=%s",
-                (message_key,),
-            )
         return result
 
 

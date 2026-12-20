@@ -104,14 +104,14 @@ def idle(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
 def statement_counts(pool: EmptyPool) -> dict[str, int]:
     queries = Counter()
     for sql, count in pool.statements.items():
-        if "reaction_envelope" in sql:
+        if "h.assigned_connection_id=t.connection_id" in sql:
+            queries["landings"] += count
+        elif "reaction_envelope" in sql:
             queries["reactions"] += count
         elif " from public.whatsapp_reply_groups g" in sql:
             queries["due"] += count
         elif sql.startswith("delete from public.whatsapp_reply_"):
             queries["cleanup"] += count
-        elif "h.assigned_connection_id=t.connection_id" in sql:
-            queries["landings"] += count
         elif sql.startswith("with waiting as") or "from public.whatsapp_held_files" in sql:
             queries["held"] += count
         elif "from public.whatsapp_inbound_messages" in sql:

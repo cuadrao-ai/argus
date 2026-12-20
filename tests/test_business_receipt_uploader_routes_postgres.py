@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -227,7 +228,9 @@ def phone(web, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
     stub = ReceiptStub()
     monkeypatch.setattr(documents, "extractor", stub)
 
-    def send(number: str, content: bytes) -> str:
+    def send(
+        number: str, content: bytes, *, before_download: Callable[[], None] | None = None
+    ) -> str:
         tax_id = _set_whatsapp_tax_id(web)
         stub.details = {**receipt_details(), "buyer_rnc": tax_id}
         if not _workspace_reading(web)["enabled"]:
@@ -253,6 +256,8 @@ def phone(web, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
         intake = whatsapp_api.whatsapp_runtime().intake
         key = intake.keys.message(message)
         assert intake.store.inbound(key).status == "received"
+        if before_download is not None:
+            before_download()
         assert asyncio.run(intake.download_due(limit=1)) == 1
         inbound = intake.store.inbound(key)
         assert inbound and inbound.connection_id

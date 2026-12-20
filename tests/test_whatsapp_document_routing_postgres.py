@@ -151,9 +151,11 @@ async def test_multi_business_duplicate_retains_one_private_file_and_read(
     assert (await webhook.deliver(resent)).status_code == 200
     assert held_files(webhook.documents.store).list_for_user(webhook.owner) == [held]
     assert webhook.drafts() == [(connection, draft, job, binding)]
-    assert webhook.replies == [
-        {"messaging_product": "whatsapp", "status": "read", "message_id": MESSAGE_ID},
+    assert [event for event in webhook.replies if event.get("type") == "reaction"] == [
         reaction_payload(to=ALICE_PHONE, message_id=MESSAGE_ID, emoji="👀"),
+    ]
+    assert [event["message_id"] for event in webhook.replies if event.get("status") == "read"] == [
+        MESSAGE_ID, "wamid.SECOND-DELIVERY",
     ]
 
     # A newly unique grant cannot turn a resend into a second Business upload.
@@ -312,9 +314,11 @@ async def test_second_grant_does_not_reread_a_file_already_waiting(webhook: Webh
     assert waiting.connection_id == original
     resent_key = whatsapp_runtime().intake.keys.message("wamid.SECOND-GRANT")
     assert webhook.store.inbound(resent_key).connection_id == original
-    assert webhook.replies == [
-        {"messaging_product": "whatsapp", "status": "read", "message_id": MESSAGE_ID},
+    assert [event for event in webhook.replies if event.get("type") == "reaction"] == [
         reaction_payload(to=ALICE_PHONE, message_id=MESSAGE_ID, emoji="👀"),
+    ]
+    assert [event["message_id"] for event in webhook.replies if event.get("status") == "read"] == [
+        MESSAGE_ID, "wamid.SECOND-GRANT",
     ]
 
 
@@ -544,7 +548,10 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
     resent = delivery("wamid.DUPLICATE-AFTER-A-LOSS", "duplicate.png", None)
     assert (await webhook.deliver(resent)).status_code == 200
     assert len(files.list_for_user(webhook.owner)) == 2
-    assert webhook.replies == replies_before_duplicate
+    assert webhook.replies == [
+        *replies_before_duplicate,
+        {"messaging_product": "whatsapp", "status": "read", "message_id": "wamid.DUPLICATE-AFTER-A-LOSS"},
+    ]
 
     if not sole_business:
         from argus.api import whatsapp

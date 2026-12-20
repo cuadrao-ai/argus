@@ -18,6 +18,7 @@ from psycopg_pool import ConnectionPool
 from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.deletion import PURGE_AFTER, DeletedDocument
 from argus.domain.business.ledger import next_day_start
+from argus.domain.ingestion.whatsapp.store import BUSINESS_CAPTURE
 
 # Every table the statement reads. A list that starts to depend on another
 # table adds it here and to the statement, with a test that its write moves
@@ -58,7 +59,7 @@ LIST_VERSION_TABLES = (
 # The 606 preview depends on the published RNC registry. Its publisher swaps
 # between two tables and truncates the retired copy, which gives that copy a
 # new storage file. Read that catalog identity, not any registry rows.
-_STATEMENT = """
+_STATEMENT = f"""
 select md5(concat_ws('|',
   (select row(count(*), max(c.updated_at), sum(c.version),
               string_agg(c.id::text, ',' order by c.id)
@@ -86,9 +87,9 @@ select md5(concat_ws('|',
      join public.business_email_deliveries m on m.id = p.delivery_id
     where m.space_id = %(space)s),
   (select count(*)::text
-     from public.whatsapp_inbound_messages w
-     join public.financial_source_connections c on c.id = w.connection_id
-    where c.owner_space_id = %(space)s and w.status = 'captured'),
+     from public.whatsapp_inbound_messages wa
+     join public.financial_source_connections c on c.id = wa.connection_id
+    where c.owner_space_id = %(space)s and {BUSINESS_CAPTURE}),
   (select row(count(*), max(s.created_at))::text
      from public.business_email_address_events s
     where s.space_id = %(space)s),
