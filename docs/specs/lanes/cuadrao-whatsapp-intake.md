@@ -100,23 +100,23 @@ the one existing file and starts no new read.
 
 ## Where a file goes
 
-`DocumentsDestination` in `src/argus/api/whatsapp.py` decides by the number of
-eligible Businesses at capture.
+A new file waits privately; the number of eligible Businesses never routes it.
+If at least one can take it, it gets one read. `route_read` compares the
+buyer and issuer fiscal IDs against the eligible Businesses. A unique match
+assigns it through the existing landing; a file the Bandeja would label
+«No se pudo leer» never routes by a fiscal ID. Other results leave a reason.
 
-- **Exactly one.** The file goes straight to that Business's Bandeja, saved
-  under the Business custodian with the sender's grant. Its read runs under
-  that Business's reading setting and its daily and monthly read limits. A
-  Business over its limit shows the file as **Se lee mañana**, and `ReadResume`
-  reads it once the limit resets.
-- **Two or more.** The file is held. While the number stays linked, it gets one
-  read under the sender's held read count. `route_document` in
-  `src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
-  buyer RNC or cédula from that read with the sender's eligible Businesses
-  only. One match places the file and its read in that Business. A sale matches
-  the issuer's Business and a purchase matches the buyer's Business. A read the
-  Bandeja would label «No se pudo leer» is never placed by an RNC it shows. The
-  file waits as `read_failed`.
-- **None.** The file is held unread, with no read.
+The worker revisits waiting files on its existing minute. The same rule routes
+a saved read; a Business becoming eligible can also start an unread file.
+A connection shared by older messages is checked once. Each file can settle
+without rolling back another file's placement.
+Before a paid read, the document store looks for a saved read by source hash
+in eligible Businesses, including files first read after a web upload. A
+repeat uses that file without a new read, record or charge. If the saved
+match is first found after the call, the repeat refunds the sender's charge
+even when the Business is at its cap. If the Business copy is still unread,
+the same assignment path as a manual move places the saved read on that copy.
+A busy copy leaves the original held for a re-check, not stuck pending.
 
 ## Held files
 
@@ -134,11 +134,16 @@ appear in the document list. The row's `reason` is one of these:
 | `two_matches` | More than one eligible Business matches. |
 | `no_eligible_business` | The sender had no eligible Business, so the file was not read. |
 | `held_read_cap` | The held read count for the day is spent. The read runs again the next Santo Domingo day. |
-| `read_failed` | The read failed or found nothing to read, or the link ended before the read started. |
+| `read_failed` | The read failed or found nothing to read, the link ended before it started, or a matching Business copy is still busy. |
 
 The held read count allows `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` reads per
-person per Santo Domingo day (default 100). It counts only reads whose Business
-is unknown. `src/argus/domain/business/read_budget.py` owns it.
+person per Santo Domingo day (default 100). A read starts on the sender's
+count. In the automatic assignment transaction its charge moves to the
+Business, if there is capacity. At the Business limit the file still lands
+without taking the Business over its limit, and the sender retains the
+charge. An unassigned file stays on the sender's count. The same applies
+when a re-check places a file. `src/argus/domain/business/read_budget.py` owns
+both counts, the transfer and the repeat refund.
 
 The sender works with held files in the same WhatsApp settings panel
 (`web/components/settings/WhatsAppHeldFiles.tsx`):
@@ -211,8 +216,7 @@ A receipt that reaches a Business gets one Actividad row: an upload by the
 person linked to the sending number, with the WhatsApp channel after the
 action. The row is written in the transaction that publishes the receipt in
 the Business (`record_whatsapp_upload` in
-`src/argus/domain/business/transactions.py`). That is the settlement of a
-direct capture, or the routing or assignment of a held file. A redelivery, a
+`src/argus/domain/business/transactions.py`). That is the routing or assignment of a held file. A redelivery, a
 receipt the Business already holds, a refused message and a file still held
 privately add no row.
 
@@ -243,8 +247,8 @@ document extraction. While intake is off:
 | Held files and their expiry | `src/argus/domain/ingestion/whatsapp/held.py` |
 | Held read count and hand-over | `src/argus/domain/business/read_budget.py` |
 | Assignment, and routing after a held read | `DocumentsService` in `src/argus/domain/ingestion/documents/service.py` |
-| Landing of a manually assigned file | `src/argus/domain/ingestion/whatsapp/landing.py`. The only mark that a landing is owed is the Business file as the assignment staged it (`OWED` in `whatsapp/held.py`). No time limit ends it: the worker tries an owed landing on each pass until it commits |
+| Landing of an assigned file | `src/argus/domain/ingestion/whatsapp/landing.py`. The only mark that a landing is owed is the Business file as the assignment staged it (`OWED` in `whatsapp/held.py`). No time limit ends it: the worker tries an owed landing on each pass until it commits |
 | Reply words | `src/argus/domain/ingestion/whatsapp/replies.py` |
 | Reply grouping | `src/argus/domain/ingestion/whatsapp/reply_groups.py` and `reply_groups_postgres.py` |
-| Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py` |
+| Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py`; re-check in `workflows/held_recheck.py` |
 | Settings panel | `web/components/settings/WhatsAppLinkModal.tsx` and `WhatsAppHeldFiles.tsx` |

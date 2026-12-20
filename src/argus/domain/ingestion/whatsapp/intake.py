@@ -93,13 +93,6 @@ class CaptureRejected(Exception):
         self.code = code
 
 
-class CaptureFailed(Exception):
-    def __init__(self, code: str, *, retry_delivery: bool = False) -> None:
-        super().__init__(code)
-        self.code = code
-        self.retry_delivery = retry_delivery
-
-
 @dataclass(frozen=True)
 class Captured:
     connection_id: str
@@ -558,24 +551,13 @@ class WhatsAppIntake:
             return Settlement("rejected", owner, error_code="whatsapp_media_unsupported")
         try:
             fetched = await self.media.fetch(message.media_id)
-            for attempt in range(2):
-                try:
-                    captured = await self.destination.capture(
-                        owner_id=owner,
-                        content=fetched.content,
-                        filename=message.filename,
-                        media_type=fetched.mime_type,
-                        source_text=message.caption,
-                    )
-                    break
-                except CaptureFailed as error:
-                    if attempt:
-                        if error.retry_delivery:
-                            raise
-                        return Settlement(
-                            "rejected", owner, error_code="whatsapp_capture_failed"
-                        )
-                    await asyncio.sleep(0.25)
+            captured = await self.destination.capture(
+                owner_id=owner,
+                content=fetched.content,
+                filename=message.filename,
+                media_type=fetched.mime_type,
+                source_text=message.caption,
+            )
         except (MediaRejected, CaptureRejected) as error:
             return Settlement("rejected", owner, error_code=error.code)
         except MediaUnavailable as error:

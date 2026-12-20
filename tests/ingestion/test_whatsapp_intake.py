@@ -212,38 +212,6 @@ def test_failed_file_labels_are_safe_and_use_santo_domingo_time(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fails_twice", [False, True])
-async def test_capture_failure_retries_once_before_grouping(fails_twice: bool) -> None:
-    from argus.domain.ingestion.whatsapp.intake import CaptureFailed
-
-    from tests.ingestion.whatsapp_support import RECEIPT_PNG, Media
-
-    world = _world()
-    await world.link(world.alice, cases.ALICE_PHONE)
-    world.transport.sent.clear()
-    world.graph.media["700000000000991"] = Media(RECEIPT_PNG, "image/png")
-    original = world.intake.destination.capture
-    attempts = 0
-
-    async def flaky_capture(**kwargs):
-        nonlocal attempts
-        attempts += 1
-        if attempts == 1 or fails_twice:
-            raise CaptureFailed("whatsapp_capture_failed")
-        return await original(**kwargs)
-
-    world.intake.destination.capture = flaky_capture
-    await world.deliver(cases.image("700000000000991", "wamid.RETRY"))
-    assert attempts == 2
-    assert len(world.store.reply_failures) == 1
-    assert world.transport.read_ids() == ([] if fails_twice else ["wamid.RETRY"])
-    assert world.transport.bodies() == []
-    assert world.record("wamid.RETRY").status == (
-        "rejected" if fails_twice else "captured"
-    )
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("case", cases.CASES, ids=lambda case: case.__name__)
 async def test_intake_case(case) -> None:  # noqa: ANN001
     await case(_world())

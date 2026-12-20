@@ -52,7 +52,8 @@ domain/business/actions/service.py:_require_bound str(binding.owner_id) != user_
 domain/business/actions/service.py:_checked_attachment BusinessReceiptConsentStore().enabled(str(tx.context.actor.space_id), tx.context.owner_id, draft.business_reading_consent_id, db=tx.connection)
 domain/business/actions/sources.py:prove_attachment tx.rows("select distinct e.id::text as draft_id from public.business_sources s join public.financial_import_observations o on o.connection_id=s.connection_id join public.financial_import_events e on e.id=o.event_id and e.owner_space_id=s.space_id where s.id=any(%s::uuid[]) and s.space_id=%s and e.user_id=%s and not (e.resolution ? 'business')", (list(source_ids), tx.context.actor.space_id, tx.context.owner_id))
 domain/business/actions/sources.py:record_source tx.rows("select id from public.financial_source_connections where id=%s and owner_space_id=%s and user_id=%s and status<>'disconnected'", (connection_id, tx.context.actor.space_id, tx.context.owner_id))
-domain/business/authority.py:authorize SQL select s.created_by, select s.current_owner_id with (actor.space_id, actor.actor_id, grant_id, grant_id)
+domain/business/authority.py:<module> SQL select s.created_by, select s.current_owner_id
+domain/business/authority.py:member_authorizations SQL order by s.current_owner_id=%s
 domain/business/bank/movements_store.py:_documents SQL select created_by with (space_id,)
 domain/business/bank/outcomes_store.py:<module> SQL insert created_by
 domain/business/export.py:_export_snapshot stored.account.user_id == context.owner_id

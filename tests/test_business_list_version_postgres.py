@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -31,6 +32,7 @@ from tests import test_business_document_delete_postgres as deleting
 from tests import test_business_reading_setting_postgres as reading
 from tests import test_business_receipt_uploader_routes_postgres as uploading
 from tests.business.test_business_api import RECEIPT
+from tests.document_reads_support import read_receipt
 from tests.ingestion.whatsapp_support import ALICE_PHONE
 from tests.tax_id_support import business_rnc
 from tests.test_business_receipt_views_postgres import _web
@@ -226,18 +228,9 @@ def test_an_email_part_naming_its_receipt_moves_the_version(actions, faker):
 
 @reading.pytestmark
 def test_a_whatsapp_resend_of_an_uploaded_receipt_moves_the_version(
-    web, phone, faker, monkeypatch
+    web, phone, faker
 ):
     receipts, content = f"{API}/business/receipts", RECEIPT + faker.binary(length=16)
-    held: list[str] = []
-    post = uploading._post_phone_message
-
-    def look_then_post(world, payload) -> None:
-        listed = world.client.get(receipts, headers=world.alice.headers)
-        held.append(listed.headers["etag"])
-        post(world, payload)
-
-    monkeypatch.setattr(uploading, "_post_phone_message", look_then_post)
     with Connection.connect(DSN) as db:
         db.execute(
             "update public.spaces set business_rnc = %s, business_tax_id_type = 'rnc'"
@@ -245,10 +238,20 @@ def test_a_whatsapp_resend_of_an_uploaded_receipt_moves_the_version(
             (business_rnc(), web.alice.space_id),
         )
     assert reading._reading(web, True).status_code == 200
-    assert reading._upload(web, content).status_code == 200
-    phone(ALICE_PHONE, content)
+    uploaded = reading._upload(web, content)
+    assert uploaded.status_code == 200
+    before_arrival = web.client.get(receipts, headers=web.alice.headers).headers["etag"]
+    source = phone(ALICE_PHONE, content)
+    waiting = web.client.get(
+        receipts, headers={**web.alice.headers, "If-None-Match": before_arrival}
+    )
+    assert waiting.status_code == 304, "the private arrival changed the Business list"
+    assert web.documents.store.get(
+        user_id=web.alice.id, connection_id=uploaded.json()["id"]
+    ) is not None
+    assert asyncio.run(read_receipt(web.documents, web.alice.id, source)) == "prepared"
     again = web.client.get(
-        receipts, headers={**web.alice.headers, "If-None-Match": held[-1]}
+        receipts, headers={**web.alice.headers, "If-None-Match": before_arrival}
     )
     assert again.status_code == 200, "a WhatsApp resend left the list version as it was"
     assert [row["channel"] for row in again.json()["items"]] == ["whatsapp"]

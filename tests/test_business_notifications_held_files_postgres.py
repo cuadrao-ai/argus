@@ -266,7 +266,7 @@ def test_read_mark_outlives_the_file_it_named(pool, people, bell, transition):
     older_stays_read()
     if transition == "retry":
         with pool.connection() as db:
-            files.finish(db, sender, captured.connection_id, "no_match", now)
+            files.set_reason(db, sender, captured.connection_id, "no_match", now)
         assert mine.get("/notifications").json() == {
             "items": [held_notice(marked, 2, True)],
             "unread_count": 1,
