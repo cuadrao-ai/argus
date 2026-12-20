@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import BottomSheet from "@/components/ui/BottomSheet";
@@ -107,6 +108,8 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
   const [view, setView] = useState<CalendarView>("days");
   const { isBelowTablet } = useResponsiveLayout();
   const root = useRef<HTMLDivElement>(null);
+  const floating = useRef<HTMLDivElement>(null);
+  useFloatingLayer(open && !isBelowTablet, root, floating);
   const activeDay = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -334,7 +337,7 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
         </button>
       </div>
       {open && !isBelowTablet ? (
-        <div id={popoverId} role="dialog" aria-labelledby={headingId} data-testid="date-picker-dialog" className="absolute left-0 top-full z-[70] mt-2 w-max rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-4 shadow-lg dark:border-white/10 dark:bg-[#1f2225]">
+        <div ref={floating} popover="manual" data-floating-layer="" id={popoverId} role="dialog" aria-labelledby={headingId} data-testid="date-picker-dialog" className="w-max rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-4 shadow-lg dark:border-white/10 dark:bg-[#1f2225]">
           {month}
         </div>
       ) : null}

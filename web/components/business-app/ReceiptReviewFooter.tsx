@@ -3,6 +3,8 @@
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, Info, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
+import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { SwitchIndicator, useOptimisticToggle } from "@/components/ui/Switch";
 import { secondaryButtonClass } from "./business-ui";
 import { FOCUS_RING, dangerHoverLook } from "./foundation/presentation";
@@ -73,6 +75,8 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
   const host = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const { isBelowTablet } = useResponsiveLayout();
+  useFloatingLayer(open, trigger, panel, { side: "up", width: isBelowTablet ? "viewport" : undefined });
   const close = () => { setOpen(false); trigger.current?.focus(); };
   usePopover(host, open, close);
   useEffect(() => {
@@ -91,7 +95,7 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
         <Ellipsis className="h-5 w-5 tablet:hidden" aria-hidden="true" />
         <ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none max-tablet:hidden ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
-      <div ref={panel} id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={walkRows} className="absolute inset-x-0 bottom-full z-[var(--cuadrao-layer-inline-overlay)] mb-2 tablet:right-auto tablet:w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
+      <div ref={panel} popover="manual" data-floating-layer="" id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={walkRows} className="w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
         {shown.map((group, index) => <Fragment key={index}>{index ? <div role="separator" className="my-1.5 h-px bg-[#DCE0DA] dark:bg-white/10" /> : null}{group}</Fragment>)}
       </div>
     </div></CloseMenu.Provider>

@@ -778,6 +778,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
             onFocus={(event) => setHighlight(rowValues(event.target))}
             onMouseOver={(event) => setHighlight(rowValues(event.target))}
             onMouseLeave={() => setHighlight([])}
+            onAnimationEnd={({ target }) => {
+              if (!(target instanceof HTMLElement) || !target.dataset.flash) return;
+              setFlash((current) => current?.row === target.dataset.fact ? null : current);
+            }}
             onBlur={() => setHighlight([])}
           >
             <ReceiptRecordFacts dossier={dossier} accounts={accounts} problems={problems} flash={flash} choices={choicesView ? <ReceiptOwnerChoices {...choicesView} pick={choicePick} note={choiceNote} onReload={() => setFieldsAttempt((value) => value + 1)} /> : undefined} typeRow={dossier.document_type ? <ReceiptDocumentType dossier={dossier} edit={rowEdit("document_type")} note={rowNote("document_type")} /> : undefined} review={{

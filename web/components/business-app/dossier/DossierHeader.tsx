@@ -4,6 +4,7 @@ import CutText from "@/components/ui/CutText";
 import { ChevronDown, ChevronUp, List, Maximize2, Minimize2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
 import { Tooltip } from "@/components/ui/Tooltip";
 import type { BandejaLabel } from "@/lib/business-api";
 import type { DossierProblem } from "../dossier-attention";
@@ -36,9 +37,11 @@ export function DossierStatus({ label, deleted = false, problems = [], onProblem
   const { t } = useTranslation();
   const [browsing, setBrowsing] = useState(false);
   const host = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const firstRow = useRef<HTMLButtonElement>(null);
   const accepting = Boolean(approval);
   const open = browsing || accepting;
+  useFloatingLayer(open && problems.length > 0, host, layer, { gap: 6 });
   const close = (escape: boolean) => { setBrowsing(false); approval?.close(escape); };
   usePopover(host, open, close);
   useEffect(() => { if (accepting) firstRow.current?.focus(); }, [accepting]);
@@ -57,7 +60,7 @@ export function DossierStatus({ label, deleted = false, problems = [], onProblem
           <ChevronDown size={14} aria-hidden="true" />
         </button>
       ) : null}
-      {open && problems.length > 0 ? <div className={`${styles.pop} ${styles.issues}`} data-testid="dossier-problem-list">
+      {open && problems.length > 0 ? <div ref={layer} popover="manual" data-floating-layer="" className={`${styles.pop} ${styles.issues}`} data-testid="dossier-problem-list">
         <h2 className={styles.issueHeading} data-blocked={approval && !approval.accept || undefined}>{heading}</h2>
         <div role="listbox" aria-label={heading}>
           {problems.map((problem, index) => (
@@ -94,6 +97,7 @@ export function DossierPlaceNav({ place, jump }: { place: DossierPlace; jump?: {
   const [active, setActive] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
+  useFloatingLayer(open && Boolean(jump), host, card, { align: "end" });
   usePopover(host, open, () => setOpen(false));
   useEffect(() => { if (open) card.current?.focus(); }, [open]);
   const listed = jump?.rows;
@@ -127,7 +131,7 @@ export function DossierPlaceNav({ place, jump }: { place: DossierPlace; jump?: {
         </Tooltip>
       </div>
       {open && jump ? (
-        <div ref={card} role="listbox" tabIndex={0} aria-label={jump.title} data-testid="dossier-jump-card" className={`${styles.pop} ${styles.jump}`} onKeyDown={onKeyDown}>
+        <div ref={card} popover="manual" data-floating-layer="" role="listbox" tabIndex={0} aria-label={jump.title} data-testid="dossier-jump-card" className={`${styles.pop} ${styles.jump}`} onKeyDown={onKeyDown}>
           <div className={styles.jumpHead}><span>{jump.title}</span><span>{jump.rows ? rows.length : null}</span></div>
           {jump.rows ? null : <p role="status" className={styles.emptyLine} style={{ padding: "10px" }}>{t("common.loading", "Loading…")}</p>}
           {rows.map((row, index) => (

@@ -1,5 +1,6 @@
 "use client";
 
+import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
 import CutText from "@/components/ui/CutText";
 import { BadgeCheck, Check, ChevronDown, CircleX, History, Link2, Loader2, Pencil, ReceiptText, RotateCcw, SquareSparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -192,16 +193,15 @@ export type RowPick = {
   disabled: boolean;
 };
 
-// The list's size in dossier.module.css: what it needs decides whether it opens above the row or below it.
-const LIST_MAX = 300;
-const OPTION_HEIGHT = 40;
-
 /**
  * The open list of a pick: every option, the stored one checked. It takes the
  * focus as it opens, and the arrow keys walk it. Escape and Tab leave it.
  */
-export function PickList({ label, value, options, side, onChoose, onLeave }: { label: string; value: string; options: readonly PickOption[]; side: "up" | "down"; onChoose: (value: string) => void; onLeave: (key: "Escape" | "Tab") => void }) {
+export function PickList({ label, value, options, anchor, withinTab, onChoose, onLeave }: { label: string; value: string; options: readonly PickOption[]; anchor: RefObject<HTMLElement | null>; withinTab?: boolean; onChoose: (value: string) => void; onLeave: (key: "Escape" | "Tab") => void }) {
   const list = useRef<HTMLUListElement>(null);
+  useFloatingLayer(true, anchor, list, withinTab
+    ? { side: "up", width: "anchor", withinTab, gap: -4 }
+    : { align: "end", gap: 4 });
   useEffect(() => {
     (list.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.current?.querySelector<HTMLElement>('[role="option"]'))?.focus();
   }, []);
@@ -214,7 +214,7 @@ export function PickList({ label, value, options, side, onChoose, onLeave }: { l
     else if (event.key === "Escape" || event.key === "Tab") onLeave(event.key);
   };
   return (
-    <ul ref={list} role="listbox" aria-label={label} data-side={side} className={styles.list} onKeyDown={walk}>
+    <ul ref={list} popover="manual" data-floating-layer="" role="listbox" aria-label={label} className={styles.list} onKeyDown={walk}>
       {options.map((option) => (
         <li key={option.value} role="presentation">
           <button type="button" role="option" aria-selected={option.value === value} data-value={option.value} className={styles.option} onClick={() => onChoose(option.value)}>
@@ -237,25 +237,16 @@ export function DossierPickRow({ row, label, help, value, empty, status, pick, b
   const { t } = useTranslation();
   const item = useRef<HTMLLIElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [side, setSide] = useState<"up" | "down" | null>(null);
-  const open = side !== null;
-  usePopover(item, open, () => setSide(null));
-  const toggle = () => {
-    if (open) { setSide(null); return; }
-    const box = trigger.current?.getBoundingClientRect();
-    const panel = trigger.current?.closest('[role="tabpanel"]')?.getBoundingClientRect();
-    const need = Math.min(LIST_MAX, pick.options.length * OPTION_HEIGHT + 14);
-    const roomAbove = box && panel ? box.top - panel.top : 0;
-    const roomBelow = box && panel ? panel.bottom - box.bottom : 0;
-    setSide(roomAbove >= need || (roomBelow < need && roomAbove > roomBelow) ? "up" : "down");
-  };
+  const [open, setOpen] = useState(false);
+  usePopover(item, open, () => setOpen(false));
+  const toggle = () => setOpen((value) => !value);
   const choose = (next: string) => {
-    setSide(null);
+    setOpen(false);
     trigger.current?.focus();
     if (next !== pick.value) pick.onPick(next);
   };
   // Escape hands the focus back to the row; usePopover closes the list. Tab closes it and moves on.
-  const leave = (key: "Escape" | "Tab") => { if (key === "Escape") trigger.current?.focus(); else setSide(null); };
+  const leave = (key: "Escape" | "Tab") => { if (key === "Escape") trigger.current?.focus(); else setOpen(false); };
   const chevron = <ChevronDown size={16} aria-hidden="true" />;
   return (
     <li ref={item} {...data} data-fact={row} className={styles.row}>
@@ -267,7 +258,7 @@ export function DossierPickRow({ row, label, help, value, empty, status, pick, b
           {pick.saving ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : chevron}
         </span>
       </button>
-      {side ? <PickList label={label} value={pick.value} options={pick.options} side={side} onChoose={choose} onLeave={leave} /> : null}
+      {open ? <PickList label={label} value={pick.value} options={pick.options} anchor={trigger} withinTab onChoose={choose} onLeave={leave} /> : null}
       {below ? <div className={styles.below}>{below}</div> : null}
     </li>
   );

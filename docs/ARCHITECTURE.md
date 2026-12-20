@@ -820,6 +820,14 @@ Registros. What the person sees lives in
 [the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#receipt-detail).
 Request and response shapes are in `docs/API_CONTRACT.md`.
 
+**Floating layers.** `web/components/ui/useFloatingLayer.ts` positions the
+dossier's anchored surfaces in the native top layer without changing their
+DOM ancestry, so the existing keyboard and focus owners still work. It flips
+on collision, clamps to the viewport, and observes geometry only while open.
+`web/app/globals.css` owns the layer order below the native top layer,
+including the toast deck. Existing surfaces outside the dossier keep their
+placement until the inventory follow-up.
+
 **The server owns every value, every editable field and every link.**
 `dossier` in `src/argus/domain/business/actions/dossier.py` builds the whole
 payload, `BusinessDossier` in `src/argus/domain/business/contracts/dossier.py`,
