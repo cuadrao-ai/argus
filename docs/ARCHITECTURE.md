@@ -1228,21 +1228,15 @@ its text is looked up, to finish linking.
 `src/argus/domain/ingestion/whatsapp/senders.py` keeps the person's grants that
 have the `prepare` permission, whose Business has an RNC or cédula, and whose
 Business has automatic reading on. `takes_files` in the same module is the one
-rule that combines those three answers. The list asks it of every grant, and
-`assignable` asks it of the one Business an assignment names. Each owner keeps
-its own statement. `DocumentsDestination` in
-`src/argus/api/whatsapp.py` stages a file in the one eligible Business when
-there is exactly one. With none, or with two or more, it saves a private file: a
-private draft in the sender's Personal partition, marked `whatsapp_held`, with
-a `whatsapp_held_files` row (`src/argus/domain/ingestion/whatsapp/held.py`).
-When the sender has two or more eligible Businesses and the link's consent is
-on, the pending file gets one read under the sender's own held read count. `route_document` in
-`src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
-buyer RNC from that read with the eligible Businesses only. One match moves the
-file and its read into that Business in the same transaction, with no
-second read. Any other result makes it held with a reason in the same transaction.
-The held list, settings count and bell use only the held state. Pending reads
-do not nudge the bell on arrival; a change into or out of held does.
+rule that combines those three answers. `assignable` asks it of the one
+Business a manual assignment names. Automatic routing asks once per sender,
+with authority and receipt consent batched. `DocumentsDestination` stages new
+files privately; `route_read` compares the issuer and buyer against the
+eligible Businesses after the read. A unique match stages the same durable
+landing as manual assignment and settles the budget in that transaction.
+The document store looks for matching saved bytes in eligible Businesses
+before charging for a read. See the [WhatsApp lane](specs/lanes/cuadrao-whatsapp-intake.md)
+for budget, re-check and duplicate rules.
 
 **A manual assignment answers before the file lands.** `DocumentsService.adopt`
 runs in the request and makes 5 database round trips for any file. It proves
@@ -1277,7 +1271,7 @@ rolled back still is.
 The landing is `land` in `src/argus/domain/ingestion/whatsapp/landing.py`.
 Under the same locks as the assignment it
 copies the bytes inside the bucket (`SourceObjects.copy`, or `exists` when the
-sender owns the Business), hands the held read's charge over, binds the read,
+sender owns the Business), hands over a manual assignment's held charge, binds the read,
 and places the saved reading through `_finish_read` (the one place a read
 becomes a Business record), all in one transaction. A file that was
 never read gets its first read queued instead. A crash or a deploy rolls the
@@ -1320,8 +1314,7 @@ path holds the bytes ends saved with `document_delivery_failed` and its source
 available.
 
 **The same bytes arriving again land the file first.** When bytes arrive for
-a Business that already holds a file with those bytes (a web upload, a
-WhatsApp file sent to the one eligible Business, another sender's assignment),
+a Business that already holds a file with those bytes (a web upload or another sender's assignment),
 `DocumentsService._upload` asks `land_first`. If that file still waits for
 its landing, it lands before the arrival counts as a duplicate, so the read
 it already has stays its only read and the sender's charge moves once. A
@@ -1341,7 +1334,7 @@ unread file makes 44.
 
 **The document worker owns everything after the save.** The read itself runs
 in `python -m workflows.document_worker`, like every other read. The same
-worker's sweep (`workflows/document_worker.py`) runs three WhatsApp passes.
+worker's sweep (`workflows/document_worker.py`) runs the WhatsApp passes.
 `FailureReplyUpkeep` in `src/argus/domain/ingestion/whatsapp/document_step.py`
 runs the pass that sends the one reply per forward, at most once a minute. It
 also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
@@ -1349,7 +1342,8 @@ also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
 after they became held. It runs in the worker's purge pass, at most once a day.
 `ReadResume` in `workflows/read_resume.py` resumes reads the held budget refused
 on the next Santo Domingo day. It queues the read and returns it to pending in
-one transaction on that same existing pass.
+one transaction on that same existing pass. `HeldRecheck` checks waiting
+files on the minute, with no new timer and one statement on unchanged input.
 
 **The document purges run in one pass, once a day.** `Purges` in
 `workflows/document_worker.py` is the only schedule they have. Each pass runs

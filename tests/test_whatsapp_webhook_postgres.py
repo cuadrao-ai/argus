@@ -84,6 +84,7 @@ class Webhook:
     key: bytes
     owner: str
     clock: Clock
+    space: str
 
     def drafts(self) -> list[tuple]:
         with self.pool.connection() as connection:
@@ -190,6 +191,7 @@ async def webhook(actions, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Web
                 keys.message(MESSAGE_ID),
                 owner,
                 clock,
+                space,
             )
         finally:
             whatsapp.configure_whatsapp(previous)
@@ -242,7 +244,8 @@ def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
         len(content),
     )
     assert job["attempt_id"] and job["attempt"] == 1
-    assert binding["connection_id"] == connection_id
+    # The file waits with its sender for its read, bound to no Business.
+    assert binding is None and draft["resolution"]["whatsapp_held"] is True
     assert job.get("provider_calls", 0) == 0
     assert job.get("provider_call_started_at") is None
     assert (
@@ -309,7 +312,7 @@ async def test_reading_withdrawn_before_settlement_holds_the_receipt_unread(
         await asyncio.to_thread(
             turn_reading,
             webhook.documents.business_receipt_consent,
-            kwargs["scope"].space_id,
+            webhook.space,
             webhook.owner,
             False,
         )
@@ -332,7 +335,7 @@ async def test_reading_withdrawn_before_settlement_holds_the_receipt_unread(
 
 
 @pytest.mark.asyncio
-async def test_refused_preparation_saves_the_receipt_with_its_reason(
+async def test_a_read_that_cannot_be_queued_asks_for_redelivery(
     webhook: Webhook, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     start = PreparationJobs.start
@@ -343,20 +346,19 @@ async def test_refused_preparation_saves_the_receipt_with_its_reason(
         start(jobs, user_id=user_id, connection_id=connection_id)
         raise DocumentServiceError("business_preparation_unavailable")
 
-    monkeypatch.setattr(PreparationJobs, "start", refuse_after_start)
-    response = await webhook.post(webhook.signed_receipt(RECEIPT_PNG))
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    with monkeypatch.context() as patch:
+        patch.setattr(PreparationJobs, "start", refuse_after_start)
+        response = await webhook.post(raw)
 
-    assert response.status_code == 200
-    [(connection_id, draft, job, binding)] = webhook.drafts()
-    assert (draft["status"], draft["source_available"], draft["error_code"]) == (
-        "saved",
-        True,
-        "business_preparation_unavailable",
-    )
-    assert job is binding is None
+    # Nothing is half saved: no file is held without its read on the way.
+    assert (response.status_code, response.json()["code"]) == (503, "whatsapp_webhook_retry")
     inbound = webhook.store.inbound(webhook.key)
-    assert inbound is not None
-    assert (inbound.status, inbound.connection_id) == ("captured", connection_id)
+    assert inbound is not None and inbound.status == "failed"
+    assert webhook.replies == []
+    retry = await webhook.post(raw)
+    assert (retry.status_code, retry.json()) == (200, {"received": True})
+    _assert_captured(webhook, RECEIPT_PNG)
 
 
 @pytest.mark.asyncio

@@ -26,6 +26,7 @@ from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.documents.wake import CHANNEL, DocumentWake
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.ingestion.whatsapp import landing
+from argus.domain.ingestion.whatsapp.reactions import file_state
 from argus.domain.ingestion.whatsapp.senders import assignable, postgres_senders
 from argus.domain.owner_scope import BusinessSpace
 from loguru import logger
@@ -96,7 +97,7 @@ def killed(*args, **kwargs):
     raise WorkerKilled("worker killed")
 
 
-def upload_to_business(sender, content):
+def upload_to_business(sender, content, *, namespace=None):
     """The documents half of a Business upload: the capture, then the dispatch
     of a read that was queued."""
     scope = BusinessSpace(sender.space)
@@ -109,6 +110,7 @@ def upload_to_business(sender, content):
             filename="again.pdf",
             media_type="application/pdf",
             scope=scope,
+            namespace=namespace,
         )
         if saved.status == "queued":
             await dispatch_preparation(
@@ -138,6 +140,110 @@ def reads_once_the_worker_is_done(sender, connection_id) -> int:
     the provider calls made so far."""
     asyncio.run(read_receipt(sender.service, sender.custodian, connection_id))
     return sender.extractor.calls
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_automatic_routing_commits_its_charge_before_the_landing(sender, monkeypatch, full):
+    row = adopt.capture(sender)
+    adopt.extract_for_business(sender, monkeypatch)
+    if full:
+        from argus.domain.business.read_budget import ReadBudgetSettings
+
+        sender.service.read_budget.settings = ReadBudgetSettings(per_day=1)
+        assert sender.service.read_budget.charge(sender.space, sender.now) is None
+
+    snapshots = []
+    original = landing.land
+
+    def before_landing(service, user_id, target):
+        snapshots.append((adopt.counts(sender), records(sender), sender.files.owing(target)))
+        return original(service, user_id, target)
+
+    monkeypatch.setattr(landing, "land", before_landing)
+    assert held.read(sender, row) == "prepared"
+    assert snapshots == [((1, int(full)), 0, sender.owner)]
+    assert adopt.counts(sender) == (1, int(full))
+    assert records(sender) == sender.extractor.calls == 1
+    [assigned] = sender.files.list_for_user(sender.owner)
+    assert original(sender.service, sender.owner, assigned.assigned_connection_id)
+    assert adopt.counts(sender) == (1, int(full))
+    assert records(sender) == 1
+
+
+def test_a_whatsapp_read_spends_the_same_budget_as_the_web(sender, monkeypatch):
+    from argus.domain.business.read_budget import ReadBudgetSettings
+
+    sender.service.read_budget.settings = ReadBudgetSettings(per_day=1)
+    row = adopt.capture(sender)
+    adopt.extract_for_business(sender, monkeypatch)
+    assert held.read(sender, row) == "prepared"
+    assert adopt.counts(sender) == (1, 0)
+    web = upload_to_business(sender, b"%PDF-" + uuid4().bytes)
+    assert asyncio.run(
+        read_receipt(sender.service, sender.custodian, web.connection_id)
+    ) == "business_read_budget_day"
+    assert sender.extractor.calls == 1
+
+
+@pytest.mark.parametrize("namespace", [None, "attachment"])
+def test_a_whatsapp_read_reuses_saved_web_bytes_without_charging(sender, namespace):
+    content = b"%PDF-" + uuid4().bytes
+    existing = upload_to_business(sender, content, namespace=namespace)
+    assert existing.status == "queued"
+    assert asyncio.run(
+        read_receipt(sender.service, sender.custodian, existing.connection_id)
+    ) == "prepared"
+    assert adopt.counts(sender) == (1, 0)
+    row = held.upload(sender, content=content)
+    adopt.inbound(sender, row)
+
+    assert file_state(sender.service, row.connection_id) == "working"
+    assert held.read(sender, row) == "prepared"
+
+    assert adopt.counts(sender) == (1, 0)
+    assert records(sender) == sender.extractor.calls == 1
+    assert file_state(sender.service, row.connection_id) == "done"
+    with sender.pool.connection() as db:
+        target, duplicate = db.execute(
+            "select connection_id::text,capture_duplicate from public.whatsapp_inbound_messages"
+            " where provider_message_key=%s",
+            (row.provider_message_key,),
+        ).fetchone()
+    assert (target, duplicate) == (existing.connection_id, False)
+    assert file_state(sender.service, target) == "done"
+
+
+def test_a_saved_read_in_a_business_without_sender_access_is_not_reused(sender):
+    from argus.domain.ingestion.documents.jobs import PreparationJobs
+
+    from tests.ingestion.whatsapp_link_support import prepare_phone_business
+    from tests.test_business_spaces_migration_postgres import owned_space
+
+    content = b"%PDF-" + uuid4().bytes
+    existing = upload_to_business(sender, content)
+    assert asyncio.run(
+        read_receipt(sender.service, sender.custodian, existing.connection_id)
+    ) == "prepared"
+    with sender.pool.connection() as db:
+        db.execute(
+            "update public.business_client_grants set revoked_at=now() where id=%s",
+            (sender.grant,),
+        )
+        other = owned_space(db, sender.owner)
+    prepare_phone_business(sender.pool, other, sender.owner)
+    row = held.upload(sender, content=content)
+    adopt.inbound(sender, row)
+    PreparationJobs(sender.service).start(user_id=sender.owner, connection_id=row.connection_id)
+    assert held.read(sender, row) == "prepared"
+
+    assert adopt.counts(sender) == (1, 1)
+    assert sender.extractor.calls == 2
+    with sender.pool.connection() as db:
+        assert db.execute(
+            "select connection_id::text,capture_duplicate from public.whatsapp_inbound_messages"
+            " where provider_message_key=%s",
+            (row.provider_message_key,),
+        ).fetchone() == (row.connection_id, False)
 
 
 def test_assign_answers_with_the_file_shown_as_reading_and_nothing_else_done(sender):

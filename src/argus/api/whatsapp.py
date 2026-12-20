@@ -8,7 +8,7 @@ or wait privately for the linked sender. Every route but unlinking answers 404 w
 from __future__ import annotations
 
 import asyncio
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from hashlib import sha256
 
@@ -27,14 +27,11 @@ from argus.api.documents import documents_service, record_dispatch_preparation
 from argus.api.ingestion import IngestionContext, ingestion_hub, require_ingestion_context
 from argus.domain.business import analytics as business_analytics
 from argus.domain.business.access import AccessStore, GrantedSpace, PostgresAccessStore
-from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.spaces import SpaceStore
-from argus.domain.business.transactions import record_whatsapp_upload, whatsapp_uploader
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
-from argus.domain.ingestion.documents.models import DocumentDraft, DocumentExtractionError
+from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.documents.service import (
-    DocumentServiceError,
     DocumentsService,
     document_ref,
 )
@@ -46,7 +43,6 @@ from argus.domain.ingestion.whatsapp.held import MARK, PostgresHeldFiles, held_f
 from argus.domain.ingestion.whatsapp.identity import WhatsAppKeys
 from argus.domain.ingestion.whatsapp.intake import (
     Captured,
-    CaptureFailed,
     CaptureRejected,
     WhatsAppIntake,
 )
@@ -54,6 +50,7 @@ from argus.domain.ingestion.whatsapp.media import GraphMedia
 from argus.domain.ingestion.whatsapp.reactions import FileState, file_state
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
+from argus.domain.ingestion.whatsapp.routing import unread_reason
 from argus.domain.ingestion.whatsapp.senders import (
     SenderBusinesses,
     postgres_senders,
@@ -65,7 +62,7 @@ from argus.domain.ingestion.whatsapp.store import (
     Settlement,
     WhatsAppStore,
 )
-from argus.domain.owner_scope import PERSONAL, BusinessSpace, scope_of, space_id
+from argus.domain.owner_scope import PERSONAL, BusinessSpace, scope_of
 
 WEBHOOK_PATH = "/api/v1/webhooks/whatsapp"
 
@@ -111,12 +108,8 @@ def _private_copy(
     return None
 
 
-class _BusinessAuthorizationLost(Exception):
-    pass
-
-
 class DocumentsDestination:
-    """Stage one eligible Business directly, or keep the sender's original private."""
+    """Keep new files private until they have a read."""
 
     def __init__(
         self,
@@ -159,44 +152,26 @@ class DocumentsDestination:
                 )
         if previous:
             return Captured(previous.connection_id, True, owner_id, None)
-        grant = grants[0] if len(grants) == 1 else None
-        if grant is not None:
-            private_ref = document_ref(owner_id, PERSONAL, digest, MARK)
-            private = await asyncio.to_thread(
-                self.documents.hub.connections.find_live,
-                source=self.documents.source,
-                external_ref=private_ref,
-            )
-            if private:
-                grant = None
-        scope = BusinessSpace(grant.space_id) if grant else PERSONAL
-        custodian = grant.owner_id if grant else owner_id
         try:
             outcome = await self.documents.upload(
-                user_id=custodian,
+                user_id=owner_id,
                 content=content,
                 filename=filename,
                 media_type=media_type,
                 source_text=source_text,
-                scope=scope,
-                namespace=None if grant else MARK,
+                scope=PERSONAL,
+                namespace=MARK,
                 defer_capture=True,
             )
         except DocumentExtractionError as error:
             raise CaptureRejected(
                 _REJECTED_CAPTURE.get(error.code, "whatsapp_media_invalid")
             ) from None
-        except DocumentServiceError as error:
-            if grant is None:
-                raise
-            raise CaptureFailed(
-                "whatsapp_capture_failed", retry_delivery=error.retryable
-            ) from None
         return Captured(
             outcome.connection_id,
             already_held=outcome.replayed,
-            storage_user_id=custodian,
-            space_id=space_id(scope),
+            storage_user_id=owner_id,
+            space_id=None,
         )
 
     def prepare(
@@ -224,15 +199,7 @@ class DocumentsDestination:
             )
             if reachable and settlement.previous_business_copy:
                 return settlement
-            if reachable and len(grants) == 1:
-                try:
-                    return self._publish_business(
-                        documents, connection, settlement, draft, scope
-                    )
-                except _BusinessAuthorizationLost:
-                    grants = ()
-            # The staged Business is no longer the sole destination. Preserve the
-            # original bytes in the sender's partition under this same claim.
+            # A legacy copy can only be reused while it is still reachable.
             original = settlement.original
             assert original is not None
             private = documents._upload(
@@ -289,14 +256,8 @@ class DocumentsDestination:
             )
             connection_id = reopened.connection_id
             settlement = replace(settlement, connection_id=connection_id)
-        route_saved = (
-            bool(grants)
-            and connection is not None
-            and (
-                len(grants) == 1
-                or documents.store.get(user_id=person, connection_id=connection_id)
-                is not None
-            )
+        route_saved = connection is not None and (
+            documents.store.get(user_id=person, connection_id=connection_id) is not None
         )
         reading = bool(grants) and connection is not None and not route_saved
         held = held_files(documents.store).hold(
@@ -304,7 +265,7 @@ class DocumentsDestination:
             sender_link_id=settlement.sender_link_id,
             provider_message_key=message_key,
             connection_id=connection_id,
-            reason=None if reading or route_saved else "no_eligible_business",
+            reason=None if reading or route_saved else unread_reason(eligible=False),
             now=documents.hub.clock(),
         )
         published = documents.publish_capture(
@@ -322,44 +283,6 @@ class DocumentsDestination:
             )
             record_dispatch_preparation(documents, person, connection_id, scope=PERSONAL)
         return replace(settlement, duplicate=False, reading=reading)
-
-    def _publish_business(
-        self,
-        documents: DocumentsService,
-        connection: Connection | None,
-        settlement: Settlement,
-        draft: DocumentDraft,
-        scope: BusinessSpace,
-    ) -> Settlement:
-        person, custodian = settlement.destination_owner_id, settlement.storage_user_id
-        assert person and custodian
-        connection_id = draft.connection_id
-        staged = draft.status == "saved" and not draft.source_available
-        queued = (
-            draft.status == "queued"
-            and draft.consent
-            and documents.store.job(user_id=custodian, connection_id=connection_id)
-            is None
-        )
-        # The in-memory app keeps no ledger.
-        uploader = None
-        if staged and connection is not None:
-            try:
-                uploader = whatsapp_uploader(connection, person, scope.space_id)
-            except ActionError as error:
-                raise _BusinessAuthorizationLost() from error
-        reading = False
-        if draft.business_reading_consent_id is not None and (staged or queued):
-            reading = self._prepare_read(
-                documents, connection, person, custodian, draft, scope
-            )
-        else:
-            documents.publish_capture(
-                user_id=custodian, connection_id=connection_id, scope=scope
-            )
-        if uploader is not None:
-            record_whatsapp_upload(connection, uploader, connection_id)
-        return replace(settlement, reading=reading, report_arrival=staged)
 
     def route_saved(self, db: Connection, staged: Settlement) -> Settlement:
         person, held_id = staged.destination_owner_id, staged.route_held_id
@@ -392,73 +315,6 @@ class DocumentsDestination:
             media_type=original.media_type,
             size_bytes=len(original.content),
         )
-
-    def _prepare_read(
-        self,
-        documents: DocumentsService,
-        connection: Connection | None,
-        person_id: str,
-        owner_id: str,
-        draft: DocumentDraft,
-        scope: BusinessSpace,
-    ) -> bool:
-        # Roll back the read if preparation refuses while keeping an accepted
-        # source available for the owner's review.
-        connection_id = draft.connection_id
-        try:
-            with connection.transaction() if connection is not None else nullcontext():
-                owned = documents.for_sender(person_id, scope)
-                consent = owned.business_receipt_consent
-                if (
-                    consent is None
-                    or draft.business_reading_consent_id is None
-                    or not consent.enabled(
-                        scope.space_id,
-                        owner_id,
-                        draft.business_reading_consent_id,
-                        db=connection,
-                    )
-                ):
-                    raise DocumentServiceError("document_reading_not_allowed")
-                published = owned.publish_capture(
-                    user_id=owner_id, connection_id=connection_id, scope=scope
-                )
-                if draft.status == "saved":
-                    owned.queue(
-                        user_id=owner_id,
-                        connection_id=connection_id,
-                        consent=True,
-                        scope=scope,
-                        expected_version=published.version,
-                    )
-                record_dispatch_preparation(owned, owner_id, connection_id, scope=scope)
-        except (ActionError, CaptureFailed, DocumentServiceError) as error:
-            code = error.code
-            if code in {
-                "business_permission_denied",
-                "business_record_not_found",
-                "business_closed",
-                "document_reading_not_allowed",
-                "business_receipt_reading_off",
-            }:
-                raise _BusinessAuthorizationLost() from error
-            documents.publish_capture(
-                user_id=owner_id,
-                connection_id=connection_id,
-                scope=scope,
-                error_code=None if code == "document_reading_not_allowed" else code,
-            )
-            documents.release_queued(
-                user_id=owner_id,
-                connection_id=connection_id,
-                scope=scope,
-                code=code,
-            )
-            logger.warning(
-                "WhatsApp receipt waits unread", failure_mode=type(error).__name__
-            )
-            return False
-        return True
 
     def discard(self, db: Connection | None, staged: Settlement) -> None:
         """Remove an unpublished draft while the settlement still holds its owner lock."""

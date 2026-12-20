@@ -35,19 +35,38 @@ _COLUMNS = (
 )
 
 
+_CURRENT = (
+    "select id::text,scope_version,consented_at,revoked_at,route,disclosure,"
+    " exists(select 1 from public.business_client_grants g"
+    " where g.space_id=c.space_id and g.grantee_id=c.owner_id and %s=any(g.capabilities)"
+    " and g.created_at<=c.consented_at and g.revoked_at is null"
+    " and (g.expires_at is null or g.expires_at>clock_timestamp()))"
+    " from public.business_receipt_reading_consents c"
+    " where space_id={space} order by consented_at desc,id desc limit 1"
+)
+
+
 def _row(db, space_id, *, lock: bool = False):
     found = db.execute(
-        "select id::text,scope_version,consented_at,revoked_at,route,disclosure,"
-        " exists(select 1 from public.business_client_grants g"
-        " where g.space_id=c.space_id and g.grantee_id=c.owner_id and %s=any(g.capabilities)"
-        " and g.created_at<=c.consented_at and g.revoked_at is null"
-        " and (g.expires_at is null or g.expires_at>clock_timestamp()))"
-        " from public.business_receipt_reading_consents c"
-        " where space_id=%s order by consented_at desc,id desc limit 1"
-        + (" for share" if lock else ""),
+        _CURRENT.format(space="%s") + (" for share" if lock else ""),
         (RECEIPT_READING_PERMISSION, space_id),
     ).fetchone()
     return dict(zip(_COLUMNS, found, strict=True)) if found else None
+
+
+def current_reading_permissions(db: Connection, spaces: list[str]) -> dict[str, str]:
+    if not spaces:
+        return {}
+    rows = db.execute(
+        "select business.id::text,permission.* from unnest(%s::uuid[]) business(id)"
+        " cross join lateral (" + _CURRENT.format(space="business.id") + " for share) permission",
+        (spaces, RECEIPT_READING_PERMISSION),
+    ).fetchall()
+    return {
+        space: permission["id"]
+        for space, *row in rows
+        if _enabled(permission := dict(zip(_COLUMNS, row, strict=True)))
+    }
 
 
 def _enabled(row) -> bool:

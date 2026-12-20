@@ -334,8 +334,7 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
         counts,
     )
     whatsapp = sum(n for sql, n in pool.statements.items() if "whatsapp" in sql)
-    # Each hour: reply cleanup and reaction expiry, then one reply and one reaction due check a minute.
-    start_landing_list = 1
-    expected = start_landing_list + 4 + 120 * int(outbound) if intake_on else 0
+    # The minute re-check and the initial owed-landing list add one query each time due.
+    expected = 1 + 4 + 60 + 120 * int(outbound) if intake_on else 0
     assert whatsapp == expected + 7 * int(intake_on and not before)
     assert sum(pool.statements.values()) == 324 + expected + int(intake_on and not before)

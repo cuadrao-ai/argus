@@ -1670,6 +1670,8 @@ of its own (`receptionMatches` in
 - A WhatsApp file that a person assigns from «Archivos sin negocio» is on Todos
   as Leyendo… as soon as Asignar answers. It stays Leyendo… while the document
   worker places it, then it takes the status its read gives it.
+- For a WhatsApp sender with one Business, a new file does not show «Leyendo…»
+  in Bandeja before the read finds where it belongs.
 - A deleted document leaves the other tabs and every count. The owner can
   restore one for 7 days. After 7 days the document worker purges it, and
   Borrar definitivamente purges it sooner. Owner: `PURGE_AFTER` in

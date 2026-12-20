@@ -7,7 +7,7 @@ the summary reply stay as they were."""
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import timedelta
 from functools import partial
 from typing import Any
 from uuid import uuid4
@@ -56,11 +56,6 @@ fake = Faker()
 @pytest.fixture
 def reads_finish_inside_the_request() -> None:
     """Each test takes the queued attempt after capture."""
-
-
-class _SpentBudget:
-    def charge(self, business_id: str, now: datetime) -> str:
-        return "business_read_budget_day"
 
 
 def _files(world: cases.World) -> SavedFiles:
@@ -118,6 +113,14 @@ async def _saved(world: cases.World) -> tuple[str, str]:
     message_id = f"wamid.{fake.uuid4()}"
     await _send(world, message_id)
     return message_id, world.record(message_id).connection_id
+
+
+def _business_rnc(world: cases.World) -> str:
+    with world.documents.business_actions.authority.pool.connection() as db:
+        return db.execute(
+            "select business_rnc from public.spaces where id=%s",
+            (world.business(world.alice).space_id,),
+        ).fetchone()[0]
 
 
 def _business_name(world: cases.World, connection_id: str) -> str:
@@ -198,26 +201,34 @@ async def test_a_business_that_does_not_read_receipts_gets_check_right_after_sav
 @pytest.mark.asyncio
 async def test_eyes_stay_while_the_read_limit_holds_the_read(actions, users, monkeypatch):  # noqa: ANN001
     world, extractor = _rig(actions, users)
-    message_id, connection_id = await _saved(world)
-    monkeypatch.setattr(world.documents, "read_budget", _SpentBudget())
+    # A WhatsApp read counts for its sender until the file lands. This first
+    # read names no Business, so it keeps the sender's one read of the day.
+    extractor.buyer_rnc = None
+    monkeypatch.setenv("CUADRAO_WHATSAPP_HELD_READS_PER_DAY", "1")
+    spent, spent_file = await _saved(world)
+    assert await read_receipt(world.documents, world.alice, spent_file) == "prepared"
+    extractor.buyer_rnc = _business_rnc(world)
+    message_id = f"wamid.{fake.uuid4()}"
+    await _send(world, message_id, content=RECEIPT_PNG + b"waits")
+    connection_id = world.record(message_id).connection_id
     assert (
         await read_receipt(world.documents, world.alice, connection_id)
-        == "business_read_budget_day"
+        == "whatsapp_held_read_budget_day"
     )
     for _ in range(12):
         await _pass(world)
-    assert world.transport.reactions() == [(message_id, "👀")]
+    assert world.transport.reactions() == [(spent, "👀"), (message_id, "👀"), (spent, "✅")]
 
-    monkeypatch.setattr(world.documents, "read_budget", None)
     tomorrow = world.documents.hub.clock() + timedelta(days=1)
     assert (await asyncio.to_thread(ReadResume(world.documents).run, tomorrow))[
         "requeued"
     ] == 1
+    monkeypatch.setenv("CUADRAO_WHATSAPP_HELD_READS_PER_DAY", "2")
     assert await read_receipt(world.documents, world.alice, connection_id) == "prepared"
     world.clock.now += timedelta(minutes=10)
     await _pass(world)
-    assert world.transport.reactions() == [(message_id, "👀"), (message_id, "✅")]
-    assert extractor.calls == 1
+    assert world.transport.reactions()[3:] == [(message_id, "✅")]
+    assert extractor.calls == 2
 
 
 @pytest.mark.asyncio
@@ -264,9 +275,10 @@ async def test_the_summary_reply_is_the_same_with_reactions(actions, users):  # 
     assert await _worker(world).run_once()
     [summary] = [payload for payload in world.transport.sent if payload.get("type") == "text"]
     assert summary["context"] == {"message_id": message_id}
+    landed = world.record(message_id).connection_id
     assert summary["text"]["body"] == (
         "Recibimos tu factura, gracias.\nYa está en la Bandeja:\n"
-        f"• {_business_name(world, connection_id)}: 1"
+        f"• {_business_name(world, landed)}: 1"
     )
     assert world.transport.reactions() == [(message_id, "👀"), (message_id, "✅")]
 
@@ -327,6 +339,7 @@ async def test_a_held_file_shows_eyes_until_its_read_settles(actions, users, mon
 @pytest.mark.asyncio
 async def test_a_held_file_the_daily_cap_refuses_keeps_eyes(actions, users, monkeypatch):  # noqa: ANN001
     world, extractor = _rig(actions, users)
+    extractor.buyer_rnc = None
     _second_business(world, monkeypatch)
     monkeypatch.setenv("CUADRAO_WHATSAPP_HELD_READS_PER_DAY", "1")
     first, first_file = await _saved(world)
