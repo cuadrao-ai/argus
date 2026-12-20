@@ -287,7 +287,7 @@ async def test_document_worker_paces_idle_whatsapp_sql(
         expected = (
             {
                 "cleanup": 3,
-                "held": held_resumes + purge_pass,
+                "held": held_resumes + purge_pass + interval,
                 "reactions": 1,
                 "landings": start_landing_list,
             }

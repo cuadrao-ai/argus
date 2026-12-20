@@ -21,9 +21,11 @@ from psycopg import Connection
 
 from tests import test_business_scope_switch_routes_postgres as scope
 from tests import test_financial_accounts_postgres as shared
+from tests.business.receipt_stub import ReceiptStub, receipt_details
 from tests.business.test_business_api import RECEIPT
 from tests.business.test_business_email_api import WEBHOOK, signed
 from tests.business_reading_support import ROUTE
+from tests.document_reads_support import read_receipt
 from tests.ingestion import whatsapp_support as wa
 from tests.ingestion.test_whatsapp_api import UNSHOWN_LINK, link_body
 from tests.ingestion.whatsapp_cases import image
@@ -215,8 +217,14 @@ def phone(web, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
     previous = whatsapp_api.whatsapp_runtime()
     whatsapp_api.start_whatsapp(scope.app)
 
-    def send(number: str, content: bytes) -> None:
-        _set_whatsapp_tax_id(web)
+    documents = documents_service()
+    originals: set[str] = set()
+    stub = ReceiptStub()
+    monkeypatch.setattr(documents, "extractor", stub)
+
+    def send(number: str, content: bytes) -> str:
+        tax_id = _set_whatsapp_tax_id(web)
+        stub.details = {**receipt_details(), "buyer_rnc": tax_id}
         if not _workspace_reading(web)["enabled"]:
             assert _reading(web, True).status_code == 200
         issued = web.client.post(
@@ -235,27 +243,52 @@ def phone(web, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
         )
         media_id = str(fake.random_number(digits=14, fix_len=True))
         graph.media[media_id] = wa.Media(content, "image/png")
-        _post_phone_message(web, image(media_id, str(uuid4()), number))
+        message = str(uuid4())
+        _post_phone_message(web, image(media_id, message, number))
+        intake = whatsapp_api.whatsapp_runtime().intake
+        inbound = intake.store.inbound(intake.keys.message(message))
+        assert inbound and inbound.connection_id
+        with Connection.connect(shared.DSN) as db:
+            [personal] = db.execute(
+                "select owner_space_id is null from public.financial_source_connections where id=%s",
+                (inbound.connection_id,),
+            ).fetchone()
+        if personal:
+            originals.add(inbound.connection_id)
+        return inbound.connection_id
 
     try:
         yield send
     finally:
-        whatsapp_api.configure_whatsapp(previous)
-        asyncio.run(client.aclose())
+        try:
+            if originals:
+                with Connection.connect(shared.DSN) as db:
+                    paths = db.execute(
+                        "select source_path,rebuilt_path from public.financial_document_extractions"
+                        " where user_id=%s and connection_id=any(%s::uuid[])",
+                        (web.alice.id, list(originals)),
+                    ).fetchall()
+                for path in {path for row in paths for path in row if path}:
+                    documents.store.objects.remove(path)
+        finally:
+            whatsapp_api.configure_whatsapp(previous)
+            asyncio.run(client.aclose())
 
 
-def _set_whatsapp_tax_id(world) -> None:
+def _set_whatsapp_tax_id(world) -> str:
     path = f"{API}/business/fiscal-profile"
     profile = world.client.get(path, headers=world.alice.headers).json()
     if profile["tax_id"]:
-        return
+        return profile["tax_id"]["value"]
+    value = business_rnc()
     saved = world.client.patch(
         path,
         json={"name": profile["name"] or fake.company(), "previous_name": profile["name"],
-              "tax_id": {"type": "rnc", "value": business_rnc()}, "previous_tax_id": None},
+              "tax_id": {"type": "rnc", "value": value}, "previous_tax_id": None},
         headers={**world.alice.headers, "Idempotency-Key": str(uuid4())},
     )
     assert saved.status_code == 200, saved.text
+    return value
 
 
 @pytest.mark.parametrize(
@@ -303,7 +336,10 @@ def test_a_whatsapp_capture_names_the_web_uploader_for_every_member(web, phone) 
     _role(web, web.bob, "editor")
     _role(web, web.dave, "viewer")
     uploaded = _uploaded(web, web.alice, None)
-    phone(wa.ALICE_PHONE, wa.RECEIPT_PNG + b"\x17")
+    source = phone(wa.ALICE_PHONE, wa.RECEIPT_PNG + b"\x17")
+    items, _ = _listed(web, web.alice, None)
+    assert not [row for row in items.values() if row["channel"] == "whatsapp"]
+    assert asyncio.run(read_receipt(documents_service(), web.alice.id, source)) == "prepared"
     for person, grant in _viewers(web):
         items, _ = _listed(web, person, grant)
         [capture] = [row for row in items.values() if row["channel"] == "whatsapp"]
@@ -322,7 +358,8 @@ def test_a_whatsapp_capture_names_the_web_uploader_for_every_member(web, phone) 
 
 def test_an_unnamed_whatsapp_sender_keeps_the_first_capturing_link(web, phone) -> None:  # noqa: ANN001
     _name(web.alice, None)
-    phone(wa.ALICE_PHONE, wa.RECEIPT_PNG)
+    source = phone(wa.ALICE_PHONE, wa.RECEIPT_PNG)
+    assert asyncio.run(read_receipt(documents_service(), web.alice.id, source)) == "prepared"
     phone(wa.BOB_PHONE, wa.RECEIPT_PNG)
     for person, grant in _viewers(web):
         items, _ = _listed(web, person, grant)

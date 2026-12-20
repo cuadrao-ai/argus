@@ -150,17 +150,19 @@ def test_income_requires_current_kind_and_complete_sourced_facts(actions):
         draft, account, _ = _income(service, context, omitted=omitted, unknown=unknown)
         before = _account(service, context, account)
         result = service.approve_income(context, draft, request, str(uuid4()))
-        assert result.outcome == "invalid_input" and result.code == "fact_required"
+        assert (result.outcome, result.code) == ("invalid_input", "not_listo")
+        assert set(result.gaps) - set(result.confirmable)
         assert _account(service, context, account) == before
         assert service.dossier(context, draft).version == 1
     for funding, share, expected in (
-        ({"kind": "owner_funds"}, None, "business_funding_unsupported"),
-        (None, {"kind": "partial", "amount": "100"}, "business_allocation_unsupported"),
+        ({"kind": "owner_funds"}, None, "not_listo"),
+        (None, {"kind": "partial", "amount": "100"}, "not_listo"),
     ):
         draft, account, _ = _income(service, context, funding=funding, share=share)
         before = _account(service, context, account)
         result = service.approve_income(context, draft, request, str(uuid4()))
         assert result.outcome == "invalid_input" and result.code == expected
+        assert result.gaps
         assert _account(service, context, account) == before
     draft, _, _ = _income(service, context)
     assert (
@@ -177,7 +179,8 @@ def test_income_requires_current_kind_and_complete_sourced_facts(actions):
         == "activity_kind_unsupported"
     )
     expense = shared.ready(service, context)
-    assert service.approve_income(context, expense, request, "wrong-income").code == (
+    wrong = request.model_copy(update={"accept_gaps": seen_gaps(service, context, expense)})
+    assert service.approve_income(context, expense, wrong, "wrong-income").code == (
         "activity_kind_unsupported"
     )
 
@@ -220,7 +223,8 @@ def test_income_dossier_blocks_nonliquid_business_account_without_money_write(ac
             ),
             f"blocked-{account_type}",
         )
-        assert result.outcome == "invalid_input" and result.code == "account_ineligible"
+        assert (result.outcome, result.code) == ("invalid_input", "not_listo")
+        assert "blocked" in result.gaps and "blocked" not in result.confirmable
         assert _account(service, context, account) == before
         with service.authority.pool.connection() as db:
             assert (

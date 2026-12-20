@@ -126,6 +126,18 @@ class PostgresDocumentStore:
             ExtractionBatch.model_validate(row[0]) if row and row[0] is not None else None
         )
 
+    def saved_hash(self, db: Connection, digest: str, spaces: list[str]) -> tuple[str, str] | None:
+        if not spaces:
+            return None
+        return db.execute(
+            "select c.owner_space_id::text,c.id::text from public.financial_source_connections c"
+            " join public.financial_document_extractions d on (d.connection_id,d.user_id)=(c.id,c.user_id)"
+            " where c.source='statement' and c.status<>'disconnected' and c.owner_space_id=any(%s::uuid[])"
+            " and coalesce(d.source_sha256,d.draft->>'sha256')=%s and d.batch is not null"
+            " order by c.created_at,c.id limit 1 for share of c,d",
+            (spaces, digest),
+        ).fetchone()
+
     def pair(self, *, user_id: str, connection_id: str) -> PairRead | None:
         row = self._reading(
             user_id, connection_id,

@@ -461,7 +461,7 @@ def test_import_matching_never_crosses_spaces(world: World) -> None:
             )
 
 
-def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> None:
+def test_whatsapp_link_cannot_capture_into_a_business_before_reading(world: World) -> None:
     person, business = world.people["a"], world.biz["a"].owner
     prepare_phone_business(world.pool, business.space_id, person)
     store = PostgresWhatsAppStore(world.pool)
@@ -491,12 +491,13 @@ def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> No
             media_type="image/png",
         )
     )
+    assert captured.space_id is None
     assert world.connections.get(
-        user_id=person, connection_id=captured.connection_id, scope=business
+        user_id=person, connection_id=captured.connection_id, scope=PERSONAL
     )
     with pytest.raises(ConnectionNotFound):
         world.connections.get(
-            user_id=person, connection_id=captured.connection_id, scope=PERSONAL
+            user_id=person, connection_id=captured.connection_id, scope=business
         )
     key = hashlib.sha256(uuid4().bytes).digest()
     claim = store.claim(
@@ -511,7 +512,7 @@ def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> No
         captured.connection_id,
         storage_user_id=person,
         sender_link_id=store.sender_link(sender_hash=sender).id,
-        space_id=business.space_id,
+        space_id=captured.space_id,
     )
     settled = store.settle(
         provider_message_key=key,
@@ -532,7 +533,9 @@ def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> No
         store.settle(
             provider_message_key=forged,
             claim_until=claim.record.claim_until,
-            settlement=replace(capture, connection_id=world.receipt[("a", "personal")]),
+            settlement=replace(
+                capture, connection_id=world.receipt[("a", "personal")], space_id=business.space_id
+            ),
             now=now,
         )
     assert store.inbound(forged).status == "received"

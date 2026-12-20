@@ -10,7 +10,6 @@ from argus.api.whatsapp import whatsapp_runtime
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.whatsapp.held import held_files, is_held
-from argus.domain.ingestion.whatsapp.landing import land
 from argus.domain.ingestion.whatsapp.replies import reaction_payload
 from argus.domain.owner_scope import PERSONAL
 from faker import Faker
@@ -19,6 +18,7 @@ from tests.business_reading_support import ROUTE, turn_reading
 from tests.ingestion.whatsapp_cases import ALICE_PHONE, image
 from tests.ingestion.whatsapp_link_support import prepare_phone_business
 from tests.ingestion.whatsapp_support import RECEIPT_PNG, Media, encode, fixture
+from tests.tax_id_support import business_rnc
 from tests.test_whatsapp_webhook_postgres import (
     MEDIA_ID,
     MESSAGE_ID,
@@ -45,6 +45,23 @@ def test_both_business_pin_triggers_are_gone(actions):
             ).fetchall()
             == []
         )
+
+
+@pytest.mark.asyncio
+async def test_one_business_delivery_queues_a_private_read_before_routing(webhook: Webhook):
+    response = await webhook.post(webhook.signed_receipt(RECEIPT_PNG))
+    assert response.status_code == 200
+    [row] = held_files(webhook.documents.store).list_for_user(webhook.owner)
+    assert row.state == "pending"
+    with webhook.pool.connection() as db:
+        assert db.execute(
+            "select owner_space_id from public.financial_source_connections where id=%s",
+            (row.connection_id,),
+        ).fetchone() == (None,)
+        assert db.execute(
+            "select count(*) from public.whatsapp_held_files where user_id=%s and state='held'",
+            (webhook.owner,),
+        ).fetchone() == (0,)
 
 
 @pytest.mark.asyncio
@@ -217,21 +234,17 @@ async def test_private_staging_crash_stays_hidden_and_redelivers(
 
 
 @pytest.mark.asyncio
-async def test_losing_the_last_grant_during_a_failed_business_save_is_retryable(
+async def test_losing_the_last_grant_during_a_failed_save_is_retryable(
     webhook: Webhook, monkeypatch
 ):
     raw = webhook.signed_receipt(RECEIPT_PNG)
-    attempts = 0
 
     async def unavailable(**kwargs):
-        nonlocal attempts
-        attempts += 1
-        if attempts == 2:
-            with webhook.pool.connection() as db:
-                db.execute(
-                    "update public.spaces set business_rnc=null where id=%s",
-                    (kwargs["scope"].space_id,),
-                )
+        with webhook.pool.connection() as db:
+            db.execute(
+                "update public.spaces set business_rnc=null where id=%s",
+                (webhook.space,),
+            )
         raise DocumentServiceError("document_storage_unavailable", retryable=True)
 
     with monkeypatch.context() as patch:
@@ -244,8 +257,8 @@ async def test_losing_the_last_grant_during_a_failed_business_save_is_retryable(
 
 
 @pytest.mark.asyncio
-async def test_fallback_of_a_business_duplicate_keeps_only_the_senders_caption(
-    webhook: Webhook, monkeypatch
+async def test_a_file_the_business_holds_from_the_web_waits_with_only_the_senders_caption(
+    webhook: Webhook,
 ):
     from argus.domain.owner_scope import BusinessSpace
 
@@ -259,20 +272,6 @@ async def test_fallback_of_a_business_duplicate_keeps_only_the_senders_caption(
         source_text="Business-only annotation",
         scope=scope,
     )
-    upload = webhook.documents.upload
-
-    async def lose_after_duplicate(**kwargs):
-        result = await upload(**kwargs)
-        assert result.replayed and result.connection_id == original.connection_id
-        turn_reading(
-            webhook.documents.business_receipt_consent,
-            grant.space_id,
-            grant.owner_id,
-            False,
-        )
-        return result
-
-    monkeypatch.setattr(webhook.documents, "upload", lose_after_duplicate)
     webhook.signed_receipt(RECEIPT_PNG)
     message = image(MEDIA_ID, "wamid.RESHARED")
     message["entry"][0]["changes"][0]["value"]["messages"][0]["image"]["caption"] = (
@@ -283,6 +282,7 @@ async def test_fallback_of_a_business_duplicate_keeps_only_the_senders_caption(
     private = webhook.documents.get(
         user_id=webhook.owner, connection_id=held.connection_id, scope=PERSONAL
     )
+    assert private.connection_id != original.connection_id
     assert private.source_text == "Sender copy" and private.filename != "existing.png"
     business = webhook.documents.get(
         user_id=grant.owner_id, connection_id=original.connection_id, scope=scope
@@ -291,7 +291,7 @@ async def test_fallback_of_a_business_duplicate_keeps_only_the_senders_caption(
 
 
 @pytest.mark.asyncio
-async def test_second_grant_does_not_reread_a_previous_direct_receipt(webhook: Webhook):
+async def test_second_grant_does_not_reread_a_file_already_waiting(webhook: Webhook):
     raw = webhook.signed_receipt(RECEIPT_PNG)
     assert (await webhook.post(raw)).status_code == 200
     [before] = webhook.drafts()
@@ -303,7 +303,8 @@ async def test_second_grant_does_not_reread_a_previous_direct_receipt(webhook: W
     resent = encode(image(MEDIA_ID, "wamid.SECOND-GRANT"), webhook.clock.now)
     assert (await webhook.post(resent)).status_code == 200
     assert webhook.drafts() == [before]
-    assert held_files(webhook.documents.store).list_for_user(webhook.owner) == []
+    [waiting] = held_files(webhook.documents.store).list_for_user(webhook.owner)
+    assert waiting.connection_id == original
     resent_key = whatsapp_runtime().intake.keys.message("wamid.SECOND-GRANT")
     assert webhook.store.inbound(resent_key).connection_id == original
     assert webhook.replies == [
@@ -345,7 +346,7 @@ async def test_vanished_private_stage_redelivers_instead_of_acknowledging(
 
 
 @pytest.mark.asyncio
-async def test_revoked_sender_keeps_a_shared_receipt_another_sender_already_published(
+async def test_revoked_sender_leaves_the_same_file_another_sender_holds(
     webhook: Webhook, users, monkeypatch
 ):
     from tests.ingestion.whatsapp_link_support import NOTICE
@@ -393,15 +394,16 @@ async def test_revoked_sender_keeps_a_shared_receipt_another_sender_already_publ
         release.set()
     assert (await task).status_code == 200
     assert webhook.store.inbound(webhook.key).error_code == "sender_link_revoked"
+    # Each sender's copy is their own: the revoked one is discarded, the other stays.
     receipt = webhook.store.inbound(intake.keys.message(second_id)).connection_id
     assert (
-        webhook.documents.store.source(user_id=webhook.owner, connection_id=receipt)
+        webhook.documents.store.source(user_id=editor, connection_id=receipt)
         == RECEIPT_PNG
     )
     connection = webhook.documents.hub.connections.get_any_scope(
-        user_id=webhook.owner, connection_id=receipt
+        user_id=editor, connection_id=receipt
     )
-    assert connection.status != "disconnected"
+    assert connection.status != "disconnected" and connection.scope == PERSONAL
 
 
 @pytest.mark.asyncio
@@ -423,6 +425,8 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
     webhook.clock.now = datetime.now(timezone.utc)
     docs = webhook.documents
     extractor = Extractor()
+    # The read names a buyer no Business has yet, so the first delivery waits.
+    extractor.buyer_rnc = business_rnc()
     monkeypatch.setattr(docs, "extractor", extractor)
     [a] = webhook.store.eligible_businesses(webhook.owner)
     b, _ = PostgresSpaceStore(webhook.pool).create_additional(
@@ -450,8 +454,10 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
     assigned = docs.adopt(
         user_id=webhook.owner, held_id=original.id, business_id=a.space_id
     )
-    assert land(docs, webhook.owner, assigned.connection_id)
     assert webhook.store.inbound(webhook.key).connection_id == assigned.connection_id
+    from argus.domain.ingestion.whatsapp.landing import land
+
+    await asyncio.to_thread(land, docs, webhook.owner, assigned.connection_id)
 
     def usage():
         with webhook.pool.connection() as db:
@@ -468,7 +474,14 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
 
     before = usage()
     turn_reading(docs.business_receipt_consent, a.space_id, webhook.owner, False)
-    if not sole_business:
+    if sole_business:
+        # The other Business now has the buyer's RNC: the saved read routes there.
+        with webhook.pool.connection() as db:
+            db.execute(
+                "update public.spaces set business_rnc=%s where id=%s",
+                (extractor.buyer_rnc, b.id),
+            )
+    else:
         turn_reading(docs.business_receipt_consent, b.id, webhook.owner, False)
     webhook.clock.now += timedelta(seconds=1)
     message_id = "wamid.AFTER-A-ACCESS-LOSS"
@@ -503,6 +516,7 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
     if sole_business:
         assert second.state == "assigned" and second.assigned_space_id == b.id
         assert inbound.connection_id == second.assigned_connection_id
+        assert await asyncio.to_thread(land, docs, webhook.owner, inbound.connection_id)
         assert (
             docs.store.get(user_id=webhook.owner, connection_id=inbound.connection_id)
             is not None

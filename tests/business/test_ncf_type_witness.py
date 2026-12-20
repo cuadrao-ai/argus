@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 import pytest
-from argus.domain.business.bandeja_group import CONFIRMABLE, group_of, listo_gaps
+from argus.domain.business.bandeja_group import confirmable_gaps, group_of, listo_gaps
 from argus.domain.business.contracts.facts import (
     BusinessFacts,
     FiscalFacts,
@@ -179,7 +179,7 @@ class TestBandeja:
         witness = NumberWitness(qr=qr(other)) if against == "qr" else NumberWitness(read=other)
         draft = replace(LISTO, flags=(ncf_type_flag(number("E31"), witness),))
         assert listo_gaps(draft) == ("review_flag",)
-        assert "review_flag" in CONFIRMABLE
+        assert confirmable_gaps(draft) == ("review_flag",)
         row = {"status": "saved", "draft_id": draft.draft_id, "version": draft.version}
         assert group_of(row, draft)["group"] == "attention"
 

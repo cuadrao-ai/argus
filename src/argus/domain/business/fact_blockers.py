@@ -58,6 +58,31 @@ def record_note(facts: BusinessFacts, declaration: DgiiDeclaration | None) -> No
     return "credit" if held or refund_shaped(facts) else None
 
 
+def account_blocker(
+    facts: BusinessFacts, accounts: tuple[AccountChoice, ...]
+) -> Blocker | None:
+    """What holds a record on the Business account it names, as approval reads
+    ``accounts`` (``validate_facts``): one missing or archived, or in another
+    currency, and for income or a refund one of a type it cannot use."""
+
+    if not isinstance(facts.funding, Known) or not isinstance(
+        facts.funding.value, BusinessAccountFunding
+    ):
+        return None
+    account = next(
+        (item for item in accounts if item.id == facts.funding.value.account_id),
+        None,
+    )
+    if account is None:
+        return Blocker(code="business_record_not_found", field="funding")
+    if isinstance(facts.currency, Known) and account.currency != facts.currency.value:
+        return Blocker(code="import_currency_mismatch", field="funding")
+    kind = facts.kind.value if isinstance(facts.kind, Known) else None
+    if kind in ("income", "refund") and account.type not in ELIGIBILITY[kind]:
+        return Blocker(code="account_ineligible", field="funding")
+    return None
+
+
 def blockers(facts: BusinessFacts, accounts: tuple[AccountChoice, ...]) -> list[Blocker]:
     result = [
         Blocker(code="fact_required", field=name)
@@ -84,24 +109,10 @@ def blockers(facts: BusinessFacts, accounts: tuple[AccountChoice, ...]) -> list[
         and not isinstance(facts.funding.value, BusinessAccountFunding)
     ):
         result.append(Blocker(code="business_funding_unsupported", field="funding"))
-    if (
-        isinstance(facts.kind, Known)
-        and facts.kind.value in {"income", "refund"}
-        and isinstance(facts.funding, Known)
-        and isinstance(facts.funding.value, BusinessAccountFunding)
-    ):
-        account = next(
-            (item for item in accounts if item.id == facts.funding.value.account_id),
-            None,
-        )
-        if account is None:
-            result.append(Blocker(code="business_record_not_found", field="funding"))
-        elif (
-            isinstance(facts.currency, Known) and account.currency != facts.currency.value
-        ):
-            result.append(Blocker(code="import_currency_mismatch", field="funding"))
-        elif account.type not in ELIGIBILITY[facts.kind.value]:
-            result.append(Blocker(code="account_ineligible", field="funding"))
+    if isinstance(facts.kind, Known) and facts.kind.value in {"income", "refund"}:
+        held = account_blocker(facts, accounts)
+        if held is not None:
+            result.append(held)
     if (
         isinstance(facts.kind, Known)
         and facts.kind.value == "income"

@@ -481,7 +481,9 @@ def test_account_funded_receipt_without_currency_is_refused_without_money(action
 
     outcome = approve(service, context, draft, approved)
 
-    assert (outcome.outcome, outcome.code) == ("invalid_input", "fact_required")
+    assert (outcome.outcome, outcome.code) == ("invalid_input", "not_listo")
+    assert "missing_currency" in outcome.gaps
+    assert "missing_currency" not in outcome.confirmable
     assert booked(service, context) == []
 
 
@@ -617,12 +619,14 @@ def test_a_second_approval_of_one_purchase_comprobante_is_refused_by_the_databas
     actions, monkeypatch
 ):
     from argus.domain.business.actions import approval as approval_module
+    from argus.domain.business.actions import dossier
 
-    # With the approval's own read switched off, only the index stands between
+    # With the approval's own reads switched off, only the index stands between
     # two approvals of one supplier's comprobante.
     monkeypatch.setattr(
         approval_module, "require_distinct_fiscal_document", lambda *_: None
     )
+    monkeypatch.setattr(dossier, "repeated_comprobantes", lambda tx, events: {})
     service, context = actions
     first, version = receipt_draft(service, context, colmado(), "DOP")
     assert approve(

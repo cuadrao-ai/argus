@@ -36,17 +36,10 @@ from argus.domain.ingestion.documents.store_postgres import (
 )
 from argus.domain.ingestion.documents.wake import CHANNEL
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
+from argus.domain.ingestion.whatsapp.routing import Reason as Reason
 from argus.domain.owner_scope import space_id
 
 MARK = "whatsapp_held"
-Reason = Literal[
-    "no_buyer_rnc",
-    "no_match",
-    "two_matches",
-    "no_eligible_business",
-    "held_read_cap",
-    "read_failed",
-]
 State = Literal["pending", "held", "assigned", "expired"]
 StoredReason = Reason | Literal["matched"]
 
@@ -312,20 +305,61 @@ class PostgresHeldFiles:
                 (user_id,),
             ).fetchone()[0]
 
-    def requeue(self, db: Any, user_id: str, connection_id: str) -> bool:
+    def requeue(
+        self, db: Any, user_id: str, connection_id: str, *, reason: Reason = "held_read_cap"
+    ) -> bool:
         changed = db.execute(
             "update public.whatsapp_held_files set state='pending',reason=null,held_at=null"
-            " where user_id=%s and connection_id=%s and state='held' and reason='held_read_cap'",
-            (user_id, connection_id),
+            " where user_id=%s and connection_id=%s and state='held' and reason=%s",
+            (user_id, connection_id, reason),
         )
         return changed.rowcount > 0
 
-    def finish(self, db: Any, user_id: str, connection_id: str, reason: Reason, now: datetime) -> None:
+    def recheck_inputs(self, db: Any, user: str) -> list[tuple[HeldFile, HeldSource, Any]]:
+        with db.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                f"select {_H},{_SOURCE},d.batch from public.whatsapp_held_files h{_PERSONAL}"
+                " where h.user_id=%s and h.state='held' and d.draft is not null"
+                " order by h.held_at,h.id for update of h",
+                (user,),
+            )
+            return [(_row(row), source, row["batch"]) for row in cursor if (source := _source(row))]
+
+    def recheck_versions(self) -> dict[str, str]:
+        with self.pool.connection() as db:
+            return dict(db.execute(
+                "with waiting as (select h.user_id,string_agg(row(h.id,h.xmin,c.version)::text,','"
+                " order by h.id) as files from public.whatsapp_held_files h"
+                " join public.financial_source_connections c on c.id=h.connection_id"
+                " where h.state='held' group by h.user_id)"
+                " select w.user_id::text,md5(w.files || coalesce((select string_agg("
+                " row(l.id,l.xmin)::text,',' order by l.id) from public.whatsapp_sender_links l"
+                " where l.destination_owner_id=w.user_id),'') || coalesce((select string_agg("
+                " row(g.id,g.xmin,s.xmin,g.expires_at <= now(),"
+                " array(select row(a.id,a.xmin,a.expires_at <= now())::text"
+                " from public.business_client_grants a where a.space_id=s.id order by a.id),"
+                " array(select row(c.id,c.xmin)::text from public.business_receipt_reading_consents c"
+                " where c.space_id=s.id order by c.id))::text,',' order by g.id)"
+                " from public.business_client_grants g join public.spaces s on s.id=g.space_id"
+                " where g.grantee_id=w.user_id),'')) from waiting w"
+            ).fetchall())
+
+    def set_reason(self, db: Any, user_id: str, connection_id: str, reason: Reason, now: datetime) -> None:
         db.execute(
             "update public.whatsapp_held_files set state='held',reason=%s,held_at=coalesce(held_at,%s)"
             " where user_id=%s and connection_id=%s and state in ('pending','held')",
             (reason, now, user_id, connection_id),
         )
+
+    def source_for(self, db: Any, row: HeldFile) -> HeldSource | None:
+        with db.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                f"select {_H},{_SOURCE} from public.whatsapp_held_files h{_PERSONAL}"
+                " where h.id=%s and h.user_id=%s",
+                (row.id, row.user_id),
+            )
+            found = cursor.fetchone()
+        return _source(found) if found else None
 
     def open_id(self, db: Any, user_id: str, connection_id: str) -> tuple[str, str] | None:
         return db.execute(
@@ -811,7 +845,7 @@ def finish_failed_write(
         lock_sources(db, user_id)
         if not write(PostgresDocumentStore(BoundPool(db), store.objects)):
             return False
-        files.finish(db, user_id, draft.connection_id, "read_failed", now)
+        files.set_reason(db, user_id, draft.connection_id, "read_failed", now)
         return True
 
 

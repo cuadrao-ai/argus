@@ -2224,7 +2224,7 @@ A receipt is `listo` only when the server confirms all of these, in this order:
 
 The upload year is the year, on the Business calendar (America/Santo_Domingo), when the record's first file or message reached the Business. A date from the QR (`qr_decoded`) or from a person is never a year to check, so a person's edit of the date ends it. `bandeja_group.year_to_check` owns the rule. The dossier carries its two answers, `upload_year` (null with no source) and `year_to_check`. The review calendar offers the date in the upload year exactly when `year_to_check` is true and the date field holds no edit; the web compares no years. Both fields are excluded from the model-facing dossier.
 
-`BusinessDossier` carries the same standing for its one record. `bandeja_group: {group, reason, label}` holds the three values the rule above gives the row of a receipt linked to this draft alone; the dossier's own `draft_id` and `version` name the record. An `accepted` record has a null `group` and `reason` and the `label` `accepted`. A record being approved is `listo` with `ready`, a deleted record is `eliminados` with a null `label`, and a record whose receipt is being read is `reading`. `listo_gaps` lists each distinct reason once, in the rule's order, when `group` is `attention`, and is empty for every other record. `confirmable` lists the subset the person may accept over, in that same order, as defined by `bandeja_group.RULE`. For a record in attention, `reason` is always one of its gaps: it is the first gap, except that a possible repeat no person settled shows `duplicate` before an earlier gap, as the list does. `bandeja_group.group_of` and `bandeja_group.listo_gaps` own both values, and the web renders them without a rule of its own. The dossier's `blockers` still decide `approval_available`; they are not the Listos gaps.
+`BusinessDossier` carries the same standing for its one record. `bandeja_group: {group, reason, label}` holds the three values the rule above gives the row of a receipt linked to this draft alone; the dossier's own `draft_id` and `version` name the record. An `accepted` record has a null `group` and `reason` and the `label` `accepted`. A record being approved is `listo` with `ready`, a deleted record is `eliminados` with a null `label`, and a record whose receipt is being read is `reading`. `listo_gaps` lists each distinct reason once, in the rule's order, when `group` is `attention`, and is empty for every other record. A record in attention that no row of the rule finds, such as one whose read failed, has its `reason` as its one gap. `confirmable` lists the subset the person may accept over, in that same order, as defined by `bandeja_group.RULE`. A gap whose blocker is present is never in it: `duplicate` is confirmable for a comprobante only open records repeat, and never once a record with that comprobante is recorded (accepting, accepted, or deleted and still restorable) or while a possible repeat no person settled stands. For a record in attention, `reason` is always one of its gaps: it is the first gap, except that a possible repeat no person settled shows `duplicate` before an earlier gap, as the list does. `approval_available` is true exactly when the rule admits an accept now: the record is open and `listo` or in `attention`, the caller holds `approve`, no read runs or waits on a joined file, and every gap is confirmable. A write-time check that always refuses the record is a gap the rule holds, so none of them refuses an accept the dossier offers: a comprobante already recorded is `duplicate`, and an account approval cannot record on is `blocked`. A refund that names no original purchase, and what the money write checks as it records, such as an account's balance, can still refuse an offered accept. `bandeja_group.group_of`, `listo_gaps` and `confirmable_gaps` own the standing and gaps, the dossier's `approval_available` applies `bandeja_group.refusing` to them, the approve route reads those same fields, and the web renders them without a rule of its own. Each of the dossier's `blockers` stands behind a Listos gap.
 
 The dossier's `missing` lists the accepted record's Registros reason codes in the order returned by `readiness()`. A draft or a complete record has an empty list. For each code in `missing` or `listo_gaps`, `reasons[code]` gives the registry's `field` (null when there is no single field to fix) and `words` (the locale key).
 
@@ -2232,9 +2232,9 @@ The dossier's `missing` lists the accepted record's Registros reason codes in th
 
 A Venta, a receipt marked Personal and one in a foreign currency are `listo` when nothing above fails, and a list approval records a Venta with its own approval (`record_income`). Every other open receipt is `attention`, except one in `reading`, which is in neither tab until its read settles. A group decides nothing by itself: no read, worker, model or schedule approves.
 
-A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follows the same rule, read again in the transaction that claims the draft. A `listo` record is accepted as it is. A record in `attention` is accepted only when a person may accept over every gap in `listo_gaps` and the request names each one in `accept_gaps`. Every other accept is refused with 422 `not_listo`, and `context` carries `gaps` (every gap, in the rule's order; the group's `reason` alone for a record that is not in `attention`) and `confirmable` (the ones a person may accept over). Aceptar opens the dossier header’s problem list. It offers acceptance only when every gap is confirmable and the dossier supplies an available approval action. Otherwise it explains which problems need attention. Opening the list from the header shows the same rows without an approval action. The approval names those gaps in `accept_gaps`. After a `not_listo` refusal the list shows the gaps and confirmable subset from the response. A new approval uses a new idempotency key. A name whose gap is gone is ignored. The stored approve command keeps `accept_gaps`, so the decision is in the action receipt. A refusal that has its own code keeps it and comes first: a blocker's code (such as `fact_required`, `possible_duplicate` or `business_questions_unresolved`), `duplicate_comprobante`, and 403 `email_sender_unauthorized`. `approve-listos` takes no `accept_gaps`, so a list never takes a record with a gap.
+A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follows the same rule, read again in the transaction that claims the draft. A `listo` record is accepted as it is. A record in `attention` is accepted only when a person may accept over every gap in `listo_gaps` and the request names each one in `accept_gaps`. Every other accept a person can resolve is refused with 422 `not_listo`, and `context` carries `gaps` (every gap, in the rule's order; `["reading"]` while a read runs) and `confirmable` (the ones a person may accept over). A blocker that landed after the dossier opened, such as a possible repeat, is refused this way too, with its gap. Aceptar opens the dossier header’s problem list. It offers acceptance only when every gap is confirmable and the dossier supplies an available approval action. Otherwise it explains which problems need attention. Opening the list from the header shows the same rows without an approval action. The approval names those gaps in `accept_gaps`. After a `not_listo` refusal the list shows the gaps and confirmable subset from the response. A new approval uses a new idempotency key. A name whose gap is gone is ignored. The stored approve command keeps `accept_gaps`, so the decision is in the action receipt. A comprobante already recorded is refused with `duplicate_comprobante` and `context.existing_record_id`, the record it repeats (`fiscal_duplicate_document` for a sale), in a single accept and in `approve-listos`. 403 `email_sender_unauthorized` keeps its code, because the route checks it first. A record that is no longer open is refused with `business_draft_not_open` and no gaps. `approve-listos` takes no `accept_gaps`, so a list never takes a record with a gap.
 
-`bandeja_group.RULE` owns which gaps a person may accept over (`bandeja_group.CONFIRMABLE`), and `bandeja_group.refusing` owns the decision:
+`bandeja_group.RULE` owns which gaps a person may accept over (`bandeja_group.confirmable_gaps`, per record), and `bandeja_group.refusing` owns the decision:
 
 | `reason` | A person may accept over it | Why |
 | --- | --- | --- |
@@ -2242,7 +2242,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 | `check_details` | yes | The server could not confirm the read or the year, and the person's own look settles it |
 | `several_purchases` | yes | The person chose the purchase this record is, and settles the rest after it is recorded |
 | `no_purchase_found` | no | The record has no amount |
-| `duplicate` | yes | Another open record holds the same comprobante. The second accept is still refused with `duplicate_comprobante`, and a possible repeat no person settled is still refused by its blocker, `possible_duplicate` |
+| `duplicate` | yes, while only open records repeat its comprobante and no possible repeat no person settled stands | Another open record holds the same comprobante, and the first accept records it. Once a record with that comprobante is recorded (accepting, accepted, or deleted and still restorable), the gap is held, and an accept is refused with `duplicate_comprobante` and the record's id. A possible repeat no person settled holds the gap: it is never confirmable until a person settles it in Comparar |
 | `credit_note` | yes | A credit note is never Listos by its kind, and a person records it alone |
 | `missing_date`, `missing_amount`, `missing_currency` | no | The money record cannot be written without them |
 | `sin_comprobante` | yes | A person stated there is no comprobante, and the DGII packet leaves the record out |
@@ -2250,7 +2250,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 | `invalid_rnc`, `invalid_ncf` | yes | A number to look at again, stored exactly as read; the 606 export still refuses it |
 | `ecf_check_failed` | yes | A failed check on the e-CF that no edit of the record clears |
 | `review_flag` | yes | A warning, such as `itbis_high` or `amounts_mismatch` |
-| `blocked` | no | Something else refuses the approval, with its own code |
+| `blocked` | no | Something else holds the approval, such as an open question or an account approval cannot record on; the refusal is `not_listo` with this gap |
 | `unverified_sender` | no | A security gate: the sender is authorized first |
 
 `ReceiptActivityCounts` also carries `bandeja_listo_count` and `bandeja_attention_count`, the Bandeja's Listos and Por resolver tabs. `bandeja_listo_count` equals the rows whose `bandeja_group.group` is `listo`, a note being approved included. `bandeja_attention_count` is every other row the Bandeja lists outside the `reading` group: receipts in `attention`, open notes, and emails whose `standing` is `no_receipt`. A receipt with `bandeja_group.group` `reading` (and `reason` `reading`) and an email whose `standing` is `reading` are in neither number and show only on Todos. `reading_count` counts those being read now. A receipt the read limit holds is in the `reading` group and nothing is reading it, so `reading_count` and `presentation` leave it out and only `pending_review_count` counts it: the two tabs plus `reading_count` plus the held receipts sum to `pending_review_count`. `ready_to_review_count` keeps its own rule and still counts a held receipt. A failed read is in `attention`. `GET /business/receipt-activity`, the `activity` of `GET /business/receipts` and `GET /business/overview` return the same pair, from one function. Bandeja, Inicio and the sidebar render this pair and no other count for these two tabs. `ready_to_review_count` stays the "por revisar" number. `overview.needs_review` of `POST /business/reports/query` is a different count: the records of a period that have an approval blocker, for the Registros card.
@@ -2331,16 +2331,19 @@ must not debit a Business bank account or decide whether capital or debt is owed
 
 Approval needs no account and no payment answer. `funding` is a `fact_required`
 blocker only for a refund and for a document with a credit note number (B04 or
-E34), and `business_share` for nothing; a `partial` share stays refused with
-`business_allocation_unsupported`. Any other expense or income whose
+E34), and `business_share` for nothing; a `partial` share is the
+`business_allocation_unsupported` blocker, so an accept answers 422 `not_listo`
+with its `blocked` gap. Any other expense or income whose
 `funding` is `unknown` or `owner_does_not_know` records one row with a null
 `account_id` and a null `funding`. It moves no account and states nothing about
 who paid. It is `pendiente` until a person marks it through
 `PATCH /business/month-close/documents/{activity_id}`, which needs a method and
 no account. A record with no account is never a refund candidate, and a refund
 that names one answers 422
-`recorded_correction_unsupported`. An open funding question still blocks with
-`business_questions_unresolved`, as every open question does.
+`recorded_correction_unsupported`. An open funding question still holds the
+record: its `business_questions_unresolved` blocker is the `blocked` gap, so an
+accept answers 422 `not_listo` with `gaps: ["blocked"]`, as every open
+question does.
 
 `POST /business/drafts/approve-listos` lets a member with `approve` accept a named list
 of Listos receipts. It takes `{items: [{draft_id, version}]}` and an
@@ -2441,7 +2444,8 @@ immutable before/after `history`, live `capabilities`, `blockers`,
 `fiscal_inclusion_available` and `refund_candidates`. `approval_action` is the
 approve action this draft takes, by its kind (`record_expense`,
 `record_income`, `record_refund`, the `action` the approve route's body
-discriminates on), and null while `approval_available` is false.
+discriminates on), and null while `approval_available` is false. The Listos
+rule says when `approval_available` is true.
 The dossier's `origin` gives the original upload's `channel`, `sent_by`, `received_at`,
 `filename` and `size_bytes`. The receipt summary carries the same five fields directly.
 `record_origins` reads both from the saved upload and its intake history for the current

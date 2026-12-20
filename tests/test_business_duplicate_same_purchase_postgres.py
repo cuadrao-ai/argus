@@ -404,7 +404,7 @@ def test_a_pair_settled_as_different_purchases_leaves_the_review(actions):
         assert view.duplicate_candidates == ()
         assert "possible_duplicate" not in {b.code for b in view.blockers}
     assert service.dossier(context, second).approval_available is True
-    assert _repeated(service, context, first, second) == {first: False, second: False}
+    assert _repeated(service, context, first, second) == {first: None, second: None}
     refused = service.resolve_duplicate(
         context, second, _same_purchase(service, context, second, first), str(uuid4())
     )

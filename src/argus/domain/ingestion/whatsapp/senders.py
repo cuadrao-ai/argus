@@ -6,10 +6,17 @@ from typing import TypeVar
 
 from psycopg import Connection
 
-from argus.domain.business.access import AccessStore, GrantedSpace, PostgresAccessStore
-from argus.domain.business.authority import ActionError, Authorization
+from argus.domain.business.access import AccessStore, GrantedSpace
+from argus.domain.business.authority import (
+    ActionError,
+    Authorization,
+    member_authorizations,
+)
 from argus.domain.business.contracts.dgii import TaxId
-from argus.domain.business.receipt_consent import BusinessReceiptConsentStore
+from argus.domain.business.receipt_consent import (
+    BusinessReceiptConsentStore,
+    current_reading_permissions,
+)
 from argus.domain.business.transactions import whatsapp_uploader
 from argus.domain.postgres_connection import BorrowedConnection
 
@@ -73,23 +80,27 @@ def _saved_tax_id(row: tuple | None) -> TaxId | None:
     return TaxId(type=row[0], value=row[1]) if row else None
 
 
-def _tax_id(db: Connection, space_id: str) -> TaxId | None:
-    return _saved_tax_id(db.execute(_TAX_ID, (space_id,)).fetchone())
+@dataclass(frozen=True)
+class PostgresSenders:
+    db: Connection
+
+    def eligible_businesses(self, person_id: str) -> tuple[GrantedSpace, ...]:
+        return tuple(grant for grant, _ in self.with_tax_ids(person_id))
+
+    def with_tax_ids(self, person_id: str) -> tuple[tuple[GrantedSpace, TaxId], ...]:
+        grants = []
+        for space, (tax, proof) in taking_files(self.db, person_id).items():
+            context = proof.sender.context
+            grants.append((GrantedSpace(
+                space, context.space_name, str(context.grant_id), proof.owner_id, (),
+                grantee_id=person_id, current_owner_id=context.current_owner_id,
+                business_role=context.business_role, tax_id=tax,
+            ), tax))
+        return tuple(grants)
 
 
-def _reading(db: Connection, space_id: str, owner_id: str) -> dict:
-    # The receipt store takes its storage partition from the owner.
-    return BusinessReceiptConsentStore(BorrowedConnection(db)).status_on_connection(
-        db, space_id, owner_id, lock=True
-    )
-
-
-def postgres_senders(db: Connection) -> SenderBusinesses:
-    return SenderBusinesses(
-        PostgresAccessStore(BorrowedConnection(db)),
-        lambda space_id: _tax_id(db, space_id),
-        lambda grant: _reading(db, grant.space_id, grant.owner_id),
-    )
+def postgres_senders(db: Connection) -> PostgresSenders:
+    return PostgresSenders(db)
 
 
 @dataclass(frozen=True)
@@ -122,3 +133,22 @@ def assignable(db: Connection, person_id: str, space_id: str) -> Assignable | No
         return None
     _, sender, consent_id = taken
     return Assignable(sender, sender.context.owner_id, consent_id)
+
+
+def taking_files(db: Connection, person_id: str) -> dict[str, tuple[TaxId, Assignable]]:
+    proofs = {
+        space: (proof, tax)
+        for space, (proof, tax) in member_authorizations(db, person_id).items()
+        if "prepare" in proof.permissions and tax is not None
+    }
+    consents = current_reading_permissions(db, list(proofs))
+    found = {}
+    for space, (proof, tax) in proofs.items():
+        taken = takes_files(
+            lambda tax=tax: tax, lambda proof=proof: proof,
+            lambda space=space: consents.get(space),
+        )
+        if taken:
+            tax, grant, consent = taken
+            found[space] = tax, Assignable(grant, grant.context.owner_id, consent)
+    return found

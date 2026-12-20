@@ -2708,9 +2708,7 @@
       "read"
     ],
     "comprobante_type": "B01",
-    "confirmable": [
-      "duplicate"
-    ],
+    "confirmable": [],
     "current_note": null,
     "declaration_editable": true,
     "declaration_suggestions": {

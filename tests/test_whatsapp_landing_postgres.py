@@ -96,7 +96,7 @@ def killed(*args, **kwargs):
     raise WorkerKilled("worker killed")
 
 
-def upload_to_business(sender, content):
+def upload_to_business(sender, content, *, namespace=None, context_only=False):
     """The documents half of a Business upload: the capture, then the dispatch
     of a read that was queued."""
     scope = BusinessSpace(sender.space)
@@ -109,6 +109,8 @@ def upload_to_business(sender, content):
             filename="again.pdf",
             media_type="application/pdf",
             scope=scope,
+            namespace=namespace,
+            context_only=context_only,
         )
         if saved.status == "queued":
             await dispatch_preparation(
@@ -138,6 +140,49 @@ def reads_once_the_worker_is_done(sender, connection_id) -> int:
     the provider calls made so far."""
     asyncio.run(read_receipt(sender.service, sender.custodian, connection_id))
     return sender.extractor.calls
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_automatic_routing_commits_its_charge_before_the_landing(sender, monkeypatch, full):
+    row = adopt.capture(sender)
+    adopt.extract_for_business(sender, monkeypatch)
+    if full:
+        from argus.domain.business.read_budget import ReadBudgetSettings
+
+        sender.service.read_budget.settings = ReadBudgetSettings(per_day=1)
+        assert sender.service.read_budget.charge(sender.space, sender.now) is None
+
+    snapshots = []
+    original = landing.land
+
+    def before_landing(service, user_id, target):
+        snapshots.append((adopt.counts(sender), records(sender), sender.files.owing(target)))
+        return original(service, user_id, target)
+
+    monkeypatch.setattr(landing, "land", before_landing)
+    assert held.read(sender, row) == "prepared"
+    assert snapshots == [((1, int(full)), 0, sender.owner)]
+    assert adopt.counts(sender) == (1, int(full))
+    assert records(sender) == sender.extractor.calls == 1
+    [assigned] = sender.files.list_for_user(sender.owner)
+    assert original(sender.service, sender.owner, assigned.assigned_connection_id)
+    assert adopt.counts(sender) == (1, int(full))
+    assert records(sender) == 1
+
+
+def test_a_whatsapp_read_spends_the_same_budget_as_the_web(sender, monkeypatch):
+    from argus.domain.business.read_budget import ReadBudgetSettings
+
+    sender.service.read_budget.settings = ReadBudgetSettings(per_day=1)
+    row = adopt.capture(sender)
+    adopt.extract_for_business(sender, monkeypatch)
+    assert held.read(sender, row) == "prepared"
+    assert adopt.counts(sender) == (1, 0)
+    web = upload_to_business(sender, b"%PDF-" + uuid4().bytes)
+    assert asyncio.run(
+        read_receipt(sender.service, sender.custodian, web.connection_id)
+    ) == "business_read_budget_day"
+    assert sender.extractor.calls == 1
 
 
 def test_assign_answers_with_the_file_shown_as_reading_and_nothing_else_done(sender):
