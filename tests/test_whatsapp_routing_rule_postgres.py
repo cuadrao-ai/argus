@@ -315,7 +315,9 @@ async def test_a_file_that_waited_unread_is_read_once_a_business_can_take_it(
     sender: Sender,
 ) -> None:
     sender.turn_reading(sender.first, False)
-    message = await sender.send(buyer_rnc=sender.rnc(sender.first))
+    with routing_lines() as arrival:
+        message = await sender.send(buyer_rnc=sender.rnc(sender.first))
+    assert len(arrival) == 1 and "route=no_eligible_business" in arrival[0] and "trigger=arrival" in arrival[0]
     assert sender.place(message) == "no_eligible_business"
     assert await sender.read(message) is None
 
@@ -324,8 +326,10 @@ async def test_a_file_that_waited_unread_is_read_once_a_business_can_take_it(
     assert sender.extractor.calls == 0
 
     sender.turn_reading(sender.first, True)
-    for _ in range(2):
-        sender.recheck()
+    with routing_lines() as restarted:
+        for _ in range(2):
+            sender.recheck()
+    assert len(restarted) == 1 and "route=read_restarted" in restarted[0] and "trigger=recheck" in restarted[0]
     # A read under way shows as being read, and its reason is true if it never ends.
     waiting = sender.held(message)
     draft = sender.world.documents.get(
@@ -379,8 +383,9 @@ async def test_an_idle_recheck_sends_one_statement(sender: Sender, monkeypatch) 
 
     worker = HeldRecheck(sender.world.documents)
     with statements() as nothing_waits:
-        assert worker.run() == dict(senders=0, placed=0, reasons=0, reads=0)
-    assert len(nothing_waits) == 1
+        for _ in range(60):
+            assert worker.run() == dict(senders=0, placed=0, reasons=0, reads=0)
+    assert len(nothing_waits) == 60
 
     stays = [await sender.send(buyer_rnc=business_rnc())]
     assert await sender.read(stays[0]) == "prepared"
@@ -400,9 +405,11 @@ async def test_an_idle_recheck_sends_one_statement(sender: Sender, monkeypatch) 
     assert [sender.place(message) for message in stays] == ["no_match"] * 3
 
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
+    sent = len(sender.world.transport.sent)
     with statements() as off:
-        worker.tick()
-    assert off == []
+        for _ in range(60):
+            assert worker.run() == dict(senders=0, placed=0, reasons=0, reads=0)
+    assert off == [] and len(sender.world.transport.sent) == sent
 
 
 @pytest.mark.asyncio
@@ -492,12 +499,14 @@ async def test_an_interrupted_routing_reuses_the_saved_read(sender: Sender, monk
 
 
 @pytest.mark.asyncio
-async def test_a_read_refused_before_it_starts_has_no_routing_reason(
+async def test_a_refused_read_logs_its_held_reason(
     sender: Sender, monkeypatch,
 ) -> None:
     message = await sender.send(buyer_rnc=sender.rnc(sender.first))
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    assert await sender.read(message) == "document_reading_not_allowed"
+    with routing_lines() as refused:
+        assert await sender.read(message) == "document_reading_not_allowed"
+    assert len(refused) == 1 and "route=read_failed" in refused[0] and "trigger=read_refused" in refused[0]
     assert sender.place(message) == "read_failed"
     assert sender.extractor.calls == 0
 
@@ -521,7 +530,9 @@ async def test_the_recheck_replaces_a_reason_left_from_before_the_read(
             (sender.held(message).id,),
         )
 
-    assert sender.recheck()["reasons"] == 1
+    with routing_lines() as rechecked:
+        assert sender.recheck()["reasons"] == 1
+    assert len(rechecked) == 1 and f"route={true_reason}" in rechecked[0] and "trigger=recheck" in rechecked[0]
     assert sender.place(message) == true_reason
     assert sender.recheck() == dict(senders=1, placed=0, reasons=0, reads=0)
 
@@ -557,7 +568,7 @@ async def test_each_routing_decision_logs_one_line_without_a_fiscal_id(
     other = sender.business(rnc=other_rnc, reading=False)
     with routing_lines() as lines:
         message = await sender.send(rnc=stranger, buyer_rnc=other_rnc)
-        assert lines == []
+        assert sender.held(message).state == "pending"
         assert await sender.read(message) == "prepared"
         connection = sender.connection(message)
         sender.turn_reading(other, True)
@@ -573,3 +584,65 @@ async def test_each_routing_decision_logs_one_line_without_a_fiscal_id(
     assert not any(
         number in line for line in lines for number in (other_rnc, stranger, ALICE_PHONE)
     )
+
+
+@pytest.mark.asyncio
+async def test_recheck_routes_legacy_siblings_once(sender: Sender) -> None:
+    other_rnc = business_rnc()
+    other = sender.business(rnc=other_rnc, reading=False)
+    message = await sender.send(buyer_rnc=other_rnc)
+    assert await sender.read(message) == "prepared"
+    original = sender.held(message)
+    sibling = uuid4().bytes * 2
+    with sender.pool.connection() as db:
+        db.execute(
+            "insert into public.whatsapp_inbound_messages"
+            "(provider_message_key,sender_hash,status,destination_owner_id,sender_link_id,"
+            "connection_id,received_at,updated_at)"
+            " select %s,sender_hash,status,destination_owner_id,sender_link_id,connection_id,"
+            "received_at,updated_at from public.whatsapp_inbound_messages where provider_message_key=%s",
+            (sibling, original.provider_message_key),
+        )
+    held_files(sender.world.documents.store).hold(
+        user_id=sender.person,
+        sender_link_id=original.sender_link_id,
+        provider_message_key=sibling,
+        connection_id=original.connection_id,
+        reason=original.reason,
+        now=sender.world.documents.hub.clock(),
+    )
+    sender.turn_reading(other, True)
+    assert sender.recheck()["placed"] == 1
+    assert sender.place(message) == other
+    assert sender.documents_in(other) == sender.extractor.calls == 1
+    with sender.pool.connection() as db:
+        assert db.execute(
+            "select count(*) from public.whatsapp_held_files where connection_id=%s"
+            " and assigned_space_id=%s and state='assigned'",
+            (original.connection_id, other),
+        ).fetchone() == (2,)
+
+
+@pytest.mark.asyncio
+async def test_one_broken_file_does_not_undo_another_placement(sender: Sender, monkeypatch) -> None:
+    from argus.domain.ingestion.documents.service import DocumentServiceError
+
+    buyer = business_rnc()
+    other = sender.business(rnc=buyer, reading=False)
+    messages = [await sender.send(buyer_rnc=buyer) for _ in range(2)]
+    for message in messages:
+        assert await sender.read(message) == "prepared"
+    failed = sender.held(messages[1]).connection_id
+    owner = type(sender.world.documents)
+    route = owner._route_held
+
+    def fail_one(service, db, row, *args, **kwargs):
+        if row.connection_id == failed:
+            raise DocumentServiceError("document_busy", retryable=True)
+        return route(service, db, row, *args, **kwargs)
+
+    monkeypatch.setattr(owner, "_route_held", fail_one)
+    sender.turn_reading(other, True)
+    assert sender.recheck()["placed"] == 1
+    assert sender.place(messages[0]) == other
+    assert sender.place(messages[1]) == "no_match"

@@ -136,9 +136,9 @@ def test_receipt_summary_and_dossier_report_one_origin(
         _emailed(web, monkeypatch, content)
         configure_email_intake(None)
     else:
-        phone(ALICE_PHONE, content)
-        [saved] = _get(web, "/business/receipts", web.alice.headers, view="all")["items"]
-        asyncio.run(read_receipt(web.documents, web.alice.id, saved["id"]))
+        source = phone(ALICE_PHONE, content)
+        assert not _get(web, "/business/receipts", web.alice.headers, view="all")["items"]
+        assert asyncio.run(read_receipt(web.documents, web.alice.id, source)) == "prepared"
         whatsapp_api.configure_whatsapp(None)
 
     headers = web.alice.headers

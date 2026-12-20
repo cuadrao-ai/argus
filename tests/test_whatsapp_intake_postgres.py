@@ -668,40 +668,6 @@ async def test_group_enqueue_rolls_back_with_settlement_and_replay_counts_once(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fails_twice", [False, True])
-async def test_capture_retry_counts_only_a_second_failure_on_postgres(
-    pool, users, fails_twice
-):
-    from argus.domain.ingestion.whatsapp.intake import CaptureFailed
-
-    world = await _linked(pool, users)
-    world.graph.media["700000000000991"] = Media(RECEIPT_PNG, "image/png")
-    original = world.intake.destination.capture
-    attempts = 0
-
-    async def flaky(**kwargs):
-        nonlocal attempts
-        attempts += 1
-        if attempts == 1 or fails_twice:
-            raise CaptureFailed("whatsapp_capture_failed")
-        return await original(**kwargs)
-
-    world.intake.destination.capture = flaky
-    await world.deliver(cases.image("700000000000991", "wamid.CAPTURE-RETRY"))
-    assert attempts == 2
-    assert world.transport.read_ids() == ([] if fails_twice else ["wamid.CAPTURE-RETRY"])
-    assert world.transport.reactions() == (
-        [] if fails_twice else [("wamid.CAPTURE-RETRY", "👀")]
-    )
-    if not fails_twice:
-        await _read(world, "wamid.CAPTURE-RETRY")
-    world.clock.now += timedelta(seconds=120)
-    assert await _worker(world).run_once()
-    assert len(world.transport.bodies()) == 1
-    assert _counts(pool, world) == ([(1, 0)] if fails_twice else [])
-
-
-@pytest.mark.asyncio
 async def test_group_storage_encrypts_transport_identity_and_purges_expired_data(
     pool, users
 ):

@@ -50,7 +50,7 @@ from argus.domain.ingestion.whatsapp.media import GraphMedia
 from argus.domain.ingestion.whatsapp.reactions import FileState, file_state
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
-from argus.domain.ingestion.whatsapp.routing import unread_reason
+from argus.domain.ingestion.whatsapp.routing import log_unread_routing, unread_reason
 from argus.domain.ingestion.whatsapp.senders import (
     SenderBusinesses,
     postgres_senders,
@@ -260,17 +260,20 @@ class DocumentsDestination:
             documents.store.get(user_id=person, connection_id=connection_id) is not None
         )
         reading = bool(grants) and connection is not None and not route_saved
+        reason = None if reading or route_saved else unread_reason(eligible=False)
         held = held_files(documents.store).hold(
             user_id=person,
             sender_link_id=settlement.sender_link_id,
             provider_message_key=message_key,
             connection_id=connection_id,
-            reason=None if reading or route_saved else unread_reason(eligible=False),
+            reason=reason,
             now=documents.hub.clock(),
         )
         published = documents.publish_capture(
             user_id=person, connection_id=connection_id, scope=PERSONAL
         )
+        if reason is not None:
+            log_unread_routing(connection_id, reason, "arrival")
         if route_saved:
             return replace(settlement, duplicate=False, route_held_id=held.id)
         if reading:

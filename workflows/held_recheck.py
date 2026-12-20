@@ -13,6 +13,7 @@ from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles, held_read_pe
 from argus.domain.ingestion.whatsapp.reply_groups import DUE_EVERY
 from argus.domain.ingestion.whatsapp.routing import (
     UNREAD_REASONS,
+    log_unread_routing,
     route_read,
     unread_reason,
 )
@@ -50,16 +51,18 @@ class HeldRecheck:
                 continue
             counts["senders"] += 1
             try:
-                self._sender(user, counts, extraction_on)
+                complete = self._sender(user, counts, extraction_on)
             except Exception as error:  # noqa: BLE001
                 logger.warning("Held file re-check left waiting failure_mode={}", type(error).__name__)
             else:
-                self._seen[user] = signature
+                if complete:
+                    self._seen[user] = signature
         return counts
 
-    def _sender(self, user: str, counts: dict[str, int], extraction_on: bool) -> None:
+    def _sender(self, user: str, counts: dict[str, int], extraction_on: bool) -> bool:
         now = self.service.hub.clock()
         staged = []
+        complete = True
         changed = dict(placed=0, reasons=0, reads=0)
         with self.files.pool.connection() as db, db.transaction():
             lock_owner(db, user)
@@ -68,42 +71,56 @@ class HeldRecheck:
             eligible = taking_files(db, user)
             identities = {space: tax.value for space, (tax, _) in eligible.items()}
             link = PostgresWhatsAppStore(BorrowedConnection(db)).active_capture_link(user)
+            seen: set[str] = set()
             for row, source, reading in self.files.recheck_inputs(db, user):
+                if row.connection_id in seen:
+                    continue
+                seen.add(row.connection_id)
                 draft = source.draft
                 if held_read_pending(draft, lease_until=source.lease_until, now=now):
                     continue
-                if reading is not None:
-                    batch = ExtractionBatch.model_validate(reading)
-                    decision = route_read(identities, batch).route
-                    if decision == row.reason:
+                try:
+                    if reading is not None:
+                        batch = ExtractionBatch.model_validate(reading)
+                        if route_read(identities, batch).route == row.reason:
+                            continue
+                        with db.transaction():
+                            routed = service._route_held(
+                                db, row, batch, trigger="recheck", eligible=eligible, source=source
+                            )
+                        if routed:
+                            staged.append((draft, routed))
+                            changed["placed"] += 1
+                        else:
+                            changed["reasons"] += 1
                         continue
-                    routed = service._route_held(
-                        db, row, batch, trigger="recheck", eligible=eligible, source=source
-                    )
-                    if routed:
-                        staged.append((draft, routed))
-                        changed["placed"] += 1
-                    else:
+                    linked = link == row.sender_link_id
+                    if (
+                        identities and linked and row.reason == "no_eligible_business"
+                        and draft.status == "saved" and draft.source_available and extraction_on
+                    ):
+                        with db.transaction():
+                            if not self.files.requeue(db, user, row.connection_id, reason="no_eligible_business"):
+                                continue
+                            service.queue(
+                                user_id=user, connection_id=row.connection_id, consent=True,
+                                scope=PERSONAL, expected_version=draft.version,
+                            )
+                            record_dispatch_preparation(service, user, row.connection_id, scope=PERSONAL)
+                        log_unread_routing(row.connection_id, "read_restarted", "recheck", len(eligible))
+                        changed["reads"] += 1
+                    elif row.reason not in UNREAD_REASONS:
+                        reason = unread_reason(eligible=bool(identities), linked=linked)
+                        with db.transaction():
+                            self.files.set_reason(db, user, row.connection_id, reason, now)
+                        log_unread_routing(row.connection_id, reason, "recheck", len(eligible))
                         changed["reasons"] += 1
-                    continue
-                linked = link == row.sender_link_id
-                if (
-                    identities and linked and row.reason == "no_eligible_business"
-                    and draft.status == "saved" and draft.source_available
-                    and extraction_on
-                    and self.files.requeue(db, user, row.connection_id, reason="no_eligible_business")
-                ):
-                    service.queue(
-                        user_id=user, connection_id=row.connection_id, consent=True,
-                        scope=PERSONAL, expected_version=draft.version,
-                    )
-                    record_dispatch_preparation(service, user, row.connection_id, scope=PERSONAL)
-                    changed["reads"] += 1
-                elif row.reason not in UNREAD_REASONS:
-                    reason = unread_reason(eligible=bool(identities), linked=linked)
-                    self.files.set_reason(db, user, row.connection_id, reason, now)
-                    changed["reasons"] += 1
+                except Exception as error:  # noqa: BLE001
+                    complete = False
+                    logger.warning("Held file re-check left waiting connection_id={} failure_mode={}",
+                                   row.connection_id, type(error).__name__)
         for key, count in changed.items():
             counts[key] += count
         for draft, routed in staged:
             self.service._land_routed(user, draft, routed)
+        return complete

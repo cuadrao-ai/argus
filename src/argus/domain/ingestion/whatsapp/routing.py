@@ -19,7 +19,7 @@ Reason = Literal[
     "no_buyer_rnc", "no_match", "two_matches", "no_eligible_business",
     "held_read_cap", "read_failed",
 ]
-Trigger = Literal["read_finished", "delivery", "recheck"]
+Trigger = Literal["arrival", "read_finished", "read_refused", "delivery", "recheck"]
 # The reasons of a file with no read to route by.
 UNREAD_REASONS: frozenset[str] = frozenset(
     {"no_eligible_business", "held_read_cap", "read_failed"}
@@ -87,13 +87,27 @@ def refused_read_reason(code: str) -> Reason:
 
 
 def log_routing(connection_id: str, routing: Routing, trigger: Trigger) -> None:
+    route = "business" if isinstance(routing.route, BusinessSpace) else routing.route
+    _log(connection_id, route, trigger, routing.eligible, routing.issuer, routing.buyer)
+
+
+def log_unread_routing(
+    connection_id: str, route: Reason | Literal["read_restarted"],
+    trigger: Trigger, eligible: int = 0,
+) -> None:
+    _log(connection_id, route, trigger, eligible, False, False)
+
+
+def _log(
+    connection_id: str, route: str, trigger: Trigger, eligible: int, issuer: bool, buyer: bool
+) -> None:
     """One line per decision, never carrying a fiscal ID or sender number."""
     fields = {
         "connection_id": connection_id,
-        "route": "business" if isinstance(routing.route, BusinessSpace) else routing.route,
-        "eligible": routing.eligible,
-        "buyer_rnc": routing.buyer,
-        "issuer_rnc": routing.issuer,
+        "route": route,
+        "eligible": eligible,
+        "buyer_rnc": buyer,
+        "issuer_rnc": issuer,
         "trigger": trigger,
     }
     text = " ".join(f"{name}={value}" for name, value in fields.items())

@@ -16,6 +16,7 @@ from argus.domain.business.contracts.authority import (
     Capability,
     TrustedActor,
 )
+from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole, Permission
 from argus.domain.owner_scope import BusinessSpace
@@ -149,7 +150,8 @@ def _still_proven(actor: TrustedActor, grant_id: UUID | None) -> Authorization |
 
 _LIVE_AUTHORITY = """select g.id, g.issuer_id, g.capabilities, g.business_role,
                 g.expires_at is not null as expires,
-                s.created_by::text as owner_id, s.current_owner_id::text, s.name, s.country, g.space_id
+                s.created_by::text as owner_id, s.current_owner_id::text, s.name, s.country, g.space_id,
+                s.business_tax_id_type, s.business_rnc
             from public.business_client_grants g
             join public.spaces s on s.id=g.space_id
             join auth.users u on u.id=g.grantee_id
@@ -194,7 +196,7 @@ def authorize(
 
 def member_authorizations(
     connection: Connection, person_id: str
-) -> dict[str, Authorization]:
+) -> dict[str, tuple[Authorization, TaxId | None]]:
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             _LIVE_AUTHORITY
@@ -208,7 +210,11 @@ def member_authorizations(
             space = str(row["space_id"])
             if space not in found:
                 actor = TrustedActor(actor_id=person_id, actor_kind="member", space_id=space)
-                found[space] = _authorization(actor, None, row)
+                tax_id = (
+                    TaxId(type=row["business_tax_id_type"], value=row["business_rnc"])
+                    if row["business_rnc"] is not None else None
+                )
+                found[space] = _authorization(actor, None, row), tax_id
         return found
 
 

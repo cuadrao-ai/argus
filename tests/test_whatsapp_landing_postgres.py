@@ -96,7 +96,7 @@ def killed(*args, **kwargs):
     raise WorkerKilled("worker killed")
 
 
-def upload_to_business(sender, content, *, namespace=None):
+def upload_to_business(sender, content, *, namespace=None, context_only=False):
     """The documents half of a Business upload: the capture, then the dispatch
     of a read that was queued."""
     scope = BusinessSpace(sender.space)
@@ -110,6 +110,7 @@ def upload_to_business(sender, content, *, namespace=None):
             media_type="application/pdf",
             scope=scope,
             namespace=namespace,
+            context_only=context_only,
         )
         if saved.status == "queued":
             await dispatch_preparation(

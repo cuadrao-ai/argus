@@ -137,24 +137,17 @@ def assignable(db: Connection, person_id: str, space_id: str) -> Assignable | No
 
 def taking_files(db: Connection, person_id: str) -> dict[str, tuple[TaxId, Assignable]]:
     proofs = {
-        space: proof for space, proof in member_authorizations(db, person_id).items()
-        if "prepare" in proof.permissions
+        space: (proof, tax)
+        for space, (proof, tax) in member_authorizations(db, person_id).items()
+        if "prepare" in proof.permissions and tax is not None
     }
-    if not proofs:
-        return {}
-    taxes = {
-        space: _saved_tax_id(row)
-        for space, *row in db.execute(
-            "select id::text,business_tax_id_type,business_rnc from public.spaces"
-            " where id=any(%s::uuid[]) and business_rnc is not null",
-            (list(proofs),),
-        ).fetchall()
-    }
-    consents = current_reading_permissions(db, list(taxes))
+    consents = current_reading_permissions(db, list(proofs))
     found = {}
-    for space, proof in proofs.items():
-        taken = takes_files(lambda space=space: taxes.get(space), lambda proof=proof: proof,
-                           lambda space=space: consents.get(space))
+    for space, (proof, tax) in proofs.items():
+        taken = takes_files(
+            lambda tax=tax: tax, lambda proof=proof: proof,
+            lambda space=space: consents.get(space),
+        )
         if taken:
             tax, grant, consent = taken
             found[space] = tax, Assignable(grant, grant.context.owner_id, consent)

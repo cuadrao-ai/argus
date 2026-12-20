@@ -108,9 +108,15 @@ assigns it through the existing landing; a file the Bandeja would label
 
 The worker revisits waiting files on its existing minute. The same rule routes
 a saved read; a Business becoming eligible can also start an unread file.
+A connection shared by older messages is checked once. Each file can settle
+without rolling back another file's placement.
 Before a paid read, the document store looks for a saved read by source hash
 in eligible Businesses, including files first read after a web upload. A
-repeat uses that file without a new read, record or charge.
+repeat uses that file without a new read, record or charge. If the saved
+match is first found after the call, the repeat refunds the sender's charge
+even when the Business is at its cap. If the Business copy is still unread,
+the same assignment path as a manual move places the saved read on that copy.
+A busy copy leaves the original held for a re-check, not stuck pending.
 
 ## Held files
 
@@ -128,7 +134,7 @@ appear in the document list. The row's `reason` is one of these:
 | `two_matches` | More than one eligible Business matches. |
 | `no_eligible_business` | The sender had no eligible Business, so the file was not read. |
 | `held_read_cap` | The held read count for the day is spent. The read runs again the next Santo Domingo day. |
-| `read_failed` | The read failed or found nothing to read, or the link ended before the read started. |
+| `read_failed` | The read failed or found nothing to read, the link ended before it started, or a matching Business copy is still busy. |
 
 The held read count allows `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` reads per
 person per Santo Domingo day (default 100). A read starts on the sender's
@@ -137,7 +143,7 @@ Business, if there is capacity. At the Business limit the file still lands
 without taking the Business over its limit, and the sender retains the
 charge. An unassigned file stays on the sender's count. The same applies
 when a re-check places a file. `src/argus/domain/business/read_budget.py` owns
-both counts and the transfer.
+both counts, the transfer and the repeat refund.
 
 The sender works with held files in the same WhatsApp settings panel
 (`web/components/settings/WhatsAppHeldFiles.tsx`):

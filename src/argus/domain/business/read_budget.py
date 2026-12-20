@@ -251,6 +251,16 @@ class PostgresHeldReadBudget:
             )
         return None
 
+    def refund(self, user_id: str, charged_at: datetime) -> None:
+        """Return one exact-day charge for a read that turned out to be a repeat."""
+        with self._pool.connection() as db, db.transaction():
+            self._lock(db, user_id)
+            db.execute(
+                "update public.whatsapp_held_read_usage set reads=reads-1"
+                " where user_id=%s and day=%s and reads>0",
+                (user_id, business_day(charged_at)),
+            )
+
     def hand_over(
         self,
         user_id: str,
