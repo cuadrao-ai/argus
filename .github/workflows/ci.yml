@@ -317,7 +317,6 @@ jobs:
             e2e/amounts-hidden-css.spec.ts \
             e2e/auth-sign-in-motion.spec.ts \
             e2e/business-cambiar-imagen.spec.ts \
-            e2e/business-ecf-checks.spec.ts \
             e2e/business-edit-row-placement.spec.ts \
             e2e/business-manual-capture.spec.ts \
             e2e/business-period-picker-layout.spec.ts \

@@ -137,3 +137,19 @@ def test_config_it_cannot_read_fails_instead_of_guessing(tmp_path):
         "web/e2e/a.spec.ts: no workflow runs this spec. Run it in CI or delete it.",
         "web/playwright.config.ts: no workflow runs this config. Run it in CI or delete it.",
     ]
+
+
+def test_workflow_that_names_a_missing_spec_fails(tmp_path):
+    root = tree(
+        tmp_path,
+        workflow(
+            "      - run: |\n"
+            "          cd web\n"
+            "          bunx playwright test e2e/kept.spec.ts e2e/deleted.spec.ts\n"
+        ),
+        {"web/e2e/kept.spec.ts": ""},
+    )
+
+    assert guard.problems(root) == [
+        "e2e/deleted.spec.ts: a workflow runs this spec, but it does not exist"
+    ]
