@@ -219,6 +219,9 @@ def phone(web, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
     monkeypatch.setattr(documents.hub, "box", SecretBox(b"w" * 32))
     previous = whatsapp_api.whatsapp_runtime()
     whatsapp_api.start_whatsapp(scope.app)
+    runtime = whatsapp_api.whatsapp_runtime()
+    assert runtime is not None
+    monkeypatch.setattr(runtime.intake, "reply_codec", None)
 
     originals: set[str] = set()
     stub = ReceiptStub()
