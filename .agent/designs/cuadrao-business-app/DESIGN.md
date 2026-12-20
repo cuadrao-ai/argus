@@ -2612,13 +2612,14 @@ summary line, the option cards, the settings of the chosen card, Formato
 is off and the dialog says so.
 
 - "Lo que ves" exports the table as the person sees it: its filters, search
-  and columns. It is the only option on Ventas (#2447). The Columnas line
+  and columns. Both tabs offer it (#3010). The Columnas line
   counts the table's columns, and Editar opens the column choice inside the
   same dialog with a back arrow. A column the file always holds stays checked.
   Monedas offers every currency or only the screen's. An amount range ties it
   to the screen's currency.
-- "Formato DGII 606", on Compras only, exports the period's 606 lines. Its
-  line says "La DGII define las columnas. Solo en pesos."
+- "Formato DGII 606" on Compras and "Formato DGII 607" on Ventas export the
+  period's lines in pesos (#3010). Ventas retains all sales in the table;
+  E-series and B02 below the detail threshold do not count as pending.
 
 Notices sit inside the chosen card, only when their count is above zero, 10px
 apart. Each action sits in its own column at the right, and the text wraps on
@@ -2628,14 +2629,14 @@ the body while the download action stays in the footer.
 
 - The 606 card names the suppliers whose RNC is not active or not verified,
   with Ver proveedores.
-- The 606 card counts the purchases it leaves out for missing fiscal data
+- The fiscal card counts the records it leaves out for missing fiscal data
   (`dgii.pending_fiscal_count`), with Revisar. Revisar closes the dialog and
   shows that tab and period in pesos with `fiscal_data: missing`, the other
   filters and the search cleared. That selection is the chip "Datos fiscales:
   Faltan". A purchase's Total mismatch still shows "Los montos no cuadran" in
   review, but does not by itself leave the purchase out of the 606. The 606
   has no Total column and keeps the saved fiscal amounts.
-- The 606 card counts the foreign-currency purchases it leaves out until they
+- The fiscal card counts the foreign-currency records it leaves out until they
   have a rate. The summary counts both kinds (`dgii.pending_count`). Table
   filters do not change these counts.
 - Both cards say how many documents of the period are still in the Bandeja:

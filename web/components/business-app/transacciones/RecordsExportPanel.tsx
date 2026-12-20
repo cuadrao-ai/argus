@@ -136,8 +136,9 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
   const preview = load.kind === "ready" ? load.preview : null;
   const waiting = load.kind === "loading";
   // Legacy Registros and older APIs supply the offer in the preview.
-  const form = panel.dgiiForm === undefined ? preview?.dgii?.form : panel.dgiiForm;
-  const dgii = form ? preview?.dgii : null;
+  const form = preview?.dgii && !preview.dgii.form ? null
+    : panel.dgiiForm === undefined ? preview?.dgii?.form : panel.dgiiForm;
+  const dgii = form && preview?.dgii?.form === form ? preview.dgii : null;
   const mode: Mode = form ? selectedMode : "table";
   const everyCurrency = currencies === "all" && preview?.table.all !== null;
   const selection = preview ? (everyCurrency ? preview.table.all : preview.table.current) : null;
@@ -151,7 +152,7 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
   const summary = !preview ? [periodLabel] : mode === "dgii" && dgii
     ? dgii.pending_count
       ? [periodLabel, t("business.transactions.reporting.export.summary_dgii_ready", { count }), t("business.transactions.reporting.export.summary_dgii_pending", { count: dgii.pending_count })]
-      : [periodLabel, t("business.transactions.reporting.export.summary_dgii_purchases"), t("business.transactions.reporting.export.summary_records", { count })]
+      : [periodLabel, t(sale ? "business.transactions.reporting.export.summary_dgii_sales" : "business.transactions.reporting.export.summary_dgii_purchases"), t("business.transactions.reporting.export.summary_records", { count })]
     : [periodLabel, filterCount ? t("business.transactions.reporting.export.summary_filters", { count: filterCount }) : null, t("business.transactions.reporting.export.summary_records", { count }), (selection?.currencies.length ?? 0) > 1 ? t("business.transactions.reporting.export.summary_currencies", { count: selection?.currencies.length }) : null];
 
   // The file this panel would download now. Until the preview answers, nothing in it can have changed.
@@ -175,9 +176,9 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
     </div>
     <span className="block font-mono">{supplier.rnc}</span>
   </li>);
-  const pendingFiscalSentence = dgii?.pending_fiscal_count ? t("business.transactions.reporting.export.pending_fiscal_purchases", { count: dgii.pending_fiscal_count }) : null;
+  const pendingFiscalSentence = dgii?.pending_fiscal_count ? t(sale ? "business.transactions.reporting.export.pending_fiscal_sales" : "business.transactions.reporting.export.pending_fiscal_purchases", { count: dgii.pending_fiscal_count }) : null;
   const reviewFiscal = dgii ? <button type="button" className={noticeLinkClass} onClick={() => { onClose(); onReviewFiscal(pendingFiscalReview(panel, dgii.currency)); }}>{t("business.transactions.reporting.export.review")}</button> : null;
-  const pendingRate = dgii?.pending_rate_count ? t("business.transactions.reporting.export.pending_rate_purchases", { count: dgii.pending_rate_count, currencies: joinCurrencyList(dgii.pending_rate_currencies, t("common.and")) }) : null;
+  const pendingRate = dgii?.pending_rate_count ? t(sale ? "business.transactions.reporting.export.pending_rate_sales" : "business.transactions.reporting.export.pending_rate_purchases", { count: dgii.pending_rate_count, currencies: joinCurrencyList(dgii.pending_rate_currencies, t("common.and")) }) : null;
   // The 606 notices, then the Bandeja's count for the period in either mode, inside the chosen option.
   const formNotices = dgii && mode === "dgii";
   const noticeItems = preview ? [

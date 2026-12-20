@@ -214,11 +214,12 @@ def test_a_typed_tipo_de_id_is_saved_as_the_one_the_rnc_states(monkeypatch):
     assert "id_type" not in saved["fiscal_overrides"]
 
 
-def test_a_sale_keeps_the_tipo_de_id_a_person_gave():
+def test_a_sale_derives_tipo_de_id_except_for_a_chosen_passport():
     facts = links.read()
     held = SALE.model_copy(update={"id_type": "2"})
 
-    assert written_from(facts, held, (), None, NO_SOURCES).id_type == "2"
+    assert written_from(facts, held, (), None, NO_SOURCES).id_type == "1"
+    assert written_from(facts, held.model_copy(update={"id_type": "3"}), (), None, NO_SOURCES).id_type == "3"
     assert "id_type" not in inheritance_state(facts, held, ())
 
 

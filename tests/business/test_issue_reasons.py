@@ -25,7 +25,6 @@ UNNAMED: frozenset[Pair] = frozenset({
     ("fiscal_conversion_required", "currency"),
     ("fiscal_direction_conflict", "kind"),
     ("fiscal_fact_required", "billed_amount"),
-    ("fiscal_fact_required", "id_type"),
     ("fiscal_fact_required", "itbis"),
     ("fiscal_identity_type_unsupported", "id_type"),
     ("fiscal_invoice_total_conflict", "amount"),

@@ -514,7 +514,12 @@ def test_an_unpaid_sale_reads_everywhere_and_is_collected(world) -> None:  # noq
     assert forms["607"] == "prepared_candidate"
     [line] = routes.table_file(world, "sale")
     assert (line["NCF"], line["Total"], line["Estado"]) == ("B0100000031", "1180", "")
-    routes.assert_sales_dgii_refused(world)
+    [fiscal] = routes.dgii_file(world, "sale")
+    assert (
+        fiscal["Número Comprobante Fiscal"],
+        fiscal["Monto Facturado"],
+        fiscal["ITBIS Facturado"],
+    ) == ("B0100000031", "1000.00", "180.00")
 
     settled = _settle(world, activity, "cobrado", "transferencia")
     assert (settled["document_kind"], settled["status"]) == ("invoice", "cobrado")
@@ -638,3 +643,28 @@ def test_income_stays_refused_on_the_owners_money(world) -> None:  # noqa: ANN00
     assert refused.json()["code"] == "not_listo"
     assert "blocked" in refused.json()["context"]["gaps"]
     assert _counts(world) == (0, 0, 0)
+
+
+def test_a_sale_suggests_the_business_income_type_and_the_buyers_payment(world) -> None:  # noqa: ANN001
+    _fiscal_profile(world)
+    _recorded(world, "income", "B0100000041", income_type="2", cash="1180.00")
+    draft, dossier = _reviewed(world, "income", "B0100000042")
+    assert dossier["declaration_suggestions"]["income_type"] == {
+        "value": "2", "source": "last_choice",
+    }
+    assert dossier["declaration_suggestions"]["sale_payment"] == {
+        "value": "cash", "source": "last_choice",
+    }
+    assert dossier["dgii"]["id_type"] == "1"
+    assert dossier["dgii"]["income_type"] is None
+    answer = accept(
+        world.client,
+        f"{API}/business/drafts/{draft}/approve",
+        json={"version": dossier["version"], "action": "record_income", "suggestions": dossier["declaration_suggestions"]},
+        headers={**world.alice.headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert answer.status_code == 200, answer.text
+    saved = answer.json()["dgii"]
+    assert (saved["id_type"], saved["income_type"], saved["cash"]) == ("1", "2", "1180.00")
+    lines = routes.dgii_file(world, "sale")
+    assert any(line["Número Comprobante Fiscal"] == "B0100000042" for line in lines)

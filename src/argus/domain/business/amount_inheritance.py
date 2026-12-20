@@ -13,6 +13,7 @@ from argus.domain.business.contracts.dgii import (
     PurchaseDeclaration,
     PurchaseReview,
     SalePaymentSplit,
+    SalesDeclaration,
 )
 from argus.domain.business.contracts.facts import BusinessFacts, InheritedValue, Known
 from argus.domain.business.document_type import SALE, DocumentType, direction
@@ -28,6 +29,7 @@ from argus.domain.business.purchase_review import (
     stated_id_type,
     stated_tip,
     take_suggestions,
+    whole_payment,
 )
 
 INHERITANCE = {
@@ -60,6 +62,7 @@ class LinkedSources:
     credit note is tied to (None for any other record)."""
 
     suggestions: DeclarationSuggestions = DeclarationSuggestions()
+    sale: bool = False
     original_ncf: str | None = None
     #: Only the amounts follow the receipt: a record that is not an open draft.
     amounts_only: bool = False
@@ -308,7 +311,8 @@ def saved_declaration(
 
     if declaration is None:
         if direction(approved_type) is SALE:
-            return inherit_amounts(facts, apply_payment_split(None, SalePaymentSplit()), overrides)
+            empty_sale = apply_payment_split(None, SalePaymentSplit())
+            return stated_id_type(facts, inherit_amounts(facts, empty_sale, overrides))
         return inherit_amounts(facts, built, overrides)
     declaration = stated_id_type(facts, declaration)
     if overrides is not None:
@@ -345,9 +349,18 @@ def written_from(
 
     if linked.amounts_only:
         return saved_declaration(
-            facts, declaration, overrides, bill_mark, linked.built, approved_type=linked.approved_type
+            facts,
+            declaration,
+            overrides,
+            bill_mark,
+            linked.built,
+            approved_type=linked.approved_type,
         )
-    return stated_id_type(facts, inherit_amounts(facts, _answered(declaration, linked), overrides, linked))
+    if linked.sale and not isinstance(declaration, SalesDeclaration):
+        declaration = apply_payment_split(None, SalePaymentSplit())
+    return stated_id_type(
+        facts, inherit_amounts(facts, _answered(declaration, linked), overrides, linked)
+    )
 
 
 def _answered(
@@ -381,9 +394,18 @@ def approved_from(
     suggestion shown beside a blank answer saved as that answer."""
 
     shown = written_from(facts, declaration, overrides, bill_mark, linked)
-    if not isinstance(shown, PurchaseDeclaration):
+    if isinstance(shown, SalesDeclaration):
+        if shown.income_type is None and linked.suggestions.income_type:
+            shown = shown.model_copy(
+                update={"income_type": linked.suggestions.income_type.value}
+            )
+        payment = linked.suggestions.sale_payment
+        if payment and isinstance(facts.amount, Known) and not credit_note(_number(facts)):
+            shown = whole_payment(shown, payment.value, facts.amount.value) or shown
         return shown
-    return take_suggestions(shown, linked.suggestions)
+    if isinstance(shown, PurchaseDeclaration):
+        return take_suggestions(shown, linked.suggestions)
+    return shown
 
 
 def submitted_side(

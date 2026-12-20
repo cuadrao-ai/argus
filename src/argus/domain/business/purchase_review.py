@@ -619,15 +619,21 @@ def id_type_of(facts: BusinessFacts) -> str | None:
     return counterparty_id_type(_fiscal(facts, "rnc"))
 
 
-def stated_id_type(facts: BusinessFacts, declaration: DgiiDeclaration | None) -> DgiiDeclaration | None:
-    """A purchase line with the Tipo Id its RNC states now. No person gives
-    it, so a saved one is never read: a line saved while the record held
-    another number reads the current one's. A sale keeps the one a person gave."""
+def stated_id_type(
+    facts: BusinessFacts, declaration: DgiiDeclaration | None
+) -> DgiiDeclaration | None:
+    """The current counterparty states the Tipo Id, except a chosen passport."""
 
-    if not isinstance(declaration, PurchaseDeclaration):
+    if declaration is None or (
+        isinstance(declaration, SalesDeclaration) and declaration.id_type == "3"
+    ):
         return declaration
     kind = id_type_of(facts)
-    return declaration if declaration.id_type == kind else declaration.model_copy(update={"id_type": kind})
+    return (
+        declaration
+        if declaration.id_type == kind
+        else declaration.model_copy(update={"id_type": kind})
+    )
 
 
 def _fiscal(facts: BusinessFacts, name: str) -> str | None:

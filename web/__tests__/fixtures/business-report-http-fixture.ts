@@ -5,7 +5,7 @@ import { reportAnswerSchema, reportRequestSchema, type ExportPreview, type Repor
 export const fixtureId = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 export const FROZEN_REPORT_BACKEND = "eda4bb38ab2a195761523b084dbbfb6862e67c7e";
 const reasonFields: Record<string, string | null> = {
-  missing_ncf: "ncf", missing_rnc: "rnc", expense_type_missing: "category",
+  missing_ncf: "ncf", missing_rnc: "rnc", expense_type_missing: "category", income_type_missing: "income_type",
   payment_method_missing: "payment_method", credit_note_payment_form: "payment_method", detail_missing: null,
 };
 export function reportReasons(...codes: readonly string[]): ReportRecord["reasons"] {
@@ -109,7 +109,7 @@ export function createBusinessReportHttpFixture() {
           has_document: attachments.some(source => source.source_available), attachment_sources: attachments };
       });
       const presentation = serverLayout(report.schema_version === 2 && report.presentation ? report.presentation : controls.presentation);
-      return Response.json(reportAnswerSchema.parse({ dgii_export_form: report.filters.record_families[0] === "purchase" ? "606" : null, presentation, default_presentation: serverLayout(controls.presentation), columns: serverColumns(presentation, report.filters.record_families[0] === "sale"), items, matching_count: matching.length, page: report.page, page_size: report.page_size, page_count: Math.ceil(matching.length / report.page_size),
+      return Response.json(reportAnswerSchema.parse({ dgii_file_form: report.filters.record_families[0] === "purchase" ? "606" : "607", presentation, default_presentation: serverLayout(controls.presentation), columns: serverColumns(presentation, report.filters.record_families[0] === "sale"), items, matching_count: matching.length, page: report.page, page_size: report.page_size, page_count: Math.ceil(matching.length / report.page_size),
         totals: documentFamilyTotals(matching),
         fingerprint: "a".repeat(64), captured_at: "2026-10-26T12:00:00Z", resolved_period: report.filters.period.kind === "latest_month" ? latestMonth(records) : { from_date: null, to_date: null, calendar: "America/Santo_Domingo" }, excluded_unknown_dates: 0,
         counterparties: [{ key: "101001577", labels: ["Proveedor autorizado"] }], categories: ["uncategorized"], expense_types: recordedReportAnswer.expense_types, coverage_notes: ["legal_cancellation_coverage_unavailable", "records_only_evidence_separate"],
@@ -133,7 +133,7 @@ export function createBusinessReportHttpFixture() {
       const pendingFiscal = family.filter((row) => row.fiscal_data === "missing" && row.currency === controls.dgiiCurrency).length;
       return Response.json({
         table: { current: selection(matchingRecords(report)), all: bounded ? null : selection(matchingRecords({ ...report, filters: { ...report.filters, currencies: [] } }), true) },
-        dgii: sale ? null : { form: "606", currency: controls.dgiiCurrency, record_count: family.filter((row) => row.fiscal_data === "complete").length, pending_count: pendingFiscal + foreign.length, pending_fiscal_count: pendingFiscal, pending_rate_count: foreign.length, pending_rate_currencies: [...new Set(foreign.map((row) => row.currency!))].sort(), rnc_suppliers: controls.rncSuppliers, rnc_supplier_count: controls.rncSuppliers.length, rnc_warning_count: controls.rncSuppliers.reduce((sum, supplier) => sum + supplier.record_count, 0), filenames: names("606") },
+        dgii: { form: sale ? "607" : "606", currency: controls.dgiiCurrency, record_count: family.filter((row) => row.fiscal_data === "complete").length, pending_count: pendingFiscal + foreign.length, pending_fiscal_count: pendingFiscal, pending_rate_count: foreign.length, pending_rate_currencies: [...new Set(foreign.map((row) => row.currency!))].sort(), rnc_suppliers: sale ? [] : controls.rncSuppliers, rnc_supplier_count: sale ? 0 : controls.rncSuppliers.length, rnc_warning_count: sale ? 0 : controls.rncSuppliers.reduce((sum, supplier) => sum + supplier.record_count, 0), filenames: names(sale ? "607" : "606") },
         bandeja_count: controls.bandejaCount,
       });
     }

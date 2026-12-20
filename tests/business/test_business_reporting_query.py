@@ -51,12 +51,13 @@ def run(rows, filters=None, **changes):
 
 @pytest.mark.parametrize(
     ("families", "form"),
-    [(["purchase"], "606"), (["sale"], None), ([], None), (["purchase", "sale"], None)],
+    [(["purchase"], "606"), (["sale"], "607"), ([], None), (["purchase", "sale"], None)],
 )
 def test_export_form_is_known_from_the_report_even_with_no_matching_rows(families, form):
     answer = run([], ReportFilters(record_families=families))
     assert answer.matching_count == 0
-    assert answer.model_dump(mode="json")["dgii_export_form"] == form
+    assert answer.dgii_file_form == form
+    assert answer.dgii_export_form == (form if form == "606" else None)
 
 
 def test_all_matches_are_counted_before_page_and_unknown_dates_are_honest():

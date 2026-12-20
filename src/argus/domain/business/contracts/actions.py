@@ -195,21 +195,25 @@ AcceptedGaps = Annotated[
 ]
 
 
+ShownSuggestions = Annotated[
+    DeclarationSuggestions | None, Field(default=None, exclude_if=lambda value: value is None)
+]
+
+
 class ApproveExpense(Contract):
     version: int = Field(ge=1)
     accept_gaps: AcceptedGaps
     action: Literal["record_expense"]
     #: The dossier's suggestions the person saw filled in. The approval saves
     #: each into its 606 answer, with its source, while that answer is blank.
-    suggestions: DeclarationSuggestions | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    suggestions: ShownSuggestions
 
 
 class ApproveIncome(Contract):
     version: int = Field(ge=1, strict=True)
     accept_gaps: AcceptedGaps
     action: Literal["record_income"]
+    suggestions: ShownSuggestions
 
 
 class ApproveRefund(Contract):

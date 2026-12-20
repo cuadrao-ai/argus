@@ -177,10 +177,12 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
     const restoreAction = inherited && !linked && !readOnly && canChange(field.name)
       ? <RestoreButton field={field.name} value={sourceValue} onRestore={() => restore(field.name)} />
       : null;
+    const saleIdType = form === "607" && field.name === "id_type";
+    const options = saleIdType ? field.options.filter((option) => option === "3" || option === value) : field.options;
     const dateProblem = checked && broken.has(field.name);
     const control = field.kind === "date" ? <DatePicker key={fieldResets[field.name]} id={id} label={label} value={value} disabled={locked} invalid={dateProblem} onChange={(iso, invalid) => setValue(iso ?? "", invalid)} />
       : field.kind === "money" ? <MoneyInput key={fieldResets[field.name]} flush label={label} currency={currency} value={value || null} allowZero disabled={locked} testId={id} onValueChange={({ value: next, invalid }) => setValue(next ?? "", invalid)} />
-      : field.kind === "select" ? <ReviewSelect id={id} name={field.name} aria-label={label} value={value} disabled={locked} onChange={(event) => setValue(event.target.value)}><option value="">{t("business.dossier.row.no_data")}</option>{field.options.map((option) => <option key={option} value={option}>{dgiiOptionLabel(t, field.name, option)}</option>)}</ReviewSelect>
+      : field.kind === "select" ? <ReviewSelect id={id} name={field.name} aria-label={label} value={value} disabled={locked} onChange={(event) => setValue(event.target.value)}><option value="">{t("business.dossier.row.no_data")}</option>{options.map((option) => <option key={option} value={option} disabled={saleIdType && option !== "3"}>{dgiiOptionLabel(t, field.name, option)}</option>)}</ReviewSelect>
       : <input id={id} name={field.name} className={REVIEW_INPUT_CLASS} autoComplete="off" aria-label={label} value={value} disabled={locked} onChange={(event) => setValue(event.target.value)} />;
     const shown = !value ? "" : field.kind === "date" ? formatDay(value, locale)
       : field.kind === "money" ? formatAmount(value, currency || "DOP", locale)

@@ -190,11 +190,13 @@ export type BusinessApprovalAction = "record_expense" | "record_income" | "recor
 export type RefundCandidate = { id: string; merchant: string | null; occurred_on: string; amount: string; currency: string };
 
 /** A value the server suggests and where it came from. */
+type SuggestedSaleField = "income_type" | "sale_payment";
+
 export type DeclarationSuggestion = { value: string; source: SuggestionSource };
 /** The side Servicios and Bienes follow while linked: one of them, or both by the receipt's lines. The server works out the amounts. */
 export type AmountSideSuggestion = { value: "goods" | "services" | "mixed"; source: SuggestionSource };
 /** The suggestions a person saw filled in, which an expense approval saves: each into its blank answer, and the side as the amounts it gives. */
-export type ShownSuggestions = Partial<Record<SuggestedField, DeclarationSuggestion>> & { amount_side?: AmountSideSuggestion };
+export type ShownSuggestions = Partial<Record<SuggestedField | SuggestedSaleField, DeclarationSuggestion>> & { amount_side?: AmountSideSuggestion };
 
 /** Reasons from the Listo rule, plus a read in progress. */
 export const LISTO_GAPS = ["not_read", "check_details", "several_purchases", "no_purchase_found", "duplicate", "credit_note", "missing_merchant", "missing_client", "missing_date", "missing_amount", "missing_currency", "sin_comprobante", "missing_rnc", "invalid_rnc", "missing_ncf", "invalid_ncf", "ecf_check_failed", "missing_itbis", "review_flag", "blocked", "unverified_sender", "reading"] as const;
@@ -287,7 +289,7 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   upload_year?: number | null;
   year_to_check?: boolean;
   /** What the server offers for each 606 answer this open expense lacks, under the declaration's field name. The approval saves the ones the person saw. */
-  declaration_suggestions?: Partial<Record<SuggestedField, DeclarationSuggestion | null>> & { amount_side?: AmountSideSuggestion | null };
+  declaration_suggestions?: Partial<Record<SuggestedField | SuggestedSaleField, DeclarationSuggestion | null>> & { amount_side?: AmountSideSuggestion | null };
   /** What the e-CF XML proved by itself; null for any other source. */
   ecf_checks?: EcfVerification | null;
   /** The DGII QR the receipt carried; null when there was none. */

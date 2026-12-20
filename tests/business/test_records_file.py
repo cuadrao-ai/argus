@@ -766,7 +766,7 @@ def test_dgii_follows_only_tab_and_period_and_holds_only_complete_pesos_lines():
             }
         ),
     )
-    assert sales.dgii is None
+    assert (sales.dgii.form, sales.dgii.record_count, sales.dgii.pending_count) == ("607", 1, 0)
 
 
 def test_a_line_a_duplicate_made_incomplete_counts_as_pending_like_the_card():

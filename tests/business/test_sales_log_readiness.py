@@ -1,5 +1,6 @@
 """Registros sales use document facts; fiscal assessments retain their own rules."""
 
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from typing import Any
@@ -95,7 +96,7 @@ def test_sale_complete_facts_ignore_workflow_and_technical_holds(
     assert readiness(projected, None) == (True, ())
 
 
-@pytest.mark.parametrize("family,expected", [("purchase", "606"), ("sale", None)])
+@pytest.mark.parametrize("family,expected", [("purchase", "606"), ("sale", "607")])
 def test_preview_offers_only_available_files(
     faker: Faker, family: str, expected: str | None
 ) -> None:
@@ -103,12 +104,13 @@ def test_preview_offers_only_available_files(
         source(row(faker, family=family)), report(record_families=[family])
     )
     assert (preview.dgii.form if preview.dgii else None) == expected
-    if family == "sale":
-        assert preview.model_dump()["dgii"] is None
 
 
 @pytest.mark.parametrize("format", ["csv", "xlsx"])
-def test_sales_dgii_export_returns_clear_422(export_client: TestClient, format: str) -> None:  # noqa: F811
+def test_sales_dgii_export_downloads_a_file(
+    export_client: TestClient,  # noqa: F811
+    format: str,
+) -> None:
     @export_client.app.middleware("http")
     async def request_id(request: Any, call_next: Any) -> Any:
         request.state.request_id = "synthetic-r8"
@@ -122,8 +124,8 @@ def test_sales_dgii_export_returns_clear_422(export_client: TestClient, format: 
             "format": format,
         },
     )
-    assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "business_export_dgii_sales_unavailable"
+    assert response.status_code == 200
+    assert response.headers["content-disposition"].endswith(f".{format}")
 
 
 def test_sale_cannot_be_approved_without_total(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -189,3 +191,75 @@ def test_purchase_readiness_remains_unchanged(
 ) -> None:
     projected = row(faker, workflow_blockers=held, technical_state=technical)
     assert readiness(projected, None) == (not expected, expected)
+
+
+@pytest.mark.parametrize("number", ["E310000000001", "B0200000001"])
+def test_nonfiling_sale_is_never_pending(number: str) -> None:
+    base = practice_records()[-1]
+    record = replace(
+        base,
+        facts=base.facts.model_copy(
+            update={
+                "fiscal": base.facts.fiscal.model_copy(
+                    update={
+                        "ncf": base.facts.fiscal.ncf.model_copy(update={"value": number})
+                    }
+                )
+            }
+        ),
+        declaration=base.declaration.model_copy(update={"income_type": None}),
+    )
+    verdicts = line_assessments((record,), rnc="199990013", captured_on=NOW.date())
+    assert verdicts[record.activity_id].filing_excluded
+
+
+def test_sale_identifier_type_uses_buyer_and_keeps_passport() -> None:
+    from argus.domain.business.purchase_review import stated_id_type
+
+    record = practice_records()[4]
+    declaration = record.declaration.model_copy(update={"id_type": None})
+    assert stated_id_type(record.facts, declaration).id_type == "1"
+    passport = declaration.model_copy(update={"id_type": "3"})
+    assert stated_id_type(record.facts, passport).id_type == "3"
+
+
+def test_sale_without_declaration_needs_income_type_not_expense_type() -> None:
+    record = replace(practice_records()[4], declaration=None)
+    assessment = line_assessments((record,), rnc="199990013", captured_on=NOW.date())
+    assert assessment[record.activity_id].missing == ("income_type_missing",)
+
+
+def test_sale_suggestion_prefers_printed_payment_and_business_income_memory() -> None:
+    from argus.domain.business.actions.dossier import best_suggestion
+
+    assert best_suggestion("sale_payment", "card", lambda: "cash") == {
+        "value": "card",
+        "source": "receipt",
+    }
+    assert best_suggestion("sale_payment", None, lambda: "cash") == {
+        "value": "cash",
+        "source": "last_choice",
+    }
+    assert best_suggestion("income_type", "2", lambda: "1") == {
+        "value": "1",
+        "source": "last_choice",
+    }
+    assert best_suggestion("income_type", "2", lambda: None) is None
+
+
+def test_credit_note_never_applies_a_sale_payment_suggestion() -> None:
+    from argus.domain.business.amount_inheritance import LinkedSources, approved_from
+    from argus.domain.business.contracts.dgii import DeclarationSuggestions
+
+    record = practice_records()[4]
+    fiscal = record.facts.fiscal.model_copy(
+        update={"ncf": record.facts.fiscal.ncf.model_copy(update={"value": "B0400000001"})},
+    )
+    facts = record.facts.model_copy(update={"fiscal": fiscal})
+    shown = DeclarationSuggestions.model_validate(
+        {"sale_payment": {"value": "cash", "source": "receipt"}}
+    )
+    line = approved_from(
+        facts, None, None, None, LinkedSources(suggestions=shown, sale=True)
+    )
+    assert line.cash is None

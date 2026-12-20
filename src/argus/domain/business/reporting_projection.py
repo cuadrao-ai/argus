@@ -302,16 +302,11 @@ def with_export_verdicts(
                 "missing_fields": missing_columns(missing, row.family),
             }
         )
-        if row.stage != "ready_for_export":
+        if row.stage != "ready_for_export" or assessment is None or assessment.filing_excluded:
             return row
-        if assessment is not None:
-            row = row.model_copy(
-                update={
-                    "fiscal_data": "complete" if assessment.can_export else "missing"
-                }
-            )
-        if assessment is None:
-            return row
+        row = row.model_copy(
+            update={"fiscal_data": "complete" if assessment.can_export else "missing"}
+        )
         missing = assessment.missing
         if missing is None:
             return row.model_copy(update={"export_line": True})

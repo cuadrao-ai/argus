@@ -111,8 +111,11 @@ export const reportFiscalTotalSchema = z.object({
   unknown_count: count, unsupported_count: count, complete: z.boolean(),
   amount_minor: minorNumber.nullable(), known_amount: decimal.nullable(), amount: decimal.nullable(),
 });
+export const dgiiFileFormSchema = z.enum(["606", "607"]).nullable().catch(null);
+export type DgiiFileForm = NonNullable<z.infer<typeof dgiiFileFormSchema>>;
+
 export const reportAnswerSchema = z.object({
-  dgii_export_form: z.literal("606").nullable().optional(),
+  dgii_file_form: dgiiFileFormSchema.optional(),
   presentation: reportPresentationSchema, default_presentation: reportPresentationSchema, columns: z.array(reportColumnSchema),
   items: z.array(reportRecordSchema), matching_count: count, page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]), page_count: count,
   fiscal_totals: z.array(reportFiscalTotalSchema).optional(),
@@ -219,7 +222,7 @@ export const exportPreviewSchema = z.object({
     /** Null while an amount range ties the export to the screen's currency. */
     all: currencySelectionSchema.nullable(),
   }),
-  dgii: z.object({ form: z.literal("606"), currency: z.string(), record_count: count, pending_count: count, pending_fiscal_count: count, pending_rate_count: count, pending_rate_currencies: z.array(z.string()), rnc_warning_count: count, rnc_supplier_count: count, rnc_suppliers: z.array(z.object({ name: z.string(), rnc: z.string(), estado: z.string(), status: z.enum(["rnc_inactive", "rnc_unverified"]), record_count: count })), filenames: exportFileNamesSchema }).nullable(),
+  dgii: z.object({ form: dgiiFileFormSchema, currency: z.string(), record_count: count, pending_count: count, pending_fiscal_count: count, pending_rate_count: count, pending_rate_currencies: z.array(z.string()), rnc_warning_count: count, rnc_supplier_count: count, rnc_suppliers: z.array(z.object({ name: z.string(), rnc: z.string(), estado: z.string(), status: z.enum(["rnc_inactive", "rnc_unverified"]), record_count: count })), filenames: exportFileNamesSchema }).nullable(),
   /** Documents the Bandeja still holds in the export's period, either tab. */
   bandeja_count: count,
 });

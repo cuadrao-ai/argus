@@ -44,7 +44,20 @@ function shownChoice({ dossier, fields, failed, readOnly }: ChoicesView, choice:
  * The rows show the two answers; Datos fiscales shows the suggested side as its amounts,
  * with no list to load, so it goes whenever the server sent it.
  */
+function saleAnswer({ dossier, fields, failed }: ChoicesView, choice: SaleChoice) {
+  const saved = choice === "sale_payment" ? dossier.sale_payment?.form : dossier.dgii?.form === "607" ? dossier.dgii.income_type : null;
+  const codes = choice === "sale_payment" ? dossier.sale_payment?.options : fields?.["607"].find((item) => item.name === "income_type")?.options;
+  const proposed = dossier.declaration_suggestions?.[choice];
+  const suggested = !saved && !failed && proposed && codes?.includes(proposed.value) ? proposed : null;
+  return { value: String(saved ?? suggested?.value ?? ""), codes: codes ?? null, source: suggested?.source ?? null, suggested };
+}
+
 export function shownSuggestions(view: ChoicesView): ShownSuggestions | undefined {
+  if (recordForm(view.dossier) === "607") {
+    const income = saleAnswer(view, "income_type").suggested;
+    const payment = saleAnswer(view, "sale_payment").suggested;
+    return income || payment ? { ...(income && { income_type: income }), ...(payment && { sale_payment: payment }) } : undefined;
+  }
   const shown: ShownSuggestions = Object.fromEntries(CHOICES.flatMap((choice) => {
     const { suggestion } = shownChoice(view, choice);
     return suggestion ? [[choice, suggestion] as const] : [];
@@ -83,8 +96,8 @@ export default function ReceiptOwnerChoices({ dossier, fields, failed, readOnly 
     return { row: choice, label, value, source, codes: catalogField(fields, choice)?.options ?? null, name: option(choice), suggested: dossier.declaration_suggestions?.[choice] };
   };
   const answers: Answer[] = form === "607" ? [
-    { row: "income_type", label: t("business.dossier.placeholder.income_type"), value: dossier.dgii?.form === "607" ? String(dossier.dgii.income_type ?? "") : "", codes: fields?.["607"].find((item) => item.name === "income_type")?.options ?? null, name: option("income_type") },
-    { row: "sale_payment", label: t("business.dossier.placeholder.payment_form"), value: dossier.sale_payment?.form ?? "", codes: dossier.sale_payment?.options ?? null, name: option("sale_payment_form") },
+    { row: "income_type", label: t("business.dossier.placeholder.income_type"), ...saleAnswer({ dossier, fields, failed }, "income_type"), name: option("income_type") },
+    { row: "sale_payment", label: t("business.dossier.placeholder.payment_form"), ...saleAnswer({ dossier, fields, failed }, "sale_payment"), name: option("sale_payment_form") },
   ] : [
     purchase("category", t("business.dossier.placeholder.expense_type", "Expense type")),
     purchase("payment_method", t("business.dossier.placeholder.payment_form", "Payment method")),
