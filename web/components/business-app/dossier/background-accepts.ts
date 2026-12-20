@@ -6,7 +6,7 @@ import type { BusinessDossier } from "@/lib/business-dossier";
 import { browserAuthGeneration } from "@/lib/browser-auth-generation";
 import { getChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
 import { referenceCode } from "@/lib/failure-screen";
-import { showRecordGone } from "./deleted-since";
+import { showGone, type GoneAnswer } from "../foundation/toast-outcomes";
 
 /**
  * Aceptar y siguiente moves on at once; the approval it sent finishes here, outside the record it left. Nothing in
@@ -60,7 +60,7 @@ export function acceptInBackground(
   record: Pick<BackgroundAccept, "draftId" | "receiptId" | "title">,
   approve: () => Promise<BusinessDossier>,
   settled: (recorded: BusinessDossier | null, goneHere?: boolean) => void,
-  isDeleted: (error: unknown) => Promise<boolean>,
+  isDeleted: (error: unknown) => Promise<GoneAnswer | null>,
   t: TFunction,
 ): void {
   const accept: BackgroundAccept = { ...record, session: browserAuthGeneration(), grant: getChosenGrant(), failure: null };
@@ -74,10 +74,11 @@ export function acceptInBackground(
       settled(status === "recorded" ? answer : null);
     },
     async (error: unknown) => {
-      if (await isDeleted(error)) {
+      const deleted = await isDeleted(error);
+      if (deleted) {
         publish(accepts.filter((item) => item !== accept));
         const goneHere = here(accept);
-        if (goneHere) showRecordGone(t);
+        if (goneHere) showGone(t, "document", deleted);
         return settled(null, goneHere);
       }
       const status = (error as { status?: number }).status;

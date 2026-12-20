@@ -7,7 +7,9 @@ import type { RecordsFilter } from "./RecordsToolbar";
 import type { PreviewFilters } from "./records-filter-preview-model";
 import RecordsPreviewPopover from "./RecordsPreviewPopover";
 import { useTransaccionesWords } from "./transacciones-words";
-import { dismissToast, showToast } from "../foundation/toasts";
+import { businessSelectionRevision } from "@/lib/business-grant";
+import { clearToastScope } from "../foundation/toasts";
+import { showRepeatedToast, showUndoFailed } from "../foundation/toast-outcomes";
 import pointerAffordances from "@/components/sidebar/pointerAffordances.module.css";
 
 export type RecordsViewSelection = { record: RecordsFilter; filters: PreviewFilters; preferences?: RecordsViewPreferences };
@@ -80,11 +82,17 @@ function ViewsMenu({ views, close, registerCancel }: { views: RecordsViews; clos
   const remove = async (id: string, name: string) => {
     const index = views.items.findIndex((view) => view.id === id);
     pendingFocus.current = views.items[index + 1]?.id ?? views.items[index - 1]?.id ?? FOOTER;
+    const visit = businessSelectionRevision();
     const undo = await views.remove(id);
-    if (!undo) return;
-    let offered = 0;
-    const offerUndo = () => { offered = showToast({ kind: "success", text: word("deleted", { name }), action: { label: t("business.transactions.undo"), run: () => { void undo(() => dismissToast(offered)).then((restored) => { if (!restored) offerUndo(); }); } } }); };
-    offerUndo();
+    if (!undo || businessSelectionRevision() !== visit) return;
+    const scope = `saved-view:${id}`;
+    let landed = false;
+    const complete = () => { landed = true; clearToastScope(scope); };
+    const retry = () => { void undo(complete).then(restored => {
+      if (restored) complete();
+      else if (!landed && businessSelectionRevision() === visit) offered = showUndoFailed(t, scope, retry, offered);
+    }); };
+    let offered = showRepeatedToast("view-delete", { kind: "success", text: word("deleted", { name }), scope, action: { label: t("business.transactions.undo"), run: retry } });
   };
   const nameRef = (id: string) => (node: HTMLButtonElement | null) => { if (node) names.current.set(id, node); else names.current.delete(id); };
 

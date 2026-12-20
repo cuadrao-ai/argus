@@ -59,6 +59,7 @@
     "search": "Search",
     "send": "Send",
     "settings": "Settings",
+    "undo_failed": "We couldn't undo it.",
     "yes": "Yes"
   },
   "feedback": {
@@ -173,6 +174,7 @@
       "held": {
         "assign": "Assign",
         "assigned": "File assigned to {{business}}.",
+        "gone": "That file is no longer here.",
         "reason": {
           "no_buyer_rnc": "The document has no buyer RNC",
           "no_match": "We couldn't find which business it goes to",
@@ -3374,8 +3376,8 @@
       "profile_discard": "Discard changes",
       "profile_discard_detail": "Changes to this section have not been saved.",
       "profile_discard_title": "Discard changes?",
-      "profile_drafts_retyped_one": "1 draft moved to Sales: your business issued it",
-      "profile_drafts_retyped_other": "{{count}} drafts moved to Sales: your business issued them",
+      "profile_drafts_retyped_one": "1 draft moved to Sales: your business issued it.",
+      "profile_drafts_retyped_other": "{{count}} drafts moved to Sales: your business issued them.",
       "profile_edit": "Edit",
       "profile_email": "Business email",
       "profile_error_email": "Enter a valid email address.",

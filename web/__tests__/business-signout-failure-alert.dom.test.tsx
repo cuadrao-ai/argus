@@ -72,7 +72,7 @@ test("a failed sign-out tells the returning Business owner what happened", async
       user: {id, kind:"registered", language:"es"}, account_kind:"registered"
     }) : Response.json({}, {status:404});
     await act(async () => root.render(render(true)));
-    await act(async () => { showToast({kind: "success", text: "Old owner amount: RD$100", action: {label: "Deshacer", run() {}}}); });
+    await act(async () => { showToast({kind: "success", text: "Old owner amount: RD$100", scope: "old-visit", action: {label: "Deshacer", run() {}}}); });
     assert.ok(host.textContent?.includes("Old owner amount"), "previous Business toast is visible");
     await act(async () => root.render(render(false)));
     assert.ok(host.textContent === "Recovery", host.textContent);

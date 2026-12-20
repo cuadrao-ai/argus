@@ -180,22 +180,17 @@ test("retiring during a write leaves the chosen file in place and blocks the com
   assert.equal(page.toasts().textContent, "");
 });
 
-test("done: the island shows its check with no words and closes, and the toast says Guardado", async () => {
+test("done: the island closes without a check, and the toast says Guardado", async () => {
   const page = await registros();
   const save = savePicker();
   await page.open();
   await page.click(downloadButton());
   await save.pick();
   await page.answer();
-  await page.settle(() => island()?.dataset.state === "done");
-  assert.equal(island()!.textContent, "", "the check alone");
-  assert.equal(island()!.querySelectorAll("svg path").length, 1);
+  await page.settle(() => island() === null);
   assert.equal(save.written.length, 1);
   assert.match(page.toasts().textContent!, /Guardado\./);
   assert.ok(panel() === null);
-  later(1600);
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1700)); });
-  assert.ok(island() === null, "the island closes by itself");
 });
 
 test("done without Save As: the toast offers Descargar de nuevo and the island never does", async () => {
@@ -205,8 +200,7 @@ test("done without Save As: the toast offers Descargar de nuevo and the island n
   await page.settle(() => island()?.dataset.state === "preparing");
   await page.answer();
   await page.settle(() => page.downloads.length === 1);
-  assert.equal(island()?.dataset.state, "done");
-  assert.equal(island()!.textContent, "");
+  assert.ok(island() === null);
   assert.match(page.toasts().textContent!, /Listo\. Revisa tus descargas\./);
   await page.click([...page.toasts().querySelectorAll("button")].find((button) => button.textContent === "Descargar de nuevo"));
   assert.equal(page.downloads.length, 2);

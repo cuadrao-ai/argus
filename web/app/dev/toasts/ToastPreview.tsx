@@ -8,9 +8,9 @@ import { clearToasts, showToast, type ToastInput } from "@/components/business-a
 export default function ToastPreview() {
   const { t } = useTranslation();
   const samples = [
-    { kind: "success", text: t("business.intake.part_added"), action: { label: t("business.transactions.undo"), run() {} } },
+    { kind: "success", text: t("business.intake.part_added"), scope: "toast-preview", action: { label: t("business.transactions.undo"), run() {} } },
     { kind: "info", text: t("business.email.copied") },
-    { kind: "error", text: t("settings.logout_toast_error"), action: { label: t("common.retry"), run() {} } },
+    { kind: "error", text: t("settings.logout_toast_error"), scope: "toast-preview", action: { label: t("common.retry"), run() {} } },
   ] satisfies ToastInput[];
   return (
     <main className="min-h-[100dvh] bg-background px-4 py-6 text-foreground">

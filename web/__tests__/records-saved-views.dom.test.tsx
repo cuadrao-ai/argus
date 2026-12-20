@@ -70,6 +70,7 @@ const queries = (page: Page) => page.fixture.calls.filter((call) => call.path.en
 const lastQuery = (page: Page) => queries(page).at(-1)!;
 const chipsClear = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="records-preview-filter-chips"] button')].find((button) => button.textContent === "Limpiar filtros");
 const undoButton = () => [...document.querySelectorAll('[data-testid="toast-viewport"] button')].find((button) => button.textContent === "Deshacer");
+const retryUndoButton = () => [...document.querySelectorAll('[data-testid="toast-viewport"] [role="alert"] button')].find(button => button.textContent === "Reintentar");
 
 /** The view the menu marks as the table's, or none: then the button is plain Vistas, and Guardar vista actual is offered unless the table is the default one. */
 async function activeIs(page: Page, name: string | null, others: string[] = [], onDefault = false) {
@@ -572,7 +573,7 @@ test("a restored view that equals the table is the active one, not another view 
   assert.equal(restored.name, "Mi vista");
 });
 
-test("a failed Deshacer says so and keeps Deshacer to try again", async () => {
+test("a failed Deshacer offers one error with Reintentar, never the success again", async () => {
   await mountToasts();
   let fail = false;
   const page = await mount({ viewWriteGate: () => { if (!fail) return undefined; fail = false; return Promise.reject(new TypeError("connection lost")); } });
@@ -584,14 +585,16 @@ test("a failed Deshacer says so and keeps Deshacer to try again", async () => {
 
   fail = true;
   await page.click(undoButton());
-  await page.settle(() => Boolean(undoButton()));
+  await page.settle(() => Boolean(retryUndoButton()));
   assert.equal(page.fixture.views.length, 1, "nothing was restored");
-  assert.match(document.querySelector('[data-testid="toast-viewport"]')!.textContent!, /Se eliminó «Mi vista»\./);
+  assert.match(document.querySelector('[data-testid="toast-viewport"]')!.textContent!, /No pudimos deshacerlo\./);
+  assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] [role="alert"]').length, 1);
+  assert.equal(Boolean(undoButton()), false);
   await openMenu(page);
   assert.match(menu()!.textContent!, /No pudimos confirmar si se guardó/, "the menu shows the failed write");
   await closeMenu(page);
 
-  await page.click(undoButton());
+  await page.click(retryUndoButton());
   await page.settle(() => page.fixture.views.length === 2);
   assert.equal(viewWrites(page, "POST").filter((call) => (call.body as { name: string }).name === "Mi vista").length, 2, "the save, then one restore");
   await activeIs(page, "Mi vista", ["Otra vista"]);
@@ -639,10 +642,10 @@ test("a Deshacer confirmed by Reintentar restores the view and withdraws Deshace
   await deleteView(page, "Mi vista", 1);
   loseNextWrite();
   await page.click(undoButton());
-  await page.settle(() => Boolean(undoButton()));
+  await page.settle(() => Boolean(retryUndoButton()));
   await retryUnconfirmed(page);
   await page.settle(() => page.fixture.views.length === 2);
-  await page.settle(() => !undoButton());
+  await page.settle(() => !retryUndoButton());
   assert.equal(viewWrites(page, "POST").filter((call) => (call.body as { name: string }).name === "Mi vista").length, 2, "the save, then one restore");
   await activeIs(page, "Mi vista", ["Otra vista"]);
 });

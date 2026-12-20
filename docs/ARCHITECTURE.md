@@ -73,7 +73,8 @@ ledger, draft store, OCR vendor or conversational runtime is introduced.
 and announcements. The workspace and dossier supply mounted paint hosts, not
 toast placement. The viewport moves one stable portal between them so local
 menus paint above it without clearing a result or restarting its clock.
-The upload island still owns work in progress and its failures. A failed action
+`foundation/toast-outcomes.ts` owns gone results, undo failures and the revision scope shared by marks and unlinks. Gone uses the server answer for the open id, never a list. The dossier clears the scope when the revision leaves.
+The upload island still owns work in progress and its failures. Export completion belongs to the Registros toast; close-dialog downloads speak in their rows. A failed action
 with its place still visible speaks there; only an action with no place left
 uses an error toast.
 

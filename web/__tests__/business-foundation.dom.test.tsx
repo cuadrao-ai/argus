@@ -67,7 +67,7 @@ describe("toasts", () => {
     let ran = 0;
     try {
       await page.act(async () => {
-        const first = showToast({ kind: "info", text: "Primero", action: { label: "Deshacer", run: () => { ran++; } } });
+        const first = showToast({ kind: "info", text: "Primero", scope: "test", action: { label: "Deshacer", run: () => { ran++; } } });
         showToast({ kind: "success", text: "Primero" });
         showToast({ kind: "error", text: "Tercero" });
         showToast({ kind: "info", text: "Cuarto" });
@@ -92,8 +92,8 @@ describe("toasts", () => {
     Date.now = () => at;
     try {
       await page.act(async () => {
-        const first = showToast({ kind: "success", text: "Quitamos esa sugerencia.", action: { label: "Deshacer", run: () => { ran.push("first"); } } });
-        const second = showToast({ kind: "success", text: "Quitamos esa sugerencia.", action: { label: "Deshacer", run: () => { ran.push("second"); } } });
+        const first = showToast({ kind: "success", text: "Quitamos esa sugerencia.", scope: "test", action: { label: "Deshacer", run: () => { ran.push("first"); } } });
+        const second = showToast({ kind: "success", text: "Quitamos esa sugerencia.", scope: "test", action: { label: "Deshacer", run: () => { ran.push("second"); } } });
         const result = showToast({ kind: "success", text: "Quitamos esa sugerencia." });
         assert.ok(new Set([first, second, result]).size === 3, "identical words do not identify a write");
         at += 3900;
@@ -135,14 +135,14 @@ describe("toasts", () => {
     const ran: string[] = [];
     try {
       await page.act(async () => {
-        first = showToast({ kind: "success", text: "Igualada.", action: { label: "Deshacer", run: () => { ran.push("old"); } } });
+        first = showToast({ kind: "success", text: "Igualada.", scope: "test", action: { label: "Deshacer", run: () => { ran.push("old"); } } });
         showToast({ kind: "info", text: "Copiado." });
       });
       at += 2500;
       assert.ok(toastTimeLeft(first) === 5500, "the original clock has elapsed");
       let replacement = 0;
       await page.act(async () => {
-        replacement = showToast({ kind: "success", text: "2 igualadas", action: { label: "Deshacer", run: () => { ran.push("new"); } }, replaces: first });
+        replacement = showToast({ kind: "success", text: "2 igualadas", scope: "test", action: { label: "Deshacer", run: () => { ran.push("new"); } }, replaces: first });
       });
       const order = [...page.host.querySelectorAll('[data-testid="toast"] [data-toast-message]')].map(node => node.textContent).join("|");
       const ring = page.host.querySelector<SVGCircleElement>(`[data-toast-ring="${first}"]`)?.style.strokeDashoffset;
@@ -327,7 +327,7 @@ describe("toasts", () => {
     try {
       let ids: number[] = [];
       await page.act(async () => {
-        ids = [showToast({ kind: "success", text: "Guardado." }), showToast({ kind: "info", text: "Copiado.", action: { label: "Ver", run() {} } })];
+        ids = [showToast({ kind: "success", text: "Guardado." }), showToast({ kind: "info", text: "Copiado.", scope: "test", action: { label: "Ver", run() {} } })];
       });
       const left = () => ids.map(id => toastTimeLeft(id)).join("/");
       assert.ok(left() === "4000/8000", left());
@@ -365,9 +365,9 @@ describe("toasts", () => {
     const key = () => new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
     try {
       await page.act(async () => {
-        showToast({ kind: "success", text: "Anterior.", action: { label: "Deshacer", run: () => { ran.push("previous"); } } });
-        showToast({ kind: "success", text: "Nuevo.", action: { label: "Deshacer", run: () => { ran.push("newest"); } } });
-        showToast({ kind: "error", text: "Error.", action: { label: "Reintentar", run: () => { ran.push("retry"); } } });
+        showToast({ kind: "success", text: "Anterior.", scope: "test", action: { label: "Deshacer", run: () => { ran.push("previous"); } } });
+        showToast({ kind: "success", text: "Nuevo.", scope: "test", action: { label: "Deshacer", run: () => { ran.push("newest"); } } });
+        showToast({ kind: "error", text: "Error.", scope: "test", action: { label: "Reintentar", run: () => { ran.push("retry"); } } });
       });
       const typed = key();
       await page.act(async () => page.host.querySelector("input")!.dispatchEvent(typed));
@@ -440,14 +440,14 @@ describe("toasts", () => {
     let page: Awaited<ReturnType<typeof render>> | null = null;
     const action = { label: "Deshacer", run() {} };
     try {
-      let id = showToast({ kind: "success", text: "Guardado.", action });
+      let id = showToast({ kind: "success", text: "Guardado.", scope: "test", action });
       page = await render(<StrictMode><ToastViewport /></StrictMode>);
       assert.ok(page.host.querySelector("[data-toast-message]")?.textContent === "Guardado.", "pre-mount input survives Strict Mode");
       const flush = () => {
         for (const [key, frame] of [...frames]) { frames.delete(key); frame(16); }
       };
       for (const text of ["Guardado otra vez.", "Guardado de nuevo."]) {
-        await page.act(async () => { clearToasts(); id = showToast({ kind: "success", text, action }); });
+        await page.act(async () => { clearToasts(); id = showToast({ kind: "success", text, scope: "test", action }); });
         await page.act(async () => flush());
         const running = [timeouts.size, frames.size, visibility.active.size, keyboard.active.size].join("/");
         assert.ok(running === "1/1/2/1", running);
@@ -548,3 +548,7 @@ describe("phone navigation", () => {
     await page.close();
   });
 });
+
+// @ts-expect-error An action always belongs to a scope.
+const missingScope: import("@/components/business-app/foundation/toasts").ToastInput = { kind: "info", text: "Info.", action: { label: "Retry", run() {} } };
+void missingScope;

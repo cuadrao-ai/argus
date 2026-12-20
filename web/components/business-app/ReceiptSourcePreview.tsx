@@ -28,7 +28,7 @@ export default function ReceiptSourcePreview({ detail, initialExpanded = false, 
   const firstEmail = receivingChannels.email.available ? detail.email_delivery_ids?.[0] : undefined;
   const arrival = showArrivalContext && detail.channel && detail.received_at ? { channel: detail.channel, receivedAt: detail.received_at } : null;
   const [expanded, setExpanded] = useState(initialExpanded);
-  const { current, reload, takeCopy } = useReceiptSource(detail);
+  const { current, reload, takeCopy, retryCopy } = useReceiptSource(detail);
 
   return (
     <figure className={SURFACE_CARD} data-testid="receipt-original-source">
@@ -52,6 +52,7 @@ export default function ReceiptSourcePreview({ detail, initialExpanded = false, 
           <p className="p-5 text-[14px] text-black/65 dark:text-white/65">{t("business.dossier.download_source", "Download the original to read this file.")}</p>
         )}
       </div>
+      {retryCopy ? <p role="alert">{t("business.review.source_error")} <button type="button" className={secondaryButtonClass} onClick={retryCopy}>{t("business.dossier.retry_source")}</button></p> : null}
       <figcaption className={`${expanded ? "" : "hidden desktop:block"} mt-3 px-1 text-[13px] text-black/60 dark:text-white/60`}>
         <div className="flex items-center justify-between gap-2">
           <span className="min-w-0 break-all">{name}</span>

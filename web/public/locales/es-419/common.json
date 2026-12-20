@@ -59,6 +59,7 @@
     "search": "Buscar",
     "send": "Enviar",
     "settings": "Ajustes",
+    "undo_failed": "No pudimos deshacerlo.",
     "yes": "Sí"
   },
   "feedback": {
@@ -173,6 +174,7 @@
       "held": {
         "assign": "Asignar",
         "assigned": "Archivo asignado a {{business}}.",
+        "gone": "Ese archivo ya no está.",
         "reason": {
           "no_buyer_rnc": "El documento no trae RNC del comprador",
           "no_match": "No encontramos a qué negocio va",
@@ -3374,8 +3376,8 @@
       "profile_discard": "Descartar cambios",
       "profile_discard_detail": "Los cambios de esta sección no se han guardado.",
       "profile_discard_title": "¿Descartar los cambios?",
-      "profile_drafts_retyped_one": "1 borrador pasó a Ventas: lo emitió tu negocio",
-      "profile_drafts_retyped_other": "{{count}} borradores pasaron a Ventas: los emitió tu negocio",
+      "profile_drafts_retyped_one": "1 borrador pasó a Ventas: lo emitió tu negocio.",
+      "profile_drafts_retyped_other": "{{count}} borradores pasaron a Ventas: los emitió tu negocio.",
       "profile_edit": "Editar",
       "profile_email": "Correo del negocio",
       "profile_error_email": "Escribe un correo electrónico válido.",

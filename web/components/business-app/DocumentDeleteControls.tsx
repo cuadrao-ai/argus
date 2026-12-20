@@ -21,6 +21,7 @@ import { formatDay, formatMoney } from "./business-format";
 import { resolveLanguage } from "@/lib/language-features";
 import { secondaryButtonClass, quietButtonClass } from "./business-ui";
 import { CONFIRM_ACTION, FOCUS_RING } from "./foundation/presentation";
+import { BUSINESS_VISIT_TOAST_SCOPE, retryUndo, showRepeatedToast, showUndoFailed } from "./foundation/toast-outcomes";
 import { showToast } from "./foundation/toasts";
 import { Unknown } from "./transacciones/transacciones-parts";
 import { MenuItem } from "./ReceiptReviewFooter";
@@ -120,20 +121,24 @@ export function useDocumentDelete(target: DeleteDocumentTarget | null, { initial
       ? t("business.document_delete.record_deleted_in", { count: distance.days })
       : t(distance?.direction === "today" ? "business.document_delete.record_deleted_today" : "business.document_delete.record_deleted");
     const restore = source.restoreDocument;
+    const restoreOnce = restore ? retryUndo(key => restore(id, key)) : null;
+    let offered: number | undefined;
     const undo = async () => {
-      if (!restore || getChosenGrant() !== grant) return;
+      if (!restoreOnce || getChosenGrant() !== grant) return;
       try {
-        await restore(id, randomId());
+        await restoreOnce();
         if (getChosenGrant() !== grant) return;
         changed(DOCUMENT_REMOVED);
         showToast({ kind: "success", text: t("business.document_delete.restored_in_records") });
-      } catch {
+      } catch (error) {
         if (getChosenGrant() !== grant) return;
         changed(DOCUMENT_REMOVED);
-        openPanel({ kind: "inbox", view: "eliminados" });
+        if (purgedBefore(error)) showToast({ kind: "info", text: t("business.document_delete.purged_already") });
+        else offered = showUndoFailed(t, BUSINESS_VISIT_TOAST_SCOPE, () => void undo(), offered);
       }
     };
-    showToast({ kind: "success", text, action: restore ? { label: t("business.transactions.undo"), run: () => void undo() } : undefined });
+    offered = showRepeatedToast("record-delete", { kind: "success", text, ...(restore
+      ? { scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.transactions.undo"), run: () => void undo() } } : { action: undefined }) });
   };
   const confirm = async () => {
     if (!target || !source.deleteDocument || inFlight.current) return;
@@ -202,8 +207,9 @@ export function RestoreDocumentButton({ id, target, onRestored, className = seco
       const restoredTarget: BusinessPanelState = accepted && (target.kind === "receipt" || target.kind === "draft")
         ? { ...target, list: "transactions" }
         : target;
-      showToast({
+      showRepeatedToast("document-restore", {
         kind: "success",
+        scope: BUSINESS_VISIT_TOAST_SCOPE,
         text: t(accepted ? "business.document_delete.restored_in_records" : "business.document_delete.restored"),
         action: { label: t("business.document_delete.view"), run: () => openPanel(restoredTarget) },
       });

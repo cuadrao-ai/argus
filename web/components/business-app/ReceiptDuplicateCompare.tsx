@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { getChosenGrant } from "@/lib/business-grant";
 import { resolveBusinessDuplicate } from "@/lib/business-api";
 import { BUSINESS_COMPARED_FIELDS, type BusinessComparedDocument, type BusinessComparedField, type BusinessDossier, type BusinessDuplicateCandidate, type BusinessDuplicateDecision } from "@/lib/business-dossier";
 import { counterpartyTerm, documentFamily } from "@/lib/counterparty-term";
@@ -16,12 +17,12 @@ import ReceiptReviewFrame from "./ReceiptReviewFrame";
 import { DossierCompareDocument, type CompareSide } from "./dossier/DossierDocument";
 import { DossierCard } from "./dossier/DossierParts";
 import { sentByName, type SentBy } from "@/lib/sent-by";
-import { receiptTarget } from "./dossier/held-rows";
 import { useBusiness } from "./BusinessWorkspace";
 import { DOCUMENT_REMOVED, useWorkspaceChanged } from "./workspace-changes";
 import type { DossierTab } from "./dossier-attention";
 import styles from "./dossier/compare.module.css";
 import { StatusPill } from "./foundation/StatusChip";
+import { BUSINESS_VISIT_TOAST_SCOPE, retryUndo, showRepeatedToast, showUndoFailed } from "./foundation/toast-outcomes";
 import { showToast } from "./foundation/toasts";
 import { DUPLICATE_KEYS as KEYS, duplicateBasisKey } from "./dossier-attention";
 
@@ -145,7 +146,7 @@ export function ReceiptDuplicateCompare({ dossier, candidate, busy = false, onBa
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
-  const { source, openPanel } = useBusiness();
+  const { source } = useBusiness();
   const changed = useWorkspaceChanged();
   const [working, setWorking] = useState<BusinessDuplicateDecision | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -175,24 +176,34 @@ export function ReceiptDuplicateCompare({ dossier, candidate, busy = false, onBa
       ? saved
       : { draftId: dossier.draft_id, version: dossier.version, otherId: candidate.draft_id, otherVersion: candidate.version, decision, key: randomId() };
     request.current = command;
+    const grant = getChosenGrant();
     try {
       const next = await resolveBusinessDuplicate(command.draftId, command.version, command.otherId, command.otherVersion, decision, command.key);
       request.current = null;
       if (next.deleted) {
         const restore = source.restoreDocument;
-        const key = randomId();
-        const undo = restore && next.restore_available ? async () => {
+        const restoreOnce = restore && next.restore_available ? retryUndo(key => restore(next.draft_id, key)) : null;
+        let offered: number | undefined;
+        const undo = async () => {
+          if (!restoreOnce || getChosenGrant() !== grant) return;
           try {
-            await restore(next.draft_id, key);
+            await restoreOnce();
+            if (getChosenGrant() !== grant) return;
             changed(DOCUMENT_REMOVED);
             showToast({ kind: "success", text: t("business.document_delete.restored") });
-          } catch {
-            openPanel(receiptTarget(next.draft_id, { receipt_id: null, draft_id: next.draft_id }));
+          } catch (error) {
+            if (getChosenGrant() !== grant) return;
+            if ((error as { code?: unknown } | null)?.code === "business_document_purged") {
+              changed(DOCUMENT_REMOVED);
+              showToast({ kind: "info", text: t("business.document_delete.purged_already") });
+            } else offered = showUndoFailed(t, BUSINESS_VISIT_TOAST_SCOPE, () => void undo(), offered);
           }
-        } : undefined;
+        };
         onDeleted(next);
-        showToast({ kind: "success", text: t(`${KEYS}.deleted`), action: undo
-          ? { label: t("business.transactions.undo"), run: undo } : undefined });
+        if (getChosenGrant() === grant) offered = showRepeatedToast("duplicate-delete", {
+          kind: "success", text: t(`${KEYS}.deleted`), ...(restoreOnce
+            ? { scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.transactions.undo"), run: () => void undo() } } : { action: undefined }),
+        });
       } else {
         showToast({ kind: "success", text: t(`${KEYS}.marked_different`) });
         onChanged(next);

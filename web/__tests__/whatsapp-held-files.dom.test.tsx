@@ -262,6 +262,15 @@ test("a file the server calls busy stays out until the list read, and comes back
   } finally { motion.restore(); }
 });
 
+for (const code of ["held_file_already_assigned", "held_file_unavailable"]) test(`a settled file leaves and says so once: ${code}`, async () => {
+  const { pending, view } = await open([held("no_match")], [businesses[0]]);
+  await click(button("Asignar"));
+  view.files = [];
+  await act(async () => pending.resolve(Response.json({ code }, { status: 409 })));
+  expect(shownRows()).toEqual([]);
+  expect(toastText()).toContain("Ese archivo ya no está.");
+});
+
 test("a read starting after selection reconciles the pending file out of the list", async () => {
   const { pending, view } = await open([held("no_match")], [businesses[0]]);
   expect(document.body.textContent).toContain("No encontramos a qué negocio va");

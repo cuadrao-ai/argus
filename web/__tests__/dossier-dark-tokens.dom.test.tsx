@@ -37,7 +37,7 @@ test("toast state colour belongs to the icon, action ring, and only the error bo
     for (const kind of ["success", "info", "error"] as const) {
       await page.act(async () => {
         clearToasts();
-        showToast({ kind, text: "Resultado.", action: kind === "info" ? undefined : { label: "Reintentar", run() {} } });
+        showToast({ kind, text: "Resultado.", ...(kind === "info" ? {} : { scope: "test", action: { label: "Reintentar", run() {} } }) });
       });
       const toast = page.host.querySelector<HTMLElement>('[data-testid="toast"]');
       const ring = toast?.querySelector("[data-toast-ring]");

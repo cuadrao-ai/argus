@@ -1258,8 +1258,8 @@ news at four volumes:
 | **Alert** | A choice that must come before anything else: delete, close a month, remove access. | Only by choosing. Never two at once. |
 | **Badge** | Something waiting quietly: receipts to review, new since the last visit. | When it is cleared. |
 
-Toasts form a deck of up to three. Marks in a row still share one toast and
-one Deshacer for all of them. A choice alert never stacks.
+Toasts form a deck of up to three. Repeated deletions of the same kind and repeated restorations replace their own card; Deshacer affects only the latest action. Consecutive Registros matches still share one toast and one
+Deshacer for their run. A choice alert never stacks.
 
 ### Business notification list, local design preview
 
@@ -1384,7 +1384,7 @@ moving the anchor's content. The dossier's problem jump washes the target for
   upward swipe resists. The 28px X has a 44px target. Cmd+Z or Ctrl+Z runs
   the frontmost Deshacer, except in an editor.
 - Clearing a scope removes its action toasts. Toasts with no action keep
-  their remaining time.
+  their remaining time. Every action has a scope. A Personal, Venta or supporting-file result belongs to the document revision it left, not the Más menu.
 - Never insert a banner mid-page that shifts the content. Field errors stay beside their field.
 - A failed save never shows as success. Keep the owner's input and offer one
   honest retry.
@@ -1410,7 +1410,7 @@ Type the error first; each type has its own surface (Lucas, October 20, 2026):
 | Refused value without a named reason | "No se guardó {{field}}. Revisa el valor." | Keep the field open with Cancelar and Ref. Omit the support line and Reintentar. |
 | Network | The connection dropped | The banner docked at the top ("Estás sin conexión. Lo que hagas ahora no se guarda hasta que vuelva."). It moves the bar and the page down, never covers them, and leaves when the connection is back. |
 | Unconfirmed save | The connection dropped during a save or the server returned a 5xx | Say inline that the save is unconfirmed. Show Ref. and Reintentar. A failed confirm says so inside its alert, whose button tries again. |
-| Failed action with no place left on screen | Sign-out failed | One error toast with Reintentar. If the action's original place still shows, failure stays there instead. |
+| Failed action with no place left on screen | Sign-out or undo failed | One error toast with Reintentar. If the action's original place still shows, failure stays there instead. |
 | Refused for good | `business_unavailable` (403 or 404) or `email_capture_unavailable` (503) | Only `refusedForGood` in `failure-screen.ts` decides this case. Show the reason, "Si crees que es un error, escríbenos a hola@cuadrao.ai." and Ref. Omit Reintentar. Other 503 responses, including `business_bank_unavailable`, keep Reintentar. |
 | Permission | Access was removed, or the signed-in Business home is unavailable | A full-page notice with the way back. The access-unavailable notice groups the lockup, page heading, support link and sign-out action in one centered, wrapping column, with the foundation type and spacing scale. `BusinessClosedNotice` owns this composition; the home must not grow a separate logo area above it. Its action reads `primaryButtonClass` from `business-ui.tsx`, and the support link uses the shared focus outline. `auth.business_unavailable` owns the selected-locale copy; `support-email.ts` supplies the address. Access decisions and sign-out behavior are unchanged. Session and identity recovery also replace the page under the contract below. |
 
@@ -2646,7 +2646,7 @@ the body while the download action stays in the footer.
 The action asks where to save when the browser can. Then the dialog closes and
 the [upload island](#upload-island-built-november-27-2026-2496) shows the
 export (#2517). A finished file says so in a toast: "Guardado.", or "Listo.
-Revisa tus descargas." with "Descargar de nuevo". A failed file turns the
+Revisa tus descargas." with "Descargar de nuevo". The island leaves without a done check. Close-dialog downloads keep their result in each row, without a toast. A failed file turns the
 island red, and a click reopens the dialog at its error with Reintentar.
 Without Save As on a desktop, one guide card says where downloads go. Closing
 it fits the open dialog again. Amounts keep their currency and are never

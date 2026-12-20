@@ -10,7 +10,8 @@ import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { primaryButtonClass, secondaryButtonClass } from "@/components/business-app/business-ui";
-import { dismissToast, showToast } from "@/components/business-app/foundation/toasts";
+import { showGone } from "@/components/business-app/foundation/toast-outcomes";
+import { showToast } from "@/components/business-app/foundation/toasts";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import { dueDistance } from "@/lib/business-month-close";
 import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
@@ -193,7 +194,6 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
     fail: (_error, speaks) => { if (speaks) setFailed(true); },
   }));
   const mutation = useRef<AbortController | null>(null);
-  const toast = useRef<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<number | null>(null);
   useEffect(() => onNoticesChanged(reads.changed), [reads]);
@@ -205,7 +205,6 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
     return () => {
       reads.stop();
       mutation.current?.abort();
-      if (toast.current !== null) dismissToast(toast.current);
     };
   }, [reads]);
   useLayoutEffect(() => {
@@ -237,15 +236,19 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       if (controller.signal.aborted) return;
       focusAfter.current = rowIndex;
       setData(current => current && ({ ...current, files: current.files.filter(row => row.id !== file.id) }));
-      toast.current = showToast({ kind: "success", text: t("settings.whatsapp.held.assigned", { business: target.name }) });
+      showToast({ kind: "success", text: t("settings.whatsapp.held.assigned", { business: target.name }) });
     } catch (error) {
       if (controller.signal.aborted) return;
       const code = (error as Partial<WhatsAppLinkError>).code;
       if (code === "business_permission_denied") {
         setData(current => current && ({ ...current, receiving_businesses: current.receiving_businesses.filter(b => b.space_id !== target.space_id) }));
       }
-      // A file settled elsewhere stays out until the list read says where it went.
-      if (code !== "document_busy" && code !== "held_file_already_assigned" && code !== "held_file_unavailable") {
+      if (showGone(t, "file", { error })) {
+        taken = true;
+        await exit.left;
+        if (controller.signal.aborted) return;
+        setData(current => current && ({ ...current, files: current.files.filter(row => row.id !== file.id) }));
+      } else if (code !== "document_busy") {
         setProblem({ id: file.id, code: code === "business_permission_denied" ? code : "failed" });
         exit.cancel();
         setBusy({ id: file.id, left: false });

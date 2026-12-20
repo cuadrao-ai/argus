@@ -452,3 +452,34 @@ for (const mark of ["personal", "sale"] as const) {
     expect(writes).toBe(1);
   });
 }
+
+for (const mark of ["personal", "sale"] as const) {
+  test(`Más Undo: a failed ${mark} undo retries the same change outside the menu`, async ({ page }, testInfo) => {
+    const draft = dossierFixtureIds.fiscalDeclared;
+    const keys: string[] = [];
+    await open(page, draft, { override: (parts, route, source) => {
+      const request = route.request();
+      if (parts.join("/") !== `drafts/${draft}/${mark === "sale" ? "review" : "personal"}` || request.method() === "GET") return;
+      keys.push(request.headers()["idempotency-key"]);
+      if (keys.length === 2) return route.fulfill({ status: 503, json: { code: "service_unavailable" } }).then(() => null);
+      const { version, document_type, personal } = request.postDataJSON();
+      return mark === "sale" ? source.setDocumentType(draft, version, document_type) : source.markPersonal(draft, version, personal, "test-mark");
+    } });
+    await moreTrigger(page).click();
+    await page.getByTestId(`receipt-mark-${mark}`).click();
+    if (mark === "sale") await page.getByRole("alertdialog").getByRole("button", { name: "Guardar" }).click();
+    if (await morePopup(page).isVisible()) await page.keyboard.press("Escape");
+    const deck = page.getByTestId("toast-viewport");
+    await deck.getByRole("button", { name: "Deshacer", exact: true }).click();
+    const failure = deck.getByRole("alert").filter({ hasText: "No pudimos deshacerlo." });
+    await expect(failure).toHaveCount(1);
+    await expect(morePopup(page)).toBeHidden();
+    if (process.env.TOAST_EVIDENCE_DIR) await page.screenshot({
+      path: `${process.env.TOAST_EVIDENCE_DIR}/${mark}-undo-error-${testInfo.project.name}.png`, animations: "disabled",
+    });
+    await failure.getByRole("button", { name: "Reintentar", exact: true }).click();
+    await expect.poll(() => keys.length).toBe(3);
+    expect(keys[2]).toBe(keys[1]);
+    await expect(failure).toHaveCount(0);
+  });
+}
