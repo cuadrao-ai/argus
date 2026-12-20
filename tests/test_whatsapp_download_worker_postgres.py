@@ -1,0 +1,307 @@
+"""A signed webhook only commits work; a download belongs to the worker."""
+
+from datetime import timedelta
+
+import pytest
+from argus.api import whatsapp
+
+from tests.test_whatsapp_webhook_postgres import (
+    RECEIPT_PNG,
+    Webhook,
+    actions,
+    pytestmark,
+    reads_finish_inside_the_request,
+    users,
+    webhook,
+)
+
+__all__ = ["actions", "pytestmark", "reads_finish_inside_the_request", "users", "webhook"]
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_webhook_commits_before_fetching_media(webhook: Webhook) -> None:
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    assert (await webhook.post(raw)).status_code == 200
+    assert not webhook.graph.requests
+    assert webhook.drafts() == []
+    assert webhook.replies == []
+
+    intake = whatsapp.whatsapp_runtime().intake
+    assert await intake.download_due(limit=1) == 1
+    assert webhook.drafts()
+    assert webhook.replies
+    count = len(webhook.graph.requests)
+    assert (await webhook.post(raw)).status_code == 200
+    assert await intake.download_due(limit=1) == 0
+    assert len(webhook.graph.requests) == count
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_worker_expires_old_owed_media_without_fetch(
+    webhook: Webhook,
+) -> None:
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    assert (await webhook.post(raw)).status_code == 200
+    assert not webhook.graph.requests
+    webhook.clock.now += timedelta(hours=25)
+    intake = whatsapp.whatsapp_runtime().intake
+    assert await intake.download_due(limit=1) == 1
+    assert not webhook.graph.requests
+    assert webhook.store.inbound(webhook.key).status == "failed"
+    assert (await webhook.post(raw)).status_code == 200
+    assert await intake.download_due(limit=1) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_worker_in_flight_owns_the_fetch_during_redelivery(
+    webhook: Webhook,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    intake = whatsapp.whatsapp_runtime().intake
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    entered, release = asyncio.Event(), asyncio.Event()
+    fetch = intake.media.fetch
+
+    async def wait_to_fetch(media_id: str):
+        entered.set()
+        await release.wait()
+        return await fetch(media_id)
+
+    monkeypatch.setattr(intake.media, "fetch", wait_to_fetch)
+    assert (await webhook.post(raw)).status_code == 200
+    worker = asyncio.create_task(intake.download_due(limit=1))
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        assert (await webhook.post(raw)).status_code == 200
+        assert await intake.download_due(limit=1) == 0
+        assert webhook.drafts() == webhook.replies == []
+    finally:
+        release.set()
+        assert await asyncio.wait_for(worker, 5) == 1
+    assert len(webhook.drafts()) == 1
+    assert len(webhook.graph.requests) == 2
+    assert await intake.download_due(limit=1) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_revoked_link_stops_the_owed_fetch(webhook: Webhook) -> None:
+    intake = whatsapp.whatsapp_runtime().intake
+    assert (await webhook.post(webhook.signed_receipt(RECEIPT_PNG))).status_code == 200
+    with webhook.pool.connection() as db:
+        db.execute(
+            "update public.whatsapp_sender_links set status='revoked',revoked_at=%s "
+            "where destination_owner_id=%s",
+            (webhook.clock.now, webhook.owner),
+        )
+    assert await intake.download_due(limit=1) == 1
+    outcome = webhook.store.inbound(webhook.key)
+    assert (outcome.status, outcome.error_code) == ("failed", "sender_link_revoked")
+    assert not webhook.graph.requests
+    assert not webhook.drafts()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("attempts", [1, 99])
+async def test_temporary_failure_waits_and_attempt_cap_is_final(
+    webhook: Webhook,
+    monkeypatch: pytest.MonkeyPatch,
+    attempts: int,
+) -> None:
+    from argus.domain.ingestion.whatsapp.media import MediaUnavailable
+
+    intake = whatsapp.whatsapp_runtime().intake
+    calls = 0
+
+    async def unavailable(_):
+        nonlocal calls
+        calls += 1
+        raise MediaUnavailable("whatsapp_media_unavailable")
+
+    monkeypatch.setattr(intake.media, "fetch", unavailable)
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    assert (await webhook.post(raw)).status_code == 200
+    with webhook.pool.connection() as db:
+        db.execute(
+            "update public.whatsapp_inbound_messages set download_attempts=%s "
+            "where provider_message_key=%s",
+            (attempts, webhook.key),
+        )
+    assert await intake.download_due(limit=1) == 1
+    assert await intake.download_due(limit=1) == 0
+    assert calls == 1
+    with webhook.pool.connection() as db:
+        status, sealed, due, count = db.execute(
+            "select status,download_envelope is not null,download_due_at,download_attempts "
+            "from public.whatsapp_inbound_messages where provider_message_key=%s",
+            (webhook.key,),
+        ).fetchone()
+    assert count == attempts + 1
+    if attempts == 99:
+        assert (status, sealed, due) == ("failed", False, None)
+    else:
+        assert status == "received" and sealed and due > webhook.clock.now
+    assert (await webhook.post(raw)).status_code == 200
+    assert await intake.download_due(limit=1) == 0
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_disabling_intake_keeps_owed_work_until_it_can_be_expired(
+    webhook: Webhook,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    intake = whatsapp.whatsapp_runtime().intake
+    assert (await webhook.post(webhook.signed_receipt(RECEIPT_PNG))).status_code == 200
+    webhook.clock.now += timedelta(hours=25)
+    with monkeypatch.context() as patch:
+        patch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
+        assert await intake.download_due(limit=1) == 0
+        assert webhook.store.inbound(webhook.key).status == "received"
+    assert await intake.download_due(limit=1) == 1
+    assert webhook.store.inbound(webhook.key).status == "failed"
+    assert not webhook.graph.requests
+
+
+@pytest.mark.asyncio
+async def test_delivery_commit_failure_leaves_no_owed_work(
+    webhook: Webhook,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
+
+    publish = PostgresWhatsAppStore.publish_delivery
+
+    def fail_after_publish(*args, **kwargs):
+        publish(*args, **kwargs)
+        raise RuntimeError("synthetic commit failure")
+
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    intake = whatsapp.whatsapp_runtime().intake
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            PostgresWhatsAppStore, "publish_delivery", staticmethod(fail_after_publish)
+        )
+        assert (await webhook.post(raw)).status_code == 503
+    assert webhook.store.inbound(webhook.key) is None
+    assert await intake.download_due(limit=1) == 0
+    assert (await webhook.post(raw)).status_code == 200
+    assert await intake.download_due(limit=1) == 1
+    assert len(webhook.drafts()) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_link_code_only_admits_files_after_it_in_the_delivery(
+    webhook: Webhook,
+) -> None:
+    from tests.ingestion.whatsapp_cases import image
+    from tests.ingestion.whatsapp_link_support import NOTICE
+    from tests.ingestion.whatsapp_support import Media, encode, fixture
+
+    intake = whatsapp.whatsapp_runtime().intake
+    sender = "15550000162"
+    issued = intake.issue_code(
+        destination_owner_id=webhook.owner,
+        reply_language="es-419",
+        disclosure=NOTICE,
+    )
+    before, link, after = "wamid.BEFORE", "wamid.LINK", "wamid.AFTER"
+    delivery = image("700000000000162", before)
+
+    def messages(payload):
+        return payload["entry"][0]["changes"][0]["value"]["messages"]
+
+    code = fixture(
+        "text_link_code.json", id=link, sender=sender, text=f"CUADRAO {issued.code}"
+    )
+    messages(delivery).extend(messages(code) + messages(image("700000000000163", after)))
+    for message in messages(delivery):
+        message["from"] = sender
+    webhook.graph.media["700000000000163"] = Media(RECEIPT_PNG, "image/png")
+    raw = encode(delivery, webhook.clock.now)
+    assert (await webhook.post(raw)).status_code == 200
+
+    def state(message):
+        return webhook.store.inbound(intake.keys.message(message)).status
+
+    assert [state(key) for key in (before, link, after)] == [
+        "rejected",
+        "linked",
+        "received",
+    ]
+    assert len(webhook.replies) == 1
+    assert not webhook.graph.requests
+    assert await intake.download_due(limit=2) == 1
+    assert [state(key) for key in (before, after)] == ["rejected", "captured"]
+    assert len(webhook.graph.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_worker_logs_only_safe_message_and_sender_references(
+    webhook: Webhook,
+) -> None:
+    from loguru import logger
+
+    from tests.ingestion.whatsapp_cases import image
+    from tests.ingestion.whatsapp_support import Media, encode
+
+    filename, caption, media_id, message_id = (
+        "private-filename-fixture.png",
+        "private-caption-fixture",
+        "700000000000167",
+        "wamid.PRIVATE-FIXTURE",
+    )
+    payload = image(media_id, message_id)
+    message = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+    message["image"]["filename"] = filename
+    message["image"]["caption"] = caption
+    webhook.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
+    assert (await webhook.post(encode(payload, webhook.clock.now))).status_code == 200
+    seen = []
+    sink = logger.add(
+        lambda entry: seen.append(str(entry.record)),
+        filter=lambda record: record["name"].startswith(
+            "argus.domain.ingestion.whatsapp"
+        ),
+    )
+    try:
+        assert await whatsapp.whatsapp_runtime().intake.download_due(limit=1) == 1
+    finally:
+        logger.remove(sink)
+    entries = "\n".join(seen)
+    assert "message_ref" in entries and "sender_ref" in entries
+    assert not any(
+        secret in entries
+        for secret in (filename, caption, media_id, message_id, message["from"])
+    )
+
+
+@pytest.mark.asyncio
+async def test_webhook_then_worker_commit_wake_the_document_puller(
+    webhook: Webhook,
+) -> None:
+    import asyncio
+
+    from argus.domain.ingestion.documents.wake import CHANNEL
+    from psycopg import AsyncConnection
+
+    from tests.test_financial_accounts_postgres import DSN
+
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    intake = whatsapp.whatsapp_runtime().intake
+    async with await AsyncConnection.connect(DSN, autocommit=True) as db:
+        await db.execute("LISTEN cuadrao_document_jobs")
+        notices = db.notifies()
+        try:
+            assert (await webhook.post(raw)).status_code == 200
+            wanted_download = await asyncio.wait_for(anext(notices), 3)
+            assert (wanted_download.channel, wanted_download.payload) == (CHANNEL, "")
+            assert webhook.drafts() == []
+            assert await intake.download_due(limit=1) == 1
+            queued_read = await asyncio.wait_for(anext(notices), 3)
+            assert (queued_read.channel, queued_read.payload) == (CHANNEL, "")
+            (_, draft, job, _) = webhook.drafts()[0]
+            assert draft["status"] == "queued" and job["attempt_id"]
+        finally:
+            await notices.aclose()

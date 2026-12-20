@@ -16,6 +16,7 @@ is there.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -119,7 +120,12 @@ def assign(
     return DocumentOutcome(target, False, 0, "queued")
 
 
-def land_owed(service: DocumentsService, page: int = PAGE) -> set[str]:
+def land_owed(
+    service: DocumentsService,
+    page: int = PAGE,
+    *,
+    download_due: Callable[[], None] | None = None,
+) -> set[str]:
     """Try each assigned file that waits, once, and none after storage is down.
     Returns the Business files the pass found waiting, landed or not."""
     found: set[str] = set()
@@ -127,7 +133,13 @@ def land_owed(service: DocumentsService, page: int = PAGE) -> set[str]:
         return found
     files, after, storage_down = PostgresHeldFiles(service.store), None, False
     while True:
-        waiting = files.unlanded(page, after)
+        if after is None and download_due is not None:
+            rows = files.unlanded(page, after, check_downloads_at=service.hub.clock())
+            waiting = [row for row in rows if row[0]]
+            if len(waiting) != len(rows):
+                download_due()
+        else:
+            waiting = files.unlanded(page, after)
         for user_id, connection_id, since in waiting:
             found.add(connection_id)
             after = (since, connection_id)

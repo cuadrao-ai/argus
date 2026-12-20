@@ -36,6 +36,7 @@ from argus.domain.ingestion.documents.store_postgres import (
 )
 from argus.domain.ingestion.documents.wake import CHANNEL
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
+from argus.domain.ingestion.whatsapp.downloads import DOWNLOAD_DUE
 from argus.domain.ingestion.whatsapp.routing import Reason as Reason
 from argus.domain.owner_scope import space_id
 
@@ -325,24 +326,39 @@ class PostgresHeldFiles:
             )
             return [(_row(row), source, row["batch"]) for row in cursor if (source := _source(row))]
 
-    def recheck_versions(self) -> dict[str, str]:
+    def recheck_versions(
+        self, *, check_downloads_at: datetime | None = None
+    ) -> dict[str, str]:
+        due = (
+            f" union all select '', '' where exists(select from public.whatsapp_inbound_messages where {DOWNLOAD_DUE})"
+            if check_downloads_at is not None
+            else ""
+        )
+        args = (
+            (check_downloads_at, check_downloads_at)
+            if check_downloads_at is not None
+            else ()
+        )
         with self.pool.connection() as db:
-            return dict(db.execute(
-                "with waiting as (select h.user_id,string_agg(row(h.id,h.xmin,c.version)::text,','"
-                " order by h.id) as files from public.whatsapp_held_files h"
-                " join public.financial_source_connections c on c.id=h.connection_id"
-                " where h.state='held' group by h.user_id)"
-                " select w.user_id::text,md5(w.files || coalesce((select string_agg("
-                " row(l.id,l.xmin)::text,',' order by l.id) from public.whatsapp_sender_links l"
-                " where l.destination_owner_id=w.user_id),'') || coalesce((select string_agg("
-                " row(g.id,g.xmin,s.xmin,g.expires_at <= now(),"
-                " array(select row(a.id,a.xmin,a.expires_at <= now())::text"
-                " from public.business_client_grants a where a.space_id=s.id order by a.id),"
-                " array(select row(c.id,c.xmin)::text from public.business_receipt_reading_consents c"
-                " where c.space_id=s.id order by c.id))::text,',' order by g.id)"
-                " from public.business_client_grants g join public.spaces s on s.id=g.space_id"
-                " where g.grantee_id=w.user_id),'')) from waiting w"
-            ).fetchall())
+            return dict(
+                db.execute(
+                    "with waiting as (select h.user_id,string_agg(row(h.id,h.xmin,c.version)::text,','"
+                    " order by h.id) as files from public.whatsapp_held_files h"
+                    " join public.financial_source_connections c on c.id=h.connection_id"
+                    " where h.state='held' group by h.user_id)"
+                    " select w.user_id::text,md5(w.files || coalesce((select string_agg("
+                    " row(l.id,l.xmin)::text,',' order by l.id) from public.whatsapp_sender_links l"
+                    " where l.destination_owner_id=w.user_id),'') || coalesce((select string_agg("
+                    " row(g.id,g.xmin,s.xmin,g.expires_at <= now(),"
+                    " array(select row(a.id,a.xmin,a.expires_at <= now())::text"
+                    " from public.business_client_grants a where a.space_id=s.id order by a.id),"
+                    " array(select row(c.id,c.xmin)::text from public.business_receipt_reading_consents c"
+                    " where c.space_id=s.id order by c.id))::text,',' order by g.id)"
+                    " from public.business_client_grants g join public.spaces s on s.id=g.space_id"
+                    " where g.grantee_id=w.user_id),'')) from waiting w" + due,
+                    args,
+                ).fetchall()
+            )
 
     def set_reason(self, db: Any, user_id: str, connection_id: str, reason: Reason, now: datetime) -> None:
         db.execute(
@@ -472,15 +488,29 @@ class PostgresHeldFiles:
         return moved[0] > 0 and moved[0] == moved[1]
 
     def unlanded(
-        self, limit: int, after: tuple[datetime, str] | None = None
+        self,
+        limit: int,
+        after: tuple[datetime, str] | None = None,
+        *,
+        check_downloads_at: datetime | None = None,
     ) -> list[tuple[str, str, datetime]]:
         """Assigned files the worker still owes a landing, oldest first, past
         ``after``: sender, Business file, when it was assigned. Read from the
         staged files, which the index of documents in flight holds."""
         since, connection_id = after or (None, None)
+        due = (
+            f" union all select '', '', null where exists(select from public.whatsapp_inbound_messages where {DOWNLOAD_DUE})"
+            if check_downloads_at is not None
+            else ""
+        )
+        args = (
+            (check_downloads_at, check_downloads_at)
+            if check_downloads_at is not None
+            else ()
+        )
         with self.pool.connection() as db:
             return db.execute(
-                "select h.user_id::text,h.assigned_connection_id::text,min(h.settled_at)"
+                "(select h.user_id::text,h.assigned_connection_id::text,min(h.settled_at)"
                 " from public.financial_document_extractions t"
                 " join public.whatsapp_inbound_messages m on m.connection_id=t.connection_id"
                 " join public.whatsapp_held_files h"
@@ -489,8 +519,8 @@ class PostgresHeldFiles:
                 f" where {STAGED} and {OWED}"
                 " group by 1,2 having %s::timestamptz is null"
                 " or (min(h.settled_at),h.assigned_connection_id::text)>(%s,%s)"
-                " order by 3,2 limit %s",
-                (since, since, connection_id, limit),
+                " order by 3,2 limit %s)" + due,
+                (since, since, connection_id, limit, *args),
             ).fetchall()
 
     def owing(self, connection_id: str) -> str | None:

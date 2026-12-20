@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TypeVar
@@ -161,6 +161,8 @@ class LandingPasses:
     """The landing passes asked of the sweep."""
 
     land: Callable[[], object]
+    download: Callable[[], Awaitable[object]] | None = None
+    download_wanted: asyncio.Event = field(default_factory=asyncio.Event)
     wanted: asyncio.Event = field(default_factory=asyncio.Event)
 
 
@@ -502,6 +504,14 @@ async def _rest(seconds: float, landings: LandingPasses | None) -> None:
         if landings.wanted.is_set():
             landings.wanted.clear()
             await _to_end(landings.land, "WhatsApp landing pass")
+        if landings.download is not None and landings.download_wanted.is_set():
+            landings.download_wanted.clear()
+            try:
+                await landings.download()
+            except Exception as error:
+                logger.warning(
+                    "WhatsApp download pass failed", failure_mode=type(error).__name__
+                )
         left = until - loop.time()
         if left <= 0:
             return

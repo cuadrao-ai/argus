@@ -35,10 +35,12 @@ from argus.domain.ingestion.documents.service import (
     DocumentsService,
     document_ref,
 )
+from argus.domain.ingestion.secrets import SecretBox
 from argus.domain.ingestion.whatsapp.config import (
     WhatsAppSettings,
     load_whatsapp_settings,
 )
+from argus.domain.ingestion.whatsapp.downloads import DownloadCodec
 from argus.domain.ingestion.whatsapp.held import MARK, PostgresHeldFiles, held_files
 from argus.domain.ingestion.whatsapp.identity import WhatsAppKeys
 from argus.domain.ingestion.whatsapp.intake import (
@@ -360,6 +362,27 @@ def build_whatsapp(
     client: httpx.AsyncClient,
     app_origin: str | None = None,
 ) -> WhatsAppRuntime:
+    return WhatsAppRuntime(
+        build_whatsapp_intake(
+            settings,
+            documents=documents,
+            store=store,
+            client=client,
+            app_origin=app_origin,
+        ),
+        settings,
+    )
+
+
+def build_whatsapp_intake(
+    settings: WhatsAppSettings,
+    *,
+    documents: DocumentsService,
+    store: WhatsAppStore,
+    client: httpx.AsyncClient,
+    app_origin: str | None = None,
+    box: SecretBox | None = None,
+) -> WhatsAppIntake:
     access_token = settings.access_token.get_secret_value()
     max_bytes = load_document_extraction_settings().max_bytes
     # Built once; whether it is used is re-read from the setting at each send.
@@ -370,7 +393,8 @@ def build_whatsapp(
         graph_api_version=settings.graph_api_version,
     )
     keys = WhatsAppKeys(settings.sender_key.get_secret_value())
-    reply_codec = ReplyGroupCodec(documents.hub.box, keys) if documents.hub.box else None
+    box = box or documents.hub.box
+    reply_codec = ReplyGroupCodec(box, keys) if box is not None else None
     intake = WhatsAppIntake(
         store=store,
         keys=keys,
@@ -387,8 +411,10 @@ def build_whatsapp(
         max_bytes=max_bytes,
         send_enabled=lambda: load_whatsapp_settings().replies_ready,
         reply_codec=reply_codec,
+        download_codec=DownloadCodec(box) if box is not None else None,
+        intake_enabled=lambda: load_whatsapp_settings().intake_enabled,
     )
-    return WhatsAppRuntime(intake, settings)
+    return intake
 
 
 def start_whatsapp(app: object) -> None:

@@ -110,12 +110,12 @@ def statement_counts(pool: EmptyPool) -> dict[str, int]:
             queries["due"] += count
         elif sql.startswith("delete from public.whatsapp_reply_"):
             queries["cleanup"] += count
-        elif "from public.whatsapp_inbound_messages" in sql:
-            queries["inbound"] += count
         elif "h.assigned_connection_id=t.connection_id" in sql:
             queries["landings"] += count
-        elif "from public.whatsapp_held_files" in sql:
+        elif sql.startswith("with waiting as") or "from public.whatsapp_held_files" in sql:
             queries["held"] += count
+        elif "from public.whatsapp_inbound_messages" in sql:
+            queries["inbound"] += count
         elif "whatsapp" in sql:
             queries["other_whatsapp"] += count
         else:

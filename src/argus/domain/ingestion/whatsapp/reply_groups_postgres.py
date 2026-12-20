@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from loguru import logger
 from psycopg import Connection
@@ -43,25 +44,48 @@ def _group(row: tuple) -> ReplyGroup:
     return ReplyGroup(bytes(row[1]), *row[2:10], last_arrival=row[10], group_id=row[0])
 
 
+# Columns after the key describe only the facts used to classify one outcome.
+_MEMBERS = (
+    "select m.provider_message_key,m.status,m.capture_duplicate,c.owner_space_id::text,"
+    "d.draft->>'status',d.draft->>'error_code',h.state,m.claim_until,"
+    "m.destination_owner_id::text "
+    "from public.whatsapp_inbound_messages m "
+    "left join public.financial_source_connections c on c.id=m.connection_id "
+    "left join public.financial_document_extractions d on d.connection_id=m.connection_id and d.user_id=c.user_id "
+    "left join public.whatsapp_held_files h on h.provider_message_key=m.provider_message_key "
+    "where m.reply_group_id={group_id} and m.sender_hash={sender_hash} "
+    "and (m.destination_owner_id={owner_id} or m.destination_owner_id is null)"
+)
+
+
+def _member_outcome(row: tuple, owner_id: str, now: datetime) -> str:
+    _, status, duplicate, _, draft_status, _, held_state, claim_until, destination = row
+    pending = status == "received" or (
+        status == "failed" and claim_until is not None and claim_until > now
+    )
+    if destination != owner_id and not (destination is None and pending):
+        return "absent"
+    if pending:
+        return "reading"
+    if status != "captured":
+        return "failed"
+    if draft_status is None or held_state == "expired":
+        return "absent"
+    if duplicate:
+        return "duplicate"
+    if draft_status in ("queued", "preparing"):
+        return "reading"
+    return "ready"
+
+
 def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutcomes:
-    # Existing failure-only batches have no durable inbound membership.
     if "kind" not in group.samples[0]:
         return BatchOutcomes(
             not_received=group.count, failure_keys=tuple(s["key"] for s in group.samples)
         )
-    # Redelivery renews the claim while retaining the previous failed settlement and owner.
+    members = _MEMBERS.format(group_id="%s", sender_hash="%s", owner_id="%s")
     rows = db.execute(
-        "with members as (select m.*, (m.status='received' or "
-        "(m.status='failed' and m.claim_until>%s)) as pending "
-        "from public.whatsapp_inbound_messages m where m.reply_group_id=%s and m.sender_hash=%s) "
-        "select m.provider_message_key,m.status,m.capture_duplicate,c.owner_space_id::text,"
-        "d.draft->>'status',d.draft->>'error_code',h.state,m.pending "
-        "from members m "
-        "left join public.financial_source_connections c on c.id=m.connection_id "
-        "left join public.financial_document_extractions d on d.connection_id=m.connection_id and d.user_id=c.user_id "
-        "left join public.whatsapp_held_files h on h.provider_message_key=m.provider_message_key "
-        "where m.destination_owner_id=%s or (m.destination_owner_id is null and m.pending)",
-        (now, group.group_id, group.sender_hash, group.owner_id),
+        members, (group.group_id, group.sender_hash, group.owner_id)
     ).fetchall()
     names = {}
     if any(row[3] for row in rows):
@@ -74,18 +98,16 @@ def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutco
     duplicates = held = reading = tomorrow = 0
     failed = set()
     businesses: Counter[str] = Counter()
-    for key, status, duplicate, space, draft_status, code, held_state, pending in rows:
-        if pending:
+    for row in rows:
+        key, _, _, space, _, code, held_state, _, _ = row
+        outcome = _member_outcome(row, group.owner_id, now)
+        if outcome == "reading":
             reading += 1
-        elif status != "captured":
+        elif outcome == "failed":
             failed.add(key.hex())
-        elif draft_status is None or held_state == "expired":
-            continue
-        elif duplicate:
+        elif outcome == "duplicate":
             duplicates += 1
-        elif draft_status in ("queued", "preparing"):
-            reading += 1
-        else:
+        elif outcome == "ready":
             if held_state != "held" and space in names:
                 businesses[space] += 1
             else:
@@ -121,28 +143,140 @@ def _samples(samples: list[dict]) -> list[dict]:
     return failures[:3] or ordered[:1]
 
 
-def _write(db: Connection, group: ReplyGroup) -> None:
+def _write(
+    db: Connection,
+    groups: Sequence[ReplyGroup],
+    members: Sequence[tuple[UUID, bytes]] = (),
+) -> None:
     db.execute(
-        "insert into public.whatsapp_reply_groups "
+        "with written as (insert into public.whatsapp_reply_groups "
         "(id,sender_hash,owner_id,link_id,member_count,samples,last_sent_at,send_after,retries,"
-        "kind,last_arrival) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
-        " on conflict(id) do update set member_count=excluded.member_count,samples=excluded.samples,"
+        "kind,last_arrival) select * from unnest(%s::uuid[],%s::bytea[],%s::uuid[],%s::uuid[],"
+        "%s::int[],%s::jsonb[],%s::timestamptz[],%s::timestamptz[],%s::int[],%s::text[],"
+        "%s::timestamptz[]) "
+        "on conflict(id) do update set member_count=excluded.member_count,samples=excluded.samples,"
         "last_sent_at=excluded.last_sent_at,send_after=excluded.send_after,"
-        "last_arrival=excluded.last_arrival",
+        "last_arrival=excluded.last_arrival returning id) "
+        "update public.whatsapp_inbound_messages m set reply_group_id=w.id from written w "
+        "join unnest(%s::uuid[],%s::bytea[]) as membership(id,key) on membership.id=w.id "
+        "where m.provider_message_key=membership.key",
         (
-            group.group_id,
-            group.sender_hash,
-            group.owner_id,
-            group.link_id,
-            group.count,
-            Jsonb(group.samples),
-            group.last_sent_at,
-            group.send_after,
-            group.retries,
-            group.kind,
-            group.last_arrival,
+            [g.group_id for g in groups],
+            [g.sender_hash for g in groups],
+            [g.owner_id for g in groups],
+            [g.link_id for g in groups],
+            [g.count for g in groups],
+            [Jsonb(g.samples) for g in groups],
+            [g.last_sent_at for g in groups],
+            [g.send_after for g in groups],
+            [g.retries for g in groups],
+            [g.kind for g in groups],
+            [g.last_arrival for g in groups],
+            [group_id for group_id, _ in members],
+            [key for _, key in members],
         ),
     )
+
+
+def _enroll_claimed(
+    db: Connection,
+    files: Sequence[tuple[PendingFailure, str, datetime]],
+    *,
+    failed_file: bool = False,
+) -> None:
+    if not files:
+        return
+    senders = sorted(
+        {int.from_bytes(p.sender_hash[:8], "big", signed=True) for p, _, _ in files}
+    )
+    # Serialize even the first group for a sender. The next statement sees committed admissions.
+    db.execute(
+        "select pg_advisory_xact_lock(id) from unnest(%s::bigint[]) as locks(id) order by id",
+        (senders,),
+    )
+    times = {}
+    for pending, link_id, arrival in files:
+        key = pending.sender_hash, link_id, pending.sample["kind"]
+        times[key] = max(times.get(key, arrival), arrival)
+    sender_hashes, links, kinds = zip(*times, strict=True)
+    members_query = _MEMBERS.format(
+        group_id="g.id", sender_hash="g.sender_hash", owner_id="g.owner_id::uuid"
+    )
+    rows = db.execute(
+        "select g.*, member.* "
+        "from unnest(%s::bytea[],%s::uuid[],%s::text[],%s::timestamptz[]) "
+        "as target(sender,link,kind,arrival) "
+        f"cross join lateral (select {_GROUP_COLUMNS} from public.whatsapp_reply_groups g "
+        "where g.sender_hash=target.sender and g.link_id=target.link and g.kind=target.kind "
+        "and g.retries=0 order by g.last_arrival desc,g.id limit 1 for update) "
+        "as g(id,sender_hash,owner_id,link_id,member_count,samples,last_sent_at,send_after,retries,kind,last_arrival) "
+        f"left join lateral ({members_query}) member on g.kind='files' and g.samples->0 ? 'kind' "
+        "and target.arrival > g.last_arrival + %s",
+        (list(sender_hashes), list(links), list(kinds), list(times.values()), QUIET),
+    ).fetchall()
+    latest, facts = {}, defaultdict(list)
+    for row in rows:
+        group = _group(row[:11])
+        latest[group.sender_hash, group.link_id, group.kind] = group
+        if row[11] is not None:
+            facts[group.group_id].append(row[11:])
+
+    writes, membership = {}, []
+    added_pending = set()
+    for pending, link_id, arrival in files:
+        kind = pending.sample["kind"]
+        sample = {**pending.sample, "failure": failed_file}
+        partition = (pending.sender_hash, link_id, kind)
+        prior = latest.get(partition)
+        if (
+            prior is not None
+            and "kind" in prior.samples[0]
+            and (
+                (gap := arrival - prior.last_arrival) <= QUIET
+                or (
+                    kind == "files"
+                    and gap < DEADLINE
+                    and (
+                        prior.group_id in added_pending
+                        or any(
+                            _member_outcome(row, prior.owner_id, arrival) == "reading"
+                            for row in facts[prior.group_id]
+                        )
+                    )
+                )
+            )
+        ):
+            last = max(prior.last_arrival, arrival)
+            group = replace(
+                prior,
+                count=prior.count + 1,
+                samples=_samples(prior.samples + [sample]),
+                last_sent_at=max(prior.last_sent_at, pending.sent_at),
+                last_arrival=last,
+                send_after=last + QUIET,
+            )
+        else:
+            group = ReplyGroup(
+                pending.sender_hash,
+                pending.owner_id,
+                link_id,
+                1,
+                [sample],
+                pending.sent_at,
+                arrival + QUIET,
+                kind=kind,
+                group_id=uuid4(),
+                last_arrival=arrival,
+            )
+        if prior is None or (group.last_arrival, -group.group_id.int) >= (
+            prior.last_arrival,
+            -prior.group_id.int,
+        ):
+            latest[partition] = group
+        writes[group.group_id] = group
+        membership.append((group.group_id, bytes.fromhex(sample["key"])))
+        added_pending.add(group.group_id)
+    _write(db, list(writes.values()), membership)
 
 
 class CaptureForReply:
@@ -247,53 +381,14 @@ class PostgresReplyGroups:
                         (Jsonb(_samples([*others, sample])), previous_group),
                     )
             return
-        new = ReplyGroup(
-            pending.sender_hash,
-            pending.owner_id,
-            link_id,
-            1,
-            [sample],
-            pending.sent_at,
-            arrival + QUIET,
-            kind=kind,
-            group_id=uuid4(),
-            last_arrival=arrival,
-        )
-        # Serialize admissions even when neither transaction can see a first group yet.
-        db.execute(
-            "select pg_advisory_xact_lock(%s)",
-            (int.from_bytes(pending.sender_hash[:8], "big", signed=True),),
-        )
-        row = db.execute(
-            f"select {_GROUP_COLUMNS} from public.whatsapp_reply_groups g where g.sender_hash=%s "
-            "and g.link_id=%s and g.kind=%s and g.retries=0 order by g.last_arrival desc,g.id limit 1 for update",
-            (new.sender_hash, link_id, kind),
-        ).fetchone()
-        if row is not None:
-            prior = _group(row)
-            gap = arrival - prior.last_arrival
-            # The next scheduled check can be later than the end of the quiet minute.
-            if "kind" in prior.samples[0] and (
-                gap <= QUIET
-                or (
-                    kind == "files"
-                    and gap < DEADLINE
-                    and _outcomes(db, prior, now=arrival).reading
-                )
-            ):
-                new = replace(
-                    prior,
-                    count=prior.count + 1,
-                    samples=_samples(prior.samples + [sample]),
-                    last_sent_at=max(prior.last_sent_at, new.last_sent_at),
-                    last_arrival=max(prior.last_arrival, arrival),
-                    send_after=max(prior.last_arrival, arrival) + QUIET,
-                )
-        _write(db, new)
-        db.execute(
-            "update public.whatsapp_inbound_messages set reply_group_id=%s where provider_message_key=%s",
-            (new.group_id, bytes.fromhex(key)),
-        )
+        _enroll_claimed(db, [(pending, link_id, arrival)], failed_file=failed_file)
+
+    @staticmethod
+    def enroll_claimed(
+        db: Connection, files: Sequence[tuple[PendingFailure, str, datetime]]
+    ) -> None:
+        """Enroll already locked, ungrouped inbound messages in delivery order."""
+        _enroll_claimed(db, files)
 
     def claim(self, *, now: datetime, limit: int) -> ReplyClaim:
         with self.pool.connection() as db, db.transaction():
@@ -452,7 +547,9 @@ class PostgresReplyGroups:
                 if outcome == "retry"
                 else timedelta()
             )
-            _write(db, replace(group, retries=group.retries + 1, send_after=now + delay))
+            _write(
+                db, [replace(group, retries=group.retries + 1, send_after=now + delay)]
+            )
         logger.info(
             "WhatsApp grouped reply settled",
             event="whatsapp_grouped_reply_settled",

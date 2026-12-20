@@ -1941,18 +1941,25 @@ and identifies the person who linked the number.
   `status` (`received`, `linked`, `rejected`, `captured`, `failed`),
   `connection_id` (the captured document's statement connection), `error_code`,
   `claim_until`, `received_at` and `updated_at`. Linked, rejected and captured
-  are final. A received row whose claim lapsed, or a failed row, is reclaimed by
-  a redelivery of the same message. The webhook renews its lease during the
-  bounded save. Only the holder of the current lease can settle the claim.
+  are final. A received row without a download envelope whose claim lapsed
+  can be reclaimed on redelivery. Once an envelope commits, redelivery cannot
+  reclaim the row. Only the holder of the current lease can settle the claim.
   A captured document retains the active `sender_link_id` from settlement.
   Pre-W4 captures use the signed sender hash and the person's link active at
   settlement. A historical capture with no provable link stays unattributed.
   The captured row points to the draft in `financial_document_extractions`.
   If the file is eligible for a read, the bound read job and the captured
   claim become visible in the same transaction.
-  Claims store no recovery payload. The platform retries an unfinished delivery
-  after its lease expires. When an account is erased, a link referenced by a
-  surviving document retains only its last four digits as contact information.
+  `download_envelope` holds the media ID, MIME type, file name, caption,
+  provider message ID, sender number, sent time and sender link ID, sealed
+  against the message key. `download_due_at` and `download_attempts` schedule
+  worker retries. A partial index covers only owed downloads, ordered by due
+  time and message key. The envelope is allowed only on received or failed rows;
+  settling a row clears its download work. Intake off keeps owed work sealed.
+  The first due pass after it is turned on again settles and clears work past
+  the 24-hour window without fetching. Account erasure deletes owed rows even
+  if a surviving document keeps the masked link. That link retains only its
+  last four digits as contact information.
   The revoked link and the receipt lose the person and sender hash. Removing
   the last such document removes the masked link.
 

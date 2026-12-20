@@ -229,7 +229,7 @@ async def _post_one_file(webhook: Webhook, faker: Faker) -> None:
     media_id = faker.numerify("7##############")
     webhook.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
     raw = encode(cases.image(media_id, f"wamid.{faker.uuid4()}"), webhook.clock.now)
-    response = await webhook.post(raw)
+    response = await webhook.deliver(raw)
     assert response.status_code == 200, response.text
 
 
