@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from argus.domain.business.accepted_dates import reader_date_reason
 from argus.domain.business.authority import ActionError
+from argus.domain.business.bandeja_group import Repeat
 from argus.domain.business.contracts.dgii import (
     DgiiDeclaration,
     FiscalReview,
@@ -206,17 +207,23 @@ def comprobante_identity(facts: Mapping[str, Any]) -> tuple[str, ...] | None:
     return identity
 
 
+class Twin(NamedTuple):
+    """Another document of the Business that is a draft's comprobante.
+    ``recorded``: approval refuses the draft over it, because it is accepting
+    or accepted, or a deleted approval still free to restore."""
+
+    id: UUID
+    recorded: bool
+
+
 def same_comprobante(
-    tx,
-    drafts: Mapping[str, Mapping[str, Any]],
-    states: Sequence[str],
-    *,
-    reserve_restorable: bool = False,
-) -> dict[str, tuple[UUID, ...]]:
-    """For each draft, by id, the other documents of this Business in
-    ``states`` that are its comprobante, oldest first. ``drafts`` maps each id
-    to its stored facts. Approval refuses a second recorded one, and readiness
-    and the duplicate review hold back the same pairs: all read this."""
+    tx, drafts: Mapping[str, Mapping[str, Any]]
+) -> dict[str, tuple[Twin, ...]]:
+    """For each draft, by id, the other documents of this Business that are
+    its comprobante, oldest first: open, recorded, or deleted and still
+    restorable. ``drafts`` maps each id to its stored facts. Approval refuses a
+    recorded twin, and readiness and the duplicate review hold back the same
+    pairs: all read this."""
 
     wanted: dict[tuple[str, ...], list[str]] = {}
     for draft_id, facts in drafts.items():
@@ -234,10 +241,10 @@ def same_comprobante(
     numbers = sorted({identity[-1] for identity in wanted})
     holding = [f"%{number}%" for number in numbers]
     rows = tx.rows(
-        "select id,resolution->'business'->'facts' as facts"
+        "select id,state,resolution->'business'->'facts' as facts"
         " from public.financial_import_events where owner_space_id=%s"
         f" and {listed_event()}"
-        " and (state=any(%s) or (%s and state='dismissed'"
+        " and (state in ('open','accepting','accepted') or (state='dismissed'"
         " and resolution->'deleted'->'previous_state'->>'state'='accepted'"
         " and not ((resolution->'deleted'->>'at')::timestamptz <@ %s)))"
         " and case when business_fiscal_number is not null"
@@ -248,28 +255,27 @@ def same_comprobante(
         " order by created_at,id",
         (
             tx.context.actor.space_id,
-            list(states),
-            reserve_restorable,
             DeletedDocument.expired_times(),
             numbers,
             holding,
             holding,
         ),
     )
-    found: dict[str, tuple[UUID, ...]] = {}
+    found: dict[str, tuple[Twin, ...]] = {}
     for row in rows:
         for draft_id in wanted.get(comprobante_identity(row["facts"]), ()):
             if draft_id != str(row["id"]):
-                found[draft_id] = (*found.get(draft_id, ()), row["id"])
+                twin = Twin(row["id"], row["state"] != "open")
+                found[draft_id] = (*found.get(draft_id, ()), twin)
     return found
 
 
 def repeated_comprobantes(
     tx, events: Iterable[ImportEvent]
-) -> dict[UUID, tuple[UUID, ...]]:
-    """For each draft, the other documents, open or recorded, that are its
-    comprobante. Only one can be approved, so a stored different-purchases
-    answer settles none of these pairs."""
+) -> dict[UUID, tuple[Twin, ...]]:
+    """For each draft, the other documents that are its comprobante. Only one
+    can be approved, so a stored different-purchases answer settles none of
+    these pairs."""
 
     drafts = {
         event.id: event.resolution["business"]["facts"]
@@ -277,26 +283,34 @@ def repeated_comprobantes(
         if "business" in event.resolution
     }
     return {
-        UUID(draft_id): others
-        for draft_id, others in same_comprobante(
-            tx, drafts, ("open", "accepting", "accepted")
-        ).items()
+        UUID(draft_id): twins
+        for draft_id, twins in same_comprobante(tx, drafts).items()
     }
+
+
+def repeat(twins: Iterable[Twin]) -> Repeat | None:
+    """How a draft repeats its twins, as the Listos rule reads it."""
+
+    recorded = [twin.recorded for twin in twins]
+    if not recorded:
+        return None
+    return "recorded" if any(recorded) else "open"
 
 
 def require_distinct_fiscal_document(tx, event, facts: BusinessFacts) -> None:
     stored = facts.model_dump(mode="json")
     identity = comprobante_identity(stored)
-    # Keep a deleted approval's number free to restore until its deadline.
-    matches = same_comprobante(
-        tx, {event.id: stored}, ("accepting", "accepted"), reserve_restorable=True
-    )
-    if identity is None or event.id not in matches:
+    recorded = [
+        twin.id
+        for twin in same_comprobante(tx, {event.id: stored}).get(event.id, ())
+        if twin.recorded
+    ]
+    if identity is None or not recorded:
         return
     if identity[0] == "sale":
         raise ActionError("invalid_input", "fiscal_duplicate_document")
     raise ActionError(
-        "invalid_input", "duplicate_comprobante", existing_record_id=matches[event.id][0]
+        "invalid_input", "duplicate_comprobante", existing_record_id=recorded[0]
     )
 
 

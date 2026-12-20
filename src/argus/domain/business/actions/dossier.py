@@ -17,7 +17,12 @@ from argus.domain.business.actions.duplicate_comparison import (
     duplicate_revisions,
 )
 from argus.domain.business.actions.facts import facts_of
-from argus.domain.business.actions.fiscal import last_choices, repeated_comprobantes
+from argus.domain.business.actions.fiscal import (
+    Twin,
+    last_choices,
+    repeat,
+    repeated_comprobantes,
+)
 from argus.domain.business.actions.marks import draft_marks, fiscal_inclusion_available
 from argus.domain.business.actions.refunds import refund_candidates
 from argus.domain.business.amount_inheritance import (
@@ -304,7 +309,7 @@ def duplicate_candidates(
     tx: ActionTransaction,
     event: ImportEvent,
     pending: tuple[str, ...],
-    repeated: tuple[UUID, ...],
+    repeated: tuple[Twin, ...],
     *,
     can_prepare: bool,
     can_delete: bool,
@@ -324,7 +329,7 @@ def duplicate_candidates(
         or event.resolution.get("different_purchases")
     )
     read = pending if warned else ()
-    fiscal = tuple(str(i) for i in repeated)
+    fiscal = tuple(str(twin.id) for twin in repeated)
     ids = list(dict.fromkeys((*read, *fiscal)))
     if not ids:
         return ()
@@ -957,7 +962,7 @@ def dossier(
             blocked=blocked,
             flags=flags,
             read=attachment_reads(tx, [draft_id]).get(draft_id, AttachmentRead()).state,
-            repeated=bool(repeated),
+            repeated=repeat(repeated),
             uploaded=uploaded,
             every_gap=True,
         )

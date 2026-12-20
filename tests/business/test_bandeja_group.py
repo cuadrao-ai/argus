@@ -61,7 +61,7 @@ LISTO = DraftStanding(
     read_attention=None,
     credit_note=False,
     ecf_failed=False,
-    repeated=False,
+    repeated=None,
     blockers=(),
     flags=(),
 )
@@ -104,7 +104,7 @@ def test_draft_group_uses_the_presence_of_a_gap(reason, expected) -> None:  # no
         (replace(LISTO, read="unclear"), "check_details"),
         (replace(LISTO, read_attention="several_purchases"), "several_purchases"),
         (replace(LISTO, read_attention="no_purchase_found"), "no_purchase_found"),
-        (replace(LISTO, repeated=True), "duplicate"),
+        (replace(LISTO, repeated="open"), "duplicate"),
         (replace(LISTO, blockers=("possible_duplicate",)), "duplicate"),
         (replace(LISTO, credit_note=True), "credit_note"),
         (with_facts(counterparty=Unknown()), "missing_merchant"),
@@ -510,7 +510,7 @@ def test_a_draft_with_no_gap_refuses_nothing() -> None:
     [
         pytest.param(replace(LISTO, blockers=("possible_duplicate",)), id="alone"),
         pytest.param(
-            replace(LISTO, repeated=True, blockers=("possible_duplicate",)),
+            replace(LISTO, repeated="open", blockers=("possible_duplicate",)),
             id="with a repeated comprobante",
         ),
     ],

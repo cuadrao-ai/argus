@@ -84,12 +84,10 @@ def blockers(facts: BusinessFacts, accounts: tuple[AccountChoice, ...]) -> list[
         and not isinstance(facts.funding.value, BusinessAccountFunding)
     ):
         result.append(Blocker(code="business_funding_unsupported", field="funding"))
-    if (
-        isinstance(facts.kind, Known)
-        and facts.kind.value in {"income", "refund"}
-        and isinstance(facts.funding, Known)
-        and isinstance(facts.funding.value, BusinessAccountFunding)
+    if isinstance(facts.funding, Known) and isinstance(
+        facts.funding.value, BusinessAccountFunding
     ):
+        # The accounts approval may record on, as ``validate_facts`` reads them.
         account = next(
             (item for item in accounts if item.id == facts.funding.value.account_id),
             None,
@@ -100,7 +98,11 @@ def blockers(facts: BusinessFacts, accounts: tuple[AccountChoice, ...]) -> list[
             isinstance(facts.currency, Known) and account.currency != facts.currency.value
         ):
             result.append(Blocker(code="import_currency_mismatch", field="funding"))
-        elif account.type not in ELIGIBILITY[facts.kind.value]:
+        elif (
+            isinstance(facts.kind, Known)
+            and facts.kind.value in {"income", "refund"}
+            and account.type not in ELIGIBILITY[facts.kind.value]
+        ):
             result.append(Blocker(code="account_ineligible", field="funding"))
     if (
         isinstance(facts.kind, Known)

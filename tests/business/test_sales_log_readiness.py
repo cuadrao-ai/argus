@@ -139,7 +139,7 @@ def test_sale_cannot_be_approved_without_total(monkeypatch: pytest.MonkeyPatch) 
         read_attention=None,
         credit_note=False,
         ecf_failed=False,
-        repeated=False,
+        repeated=None,
         blockers=(),
         flags=(),
     )

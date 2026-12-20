@@ -90,6 +90,9 @@ BandejaReason = Literal[Attention, ListoGap]
 ReadState = Literal["finished", "none", "unclear", "reading", "held"]
 # The one word the Bandeja list shows for a row.
 BandejaLabel = Literal["reading", "cant_read", "needs_attention", "ready", "accepted"]
+# Another document is this draft's comprobante: ``open`` while every such one is
+# an open draft, ``recorded`` once one is recorded or still restorable.
+Repeat = Literal["open", "recorded"]
 
 from argus.domain.business.contracts.facts import (  # noqa: E402
     BusinessFacts,
@@ -133,7 +136,7 @@ class DraftStanding:
     read_attention: Attention | None
     credit_note: bool
     ecf_failed: bool
-    repeated: bool
+    repeated: Repeat | None
     blockers: tuple[str, ...]
     flags: tuple[ReviewFlag, ...]
     sender: str | None = None
@@ -236,8 +239,9 @@ class Gap(NamedTuple):
     """One row of the rule. ``confirmable``: the record can be recorded as it
     is, so a person may accept over the gap by naming it. The rest refuse
     every accept: a fact the money record needs, a blocker only a person's
-    answer settles, or a sender nobody verified. A reason two rows find is
-    confirmable only when every row that found it is."""
+    answer settles, a comprobante already recorded, or a sender nobody
+    verified. A reason two rows find is confirmable only when every row that
+    found it is."""
 
     reason: BandejaReason
     confirmable: bool
@@ -262,7 +266,8 @@ RULE: tuple[Gap, ...] = (
         lambda draft: draft.read_attention == "no_purchase_found",
     ),
     Gap("duplicate", False, lambda draft: "possible_duplicate" in draft.blockers),
-    Gap("duplicate", True, lambda draft: draft.repeated),
+    Gap("duplicate", False, lambda draft: draft.repeated == "recorded"),
+    Gap("duplicate", True, lambda draft: draft.repeated == "open"),
     Gap("credit_note", True, lambda draft: draft.credit_note),
     Gap("missing_merchant", True, lambda draft: not _sale(draft) and _lacks_party(draft)),
     Gap("missing_client", True, lambda draft: _sale(draft) and _lacks_party(draft)),

@@ -45,7 +45,7 @@ GAPS: dict[str, DraftStanding] = {
     "check_details": replace(LISTO, read="unclear"),
     "several_purchases": replace(LISTO, read_attention="several_purchases"),
     "no_purchase_found": replace(LISTO, read_attention="no_purchase_found"),
-    "duplicate": replace(LISTO, repeated=True),
+    "duplicate": replace(LISTO, repeated="open"),
     "credit_note": replace(LISTO, credit_note=True),
     "missing_merchant": with_facts(counterparty=Unknown()),
     "missing_client": replace(

@@ -80,20 +80,22 @@ def _reviewed_facts(
 ) -> tuple[ImportEvent, BusinessFacts]:
     """The draft and its facts, once the Listos rule admits the accept, as the
     dossier shows it: ``approval_available``, and every gap confirmable and
-    named in ``accept_gaps``. A refusal a person can resolve names its gaps;
-    one no person can resolve names none."""
+    named in ``accept_gaps``. A refusal names the gaps to resolve, or the
+    record its comprobante repeats."""
 
     event = mutations.event_at(tx, ExistingDraft(draft_id=draft_id, version=version))
     view = dossier.dossier(tx, draft_id)
-    if not view.approval_available or refusing(view.listo_gaps, view.confirmable, accept_gaps):
+    refused = refusing(view.listo_gaps, view.confirmable, accept_gaps)
+    if not view.approval_available or refused:
+        if "duplicate" in refused:
+            require_distinct_fiscal_document(tx, event, view.facts)
         # A read that has not landed holds the record whatever its gaps.
         reading = "reading" if view.bandeja_group.group == "reading" else None
         waiting = part_read_gap(view.parts) or reading
-        gaps = (waiting,) if waiting else view.listo_gaps
         raise ActionError(
             "invalid_input",
-            "not_listo" if gaps or view.review_state == "open" else "business_draft_not_open",
-            gaps=gaps,
+            "not_listo",
+            gaps=(waiting,) if waiting else view.listo_gaps,
             confirmable=() if waiting else view.confirmable,
         )
     if not isinstance(view.facts.kind, Known) or view.facts.kind.value != kind:
