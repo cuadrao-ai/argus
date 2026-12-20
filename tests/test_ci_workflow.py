@@ -63,7 +63,7 @@ def _classify_changed_files(*files: str) -> dict[str, str]:
         for line in result.stdout.splitlines()
         if "=" in line
         for key, value in (line.split("=", 1),)
-        if key in {"docs_only", "run_heavy", "run_marketing"}
+        if key in {"docs_only", "run_heavy", "run_web", "run_marketing"}
     }
 
 
@@ -533,31 +533,37 @@ def test_docs_only_changes_script_classifies_docs_and_code_lists() -> None:
     assert _classify_changed_files(docs_path, nested_docs) == {
         "docs_only": "true",
         "run_heavy": "false",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files(code_path) == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files(docs_path, code_path) == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files("AGENTS.md") == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files(root_markdown) == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files() == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "true",
         "run_marketing": "true",
     }
 
@@ -568,16 +574,19 @@ def test_docs_only_changes_script_treats_docs_api_as_docs_only() -> None:
     assert _classify_changed_files("docs/api/openapi.yaml") == {
         "docs_only": "true",
         "run_heavy": "false",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files(api_path) == {
         "docs_only": "true",
         "run_heavy": "false",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files("docs/PRODUCT.md", "docs/api/openapi.yaml") == {
         "docs_only": "true",
         "run_heavy": "false",
+        "run_web": "false",
         "run_marketing": "false",
     }
 
