@@ -5,7 +5,8 @@ literals. Follow relative/alias imports (including generated fixture source),
 Next pages named by script URLs, their layouts, and package build inputs. This is
 static coverage, not execution tracing: conditional imports count; computed URLs
 and computed imports still need review. Mocked API URLs do not imply execution of
-backend handlers. Run directly or through tests/test_ci_evidence_paths.py.
+backend handlers. A path without a glob must name a file that exists. Run directly
+or through tests/test_ci_evidence_paths.py.
 """
 
 from __future__ import annotations
@@ -156,6 +157,9 @@ def problems(root: Path = ROOT) -> list[str]:
         data = yaml.safe_load(workflow.read_text())
         events = data.get("on", data.get(True, {}))  # YAML 1.1 treats 'on' as true.
         patterns = events["pull_request"]["paths"]
+        for pattern in patterns:
+            if "*" not in pattern and not (root / pattern).is_file():
+                errors.append(f"{workflow.name}: path {pattern} names no file")
         for path in sorted(dependencies(root, workflow)):
             if not any(matches(path, pattern) for pattern in patterns):
                 errors.append(f"{workflow.name}: paths do not cover {path}")

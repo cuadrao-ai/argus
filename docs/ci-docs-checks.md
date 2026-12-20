@@ -59,17 +59,23 @@ pull request:
 | Changed paths | Jobs |
 | --- | --- |
 | Only `docs/`, or only the root `README.md` | docs-checks |
-| Anything else | backend-checks, frontend-checks, database-checks |
-| Also `marketing/`, `supabase/functions/`, `.github/workflows/ci.yml` or `.github/docs-only-changes.sh` | plus marketing-checks |
+| Anything else | backend-checks, frontend-test-checks, database-checks |
+| Also `web/`, `shared/`, `temp/home-setup/`, `.github/workflows/ci.yml` or `.github/docs-only-changes.sh` | plus frontend-checks |
+| Also `marketing/`, `supabase/functions/`, `shared/`, `.github/workflows/ci.yml` or `.github/docs-only-changes.sh` | plus marketing-checks |
 
-Backend and web cannot narrow: backend tests scan `git ls-files`, and a web
-test runs `git grep` over the whole checkout. database-checks holds the guest
+Backend tests and web unit tests cannot narrow: backend tests scan
+`git ls-files`, and a web unit test runs `git grep` over the whole checkout.
+frontend-checks runs lint, the build and the browser specs. It reads only
+`web/`, the linked `shared/` package and `temp/home-setup/`, which a design
+route reads. Nearly every browser spec asserts visible words, so a locale
+change runs them. database-checks holds the guest
 gates and the real-Postgres `tests/test_*_postgres.py` proofs. Its tests read
 `docs/`, `web/`, `scripts/` and `fixtures/`, so it runs with the backend. It was
 named guest-release-gates before; no branch setting requires either name.
-ci.yml defines marketing-checks and the classifier selects it, so editing either
-runs it. Marketing reads nothing else outside its package;
-[the guard](../tests/test_ci_job_selection.py) proves that against the tree.
+ci.yml defines frontend-checks and marketing-checks and the classifier selects
+them, so editing either runs both. Neither reads anything else outside its
+inputs; [the guard](../tests/test_ci_job_selection.py) proves that against the
+tree.
 
 database-checks starts a local Supabase once. The start applies every migration
 and the seed, and nothing replays them. It skips the containers no test in the

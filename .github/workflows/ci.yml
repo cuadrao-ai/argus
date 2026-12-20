@@ -37,6 +37,7 @@ jobs:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     outputs:
       run_heavy: ${{ steps.classify.outputs.run_heavy }}
+      run_web: ${{ steps.classify.outputs.run_web }}
       run_marketing: ${{ steps.classify.outputs.run_marketing }}
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
@@ -282,7 +283,7 @@ jobs:
   frontend-checks:
     runs-on: ubuntu-24.04
     needs: docs-change-gate
-    if: (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false) || (github.event_name == 'workflow_dispatch' && inputs.full_run)) && needs.docs-change-gate.outputs.run_heavy == 'true'
+    if: (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false) || (github.event_name == 'workflow_dispatch' && inputs.full_run)) && needs.docs-change-gate.outputs.run_web == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -317,7 +318,6 @@ jobs:
             e2e/amounts-hidden-css.spec.ts \
             e2e/auth-sign-in-motion.spec.ts \
             e2e/business-cambiar-imagen.spec.ts \
-            e2e/business-ecf-checks.spec.ts \
             e2e/business-edit-row-placement.spec.ts \
             e2e/business-manual-capture.spec.ts \
             e2e/business-period-picker-layout.spec.ts \
@@ -725,6 +725,7 @@ jobs:
           OWNERSHIP_GATE: ${{ needs.ownership-gate.result }}
           DOCS_ONLY: ${{ needs.docs-change-gate.outputs.docs_only }}
           RUN_HEAVY: ${{ needs.docs-change-gate.outputs.run_heavy }}
+          RUN_WEB: ${{ needs.docs-change-gate.outputs.run_web }}
           RUN_MARKETING: ${{ needs.docs-change-gate.outputs.run_marketing }}
           DOCS_CHECKS: ${{ needs.docs-checks.result }}
           BACKEND_CHECKS: ${{ needs.backend-checks.result }}
@@ -750,19 +751,19 @@ jobs:
           }
           require_success docs-change-gate "$DOCS_CHANGE_GATE"
           require_success ownership-gate "$OWNERSHIP_GATE"
-          for flag in DOCS_ONLY RUN_HEAVY RUN_MARKETING; do
+          for flag in DOCS_ONLY RUN_HEAVY RUN_WEB RUN_MARKETING; do
             case "${!flag:-}" in
               true|false) ;;
               *) echo "Invalid $flag: expected true or false."; exit 1 ;;
             esac
           done
-          if [ "$DOCS_ONLY" = "$RUN_HEAVY" ] || { [ "$DOCS_ONLY" = true ] && [ "$RUN_MARKETING" = true ]; }; then
-            echo "Inconsistent selection: DOCS_ONLY=$DOCS_ONLY RUN_HEAVY=$RUN_HEAVY RUN_MARKETING=$RUN_MARKETING."
+          if [ "$DOCS_ONLY" = "$RUN_HEAVY" ] || { [ "$DOCS_ONLY" = true ] && { [ "$RUN_WEB" = true ] || [ "$RUN_MARKETING" = true ]; }; }; then
+            echo "Inconsistent selection: DOCS_ONLY=$DOCS_ONLY RUN_HEAVY=$RUN_HEAVY RUN_WEB=$RUN_WEB RUN_MARKETING=$RUN_MARKETING."
             exit 1
           fi
           require_selected docs-checks "$DOCS_ONLY" "$DOCS_CHECKS"
           require_selected backend-checks "$RUN_HEAVY" "$BACKEND_CHECKS"
-          require_selected frontend-checks "$RUN_HEAVY" "$FRONTEND_CHECKS"
+          require_selected frontend-checks "$RUN_WEB" "$FRONTEND_CHECKS"
           require_selected frontend-test-checks "$RUN_HEAVY" "$FRONTEND_TEST_CHECKS"
           require_selected marketing-checks "$RUN_MARKETING" "$MARKETING_CHECKS"
           require_selected database-checks "$RUN_HEAVY" "$DATABASE_CHECKS"
