@@ -163,29 +163,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const [unavailable, setUnavailable] = useState(false);
   const [operation, setOperation] = useState<Operation>({ kind: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
-  const moreActions = useDossierMoreActions({
-    dossier, onChanged: setDossier, onProblem: setProblem, initialPreview: origin?.confirmDelete === true,
-    onNoteUnavailable: () => { setUnavailable(true); setDossier(null); },
-    onNoteSaved: (saved) => { setDossier(saved); setUnavailable(false); changed(["lists", "notes", "record"]); },
-    target: canDelete && dossier ? {
-      id: draftId,
-      name: title,
-      merchant: dossier.facts.counterparty.value,
-      family: documentFamily(dossier.document_type),
-      date: dossier.facts.occurred_on.value,
-      amount: dossier.facts.amount.value,
-      currency: dossier.facts.currency.value,
-      filename: dossier.origin?.filename ?? null,
-      partCount: dossier.parts?.length,
-      state: dossier.bandeja_group?.label ? t(`business.bandeja.label.${dossier.bandeja_group.label}`) : null,
-      accepted: dossier.review_state === "accepted",
-      receipt: original ? { id: original.connection_id, preview_media_type: original.preview_media_type } : undefined,
-    } : null,
-  });
-  const {
-    deletion, parts: partActions, marks, markBusy, typeConfirmation, confirmRetype, scopeReady,
-    captureOpen, setCaptureOpen, captureRetained, capturePending, captureDialog, startNote,
-  } = moreActions;
   const [fields, setFields] = useState<DgiiFields | null>(() => cache.kept<DgiiFields>(DGII_FIELDS) ?? null);
   const [fieldsFailed, setFieldsFailed] = useState(false);
   const [fieldsAttempt, setFieldsAttempt] = useState(0);
@@ -294,14 +271,40 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const rows = useReviewRows({ dossier, autosave });
   const amountsPreview = useAmountsPreview(dossier, rows.rows, source.previewAmounts);
   const dirty = rows.unsaved.length > 0;
-  const holdsEdits = dirty || fiscalDirty || noteDirty || captureRetained;
+  const editing = dirty || fiscalDirty || noteDirty;
+  const [annotationBusy, setAnnotationBusy] = useState(false);
   const refreshing = checking === "refresh";
 
   // An approval Aceptar y siguiente sent from this record is still out: nothing here may accept or edit it again, so
   // every write's guard below includes it.
   const acceptOut = useAcceptOut(draftId);
+  const busy = annotationBusy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving" || acceptOut;
+  const moreActions = useDossierMoreActions({
+    dossier, busy: busy || editing || fiscalBusy, onChanged: setDossier, onProblem: setProblem, initialPreview: origin?.confirmDelete === true,
+    onNoteUnavailable: () => { setUnavailable(true); setDossier(null); },
+    onNoteSaved: (saved) => { setDossier(saved); setUnavailable(false); changed(["lists", "notes", "record"]); },
+    target: canDelete && dossier ? {
+      id: draftId,
+      name: title,
+      merchant: dossier.facts.counterparty.value,
+      family: documentFamily(dossier.document_type),
+      date: dossier.facts.occurred_on.value,
+      amount: dossier.facts.amount.value,
+      currency: dossier.facts.currency.value,
+      filename: dossier.origin?.filename ?? null,
+      partCount: dossier.parts?.length,
+      state: dossier.bandeja_group?.label ? t(`business.bandeja.label.${dossier.bandeja_group.label}`) : null,
+      accepted: dossier.review_state === "accepted",
+      receipt: original ? { id: original.connection_id, preview_media_type: original.preview_media_type } : undefined,
+    } : null,
+  });
+  const {
+    deletion, parts: partActions, marks, markBusy, typeConfirmation, confirmRetype, scopeReady,
+    captureOpen, setCaptureOpen, captureRetained, capturePending, captureDialog, startNote,
+  } = moreActions;
+  const holdsEdits = editing || captureRetained;
   const annotationBlocked = markBusy || dirty || fiscalDirty || fiscalBusy || autosave.busy || autosave.failed || duplicateBusy || checking !== null || capturePending || captureOpen || settling || deletion.busy || operation.kind !== "idle" || acceptOut;
-  const annotations = useDossierAnnotations(dossier, annotationBlocked, setDossier, loadFailed,
+  const annotations = useDossierAnnotations(dossier, annotationBlocked, setAnnotationBusy, setDossier, loadFailed,
     error => setProblem({ text: t("business.dossier.supporting.restore_error"), reference: referenceCode(error) }));
   const jumpList = useJumpRows(receiptIds);
   const heldRows = useHeldRows();
@@ -317,18 +320,18 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
 
   const receiptId = receipt?.id;
   useEffect(() => {
-    if (!holdsEdits && !annotations.busy) return;
+    if (!holdsEdits && !annotationBusy) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     const release = guardPanel((next, proceed) => {
       const same = next.kind === "draft" ? next.draftId === draftId : next.kind === "receipt" && next.receiptId === receiptId;
-      if (annotations.busy) return;
+      if (annotationBusy) return;
       if (same) proceed();
       else setLeaving({ proceed });
     });
     releaseGuard.current = release;
     return () => { window.removeEventListener("beforeunload", warn); release(); };
-  }, [annotations.busy, draftId, guardPanel, holdsEdits, receiptId]);
+  }, [annotationBusy, draftId, guardPanel, holdsEdits, receiptId]);
 
   const settle = async () => {
     if (!dossier || settling || inFlight.current) return;
@@ -389,7 +392,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     acceptWasOut.current = acceptOut;
   }, [acceptOut]);
 
-  const approvalHeld = () => !dossier?.approval_action || annotations.busy || inFlight.current || duplicateBusy || fiscalBusy || holdsEdits || autosave.busy || autosave.failed || operation.kind !== "idle" || acceptOut;
+  const approvalHeld = () => !dossier?.approval_action || annotationBusy || inFlight.current || duplicateBusy || fiscalBusy || holdsEdits || autosave.busy || autosave.failed || operation.kind !== "idle" || acceptOut;
   const approvalBody = (request: ApprovalSend, current: BusinessDossier) => {
     const approval = current.approval_action!;
     const options = { acceptGaps: request.acceptGaps, suggestions: approval === "record_expense" ? request.suggestions : undefined };
@@ -542,14 +545,13 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const recorded = dossier.review_state === "accepted";
   // The server names the approve action; without one there is nothing this screen may approve.
   const supportedKind = Boolean(dossier.approval_action);
-  const settled = !dossier.deleted && !annotations.busy && !duplicateBusy && !capturePending && !captureOpen && !fiscalBusy && !markBusy && !settling && !deletion.busy && operation.kind === "idle" && dossier.approval_result?.status !== "outcome_unknown";
+  const settled = !dossier.deleted && !annotationBusy && !duplicateBusy && !capturePending && !captureOpen && !fiscalBusy && !markBusy && !settling && !deletion.busy && operation.kind === "idle" && dossier.approval_result?.status !== "outcome_unknown";
   const mutable = settled && !fiscalDirty && !refreshing && !acceptOut;
   const canPrepare = dossier.capabilities.includes("prepare");
   const canApprove = dossier.capabilities.includes("approve");
   const line = approvalLine(canApprove, canPrepare);
   const viewableFiles = annotations.readFile ? files.filter(file => dossier.retained_source_ids.includes(file.source_id) && receiptFilePurpose(chosen, file.preview_media_type)) : [];
   const viewed = pickedFile === undefined ? viewableFiles[0] : viewableFiles.find(file => file.source_id === pickedFile);
-  const busy = annotations.busy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving" || acceptOut;
   const saveHolds = autosave.busy || autosave.failed || holdsEdits;
   const reviewing = dossier.review_state === "open" && !dossier.deleted;
   const canReviewApproval = reviewing && mutable && !saveHolds && checking === null;
@@ -801,7 +803,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
           <ReceiptReadPurchases dossier={dossier} busy={settling || busy} onSettle={canApprove ? settle : undefined} />
         </> },
         { key: "fiscal", content: <FiscalDeclarationEditor key={`${dossier.draft_id}-${dossier.version}`} dossier={dossier} fields={fields} disabled={busy || dirty || capturePending || captureOpen || markBusy || settling || deletion.busy} reviewFiscal={source.reviewFiscal} previewLinks={source.previewAmounts} montosCalculated={amountsPreview?.dgii_calculated} onBusy={setFiscalBusy} onDirty={trackFiscalEdits} onChanged={(value) => { setDossier(value); changed(RECORD_SAVED); }} /> },
-        { key: "detalles", content: <DossierDetails entryVisit={entry.visit} dossier={dossier} detailsCard={detailsCard} selectedSupportingSourceId={viewed?.source_id} receiptLimits={records.workspace?.receipt_limits} busy={annotations.busy || annotationBlocked}
+        { key: "detalles", content: <DossierDetails entryVisit={entry.visit} dossier={dossier} detailsCard={detailsCard} selectedSupportingSourceId={viewed?.source_id} receiptLimits={records.workspace?.receipt_limits} busy={annotationBusy || annotationBlocked}
           onSaveNote={annotations.onSaveNote} onNoteDirty={setNoteDirty} onAppend={annotations.onAppend} onUnlink={removeFile} onRestore={annotations.onRestore}
           viewableFiles={viewableFiles} onViewFile={sourceId => { pickFile(sourceId); if (!tray || tray.narrow) setTab("documento"); }} /> },
         { key: "historial", content: <ReceiptHistory documentOrigin={dossier.document_origin} onParent={id => openPanel({ kind: "draft", draftId: id, list: "inbox" })} origin={dossier.origin} supportingFiles={files} documentType={dossier.document_type} history={dossier.history} accounts={accounts} sources={dossier.sources} approval={dossier.approval_result} dgiiFields={fields} salePaymentForms={dossier.sale_payment?.options} /> },

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import BottomSheet from "@/components/ui/BottomSheet";
+import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { quietButtonClass } from "../business-ui";
 import styles from "./business-notifications.module.css";
@@ -133,6 +134,7 @@ export default function BusinessNotifications({ businessId, businessName, previe
   }, [open, live.load, live.items, markRead]);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const emptyHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -160,6 +162,7 @@ export default function BusinessNotifications({ businessId, businessName, previe
     onEscape: close,
     onOutsidePointerDown: dismiss,
   });
+  useFloatingLayer(open && !isBelowTablet, triggerRef, popoverRef, { align: "end", onHidden: dismiss });
   useEffect(() => { if (open && !isBelowTablet && !linked) closeRef.current?.focus(); }, [open, isBelowTablet, linked]);
 
   useEffect(() => {
@@ -225,7 +228,7 @@ export default function BusinessNotifications({ businessId, businessName, previe
         {waiting ? <><span key={live.arrivals} aria-hidden="true" data-testid="business-notifications-dot" data-arrived={live.arrivals > popped ? "" : undefined} className={styles.bellDot} /><span id={unreadId} className="sr-only">{t("business.notifications.unread_count", { count: waiting })}</span></> : null}
       </button>
     </Tooltip>
-    {open && !isBelowTablet ? <div id={panelId} role="dialog" aria-labelledby={titleId} data-testid="business-notifications-popover" className={`${styles.popover} absolute right-0 top-full z-[70] mt-2 rounded-surface border border-[#DCE0DA] bg-[var(--cuadrao-menu-surface)] text-[#172b26] dark:border-white/10 dark:text-white`}>
+    {open && !isBelowTablet ? <div ref={popoverRef} id={panelId} role="dialog" aria-labelledby={titleId} popover="manual" data-floating-layer="" data-testid="business-notifications-popover" className={`${styles.popover} rounded-surface border border-[#DCE0DA] bg-[var(--cuadrao-menu-surface)] text-[#172b26] dark:border-white/10 dark:text-white`}>
       <div className={styles.heading}>
         <h2 id={titleId} className="flex-1 text-[16px] font-semibold">{title}</h2>
         {notices.length ? markAll : null}

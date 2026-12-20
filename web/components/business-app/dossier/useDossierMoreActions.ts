@@ -12,8 +12,9 @@ import { useBusiness } from "../BusinessWorkspace";
 import { useManualCaptureDialog } from "../ManualCaptureDialog";
 import { useReceiptPartActions } from "./ReceiptPartActions";
 
-export function useDossierMoreActions({ dossier, target, initialPreview, onChanged, onProblem, onNoteUnavailable, onNoteSaved }: {
+export function useDossierMoreActions({ dossier, busy, target, initialPreview, onChanged, onProblem, onNoteUnavailable, onNoteSaved }: {
   dossier: BusinessDossier | null;
+  busy: boolean;
   target: DeleteDocumentTarget | null;
   initialPreview: boolean;
   onChanged: (dossier: BusinessDossier) => void;
@@ -44,12 +45,12 @@ export function useDossierMoreActions({ dossier, target, initialPreview, onChang
     confirmation?.answer(go);
     setConfirmation(null);
   };
-  const marks = useReceiptMarksActions({ dossier, onBusyChange: setMarkBusy, onChanged, onProblem, retype: { confirm: confirmRetype } });
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureTarget, setCaptureTarget] = useState<BusinessCaptureInput["draft"]>();
   const [captureRevision, setCaptureRevision] = useState<number>();
   const [captureRetained, setCaptureRetained] = useState(false);
   const [capturePending, setCapturePending] = useState(false);
+  const marks = useReceiptMarksActions({ dossier, busy: busy || captureRetained, onBusyChange: setMarkBusy, onChanged, onProblem, retype: { confirm: confirmRetype } });
   const startNote = () => {
     if (!dossier) return;
     setCaptureTarget({ draft_id: dossier.draft_id, version: dossier.version });

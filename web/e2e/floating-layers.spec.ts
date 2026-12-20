@@ -422,3 +422,33 @@ test("Más recovery: Agregar otra parte keeps the upload failure and retry", asy
   expect(keys[0]).toBeTruthy();
   expect(keys[1]).toBe(keys[0]);
 });
+
+for (const mark of ["personal", "sale"] as const) {
+  test(`Más Undo: starting an unsaved date edit retires ${mark}`, async ({ page }) => {
+    test.skip(!["drawer", "phone"].includes(test.info().project.name), "Use the two widths with least room for the menu.");
+    const draft = dossierFixtureIds.fiscalDeclared;
+    let writes = 0;
+    await open(page, draft, { override: (parts, route, source) => {
+      const request = route.request();
+      const action = mark === "sale" ? "review" : "personal";
+      if (parts.join("/") !== `drafts/${draft}/${action}` || request.method() === "GET") return;
+      writes++;
+      const { version, document_type, personal } = request.postDataJSON();
+      return mark === "sale" ? source.setDocumentType(draft, version, document_type) : source.markPersonal(draft, version, personal, "test-mark");
+    } });
+    await moreTrigger(page).click();
+    await page.getByTestId(`receipt-mark-${mark}`).click();
+    if (mark === "sale") await page.getByRole("alertdialog").getByRole("button", { name: "Guardar" }).click();
+    if (await morePopup(page).isVisible()) await page.keyboard.press("Escape");
+    const undo = page.getByTestId("toast-viewport").getByRole("button", { name: "Deshacer" });
+    await expect(undo).toBeVisible();
+    const dateRow = facts(page, "occurred_on");
+    await dateRow.locator("[data-row-value]").click();
+    await dateRow.locator("input").fill("04/01/2021");
+    await expect(dateRow.locator("input")).toHaveValue("04/01/2021");
+    await expect(undo).toHaveCount(0);
+    await dateRow.locator("input").blur();
+    await page.keyboard.press("Control+z");
+    expect(writes).toBe(1);
+  });
+}
