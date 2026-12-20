@@ -13,7 +13,8 @@ directly or through a ``package.json`` script, and that command selects the spec
 - The config selects the spec through ``testDir``, ``testMatch`` and ``testIgnore``.
   Each must be a string literal or a list of string literals. Anything else fails
   the check, because this script cannot read it.
-- Positional arguments filter by file path, as in Playwright.
+- Positional arguments filter by file path, as in Playwright. A filter that
+  selects no spec fails the check: it names a spec that does not exist.
 
 A config is run when such a command uses it. Shell scripts that a step calls are
 not followed. There is no allowlist: run the spec in CI or delete it.
@@ -268,7 +269,15 @@ def problems(root: Path) -> list[str]:
             chosen[config] = selection(root, config)
         except UnreadableConfig as error:
             found.append(str(error))
-    for spec in specs(root):
+    every_spec = specs(root)
+    for run in runs:
+        for item in run.filters:
+            narrowed = Run(run.config, (item,))
+            if run.config in chosen and not any(
+                selects(root, narrowed, chosen[run.config], spec) for spec in every_spec
+            ):
+                found.append(f"{item}: a workflow runs this spec, but it does not exist")
+    for spec in every_spec:
         if not any(
             run.config in chosen and selects(root, run, chosen[run.config], spec) for run in runs
         ):

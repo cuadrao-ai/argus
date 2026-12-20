@@ -24,7 +24,7 @@ DOCS_READING_TESTS_SCRIPT = ROOT / ".github" / "docs-reading-tests.sh"
 RUNBOOK_PATH = ROOT / "docs" / "PRIVATE_LAUNCH_RUNBOOK.md"
 FAKE = Faker()
 
-_HEAVY_CI_JOBS = ("backend-shards", "frontend-checks", "frontend-test-shards")
+_HEAVY_CI_JOBS = ("backend-shards", "frontend-test-shards")
 MARKETING_RUNBOOK_PATH = ROOT / "docs" / "runbooks" / "cuadrao-marketing-launch.md"
 # A push or a ready pull request runs the full CI; the scheduled and manual
 # probe runs only the latest-CLI real-Postgres leg.
@@ -63,7 +63,7 @@ def _classify_changed_files(*files: str) -> dict[str, str]:
         for line in result.stdout.splitlines()
         if "=" in line
         for key, value in (line.split("=", 1),)
-        if key in {"docs_only", "run_heavy", "run_marketing"}
+        if key in {"docs_only", "run_heavy", "run_web", "run_marketing"}
     }
 
 
@@ -473,6 +473,7 @@ def test_ci_aggregator_requires_all_active_quality_jobs() -> None:
     assert aggregator_env["RUN_HEAVY"] == (
         "${{ needs.docs-change-gate.outputs.run_heavy }}"
     )
+    assert aggregator_env["RUN_WEB"] == "${{ needs.docs-change-gate.outputs.run_web }}"
     assert aggregator_env["RUN_MARKETING"] == (
         "${{ needs.docs-change-gate.outputs.run_marketing }}"
     )
@@ -492,7 +493,7 @@ def test_ci_aggregator_requires_all_active_quality_jobs() -> None:
     assert "require_success_or_skipped" not in aggregator_run
     assert 'require_selected docs-checks "$DOCS_ONLY"' in aggregator_run
     assert 'require_selected backend-checks "$RUN_HEAVY"' in aggregator_run
-    assert 'require_selected frontend-checks "$RUN_HEAVY"' in aggregator_run
+    assert 'require_selected frontend-checks "$RUN_WEB"' in aggregator_run
     assert 'require_selected frontend-test-checks "$RUN_HEAVY"' in aggregator_run
     assert 'require_selected marketing-checks "$RUN_MARKETING"' in aggregator_run
     assert 'require_selected database-checks "$RUN_HEAVY"' in aggregator_run
@@ -532,31 +533,37 @@ def test_docs_only_changes_script_classifies_docs_and_code_lists() -> None:
     assert _classify_changed_files(docs_path, nested_docs) == {
         "docs_only": "true",
         "run_heavy": "false",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files(code_path) == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files(docs_path, code_path) == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files("AGENTS.md") == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files(root_markdown) == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files() == {
         "docs_only": "false",
         "run_heavy": "true",
+        "run_web": "true",
         "run_marketing": "true",
     }
 
@@ -567,16 +574,19 @@ def test_docs_only_changes_script_treats_docs_api_as_docs_only() -> None:
     assert _classify_changed_files("docs/api/openapi.yaml") == {
         "docs_only": "true",
         "run_heavy": "false",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files(api_path) == {
         "docs_only": "true",
         "run_heavy": "false",
+        "run_web": "false",
         "run_marketing": "false",
     }
     assert _classify_changed_files("docs/PRODUCT.md", "docs/api/openapi.yaml") == {
         "docs_only": "true",
         "run_heavy": "false",
+        "run_web": "false",
         "run_marketing": "false",
     }
 
@@ -715,6 +725,7 @@ def test_pull_request_heavy_jobs_use_the_shared_docs_change_gate() -> None:
 
     assert gate["if"] == f"{_DRAFT_OR_PUSH} || {_LATEST_CLI_PROBE}"
     assert gate["outputs"]["run_heavy"] == "${{ steps.classify.outputs.run_heavy }}"
+    assert gate["outputs"]["run_web"] == "${{ steps.classify.outputs.run_web }}"
     assert gate["outputs"]["run_marketing"] == (
         "${{ steps.classify.outputs.run_marketing }}"
     )
@@ -767,6 +778,12 @@ def test_pull_request_heavy_jobs_use_the_shared_docs_change_gate() -> None:
         job = jobs[job_name]
         assert _job_needs(job) == ["docs-change-gate"]
         assert job["if"] == heavy_if
+    web = jobs["frontend-checks"]
+    assert _job_needs(web) == ["docs-change-gate"]
+    assert web["if"] == (
+        f"({_DRAFT_OR_PUSH} || {_FULL_RUN}) && "
+        "needs.docs-change-gate.outputs.run_web == 'true'"
+    )
     marketing = jobs["marketing-checks"]
     assert _job_needs(marketing) == ["docs-change-gate"]
     assert marketing["if"] == (

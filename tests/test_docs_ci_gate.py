@@ -101,59 +101,72 @@ def test_selector_propagates_search_failure(selector_repo):
     assert result.returncode != 0
 
 
-@pytest.mark.parametrize("flag", ["", "TRUE", "False", "0", "true ", "unexpected"])
-def test_aggregate_rejects_invalid_flag(tmp_path, flag):
-    assert aggregate(tmp_path, flag).returncode != 0
-
-
-HEAVY_JOBS = {
-    "BACKEND_CHECKS",
-    "FRONTEND_CHECKS",
-    "FRONTEND_TEST_CHECKS",
-    "MARKETING_CHECKS",
-    "DATABASE_CHECKS",
+FLAGS = ("DOCS_ONLY", "RUN_HEAVY", "RUN_WEB", "RUN_MARKETING")
+GATES = {"DOCS_CHANGE_GATE", "OWNERSHIP_GATE"}
+SELECTED_BY = {
+    "DOCS_CHECKS": "DOCS_ONLY",
+    "BACKEND_CHECKS": "RUN_HEAVY",
+    "FRONTEND_CHECKS": "RUN_WEB",
+    "FRONTEND_TEST_CHECKS": "RUN_HEAVY",
+    "MARKETING_CHECKS": "RUN_MARKETING",
+    "DATABASE_CHECKS": "RUN_HEAVY",
+}
+SELECTIONS = {
+    "docs-only": dict(zip(FLAGS, ("true", "false", "false", "false"), strict=True)),
+    "web": dict(zip(FLAGS, ("false", "true", "true", "true"), strict=True)),
+    "no-web": dict(zip(FLAGS, ("false", "true", "false", "true"), strict=True)),
 }
 
 
-def selected(job, flag):
-    """A docs-only run selects docs-checks; any other run selects every heavy job."""
-    return job in {"DOCS_CHANGE_GATE", "OWNERSHIP_GATE"} or (
-        job == "DOCS_CHECKS" if flag == "true" else job in HEAVY_JOBS
-    )
+def selected(job, flags):
+    return job in GATES or flags[SELECTED_BY[job]] == "true"
 
 
-def aggregate(tmp_path, flag="true", **overrides):
+def aggregate(tmp_path, selection="docs-only", **overrides):
     step = WORKFLOW["jobs"]["ci"]["steps"][0]
+    flags = SELECTIONS[selection]
+    assert set(step["env"]) == set(FLAGS) | GATES | set(SELECTED_BY), (
+        "the ci step reads an input this helper does not set"
+    )
     env = {
-        key: "success" if selected(key, flag) else "skipped"
-        for key in step["env"]
+        job: "success" if selected(job, flags) else "skipped"
+        for job in GATES | set(SELECTED_BY)
     }
-    heavy = "false" if flag == "true" else "true"
-    env.update(DOCS_ONLY=flag, RUN_HEAVY=heavy, RUN_MARKETING=heavy, **overrides)
+    env.update(flags, **overrides)
     return bash(step["run"], tmp_path, env)
 
 
-@pytest.mark.parametrize("flag", ["true", "false"])
-@pytest.mark.parametrize(
-    "job",
-    [
-        "DOCS_CHANGE_GATE",
-        "OWNERSHIP_GATE",
-        "DOCS_CHECKS",
-        "BACKEND_CHECKS",
-        "FRONTEND_CHECKS",
-        "FRONTEND_TEST_CHECKS",
-        "MARKETING_CHECKS",
-        "DATABASE_CHECKS",
-    ],
-)
+@pytest.mark.parametrize("selection", SELECTIONS)
+def test_aggregate_passes_each_selection(tmp_path, selection):
+    result = aggregate(tmp_path, selection)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("key", FLAGS)
+@pytest.mark.parametrize("value", ["", "TRUE", "False", "0", "true ", "unexpected"])
+def test_aggregate_rejects_invalid_flag(tmp_path, key, value):
+    result = aggregate(tmp_path, "web", **{key: value})
+    assert result.returncode != 0
+    assert f"Invalid {key}" in result.stdout
+
+
+@pytest.mark.parametrize("selection", SELECTIONS)
+@pytest.mark.parametrize("job", sorted(GATES | set(SELECTED_BY)))
 @pytest.mark.parametrize("state", ["success", "failure", "cancelled", "skipped"])
-def test_aggregate_preserves_dependency_policy(tmp_path, flag, job, state):
+def test_aggregate_preserves_dependency_policy(tmp_path, selection, job, state):
     # Only an unselected job may skip; failure and cancellation never pass.
-    required = selected(job, flag)
+    required = selected(job, SELECTIONS[selection])
     expected = state == "success" or (state == "skipped" and not required)
-    result = aggregate(tmp_path, flag, **{job: state})
+    result = aggregate(tmp_path, selection, **{job: state})
     assert (result.returncode == 0) == expected, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("selection,required", [("web", True), ("no-web", False)])
+def test_aggregate_requires_frontend_checks_only_when_run_web(
+    tmp_path, selection, required
+):
+    result = aggregate(tmp_path, selection, FRONTEND_CHECKS="skipped")
+    assert (result.returncode != 0) == required, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("output,status", [("", 0), ("tests/test_partial.py\n", 2)])
@@ -184,14 +197,15 @@ def test_workflow_stops_before_pytest_on_empty_or_failed_selection(
     assert aggregate(tmp_path, DOCS_CHECKS="failure").returncode != 0
 
 
-def test_aggregate_rejects_missing_flag(tmp_path, monkeypatch):
-    monkeypatch.delenv("DOCS_ONLY", raising=False)
+@pytest.mark.parametrize("key", FLAGS)
+def test_aggregate_rejects_missing_flag(tmp_path, monkeypatch, key):
+    monkeypatch.delenv(key, raising=False)
     step = WORKFLOW["jobs"]["ci"]["steps"][0]
-    env = {key: "success" for key in step["env"] if key != "DOCS_ONLY"}
-    env.update(RUN_HEAVY="true", RUN_MARKETING="true")
+    env = {name: "success" for name in step["env"] if name not in FLAGS}
+    env.update({name: value for name, value in SELECTIONS["web"].items() if name != key})
     result = bash(step["run"], tmp_path, env)
     assert result.returncode != 0
-    assert "Invalid DOCS_ONLY" in result.stdout
+    assert f"Invalid {key}" in result.stdout
 
 
 def test_folder_selection_obeys_pytest_exclusions(selector_repo):
