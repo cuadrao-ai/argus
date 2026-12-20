@@ -182,7 +182,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     return { ...start, request: singleCurrency(start.request) };
   });
   const searchTransport = useMemo(() => reportSearchTransport(transport ?? liveReportingTransport), [transport]);
-  const { controller, state } = useBusinessReport(scope, restored.request, searchTransport);
+  const { controller, state } = useBusinessReport(scope, restored, searchTransport);
   const answer = state.load.kind === "ready" ? state.load.answer : undefined;
   const currentFormat = state.request.schema_version === 2;
   const periodKey = JSON.stringify([state.request.filters.period, state.request.filters.record_families]);
@@ -224,13 +224,12 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
       if (url.searchParams.get("report_scope") !== scopeKey) return;
       const next = restoreReportLocation(url.searchParams);
       clearFiscal();
-      controller.rememberAnchor(next.anchor);
-      void controller.load(singleCurrency(next.request));
+      focused.current = null;
+      void controller.load(singleCurrency(next.request), next);
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, [controller, scopeKey, clearFiscal, singleCurrency]);
-  useEffect(() => { controller.rememberAnchor(restored.anchor); }, [controller, restored.anchor]);
   const deletedDraftId = panel.kind === "transactions" ? panel.deletedDraftId : undefined;
   const clearedByDelete = deletedDraftId !== undefined && state.anchor !== null
     && [answer, scopeData?.answer].some((report) => report?.items.some((row) => row.draft_id === deletedDraftId && row.row_id === state.anchor));
@@ -257,8 +256,8 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   // A first-version answer from a server that has the current format is asked again in it, so it is not the answer yet.
   const upgrading = state.load.kind === "ready" && state.request.schema_version === 1 && Boolean(state.load.answer.overview && state.load.answer.effective_sort);
   useEffect(() => {
-    if (upgrading) void controller.load(currentReportRequest(state.request));
-  }, [controller, upgrading, state.request]);
+    if (upgrading) void controller.load(currentReportRequest(state.request), { anchor: state.anchor });
+  }, [controller, upgrading, state.request, state.anchor]);
   const recipe = (patch: Partial<ReportRequest>, push = true) => {
     if (patch.filters && patch.filters.ready !== state.request.filters.ready) clearFiscal();
     load(singleCurrency(reportRequestSchema.parse({ ...state.request, ...patch, page: 1 })), push);
@@ -404,10 +403,10 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const skeletonShown = skeletonPending && (tableWaited || firstLoadShown === true);
   useEffect(() => { if (!firstWait) onFirstLoad?.(); }, [firstWait, onFirstLoad]);
   useEffect(() => {
-    if (panel.kind !== "transactions" || state.load.kind !== "ready" || firstWait || !state.anchor || focused.current === state.anchor) return;
+    if (panel.kind !== "transactions" || state.load.kind !== "ready" || upgrading || firstWait || !state.anchor || focused.current === state.anchor) return;
     focused.current = state.anchor;
     (rowNodes.current.get(state.anchor) ?? screen.current)?.focus();
-  }, [panel.kind, state.load, state.anchor, firstWait]);
+  }, [panel.kind, state.load, state.anchor, firstWait, upgrading]);
   const emptyContent = <div className={cardClass}>{probeResult === "filters" ? (
     <EmptyState kind="filtered" title={t(`${EMPTY_COPY}.filters.title`)} body={t(`${EMPTY_COPY}.filters.body`)}
       action={{ label: t("business.transactions.layout.clear"), run: () => applyFilters(emptyPreviewFilters(filters.amount.currency)) }} />

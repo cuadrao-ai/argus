@@ -179,7 +179,9 @@ test("canonical filters normalize legacy all families and keep one currency", ()
 });
 
 test("saved views persist only recipes, rename with versions, restore page one and delete", async () => {
+  window.history.replaceState(null, "", "?report_row=draft:previous-screen");
   const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"] }, sort: "amount_desc" }) });
+  assert.equal(new URLSearchParams(window.location.search).get("report_row"), null, "an explicit starting request does not take the address anchor");
   await page.click(document.querySelector('button[aria-label="Última página"]'));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "3");
   await page.click(page.button("Vistas")); await page.click(page.button("Guardar vista actual"));
@@ -189,9 +191,13 @@ test("saved views persist only recipes, rename with versions, restore page one a
   assert.equal(saved.schema_version, 2); assert.ok(saved.presentation); assert.equal(saved.page_size, 25); assert.equal(saved.page, undefined); assert.equal(saved.totals, undefined);
   await page.type(document.querySelector('input[type="search"]')!, "pena");
   await page.settle(() => document.querySelectorAll("tbody tr").length === 1);
+  const row = document.querySelector("tbody tr[data-record-key]");
+  await page.click(row);
+  assert.equal(new URLSearchParams(window.location.search).get("report_row"), row?.getAttribute("data-record-key"));
   await page.click(page.button("Vistas")); await page.click(viewRowInOpenMenu("Mi vista"));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "1" && document.querySelectorAll("tbody tr").length === 25);
   assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')!.value, "");
+  assert.equal(new URLSearchParams(window.location.search).get("report_row"), null, "selecting a saved view changes the list, not the focus");
   await page.click(page.button("Vistas: Mi vista")); await page.click(page.button("Renombrar Mi vista"));
   await page.type(document.querySelector('input[maxlength="120"]')!, "Mi vista nueva"); await page.click(page.button("Guardar nombre"));
   await page.settle(() => page.fixture.views[0].version === 2);

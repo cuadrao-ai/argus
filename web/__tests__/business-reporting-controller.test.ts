@@ -138,6 +138,22 @@ describe("Business report controller", () => {
     expect(requests).toBe(1);
   });
 
+  test("a destination publishes its request and anchor together, including an explicit empty anchor", async () => {
+    const initial = defaultReportRequest();
+    const controller = createBusinessReportController(scope, initial, transport());
+    controller.rememberAnchor("draft:old");
+    const observed: [number, string | null][] = [];
+    const stop = controller.subscribe(() => {
+      const { request, anchor } = controller.getSnapshot();
+      observed.push([request.page, anchor]);
+    });
+    await controller.load({ ...initial, page: 2 }, { anchor: "draft:destination" });
+    expect(observed).toEqual([[2, "draft:destination"], [2, "draft:destination"]]);
+    await controller.load(controller.getSnapshot().request, { anchor: null });
+    expect(controller.getSnapshot().anchor).toBeNull();
+    stop();
+  });
+
   test("a same-request refresh does not declare the absent focus row gone", async () => {
     const controller = createBusinessReportController(scope, undefined, transport());
     await controller.load();

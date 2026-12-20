@@ -1,16 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createBusinessReportHttpFixture } from "../__tests__/fixtures/business-report-http-fixture";
-import { defaultReportRequest } from "../lib/business-reporting-wire";
+import { createBusinessReportHttpFixture, fixtureId } from "../__tests__/fixtures/business-report-http-fixture";
+import { defaultReportRequest, reportLocation } from "../lib/business-reporting-wire";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
 import { atMidMonth, installReceiptBusiness } from "./support/business-receipt-fixture";
 
 const stale = "draft:stale-list-anchor";
 const ready = dossierFixtureIds.ready;
+const anchor = `draft:${ready}`;
 const toast = (page: Page) => page.getByTestId("toast");
 
-async function setup(page: Page, removed = false) {
+async function setup(page: Page, removed = false, rowId?: string) {
   const reports = createBusinessReportHttpFixture();
-  const selected = reports.records.find(row => row.family === "purchase" && row.report_date === "2026-10-20")!;
+  const selected = reports.records.find(row => rowId ? row.row_id === rowId : row.family === "purchase" && row.report_date === "2026-10-20")!;
   selected.draft_id = ready;
   selected.row_id = `draft:${ready}`;
   selected.note = "Verificar la orden de compra.";
@@ -77,6 +78,47 @@ for (const step of ["page", "filter", "sort"] as const) {
     }
   });
 }
+
+// A DOP purchase in the second page of the report fixture.
+const pageTwoRow = `draft:${fixtureId(55)}`;
+
+test("Back restores the page-two anchor and Forward returns to page one without it", async ({ page }) => {
+  await setup(page, false, pageTwoRow);
+  await page.goto("/biz?view=transactions");
+  const pagination = page.getByTestId("records-pagination");
+  await page.getByRole("button", { name: "Página siguiente", exact: true }).click();
+  await expect(pagination).toHaveAttribute("data-page", "2");
+  const row = page.locator(`[data-record-key="${anchor}"]`);
+  await row.click();
+  const drawer = page.getByTestId("side-drawer");
+  await drawer.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await page.getByRole("button", { name: "Página anterior", exact: true }).click();
+  await expect(pagination).toHaveAttribute("data-page", "1");
+  await expect(page).not.toHaveURL(/report_row=/);
+
+  await page.goBack();
+  await expect(pagination).toHaveAttribute("data-page", "2");
+  await expect(page).toHaveURL(/report_row=/);
+  await expect(row).toBeFocused();
+  await expect(toast(page)).toHaveCount(0);
+
+  await page.goForward();
+  await expect(pagination).toHaveAttribute("data-page", "1");
+  await expect(page).not.toHaveURL(/report_row=/);
+  await expect(toast(page)).toHaveCount(0);
+});
+
+test("a legacy Registros link keeps its page and anchor through the first load", async ({ page }) => {
+  await setup(page, false, pageTwoRow);
+  const request = { ...defaultReportRequest(), page: 2 };
+  await page.goto(`/biz?view=transactions&${reportLocation(request, anchor)}`);
+  await expect(page.getByTestId("records-pagination")).toHaveAttribute("data-page", "2");
+  await expect(page).toHaveURL(/report_row=/);
+  await expect(page.locator(`[data-record-key="${anchor}"]`)).toBeFocused();
+  await expect(toast(page)).toHaveCount(0);
+});
 
 test("editing the open record out of a filtered list keeps the dossier open", async ({ page }) => {
   await setup(page);

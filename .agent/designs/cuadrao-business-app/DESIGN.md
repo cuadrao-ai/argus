@@ -2414,7 +2414,7 @@ A month without receipts shows as empty, never as a closed month at RD$0.00.
 
 ### Registros
 
-The row anchor returns focus in the current list only. Changing the list request clears it silently. Only a server answer for the record itself can say the record is gone.
+The row anchor returns focus in its own list. Changing the list from Registros clears the old anchor silently. Browser history and links restore the destination list and its own anchor together. Only a server answer for the record itself can say the record is gone.
 
 Registros lists the accepted records of the selected Business, one row per
 record: purchases on Compras and sales on Ventas. A document still in the
