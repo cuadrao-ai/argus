@@ -16,6 +16,7 @@ import { canSaveAs } from "@/lib/save-file-as";
 import DgiiRegistryTag from "../DgiiRegistryTag";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import GuideCard from "../foundation/GuideCard";
+import { BUSINESS_VISIT_TOAST_SCOPE } from "../foundation/toast-outcomes";
 import { showToast } from "../foundation/toasts";
 import { exportFailureText, failureOn, pendingFiscalReview, useRecordsExportJob, type ExportPanelRequest, type ExportReview } from "./records-export-job";
 import { RecordsLoadingBar } from "./RecordsLoadingPreview";
@@ -47,7 +48,7 @@ function NoticeAction({ children }: { children: ReactNode }) {
 function sayExported(t: TFunction, result: "saved" | "downloaded", file: RecordsExportFile) {
   if (result === "saved") showToast({ kind: "success", text: t("business.transactions.reporting.export.saved") });
   // The same bytes again, never a second request.
-  else showToast({ kind: "success", text: t("business.transactions.reporting.export.done"), action: { label: t("business.transactions.reporting.export.download_again"), run: () => saveBlobDownload(file.blob, file.filename) } });
+  else showToast({ kind: "success", text: t("business.transactions.reporting.export.done"), scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.transactions.reporting.export.download_again"), run: () => saveBlobDownload(file.blob, file.filename) } });
 }
 
 function fitExportFrame(frame: HTMLElement) {

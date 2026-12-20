@@ -29,7 +29,9 @@ import { recordForm } from "./dossier/fiscal-rows";
 import { useJumpRows } from "./dossier/jump-rows";
 import { readDossier, useNeighborPrefetch, useReadEpoch } from "./dossier/dossier-reads";
 import { acceptInBackground, acceptStillOut, forgetBackgroundAccept, useAcceptOut } from "./dossier/background-accepts";
-import { deletedSince, showRecordGone } from "./dossier/deleted-since";
+import { clearToastScope } from "./foundation/toasts";
+import { recordToastScope, showGone } from "./foundation/toast-outcomes";
+import { deletedSince } from "./dossier/deleted-since";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { receiptTarget, useHeldRows } from "./dossier/held-rows";
 import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions } from "@/lib/business-api";
@@ -152,6 +154,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const receiptIds = reviewList?.receiptIds ?? [];
   const cache = useBusinessCache(source);
   const [dossier, setDossier] = useState<BusinessDossier | null>(() => cache.kept<BusinessDossier>(["dossier", draftId]) ?? null);
+  const toastScope = dossier ? recordToastScope(dossier.draft_id, dossier.version) : null;
+  useEffect(() => () => { if (toastScope) clearToastScope(toastScope); }, [toastScope]);
   useEffect(() => { if (dossier) cache.put(["dossier", dossier.draft_id], dossier); }, [cache, dossier]);
   const landing = useReadLanding(readLanded ? dossier?.draft_id ?? null : null);
   const canDelete = dossier?.delete_available === true && !!source.deleteDocument &&
@@ -214,14 +218,14 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     releaseGuard.current?.();
     openPanel({ kind: origin?.list ?? "inbox" });
   };
-  const gone = () => {
+  const gone = (answer: Parameters<typeof showGone>[2]) => {
     const current = shown(draftId);
     dropGone(current);
-    if (current) showRecordGone(t);
+    if (current) showGone(t, "document", answer);
   };
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
   const loadFailed = (error: unknown) => {
-    if (recordGone(error)) return gone();
+    if (recordGone(error)) return gone({ error });
     cache.forget(["dossier", draftId]);
     const { code, status } = (error ?? {}) as { code?: string; status?: number };
     const refused = status === 401 || status === 403 || code === "permission_denied";
@@ -416,7 +420,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
       changed(RECORD_SAVED);
       return next;
     } catch (error) {
-      if (await deletedSince(source, draftId, error)) { gone(); return null; }
+      const deleted = await deletedSince(source, draftId, error);
+      if (deleted) { gone(deleted); return null; }
       const { code, status } = error as { code?: string; status?: number };
       const refusedGaps = approvalRefusalGaps(error);
       const reference = referenceCode(error);

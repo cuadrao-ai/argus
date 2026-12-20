@@ -516,8 +516,8 @@ test("a name save and then an RNC save send the fresh pair, and the row takes th
 
 for(const [moved,es,en] of [
   [0,"Datos guardados.","Details saved."],
-  [1,"Datos guardados. 1 borrador pasó a Ventas: lo emitió tu negocio","Details saved. 1 draft moved to Sales: your business issued it"],
-  [2,"Datos guardados. 2 borradores pasaron a Ventas: los emitió tu negocio","Details saved. 2 drafts moved to Sales: your business issued them"],
+  [1,"Datos guardados. 1 borrador pasó a Ventas: lo emitió tu negocio.","Details saved. 1 draft moved to Sales: your business issued it."],
+  [2,"Datos guardados. 2 borradores pasaron a Ventas: los emitió tu negocio.","Details saved. 2 drafts moved to Sales: your business issued them."],
 ] as const){
   test(`saving the Business RNC says the server moved ${moved} drafts to Ventas`,async()=>{
     for(const [locale,words] of [["es-419",es],["en",en]] as const){

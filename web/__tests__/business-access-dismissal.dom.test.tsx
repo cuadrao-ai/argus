@@ -99,3 +99,16 @@ test("a failed acknowledgement does not claim persisted dismissal", async () => 
   try { page.fail(); await page.dismiss(); assert.ok(page.banner()); await page.render("a"); await page.settle(); assert.ok(page.banner()); }
   finally { await page.close(); }
 });
+
+test("acknowledging a bell destination marks that grant, not the open Business", async () => {
+  const page = await mount();
+  try {
+    await page.act(async () => page.api().markAccessSeen("a-two"));
+    assert.equal(page.api().chosen?.access_seen, false);
+    assert.deepEqual([...(page.seen.get("a") ?? [])], ["two"]);
+    assert.equal(page.acknowledgements(), 1);
+    await page.render("a", "two");
+    await page.settle();
+    assert.equal(page.banner() === null, true);
+  } finally { await page.close(); }
+});

@@ -9,6 +9,7 @@ import { recordGone, referenceCode, refusedForGood } from "@/lib/failure-screen"
 import { resolveLanguage } from "@/lib/language-features";
 import { randomId } from "@/lib/random-id";
 import type { BusinessDataSource } from "./business-data";
+import type { GoneAnswer } from "./foundation/toast-outcomes";
 import { readAfterConflict } from "./dossier/deleted-since";
 import { recordForm } from "./dossier/fiscal-rows";
 import type { DocumentType, ReviewRow } from "./receipt-fact-rows";
@@ -122,7 +123,7 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
   label: (row: SaveRow) => string;
   onSaved: (next: BusinessDossier) => void;
   onLost: (error: unknown) => void;
-  onGone: () => void;
+  onGone: (answer: GoneAnswer) => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
@@ -140,10 +141,10 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
   const failure = async (row: SaveRow, attempt: Attempt, base: BusinessDossier, key: string, error: unknown): Promise<FailedSave | null> => {
     const { code, status } = (error ?? {}) as { code?: string; status?: number };
     if (code === "fields_unavailable") return { state: "failed", kind: "refused", message: t("business.dgii.load_failed"), reference: referenceCode(error) };
-    if (recordGone(error)) { onGone(); return null; }
+    if (recordGone(error)) { onGone({ error }); return null; }
     if (code === "stale_version") {
       const fresh = await readAfterConflict(source, draftId);
-      if (fresh === "deleted") { onGone(); return null; }
+      if (fresh && !("draft_id" in fresh)) { onGone(fresh); return null; }
       if (fresh) { latest.current = fresh; onSaved(fresh); }
       attempts.current[row] = { change: attempt.change };
       return { state: "failed", kind: "stale", message: t("business.dossier.placeholder.save_stale"), reference: referenceCode(error) };

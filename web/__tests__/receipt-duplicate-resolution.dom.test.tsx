@@ -14,6 +14,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 type Mode = "success" | "deleted" | "error" | "stale" | "hold";
 type Options = {
+  restore?: (id: string, key: string) => void;
   documentType?: BusinessDossier["document_type"];
   closed?: boolean;
   senderUnavailable?: boolean;
@@ -98,7 +99,7 @@ async function mount(mode: Mode = "success", options: Options = {}) {
   };
   const context = {
     chosen: { permissions: ["read", "download"] },
-    source: { mode: "live", restoreDocument: async (id: string) => { restored.push(id); }, receipt: async (id: string) => {
+    source: { mode: "live", restoreDocument: async (id: string, key: string) => { options.restore?.(id, key); restored.push(id); }, receipt: async (id: string) => {
       if (options.senderUnavailable && id === "file-original") throw new Error("Offline");
       return { sent_by: { id, kind: "email", address: id === "file-new" ? "nueva@example.test" : "anterior@example.test" } };
     }, receiptSource: async (id: string) => {
@@ -124,7 +125,7 @@ async function mount(mode: Mode = "success", options: Options = {}) {
       {compare.candidate
         ? <ReceiptDuplicateCompare dossier={dossier} candidate={compare.candidate} busy={busy} onBack={compare.back} onBusyChange={setBusy} onChanged={(next) => { setDossier(next); compare.settled(); }} onDeleted={(gone) => deleted.push(gone.draft_id)} head={{ recordId: dossier.draft_id, title: "Factura", back: "inbox" }} />
         : <section data-testid="frame"><DossierStatus label={dossier.bandeja_group?.label} problems={problems} onProblem={(problem) => { if (problem.compare) compare.open(problem.compare); }} /><p data-testid="review-form">Formulario</p></section>}
-      {toast?.action ? <button onClick={toast.action.run}>{toast.action.label}</button> : null}
+      {toast?.action ? <p data-testid="comparison-toast" role={toast.kind === "error" ? "alert" : "status"}>{toast.text}<button onClick={toast.action.run}>{toast.action.label}</button></p> : null}
     </BusinessContext.Provider></I18nextProvider>;
   }
   await act(async () => { root.render(<View />); });
@@ -434,6 +435,30 @@ test("Eliminar este duplicado sends same_purchase with both versions and hands o
     await ui.act(async () => { ui.button("Deshacer")?.click(); });
     await ui.flush();
     assert.deepEqual(ui.restored, ["draft-new"]);
+  } finally { await ui.cleanup(); }
+});
+
+test("duplicate Undo retries with one error, reuses an uncertain key and renews a refused key", async () => {
+  const keys: string[] = [];
+  const ui = await mount("deleted", { recommendation: "same_purchase", restore: (_id, key) => {
+    keys.push(key);
+    if (keys.length <= 2) throw { status: keys.length === 1 ? 503 : 409 };
+  } });
+  try {
+    await ui.compare();
+    await ui.act(async () => { ui.button("Eliminar este duplicado")?.click(); });
+    await ui.flush();
+    await ui.act(async () => { ui.button("Deshacer")?.click(); });
+    await ui.flush();
+    assert.equal(ui.host.querySelector('[data-testid="comparison-toast"][role="alert"]')?.textContent, "No pudimos deshacerlo.Reintentar");
+    await ui.act(async () => { ui.button("Reintentar")?.click(); });
+    await ui.flush();
+    assert.equal(ui.host.querySelectorAll('[data-testid="comparison-toast"][role="alert"]').length, 1);
+    await ui.act(async () => { ui.button("Reintentar")?.click(); });
+    await ui.flush();
+    assert.deepEqual(ui.restored, ["draft-new"]);
+    assert.equal(keys[1], keys[0]);
+    assert.notEqual(keys[2], keys[1]);
   } finally { await ui.cleanup(); }
 });
 

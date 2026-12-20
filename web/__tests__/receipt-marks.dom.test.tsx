@@ -174,7 +174,7 @@ describe("the receipt page's marks card", () => {
     } finally { await page.act(async () => page.root.unmount()); }
   });
 
-  test("leaving the dossier retires its Personal Undo", async () => {
+  test("closing the isolated card does not own the dossier scope", async () => {
     const page = await mountCard(dossier({}, false, true), "owner");
     const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
     try {
@@ -182,7 +182,7 @@ describe("the receipt page's marks card", () => {
       await page.settle();
       assert.match(page.host.textContent ?? "", /Deshacer/);
       await page.act(async () => page.root.render(<page.I18nextProvider i18n={page.i18n}><ToastViewport /></page.I18nextProvider>));
-      assert.doesNotMatch(page.host.textContent ?? "", /Deshacer/);
+      assert.match(page.host.textContent ?? "", /Deshacer/);
     } finally { await page.act(async () => page.root.unmount()); }
   });
 

@@ -58,6 +58,7 @@ import { BusinessClosedNotice } from "@/components/status/BusinessClosedNotice";
 import { RemovedMemberScreen } from "@/components/status/RemovedMemberScreen";
 import type { BusinessDirectory, ClosedGrantedSpace } from "@/lib/business-api";
 import { ReportToastDrawer } from "./foundation/ToastViewport";
+import { BUSINESS_VISIT_TOAST_SCOPE } from "./foundation/toast-outcomes";
 import { clearToasts,showToast } from "./foundation/toasts";
 import { BusinessReviewShortcutsProvider } from "./BusinessReviewShortcuts";
 import { useBusinessKeyboardShortcuts } from "./business-keyboard-shortcuts";
@@ -193,7 +194,7 @@ export type BusinessContextValue = Readonly<{
   invitationsAvailable?: boolean;
   visibleSettings?: ReturnType<typeof useVisibleBusinessSettings>;
   /** The one-time access line for the chosen client Business was dismissed. */
-  markAccessSeen: () => Promise<void>;
+  markAccessSeen: (grantId?: string) => Promise<void>;
   revision: number;
   reload: () => void;
   /** Reloads and settles once every list has answered, "failed" when any could not. */
@@ -479,12 +480,13 @@ function BusinessWorkspaceContent({
     );
     return () => { cancelled = true; };
   }, [source, revision, accessRevision, setAccess]);
-  const markAccessSeen = useCallback(async () => {
-    if (!chosen || chosen.role === "owner") return;
-    await source.markAccessSeen(chosen.grant_id);
+  const markAccessSeen = useCallback(async (grantId = chosen?.grant_id) => {
+    const granted = grantId === chosen?.grant_id ? chosen : spaces?.find(space => space.grant_id === grantId);
+    if (!granted || granted.role === "owner") return;
+    await source.markAccessSeen(granted.grant_id);
     setAccessRevision((value) => value + 1);
-    setSpaces((current) => current?.map((space) => (space.grant_id === chosen.grant_id ? { ...space, access_seen: true } : space)) ?? current);
-  }, [chosen, source]);
+    setSpaces((current) => current?.map((space) => (space.grant_id === granted.grant_id ? { ...space, access_seen: true } : space)) ?? current);
+  }, [chosen, source, spaces]);
   const [bridge, setBridge] = useState<ChatShellBridge | null>(null);
   const [recordDrawer, setRecordDrawer] = useState<RecordDrawer | null>(null);
   const reportToastDrawer = useContext(ReportToastDrawer);
@@ -905,8 +907,8 @@ function BusinessWorkspaceContent({
     if (!granted) return;
     const name = formatBusinessName(granted.name, t("business.overview.title", "My business"));
     const role = granted.business_role ? t(`workspace_setup_preview.permission_${granted.business_role}`) : "";
-    showToast({ kind: "success", text: t("business.switcher.access_line", { name, role }), action: { label: t("business.notifications.go_to_business"), run: () => enterBusiness.current(grantId) } });
-  }, [directoryStatus, spaces, t]);
+    showToast({ kind: "success", text: t("business.switcher.access_line", { name, role }), scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.notifications.go_to_business"), run: () => { void markAccessSeen(grantId).then(() => enterBusiness.current(grantId), () => enterBusiness.current(grantId)); } } });
+  }, [directoryStatus, spaces, t, markAccessSeen]);
   const workspace = useMemo<ChatWorkspace>(() => {
     const island = (phone = false) => closedAccess ? null : <ReceiptUploadIsland key={chosenGrant} phone={phone} drawer={recordDrawer}
       queue={uploadQueue} grant={chosenGrant} panelOpen={Boolean(intakeTarget)} onOpen={target => {

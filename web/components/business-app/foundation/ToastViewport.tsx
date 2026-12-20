@@ -23,17 +23,26 @@ export const ReportToastDrawer = createContext<(drawer: HTMLElement | null) => v
 
 export const ReportToastWorkspace = createContext<(workspace: HTMLElement | null) => void>(() => {});
 
+export const ReportToastPageFooter = createContext<(footer: HTMLElement | null) => void>(() => {});
+
 export function ToastBoundary({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState<HTMLElement | null>(null);
   const [workspace, setWorkspace] = useState<HTMLElement | null>(null);
+  const [pageFooter, setPageFooter] = useState<HTMLElement | null>(null);
   return <ReportToastWorkspace.Provider value={setWorkspace}><ReportToastDrawer.Provider value={setDrawer}>
-    {children}
-    <ToastViewport drawer={drawer} workspace={workspace} />
+    <ReportToastPageFooter.Provider value={setPageFooter}>
+      {children}
+      <ToastViewport drawer={drawer} workspace={workspace} pageFooter={pageFooter} />
+    </ReportToastPageFooter.Provider>
   </ReportToastDrawer.Provider></ReportToastWorkspace.Provider>;
 }
 
-/** One deck for the Business app. Drawer geometry comes from the mounted drawer. */
-export function ToastViewport({ drawer = null, workspace = null }: { drawer?: HTMLElement | null; workspace?: HTMLElement | null }) {
+/** One deck for the Business app. Its position follows the visible record actions. */
+export function ToastViewport({ drawer = null, workspace = null, pageFooter = null }: {
+  drawer?: HTMLElement | null;
+  workspace?: HTMLElement | null;
+  pageFooter?: HTMLElement | null;
+}) {
   const { t } = useTranslation();
   const items = useToasts();
   const exits = useToastExits();
@@ -42,6 +51,7 @@ export function ToastViewport({ drawer = null, workspace = null }: { drawer?: HT
   const [focus, setFocus] = useState(false);
   const [heights, setHeights] = useState<Record<number, number>>({});
   const [drawerPlacement, setDrawerPlacement] = useState<{ style: CSSProperties; overDrawer: boolean }>();
+  const [pageFooterBottom, setPageFooterBottom] = useState(0);
   const [host, setHost] = useState<HTMLElement | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const opened = hover || focus;
@@ -69,6 +79,25 @@ export function ToastViewport({ drawer = null, workspace = null }: { drawer?: HT
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [drawer, isBelowTablet, drawn]);
+
+  useLayoutEffect(() => {
+    if (!pageFooter || !drawn) return;
+    const measure = () => {
+      const { top, bottom, height } = pageFooter.getBoundingClientRect();
+      setPageFooterBottom(height > 0 && bottom > 0 && top < window.innerHeight
+        ? window.innerHeight - top + FOOTER_GAP : 0);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pageFooter);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [pageFooter, drawn]);
 
   // Paint in the same stacking context as the local menus. Moving the portal's
   // host, not the portal target, preserves card instances, clocks and focus state.
@@ -150,12 +179,16 @@ export function ToastViewport({ drawer = null, workspace = null }: { drawer?: HT
     ...exits.map(({ toast, index, reason }) => ({ toast, index, y: 0, folded: index > 0, exit: reason })),
   ];
 
-  const placement = drawer ? drawerPlacement?.style : undefined;
+  const footerBottom = pageFooter ? pageFooterBottom : 0;
+  const placement = isBelowTablet ? {
+    ...PHONE_BOTTOM,
+    bottom: footerBottom ? `max(var(--toast-phone-bottom), ${footerBottom}px)` : undefined,
+  } : drawer ? drawerPlacement?.style : footerBottom ? { bottom: Math.max(DESKTOP_MARGIN, footerBottom) } : undefined;
   const deck = <div
     ref={viewport}
     data-testid="toast-viewport"
     className={`pointer-events-none inset-x-0 z-[var(--cuadrao-layer-toast)] ${inDrawer ? "absolute" : "fixed"} ${isBelowTablet ? "bottom-[var(--toast-phone-bottom)]" : "bottom-6"}`}
-    style={isBelowTablet ? PHONE_BOTTOM : inDrawer ? { bottom: placement?.bottom } : placement}
+    style={inDrawer ? { bottom: placement?.bottom } : placement}
   >
     <div className={`relative mx-auto ${items.length ? "pointer-events-auto" : ""}`}
       style={{ height: deckHeight, width: isBelowTablet ? "calc(100% - 2rem)" : DESKTOP_WIDTH }}
