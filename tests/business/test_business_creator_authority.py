@@ -107,6 +107,9 @@ domain/business/departures.py:detach SQL select created_by, select current_owner
 domain/business/departures.py:detach SQL set current_owner_id=null with (space,)
 domain/business/purge.py:_claim SQL select created_by, select current_owner_id with (space, lifecycle.REOPEN_WINDOW)
 domain/business/purge.py:_delete_graph SQL select created_by with (space, closed_at, lifecycle.REOPEN_WINDOW)
+domain/ingestion/whatsapp/reply_groups_postgres.py:_enroll_claimed existing.owner_id == pending.owner_id
+domain/ingestion/whatsapp/reply_groups_postgres.py:_enroll_claimed any((_member_outcome(row, prior.owner_id, arrival) == 'reading' for row in facts[prior.group_id]))
+domain/ingestion/whatsapp/reply_groups_postgres.py:_enroll_claimed _member_outcome(row, prior.owner_id, arrival) == 'reading'
 domain/business/purge.py:_delete_graph SQL where s.created_by, where s.current_owner_id with (space,)
 domain/business/purge.py:_erase_objects SQL where created_by=%s with (placeholder,) * 4
 """.strip().splitlines()

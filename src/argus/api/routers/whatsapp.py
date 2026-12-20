@@ -55,9 +55,7 @@ from argus.domain.ingestion.whatsapp.store import ReplyLanguage
 
 MAX_WEBHOOK_BYTES = 512 * 1024
 
-_UNAVAILABLE = {
-    404: {"description": "whatsapp_unavailable: receiving is unavailable."}
-}
+_UNAVAILABLE = {404: {"description": "whatsapp_unavailable: receiving is unavailable."}}
 webhook_router = APIRouter(
     prefix="/webhooks/whatsapp", tags=["whatsapp"], responses=_UNAVAILABLE
 )
@@ -163,7 +161,7 @@ async def receive_whatsapp_webhook(
     request: Request,
     runtime: WhatsAppRuntime = Depends(require_whatsapp_surface),  # noqa: B008
 ) -> WebhookAck:
-    """The webhook verifies the signature, saves linked media and queues eligible reads before acknowledging the delivery. A settled replay returns 200. An unfinished delivery can be retried after its claim expires."""
+    """Verify the signature and save work before acknowledging the delivery. The worker downloads and queues reads. Saved and settled replays return 200."""
 
     body = bytearray()
     async for chunk in request.stream():
@@ -202,7 +200,7 @@ async def receive_whatsapp_webhook(
             detail="Webhook payload is not a WhatsApp messages change.",
         ) from None
     try:
-        await runtime.intake.handle(delivery)
+        await runtime.intake.accept(delivery)
     except Exception as error:
         logger.warning(
             "WhatsApp delivery unfinished, awaiting redelivery",

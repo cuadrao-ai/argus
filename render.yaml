@@ -1,3 +1,4 @@
+# WhatsApp intake requires the same CUADRAO_INGESTION_SECRET_KEY on each API/worker pair.
 services:
   # Production cuadrao-api service: srv-d78tanmuk2gs73e17nn0.
   - type: web

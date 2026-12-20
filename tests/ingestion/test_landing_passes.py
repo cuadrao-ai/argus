@@ -156,3 +156,37 @@ async def test_the_worker_asks_for_a_pass_at_its_start_and_on_each_notification(
         stop.set()
         await asyncio.wait_for(running, 5)
     service.store.pull.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_full_download_pass_continues_after_giving_scheduled_work_its_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "false")
+    loop = asyncio.get_running_loop()
+    calls: list[str] = []
+    remaining = 17
+
+    def land() -> None:
+        if remaining:
+            loop.call_soon_threadsafe(landings.download_wanted.set)
+
+    async def download() -> bool:
+        nonlocal remaining
+        remaining -= min(8, remaining)
+        calls.append("download")
+        return bool(remaining)
+
+    def scheduled() -> None:
+        calls.append("scheduled")
+
+    landings = LandingPasses(land, download=download)
+    landings.wanted.set()
+    sweeper = asyncio.create_task(
+        sweep_forever(SimpleNamespace(), 30, None, scheduled, landings)
+    )
+    try:
+        await until(lambda: not remaining, seconds=0.4)
+    finally:
+        await stopped(sweeper)
+    assert calls[:6] == ["download", "scheduled"] * 3

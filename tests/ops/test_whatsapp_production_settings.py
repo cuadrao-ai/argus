@@ -43,7 +43,8 @@ def test_both_services_declare_the_ingestion_key_and_only_api_has_webhook_creden
         for setting in shared:
             assert not declarations[setting].get("optional")
             rule = declarations[setting]["production"]
-            assert rule["enter"] and rule["optional"]
+            assert rule["enter"]
+            assert bool(rule.get("optional")) == (setting != key)
         for suffix in ("", "-staging"):
             service = next(row for row in blueprint if row["name"] == name + suffix)
             entries = {row["key"]: row for row in service["envVars"]}

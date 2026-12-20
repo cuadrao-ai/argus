@@ -112,6 +112,9 @@ def _route(monkeypatch: pytest.MonkeyPatch) -> None:
         "NUMBER_ID": "1234",
     }.items():
         monkeypatch.setenv("CUADRAO_WHATSAPP_" + key, value)
+    from tests.ingestion.whatsapp_support import ENV
+
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     monkeypatch.setattr(
         "argus.domain.ingestion.whatsapp.receipt_consent.receipt_provider_route",
         lambda: ROUTE,

@@ -73,6 +73,11 @@ class InboundRecord:
     received_at: datetime
     updated_at: datetime
     sender_link_id: str | None = None
+    download_saved: bool = False
+
+    @property
+    def retryable(self) -> bool:
+        return self.status in RETRYABLE and not self.download_saved
 
 
 @dataclass(frozen=True)

@@ -110,12 +110,12 @@ def statement_counts(pool: EmptyPool) -> dict[str, int]:
             queries["due"] += count
         elif sql.startswith("delete from public.whatsapp_reply_"):
             queries["cleanup"] += count
-        elif "from public.whatsapp_inbound_messages" in sql:
-            queries["inbound"] += count
         elif "h.assigned_connection_id=t.connection_id" in sql:
             queries["landings"] += count
-        elif "from public.whatsapp_held_files" in sql:
+        elif sql.startswith("with waiting as") or "from public.whatsapp_held_files" in sql:
             queries["held"] += count
+        elif "from public.whatsapp_inbound_messages" in sql:
+            queries["inbound"] += count
         elif "whatsapp" in sql:
             queries["other_whatsapp"] += count
         else:
@@ -230,12 +230,13 @@ async def test_disabled_webhook_issues_no_sql(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "intake,outbound,access_token,due",
+    "intake,outbound,access_token,due,has_key",
     [
-        (True, True, "fake-access", True),
-        (True, False, "fake-access", False),
-        (True, True, "", False),
-        (False, True, "fake-access", False),
+        (True, True, "fake-access", True, True),
+        (True, False, "fake-access", False, True),
+        (True, True, "", False, True),
+        (False, True, "fake-access", False, True),
+        (True, True, "fake-access", False, False),
     ],
 )
 async def test_document_worker_paces_idle_whatsapp_sql(
@@ -245,8 +246,11 @@ async def test_document_worker_paces_idle_whatsapp_sql(
     outbound: bool,
     access_token: str,
     due: bool,
+    has_key: bool,
 ) -> None:
     idle(intake=intake, outbound=outbound)
+    if not has_key:
+        monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", "")
     # Only the API holds the webhook credentials.
     monkeypatch.setenv("CUADRAO_WHATSAPP_VERIFY_TOKEN", "")
     monkeypatch.setenv("CUADRAO_WHATSAPP_APP_SECRET", "")
@@ -280,7 +284,8 @@ async def test_document_worker_paces_idle_whatsapp_sql(
         hour,
     )
     for interval, counts in ((5, five_minutes), (60, hour)):
-        held_resumes = {5: 1, 60: 6}[interval] if intake else 0
+        available = intake and has_key
+        held_resumes = {5: 1, 60: 6}[interval] if available else 0
         # One purge pass at start; the next is a day away.
         purge_pass = 1
         start_landing_list = 1
@@ -291,7 +296,7 @@ async def test_document_worker_paces_idle_whatsapp_sql(
                 "reactions": 1,
                 "landings": start_landing_list,
             }
-            if intake
+            if available
             else {}
         )
         if due:

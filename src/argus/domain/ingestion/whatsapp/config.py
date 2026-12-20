@@ -10,6 +10,7 @@ every credential it needs is present. Outbound replies are a second switch,
 
 from __future__ import annotations
 
+from functools import cached_property
 from typing import Annotated
 
 from loguru import logger
@@ -77,10 +78,23 @@ class WhatsAppSettings(BaseSettings):
     def _has_transport_credentials(self) -> bool:
         return None not in (self.access_token, self.sender_key, self.phone_number_id)
 
+    @cached_property
+    def sealing_box(self) -> SecretBox | None:
+        if self.intake_enabled:
+            try:
+                return SecretBox.from_env()
+            except SecretBoxUnavailable:
+                pass
+        return None
+
+    @property
+    def intake_ready(self) -> bool:
+        return self.intake_enabled and self.sealing_box is not None
+
     @property
     def webhook_ready(self) -> bool:
         return (
-            self.intake_enabled
+            self.intake_ready
             and self.verify_token is not None
             and self.app_secret is not None
             and self._has_transport_credentials
@@ -88,17 +102,7 @@ class WhatsAppSettings(BaseSettings):
 
     @property
     def replies_ready(self) -> bool:
-        return self.intake_enabled and self.outbound_enabled and self._has_transport_credentials
-
-    @property
-    def outbound_key_ready(self) -> bool:
-        if not (self.intake_enabled and self.outbound_enabled):
-            return True
-        try:
-            SecretBox.from_env()
-        except SecretBoxUnavailable:
-            return False
-        return True
+        return self.intake_ready and self.outbound_enabled and self._has_transport_credentials
 
     @property
     def wa_me_number(self) -> str | None:
@@ -138,11 +142,10 @@ def validate_whatsapp_startup(*, webhook: bool) -> None:
     settings = load_whatsapp_settings()
     if not settings.intake_enabled:
         return
+    if not settings.intake_ready:
+        _warn_once(f"WhatsApp intake requires a valid {KEY_ENV}; intake stays off")
+        return
     if webhook and not settings.webhook_ready:
         _warn_once("WhatsApp webhook is missing credentials; intake stays off")
     if settings.outbound_enabled and not settings.replies_ready:
         _warn_once("WhatsApp outbound is missing transport credentials; replies stay off")
-    if not settings.outbound_key_ready:
-        message = f"WhatsApp outbound requires a valid {KEY_ENV} (32 bytes, URL-safe base64)"
-        logger.error(message)
-        raise SecretBoxUnavailable(message)

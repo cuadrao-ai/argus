@@ -733,3 +733,53 @@ def test_job_settings_share_the_document_convention(monkeypatch, env, sweep):
     settings = load_document_job_settings()
     assert (settings.sweep_seconds, settings.max_reads) == (sweep, 3)
     assert not hasattr(settings, "enabled") and not hasattr(settings, "pull")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["", "invalid-test-value"])
+async def test_worker_boot_reads_a_web_document_without_whatsapp_sealing_key(rig, monkeypatch, key):
+    from contextlib import nullcontext
+
+    from tests.ingestion.whatsapp_support import ENV
+    from workflows import document_worker
+
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", key)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", "false")
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
+    service, _, _, extractor, _ = rig
+    scope = support.reading_business(service)
+    connection = await support.queued(service, scope)
+    await dispatch_preparation(service, "owner", connection, scope=scope)
+
+    signals = {}
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(loop, "add_signal_handler", signals.__setitem__)
+    monkeypatch.setattr(document_worker, "require_database_url", lambda: "postgresql://synthetic.invalid/fake")
+    monkeypatch.setattr(document_worker, "document_listener_url", lambda _: None)
+    monkeypatch.setattr(document_worker, "TimedConnectionPool", lambda *a: nullcontext())
+    monkeypatch.setattr(document_worker, "storage_source_objects", lambda: service.store.objects)
+    monkeypatch.setattr(document_worker, "postgres_documents_service", lambda *a: service)
+    monkeypatch.setattr(document_worker, "load_document_job_settings", puller_settings)
+    with pytest.MonkeyPatch.context() as guard:
+        def forbidden(*args, **kwargs):
+            pytest.fail("an unavailable WhatsApp adapter was built")
+
+        guard.setattr(document_worker, "build_whatsapp_intake", forbidden)
+        worker = asyncio.create_task(document_worker.serve())
+        try:
+            for _ in range(500):
+                if worker.done():
+                    await worker
+                if service.get(user_id="owner", connection_id=connection, scope=scope).status == "review_ready":
+                    break
+                await asyncio.sleep(0.01)
+            assert service.get(user_id="owner", connection_id=connection, scope=scope).status == "review_ready"
+            assert extractor.calls == 1
+        finally:
+            if not worker.done():
+                from signal import SIGTERM
+
+                signals[SIGTERM]()
+                await worker

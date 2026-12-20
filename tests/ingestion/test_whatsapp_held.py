@@ -18,6 +18,7 @@ from argus.domain.owner_scope import PERSONAL
 
 from tests.ingestion import test_read_budget as budgets
 from tests.ingestion import test_whatsapp_idle_statements as idle_tests
+from tests.ingestion.whatsapp_support import ENV
 
 rig = budgets.rig
 idle = idle_tests.idle
@@ -35,6 +36,7 @@ def intake(monkeypatch):
         "NUMBER_ID": "1234",
     }.items():
         monkeypatch.setenv("CUADRAO_WHATSAPP_" + key, value)
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
 
 
 async def capture(rig, content=None, *, reason: Reason | None = "no_match"):

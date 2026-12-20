@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from io import BytesIO
@@ -105,6 +104,12 @@ class Webhook:
             headers={"X-Hub-Signature-256": sign(raw)},
         )
 
+    async def deliver(self, raw: bytes) -> httpx.Response:
+        response = await self.post(raw)
+        if response.status_code == 200:
+            await _download(limit=8)
+        return response
+
 
 @pytest_asyncio.fixture
 async def webhook(actions, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Webhook]:  # noqa: ANN001
@@ -203,10 +208,9 @@ async def webhook(actions, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Web
 async def test_linked_intake_without_a_reply_codec(
     webhook: Webhook, monkeypatch: pytest.MonkeyPatch, outbound: bool, files: int
 ) -> None:
-    monkeypatch.setattr(webhook.documents.hub, "box", None)
     monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", str(outbound).lower())
-    whatsapp.start_whatsapp(app)
     intake = whatsapp.whatsapp_runtime().intake
+    monkeypatch.setattr(intake, "reply_codec", None)
     assert intake.reply_codec is None and intake.send_enabled() == outbound
 
     payload = image(MEDIA_ID, MESSAGE_ID)
@@ -220,20 +224,29 @@ async def test_linked_intake_without_a_reply_codec(
     response = await webhook.post(encode(payload, webhook.clock.now))
     assert webhook.replies == []
     if outbound:
-        assert (response.status_code, response.json()["code"]) == (503, "whatsapp_webhook_retry")
+        assert (response.status_code, response.json()["code"]) == (
+            503,
+            "whatsapp_webhook_retry",
+        )
         assert webhook.drafts() == []
         return
 
     assert response.status_code == 200, response.text
+    assert await intake.download_due(limit=files) == files
+    assert webhook.replies == []
     saved = {row[0] for row in webhook.drafts()}
     assert len(saved) == files
     for message in messages:
         row = webhook.store.inbound(intake.keys.message(message["id"]))
         assert row.status == "captured" and row.connection_id in saved
     with webhook.pool.connection() as db:
-        assert db.execute(
-            "select 1 from public.whatsapp_reply_groups where owner_id=%s", (webhook.owner,)
-        ).fetchone() is None
+        assert (
+            db.execute(
+                "select 1 from public.whatsapp_reply_groups where owner_id=%s",
+                (webhook.owner,),
+            ).fetchone()
+            is None
+        )
 
 
 def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
@@ -269,10 +282,10 @@ def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
     return (draft, job, binding, inbound, reply)
 
 
-async def _assert_interrupted(webhook: Webhook, raw: bytes) -> None:
-    with suppress(asyncio.CancelledError):
-        response = await webhook.post(raw)
-        assert response.status_code >= 500, response
+async def _download(limit: int = 1) -> int:
+    runtime = whatsapp.whatsapp_runtime()
+    assert runtime is not None
+    return await runtime.intake.download_due(limit=limit)
 
 
 @pytest.mark.asyncio
@@ -297,6 +310,8 @@ async def test_preparation_stays_invisible_until_the_capture_commits(
     response = await webhook.post(webhook.signed_receipt(RECEIPT_PNG))
 
     assert response.status_code == 200
+    assert observed == []
+    assert await _download() == 1
     assert observed == [("received", "saved", False, None, None)]
     _assert_captured(webhook, RECEIPT_PNG)
 
@@ -322,6 +337,7 @@ async def test_reading_withdrawn_before_settlement_holds_the_receipt_unread(
     response = await webhook.post(webhook.signed_receipt(RECEIPT_PNG))
 
     assert response.status_code == 200
+    assert await _download() == 1
     [(connection_id, draft, job, binding)] = webhook.drafts()
     assert (draft["status"], draft["source_available"], draft["consent"]) == (
         "saved",
@@ -335,7 +351,7 @@ async def test_reading_withdrawn_before_settlement_holds_the_receipt_unread(
 
 
 @pytest.mark.asyncio
-async def test_a_read_that_cannot_be_queued_asks_for_redelivery(
+async def test_a_read_that_cannot_be_queued_retries_in_the_worker(
     webhook: Webhook, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     start = PreparationJobs.start
@@ -347,22 +363,25 @@ async def test_a_read_that_cannot_be_queued_asks_for_redelivery(
         raise DocumentServiceError("business_preparation_unavailable")
 
     raw = webhook.signed_receipt(RECEIPT_PNG)
+    assert (await webhook.post(raw)).status_code == 200
     with monkeypatch.context() as patch:
         patch.setattr(PreparationJobs, "start", refuse_after_start)
-        response = await webhook.post(raw)
+        assert await _download() == 1
 
-    # Nothing is half saved: no file is held without its read on the way.
-    assert (response.status_code, response.json()["code"]) == (503, "whatsapp_webhook_retry")
     inbound = webhook.store.inbound(webhook.key)
-    assert inbound is not None and inbound.status == "failed"
+    assert inbound is not None and inbound.status == "received"
     assert webhook.replies == []
-    retry = await webhook.post(raw)
-    assert (retry.status_code, retry.json()) == (200, {"received": True})
-    _assert_captured(webhook, RECEIPT_PNG)
+    [(connection, draft, job, binding)] = webhook.drafts()
+    assert (draft["source_available"], job, binding) == (False, None, None)
+    assert (await webhook.post(raw)).status_code == 200
+    assert await _download() == 0
+    webhook.clock.now += timedelta(minutes=1)
+    assert await _download() == 1
+    assert _assert_captured(webhook, RECEIPT_PNG)[3].connection_id == connection
 
 
 @pytest.mark.asyncio
-async def test_crash_before_save_requires_webhook_redelivery_after_lease(
+async def test_crash_before_save_retries_in_the_worker_after_lease(
     webhook: Webhook, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     raw = webhook.signed_receipt(RECEIPT_PNG)
@@ -378,9 +397,11 @@ async def test_crash_before_save_requires_webhook_redelivery_after_lease(
         crashed_at_save = True
         raise asyncio.CancelledError
 
+    assert (await webhook.post(raw)).status_code == 200
     with monkeypatch.context() as patch:
         patch.setattr(webhook.documents, "upload", crash_before_save)
-        await _assert_interrupted(webhook, raw)
+        with pytest.raises(asyncio.CancelledError):
+            await _download()
     assert crashed_at_save
 
     claimed = webhook.store.inbound(webhook.key)
@@ -389,7 +410,8 @@ async def test_crash_before_save_requires_webhook_redelivery_after_lease(
     downloads = len(webhook.graph.requests)
     assert downloads == 2
     held = await webhook.post(raw)
-    assert (held.status_code, held.json()["code"]) == (503, "whatsapp_webhook_retry")
+    assert (held.status_code, held.json()) == (200, {"received": True})
+    assert await _download() == 0
     assert webhook.store.inbound(webhook.key) == claimed
     assert webhook.drafts() == webhook.replies == []
     assert len(webhook.graph.requests) == downloads
@@ -397,6 +419,7 @@ async def test_crash_before_save_requires_webhook_redelivery_after_lease(
     webhook.clock.now = claimed.claim_until + timedelta(seconds=1)
     retry = await webhook.post(raw)
     assert (retry.status_code, retry.json()) == (200, {"received": True})
+    assert await _download() == 1
     settled = _assert_captured(webhook, RECEIPT_PNG)
     assert len(webhook.graph.requests) == downloads + 2
 
@@ -407,7 +430,7 @@ async def test_crash_before_save_requires_webhook_redelivery_after_lease(
 
 
 @pytest.mark.asyncio
-async def test_crash_after_save_redelivery_repairs_missing_preparation_attempt(
+async def test_crash_after_save_worker_repairs_missing_preparation_attempt(
     webhook: Webhook, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     raw = webhook.signed_receipt(RECEIPT_PNG)
@@ -421,7 +444,9 @@ async def test_crash_after_save_redelivery_repairs_missing_preparation_attempt(
             raise asyncio.CancelledError
 
     monkeypatch.setattr(PreparationJobs, "start", crash_once)
-    await _assert_interrupted(webhook, raw)
+    assert (await webhook.post(raw)).status_code == 200
+    with pytest.raises(asyncio.CancelledError):
+        await _download()
 
     [(connection_id, draft, job, binding)] = webhook.drafts()
     assert calls == [connection_id]
@@ -445,6 +470,7 @@ async def test_crash_after_save_redelivery_repairs_missing_preparation_attempt(
     webhook.clock.now = claimed.claim_until + timedelta(seconds=1)
     retry = await webhook.post(raw)
     assert (retry.status_code, retry.json()) == (200, {"received": True})
+    assert await _download() == 1
     settled = _assert_captured(webhook, RECEIPT_PNG)
     assert calls == [connection_id, connection_id]
 
@@ -474,7 +500,7 @@ def _five_mb_png() -> bytes:
 
 
 @pytest.mark.asyncio
-async def test_five_mb_webhook_finishes_with_durable_receipt_before_200(
+async def test_five_mb_file_is_fetched_only_after_webhook_200(
     webhook: Webhook,
 ) -> None:
     content = _five_mb_png()
@@ -484,5 +510,7 @@ async def test_five_mb_webhook_finishes_with_durable_receipt_before_200(
     response = await webhook.post(raw)
     elapsed = perf_counter() - started
     assert (response.status_code, response.json()) == (200, {"received": True})
+    assert webhook.drafts() == [] and not webhook.graph.requests
+    assert await _download() == 1
     _assert_captured(webhook, content)
-    logger.info("5 MB signed receipt webhook with Postgres writes took {:.3f}s", elapsed)
+    logger.info("5 MB receipt webhook acknowledgement took {:.3f}s", elapsed)
