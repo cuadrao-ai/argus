@@ -1244,10 +1244,20 @@ The worker's existing landing and periodic re-check passes check for due
 downloads. The bounded download pass runs on the worker event loop, not on the
 thread that runs landing, purge and reply sends. It claims a row, rechecks the
 active link and fetches the bytes without holding a database connection. It
-then runs the existing capture and settle path, promptly wakes the read pull,
-and sends mark-as-read and file reactions after settlement. A passing fetch
+then runs the existing capture and settle path and promptly wakes the read
+pull. Each pass marks a linked sender's settled file before its first reaction
+and marks the newest settled file at the end only if needed. Unsupported
+media already rejected at admission uses the same pass without a fetch. The final reply counts that file as not received. A passing fetch
 failure releases the claim and schedules a retry; the poll remains the
-backstop. No new worker, timer or database listener is needed.
+backstop.
+
+The held-file state drives both the delivery summary and the single file-reaction
+mapping. A state transition tells the same landing pass to look for a due
+reaction, with the minute pass as a backstop. A reaction send holds a fenced
+lease, not a database connection; releasing it rechecks the state. Detected
+repeats use the same saved-read lookup and inbound duplicate mark for both
+signals, and clear a reaction they might have sent. No new worker, timer,
+listener or idle poll is needed.
 
 **The sender link decides who sent a file.** The webhook keys every lookup on
 an HMAC of the signed sender number under `CUADRAO_WHATSAPP_SENDER_KEY`

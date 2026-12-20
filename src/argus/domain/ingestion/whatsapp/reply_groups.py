@@ -212,12 +212,16 @@ def _summary(attempt: ReplyAttempt, language: str, labels: list[str]) -> str:
     if total == 1 and counts.duplicates == 1:
         return line("duplicate")
 
-    lines = []
+    groups: list[list[str]] = []
+
+    def add(text: str) -> None:
+        groups.append([text])
+
     if counts.not_received < total:
-        lines.append(line("batch_received", total, singular=total == 1))
+        add(line("batch_received", total, singular=total == 1))
     if counts.businesses:
         inbox_total = sum(n for _, n in counts.businesses)
-        lines.append(line("batch_in_inbox", singular=inbox_total == 1))
+        lines = [line("batch_in_inbox", singular=inbox_total == 1)]
         businesses = sorted(counts.businesses, key=lambda item: (-item[1], item[0]))
         displayed = 0
         displayed_files = 0
@@ -237,26 +241,25 @@ def _summary(attempt: ReplyAttempt, language: str, labels: list[str]) -> str:
                     k=extra,
                 )
             )
+        groups.append(lines)
     if counts.held:
-        lines.append(line("batch_held", counts.held, singular=counts.held == 1))
+        add(line("batch_held", counts.held, singular=counts.held == 1))
     if counts.duplicates:
-        lines.append(
-            line("batch_duplicates", counts.duplicates, singular=counts.duplicates == 1)
-        )
+        add(line("batch_duplicates", counts.duplicates, singular=counts.duplicates == 1))
     if counts.not_received and not attempt.failures_suppressed:
         if attempt.final:
-            lines.append(line("daily_cap"))
+            add(line("daily_cap"))
         else:
             single = counts.not_received == 1
-            lines.append(
-                line("not_received_header", counts.not_received, singular=single)
-            )
+            lines = [line("not_received_header", counts.not_received, singular=single)]
             lines.extend(f"• {label}" for label in labels[:3])
             if labels and counts.not_received > len(labels):
                 lines.append(line("not_received_more", counts.not_received - len(labels)))
             lines.append(line("not_received_closing", singular=single))
+            groups.append(lines)
     if counts.read_tomorrow:
-        lines.append(line("batch_read_tomorrow", counts.read_tomorrow))
+        add(line("batch_read_tomorrow", counts.read_tomorrow))
     if counts.reading:
-        lines.append(line("batch_reading_follow", singular=counts.reading == 1))
-    return "\n".join(lines)
+        add(line("batch_reading_follow", singular=counts.reading == 1))
+    separator = "\n" if sum(map(len, groups)) <= 2 else "\n\n"
+    return separator.join("\n".join(group) for group in groups)

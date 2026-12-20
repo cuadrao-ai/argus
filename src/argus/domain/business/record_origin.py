@@ -68,16 +68,17 @@ class UploadIntake:
     @classmethod
     def _read(cls, tx: ActionTransaction, space: str, owner: str) -> UploadIntake:
         from argus.domain.ingestion.email_intake.store import PostgresEmailStore
+        from argus.domain.ingestion.whatsapp.store import BUSINESS_CAPTURE
         from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
         from argus.domain.postgres_connection import BorrowedConnection
 
         pool = BorrowedConnection(tx.connection)
         captured = PostgresWhatsAppStore(pool).captured_connections(destination_owner_id=owner)
         arrivals = tx.rows(
-            "select m.connection_id::text as id,min(m.received_at) as received_at"
-            " from public.whatsapp_inbound_messages m join public.financial_source_connections c"
-            " on c.id=m.connection_id where c.owner_space_id=%s and c.user_id=%s"
-            " and m.status='captured' group by m.connection_id", (space, owner),
+            "select wa.connection_id::text as id,min(wa.received_at) as received_at"
+            " from public.whatsapp_inbound_messages wa join public.financial_source_connections c"
+            " on c.id=wa.connection_id where c.owner_space_id=%s and c.user_id=%s"
+            f" and {BUSINESS_CAPTURE} group by wa.connection_id", (space, owner),
         )
         # A record can carry a WhatsApp attachment without an inbound webhook row.
         sources = tx.rows(

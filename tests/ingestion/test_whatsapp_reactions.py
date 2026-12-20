@@ -12,11 +12,11 @@ from typing import get_args
 import httpx
 import pytest
 from argus.domain.ingestion.secrets import SecretBox, SecretUnreadable
+from argus.domain.ingestion.whatsapp.held import State
 from argus.domain.ingestion.whatsapp.identity import WhatsAppKeys
 from argus.domain.ingestion.whatsapp.payload import MediaMessage
 from argus.domain.ingestion.whatsapp.reactions import (
     STATES,
-    FileState,
     next_reaction,
     saved,
 )
@@ -31,44 +31,39 @@ from faker import Faker
 
 fake = Faker()
 
-# The lock of 2026-11-29, one row per state of the file.
 LOCKED = {
-    "working": "👀",
-    "read_limit": "👀",
-    "done": "✅",
-    "not_saved": None,
+    "pending": "👀",
+    "held": "📌",
+    "assigned": "✅",
+    "expired": None,
 }
 
 
 @pytest.mark.parametrize(("state", "emoji"), LOCKED.items())
-def test_each_file_state_shows_its_locked_reaction(state: FileState, emoji: str | None) -> None:
-    assert STATES[state].reaction == emoji
+def test_each_file_state_shows_its_locked_reaction(state: State, emoji: str | None) -> None:
+    assert STATES[state] == emoji
 
 
 def test_the_table_names_every_file_state() -> None:
-    assert set(STATES) == set(get_args(FileState)) == set(LOCKED)
-
-
-def test_only_a_final_state_stops_watching_the_file() -> None:
-    assert {state for state, shown in STATES.items() if shown.recheck is None} == {
-        "done",
-        "not_saved",
-    }
+    assert set(STATES) == set(get_args(State)) == set(LOCKED)
 
 
 @pytest.mark.parametrize(
     ("shown", "state", "sent"),
     [
-        (None, "working", "👀"),
-        (None, "read_limit", "👀"),
-        (None, "done", "✅"),
-        (None, "not_saved", None),
-        ("👀", "working", None),
-        ("👀", "read_limit", None),
-        ("👀", "done", "✅"),
-        ("✅", "working", None),
-        ("✅", "read_limit", None),
-        ("✅", "done", None),
+        (None, "pending", "👀"),
+        (None, "held", "📌"),
+        (None, "assigned", "✅"),
+        (None, "expired", None),
+        ("👀", "pending", None),
+        ("👀", "held", "📌"),
+        ("👀", "assigned", "✅"),
+        ("📌", "pending", None),
+        ("📌", "held", None),
+        ("📌", "assigned", "✅"),
+        ("✅", "pending", None),
+        ("✅", "held", None),
+        ("✅", "assigned", None),
     ],
 )
 def test_a_reaction_moves_forward_once_per_state(shown, state, sent) -> None:  # noqa: ANN001
@@ -90,7 +85,7 @@ def test_only_a_newly_saved_file_is_saved(settlement: Settlement, is_saved: bool
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("emoji", ["👀", "✅"])
+@pytest.mark.parametrize("emoji", ["👀", "📌", "✅", ""])
 async def test_a_reaction_posts_the_cloud_api_reaction_message(emoji: str) -> None:
     seen: list[httpx.Request] = []
 

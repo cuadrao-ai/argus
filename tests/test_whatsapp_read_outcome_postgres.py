@@ -132,7 +132,7 @@ async def test_a_held_file_with_nothing_to_read_waits_as_read_failed(
     [body] = await _reply(world)
     assert body.splitlines() == [
         "Recibimos 3 facturas, gracias.",
-        "3 quedaron sin negocio. Te esperan en Cuadrao.",
+        "📌  3 quedaron sin negocio. Te esperan en Cuadrao.",
     ]
 
 
@@ -157,7 +157,7 @@ async def test_a_read_with_nothing_to_read_is_not_placed_by_the_rnc_it_names(
     [body] = await _reply(world)
     assert body.splitlines() == [
         "Recibimos tu factura, gracias.",
-        "1 quedó sin negocio. Te espera en Cuadrao.",
+        "📌  1 quedó sin negocio. Te espera en Cuadrao.",
     ]
 
 
@@ -181,7 +181,7 @@ async def test_a_file_the_only_business_cannot_read_waits_with_its_sender(
     [body] = await _reply(world)
     assert body.splitlines() == [
         "Recibimos tu factura, gracias.",
-        "1 quedó sin negocio. Te espera en Cuadrao.",
+        "📌  1 quedó sin negocio. Te espera en Cuadrao.",
     ]
 
 
@@ -202,8 +202,10 @@ async def test_business_closes_between_claim_and_send(actions, users):  # noqa: 
     restarted = type(groups)(pool)
     fresh = restarted.claim(now=world.clock.now, limit=10)
     assert restarted.authorized(fresh, now=world.clock.now)
-    assert fresh.outcomes.held == 1
-    assert fresh.outcomes.businesses == ()
+    assert fresh.outcomes.held == 0
+    assert fresh.outcomes.businesses == (("", 1),)
+    # The file was placed, but a now-inaccessible Business name stays private.
+    assert "1 negocio más" in world.intake.reply_codec.payload(fresh)["text"]["body"]
     restarted.finish(fresh, now=world.clock.now, outcome="sent")
     assert restarted.claim(now=world.clock.now, limit=10) is None
     assert not _counts(pool, world)

@@ -1609,16 +1609,21 @@ class DocumentsService:
                 repeat = self.store.saved_hash(db, draft.sha256, list(eligible))
                 if repeat is None:
                     return None
-                return scoped._settle_repeat(db, row, draft, *repeat, holder=holder)
+                return scoped._settle_repeat(
+                    db, row, draft, repeat.space_id, repeat.connection_id, holder=holder
+                )
 
     def _settle_repeat(
         self, db: Connection, row: HeldFile, draft: DocumentDraft, space: str, target: str,
         *, holder: str | None = None,
     ) -> DocumentOutcome:
+        from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
+
         if not PostgresHeldFiles(self.store).assign_messages(
             db, row, space, target, self.hub.clock()
         ):
             raise DocumentServiceError("held_message_unavailable")
+        PostgresWhatsAppStore.mark_repeat_on(db, row.user_id, row.connection_id, target)
         resolution = draft.resolution
         charged = resolution.get("held_read_charged_at")
         if isinstance(charged, str) and not resolution.get("held_read_settled"):
@@ -1682,7 +1687,7 @@ class DocumentsService:
         if placed is None:
             repeat = self.store.saved_hash(db, source.draft.sha256, [space])
             if repeat is not None:
-                result = self._settle_repeat(db, row, source.draft, *repeat)
+                result = self._settle_repeat(db, row, source.draft, repeat.space_id, repeat.connection_id)
             else:
                 try:
                     with db.transaction():

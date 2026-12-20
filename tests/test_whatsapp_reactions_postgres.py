@@ -1,14 +1,9 @@
-"""On real Postgres, the reaction on a WhatsApp file follows the file (#2562):
-👀 once it is saved, ✅ once its read has settled, read or not, ✅ right after
-save when the Business does not read receipts, 👀 kept while the read limit
-holds the read, and nothing for a file we did not save. Blue check marks and
-the summary reply stay as they were."""
+"""Reaction state, ordering and leases on disposable Postgres."""
 
 from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
-from functools import partial
 from typing import Any
 from uuid import uuid4
 
@@ -17,11 +12,7 @@ from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.whatsapp import document_step
 from argus.domain.ingestion.whatsapp.held import held_files
-from argus.domain.ingestion.whatsapp.reactions import (
-    FileReactions,
-    SavedFiles,
-    file_state,
-)
+from argus.domain.ingestion.whatsapp.reactions import FileReactions, PostgresReactions
 from argus.domain.ingestion.whatsapp.replies import ReplyFailed
 from faker import Faker
 
@@ -58,13 +49,9 @@ def reads_finish_inside_the_request() -> None:
     """Each test takes the queued attempt after capture."""
 
 
-def _files(world: cases.World) -> SavedFiles:
-    return SavedFiles(world.store.reactions, partial(file_state, world.documents))
-
-
 def _reactions(world: cases.World) -> FileReactions:
     return FileReactions(
-        files=_files(world),
+        ledger=world.store.reactions,
         codec=world.intake.reply_codec,
         transport=world.transport,
         clock=world.clock,
@@ -77,7 +64,7 @@ def _kept(world: cases.World, message_id: str) -> tuple[str | None, bool]:
     with world.documents.business_actions.authority.pool.connection() as db:
         shown, kept = db.execute(
             "select reaction,(reaction_envelope is not null or reaction_window_ends_at"
-            " is not null or reaction_due_at is not null)"
+            " is not null or reaction_due_at is not null or reaction_lease_until is not null)"
             " from public.whatsapp_inbound_messages where provider_message_key=%s",
             (world.keys.message(message_id),),
         ).fetchone()
@@ -146,7 +133,7 @@ async def test_a_saved_file_shows_eyes_then_check_once_its_read_finishes(actions
     assert world.transport.reactions() == [(message_id, "👀")]
 
     assert await read_receipt(world.documents, world.alice, connection_id) == "prepared"
-    await _pass(world)
+    await _reactions(world).run_due()
     assert world.transport.reactions() == [(message_id, "👀"), (message_id, "✅")]
     assert _kept(world, message_id) == ("✅", False)
     await _pass(world)
@@ -154,8 +141,40 @@ async def test_a_saved_file_shows_eyes_then_check_once_its_read_finishes(actions
     assert extractor.calls == 1
 
 
+
 @pytest.mark.asyncio
-async def test_a_file_that_could_not_be_read_still_gets_check(actions, users, monkeypatch):  # noqa: ANN001
+async def test_routing_during_the_reaction_lease_is_sent_once_in_order(actions, users):
+    world, _ = _rig(actions, users)
+    message_id = await _saved_quietly(world)
+    connection_id = world.record(message_id).connection_id
+    started, release = asyncio.Event(), asyncio.Event()
+    send = world.transport.send
+
+    async def stall_pending(payload):
+        if payload["reaction"]["emoji"] == "👀":
+            started.set()
+            await release.wait()
+        await send(payload)
+
+    world.transport.send = stall_pending
+    world.clock.now += timedelta(minutes=1)
+    runner = _reactions(world)
+    first = asyncio.create_task(runner.run_due())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=3)
+        assert await read_receipt(world.documents, world.alice, connection_id) == "prepared"
+        await runner.run_due()
+        assert world.transport.reactions() == []
+    finally:
+        release.set()
+        await first
+    assert world.transport.reactions() == [(message_id, "👀")]
+    await runner.run_due()
+    assert world.transport.reactions() == [(message_id, "👀"), (message_id, "✅")]
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_could_not_be_read_gets_pin(actions, users, monkeypatch):  # noqa: ANN001
     world, extractor = _rig(actions, users)
 
     async def encrypted(**kwargs: Any):  # noqa: ANN202
@@ -169,11 +188,11 @@ async def test_a_file_that_could_not_be_read_still_gets_check(actions, users, mo
         user_id=world.alice, connection_id=connection_id
     ).error_code == "encrypted_document"
     await _pass(world)
-    assert world.transport.reactions() == [(message_id, "👀"), (message_id, "✅")]
+    assert world.transport.reactions() == [(message_id, "👀"), (message_id, "📌")]
 
 
 @pytest.mark.asyncio
-async def test_a_business_that_does_not_read_receipts_gets_check_right_after_save(actions, users):  # noqa: ANN001
+async def test_a_business_that_does_not_read_receipts_gets_pin_right_after_save(actions, users):  # noqa: ANN001
     world, extractor = _rig(actions, users)
     await world.link(world.alice, ALICE_PHONE)
     turn_reading(
@@ -192,14 +211,14 @@ async def test_a_business_that_does_not_read_receipts_gets_check_right_after_sav
         "no_eligible_business",
     )
     assert world.transport.read_ids() == [message_id]
-    assert world.transport.reactions() == [(message_id, "✅")]
+    assert world.transport.reactions() == [(message_id, "📌")]
     await _pass(world)
-    assert world.transport.reactions() == [(message_id, "✅")]
+    assert world.transport.reactions() == [(message_id, "📌")]
     assert extractor.calls == 0
 
 
 @pytest.mark.asyncio
-async def test_eyes_stay_while_the_read_limit_holds_the_read(actions, users, monkeypatch):  # noqa: ANN001
+async def test_pin_shows_while_the_read_limit_holds_the_read(actions, users, monkeypatch):  # noqa: ANN001
     world, extractor = _rig(actions, users)
     # A WhatsApp read counts for its sender until the file lands. This first
     # read names no Business, so it keeps the sender's one read of the day.
@@ -217,7 +236,7 @@ async def test_eyes_stay_while_the_read_limit_holds_the_read(actions, users, mon
     )
     for _ in range(12):
         await _pass(world)
-    assert world.transport.reactions() == [(spent, "👀"), (message_id, "👀"), (spent, "✅")]
+    assert sorted(world.transport.reactions()) == sorted([(spent, "👀"), (message_id, "👀"), (spent, "📌"), (message_id, "📌")])
 
     tomorrow = world.documents.hub.clock() + timedelta(days=1)
     assert (await asyncio.to_thread(ReadResume(world.documents).run, tomorrow))[
@@ -227,7 +246,7 @@ async def test_eyes_stay_while_the_read_limit_holds_the_read(actions, users, mon
     assert await read_receipt(world.documents, world.alice, connection_id) == "prepared"
     world.clock.now += timedelta(minutes=10)
     await _pass(world)
-    assert world.transport.reactions()[3:] == [(message_id, "✅")]
+    assert world.transport.reactions()[4:] == [(message_id, "✅")]
     assert extractor.calls == 2
 
 
@@ -277,7 +296,7 @@ async def test_the_summary_reply_is_the_same_with_reactions(actions, users):  # 
     assert summary["context"] == {"message_id": message_id}
     landed = world.record(message_id).connection_id
     assert summary["text"]["body"] == (
-        "Recibimos tu factura, gracias.\nYa está en la Bandeja:\n"
+        "Recibimos tu factura, gracias.\n\n✅  Ya está en la Bandeja:\n"
         f"• {_business_name(world, landed)}: 1"
     )
     assert world.transport.reactions() == [(message_id, "👀"), (message_id, "✅")]
@@ -292,7 +311,7 @@ async def test_the_document_worker_upkeep_sends_check(actions, users, monkeypatc
     await read_receipt(world.documents, world.alice, connection_id)
     sent = _configure_replies(monkeypatch, suffix)
     upkeep = document_step.FailureReplyUpkeep(
-        world.store.reply_groups, clock=world.clock, reactions=_files(world)
+        world.store.reply_groups, clock=world.clock, reactions=world.store.reactions
     )
     world.clock.now += timedelta(minutes=1)
     await asyncio.to_thread(upkeep.send_due)
@@ -340,7 +359,7 @@ async def test_a_held_file_shows_eyes_until_its_read_settles(actions, users, mon
 
 
 @pytest.mark.asyncio
-async def test_a_held_file_the_daily_cap_refuses_keeps_eyes(actions, users, monkeypatch):  # noqa: ANN001
+async def test_a_held_file_the_daily_cap_refuses_gets_pin(actions, users, monkeypatch):  # noqa: ANN001
     world, extractor = _rig(actions, users)
     extractor.buyer_rnc = None
     _second_business(world, monkeypatch)
@@ -355,7 +374,7 @@ async def test_a_held_file_the_daily_cap_refuses_keeps_eyes(actions, users, monk
         == "whatsapp_held_read_budget_day"
     )
     await _pass(world)
-    assert world.transport.reactions() == [(first, "👀"), (second, "👀"), (first, "✅")]
+    assert sorted(world.transport.reactions()) == sorted([(first, "👀"), (second, "👀"), (first, "📌"), (second, "📌")])
     assert extractor.calls == 1
 
 
@@ -379,39 +398,42 @@ async def test_a_file_saved_while_outbound_was_off_gets_its_reaction_once_it_is_
 
 
 @pytest.mark.asyncio
-async def test_a_sender_whose_claim_lapsed_never_sends_over_a_newer_reaction(actions, users):  # noqa: ANN001
+async def test_a_sender_whose_claim_lapsed_never_sends_over_a_newer_reaction(
+    actions, users, monkeypatch,
+):  # noqa: ANN001
     world, _ = _rig(actions, users)
     message_id = await _saved_quietly(world)
     key = world.keys.message(message_id)
+    connection_id = world.record(message_id).connection_id
     stalled, resume = asyncio.Event(), asyncio.Event()
-
-    def slow_state(connection_id: str) -> str:
-        stalled.set()
-        asyncio.run_coroutine_threadsafe(resume.wait(), loop).result()
-        return "working"
-
+    first_ledger = PostgresReactions(world.documents.business_actions.authority.pool)
+    claim = first_ledger.claim
     loop = asyncio.get_running_loop()
+
+    def slow_claim(message_key, *, now):
+        result = claim(message_key, now=now)
+        loop.call_soon_threadsafe(stalled.set)
+        asyncio.run_coroutine_threadsafe(resume.wait(), loop).result(timeout=5)
+        return result
+
+    monkeypatch.setattr(first_ledger, "claim", slow_claim)
     late = RecordingTransport()
     first = FileReactions(
-        files=SavedFiles(world.store.reactions, slow_state),
+        ledger=first_ledger,
         codec=world.intake.reply_codec,
         transport=late,
         clock=world.clock,
         enabled=lambda: True,
     )
     holder = asyncio.create_task(first.react(key))
-    await stalled.wait()
-    world.clock.now += timedelta(seconds=61)
-    second = FileReactions(
-        files=SavedFiles(world.store.reactions, lambda _: "done"),
-        codec=world.intake.reply_codec,
-        transport=world.transport,
-        clock=world.clock,
-        enabled=lambda: True,
-    )
-    await second.react(key)
-    resume.set()
-    await holder
+    try:
+        await asyncio.wait_for(stalled.wait(), timeout=3)
+        assert await read_receipt(world.documents, world.alice, connection_id) == "prepared"
+        world.clock.now += timedelta(seconds=61)
+        await _reactions(world).react(key)
+    finally:
+        resume.set()
+        await holder
     assert world.transport.reactions() == [(message_id, "✅")]
     assert late.sent == []
     assert _kept(world, message_id) == ("✅", False)
@@ -518,3 +540,26 @@ async def test_a_pass_claims_nothing_once_its_share_is_spent(actions, users):  #
     assert world.transport.reactions() == []
     await _reactions(world).run_due()
     assert world.transport.reactions() == [(message_id, "👀")]
+
+
+@pytest.mark.asyncio
+async def test_release_cannot_miss_a_state_commit_which_is_still_in_flight(actions, users):
+    world, _ = _rig(actions, users)
+    message_id = await _saved_quietly(world)
+    key = world.keys.message(message_id)
+    connection_id = world.record(message_id).connection_id
+    ledger = world.store.reactions
+    claim = ledger.claim(key, now=world.clock.now)
+    assert claim is not None
+    files = held_files(world.documents.store)
+    with world.store._pool.connection() as db, db.transaction():
+        files.set_reason(db, world.alice, connection_id, "no_match", world.clock.now)
+        releasing = asyncio.create_task(
+            asyncio.to_thread(ledger.release, claim, shown="👀", due_at=claim.window_ends_at)
+        )
+        # Without serialization the release can finish against the old state.
+        await asyncio.wait({releasing}, timeout=0.15)
+    await asyncio.wait_for(releasing, timeout=3)
+    assert ledger.due(now=world.clock.now, limit=5) == [key]
+    await _reactions(world).run_due()
+    assert world.transport.reactions() == [(message_id, "📌")]

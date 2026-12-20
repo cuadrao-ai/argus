@@ -25,13 +25,19 @@ class OwedDownload:
     attempts: int
     exhausted: bool
     sealed: bytes = field(repr=False)
+    acknowledgement_only: bool = False
+    arrival_sequence: int = 0
 
 
 class DownloadCodec:
     def __init__(self, box: SecretBox) -> None:
         self.box = box
 
-    def seal(self, key: bytes, message: MediaMessage, link_id: str) -> bytes:
+    def seal(
+        self, key: bytes, message: MediaMessage, link_id: str, *, include_media: bool = True
+    ) -> bytes:
+        if not include_media:
+            message = MediaMessage(message.id, message.sender, message.sent_at, "", "", "")
         payload = {
             **asdict(message),
             "sent_at": message.sent_at.isoformat(),
