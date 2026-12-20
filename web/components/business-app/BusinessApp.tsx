@@ -24,6 +24,7 @@ import BusinessLifecycleEntry from "./BusinessLifecycleEntry";
 import BusinessTransferEntry from "./BusinessTransferEntry";
 import { businessLifecycleControlsEnabled } from "@/lib/private-alpha-flags";
 import { primaryButtonClass } from "./business-ui";
+import { ToastBoundary } from "./foundation/ToastViewport";
 
 /** `openBusiness` is a Business the address names (the closed-Business email's link): the shell opens in it. */
 type BusinessAppProps = { sample?: FixtureOptions; transferId?: string; lifecycle?: { action: "close" | "transfer"; spaceId: string }; openBusiness?: string };
@@ -39,7 +40,7 @@ async function verifyBusinessAccess(userId: string, signal: AbortSignal): Promis
 }
 
 export default function BusinessApp(props: BusinessAppProps) {
-  return <FullscreenLoadingBoundary><BusinessAppContent {...props} /></FullscreenLoadingBoundary>;
+  return <FullscreenLoadingBoundary><ToastBoundary><BusinessAppContent {...props} /></ToastBoundary></FullscreenLoadingBoundary>;
 }
 
 function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: BusinessAppProps) {

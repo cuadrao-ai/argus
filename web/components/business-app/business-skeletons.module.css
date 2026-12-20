@@ -27,7 +27,7 @@
 }
 
 .fade {
-  animation: business-content-fade var(--business-content-fade) ease both;
+  animation: business-content-fade var(--business-content-fade) ease backwards;
 }
 
 @keyframes business-skeleton-shimmer {
@@ -38,6 +38,12 @@
   to {
     background-position: -100% 0;
   }
+}
+
+/* An opacity animation owns a stacking context. An open control must be
+ * able to paint in its surface's overlay layer even mid-fade. */
+.fade:has(:is([role="menu"], [role="listbox"], [role="dialog"]):not([hidden])) {
+  animation-duration: 0s;
 }
 
 @keyframes business-content-fade {

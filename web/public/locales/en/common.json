@@ -320,6 +320,7 @@
     },
     "logout": "Log out",
     "logout_error": "We couldn’t sign out this browser. Try again.",
+    "logout_toast_error": "We couldn't sign out.",
     "search_language": "Search language",
     "no_languages": "No languages found."
   },
