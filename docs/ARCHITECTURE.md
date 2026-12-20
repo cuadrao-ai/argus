@@ -851,7 +851,7 @@ The payload fields that the dossier screen reads:
 | `kept_off_606` | A purchase on a consumer comprobante (B02, E32): it has no 606 answers, so no Reporte 606 card shows on General or Datos fiscales, it gets no 606 question or suggested answers, a review that changes a 606 answer is refused, and its Registros `dgii_606` is null. | `kept_off_606_purchase` in `purchase_review.py`, on `kept_off_606` in `fiscal_identity.py`; `purchase_606` in `reporting_projection.py`, `question_606_applies` in `actions/marks.py`, `review_sources` in `actions/dossier.py` and `gives_606_answer` in `purchase_review.py` read the same function |
 | `source_owned_fields` | The declaration fields that always follow their source, so their row is read-only: a purchase's Tipo de ID, and Propina legal. | `source_owned` in `amount_inheritance.py` |
 | `history` | Every saved revision with its before and after. | `business_draft_revisions` |
-| `approval_available`, `approval_action` | Whether an accept goes through now, as the record is or naming every gap, and the approve action it takes. False while a read runs or a joined file's read has not landed. | `dossier` in `actions/dossier.py`, from `bandeja_group.refusing` over the dossier's own `listo_gaps` and `confirmable`; the approve route reads this field |
+| `approval_available`, `approval_action` | Whether the Listos rule admits an accept now, as the record is or naming every gap, and the approve action it takes. False while a read runs or a joined file's read has not landed. A write-time check that always refuses the record is a gap the rule holds: a comprobante already recorded is `duplicate`, and an account approval cannot record on is `blocked`. | `dossier` in `actions/dossier.py`, from `bandeja_group.refusing` over the dossier's own `listo_gaps` and `confirmable`; the approve route reads this field |
 | `delete_available`, `restore_available` | The actions the caller may take now. | `dossier` |
 
 **Several purchases in one file (off by default).** The reader stores the
@@ -882,7 +882,8 @@ from `bandeja_group.refusing` over its `listo_gaps` and `confirmable`
 (`bandeja_group.confirmable_gaps`). The approve route reads those dossier
 fields again inside its transaction and obeys them. A refusal a person can
 resolve, a blocker included, is `not_listo` with the gaps and the confirmable
-subset, so the screen opens the same problem list. A linked value comes
+subset, so the screen opens the same problem list. A comprobante already
+recorded is refused with `duplicate_comprobante` and the record it repeats. A linked value comes
 from `inheritance_state`, and the 606 and 607 export the saved declaration
 without recomputing a link. `dgii_calculated` and the 606 line both call
 `purchase_calculated`, so the two amounts match the line.
