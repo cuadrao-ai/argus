@@ -227,8 +227,9 @@ def test_an_email_part_naming_its_receipt_moves_the_version(actions, faker):
 
 
 @reading.pytestmark
+@pytest.mark.parametrize("late_match", (False, True))
 def test_a_whatsapp_resend_of_an_uploaded_receipt_moves_the_version(
-    web, phone, faker
+    web, phone, faker, monkeypatch, late_match
 ):
     receipts, content = f"{API}/business/receipts", RECEIPT + faker.binary(length=16)
     with Connection.connect(DSN) as db:
@@ -240,16 +241,30 @@ def test_a_whatsapp_resend_of_an_uploaded_receipt_moves_the_version(
     assert reading._reading(web, True).status_code == 200
     uploaded = reading._upload(web, content)
     assert uploaded.status_code == 200
+    target = uploaded.json()["id"]
+    assert web.documents.store.get(user_id=web.alice.id, connection_id=target) is not None
+    saved_job = web.documents.store.job(user_id=web.alice.id, connection_id=target)
     before_arrival = web.client.get(receipts, headers=web.alice.headers).headers["etag"]
-    source = phone(ALICE_PHONE, content)
-    waiting = web.client.get(
-        receipts, headers={**web.alice.headers, "If-None-Match": before_arrival}
-    )
-    assert waiting.status_code == 304, "the private arrival changed the Business list"
-    assert web.documents.store.get(
-        user_id=web.alice.id, connection_id=uploaded.json()["id"]
-    ) is not None
-    assert asyncio.run(read_receipt(web.documents, web.alice.id, source)) == "prepared"
+
+    def assert_unchanged():
+        response = web.client.get(
+            receipts, headers={**web.alice.headers, "If-None-Match": before_arrival}
+        )
+        assert response.status_code == 304, "the private arrival changed the Business list"
+
+    if late_match:
+        store_type = type(web.documents.store)
+        with monkeypatch.context() as patch:
+            patch.setattr(store_type, "saved_hash", lambda *args: None)
+            source = phone(ALICE_PHONE, content, before_download=assert_unchanged)
+        assert source != target
+        assert_unchanged()
+        assert asyncio.run(read_receipt(web.documents, web.alice.id, source)) == "prepared"
+    else:
+        source = phone(ALICE_PHONE, content, before_download=assert_unchanged)
+        assert source == target
+    assert web.documents.store.job(user_id=web.alice.id, connection_id=target) == saved_job
+    assert web.documents.extractor.calls == [target]
     again = web.client.get(
         receipts, headers={**web.alice.headers, "If-None-Match": before_arrival}
     )
