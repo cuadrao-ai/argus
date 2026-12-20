@@ -6,7 +6,6 @@ from io import BytesIO
 from uuid import uuid4
 
 import pytest
-from argus.domain.business.bandeja_group import CONFIRMABLE
 from PIL import Image
 
 from tests import test_business_listos_postgres as inbox
@@ -236,8 +235,9 @@ def test_no_accept_takes_a_joined_record_until_its_one_read_lands(rig):
     assert _join(rig, list(drafts)).status_code == 200
     item = inbox._named(rig, receipts[0])
     # Every gap the dossier lists is one a person may accept over.
-    gaps = _dossier(rig, kept)["listo_gaps"]
-    assert "check_details" in gaps and set(gaps) <= set(CONFIRMABLE), gaps
+    shown = _dossier(rig, kept)
+    gaps = shown["listo_gaps"]
+    assert "check_details" in gaps and set(gaps) == set(shown["confirmable"]), gaps
 
     # Alone, naming every gap the dossier shows, and in a Listos list.
     alone = inbox._approve_alone(rig, item)

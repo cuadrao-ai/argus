@@ -2211,10 +2211,19 @@ the actions sit on the right.
   shows only its icon. The delete confirmation shows "Sin dato" for a missing
   counterparty, date, total or file name.
 
-**Accepting over a problem.** Aceptar on a record with reasons opens one
-confirm that lists every reason. "Corregir" is the primary button and jumps to
-the first row. "Aceptar de todos modos" shows only when the server says every
-reason is confirmable.
+**Accepting over a problem.** Aceptar on a record with reasons opens the
+header's problem list with every reason. Each row jumps to its field, and
+"Parece repetido" opens Comparar. The list has no other button. "Aceptar de
+todos modos" shows only when the server offers the accept
+(`approval_available`): every reason is one a person may accept over. A
+possible repeat nobody settled is never one. Without that button the heading
+reads "Corrige N dato antes de aceptar" (`business.dossier.confirm.placeholder.blocked_one`).
+On the server, `bandeja_group` owns which reasons a person may accept over,
+the dossier's `approval_available` owns whether the accept goes through, and
+the accept obeys both. When the server refuses an accept that a
+person can resolve, such as a repeat marked after the record opened, the same
+list opens with the reasons the server names. While the record is being read
+("Leyendo…"), Aceptar is off.
 
 **Removed on purpose.** Do not bring these back.
 

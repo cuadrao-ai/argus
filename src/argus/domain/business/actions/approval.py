@@ -78,22 +78,24 @@ def _reviewed_facts(
     kind: Literal["expense", "income", "refund"],
     accept_gaps: tuple[BandejaReason, ...] = (),
 ) -> tuple[ImportEvent, BusinessFacts]:
-    """The draft and its facts, once the Listos rule admits the accept: the
-    record has no gap, or a person may accept over each one and ``accept_gaps``
-    names them all."""
+    """The draft and its facts, once the Listos rule admits the accept, as the
+    dossier shows it: ``approval_available``, and every gap confirmable and
+    named in ``accept_gaps``. A refusal a person can resolve names its gaps;
+    one no person can resolve names none."""
 
     event = mutations.event_at(tx, ExistingDraft(draft_id=draft_id, version=version))
     view = dossier.dossier(tx, draft_id)
-    if view.blockers:
-        first = view.blockers[0]
+    if not view.approval_available or refusing(view.listo_gaps, view.confirmable, accept_gaps):
+        # A read that has not landed holds the record whatever its gaps.
+        reading = "reading" if view.bandeja_group.group == "reading" else None
+        waiting = part_read_gap(view.parts) or reading
+        gaps = (waiting,) if waiting else view.listo_gaps
         raise ActionError(
-            "not_found" if first.code == "business_record_not_found" else "invalid_input",
-            first.code,
+            "invalid_input",
+            "not_listo" if gaps or view.review_state == "open" else "business_draft_not_open",
+            gaps=gaps,
+            confirmable=() if waiting else view.confirmable,
         )
-    # Two joined files have one read; until it is the record's, nothing accepts it.
-    waiting = part_read_gap(view.parts)
-    if waiting is not None:
-        raise ActionError("invalid_input", "not_listo", gaps=(waiting,))
     if not isinstance(view.facts.kind, Known) or view.facts.kind.value != kind:
         raise ActionError("invalid_input", "activity_kind_unsupported")
     require_type_kind(
@@ -102,11 +104,6 @@ def _reviewed_facts(
     )
     validate_facts(tx, view.facts)
     require_distinct_fiscal_document(tx, event, view.facts)
-    standing = view.bandeja_group
-    if standing.group != "listo":
-        gaps = view.listo_gaps or ((standing.reason,) if standing.reason else ())
-        if standing.group != "attention" or refusing(gaps, accept_gaps):
-            raise ActionError("invalid_input", "not_listo", gaps=gaps)
     return event, view.facts
 
 

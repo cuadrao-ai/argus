@@ -45,6 +45,7 @@ from argus.domain.business.bandeja_group import (
     confirmable_gaps,
     group_of,
     listo_gaps,
+    refusing,
     upload_year,
     year_to_check,
 )
@@ -121,6 +122,7 @@ from argus.domain.business.record_origin import (
     UploadIntake,
     dossier_parts,
     draft_arrivals,
+    part_read_gap,
     record_origins,
     with_source_channels,
 )
@@ -354,19 +356,22 @@ def duplicate_candidates(
 
 def bandeja_standing(
     row: Mapping[str, Any], standing: DraftStanding | None, *, accepting: bool
-) -> tuple[BandejaStanding, tuple[BandejaReason, ...]]:
-    """The draft's Bandeja standing and every gap behind it, by the rule the
-    receipt list reads. ``row`` is the receipt row linked to this draft alone:
+) -> tuple[BandejaStanding, tuple[BandejaReason, ...], tuple[BandejaReason, ...]]:
+    """The draft's Bandeja standing, every gap behind it and the ones a person
+    may accept over, by the rule the receipt list reads. A record in attention
+    that no row of the rule finds, such as a read that failed, has its reason
+    as its one gap. ``row`` is the receipt row linked to this draft alone:
     what ``receipts.draft_row`` gives it, its deleted mark and its read."""
 
     found = group_of(row, standing, accepting=accepting)
-    gaps = listo_gaps(standing) if standing and found["group"] == "attention" else ()
-    return (
-        BandejaStanding(
-            group=found["group"], reason=found["reason"], label=found["label"]
-        ),
-        gaps,
+    group = BandejaStanding(
+        group=found["group"], reason=found["reason"], label=found["label"]
     )
+    if standing is None or found["group"] != "attention":
+        return group, (), ()
+    reason = found["reason"]
+    gaps = listo_gaps(standing) or ((reason,) if reason else ())
+    return group, gaps, confirmable_gaps(standing)
 
 
 def supplier_registry_read(
@@ -724,7 +729,7 @@ def _document_list(
     def child_group(child: ImportEvent | None) -> BandejaStanding | None:
         if child is None:
             return None
-        group, _ = bandeja_standing(
+        group, _, _ = bandeja_standing(
             {
                 **draft_row(child, duplicate=duplicate_warning(
                     child.attention, child.possible_duplicates, lambda: pending.get(child.id, ())
@@ -876,7 +881,6 @@ def dossier(
     declaration = written_from(
         facts, resolution.dgii, resolution.fiscal_overrides, resolution.bill_mark, linked
     )
-    approvable = parent is None and not blocked and "approve" in tx.authorization.capabilities
     can_prepare = "prepare" in tx.authorization.capabilities
     can_annotate = parent is None and annotation_available(tx.authorization, event)
     facts_editable = parent is None and can_prepare and (
@@ -957,23 +961,6 @@ def dossier(
             uploaded=uploaded,
             every_gap=True,
         )
-    group, gaps = bandeja_standing(
-        {
-            **draft_row(
-                event,
-                document_parent=parent is not None,
-                duplicate=parent is None and duplicate_warning(
-                    event.attention, event.possible_duplicates, lambda: duplicate_ids
-                ),
-            ),
-            "deleted": deleted,
-            "read_pending": reading,
-        },
-        standing,
-        accepting=event.state == "accepting",
-    )
-    if document_list and document_list.converted:
-        group = BandejaStanding(group=None, reason=None, label=None)
     from argus.domain.business.reporting_store import read_record_detail
 
     row = (
@@ -1014,6 +1001,38 @@ def dossier(
     separate_available = parent is None and parts.separable(
         tx, event.state, [row["receipt_part"] for row in originals]
     )
+    record_parts = dossier_parts(
+        originals,
+        origins,
+        reading=pending,
+        may_read_again=lambda: parent is None and parts.may_read_again(tx, event.state),
+    )
+    group, gaps, confirmable = bandeja_standing(
+        {
+            **draft_row(
+                event,
+                document_parent=parent is not None,
+                duplicate=parent is None and duplicate_warning(
+                    event.attention, event.possible_duplicates, lambda: duplicate_ids
+                ),
+            ),
+            "deleted": deleted,
+            "read_pending": reading,
+        },
+        standing,
+        accepting=event.state == "accepting",
+    )
+    # An accept goes through now: as the record is, or naming every gap.
+    approvable = (
+        parent is None
+        and event.state == "open"
+        and "approve" in tx.authorization.capabilities
+        and group.group in ("listo", "attention")
+        and part_read_gap(record_parts) is None
+        and not refusing(gaps, confirmable, gaps)
+    )
+    if document_list and document_list.converted:
+        group = BandejaStanding(group=None, reason=None, label=None)
     dossier = BusinessDossier(
         document_list=document_list,
         document_origin=ReceiptDocumentOrigin(
@@ -1029,12 +1048,7 @@ def dossier(
         hand_edits=separate_available and parts.hand_edits_since_link(tx, draft_id),
         **DetailReadiness.from_codes(row.missing if row else (), gaps).model_dump(),
         origin=origin,
-        parts=dossier_parts(
-            originals,
-            origins,
-            reading=pending,
-            may_read_again=lambda: parent is None and parts.may_read_again(tx, event.state),
-        ),
+        parts=record_parts,
         **record_title(facts.counterparty.value, origin.filename if origin else None),
         original_connection_id=(primary["connection_id"] if primary and str(primary["id"]) in retained else None),
         retained_source_ids=tuple(item.id for item in evidence if str(item.id) in retained),
@@ -1115,7 +1129,7 @@ def dossier(
         year_to_check=year_to_check(facts, uploaded),
         bandeja_group=group,
         listo_gaps=gaps,
-        confirmable=confirmable_gaps(gaps),
+        confirmable=confirmable,
         rnc_registry_status=registry_status,
         **draft_marks(tx, draft_id, resolution.document_type, facts),
     )

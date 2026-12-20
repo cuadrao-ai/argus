@@ -188,8 +188,8 @@ class ReviewDraft(Contract):
 
 
 #: The gaps the person saw and accepts the record over: every one of them, and
-#: only those ``bandeja_group.CONFIRMABLE`` lists. Kept on the stored approve
-#: command, so the decision is in the action receipt.
+#: only those ``bandeja_group.confirmable_gaps`` gives the record. Kept on the
+#: stored approve command, so the decision is in the action receipt.
 AcceptedGaps = Annotated[
     tuple[BandejaReason, ...], Field(default=(), exclude_if=lambda value: not value)
 ]
@@ -449,6 +449,8 @@ class Refused(Contract):
     existing_record_id: UUID | None = None
     # Every gap a not_listo refusal found between the record and Listos.
     gaps: tuple[str, ...] = ()
+    # The gaps of a not_listo refusal a person may accept over by naming them.
+    confirmable: tuple[str, ...] = ()
     # Read back only: the review flags an approval_confirmation_required
     # refusal stored before an accept named its gaps.
     flags: tuple[str, ...] = ()
@@ -465,6 +467,8 @@ class Refused(Contract):
             payload.pop("context", None)
         if not self.gaps:
             payload.pop("gaps", None)
+        if not self.confirmable:
+            payload.pop("confirmable", None)
         if not self.flags:
             payload.pop("flags", None)
         return payload

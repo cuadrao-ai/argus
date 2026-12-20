@@ -383,6 +383,38 @@ test("a read that restarted is listed and offers no acceptance", async () => {
   }
 });
 
+test("a repeat marked after the record opened is listed and offers no acceptance", async () => {
+  const dossier = await flagged([], []);
+  const approvals = serve(dossier, refusal("not_listo", { gaps: ["duplicate"], confirmable: [] }));
+  const page = await render(dossier);
+  try {
+    await page.approve();
+    const step = page.step();
+    assert.ok(step, "the refusal opens the list to resolve");
+    assert.equal(step.querySelector("h2")?.textContent, "Corrige 1 dato antes de aceptar");
+    assert.deepEqual(page.problems(), ["duplicate"]);
+    assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
+    assert.equal(approvals.length, 1);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a record being read offers no Aceptar", async () => {
+  const dossier = await flagged([], []);
+  Object.assign(dossier, { bandeja_group: { group: "reading", reason: "reading", label: "reading" }, approval_available: false, approval_action: null });
+  const approvals = serve(dossier);
+  const page = await render(dossier);
+  try {
+    const accept = page.button(copy.approve_action);
+    assert.ok(accept, "Aceptar shows");
+    assert.ok(accept.disabled === true, "Aceptar is off while the read runs");
+    assert.equal(approvals.length, 0);
+  } finally {
+    await page.close();
+  }
+});
+
 test("mixed gaps list every issue and offer no acceptance", async () => {
   const dossier = await flagged(["ncf_malformed"], ["invalid_ncf", "unverified_sender"], ["invalid_ncf"]);
   const approvals = serve(dossier);

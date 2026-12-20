@@ -8,6 +8,12 @@ from uuid import UUID
 import pytest
 from argus.domain.business.actions import accepted_edit, approval
 from argus.domain.business.authority import ActionError
+from argus.domain.business.bandeja_group import (
+    DraftStanding,
+    confirmable_gaps,
+    listo_gaps,
+)
+from argus.domain.business.contracts.dossier import BandejaStanding
 from argus.domain.business.contracts.facts import Unknown
 from argus.domain.business.dgii_export import line_assessments
 from argus.domain.business.fact_blockers import blockers
@@ -124,14 +130,37 @@ def test_sale_cannot_be_approved_without_total(monkeypatch: pytest.MonkeyPatch) 
     facts = practice_records()[4].facts.model_copy(update={"amount": Unknown()})
     held = blockers(facts, ())
     assert any(item.code == "fact_required" and item.field == "amount" for item in held)
-    monkeypatch.setattr(approval.mutations, "event_at", lambda *args: object())
-    monkeypatch.setattr(
-        approval.dossier, "dossier", lambda *args: SimpleNamespace(blockers=held)
+    sale = DraftStanding(
+        draft_id=str(UUID(int=1)),
+        version=1,
+        document_type="venta",
+        facts=facts,
+        read="finished",
+        read_attention=None,
+        credit_note=False,
+        ecf_failed=False,
+        repeated=False,
+        blockers=(),
+        flags=(),
     )
+    view = SimpleNamespace(
+        approval_available=False,
+        listo_gaps=listo_gaps(sale),
+        confirmable=confirmable_gaps(sale),
+        parts=(),
+        bandeja_group=BandejaStanding(
+            group="attention", reason="missing_amount", label="needs_attention"
+        ),
+        review_state="open",
+    )
+    monkeypatch.setattr(approval.mutations, "event_at", lambda *args: object())
+    monkeypatch.setattr(approval.dossier, "dossier", lambda *args: view)
     tx: Any = object()
     with pytest.raises(ActionError) as refused:
-        approval._reviewed_facts(tx, UUID(int=1), 1, "income")
-    assert refused.value.result.code == "fact_required"
+        approval._reviewed_facts(tx, UUID(int=1), 1, "income", view.listo_gaps)
+    result = refused.value.result
+    assert (result.code, "missing_amount" in result.gaps) == ("not_listo", True)
+    assert "missing_amount" not in result.confirmable
 
 
 def test_accepted_sale_cannot_lose_total() -> None:
