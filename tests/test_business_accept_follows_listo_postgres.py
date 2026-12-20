@@ -441,3 +441,63 @@ def test_the_dossier_says_what_its_accept_does(rig, monkeypatch, reason: str) ->
     assert refused["gaps"] == (list(gaps) or ["reading"])
     assert refused["confirmable"] == dossier["confirmable"]
     assert set(refused["gaps"]) - set(refused["confirmable"]), "something to resolve"
+
+
+def _post(rig, path: str, body: dict):  # noqa: ANN001, ANN202
+    return rig.client.post(
+        f"{API}{path}",
+        json=body,
+        headers={**rig.alice.headers, "Idempotency-Key": str(uuid4())},
+    )
+
+
+@pytest.mark.parametrize("deleted", [False, True], ids=["accepted", "deleted and restorable"])
+def test_a_comprobante_already_recorded_is_never_offered(rig, deleted: bool) -> None:  # noqa: ANN001, F811
+    twin = _named(rig, _read(rig, {"ncf": "B0100000095"}))
+    assert _accept(rig, twin).status_code == 200
+    if deleted:
+        removed = _post(rig, f"/business/drafts/{twin['draft_id']}/delete", {})
+        assert removed.status_code == 200, removed.text
+    item = _named(rig, _read(rig, {"ncf": "B0100000095"}))
+
+    dossier = _dossier(rig, item)
+    named = _accept(rig, item, tuple(dossier["listo_gaps"]))
+    listed = _approve_many(rig, [item])
+
+    assert "duplicate" in dossier["listo_gaps"]
+    assert "duplicate" not in dossier["confirmable"]
+    assert (dossier["approval_available"], dossier["approval_action"]) == (False, None)
+    assert (named.status_code, named.json()["code"]) == (422, "duplicate_comprobante")
+    assert named.json()["context"]["existing_record_id"] == twin["draft_id"]
+    [result] = listed.json()["results"]
+    assert (result["outcome"], result["code"]) == ("refused", "duplicate_comprobante")
+    assert result["existing_record_id"] == twin["draft_id"]
+    assert _state(item)[0] == "open"
+
+
+def test_an_expense_from_an_archived_account_is_never_offered(rig) -> None:  # noqa: ANN001, F811
+    account = _post(
+        rig,
+        "/business/accounts",
+        {"nickname": "Cuenta DOP", "type": "checking", "currency": "DOP"},
+    )
+    assert account.status_code == 201, account.text
+    item = _named(rig, _read(rig))
+    funding = {"kind": "business_account", "account_id": account.json()["id"]}
+    saved = _review(rig, item, {"facts": _known({"funding": funding})})
+    item = {**item, "version": saved["version"]}
+    assert saved["approval_available"] is True
+    with Connection.connect(shared.DSN) as db:
+        db.execute(
+            "update public.financial_accounts set archived=true where id=%s",
+            (account.json()["id"],),
+        )
+
+    dossier = _dossier(rig, item)
+    named = _accept(rig, item, tuple(dossier["listo_gaps"]))
+
+    assert dossier["listo_gaps"] == ["blocked"]
+    assert (dossier["approval_available"], dossier["confirmable"]) == (False, [])
+    assert (named.status_code, named.json()["code"]) == (422, "not_listo"), named.text
+    assert named.json()["context"] == {"gaps": ["blocked"], "confirmable": []}
+    assert _state(item)[0] == "open"

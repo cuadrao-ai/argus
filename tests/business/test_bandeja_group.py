@@ -517,13 +517,24 @@ def test_a_draft_with_no_gap_refuses_nothing() -> None:
 )
 def test_a_repeat_no_person_settled_is_never_accepted_over(draft: DraftStanding) -> None:
     assert (listo_gaps(draft), confirmable_gaps(draft)) == (("duplicate",), ())
-    assert refusing(("duplicate",), (), ("duplicate",)) == ("duplicate",)
+    assert refusing(listo_gaps(draft), confirmable_gaps(draft), ("duplicate",)) == (
+        "duplicate",
+    )
 
 
-def test_a_repeated_comprobante_alone_may_be_accepted_over() -> None:
-    draft = replace(LISTO, repeated=True)
+def test_a_comprobante_repeated_only_by_open_drafts_may_be_accepted_over() -> None:
+    draft = replace(LISTO, repeated="open")
 
     assert (listo_gaps(draft), confirmable_gaps(draft)) == (("duplicate",), ("duplicate",))
+
+
+def test_a_comprobante_already_recorded_is_never_accepted_over() -> None:
+    draft = replace(LISTO, repeated="recorded")
+
+    assert (listo_gaps(draft), confirmable_gaps(draft)) == (("duplicate",), ())
+    assert refusing(listo_gaps(draft), confirmable_gaps(draft), ("duplicate",)) == (
+        "duplicate",
+    )
 
 
 @pytest.mark.parametrize(

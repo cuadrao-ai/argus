@@ -106,6 +106,17 @@ def test_income_readiness_requires_scoped_liquid_matching_currency_account() -> 
     assert _blockers(expense, "credit_card") == []
 
 
+def test_an_expense_from_an_account_approval_refuses_is_held() -> None:
+    expense = _facts("expense")
+
+    assert {(item.code, item.field) for item in _blockers(expense, currency="USD")} == {
+        ("import_currency_mismatch", "funding")
+    }
+    assert {(item.code, item.field) for item in blockers(expense, ())} == {
+        ("business_record_not_found", "funding")
+    }
+
+
 def test_income_money_request_uses_receiving_business_account_only() -> None:
     facts = _facts()
     request = _money_request(facts, uuid4(), "income")
