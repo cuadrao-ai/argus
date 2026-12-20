@@ -70,7 +70,7 @@ import ReceiptReviewFooter, { KEY_HINT_CLASS, MenuItem, ReceiptMoreMenu, usePrim
 import { formatMoney, UNKNOWN_VALUE } from "./business-format";
 import { recordsCurrencySchema } from "@/lib/business-reports-api";
 import { bandejaReceipts, handTitleFocus } from "./bandeja-order";
-import { primaryButtonClass, secondaryButtonClass } from "./business-ui";
+import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { useShownRecord } from "./useShownRecord";
 import { ContentFade } from "./business-skeletons";
@@ -84,7 +84,7 @@ function rowValues(target: EventTarget): string[] {
 }
 
 type Operation = { kind: "idle" | "approving" } | { kind: "uncertain"; version: number };
-type Problem = { text: string; reference?: string; permanent?: boolean };
+type Problem = { text: string; reference?: string; permanent?: boolean; retry?: () => void };
 type ApprovalRequest = { next: boolean; acceptGaps?: readonly ListoGap[] };
 type ApprovalSend = { next: boolean } & BusinessApprovalOptions;
 /** The gap list the owner is reviewing for this draft revision. */
@@ -728,7 +728,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     {notice}
     <ReceiptPartNotice part={newPart} />
     {acceptFailures}
-    {problem ? <div role="alert" className="text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]"><p className="flex items-start gap-2"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{problem.text}</p>{problem.reference ? <ReferenceCode reference={problem.reference} /> : null}</div> : null}
+    {problem ? <div role="alert" data-testid="dossier-problem" className="text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]"><p className="flex items-start gap-2"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{problem.text}</p>{problem.reference ? <ReferenceCode reference={problem.reference} /> : null}{problem.retry ? <button type="button" className={quietButtonClass} disabled={busy || holdsEdits || fiscalBusy || markBusy || deletion.busy} onClick={problem.retry}>{t("common.retry")}</button> : null}</div> : null}
     {duplicate ? <div role="alert" data-testid="dossier-duplicate" className={SURFACE_CARD}><p className="text-[15px] leading-[22px] text-[#172b26] dark:text-white">{t("business.dossier.duplicate_recorded", "You already recorded this fiscal receipt.")}</p>{duplicate.recordId ? <button type="button" className={`${secondaryButtonClass} mt-3`} onClick={() => openPanel(receiptTarget(duplicate.recordId!, { receipt_id: null, draft_id: duplicate.recordId }))}>{t("business.dossier.see_recorded", "See the recorded one")}</button> : null}</div> : null}
     {unsettled ? <div className={SURFACE_CARD}>
       {dossier.approval_result?.status === "failed" ? <p role="alert" className="text-[13px] text-black/70 dark:text-white/70">{t("business.dossier.approval_failed", "Approval did not finish. Check the current record before another action.")}</p> : null}
@@ -842,8 +842,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
           : null}
         more={<ReceiptMoreMenu groups={[
             businessTypedNotesAvailable(records.workspace) && reviewing && canPrepare && mutable && !noteDirty && !Object.keys(rows.rows).length ? <MenuItem key="note" icon={StickyNote} label={t("business.capture.add_note", "Add note")} onSelect={() => { setCaptureTarget({ draft_id: dossier.draft_id, version: dossier.version }); setCaptureRevision(factsRevision(dossier)); setCaptureOpen(true); }} /> : null,
-            dossier.add_part_available || dossier.separate_available ? <ReceiptPartActions key={`parts-${dossier.draft_id}`} dossier={dossier} disabled={busy || holdsEdits || fiscalBusy || deletion.busy} onProblem={text => setProblem({ text })} /> : null,
-            <ReceiptMarksCard key="marks" dossier={dossier} onBusyChange={setMarkBusy} busy={busy || holdsEdits || fiscalBusy} onChanged={setDossier} bare retype={mayEdit("document_type") ? { confirm: confirmRetype } : undefined} />,
+            dossier.add_part_available || dossier.separate_available ? <ReceiptPartActions key={`parts-${dossier.draft_id}`} dossier={dossier} disabled={busy || holdsEdits || fiscalBusy || deletion.busy} onProblem={setProblem} /> : null,
+            <ReceiptMarksCard key="marks" dossier={dossier} onBusyChange={setMarkBusy} busy={busy || holdsEdits || fiscalBusy} onChanged={setDossier} onProblem={setProblem} bare retype={mayEdit("document_type") ? { confirm: confirmRetype } : undefined} />,
             canDelete ? <DeleteDocumentMenuItem key="delete" disabled={busy || holdsEdits || fiscalBusy || deletion.busy} onClick={deletion.ask} /> : null,
           ]} />}
         actions={<>

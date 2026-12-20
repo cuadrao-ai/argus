@@ -18,7 +18,7 @@ import { useShownRecord } from "../useShownRecord";
 import { RECORD_SAVED, useWorkspaceChanged } from "../workspace-changes";
 
 export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
-  dossier: BusinessDossier; disabled: boolean; onProblem: (word: string) => void;
+  dossier: BusinessDossier; disabled: boolean; onProblem: (problem: { text: string; retry?: () => void } | null) => void;
 }) {
   const { t } = useTranslation();
   const { openReceiptPart, openPanel, source } = useBusiness();
@@ -33,6 +33,7 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
     if (!source.separateParts || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
+    onProblem(null);
     const grant = getChosenGrant();
     try {
       await source.separateParts(dossier.draft_id, key.current ??= randomId());
@@ -44,7 +45,10 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
       if (getChosenGrant() !== grant) return;
       const failure = receiptPartFailure(error);
       if (failure === STALE_PART_WORD) changed(RECORD_SAVED);
-      onProblem(t(failure ? [failure, "business.reception_preview.error"] : "business.reception_preview.error"));
+      onProblem({
+        text: t(failure ? [failure, "business.reception_preview.error"] : "business.reception_preview.error"),
+        ...(failure === STALE_PART_WORD ? {} : { retry: () => { if (getChosenGrant() === grant && shown(dossier.draft_id)) void separate(); } }),
+      });
     } finally {
       inFlight.current = false;
       setBusy(false);

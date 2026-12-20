@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
-import { installReceiptBusiness, openReceipt } from "./support/business-receipt-fixture";
+import { installReceiptBusiness, openReceipt, type BusinessOverride } from "./support/business-receipt-fixture";
 import { expectTopLayer } from "./support/top-layer";
 
 const facts = (page: Page, key: string) => page.locator(`[data-fact="${key}"]`);
@@ -24,9 +24,11 @@ async function evidence(page: Page, state: string) {
 const month = (page: Page) => page.getByTestId("date-picker-month");
 const calendar = (page: Page) => page.getByTestId("date-picker-dialog").or(page.getByRole("dialog").filter({ has: month(page) })).last();
 
-async function open(page: Page, draft: string, { sale = false, problems = false } = {}) {
+async function open(page: Page, draft: string, { sale = false, problems = false, override }: { sale?: boolean; problems?: boolean; override?: BusinessOverride } = {}) {
   let changed = false;
   await installReceiptBusiness(page, (parts, route, source) => {
+    const custom = override?.(parts, route, source);
+    if (custom !== undefined) return custom;
     if (parts.join("/") === "workspace") return source.workspace().then(workspace => ({ ...workspace, typed_notes_available: true }));
     if (parts.join("/") === "fiscal-profile/fields") return source.dgiiFields();
     if (parts.join("/") === `drafts/${draft}/review` && route.request().method() === "PATCH") {
@@ -240,4 +242,166 @@ test("observer deliveries defer floating-layer measurement out of the callback",
   await expect.poll(async () => (await read()).delivered).toBeGreaterThan(0);
   const { delivered, scheduled } = await read();
   expect(scheduled).toBe(delivered);
+});
+
+const moreTrigger = (page: Page) => page.getByTestId("receipt-more").getByRole("button", { name: "Más", exact: true });
+const morePopup = (page: Page) => page.getByRole("menu", { name: "Más" });
+const actionProblems = [
+  { path: "review", toggle: "receipt-mark-sale", error: "No pudimos guardar el cambio.", conflict: false },
+  { path: "review", toggle: "receipt-mark-sale", error: "No pudimos guardar el cambio.", conflict: true },
+  { path: "personal", toggle: "receipt-mark-personal", error: "No pudimos guardar el cambio.", conflict: false },
+  { path: "fiscal-inclusion", toggle: "receipt-606", error: "No pudimos guardar la respuesta.", conflict: false },
+] as const;
+for (const item of actionProblems) {
+  test(`Más recovery: ${item.path} ${item.conflict ? "conflict" : "lost response"}`, async ({ page }) => {
+    test.skip(!["drawer", "phone"].includes(test.info().project.name), "Use the two widths with least room for the menu.");
+    const draft = dossierFixtureIds.fiscalDeclared;
+    let attempts = 0;
+    let answer!: () => void;
+    const answered = new Promise<void>(resolve => { answer = resolve; });
+    await open(page, draft, { override: (parts, route, source) => {
+      if (parts.join("/") === `drafts/${draft}/dossier` && item.path === "fiscal-inclusion") {
+        return source.dossier(draft).then(dossier => ({ ...dossier, personal: true, fiscal_question_applies: true, fiscal_inclusion_available: true }));
+      }
+      if (parts.join("/") !== `drafts/${draft}/${item.path}`) return;
+      return (async () => {
+        attempts++;
+        const { version, document_type, personal, include } = route.request().postDataJSON();
+        if (attempts === 1) {
+          await answered;
+          if (item.conflict) await route.fulfill({ status: 409, json: { code: "stale_version" } });
+          else await route.abort("failed");
+          return null;
+        }
+        if (item.path === "review") return source.setDocumentType(draft, version, document_type);
+        if (item.path === "personal") return source.markPersonal(draft, version, personal, "test-mark");
+        return { ...await source.dossier(draft), include_606: include };
+      })();
+    } });
+    await moreTrigger(page).click();
+    await page.getByTestId(item.toggle).click();
+    if (item.path === "review") await page.getByRole("alertdialog").getByRole("button", { name: "Guardar" }).click();
+    try {
+      await expect.poll(() => attempts).toBe(1);
+      if (await morePopup(page).isVisible()) await page.keyboard.press("Escape");
+      await expect(morePopup(page)).toBeHidden();
+    } finally { answer(); }
+    const error = page.getByTestId("dossier-notices").getByRole("alert").filter({ hasText: item.error });
+    await expect(error).toBeVisible();
+    const retry = error.getByRole("button", { name: "Reintentar", exact: true });
+    await expectTopLayer(retry);
+    if (!item.conflict && item.path === "review" && process.env.UI_INTERACTION_ROUND_3 === "1") {
+      await page.screenshot({ path: `../temp/calendar-fix/round-3/venta-failed-${test.info().project.name}.png` });
+    }
+    await retry.click();
+    if (item.path === "review") await page.getByRole("alertdialog").getByRole("button", { name: "Guardar" }).click();
+    await expect.poll(() => attempts).toBe(2);
+    await expect(error).toBeHidden();
+    await expect(morePopup(page)).toBeHidden();
+  });
+}
+
+for (const handEdits of [false, true]) {
+  test(`Más recovery: Separar ${handEdits ? "confirmed" : "direct"}`, async ({ page }) => {
+    test.skip(!["drawer", "phone"].includes(test.info().project.name), "Use the two widths with least room for the menu.");
+    const draft = dossierFixtureIds.fiscal;
+    const keys: (string | undefined)[] = [];
+    await open(page, draft, { override: (parts, route, source) => {
+      if (parts.join("/") === `drafts/${draft}/dossier`) return source.dossier(draft).then(dossier => ({ ...dossier, separate_available: true, hand_edits: handEdits }));
+      if (parts.join("/") !== `drafts/${draft}/separate`) return;
+      keys.push(route.request().headers()["idempotency-key"]);
+      return keys.length === 1 ? route.abort("failed").then(() => null) : Promise.resolve({});
+    } });
+    await moreTrigger(page).click();
+    await page.getByTestId("receipt-separate").click();
+    if (handEdits) await page.getByRole("alertdialog").getByRole("button", { name: "Separar", exact: true }).click();
+    await expect(morePopup(page)).toBeHidden();
+    const error = page.getByTestId("dossier-notices").getByRole("alert");
+    await expect(error).toBeVisible();
+    const retry = error.getByRole("button", { name: "Reintentar", exact: true });
+    await expectTopLayer(retry);
+    await retry.click();
+    await expect.poll(() => keys.length).toBe(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+}
+
+test("Más recovery: the note editor retains its error and same-request retry", async ({ page }) => {
+  test.skip(!["drawer", "phone"].includes(test.info().project.name), "Use the two widths with least room for the menu.");
+  const draft = dossierFixtureIds.fiscal;
+  const keys: string[] = [];
+  await open(page, draft, { override: (parts, route, source) => {
+    if (parts.join("/") !== "captures" || route.request().method() !== "POST") return;
+    const key = route.request().headers()["idempotency-key"];
+    keys.push(key);
+    return keys.length === 1 ? route.abort("failed").then(() => null) : source.captureNote(route.request().postDataJSON(), key);
+  } });
+  await moreTrigger(page).click();
+  await morePopup(page).getByRole("menuitem", { name: "Agregar nota", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Agregar una nota a este registro" });
+  await expect(morePopup(page)).toBeHidden();
+  const text = "Comprobar el monto de esta compra.";
+  const note = dialog.getByRole("textbox", { name: "Nota original" });
+  await note.fill(text);
+  await dialog.getByRole("button", { name: "Guardar nota", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("No pudimos confirmar");
+  await expect(note).toHaveValue(text);
+  const retry = dialog.getByRole("button", { name: "Reintentar la misma nota" });
+  await expectTopLayer(retry);
+  await retry.click();
+  await expect(dialog).toBeHidden();
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
+test("Más recovery: deletion keeps the failure and confirmation available", async ({ page }) => {
+  test.skip(!["drawer", "phone"].includes(test.info().project.name), "Use the two widths with least room for the menu.");
+  const draft = dossierFixtureIds.fiscal;
+  const keys: (string | undefined)[] = [];
+  await open(page, draft, { override: (parts, route, source) => {
+    if (parts.join("/") === `drafts/${draft}/dossier`) return source.dossier(draft).then(dossier => ({ ...dossier, delete_available: true }));
+    if (parts.join("/") !== `drafts/${draft}/delete`) return;
+    keys.push(route.request().headers()["idempotency-key"]);
+    return keys.length === 1 ? route.abort("failed").then(() => null) : Promise.resolve({});
+  } });
+  await moreTrigger(page).click();
+  await page.getByTestId("delete-document-menu").click();
+  await expect(morePopup(page)).toBeHidden();
+  const dialog = page.getByRole("alertdialog");
+  const confirm = dialog.getByRole("button", { name: "Eliminar", exact: true });
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("No se pudo eliminar el documento.");
+  await expectTopLayer(confirm);
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
+test("Más recovery: Agregar otra parte keeps the upload failure and retry", async ({ page }) => {
+  test.skip(!["drawer", "phone"].includes(test.info().project.name), "Use the two widths with least room for the menu.");
+  const draft = dossierFixtureIds.fiscal;
+  const keys: (string | undefined)[] = [];
+  await open(page, draft, { override: (parts, route, source) => {
+    if (parts.join("/") === `drafts/${draft}/dossier`) return source.dossier(draft).then(dossier => ({ ...dossier, add_part_available: true }));
+    if (parts.join("/") !== `drafts/${draft}/parts`) return;
+    keys.push(route.request().headers()["idempotency-key"]);
+    return keys.length === 1 ? route.fulfill({ status: 500, json: { code: "synthetic_error" } }).then(() => null)
+      : Promise.resolve({ draft_id: draft, version: 3, receipt_id: "synthetic-added-part" });
+  } });
+  await moreTrigger(page).click();
+  await page.getByTestId("receipt-add-part").click();
+  await expect(morePopup(page)).toBeHidden();
+  const dialog = page.getByRole("dialog", { name: "Agregar otra parte" });
+  await dialog.locator('input[type="file"]:not([capture])').setInputFiles({
+    name: "parte-sintetica.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-synthetic"),
+  });
+  const failure = dialog.getByTestId("server-error-screen");
+  await expect(failure).toContainText("Algo salió mal de nuestro lado.");
+  const retry = failure.getByRole("button", { name: "Intentar de nuevo", exact: true });
+  await retry.scrollIntoViewIfNeeded();
+  await expectTopLayer(retry);
+  await retry.click();
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
 });

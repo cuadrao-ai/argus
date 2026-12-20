@@ -22,7 +22,7 @@ import { Switch } from "@/components/ui/Switch";
  * when the server says the caller may. The owner reads that answer; the app never gives it.
  * In Más a third switch says whether the record is a sale, when the server allows that change.
  */
-export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, onChanged, bare = false, retype }: { dossier: BusinessDossier; busy?: boolean; onBusyChange?: (busy: boolean) => void; onChanged: (next: BusinessDossier) => void; /** As rows of the footer's Más menu: a switch per decision, the 606 only under Personal, no chips and no words for an open answer. */ bare?: boolean; /** The Venta switch of Más, for a record whose type the server lets this person change. `confirm` answers whether the change goes ahead. */ retype?: { confirm: () => Promise<boolean> } }) {
+export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, onChanged, bare = false, retype, onProblem }: { dossier: BusinessDossier; busy?: boolean; onBusyChange?: (busy: boolean) => void; onChanged: (next: BusinessDossier) => void; /** As rows of the footer's Más menu: a switch per decision, the 606 only under Personal, no chips and no words for an open answer. */ bare?: boolean; /** The Venta switch of Más, for a record whose type the server lets this person change. `confirm` answers whether the change goes ahead. */ retype?: { confirm: () => Promise<boolean> }; onProblem?: (problem: { text: string; retry: () => void } | null) => void }) {
   const { t } = useTranslation();
   const { source, chosen } = useBusiness();
   const changed = useWorkspaceChanged();
@@ -47,14 +47,18 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
   const inclusion = dossier.include_606 ?? null;
   const answeredBy = dossier.include_606_by ? personName(t, dossier.include_606_by) : "";
 
-  // A failed change says so here, beside the work, with Reintentar.
+  // The dossier reports failures outside Más, even if the person left the menu while a save was running.
+  const clearProblem = () => { if (onProblem) onProblem(null); else setProblem(null); };
   const fail = (text: string, again: () => void) => {
-    setProblem(text);
-    setRetry(() => again);
+    if (onProblem) onProblem({ text, retry: again });
+    else {
+      setProblem(text);
+      setRetry(() => again);
+    }
   };
   const run = async (call: () => Promise<BusinessDossier>, failure: string) => {
     setWorking(true);
-    setProblem(null);
+    clearProblem();
     try {
       onChanged(await call());
       changed(RECORD_SAVED);
@@ -67,7 +71,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
   const disabled = busy || working;
   // Flips first; a refusal rolls the switch back and says so. A done change offers Deshacer.
   const markPersonal = async (next: boolean) => {
-    setProblem(null);
+    clearProblem();
     try {
       const marked = await source.markPersonal(dossier.draft_id, dossier.version, next, crypto.randomUUID());
       onChanged(marked);
@@ -100,7 +104,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
       }
     };
     const decide606 = async (next: boolean) => {
-      setProblem(null);
+      clearProblem();
       try {
         onChanged(await source.decideFiscalInclusion(dossier.draft_id, dossier.version, next, crypto.randomUUID()));
         changed(RECORD_SAVED);
@@ -111,15 +115,15 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
     };
     const sale = dossier.document_type === "venta";
     // The type changes through the one command that owns it; Deshacer sends the other type on the revision this change left.
-    const markSale = async (next: boolean) => {
-      setProblem(null);
+    const markSale = async (next: boolean, key = crypto.randomUUID()) => {
+      clearProblem();
       if (!retype) return;
       closeMenu();
       if (!(await retype.confirm())) return;
       const failed = t("business.marks.mark_failed", "We could not save the change. Try again.");
       const type = (on: boolean) => on ? "venta" as const : "recibo" as const;
       try {
-        const typed = await source.setDocumentType(dossier.draft_id, dossier.version, type(next), crypto.randomUUID());
+        const typed = await source.setDocumentType(dossier.draft_id, dossier.version, type(next), key);
         onChanged(typed);
         changed(RECORD_SAVED);
         setUndoToast(showToast({
@@ -128,7 +132,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
           action: { label: t("business.transactions.undo", "Undo"), run: () => void run(() => source.setDocumentType(dossier.draft_id, typed.version, type(!next), crypto.randomUUID()), failed) },
         }));
       } catch (error) {
-        fail(failed, () => void once(markSale)(next).catch(() => undefined));
+        fail(failed, () => void once((value) => markSale(value, key))(next).catch(() => undefined));
         throw error;
       }
     };
