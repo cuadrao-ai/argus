@@ -55,7 +55,8 @@ def _assert_duplicate_approval_refused(service, context, draft_id, other_id):
         ),
         str(uuid4()),
     )
-    assert (refused.outcome, refused.code) == ("invalid_input", "possible_duplicate")
+    assert (refused.outcome, refused.code) == ("invalid_input", "not_listo")
+    assert "duplicate" in refused.gaps and "duplicate" not in refused.confirmable
 
 
 @pytest.mark.parametrize("by_draft", [False, True])
@@ -182,7 +183,8 @@ def test_restore_rechecks_generic_candidates_against_new_prepared_purchase(
         ),
         str(uuid4()),
     )
-    assert (refused.outcome, refused.code) == ("invalid_input", "possible_duplicate")
+    assert (refused.outcome, refused.code) == ("invalid_input", "not_listo")
+    assert "duplicate" in refused.gaps and "duplicate" not in refused.confirmable
     with transaction(service.authority, context) as tx:
         assert str(repeated_id) in tx.imports.event(original_event.id).possible_duplicates
         assert original_event.id in tx.imports.event(str(repeated_id)).possible_duplicates

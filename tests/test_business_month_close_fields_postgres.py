@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 import pytest
 from argus.domain.business import ledger
-from argus.domain.business.actions import approval
+from argus.domain.business.actions import approval, dossier
 from psycopg import Connection
 
 from tests import test_financial_accounts_postgres as shared
@@ -223,9 +223,10 @@ def test_a_second_approval_of_one_sale_ncf_is_refused_by_the_database(
     web,  # noqa: ANN001, F811
     monkeypatch,  # noqa: ANN001
 ) -> None:
-    # With the approval's own read switched off, only the index stands between
+    # With the approval's own reads switched off, only the index stands between
     # two approvals of the same comprobante.
     monkeypatch.setattr(approval, "require_distinct_fiscal_document", lambda *_: None)
+    monkeypatch.setattr(dossier, "repeated_comprobantes", lambda tx, events: {})
     pesos = _account(web, "DOP")
     first = _reviewed(web, pesos, "income", "2360", "DOP", "2026-09-16", "Uno", "S01")
     second = _reviewed(web, pesos, "income", "2360", "DOP", "2026-09-17", "Dos", "S01")

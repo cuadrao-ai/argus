@@ -38,7 +38,6 @@ from argus.domain.business.annotations import (
     supporting_uploads,
 )
 from argus.domain.business.authority import ActionContext, ActionError, authorize
-from argus.domain.business.bandeja_group import confirmable_gaps
 from argus.domain.business.contracts.actions import Refused
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.deletion import DeletedDocument, deletion
@@ -102,7 +101,7 @@ def action_problem(request: Request, refusal: Refused) -> HTTPException:
         if refusal.existing_record_id
         else {
             "gaps": list(refusal.gaps),
-            "confirmable": list(confirmable_gaps(refusal.gaps)),
+            "confirmable": list(refusal.confirmable),
         }
         if refusal.gaps
         else None),

@@ -30,6 +30,7 @@ class ActionError(Exception):
         existing_record_id: UUID | None = None,
         gaps: tuple[str, ...] = (),
         *,
+        confirmable: tuple[str, ...] = (),
         context: dict[str, str] | None = None,
     ) -> None:
         self.result = Refused(
@@ -37,6 +38,7 @@ class ActionError(Exception):
             code=code,
             existing_record_id=existing_record_id,
             gaps=gaps,
+            confirmable=confirmable,
             context=context,
         )
         self.code = code

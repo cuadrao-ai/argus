@@ -4,6 +4,9 @@ the notes, the emails, the counts and every approval read it here. A group
 decides what the Bandeja shows and what an approval admits. A Listos record is
 accepted as it is. A record with gaps is accepted alone, never in a list, and
 only when a person may accept over each gap and the accept names every one.
+``confirmable_gaps`` says which gaps of a record a person may accept over and
+``refusing`` which gaps refuse an accept: the dossier shows both and the
+accept obeys them.
 
 Listos is a record the server has confirmed in full, a sale, a receipt marked
 Personal and one in a foreign currency included. A credit note and a record
@@ -87,6 +90,9 @@ BandejaReason = Literal[Attention, ListoGap]
 ReadState = Literal["finished", "none", "unclear", "reading", "held"]
 # The one word the Bandeja list shows for a row.
 BandejaLabel = Literal["reading", "cant_read", "needs_attention", "ready", "accepted"]
+# Another document is this draft's comprobante: ``open`` while every such one is
+# an open draft, ``recorded`` once one is recorded or still restorable.
+Repeat = Literal["open", "recorded"]
 
 from argus.domain.business.contracts.facts import (  # noqa: E402
     BusinessFacts,
@@ -130,7 +136,7 @@ class DraftStanding:
     read_attention: Attention | None
     credit_note: bool
     ecf_failed: bool
-    repeated: bool
+    repeated: Repeat | None
     blockers: tuple[str, ...]
     flags: tuple[ReviewFlag, ...]
     sender: str | None = None
@@ -232,8 +238,10 @@ def year_to_check(facts: BusinessFacts, upload_year: int | None) -> bool:
 class Gap(NamedTuple):
     """One row of the rule. ``confirmable``: the record can be recorded as it
     is, so a person may accept over the gap by naming it. The rest refuse
-    every accept: a fact the money record needs, a blocker with its own
-    refusal, or a sender nobody verified."""
+    every accept: a fact the money record needs, a blocker only a person's
+    answer settles, a comprobante already recorded, or a sender nobody
+    verified. A reason two rows find is confirmable only when every row that
+    found it is."""
 
     reason: BandejaReason
     confirmable: bool
@@ -257,11 +265,9 @@ RULE: tuple[Gap, ...] = (
         False,
         lambda draft: draft.read_attention == "no_purchase_found",
     ),
-    Gap(
-        "duplicate",
-        True,
-        lambda draft: draft.repeated or "possible_duplicate" in draft.blockers,
-    ),
+    Gap("duplicate", False, lambda draft: "possible_duplicate" in draft.blockers),
+    Gap("duplicate", False, lambda draft: draft.repeated == "recorded"),
+    Gap("duplicate", True, lambda draft: draft.repeated == "open"),
     Gap("credit_note", True, lambda draft: draft.credit_note),
     Gap("missing_merchant", True, lambda draft: not _sale(draft) and _lacks_party(draft)),
     Gap("missing_client", True, lambda draft: _sale(draft) and _lacks_party(draft)),
@@ -289,24 +295,6 @@ RULE: tuple[Gap, ...] = (
     Gap("unverified_sender", False, _unverified_sender),
 )
 
-#: The gaps a person may accept a record over. An accept names each one.
-CONFIRMABLE: frozenset[BandejaReason] = frozenset(
-    gap.reason for gap in RULE if gap.confirmable
-)
-
-
-def confirmable_gaps(gaps: Iterable[BandejaReason]) -> tuple[BandejaReason, ...]:
-    return tuple(gap for gap in gaps if gap in CONFIRMABLE)
-
-
-def refusing(
-    gaps: Iterable[BandejaReason], named: Collection[BandejaReason]
-) -> tuple[BandejaReason, ...]:
-    """The gaps that refuse an accept naming ``named``: each one no person may
-    accept over, and each one the accept did not name."""
-
-    return tuple(gap for gap in gaps if gap not in CONFIRMABLE or gap not in named)
-
 
 def listo_reason(draft: DraftStanding) -> BandejaReason | None:
     """The first gap between this draft and Listos, or None when it is Listos."""
@@ -318,6 +306,26 @@ def listo_gaps(draft: DraftStanding) -> tuple[BandejaReason, ...]:
     """Every gap between this draft and Listos, in the rule's order."""
 
     return tuple(dict.fromkeys(gap.reason for gap in RULE if gap.found(draft)))
+
+
+def confirmable_gaps(draft: DraftStanding) -> tuple[BandejaReason, ...]:
+    """The gaps of this draft a person may accept it over, in the rule's order:
+    each one every row that found it lets a person accept over."""
+
+    found = [gap for gap in RULE if gap.found(draft)]
+    held = {gap.reason for gap in found if not gap.confirmable}
+    return tuple(dict.fromkeys(gap.reason for gap in found if gap.reason not in held))
+
+
+def refusing(
+    gaps: Iterable[BandejaReason],
+    confirmable: Collection[BandejaReason],
+    named: Collection[BandejaReason],
+) -> tuple[BandejaReason, ...]:
+    """The gaps that refuse an accept naming ``named``: each one no person may
+    accept this record over, and each one the accept did not name."""
+
+    return tuple(gap for gap in gaps if gap not in confirmable or gap not in named)
 
 
 def in_leyendo(

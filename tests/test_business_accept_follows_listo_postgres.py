@@ -1,7 +1,8 @@
 """Over HTTP, on the real app, Auth and Postgres: a single accept follows the
 Listos rule. A record with a gap is refused with every gap named, is accepted
 only when a person may accept over each gap and the accept names every one, and
-is never accepted in a list."""
+is never accepted in a list. The dossier says what its accept does: an accept
+it offers goes through, and any other is refused with the list to resolve."""
 
 from __future__ import annotations
 
@@ -186,8 +187,14 @@ def _dossier(rig, item: dict) -> dict:  # noqa: ANN001
     return _get(rig, f"/business/drafts/{item['draft_id']}/dossier")
 
 
+#: The approve action of each kind, sent even when the dossier offers none, so
+#: the accept rule answers it rather than the request's shape.
+ACTION = {"expense": "record_expense", "income": "record_income", "refund": "record_refund"}
+
+
 def _accept(rig, item: dict, over: tuple[str, ...] = ()):  # noqa: ANN001, ANN202
-    body = {"version": item["version"], "action": _dossier(rig, item)["approval_action"]}
+    kind = _dossier(rig, item)["facts"]["kind"]["value"]
+    body = {"version": item["version"], "action": ACTION[kind]}
     return rig.client.post(
         f"{API}/business/drafts/{item['draft_id']}/approve",
         json={**body, "accept_gaps": list(over)} if over else body,
@@ -331,3 +338,166 @@ def test_a_list_takes_no_names_and_no_gapped_record(rig) -> None:  # noqa: ANN00
     assert _results(_approve_many(rig, [item])) == [("refused", "not_listo")]
     assert _state(item)[0] == "open"
     assert _money(rig) == 0
+
+
+def _reading(rig, monkeypatch) -> dict:  # noqa: ANN001
+    """A clean record whose file a read takes again now."""
+
+    receipt = _read(rig)
+    with Connection.connect(shared.DSN) as db:
+        db.execute(
+            "update public.financial_source_connections"
+            " set lease_until=now()+interval '3 minutes' where id=%s",
+            (receipt,),
+        )
+    return _named(rig, receipt)
+
+
+def _marked_repeat(item: dict) -> None:
+    """A possible repeat lands on the record and no person settled it."""
+
+    with Connection.connect(shared.DSN) as db:
+        db.execute(
+            "update public.financial_import_events set attention='possible_duplicate'"
+            " where id=%s",
+            (item["draft_id"],),
+        )
+
+
+def _possible_repeat(rig, monkeypatch) -> dict:  # noqa: ANN001
+    item = _named(rig, _read(rig))
+    _marked_repeat(item)
+    return item
+
+
+def test_no_accept_while_a_read_runs(rig, monkeypatch) -> None:  # noqa: ANN001, F811
+    item = _reading(rig, monkeypatch)
+
+    dossier = _dossier(rig, item)
+    refused = _accept(rig, item)
+
+    assert dossier["bandeja_group"]["group"] == "reading"
+    assert (dossier["approval_available"], dossier["approval_action"]) == (False, None)
+    assert (refused.status_code, refused.json()["code"]) == (422, "not_listo")
+    assert refused.json()["context"] == {"gaps": ["reading"], "confirmable": []}
+    assert _money(rig) == 0
+
+
+def test_a_repeat_marked_after_the_dossier_opened_refuses_with_its_list(rig) -> None:  # noqa: ANN001, F811
+    item = _named(rig, _read(rig))
+    assert _dossier(rig, item)["approval_available"] is True
+    _marked_repeat(item)
+
+    refused = _accept(rig, item)
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "not_listo")
+    assert refused.json()["context"] == {"gaps": ["duplicate"], "confirmable": []}
+    assert _state(item)[0] == "open"
+    assert _money(rig) == 0
+
+
+def test_a_gap_its_blocker_holds_is_never_offered(rig) -> None:  # noqa: ANN001, F811
+    item = _named(rig, _read(rig))
+    _marked_repeat(item)
+
+    dossier = _dossier(rig, item)
+    named = _accept(rig, item, ("duplicate",))
+
+    assert "possible_duplicate" in [blocker["code"] for blocker in dossier["blockers"]]
+    assert (dossier["listo_gaps"], dossier["confirmable"]) == (["duplicate"], [])
+    assert dossier["approval_available"] is False
+    assert (named.status_code, named.json()["code"]) == (422, "not_listo")
+    assert named.json()["context"] == {"gaps": ["duplicate"], "confirmable": []}
+    assert _money(rig) == 0
+
+
+#: Refused before the accept rule runs, by the route's own sender check. The
+#: rule agrees: an unverified sender is never a gap a person may accept over.
+ROUTE_REFUSES = {"unverified_sender": (403, "email_sender_unauthorized")}
+
+
+@pytest.mark.parametrize(
+    "reason", [*BUILD, "possible_repeat", "reading"]
+)
+def test_the_dossier_says_what_its_accept_does(rig, monkeypatch, reason: str) -> None:  # noqa: ANN001, F811
+    build = {**BUILD, "possible_repeat": _possible_repeat, "reading": _reading}[reason]
+    item = build(rig, monkeypatch)
+    dossier = _dossier(rig, item)
+    gaps = tuple(dossier["listo_gaps"])
+
+    answer = _accept(rig, item, gaps)
+
+    if dossier["approval_available"]:
+        assert set(dossier["confirmable"]) == set(gaps)
+        assert answer.status_code == 200, answer.text
+        assert _money(rig) == 1
+        return
+    assert _money(rig) == 0
+    if reason in ROUTE_REFUSES:
+        assert (answer.status_code, answer.json()["code"]) == ROUTE_REFUSES[reason]
+        return
+    assert (answer.status_code, answer.json()["code"]) == (422, "not_listo"), answer.text
+    refused = answer.json()["context"]
+    assert refused["gaps"] == (list(gaps) or ["reading"])
+    assert refused["confirmable"] == dossier["confirmable"]
+    assert set(refused["gaps"]) - set(refused["confirmable"]), "something to resolve"
+
+
+def _post(rig, path: str, body: dict):  # noqa: ANN001, ANN202
+    return rig.client.post(
+        f"{API}{path}",
+        json=body,
+        headers={**rig.alice.headers, "Idempotency-Key": str(uuid4())},
+    )
+
+
+@pytest.mark.parametrize("deleted", [False, True], ids=["accepted", "deleted and restorable"])
+def test_a_comprobante_already_recorded_is_never_offered(rig, deleted: bool) -> None:  # noqa: ANN001, F811
+    twin = _named(rig, _read(rig, {"ncf": "B0100000095"}))
+    assert _accept(rig, twin).status_code == 200
+    if deleted:
+        removed = _post(rig, f"/business/drafts/{twin['draft_id']}/delete", {})
+        assert removed.status_code == 200, removed.text
+    item = _named(rig, _read(rig, {"ncf": "B0100000095"}))
+
+    dossier = _dossier(rig, item)
+    named = _accept(rig, item, tuple(dossier["listo_gaps"]))
+    listed = _approve_many(rig, [item])
+
+    assert "duplicate" in dossier["listo_gaps"]
+    assert "duplicate" not in dossier["confirmable"]
+    assert (dossier["approval_available"], dossier["approval_action"]) == (False, None)
+    assert (named.status_code, named.json()["code"]) == (422, "duplicate_comprobante")
+    assert named.json()["context"]["existing_record_id"] == twin["draft_id"]
+    [result] = listed.json()["results"]
+    assert (result["outcome"], result["code"]) == ("refused", "duplicate_comprobante")
+    assert result["existing_record_id"] == twin["draft_id"]
+    assert _state(item)[0] == "open"
+
+
+def test_an_expense_from_an_archived_account_is_never_offered(rig) -> None:  # noqa: ANN001, F811
+    account = _post(
+        rig,
+        "/business/accounts",
+        {"nickname": "Cuenta DOP", "type": "checking", "currency": "DOP"},
+    )
+    assert account.status_code == 201, account.text
+    item = _named(rig, _read(rig))
+    funding = {"kind": "business_account", "account_id": account.json()["id"]}
+    saved = _review(rig, item, {"facts": _known({"funding": funding})})
+    item = {**item, "version": saved["version"]}
+    assert saved["approval_available"] is True
+    with Connection.connect(shared.DSN) as db:
+        db.execute(
+            "update public.financial_accounts set archived=true where id=%s",
+            (account.json()["id"],),
+        )
+
+    dossier = _dossier(rig, item)
+    named = _accept(rig, item, tuple(dossier["listo_gaps"]))
+
+    assert dossier["listo_gaps"] == ["blocked"]
+    assert (dossier["approval_available"], dossier["confirmable"]) == (False, [])
+    assert (named.status_code, named.json()["code"]) == (422, "not_listo"), named.text
+    assert named.json()["context"] == {"gaps": ["blocked"], "confirmable": []}
+    assert _state(item)[0] == "open"

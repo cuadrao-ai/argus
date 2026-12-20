@@ -587,10 +587,10 @@ The first file or message sets the arrival shown in Bandeja, the dossier and Ini
     state, and `ReceiptDossierReview.tsx` shows the read-again button in place
     of the accept buttons while the reading is not the record's.
   - **No accept before the reading lands.** `part_read_gap` in
-    `record_origin.py` reads those states, and `_reviewed_facts` in
-    `src/argus/domain/business/actions/approval.py`, the rule every single and
-    Listos accept passes, refuses the record with `not_listo` until it is
-    `None`. `_read_state` in `actions/listos.py` keeps the record out of
+    `record_origin.py` reads those states, and the dossier's
+    `approval_available` is false while it is not `None`. `_reviewed_facts`
+    in `src/argus/domain/business/actions/approval.py`, the rule every single
+    and Listos accept passes, refuses the record with `not_listo` until then. `_read_state` in `actions/listos.py` keeps the record out of
     Listos until `pair_read` is `landed`.
 
 ### How a receipt becomes a record
@@ -842,7 +842,7 @@ The payload fields that the dossier screen reads:
 | `editable_fields` | The fields the caller may change through review in the current state. Empty for a caller that is not a person. | `_editable_fields` in `actions/dossier.py` |
 | `declaration_editable`, `document_type_editable`, `payment_split_editable` | Whether the caller may write the 606 answers, the Compra or Venta type, and the 607 payment split. | `takes_purchase_declaration` and `takes_payment_split` in `purchase_review.py` |
 | `declaration_suggestions` | One suggestion, with its source, for each 606 answer the person has not given, and `amount_side`, the side Servicios and Bienes follow. | `review_sources` in `actions/dossier.py` |
-| `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. The row status slots read the gaps of an open record and the `missing` codes of an accepted one, so a hold marks its row in both states and a gap accepted over marks none. | `bandeja_group.RULE` and `listo_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
+| `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. A gap whose blocker is present, such as a possible repeat nobody settled, is never confirmable. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. The row status slots read the gaps of an open record and the `missing` codes of an accepted one, so a hold marks its row in both states and a gap accepted over marks none. | `bandeja_group.RULE`, `listo_gaps` and `confirmable_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
 | `review_flags`, `rnc_registry_status` | The checks on the amounts and numbers, and what the DGII register says of the RNC. | `review_flags.py`; `supplier_registry_read` in `actions/dossier.py` |
 | `review_flags` `ncf_type_differs` | The number names another comprobante type than its document: the receipt QR's e-NCF, or with no QR the number the reader last wrote itself in the draft's history. Judged on every read, never stored, so an edit is judged at once. `confirm` against the QR; a typed record has no document and is never flagged. | `ncf_type_flag` and `read_number` in `review_flags.py`, on `ncf_code` in `fiscal_identity.py`. The dossier, the Bandeja standings (`draft_standings` in `actions/listos.py`) and the 606 hold (`qr_hold` in `dgii_line.py`, Registros reason `invalid_ncf`) read the same function. The hold is judged before anything the number's own type decides: while it stands the record owes no 606 answer and is no consumer purchase kept off the 606, so `invalid_ncf` is its one reason |
 | `amounts_check` | Whether Montos adds up: `adds_up`, `difference` with the amount left over, or `unchecked`. | `amounts_check` in `review_flags.py`, which the `amounts_mismatch` flag also reads |
@@ -851,7 +851,8 @@ The payload fields that the dossier screen reads:
 | `kept_off_606` | A purchase on a consumer comprobante (B02, E32): it has no 606 answers, so no Reporte 606 card shows on General or Datos fiscales, it gets no 606 question or suggested answers, a review that changes a 606 answer is refused, and its Registros `dgii_606` is null. | `kept_off_606_purchase` in `purchase_review.py`, on `kept_off_606` in `fiscal_identity.py`; `purchase_606` in `reporting_projection.py`, `question_606_applies` in `actions/marks.py`, `review_sources` in `actions/dossier.py` and `gives_606_answer` in `purchase_review.py` read the same function |
 | `source_owned_fields` | The declaration fields that always follow their source, so their row is read-only: a purchase's Tipo de ID, and Propina legal. | `source_owned` in `amount_inheritance.py` |
 | `history` | Every saved revision with its before and after. | `business_draft_revisions` |
-| `approval_available`, `approval_action`, `delete_available`, `restore_available` | The actions the caller may take now. | `dossier` |
+| `approval_available`, `approval_action` | Whether the Listos rule admits an accept now, as the record is or naming every gap, and the approve action it takes. False while a read runs or a joined file's read has not landed. A write-time check that always refuses the record is a gap the rule holds: a comprobante already recorded is `duplicate`, and an account approval cannot record on is `blocked`. | `dossier` in `actions/dossier.py`, from `bandeja_group.refusing` over the dossier's own `listo_gaps` and `confirmable`; the approve route reads this field |
+| `delete_available`, `restore_available` | The actions the caller may take now. | `dossier` |
 
 **Several purchases in one file (off by default).** The reader stores the
 count and each document's page, normalized area and own evidence on
@@ -875,8 +876,14 @@ Unificar reads just that area's image and the new part. No file or read is copie
 
 **One owner per fact.** The list row and the dossier read the same owner for a
 shared fact. The pill is `bandeja_group.label`, from the same `group_of` rule
-that labels the Bandeja row. The reasons are `listo_gaps`, and the approve
-route reads that same rule again inside its transaction. A linked value comes
+that labels the Bandeja row. The reasons are `listo_gaps`. Whether the record
+can be accepted now has one owner, the dossier's `approval_available`, built
+from `bandeja_group.refusing` over its `listo_gaps` and `confirmable`
+(`bandeja_group.confirmable_gaps`). The approve route reads those dossier
+fields again inside its transaction and obeys them. A refusal a person can
+resolve, a blocker included, is `not_listo` with the gaps and the confirmable
+subset, so the screen opens the same problem list. A comprobante already
+recorded is refused with `duplicate_comprobante` and the record it repeats. A linked value comes
 from `inheritance_state`, and the 606 and 607 export the saved declaration
 without recomputing a link. `dgii_calculated` and the 606 line both call
 `purchase_calculated`, so the two amounts match the line.

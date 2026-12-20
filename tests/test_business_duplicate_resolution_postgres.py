@@ -205,7 +205,8 @@ def test_changed_read_evidence_reopens_guard_and_invalidates_replay(actions, sid
         ),
         str(uuid4()),
     )
-    assert refused.code == "possible_duplicate", refused
+    assert refused.code == "not_listo", refused
+    assert "duplicate" in refused.gaps and "duplicate" not in refused.confirmable
     assert (
         service.resolve_duplicate(context, second, request, key).code
         == "duplicate_evidence_changed"

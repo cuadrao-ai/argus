@@ -1882,14 +1882,17 @@ does it.
    blocker in `src/argus/domain/business/actions/dossier.py`.
 6. **Before Listos: same comprobante.** A purchase with the same supplier RNC
    and NCF as another open or approved purchase stays out of Listos. It shows in
-   Por resolver as Necesita atención, with the reason `duplicate`. This layer
-   does not close Aprobar.
-   Only a `possible_duplicate` mark does. Owner: `same_comprobante` in
+   Por resolver as Necesita atención, with the reason `duplicate`. While every
+   such purchase is still open, this layer does not close Aprobar: the first
+   accept records the comprobante. Once one is approved, or deleted and still
+   restorable, Aprobar is closed. Owner: `same_comprobante` in
    `src/argus/domain/business/actions/fiscal.py`, read through
-   `repeated_purchases`.
+   `repeated_comprobantes`, and the `duplicate` rows of `bandeja_group.RULE`.
 7. **At approval: same comprobante already approved.** The server refuses a
-   purchase whose supplier RNC and NCF or e-CF match an approved purchase. A
-   database unique index backs the check. The dossier says "Ya registraste este
+   purchase whose supplier RNC and NCF or e-CF match an approved purchase, or a
+   deleted one still restorable. Layer 6 already closes Aprobar for it, so this
+   refusal answers an accept sent before that purchase was approved, and every
+   Aprobar todos item. A database unique index backs the check. The dossier says "Ya registraste este
    comprobante." with "Ver el registrado". Aprobar todos marks that row "Este
    comprobante ya está registrado". A sale with an NCF already approved gets
    "Este comprobante fiscal ya pertenece a otro registro guardado. Revísalo
@@ -2234,10 +2237,20 @@ the actions sit on the right.
   shows only its icon. The delete confirmation shows "Sin dato" for a missing
   counterparty, date, total or file name.
 
-**Accepting over a problem.** Aceptar on a record with reasons opens one
-confirm that lists every reason. "Corregir" is the primary button and jumps to
-the first row. "Aceptar de todos modos" shows only when the server says every
-reason is confirmable.
+**Accepting over a problem.** Aceptar on a record with reasons opens the
+header's problem list with every reason. Each row jumps to its field, and
+"Parece repetido" opens Comparar. The list has no other button. "Aceptar de
+todos modos" shows only when the server offers the accept
+(`approval_available`): every reason is one a person may accept over. A
+possible repeat nobody settled, or a comprobante already approved, is never
+one. Without that button the heading
+reads "Corrige N dato antes de aceptar" (`business.dossier.confirm.placeholder.blocked_one`).
+On the server, `bandeja_group` owns which reasons a person may accept over,
+the dossier's `approval_available` owns whether the accept goes through, and
+the accept obeys both. When the server refuses an accept that a
+person can resolve, such as a repeat marked after the record opened, the same
+list opens with the reasons the server names. While the record is being read
+("Leyendo…"), Aceptar is off.
 
 **Removed on purpose.** Do not bring these back.
 
