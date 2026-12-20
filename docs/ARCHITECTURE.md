@@ -984,6 +984,8 @@ calculated or standing value. A test that needs one sets the field.
 
 ### Registros
 
+The row anchor returns focus in its own list. Changing the list from Registros clears the old anchor silently. Browser history and links restore the destination list and its own anchor together. Only a server answer for the record itself can say the record is gone.
+
 Registros lists the accepted records of a Business. What the person sees lives
 in
 [the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#registros).
