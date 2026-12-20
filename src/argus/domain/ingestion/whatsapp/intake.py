@@ -313,6 +313,7 @@ class WhatsAppIntake:
             db,
             rows,
             links,
+            grouped,
         ):
             for key, (message, sender) in messages.items():
                 row = rows[key]
@@ -359,7 +360,7 @@ class WhatsAppIntake:
                 else:
                     owner = link.destination_owner_id
                     codec = self._grouping_codec()
-                    if codec is not None:
+                    if codec is not None and key not in grouped:
                         memberships.append(
                             (codec.pending(message, link), link.id, row.received_at)
                         )

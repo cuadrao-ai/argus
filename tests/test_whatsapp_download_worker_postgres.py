@@ -305,3 +305,39 @@ async def test_webhook_then_worker_commit_wake_the_document_puller(
             assert draft["status"] == "queued" and job["attempt_id"]
         finally:
             await notices.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_predeploy_group_member_is_not_counted_again_on_redelivery(
+    webhook: Webhook,
+) -> None:
+    from argus.domain.ingestion.whatsapp.payload import parse_delivery
+
+    runtime = whatsapp.whatsapp_runtime()
+    intake = runtime.intake
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    [message] = parse_delivery(
+        raw, phone_number_id=runtime.settings.phone_number_id
+    ).messages
+    link = intake.store.sender_link(sender_hash=intake.keys.sender(message.sender))
+    assert link is not None
+    intake.store.reply_groups.start_envelope(
+        [intake.reply_codec.pending(message, link)],
+        webhook.clock.now,
+    )
+
+    def membership():
+        with webhook.pool.connection() as db:
+            return db.execute(
+                "select g.id,g.member_count from public.whatsapp_reply_groups g "
+                "join public.whatsapp_inbound_messages m on m.reply_group_id=g.id "
+                "where m.provider_message_key=%s",
+                (webhook.key,),
+            ).fetchone()
+
+    before = membership()
+    assert before is not None and before[1] == 1
+    assert (await webhook.post(raw)).status_code == 200
+    assert membership() == before
+    assert await intake.download_due(limit=1) == 1
+    assert membership() == before

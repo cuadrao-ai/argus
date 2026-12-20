@@ -132,7 +132,9 @@ class PostgresWhatsAppStore:
         keys: list[bytes],
         senders: list[bytes],
         now: datetime,
-    ) -> Iterator[tuple[Connection, dict[bytes, InboundRecord], dict[bytes, SenderLink]]]:
+    ) -> Iterator[
+        tuple[Connection, dict[bytes, InboundRecord], dict[bytes, SenderLink], set[bytes]]
+    ]:
         with self._pool.connection() as db, db.pipeline():
             plumbing = Cursor(db)
             plumbing.execute("begin")
@@ -142,7 +144,7 @@ class PostgresWhatsAppStore:
                 " select key,sender,'received',%s,%s from unnest(%s::bytea[],%s::bytea[]) as f(key,sender)"
                 " order by key on conflict (provider_message_key) do update"
                 " set provider_message_key=excluded.provider_message_key"
-                f" returning {_INBOUND_COLUMNS}",
+                f" returning {_INBOUND_COLUMNS}, reply_group_id is not null",
                 (now, now, keys, senders),
             )
             links = db.execute(
@@ -150,10 +152,12 @@ class PostgresWhatsAppStore:
                 " from public.whatsapp_sender_links where wa_id_hash=any(%s) and status='active'",
                 (senders,),
             )
+            claimed = messages.fetchall()
             yield (
                 db,
-                {bytes(row[0]): _record(row) for row in messages},
+                {bytes(row[0]): _record(row[:-1]) for row in claimed},
                 {bytes(sender): SenderLink(*row) for sender, *row in links},
+                {bytes(row[0]) for row in claimed if row[-1]},
             )
             plumbing.execute("commit")
 
