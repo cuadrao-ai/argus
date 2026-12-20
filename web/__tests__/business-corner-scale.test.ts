@@ -125,7 +125,7 @@ const APPROVED_GEOMETRY: Record<string, readonly string[]> = {
     ".list | border-radius | var(--radius-surface)",
     ".option | border-radius | var(--radius-item)",
     ".icon | border-radius | var(--radius-mark)",
-    ".row[data-flash] | border-radius | var(--radius-surface)",
+    ".row[data-flash]::before | border-radius | var(--radius-surface)",
     ".currency | border-radius | var(--radius-item)",
     ".link | border-radius | var(--radius-item)",
     ".eventIcon | border-radius | var(--radius-item)",
