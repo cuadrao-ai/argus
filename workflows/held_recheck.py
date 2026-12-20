@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from argus.api.documents import record_dispatch_preparation
 from argus.domain.business.transactions import lock_owner
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
@@ -25,8 +27,11 @@ from loguru import logger
 
 
 class HeldRecheck:
-    def __init__(self, service: DocumentsService) -> None:
+    def __init__(
+        self, service: DocumentsService, download_due: Callable[[], None] | None = None
+    ) -> None:
         self.service = service
+        self.download_due = download_due
         self.files = PostgresHeldFiles(service.store)
         self._next = None
         self._seen: dict[str, tuple[str, bool]] = {}
@@ -39,10 +44,17 @@ class HeldRecheck:
 
     def run(self) -> dict[str, int]:
         counts = dict(senders=0, placed=0, reasons=0, reads=0)
-        if not load_whatsapp_settings().intake_enabled:
+        if not load_whatsapp_settings().intake_ready:
             self._seen.clear()
             return counts
-        versions = self.files.recheck_versions()
+        if self.download_due is not None:
+            versions = self.files.recheck_versions(
+                check_downloads_at=self.service.hub.clock()
+            )
+            if versions.pop("", None) is not None:
+                self.download_due()
+        else:
+            versions = self.files.recheck_versions()
         extraction_on = load_document_extraction_settings().enabled
         self._seen = {user: v for user, v in self._seen.items() if user in versions}
         for user, version in versions.items():
@@ -53,7 +65,10 @@ class HeldRecheck:
             try:
                 complete = self._sender(user, counts, extraction_on)
             except Exception as error:  # noqa: BLE001
-                logger.warning("Held file re-check left waiting failure_mode={}", type(error).__name__)
+                logger.warning(
+                    "Held file re-check left waiting failure_mode={}",
+                    type(error).__name__,
+                )
             else:
                 if complete:
                     self._seen[user] = signature

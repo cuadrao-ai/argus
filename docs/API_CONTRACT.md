@@ -1854,20 +1854,19 @@ Santo Domingo day. Other unlinked text is silent.
   in constant time before parsing: else 401 `whatsapp_webhook_rejected`. A body
   over 512 KiB is 413 `whatsapp_webhook_too_large`; a signed body that is not
   a WhatsApp `messages` change is 400 `whatsapp_webhook_invalid`. With
-  intake off, the route answers 404 `whatsapp_unavailable` before a claim.
-  The request claims each message, checks its sender link and saves accepted
-  media in the sender's default Business. When the sender is still linked and
-  Business reading is on, the read job and captured claim commit together.
-  The webhook then acknowledges the sender. With reading off, the file waits
-  saved and unread. Media and ordinary text from an unlinked sender settle
-  silently. Code-shaped text can receive one link-flow reply per
-  Santo Domingo day. The API answers 200 `{received: true}` after processing.
-  A settled replay returns 200 without repeating work. A live claim or an
-  interrupted request returns 503 `whatsapp_webhook_retry` when a response
-  is possible. Redelivery can reclaim a lapsed lease.
-  The document worker reads queued files and sends due grouped failure replies.
-  Post-read replies are off until W11. The webhook query string is redacted
-  from access logs.
+  intake off or without a valid intake sealing key, the route answers 404
+  `whatsapp_unavailable` before a claim. The request checks sender links in message order, saves sealed download
+  work and reply-group membership for accepted files, and wakes the documents
+  worker in the same commit. It answers 200 `{received: true}` after the commit.
+  Saved and settled replays return 200 without repeating work, including
+  while the worker holds a claim. If the delivery cannot commit, the request
+  answers 503 `whatsapp_webhook_retry`; redelivery can retake an unsaved lapsed
+  claim. Unlinked media and ordinary text still settle silently. Code-shaped
+  text may receive one link-flow reply per Santo Domingo day in the request.
+  The worker rechecks the link, downloads and saves accepted files, queues
+  their reads, and handles mark-as-read, reactions and due replies. Temporary
+  download failures are retried by the worker, not by webhook redelivery.
+  The webhook query string is redacted from access logs.
 - GET `/api/v1/whatsapp/held-files` returns only the signed-in sender's held files,
   newest first. Each row includes `id`, `reason`, `held_at`, `expires_at`,
   `media_type` and a relative `preview_url`. A pending read is not listed.

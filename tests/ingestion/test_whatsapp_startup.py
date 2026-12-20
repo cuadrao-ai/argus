@@ -1,13 +1,15 @@
 import base64
 from collections.abc import Callable
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from argus.api import state, whatsapp
 from argus.api.main import app
+from argus.domain.ingestion.whatsapp import config
 from fastapi.testclient import TestClient
 from loguru import logger
 
-from tests.ingestion.whatsapp_support import ENV
+from tests.ingestion.whatsapp_support import ENV, encode, fixture, sign
 from workflows import document_worker
 
 
@@ -32,27 +34,65 @@ def start(request, monkeypatch, ingestion_env) -> Callable[[], None]:
 
 
 @pytest.mark.parametrize("value", ["", "invalid-test-value"])
-def test_missing_or_invalid_reply_key_refuses_startup(start, monkeypatch, value):
+def test_missing_or_invalid_intake_key_logs_once_without_stopping_startup(
+    start, monkeypatch, value
+):
     name = "CUADRAO_INGESTION_SECRET_KEY"
     monkeypatch.setenv(name, value)
+    monkeypatch.setattr(config, "_warned", set())
     records = []
-    sink = logger.add(lambda m: records.append(m.record["message"]), level="ERROR")
+    sink = logger.add(lambda m: records.append(m.record["message"]), level="WARNING")
     try:
-        with pytest.raises(RuntimeError, match=name) as failure:
-            start()
+        start()
+        start()
     finally:
         logger.remove(sink)
-    assert any(name in message for message in records)
-    assert "invalid-test-value" not in str(failure.value) + "".join(records)
+    assert sum(name in message for message in records) == 1
+    assert "invalid-test-value" not in "".join(records)
 
 
 @pytest.mark.parametrize("intake,outbound", [(True, True), (True, False), (False, True)])
-def test_key_is_needed_only_when_replies_are_on(start, monkeypatch, intake, outbound):
+def test_key_is_needed_whenever_intake_is_on(start, monkeypatch, intake, outbound):
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", str(intake))
     monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", str(outbound))
-    value = base64.urlsafe_b64encode(b"w" * 32).decode() if intake and outbound else ""
-    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", value)
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", "")
+    assert config.load_whatsapp_settings().webhook_ready is False
+    if intake:
+        monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", base64.urlsafe_b64encode(b"w" * 32).decode())
     start()
+
+
+@pytest.mark.parametrize("value", ["", "invalid-test-value"])
+def test_unsealable_media_is_refused_like_intake_off(ingestion_env, monkeypatch, value):
+    for name, setting in ENV.items():
+        monkeypatch.setenv(name, setting)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", "false")
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", value)
+    body = encode(fixture("image_message.json"))
+    with TestClient(app) as client:
+        response = client.post(
+            whatsapp.WEBHOOK_PATH, content=body, headers={"X-Hub-Signature-256": sign(body)}
+        )
+        assert (response.status_code, response.json()["code"]) == (404, "whatsapp_unavailable")
+        assert whatsapp.whatsapp_runtime() is None
+        assert not whatsapp.whatsapp_receiving_available()
+
+
+def test_readiness_reports_unavailable_intake_without_blocking_shared_api(monkeypatch):
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", "")
+    monkeypatch.setenv("CUADRAO_OPS_TOKEN", "test-token")
+    monkeypatch.setattr(
+        state, "supabase_gateway", Mock(health_check=Mock(return_value={"status": "ready", "duration_ms": 1}))
+    )
+    response = TestClient(app).get(
+        "/internal/readiness", headers={"Authorization": "Bearer test-token"}
+    )
+    assert response.status_code == 200
+    check, = [item for item in response.json()["checks"] if item["name"] == "whatsapp_intake"]
+    assert check["status"] == "unavailable"
+    assert check["reason"] == "sealing_key_unavailable"
 
 
 @pytest.mark.parametrize("missing", ["VERIFY_TOKEN", "APP_SECRET"])

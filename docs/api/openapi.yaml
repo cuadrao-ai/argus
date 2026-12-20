@@ -8625,9 +8625,10 @@ paths:
       tags:
       - financial-accounts
       - whatsapp
-      description: The webhook verifies the signature, saves linked media and queues eligible
-        reads before acknowledging the delivery. A settled replay returns 200. An unfinished
-        delivery can be retried after its claim expires.
+      description: The webhook verifies the signature and commits sealed download work
+        before acknowledging the delivery. Saved and settled replays return 200.
+        The documents worker downloads files and queues eligible reads. When
+        the delivery cannot commit, the webhook returns 503 whatsapp_webhook_retry.
       responses:
         '200':
           description: Successful Response

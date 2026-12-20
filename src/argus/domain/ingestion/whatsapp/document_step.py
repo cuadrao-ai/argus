@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 
 import httpx
 
-from argus.domain.ingestion.secrets import SecretBox
 from argus.domain.ingestion.whatsapp.config import (
     WhatsAppSettings,
     load_whatsapp_settings,
@@ -48,7 +47,7 @@ class FailureReplyUpkeep:
         if self._next_cleanup is not None and now < self._next_cleanup:
             return
         self._next_cleanup = now + CLEANUP_EVERY
-        if load_whatsapp_settings().intake_enabled:
+        if load_whatsapp_settings().intake_ready:
             self.store.recover(now=now)
             if self.reactions is not None:
                 self.reactions.ledger.expire(now=now)
@@ -69,8 +68,9 @@ class FailureReplyUpkeep:
 
     async def _send(self, settings: WhatsAppSettings) -> datetime | None:
         assert settings.access_token and settings.sender_key and settings.phone_number_id
+        assert settings.sealing_box is not None
         codec = ReplyGroupCodec(
-            SecretBox.from_env(), WhatsAppKeys(settings.sender_key.get_secret_value())
+            settings.sealing_box, WhatsAppKeys(settings.sender_key.get_secret_value())
         )
         loop = asyncio.get_running_loop()
         # Leave enough time for the final send before yielding the sweep thread.

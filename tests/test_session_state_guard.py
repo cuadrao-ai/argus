@@ -24,6 +24,7 @@ DOCUMENT_LISTEN = (
 DOCUMENT_NOTIFY = (
     "src/argus/domain/ingestion/whatsapp/held.py",
     "src/argus/domain/ingestion/whatsapp/landing.py",
+    "src/argus/domain/ingestion/whatsapp/store_postgres.py",
 )
 #: The wake carries no data and leaves at commit, so it keeps no session state.
 _WAKE = "pg_notify(%s,'')"

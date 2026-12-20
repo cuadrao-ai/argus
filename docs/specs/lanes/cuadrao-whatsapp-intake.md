@@ -82,16 +82,18 @@ answers 429 `too_many_requests`.
 
 The webhook is `POST /api/v1/webhooks/whatsapp`. It accepts a body of at most
 512 KiB with a valid `X-Hub-Signature-256`, and it keeps only messages sent to
-the configured `CUADRAO_WHATSAPP_NUMBER_ID`. It answers 200 only after every
-message in the delivery is settled. Otherwise it answers 503
-`whatsapp_webhook_retry`, and WhatsApp delivers again.
+the configured `CUADRAO_WHATSAPP_NUMBER_ID`. It answers 200 once the delivery's
+decisions and sealed download work are saved in one transaction. If the
+delivery cannot commit, it answers 503 `whatsapp_webhook_retry` so it can be
+delivered again. The worker downloads saved files and retries temporary
+failures without another webhook delivery.
 
 | The message | What Cuadrao does |
 | --- | --- |
 | Any message from a number with no active link | Settles it with no download, no read and no file. A code-shaped text tries to link (above). |
 | Text, or a type other than image and document, from a linked number | Settles it as `rejected`. The sender gets the guidance reply (below). |
 | An image or document from a linked number that is not JPEG, PNG or PDF | Settles it as `rejected` with `whatsapp_media_unsupported`, with no download. |
-| A JPEG, PNG or PDF from a linked number | Downloads it from the messaging provider, saves it, and places it (next section). A file over the document size limit, or one whose provider media link has expired, is not saved and is reported as not received. |
+| A JPEG, PNG or PDF from a linked number | Saves download work and wakes the documents worker. The worker rechecks the link, downloads and saves the file, then places it as described below. An over-limit or expired file is not saved and is reported as not received. |
 
 A caption is kept as the document's `source_text`. It never chooses a person or
 a Business. A file whose bytes the sender already has waiting, or that is
@@ -185,8 +187,8 @@ conversation. No reply carries a link. The words live in `REPLIES` in
 `src/argus/domain/ingestion/whatsapp/replies.py`. Replies go out only while
 `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` is on.
 
-- **A new file.** The webhook marks the message as read. That is the only
-  thing the API sends for a file.
+- **A new file.** The documents worker marks the message as read once
+  the file has settled.
 - **Linking.** A linked number hears `linked`. A code that cannot link hears
   `whatsapp_link_code_invalid`. Each number gets at most one of these per Santo
   Domingo day. Any other message from an unlinked number gets no reply.
@@ -223,8 +225,11 @@ privately add no row.
 ## While WhatsApp is off
 
 `CUADRAO_WHATSAPP_INTAKE_ENABLED` is the one switch, and it is `false` by
-default. Intake also needs every WhatsApp credential, the document surface and
-document extraction. While intake is off:
+default. Intake also needs every WhatsApp credential, the document surface,
+document extraction and a valid ingestion sealing key shared by the API and
+document worker, even with replies off. If the key is unavailable, intake
+behaves as off and startup and internal readiness report it. Ordinary document
+reads keep running. While intake is off:
 
 - The webhook and every signed-in WhatsApp route answer 404
   `whatsapp_unavailable`, except `DELETE /api/v1/whatsapp/link`.

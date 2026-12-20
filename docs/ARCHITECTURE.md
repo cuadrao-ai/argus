@@ -1231,20 +1231,23 @@ No agent answers text. What the sender sees and is told lives in
 lives in [the WhatsApp pilot runbook](runbooks/cuadrao-whatsapp-pilot.md).
 Endpoint shapes are in `docs/API_CONTRACT.md`. Tables are in `docs/DATA_MODEL.md`.
 
-**The API keeps only the webhook.** `receive_whatsapp_webhook` in
-`src/argus/api/routers/whatsapp.py` checks the provider's signature, parses the
-delivery, and calls `WhatsAppIntake.handle` in
-`src/argus/domain/ingestion/whatsapp/intake.py` inside the request. For each
-message the request commits a claim on its `whatsapp_inbound_messages` row,
-finds the active sender link, downloads the media, saves it through
-`DocumentsService.upload`, queues a read where one is allowed, and settles the
-row. Only then does WhatsApp get its 200. If any message is unfinished, the
-request answers 503 `whatsapp_webhook_retry` and WhatsApp delivers again. A
-redelivery retakes a claim whose 90-second lease (`CLAIM_SECONDS`) has run out.
-A message settled as `captured`, `linked` or `rejected` answers 200 with no new
-work, and a `failed` one is tried again once its lease has run out. A crash
-before the save therefore loses nothing. The API starts no WhatsApp task, timer or loop of its
-own. The only tasks are the claim heartbeat and the work of the request itself.
+**The API saves the delivery; the documents worker fetches the files.**
+`receive_whatsapp_webhook` checks the signature and parses the delivery.
+`WhatsAppIntake.accept` processes the messages in delivery order, commits
+sealed download work and reply-group membership, and notifies the worker in
+the same transaction. It answers 200 after the commit. A saved or settled
+replay does no work, even while a worker holds a claim. A delivery that cannot
+commit answers 503 `whatsapp_webhook_retry`. Link-code replies still run in the
+request; no file download or read does.
+
+The worker's existing landing and periodic re-check passes check for due
+downloads. The bounded download pass runs on the worker event loop, not on the
+thread that runs landing, purge and reply sends. It claims a row, rechecks the
+active link and fetches the bytes without holding a database connection. It
+then runs the existing capture and settle path, promptly wakes the read pull,
+and sends mark-as-read and file reactions after settlement. A passing fetch
+failure releases the claim and schedules a retry; the poll remains the
+backstop. No new worker, timer or database listener is needed.
 
 **The sender link decides who sent a file.** The webhook keys every lookup on
 an HMAC of the signed sender number under `CUADRAO_WHATSAPP_SENDER_KEY`
@@ -1390,19 +1393,17 @@ An operator runs them by hand with the Render `resume-account-deletions` job
 
 **Off means gone.** `WhatsAppSettings` in
 `src/argus/domain/ingestion/whatsapp/config.py` owns the switch.
-`webhook_ready` is true only when `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true and
-the verify token, app secret, access token, sender key and number ID are all
-set. `replies_ready` needs intake and `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` on,
-plus the access token, sender key and number ID. The API builds the WhatsApp
-runtime at startup only while `webhook_ready` is true. While it is false, the
-webhook and every signed-in WhatsApp route answer 404 `whatsapp_unavailable`,
-except unlinking. On the worker, the reply pass sends
-nothing without `replies_ready`. Held reads, held expiry and read resume run
-whenever `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true, with or without webhook
-credentials (`held.py`, `workflows/read_resume.py`). With replies on and no
-`CUADRAO_INGESTION_SECRET_KEY`, a service stops at startup
-(`validate_whatsapp_startup`). Past receipts keep their WhatsApp channel and sender
-while intake is off, because a Bandeja list reads them from stored rows.
+`intake_ready` needs `CUADRAO_WHATSAPP_INTAKE_ENABLED` and a valid shared
+`CUADRAO_INGESTION_SECRET_KEY`. `webhook_ready` also needs the verify token,
+app secret, access token, sender key and number ID. `replies_ready` also needs
+the outbound switch, access token, sender key and number ID. The API builds
+the runtime only while `webhook_ready` is true; otherwise the webhook and
+signed-in routes answer 404 `whatsapp_unavailable`, except unlinking. With
+intake requested but no usable key, startup logs the missing prerequisite
+once and internal readiness reports WhatsApp unavailable. The shared worker
+keeps reading ordinary documents and skips WhatsApp work, including held
+reads, expiry and held read resume. Past receipts keep their WhatsApp channel
+and sender while intake is off, because Bandeja reads them from stored rows.
 
 ---
 # 7. Communication Protocols

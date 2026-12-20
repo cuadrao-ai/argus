@@ -12,7 +12,7 @@ leases for the next boot's sweep.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from loguru import logger
@@ -47,13 +47,16 @@ class DocumentWorker:
         *,
         wake: DocumentWake | None = None,
         land: Callable[[], object] | None = None,
+        download: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self.service, self.settings, self.upkeep = service, settings, upkeep
         self.scheduled_upkeep = scheduled_upkeep
         self.wake = wake
         #: Lands the assigned files that wait: asked for at the start and on
         #: each notification, never on a timer of its own.
-        self.landings = LandingPasses(land) if land is not None else None
+        self.landings = (
+            LandingPasses(land, download=download) if land is not None else None
+        )
         self.reads: set[asyncio.Task[str]] = set()
 
     async def run(self, stop: asyncio.Event) -> None:

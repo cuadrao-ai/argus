@@ -20,6 +20,8 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
+import httpx
+from argus.api.whatsapp import build_whatsapp_intake
 from argus.domain.business.actions.document_purge import DocumentExpiry
 from argus.domain.connection_budget import budget_for, document_listener_url
 from argus.domain.db_timing import TimedConnectionPool
@@ -39,6 +41,7 @@ from argus.domain.ingestion.whatsapp.reactions import (
     file_state,
 )
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
+from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
 from argus.log_sink import configure_logging
 from loguru import logger
@@ -145,21 +148,64 @@ async def serve() -> None:
             every=timedelta(seconds=settings.purge_every_seconds),
             clock=service.hub.clock,
         )
-        replies = FailureReplyUpkeep(
-            PostgresReplyGroups(pool),
-            clock=service.hub.clock,
-            reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
+        whatsapp = load_whatsapp_settings()
+        landing = whatsapp.intake_ready
+        replies = (
+            FailureReplyUpkeep(
+                PostgresReplyGroups(pool),
+                clock=service.hub.clock,
+                reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
+            )
+            if landing
+            else None
         )
-        upkeep = in_turn(purge_pass.tick, ReadResume(service).tick, replies.cleanup, HeldRecheck(service).tick)
-        landing = load_whatsapp_settings().intake_enabled
-        await DocumentWorker(
-            service,
-            settings,
-            upkeep,
-            scheduled_upkeep=replies.send_due,
-            wake=wake,
-            land=partial(land_owed, service) if landing else None,
-        ).run(stop)
+        async with httpx.AsyncClient() as client:
+            intake = (
+                build_whatsapp_intake(
+                    whatsapp,
+                    documents=service,
+                    store=PostgresWhatsAppStore(pool),
+                    client=client,
+                    box=whatsapp.sealing_box,
+                )
+                if landing
+                and whatsapp.access_token
+                and whatsapp.sender_key
+                and whatsapp.phone_number_id
+                else None
+            )
+
+            def download_due() -> None:
+                assert worker.landings is not None
+                loop.call_soon_threadsafe(worker.landings.download_wanted.set)
+
+            async def download() -> bool:
+                assert intake is not None
+                return bool(await intake.download_due(limit=8, budget_seconds=45))
+
+            passes = [purge_pass.tick, ReadResume(service).tick]
+            if replies is not None:
+                passes += [
+                    replies.cleanup,
+                    HeldRecheck(service, download_due if intake is not None else None).tick,
+                ]
+            upkeep = in_turn(*passes)
+            worker = DocumentWorker(
+                service,
+                settings,
+                upkeep,
+                scheduled_upkeep=replies.send_due if replies is not None else None,
+                wake=wake,
+                land=partial(
+                    land_owed,
+                    service,
+                    download_due=download_due if intake is not None else None,
+                )
+                if landing
+                else None,
+                download=download if intake is not None else None,
+            )
+            await worker.run(stop)
 
 
 def main() -> None:
