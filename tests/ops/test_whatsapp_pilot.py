@@ -7,6 +7,7 @@ import pytest
 from argus.domain.ingestion.whatsapp.config import WhatsAppSettings
 
 from scripts.ops import check_whatsapp_pilot as pilot
+from tests.ingestion.whatsapp_support import ENV
 
 TOKEN = "synthetic-private-token"
 NUMBER = "100000000000001"
@@ -79,6 +80,7 @@ def test_success_means_only_number_access(payload: object, expected: str) -> Non
 def test_deeply_nested_provider_body_cli_is_safe_and_not_retried(
     status: int, monkeypatch, capsys
 ) -> None:
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     settings = WhatsAppSettings(
         intake_enabled=True,
         verify_token="synthetic-verify",
@@ -293,6 +295,7 @@ def test_deeply_nested_events_cli_reports_invalid_without_private_output(
 def test_default_cli_makes_no_request_and_preserves_unknown_delivery(
     monkeypatch, capsys
 ) -> None:
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     settings = WhatsAppSettings(
         intake_enabled=True,
         verify_token="synthetic-verify",

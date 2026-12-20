@@ -312,6 +312,9 @@ def _second_business(world: cases.World, monkeypatch: pytest.MonkeyPatch) -> Non
         "NUMBER_ID": "1234",
     }.items():
         monkeypatch.setenv("CUADRAO_WHATSAPP_" + key, value)
+    from tests.ingestion.whatsapp_support import ENV
+
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     pool = world.documents.business_actions.authority.pool
     space, _ = PostgresSpaceStore(pool).create_additional(
         world.alice, fake.company(), "DO", str(uuid4())

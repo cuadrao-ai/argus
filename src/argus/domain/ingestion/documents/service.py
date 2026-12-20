@@ -1056,7 +1056,7 @@ class DocumentsService:
             ):
                 raise DocumentServiceError("document_lease_lost", retryable=True)
             if is_held(draft):
-                if not load_whatsapp_settings().intake_enabled:
+                if not load_whatsapp_settings().intake_ready:
                     raise DocumentServiceError("document_reading_not_allowed")
                 if isinstance(self.store, PostgresDocumentStore):
                     finishing_held = True
@@ -1377,7 +1377,7 @@ class DocumentsService:
                 raise DocumentServiceError("document_lease_lost", retryable=True)
             return marked
 
-        if not load_whatsapp_settings().intake_enabled:
+        if not load_whatsapp_settings().intake_ready:
             raise DocumentServiceError("document_reading_not_allowed")
         if not isinstance(self.store, PostgresDocumentStore):
             return charge(self.store)
@@ -1637,7 +1637,7 @@ class DocumentsService:
     def route_saved_hold(
         self, *, user_id: str, held_id: str
     ) -> tuple[str, DocumentOutcome] | None:
-        if not load_whatsapp_settings().intake_enabled or not isinstance(
+        if not load_whatsapp_settings().intake_ready or not isinstance(
             self.store, PostgresDocumentStore
         ):
             raise DocumentServiceError("whatsapp_unavailable")

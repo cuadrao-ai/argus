@@ -369,6 +369,7 @@ def build_whatsapp(
             store=store,
             client=client,
             app_origin=app_origin,
+            box=settings.sealing_box,
         ),
         settings,
     )
@@ -412,7 +413,7 @@ def build_whatsapp_intake(
         send_enabled=lambda: load_whatsapp_settings().replies_ready,
         reply_codec=reply_codec,
         download_codec=DownloadCodec(box) if box is not None else None,
-        intake_enabled=lambda: load_whatsapp_settings().intake_enabled,
+        intake_enabled=lambda: load_whatsapp_settings().intake_ready,
     )
     return intake
 

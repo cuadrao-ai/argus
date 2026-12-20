@@ -1,12 +1,23 @@
 """Reply admission stays batched and preserves the existing grouping rules."""
 
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
-from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure
-from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
+from argus.domain.ingestion.secrets import SecretBox
+from argus.domain.ingestion.whatsapp.downloads import DownloadCodec
+from argus.domain.ingestion.whatsapp.identity import WhatsAppKeys
+from argus.domain.ingestion.whatsapp.intake import WhatsAppIntake
+from argus.domain.ingestion.whatsapp.payload import Delivery, MediaMessage
+from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure, ReplyGroupCodec
+from argus.domain.ingestion.whatsapp.reply_groups_postgres import (
+    PostgresReplyGroups,
+    ReplyEnrollment,
+)
+from argus.domain.ingestion.whatsapp.store import InboundRecord, SenderLink
+from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from psycopg import Connection
 
 from tests.test_financial_accounts_postgres import DSN
@@ -32,9 +43,64 @@ def test_batch_reply_admission_uses_three_statements(count):
     db.execute.return_value.fetchall.return_value = []
     sender, owner, link = uuid4().bytes * 2, str(uuid4()), str(uuid4())
     now = datetime.now(timezone.utc)
-    files = [(_pending(sender, owner, now, 0), link, now) for _ in range(count)]
+    files = [
+        ReplyEnrollment(_pending(sender, owner, now, 0), link, now, False)
+        for _ in range(count)
+    ]
     PostgresReplyGroups.enroll_claimed(db, files)
     assert db.execute.call_count == 3
+
+
+def test_mixed_forward_keeps_the_first_three_failed_file_samples():
+    keys, box = WhatsAppKeys("synthetic-sender-key"), SecretBox(b"x" * 32)
+    owner, link_id = str(uuid4()), str(uuid4())
+    now = datetime.now(timezone.utc)
+    phone = "15550000001"
+    sender = keys.sender(phone)
+    link = SenderLink(owner, "0001", now, "es-419", link_id)
+    mime_types = ("image/png", "application/zip", "video/mp4", "text/csv", "audio/mpeg")
+    files = tuple(
+        MediaMessage(
+            f"file-{i}",
+            phone,
+            now + timedelta(seconds=i),
+            f"media-{i}",
+            mime,
+            f"synthetic-{i}.{'png' if i == 0 else 'txt'}",
+        )
+        for i, mime in enumerate(mime_types)
+    )
+    message_keys = [keys.message(file.id) for file in files]
+    rows = {
+        key: InboundRecord(key, sender, "received", None, None, None, None, now, now)
+        for key in message_keys
+    }
+
+    db = Mock(spec=Connection)
+    db.execute.return_value.fetchall.return_value = []
+    store = Mock(spec=PostgresWhatsAppStore)
+    store.reply_groups = Mock(enroll_claimed=PostgresReplyGroups.enroll_claimed)
+    store.accepting.return_value = nullcontext((db, rows, {sender: link}, {}))
+    intake = WhatsAppIntake(
+        store=store,
+        keys=keys,
+        media=Mock(),
+        destination=Mock(),
+        clock=lambda: now,
+        max_bytes=1024,
+        reply_codec=ReplyGroupCodec(box, keys),
+        download_codec=DownloadCodec(box),
+    )
+
+    assert not intake._accept_delivery(Delivery(files, 0, 0, 0))
+    assert db.execute.call_count == 3
+    group_write = db.execute.call_args.args[1]
+    assert group_write[4] == [5]
+    assert group_write[-1] == message_keys
+    [samples] = group_write[5]
+    assert [(sample["key"], sample["failure"]) for sample in samples.obj] == [
+        (key.hex(), True) for key in message_keys[1:4]
+    ]
 
 
 @pytest.mark.skipif(
@@ -67,7 +133,7 @@ def test_batch_reply_admission_quiet_deadline_and_samples(pool, users, still_rea
         )
         with patch.object(db, "execute", wraps=db.execute) as execute:
             PostgresReplyGroups.enroll_claimed(
-                db, [(files[0], link_id, files[0].sent_at)]
+                db, [ReplyEnrollment(files[0], link_id, files[0].sent_at, False)]
             )
             assert execute.call_count == 3
         if not still_reading:
@@ -80,7 +146,8 @@ def test_batch_reply_admission_quiet_deadline_and_samples(pool, users, still_rea
             PostgresReplyGroups.enqueue_on(db, files[0])
         with patch.object(db, "execute", wraps=db.execute) as execute:
             PostgresReplyGroups.enroll_claimed(
-                db, [(f, link_id, f.sent_at) for f in all_messages[1:]]
+                db,
+                [ReplyEnrollment(f, link_id, f.sent_at, False) for f in all_messages[1:]],
             )
             assert execute.call_count == 3
         groups = db.execute(

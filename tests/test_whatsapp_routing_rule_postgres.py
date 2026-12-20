@@ -167,7 +167,10 @@ class Sender:
 @pytest.fixture
 def sender(actions, users, monkeypatch) -> Sender:  # noqa: ANN001
     monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
+    from tests.ingestion.whatsapp_support import ENV
+
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "true")
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     world, extractor = _rig(actions, users)
     extractor.buyer_rnc = None  # Each file names its own parties.
     world.documents.read_budget = PostgresReadBudget(

@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from psycopg import Connection, Cursor, sql
 from psycopg.types.json import Jsonb
@@ -133,7 +134,7 @@ class PostgresWhatsAppStore:
         senders: list[bytes],
         now: datetime,
     ) -> Iterator[
-        tuple[Connection, dict[bytes, InboundRecord], dict[bytes, SenderLink], set[bytes]]
+        tuple[Connection, dict[bytes, InboundRecord], dict[bytes, SenderLink], dict[bytes, UUID]]
     ]:
         with self._pool.connection() as db, db.pipeline():
             plumbing = Cursor(db)
@@ -144,7 +145,7 @@ class PostgresWhatsAppStore:
                 " select key,sender,'received',%s,%s from unnest(%s::bytea[],%s::bytea[]) as f(key,sender)"
                 " order by key on conflict (provider_message_key) do update"
                 " set provider_message_key=excluded.provider_message_key"
-                f" returning {_INBOUND_COLUMNS}, reply_group_id is not null",
+                f" returning {_INBOUND_COLUMNS}, reply_group_id",
                 (now, now, keys, senders),
             )
             links = db.execute(
@@ -157,7 +158,7 @@ class PostgresWhatsAppStore:
                 db,
                 {bytes(row[0]): _record(row[:-1]) for row in claimed},
                 {bytes(sender): SenderLink(*row) for sender, *row in links},
-                {bytes(row[0]) for row in claimed if row[-1]},
+                {bytes(row[0]): row[-1] for row in claimed if row[-1] is not None},
             )
             plumbing.execute("commit")
 

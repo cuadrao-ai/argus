@@ -882,7 +882,7 @@ def finish_failed_write(
 def charge_read(
     store: Any, user_id: str, connection_id: str, now: datetime, business: Any
 ) -> str | None:
-    if not load_whatsapp_settings().intake_enabled:
+    if not load_whatsapp_settings().intake_ready:
         return "document_reading_not_allowed"
     files = held_files(store)
     if isinstance(files, PostgresHeldFiles):
@@ -905,7 +905,7 @@ class HeldFileExpiry:
 
     def run(self, now: datetime) -> dict[str, int]:
         result = dict(expired=0, failed=0)
-        if not load_whatsapp_settings().intake_enabled:
+        if not load_whatsapp_settings().intake_ready:
             return result
         with self.files.pool.connection() as db:
             due = db.execute(

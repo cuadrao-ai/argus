@@ -15,6 +15,7 @@ from argus.api.account_access import permanent_account_access_allowed
 from argus.api.business_spaces import business_access
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
 from argus.api.schemas import RequestedSignupDenialRequest
+from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 
 router = APIRouter(tags=["ops"])
 
@@ -81,6 +82,11 @@ async def run_readiness_checks(request: Request, *, force: bool) -> dict[str, An
     status = (
         "ready" if all(check["status"] == "ready" for check in checks) else "degraded"
     )
+    whatsapp = load_whatsapp_settings()
+    if whatsapp.intake_enabled and not whatsapp.intake_ready:
+        checks.append(
+            _check("whatsapp_intake", "unavailable", 0, reason="sealing_key_unavailable")
+        )
     return {"status": status, "checks": checks}
 
 

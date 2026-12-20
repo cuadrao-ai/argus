@@ -37,6 +37,134 @@ async def test_whatsapp_webhook_commits_before_fetching_media(webhook: Webhook) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("pre_enrolled", (0, 3, 5))
+async def test_a_mixed_forward_retains_rejected_names_without_fetching_them(
+    webhook: Webhook, pre_enrolled: int,
+) -> None:
+    import base64
+
+    from argus.domain.ingestion.whatsapp.payload import parse_delivery
+
+    from tests.ingestion.whatsapp_support import PHONE_NUMBER_ID, Media, encode, fixture
+
+    intake = whatsapp.whatsapp_runtime().intake
+    assert intake.reply_codec is not None
+    first = "wamid.MIXED-FORWARD-0"
+    media_id = "700000000000191"
+    delivery = fixture("document_forwarded.json", id=first)
+    messages = delivery["entry"][0]["changes"][0]["value"]["messages"]
+    accepted = messages[0]
+    accepted["document"].update(
+        id=media_id, filename="synthetic-purchase.png", mime_type="image/png"
+    )
+    webhook.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
+    rejected = []
+    for i in range(1, 5):
+        message_id, filename = f"wamid.MIXED-FORWARD-{i}", f"synthetic-{i}.zip"
+        rejected.append((message_id, filename))
+        messages.append(
+            {
+                **accepted,
+                "id": message_id,
+                "document": {
+                    **accepted["document"],
+                    "id": str(int(media_id) + i),
+                    "filename": filename,
+                    "mime_type": "application/zip",
+                },
+            }
+        )
+
+    raw = encode(delivery, webhook.clock.now)
+    sender = intake.keys.sender(accepted["from"])
+    prior_id = None
+    if pre_enrolled:
+        link = intake.store.sender_link(sender_hash=sender)
+        incoming = parse_delivery(raw, phone_number_id=PHONE_NUMBER_ID).messages
+        assert link is not None
+        intake.store.reply_groups.start_envelope(
+            [intake.reply_codec.pending(file, link) for file in incoming[:pre_enrolled]],
+            webhook.clock.now,
+        )
+        with webhook.pool.connection() as db:
+            [(prior_id,)] = db.execute(
+                "select id from public.whatsapp_reply_groups where sender_hash=%s",
+                (sender,),
+            ).fetchall()
+    assert (await webhook.post(raw)).status_code == 200
+    assert not webhook.graph.requests
+    assert await intake.download_due(limit=5) == 1
+    assert len(webhook.graph.requests) == 2
+    assert webhook.store.inbound(intake.keys.message(first)).status == "captured"
+
+    with webhook.pool.connection() as db:
+        [(group_id, count, samples, member_count)] = db.execute(
+            "select g.id,g.member_count,g.samples,"
+            " (select count(*) from public.whatsapp_inbound_messages m where m.reply_group_id=g.id)"
+            " from public.whatsapp_reply_groups g where g.sender_hash=%s",
+            (sender,),
+        ).fetchall()
+    assert count == member_count == 5
+    if prior_id is not None:
+        assert group_id == prior_id
+    assert [
+        (
+            intake.reply_codec.opened(
+                sample["key"], base64.b64decode(sample["sealed"]), sender
+            )["label"],
+            sample["failure"],
+        )
+        for sample in samples
+    ] == [(filename, True) for _, filename in rejected[:3]]
+    assert [
+        webhook.store.inbound(intake.keys.message(message_id)).status
+        for message_id, _ in rejected
+    ] == ["rejected"] * 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["fetch", "publish"])
+async def test_final_unexpected_download_failure_keeps_its_reply_sample(
+    webhook: Webhook, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    from argus.domain.ingestion.whatsapp.store_postgres import MAX_DOWNLOAD_ATTEMPTS
+
+    intake = whatsapp.whatsapp_runtime().intake
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    assert (await webhook.post(raw)).status_code == 200
+    with webhook.pool.connection() as db:
+        db.execute(
+            "update public.whatsapp_inbound_messages set download_attempts=%s "
+            "where provider_message_key=%s",
+            (MAX_DOWNLOAD_ATTEMPTS - 1, webhook.key),
+        )
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("synthetic_download_failure")
+
+    async def unfetched(_):
+        unavailable()
+
+    if stage == "fetch":
+        monkeypatch.setattr(intake.media, "fetch", unfetched)
+    else:
+        monkeypatch.setattr(intake.destination, "prepare", unavailable)
+    with pytest.raises(RuntimeError, match="synthetic_download_failure"):
+        await intake.download_due(limit=1)
+    row = webhook.store.inbound(webhook.key)
+    assert (row.status, row.destination_owner_id) == ("failed", webhook.owner)
+    with webhook.pool.connection() as db:
+        samples, = db.execute(
+            "select g.samples from public.whatsapp_reply_groups g "
+            "join public.whatsapp_inbound_messages m on m.reply_group_id=g.id "
+            "where m.provider_message_key=%s",
+            (webhook.key,),
+        ).fetchone()
+    assert [(sample["key"], sample["failure"]) for sample in samples] == [(webhook.key.hex(), True)]
+    assert await intake.download_due(limit=1) == 0
+
+
+@pytest.mark.asyncio
 async def test_whatsapp_worker_expires_old_owed_media_without_fetch(
     webhook: Webhook,
 ) -> None:

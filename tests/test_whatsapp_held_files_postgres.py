@@ -66,6 +66,9 @@ def desk(pool, users, monkeypatch):
         "HELD_READS_PER_DAY": "1",
     }.items():
         monkeypatch.setenv("CUADRAO_WHATSAPP_" + key, value)
+    from tests.ingestion.whatsapp_support import ENV
+
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     from tests.business_reading_support import ROUTE
 
     monkeypatch.setattr(

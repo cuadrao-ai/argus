@@ -391,3 +391,14 @@ def test_staging_cleanup_lists_retired_switch() -> None:
     )
     assert now == ["CUADRAO_RETIRED_TEST_SURFACE_ENABLED"]
     assert later == []
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+@pytest.mark.parametrize("label", ["api", "documents_worker"])
+def test_whatsapp_intake_requires_the_shared_ingestion_key(environment, label):
+    manifest = load_manifest(MANIFEST_PATH)
+    service = manifest["services"][label]
+    entry, = [entry for entry in service["entries"] if entry["name"] == "CUADRAO_INGESTION_SECRET_KEY"]
+    rule = rule_for(entry, environment, service)
+    assert rule.mode == "enter"
+    assert not rule.optional

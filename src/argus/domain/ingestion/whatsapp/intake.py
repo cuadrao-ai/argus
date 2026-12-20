@@ -63,11 +63,15 @@ from argus.domain.ingestion.whatsapp.reply_groups import (
     ReplyGroupCodec,
     suppressed,
 )
-from argus.domain.ingestion.whatsapp.reply_groups_postgres import CaptureForReply
+from argus.domain.ingestion.whatsapp.reply_groups_postgres import (
+    CaptureForReply,
+    ReplyEnrollment,
+)
 from argus.domain.ingestion.whatsapp.store import (
     CapturePublisher,
     CaptureSource,
     ReplyLanguage,
+    SenderLink,
     Settlement,
     WhatsAppStore,
 )
@@ -359,11 +363,6 @@ class WhatsAppIntake:
                             replies.append((message, settlement))
                 else:
                     owner = link.destination_owner_id
-                    codec = self._grouping_codec()
-                    if codec is not None and key not in grouped:
-                        memberships.append(
-                            (codec.pending(message, link), link.id, row.received_at)
-                        )
                     if (
                         isinstance(message, MediaMessage)
                         and message.mime_type in ACCEPTED_MEDIA_TYPES
@@ -374,6 +373,21 @@ class WhatsAppIntake:
                         settlement = Settlement("received", owner)
                     else:
                         settlement = self._reject_linked(message, owner)
+                    failed_file = (
+                        isinstance(message, MediaMessage) and settlement.status == "rejected"
+                    )
+                    codec = self._grouping_codec()
+                    group_id = grouped.get(key)
+                    if codec is not None and (group_id is None or failed_file):
+                        memberships.append(
+                            ReplyEnrollment(
+                                codec.pending(message, link),
+                                link.id,
+                                row.received_at,
+                                failed_file=failed_file,
+                                group_id=group_id,
+                            )
+                        )
                 outcomes.append(
                     dict(
                         key=key.hex(),
@@ -577,9 +591,14 @@ class WhatsAppIntake:
                     "WhatsApp download deferred", failure_mode=type(error).__name__
                 )
                 return True
-            settled = await self._settle(
-                key, lease.held, Settlement("failed", error_code=code)
-            )
+            if owed is not None:
+                settled = await self._settle_download_failure(
+                    item, owed, link_id, lease.held, code
+                )
+            else:
+                settled = await self._settle(
+                    key, lease.held, Settlement("failed", error_code=code)
+                )
             log.warning("WhatsApp message failed", failure_mode=type(error).__name__)
             if settled is None:
                 # Another worker owns the claim now; its outcome is the one
@@ -615,14 +634,15 @@ class WhatsAppIntake:
                 return True
             # A rolled-back capture is no longer running. Release only this attempt's
             # lease; a concurrent settlement or redelivery keeps its own outcome.
-            if pending is not None:
+            if owed is not None or pending is not None:
                 try:
-                    await self._settle(
-                        key,
-                        held,
-                        Settlement("failed", error_code="whatsapp_settlement_failed"),
-                        deadline=deadline,
-                    )
+                    code = "whatsapp_settlement_failed"
+                    if owed is not None:
+                        await self._settle_download_failure(item, owed, link_id, held, code)
+                    else:
+                        await self._settle(
+                            key, held, Settlement("failed", error_code=code), deadline=deadline
+                        )
                 except Exception as error:
                     log.warning(
                         "WhatsApp claim release failed", failure_mode=type(error).__name__
@@ -666,11 +686,38 @@ class WhatsAppIntake:
         )
         return True
 
+    async def _owed_link(self, owed: OwedDownload, link_id: str | None) -> SenderLink | None:
+        link = await asyncio.to_thread(self.store.sender_link, sender_hash=owed.sender)
+        if link and link.id == link_id and link.destination_owner_id == owed.owner:
+            return link
+        return None
+
+    async def _settle_download_failure(
+        self,
+        item: _Held,
+        owed: OwedDownload,
+        link_id: str | None,
+        held: datetime | None,
+        code: str,
+    ) -> Settlement | None:
+        link = await self._owed_link(owed, link_id)
+        if link is None:
+            return await self._settle(
+                item.key, held, Settlement("failed", error_code="sender_link_revoked")
+            )
+        codec = self._grouping_codec()
+        return await self._settle(
+            item.key,
+            held,
+            Settlement("failed", owed.owner, error_code=code),
+            reply_failure=codec.pending(item.message, link) if codec is not None else None,
+        )
+
     async def _decide_download(
         self, message: MediaMessage, owed: OwedDownload, link_id: str | None
     ) -> tuple[Settlement, PendingFailure | None]:
-        link = await asyncio.to_thread(self.store.sender_link, sender_hash=owed.sender)
-        if link is None or link.id != link_id or link.destination_owner_id != owed.owner:
+        link = await self._owed_link(owed, link_id)
+        if link is None:
             return Settlement("failed", error_code="sender_link_revoked"), None
         codec = self._grouping_codec()
         pending = codec.pending(message, link) if codec is not None else None

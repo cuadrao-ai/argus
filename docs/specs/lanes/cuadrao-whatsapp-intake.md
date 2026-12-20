@@ -225,8 +225,11 @@ privately add no row.
 ## While WhatsApp is off
 
 `CUADRAO_WHATSAPP_INTAKE_ENABLED` is the one switch, and it is `false` by
-default. Intake also needs every WhatsApp credential, the document surface and
-document extraction. While intake is off:
+default. Intake also needs every WhatsApp credential, the document surface,
+document extraction and a valid ingestion sealing key shared by the API and
+document worker, even with replies off. If the key is unavailable, intake
+behaves as off and startup and internal readiness report it. Ordinary document
+reads keep running. While intake is off:
 
 - The webhook and every signed-in WhatsApp route answer 404
   `whatsapp_unavailable`, except `DELETE /api/v1/whatsapp/link`.

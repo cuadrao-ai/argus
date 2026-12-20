@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from contextlib import ExitStack
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
@@ -143,6 +143,11 @@ def _samples(samples: list[dict]) -> list[dict]:
     return failures[:3] or ordered[:1]
 
 
+def _with_sample(samples: list[dict], sample: dict) -> list[dict]:
+    others = [item for item in samples if item["key"] != sample["key"]]
+    return _samples([*others, sample])
+
+
 def _write(
     db: Connection,
     groups: Sequence[ReplyGroup],
@@ -178,16 +183,23 @@ def _write(
     )
 
 
-def _enroll_claimed(
-    db: Connection,
-    files: Sequence[tuple[PendingFailure, str, datetime]],
-    *,
-    failed_file: bool = False,
-) -> None:
+@dataclass(frozen=True)
+class ReplyEnrollment:
+    pending: PendingFailure
+    link_id: str
+    arrival: datetime
+    failed_file: bool
+    group_id: UUID | None = None
+
+
+def _enroll_claimed(db: Connection, files: Sequence[ReplyEnrollment]) -> None:
     if not files:
         return
     senders = sorted(
-        {int.from_bytes(p.sender_hash[:8], "big", signed=True) for p, _, _ in files}
+        {
+            int.from_bytes(file.pending.sender_hash[:8], "big", signed=True)
+            for file in files
+        }
     )
     # Serialize even the first group for a sender. The next statement sees committed admissions.
     db.execute(
@@ -195,39 +207,67 @@ def _enroll_claimed(
         (senders,),
     )
     times = {}
-    for pending, link_id, arrival in files:
+    for file in files:
+        if file.group_id is not None:
+            continue
+        pending, link_id, arrival = file.pending, file.link_id, file.arrival
         key = pending.sender_hash, link_id, pending.sample["kind"]
         times[key] = max(times.get(key, arrival), arrival)
-    sender_hashes, links, kinds = zip(*times, strict=True)
-    members_query = _MEMBERS.format(
-        group_id="g.id", sender_hash="g.sender_hash", owner_id="g.owner_id::uuid"
-    )
-    rows = db.execute(
-        "select g.*, member.* "
-        "from unnest(%s::bytea[],%s::uuid[],%s::text[],%s::timestamptz[]) "
-        "as target(sender,link,kind,arrival) "
-        f"cross join lateral (select {_GROUP_COLUMNS} from public.whatsapp_reply_groups g "
-        "where g.sender_hash=target.sender and g.link_id=target.link and g.kind=target.kind "
-        "and g.retries=0 order by g.last_arrival desc,g.id limit 1 for update) "
-        "as g(id,sender_hash,owner_id,link_id,member_count,samples,last_sent_at,send_after,retries,kind,last_arrival) "
-        f"left join lateral ({members_query}) member on g.kind='files' and g.samples->0 ? 'kind' "
-        "and target.arrival > g.last_arrival + %s",
-        (list(sender_hashes), list(links), list(kinds), list(times.values()), QUIET),
-    ).fetchall()
     latest, facts = {}, defaultdict(list)
-    for row in rows:
-        group = _group(row[:11])
-        latest[group.sender_hash, group.link_id, group.kind] = group
-        if row[11] is not None:
-            facts[group.group_id].append(row[11:])
+    if times:
+        sender_hashes, links, kinds = zip(*times, strict=True)
+        members_query = _MEMBERS.format(
+            group_id="g.id", sender_hash="g.sender_hash", owner_id="g.owner_id::uuid"
+        )
+        rows = db.execute(
+            "select g.*, member.* "
+            "from unnest(%s::bytea[],%s::uuid[],%s::text[],%s::timestamptz[]) "
+            "as target(sender,link,kind,arrival) "
+            f"cross join lateral (select {_GROUP_COLUMNS} from public.whatsapp_reply_groups g "
+            "where g.sender_hash=target.sender and g.link_id=target.link and g.kind=target.kind "
+            "and g.retries=0 order by g.last_arrival desc,g.id limit 1 for update) "
+            "as g(id,sender_hash,owner_id,link_id,member_count,samples,last_sent_at,send_after,retries,kind,last_arrival) "
+            f"left join lateral ({members_query}) member on g.kind='files' and g.samples->0 ? 'kind' "
+            "and target.arrival > g.last_arrival + %s",
+            (list(sender_hashes), list(links), list(kinds), list(times.values()), QUIET),
+        ).fetchall()
+        for row in rows:
+            group = _group(row[:11])
+            latest[group.sender_hash, group.link_id, group.kind] = group
+            if row[11] is not None:
+                facts[group.group_id].append(row[11:])
+
+    known_ids = {group.group_id: group for group in latest.values()}
+    older_ids = {file.group_id for file in files if file.group_id is not None} - known_ids.keys()
+    if older_ids:
+        previous = db.execute(
+            f"select {_GROUP_COLUMNS} from public.whatsapp_reply_groups g "
+            "where g.id=any(%s) order by g.id for update",
+            (sorted(older_ids),),
+        ).fetchall()
+        known_ids.update((row[0], _group(row)) for row in previous)
 
     writes, membership = {}, []
     added_pending = set()
-    for pending, link_id, arrival in files:
+    for file in files:
+        pending, link_id, arrival = file.pending, file.link_id, file.arrival
         kind = pending.sample["kind"]
-        sample = {**pending.sample, "failure": failed_file}
+        sample = {**pending.sample, "failure": file.failed_file}
         partition = (pending.sender_hash, link_id, kind)
         prior = latest.get(partition)
+        if file.group_id is not None:
+            existing = writes.get(file.group_id) or known_ids.get(file.group_id)
+            if (
+                file.failed_file
+                and existing is not None
+                and (existing.sender_hash, existing.link_id, existing.kind) == partition
+                and existing.owner_id == pending.owner_id
+            ):
+                promoted = replace(existing, samples=_with_sample(existing.samples, sample))
+                writes[file.group_id] = promoted
+                if prior and prior.group_id == file.group_id:
+                    latest[partition] = promoted
+            continue
         if (
             prior is not None
             and "kind" in prior.samples[0]
@@ -275,8 +315,10 @@ def _enroll_claimed(
             latest[partition] = group
         writes[group.group_id] = group
         membership.append((group.group_id, bytes.fromhex(sample["key"])))
-        added_pending.add(group.group_id)
-    _write(db, list(writes.values()), membership)
+        if kind == "files" and not file.failed_file:
+            added_pending.add(group.group_id)
+    if writes:
+        _write(db, list(writes.values()), membership)
 
 
 class CaptureForReply:
@@ -375,19 +417,16 @@ class PostgresReplyGroups:
                     (previous_group, link_id),
                 ).fetchone()
                 if row:
-                    others = [item for item in row[0] if item["key"] != key]
                     db.execute(
                         "update public.whatsapp_reply_groups set samples=%s where id=%s",
-                        (Jsonb(_samples([*others, sample])), previous_group),
+                        (Jsonb(_with_sample(row[0], sample)), previous_group),
                     )
             return
-        _enroll_claimed(db, [(pending, link_id, arrival)], failed_file=failed_file)
+        _enroll_claimed(db, [ReplyEnrollment(pending, link_id, arrival, failed_file)])
 
     @staticmethod
-    def enroll_claimed(
-        db: Connection, files: Sequence[tuple[PendingFailure, str, datetime]]
-    ) -> None:
-        """Enroll already locked, ungrouped inbound messages in delivery order."""
+    def enroll_claimed(db: Connection, files: Sequence[ReplyEnrollment]) -> None:
+        """Enroll locked messages or record a known failure on an existing membership."""
         _enroll_claimed(db, files)
 
     def claim(self, *, now: datetime, limit: int) -> ReplyClaim:

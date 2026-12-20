@@ -1854,8 +1854,8 @@ Santo Domingo day. Other unlinked text is silent.
   in constant time before parsing: else 401 `whatsapp_webhook_rejected`. A body
   over 512 KiB is 413 `whatsapp_webhook_too_large`; a signed body that is not
   a WhatsApp `messages` change is 400 `whatsapp_webhook_invalid`. With
-  intake off, the route answers 404 `whatsapp_unavailable` before a claim.
-  The request checks sender links in message order, saves sealed download
+  intake off or without a valid intake sealing key, the route answers 404
+  `whatsapp_unavailable` before a claim. The request checks sender links in message order, saves sealed download
   work and reply-group membership for accepted files, and wakes the documents
   worker in the same commit. It answers 200 `{received: true}` after the commit.
   Saved and settled replays return 200 without repeating work, including

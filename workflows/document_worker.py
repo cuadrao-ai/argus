@@ -28,7 +28,6 @@ from argus.domain.db_timing import TimedConnectionPool
 from argus.domain.ingestion.documents.config import load_document_job_settings
 from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.domain.ingestion.documents.worker import DocumentWorker
-from argus.domain.ingestion.secrets import SecretBox
 from argus.domain.ingestion.whatsapp.config import (
     load_whatsapp_settings,
     validate_whatsapp_startup,
@@ -149,13 +148,17 @@ async def serve() -> None:
             every=timedelta(seconds=settings.purge_every_seconds),
             clock=service.hub.clock,
         )
-        replies = FailureReplyUpkeep(
-            PostgresReplyGroups(pool),
-            clock=service.hub.clock,
-            reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
-        )
         whatsapp = load_whatsapp_settings()
-        landing = whatsapp.intake_enabled
+        landing = whatsapp.intake_ready
+        replies = (
+            FailureReplyUpkeep(
+                PostgresReplyGroups(pool),
+                clock=service.hub.clock,
+                reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
+            )
+            if landing
+            else None
+        )
         async with httpx.AsyncClient() as client:
             intake = (
                 build_whatsapp_intake(
@@ -163,7 +166,7 @@ async def serve() -> None:
                     documents=service,
                     store=PostgresWhatsAppStore(pool),
                     client=client,
-                    box=SecretBox.from_env(),
+                    box=whatsapp.sealing_box,
                 )
                 if landing
                 and whatsapp.access_token
@@ -180,17 +183,18 @@ async def serve() -> None:
                 assert intake is not None
                 return bool(await intake.download_due(limit=8, budget_seconds=45))
 
-            upkeep = in_turn(
-                purge_pass.tick,
-                ReadResume(service).tick,
-                replies.cleanup,
-                HeldRecheck(service, download_due if intake is not None else None).tick,
-            )
+            passes = [purge_pass.tick, ReadResume(service).tick]
+            if replies is not None:
+                passes += [
+                    replies.cleanup,
+                    HeldRecheck(service, download_due if intake is not None else None).tick,
+                ]
+            upkeep = in_turn(*passes)
             worker = DocumentWorker(
                 service,
                 settings,
                 upkeep,
-                scheduled_upkeep=replies.send_due,
+                scheduled_upkeep=replies.send_due if replies is not None else None,
                 wake=wake,
                 land=partial(
                     land_owed,

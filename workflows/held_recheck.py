@@ -44,7 +44,7 @@ class HeldRecheck:
 
     def run(self) -> dict[str, int]:
         counts = dict(senders=0, placed=0, reasons=0, reads=0)
-        if not load_whatsapp_settings().intake_enabled:
+        if not load_whatsapp_settings().intake_ready:
             self._seen.clear()
             return counts
         if self.download_due is not None:

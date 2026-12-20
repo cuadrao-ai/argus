@@ -42,7 +42,7 @@ setting reads only its `CUADRAO_WHATSAPP_*` name. There is no fallback name.
 | `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` | Declared | Yes | Held reads per person per day. The worker charges them. Default 100. |
 | `CUADRAO_WHATSAPP_REPLY_DAILY_LIMIT` | No | Optional | Not-received notices per sender per UTC day. Default 10. |
 | `CUADRAO_WHATSAPP_GRAPH_API_VERSION` | Optional | Optional | Default `v23.0`. A malformed value keeps intake off. |
-| `CUADRAO_INGESTION_SECRET_KEY` | Yes, when replies are on | Yes, when replies are on, the same value | Seals the sender's number for the reply. With replies on and no key, the service stops at startup. |
+| `CUADRAO_INGESTION_SECRET_KEY` | Yes, when intake is on | Yes, when intake is on, the same value | Seals owed downloads and reply details. Without a valid key, WhatsApp stays unavailable; ordinary document reads keep running. |
 
 The API also needs `CUADRAO_FINANCIAL_ACCOUNTS_ENABLED`,
 `CUADRAO_INGESTION_ENABLED` and `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` set to
