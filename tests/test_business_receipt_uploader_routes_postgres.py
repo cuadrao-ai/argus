@@ -16,6 +16,7 @@ import pytest
 from argus.api import whatsapp as whatsapp_api
 from argus.api.documents import documents_service
 from argus.api.email_intake import configure_email_intake
+from argus.domain.ingestion.secrets import SecretBox
 from faker import Faker
 from psycopg import Connection
 
@@ -214,10 +215,11 @@ def phone(web, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
     )
     monkeypatch.setattr(documents_service().business_receipt_consent, "route_resolver", lambda: ROUTE)
     monkeypatch.setattr("argus.domain.ingestion.whatsapp.receipt_consent.receipt_provider_route", lambda: ROUTE)
+    documents = documents_service()
+    monkeypatch.setattr(documents.hub, "box", SecretBox(b"w" * 32))
     previous = whatsapp_api.whatsapp_runtime()
     whatsapp_api.start_whatsapp(scope.app)
 
-    documents = documents_service()
     originals: set[str] = set()
     stub = ReceiptStub()
     monkeypatch.setattr(documents, "extractor", stub)
