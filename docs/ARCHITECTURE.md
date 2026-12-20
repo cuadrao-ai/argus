@@ -70,7 +70,9 @@ ledger, draft store, OCR vendor or conversational runtime is introduced.
 
 `foundation/toasts.ts` owns the deck, deduplication, clocks and scope. The one
 `ToastViewport` at the Business root owns rendering, placement, motion, gestures
-and announcements. The dossier supplies the mounted drawer, not toast placement.
+and announcements. The workspace and dossier supply mounted paint hosts, not
+toast placement. The viewport moves one stable portal between them so local
+menus paint above it without clearing a result or restarting its clock.
 The upload island still owns work in progress and its failures. A failed action
 with its place still visible speaks there; only an action with no place left
 uses an error toast.

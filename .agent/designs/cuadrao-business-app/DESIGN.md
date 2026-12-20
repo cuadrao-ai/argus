@@ -1362,6 +1362,8 @@ recipient acceptance, durable history, and pilot admission remain backend work.
   Otherwise center over the dossier, 16px above its action bar. Phone: 16px
   on either side and 16px above the 64px tab bar and bottom safe area.
   The solid surface uses the shared corners and state colours; no side stripe.
+  Open menus, popovers, pick lists, sheets and dialogs paint and receive
+  clicks above the toast. A result stays after the overlay closes.
 - Newest in front, with older cards peeking 10px behind and 5% smaller per step.
   Pointer hover or keyboard focus opens the deck, with 8px between cards.
   A fourth pushes the oldest and its action out. For toasts with no action,

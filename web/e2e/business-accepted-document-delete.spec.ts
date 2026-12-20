@@ -1,10 +1,37 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { createBusinessReportHttpFixture } from "../__tests__/fixtures/business-report-http-fixture";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
 import { join } from "node:path";
 import { atMidMonth, installReceiptBusiness } from "./support/business-receipt-fixture";
 
-test("an accepted record can be deleted, undone, and restored from Eliminados", async ({ page }, testInfo) => {
+/** Deliberately overlap an already open overlay with the live card without
+ * changing either layer. Some anchors normally open far from the bottom. */
+async function expectOverlayAboveToast(overlay: Locator) {
+  await expect(overlay).toBeVisible();
+  // A loading popover can change size on the first frame. Sample its current
+  // geometry until both layers share the same point in one settled frame.
+  await expect.poll(() => overlay.evaluate(async panel => {
+    const card = document.querySelector<HTMLElement>('[data-testid="toast"]')!;
+    const old = panel.getAttribute("style");
+    const toast = card.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    const x = toast.x + toast.width / 2;
+    const y = toast.y + toast.height / 2;
+    try {
+      panel.style.setProperty("transform", `translate(${x - box.x - box.width / 2}px, ${y - box.y - box.height / 2}px)`, "important");
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const stack = document.elementsFromPoint(x, y);
+      return { overlay: panel.contains(stack[0]), toast: stack.some(element => card.contains(element)), hit: stack[0]?.tagName };
+    } finally {
+      if (old === null) panel.removeAttribute("style"); else panel.setAttribute("style", old);
+    }
+  })).toMatchObject({ overlay: true, toast: true });
+}
+
+for (const width of [1280, 1024]) test(`an accepted record can be deleted, undone, and restored from Eliminados at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 900 });
+  const theme = process.env.TOAST_EVIDENCE_THEME === "dark" ? "dark" : "light";
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
   const now = "2026-10-20T15:00:00Z";
   const purgeAt = "2026-10-22T15:00:00Z";
   const merchant = "Taller Rivera";
@@ -26,6 +53,7 @@ test("an accepted record can be deleted, undone, and restored from Eliminados", 
   await page.clock.setFixedTime(new Date(now));
   await installReceiptBusiness(page, (parts, route, source) => {
     const request = route.request();
+    if (parts[0] === "spaces") return source.spaces().then((spaces) => ({ spaces, notifications_available: true }));
     if (parts[0] === "reports" || parts[0] === "report-views") {
       return reports.request(request.url(), {
         method: request.method(), headers: request.headers(), body: request.postData() ?? undefined,
@@ -73,18 +101,31 @@ test("an accepted record can be deleted, undone, and restored from Eliminados", 
       }
     }
     return undefined;
-  });
+  }, theme);
 
   const registros = page.getByRole("grid", { name: "Registros" });
   const recordRow = registros.getByRole("row").filter({ has: page.getByRole("gridcell", { name: "123.45", exact: true }) });
   const dossier = page.getByTestId("business-record-review");
   const toast = page.getByTestId("toast-viewport");
-  const deleteRecord = async () => {
+  const deleteRecord = async (withToast = false) => {
     await expect(recordRow).toBeVisible();
     await recordRow.click();
     await expect(page.getByRole("heading", { name: merchant, exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Más", exact: true }).click();
-    await page.getByText("Eliminar documento", { exact: true }).click();
+    const remove = page.getByRole("menuitem", { name: "Eliminar documento", exact: true });
+    if (withToast) {
+      await expect(toast.getByTestId("toast").first()).toBeVisible();
+      await expect.poll(() => remove.evaluate(item => {
+        const { left, top, width, height } = item.getBoundingClientRect();
+        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+        return hit === item || item.contains(hit);
+      })).toBe(true);
+      if (process.env.TOAST_EVIDENCE_DIR && width === 1024) await page.screenshot({
+        path: join(process.env.TOAST_EVIDENCE_DIR, `mas-toast-1024-${theme}.png`), animations: "disabled",
+      });
+    }
+    await remove.click();
+    if (withToast) await expectOverlayAboveToast(page.getByRole("alertdialog"));
     await page.getByRole("button", { name: "Eliminar", exact: true }).click();
     await expect(toast).toContainText("Eliminado. Lo restauras en 2 días desde Eliminados.");
     await expect(dossier).toHaveCount(0);
@@ -98,11 +139,32 @@ test("an accepted record can be deleted, undone, and restored from Eliminados", 
   await toast.getByRole("button", { name: "Deshacer", exact: true }).click();
   await expect(recordRow).toBeVisible();
 
-  await deleteRecord();
+  if (width === 1024) {
+    const views = page.getByRole("button", { name: "Vistas", exact: true });
+    await views.click();
+    await expectOverlayAboveToast(page.getByRole("dialog", { name: "Vistas", exact: true }));
+    await page.keyboard.press("Escape");
+    const filters = page.getByRole("button", { name: "Filtros", exact: true });
+    await filters.click();
+    await expectOverlayAboveToast(page.getByRole("dialog", { name: "Filtros", exact: true }));
+    await page.keyboard.press("Escape");
+    const bell = page.getByTestId("business-notifications-trigger");
+    await bell.click();
+    await expectOverlayAboveToast(page.getByTestId("business-notifications-popover"));
+    await bell.click();
+    await page.getByTestId("business-switcher").getByRole("button").click();
+    await expectOverlayAboveToast(page.getByRole("menu"));
+    await page.keyboard.press("Escape");
+  }
+
+  await deleteRecord(true);
   await page.getByRole("button", { name: /^Bandeja/ }).click();
   await page.getByRole("tab", { name: /Eliminados/ }).click();
   const deletedRow = page.getByTestId("deleted-document-row").filter({ hasText: merchant });
-  await expect(deletedRow.getByText("Registros", { exact: true })).toBeVisible();
+  const previous = deletedRow.getByText("Registros", { exact: true });
+  // The narrow grid collapses the Previous column, but still restores to Registros.
+  await expect(previous).toHaveText("Registros");
+  if (width === 1280) await expect(previous).toBeVisible();
   await expect(deletedRow.getByTestId("purge-countdown")).toHaveText("Borrado definitivo en 2 días");
   await page.screenshot({ path: testInfo.outputPath("accepted-delete-eliminados.png"), animations: "disabled" });
   await deletedRow.getByRole("button", { name: "Restaurar", exact: true }).click();

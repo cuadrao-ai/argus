@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { Avatar } from "@/components/ui/Avatar";
+import { ReportToastWorkspace } from "./foundation/ToastViewport";
 import { showToast } from "./foundation/toasts";
 import FullscreenLoading from "@/components/FullscreenLoading";
 import { BANNER_HEIGHT_PX, ConnectionBanner, useOnline } from "@/components/ui/ConnectionBanner";
@@ -34,6 +35,7 @@ import FeedbackDialog, { type SearchFeedbackContext } from "@/components/feedbac
 import SidebarMenuTrigger from "@/components/sidebar/SidebarMenuTrigger";
 
 export default function BusinessWorkspaceView() {
+  const reportToastWorkspace = useContext(ReportToastWorkspace);
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const workspace = useChatWorkspace();
@@ -154,7 +156,7 @@ export default function BusinessWorkspaceView() {
       </SidebarShell>
       {shortcutsOpen && <KeyboardShortcutsOverlay onClose={() => setShortcutsOpen(false)} />}
       {searchOverlayOpen && workspace.search && <BusinessSearchPalette search={workspace.search} initialQuery={searchSeed} onFeedback={setSearchFeedback} onClose={() => setSearchOverlayOpen(false)} />}
-      <section style={{ "--cuadrao-banner-space": `${bannerSpace}px` } as React.CSSProperties} className={`relative z-10 flex h-full flex-1 flex-col overflow-hidden dark:bg-[#141517] ${layout.businessShell ? "bg-[#F7F5EE]" : "bg-[#f9f9f9]"}`}>
+      <section ref={reportToastWorkspace} style={{ "--cuadrao-banner-space": `${bannerSpace}px` } as React.CSSProperties} className={`relative z-10 flex h-full flex-1 flex-col overflow-hidden dark:bg-[#141517] ${layout.businessShell ? "bg-[#F7F5EE]" : "bg-[#f9f9f9]"}`}>
         {bannerSpace ? <ConnectionBanner /> : null}
           <div data-testid="header-fade" className={`workspace-bar-fade pointer-events-none absolute inset-x-0 top-[var(--cuadrao-banner-space,0px)] z-[40] h-32 tablet:h-[calc(var(--workspace-bar,5rem)+2rem)] backdrop-blur-[0.8px] [mask-image:linear-gradient(to_bottom,black_48%,transparent_100%)] ${surfaceFade}`} />
           <header data-workspace-bar={workspace?.headerSearch ? "" : undefined} className={`absolute inset-x-0 top-[var(--cuadrao-banner-space,0px)] z-[50] flex h-20 tablet:h-[var(--workspace-bar,5rem)] items-center tablet:[align-items:var(--workspace-bar-align,center)] tablet:pt-[var(--workspace-bar-inset,0px)] justify-between gap-2 px-4 pointer-events-none tablet:gap-4 ${workspace?.headerSearch ? WORKSPACE_BAR_PADDING_CLASS : "tablet:px-8"}`}>

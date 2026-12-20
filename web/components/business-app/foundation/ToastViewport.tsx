@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { CircleAlert, CircleCheck, Info, X, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
@@ -20,16 +21,19 @@ const ICON: Record<ToastKind, LucideIcon> = { info: Info, success: CircleCheck, 
 
 export const ReportToastDrawer = createContext<(drawer: HTMLElement | null) => void>(() => {});
 
+export const ReportToastWorkspace = createContext<(workspace: HTMLElement | null) => void>(() => {});
+
 export function ToastBoundary({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState<HTMLElement | null>(null);
-  return <ReportToastDrawer.Provider value={setDrawer}>
+  const [workspace, setWorkspace] = useState<HTMLElement | null>(null);
+  return <ReportToastWorkspace.Provider value={setWorkspace}><ReportToastDrawer.Provider value={setDrawer}>
     {children}
-    <ToastViewport drawer={drawer} />
-  </ReportToastDrawer.Provider>;
+    <ToastViewport drawer={drawer} workspace={workspace} />
+  </ReportToastDrawer.Provider></ReportToastWorkspace.Provider>;
 }
 
 /** One deck for the Business app. Drawer geometry comes from the mounted drawer. */
-export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }) {
+export function ToastViewport({ drawer = null, workspace = null }: { drawer?: HTMLElement | null; workspace?: HTMLElement | null }) {
   const { t } = useTranslation();
   const items = useToasts();
   const exits = useToastExits();
@@ -37,7 +41,8 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [heights, setHeights] = useState<Record<number, number>>({});
-  const [drawerPlacement, setDrawerPlacement] = useState<CSSProperties>();
+  const [drawerPlacement, setDrawerPlacement] = useState<{ style: CSSProperties; overDrawer: boolean }>();
+  const [host, setHost] = useState<HTMLElement | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const opened = hover || focus;
   const drawn = items.length > 0 || exits.length > 0;
@@ -52,8 +57,8 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
       const strip = window.innerWidth - drawer.offsetWidth;
       const railEdge = rail?.getBoundingClientRect().right ?? 0;
       const beside = strip - railEdge >= DESKTOP_WIDTH + 2 * DESKTOP_MARGIN;
-      setDrawerPlacement(beside ? { left: railEdge, right: drawer.offsetWidth } : {
-        left: strip, right: 0, bottom: (footer?.offsetHeight ?? 0) + FOOTER_GAP,
+      setDrawerPlacement(beside ? { overDrawer: false, style: { left: railEdge, right: drawer.offsetWidth } } : {
+        overDrawer: true, style: { left: strip, right: 0, bottom: (footer?.offsetHeight ?? 0) + FOOTER_GAP },
       });
     };
     measure();
@@ -64,6 +69,24 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [drawer, isBelowTablet, drawn]);
+
+  // Paint in the same stacking context as the local menus. Moving the portal's
+  // host, not the portal target, preserves card instances, clocks and focus state.
+  const inDrawer = Boolean(workspace && drawer && !isBelowTablet && drawerPlacement?.overDrawer);
+  useLayoutEffect(() => {
+    if (!workspace) return;
+    const portal = document.createElement("div");
+    portal.style.display = "contents";
+    setHost(portal);
+    return () => { portal.remove(); };
+  }, [workspace]);
+  useLayoutEffect(() => {
+    const surface = inDrawer ? drawer : workspace;
+    if (!host || !surface || host.parentElement === surface) return;
+    const focused = document.activeElement;
+    surface.appendChild(host);
+    if (focused instanceof HTMLElement && host.contains(focused)) focused.focus({ preventScroll: true });
+  }, [drawer, host, inDrawer, workspace]);
 
   useLayoutEffect(() => {
     setToastDeckPaused(opened);
@@ -127,11 +150,12 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
     ...exits.map(({ toast, index, reason }) => ({ toast, index, y: 0, folded: index > 0, exit: reason })),
   ];
 
-  return <div
+  const placement = drawer ? drawerPlacement?.style : undefined;
+  const deck = <div
     ref={viewport}
     data-testid="toast-viewport"
-    className={`pointer-events-none fixed inset-x-0 z-[140] ${isBelowTablet ? "bottom-[var(--toast-phone-bottom)]" : "bottom-6"}`}
-    style={isBelowTablet ? PHONE_BOTTOM : drawer ? drawerPlacement : undefined}
+    className={`pointer-events-none inset-x-0 z-[var(--cuadrao-layer-toast)] ${inDrawer ? "absolute" : "fixed"} ${isBelowTablet ? "bottom-[var(--toast-phone-bottom)]" : "bottom-6"}`}
+    style={isBelowTablet ? PHONE_BOTTOM : inDrawer ? { bottom: placement?.bottom } : placement}
   >
     <div className={`relative mx-auto ${items.length ? "pointer-events-auto" : ""}`}
       style={{ height: deckHeight, width: isBelowTablet ? "calc(100% - 2rem)" : DESKTOP_WIDTH }}
@@ -146,6 +170,7 @@ export function ToastViewport({ drawer = null }: { drawer?: HTMLElement | null }
       {cards.map(card => <ToastCard key={card.toast.id} {...card} onHeight={measure} />)}
     </div>
   </div>;
+  return workspace && host ? createPortal(deck, host) : deck;
 }
 
 function ToastCard({

@@ -240,6 +240,43 @@ describe("toasts", () => {
     } finally { await page.act(async () => clearToasts()); await page.close(); resize(originalWidth); sidebar.remove(); }
   });
 
+  test("moving under the drawer’s menus keeps the same toast card and clock", async () => {
+    const { clearToasts, showToast, toastTimeLeft } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const workspace = document.createElement("section");
+    const drawer = document.createElement("section");
+    let drawerWidth = 640;
+    Object.defineProperty(drawer, "offsetWidth", { get: () => drawerWidth });
+    document.body.append(workspace, drawer);
+    const originalWidth = window.innerWidth;
+    const resize = (width: number) => (window as unknown as { happyDOM: { setInnerWidth: (value: number) => void } }).happyDOM.setInnerWidth(width);
+    resize(1440);
+    const page = await render(<ToastViewport drawer={drawer} workspace={workspace} />);
+    const now = Date.now;
+    let at = 1000;
+    Date.now = () => at;
+    try {
+      let id = 0;
+      await page.act(async () => { id = showToast({ kind: "success", text: "Guardado." }); });
+      const original = workspace.querySelector<HTMLElement>('[data-testid="toast"]');
+      assert.ok(Boolean(original), "The toast starts in the workspace layer.");
+      original!.dataset.probe = "same";
+      at += 2000;
+      drawerWidth = 1040;
+      await page.act(async () => window.dispatchEvent(new Event("resize")));
+      const moved = drawer.querySelector<HTMLElement>('[data-testid="toast"]');
+      const result = [moved?.dataset.probe, drawer.querySelectorAll('[data-testid="toast-viewport"]').length, toastTimeLeft(id)].join("/");
+      assert.ok(result === "same/1/2000", result);
+    } finally {
+      Date.now = now;
+      await page.act(async () => clearToasts());
+      await page.close();
+      resize(originalWidth);
+      workspace.remove();
+      drawer.remove();
+    }
+  });
+
   test("a scoped action leaves with its subject; the scoped result retains its timer", async () => {
     const { clearToastScope, clearToasts, showToast, toastTimeLeft } = await import("@/components/business-app/foundation/toasts");
     clearToasts();
