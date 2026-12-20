@@ -1244,9 +1244,9 @@ downloads. The bounded download pass runs on the worker event loop, not on the
 thread that runs landing, purge and reply sends. It claims a row, rechecks the
 active link and fetches the bytes without holding a database connection. It
 then runs the existing capture and settle path and promptly wakes the read
-pull. Each pass marks the newest settled file per linked sender as read;
-unsupported media already rejected at admission uses the same pass without
-a fetch. The final reply counts that file as not received. A passing fetch
+pull. Each pass marks a linked sender's settled file before its first reaction
+and marks the newest settled file at the end only if needed. Unsupported
+media already rejected at admission uses the same pass without a fetch. The final reply counts that file as not received. A passing fetch
 failure releases the claim and schedules a retry; the poll remains the
 backstop.
 

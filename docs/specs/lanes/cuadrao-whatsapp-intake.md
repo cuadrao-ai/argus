@@ -187,12 +187,12 @@ conversation. No reply carries a link. The words live in `REPLIES` in
 `src/argus/domain/ingestion/whatsapp/replies.py`. Replies go out only while
 `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` is on.
 
-- **Blue checks.** After the webhook commits, the worker marks the newest file
-  settled for each sender in a download pass as read. It covers the earlier
-  messages in that chat, even rejected files and repeats. The limit is one mark
-  per sender per actual pass, not per forward. A pass takes up to eight files;
-  a time cap or retry can split a smaller forward too. Admission-rejected media
-  is acknowledged without fetching it.
+- **Blue checks.** After the webhook commits, the worker marks a sender's
+  settled message before their first reaction in the pass. At pass end it
+  marks the newest settled message if newer or if there was no reaction.
+  This covers earlier messages, even rejected files and repeats. At most two
+  marks per sender per actual pass; a time cap or retry can split a forward.
+  Admission-rejected media is acknowledged without fetching it.
 - **File reactions.** 👀 means pending, 📌 means held without a Business, and
   ✅ means placed in a Business, even if its landing is still finishing.
   Reactions advance inside the service window. Repeats get no reaction; a repeat

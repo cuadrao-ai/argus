@@ -37,8 +37,57 @@ async def test_whatsapp_webhook_commits_before_fetching_media(webhook: Webhook) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("count,marks_after", [(1, 1), (10, 4)])
+async def test_blue_checks_precede_reactions_in_each_download_pass(
+    webhook: Webhook, count: int, marks_after: int,
+) -> None:
+    from tests.ingestion.whatsapp_support import Media, encode, fixture
+
+    intake = whatsapp.whatsapp_runtime().intake
+    delivery = fixture("document_forwarded.json")
+    messages = delivery["entry"][0]["changes"][0]["value"]["messages"]
+    template = messages.pop()
+    # Due rows with identical timestamps are claimed by key, not by sent_at.
+    ids = sorted((f"wamid.ORDER-{i}" for i in range(count)), key=intake.keys.message)
+    at = webhook.clock.now - timedelta(seconds=count)
+    for i, message_id in enumerate(ids):
+        media_id = str(700000000008000 + i)
+        webhook.graph.media[media_id] = Media(RECEIPT_PNG + bytes([i]), "image/png")
+        messages.append({
+            **template,
+            "id": message_id,
+            "timestamp": str(int((at + timedelta(seconds=i)).timestamp())),
+            "document": {
+                **template["document"],
+                "id": media_id,
+                "filename": f"order-{i}.png",
+                "mime_type": "image/png",
+            },
+        })
+
+    assert (await webhook.post(encode(delivery, webhook.clock.now))).status_code == 200
+    assert not webhook.replies
+    actual = []
+    expected = []
+    for offset in range(0, count, 8):
+        batch = ids[offset:offset + 8]
+        assert await intake.download_due(limit=8) == len(batch)
+        expected.append(("read", batch[0]))
+        expected.extend(("👀", mid) for mid in batch)
+        if len(batch) > 1:
+            expected.append(("read", batch[-1]))
+        actual = [
+            ("read", e["message_id"]) if e.get("status") == "read"
+            else (e["reaction"]["emoji"], e["reaction"]["message_id"])
+            for e in webhook.replies
+        ]
+        assert actual == expected
+    assert sum(kind == "read" for kind, _ in actual) == marks_after
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("accepted,same_second", ((0, False), (1, False), (9, False), (7, True)))
-async def test_acknowledges_newest_settled_file_once_per_pass_even_if_rejected(
+async def test_acknowledges_newest_settled_file_even_if_rejected(
     webhook: Webhook, accepted: int, same_second: bool
 ) -> None:
     from tests.ingestion.whatsapp_support import Media, fixture
@@ -98,7 +147,13 @@ async def test_acknowledges_newest_settled_file_once_per_pass_even_if_rejected(
                 if not owed[0]
             }
         assert settled
-        expected.append(max(settled, key=lambda mid: int(mid.rsplit("-", 1)[1])))
+        reacting = settled - {newest}
+        first = min(reacting, key=intake.keys.message) if reacting else None
+        last = max(settled, key=lambda mid: int(mid.rsplit("-", 1)[1]))
+        if first is not None:
+            expected.append(first)
+        if last != first:
+            expected.append(last)
         assert acknowledged() == expected
         remaining -= settled
 

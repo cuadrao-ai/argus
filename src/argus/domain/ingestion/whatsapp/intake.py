@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from time import monotonic
@@ -419,12 +419,22 @@ class WhatsAppIntake:
             raise RuntimeError("whatsapp_download_codec_unavailable")
         deadline = monotonic() + budget_seconds
         marks: dict[bytes, tuple[MediaMessage, str, str, int]] = {}
+        first: dict[bytes, tuple[datetime, int]] = {}
 
-        def received(message: MediaMessage, owed: OwedDownload, link_id: str) -> None:
+        async def received(
+            message: MediaMessage, owed: OwedDownload, link_id: str, reacting: bool,
+        ) -> None:
             previous = marks.get(owed.sender)
             stamp = message.sent_at, owed.arrival_sequence
             if previous is None or stamp >= (previous[0].sent_at, previous[3]):
                 marks[owed.sender] = message, owed.owner, link_id, owed.arrival_sequence
+            if (
+                reacting and owed.sender not in first and self.transport is not None
+                and self.intake_enabled() and self.send_enabled()
+            ):
+                current = await asyncio.to_thread(self.store.sender_link, sender_hash=owed.sender)
+                if await self._mark_read(message, owed.sender, owed.owner, link_id, current):
+                    first[owed.sender] = stamp
 
         try:
             for count in range(limit):
@@ -443,6 +453,10 @@ class WhatsAppIntake:
                 )
             return limit
         finally:
+            marks = {
+                sender: row for sender, row in marks.items()
+                if sender not in first or (row[0].sent_at, row[3]) > first[sender]
+            }
             if marks and self.transport is not None and self.intake_enabled() and self.send_enabled():
                 current = await asyncio.to_thread(self.store.sender_links, list(marks))
                 await asyncio.gather(*(
@@ -452,7 +466,7 @@ class WhatsAppIntake:
 
     async def _download(
         self, owed: OwedDownload, *, timeout: float,
-        received: Callable[[MediaMessage, OwedDownload, str], None],
+        received: Callable[[MediaMessage, OwedDownload, str, bool], Awaitable[None]],
     ) -> None:
         assert self.download_codec is not None
         log = logger.bind(message_ref=ref(owed.key), sender_ref=ref(owed.sender))
@@ -474,13 +488,13 @@ class WhatsAppIntake:
             return
         if owed.acknowledgement_only:
             if await asyncio.to_thread(self.store.finish_rejected_download, owed.key, owed.lease, self.clock()):
-                received(message, owed, link_id)
+                await received(message, owed, link_id, False)
             return
         item = _Held(message, owed.sender, owed.key, owed.lease, log)
 
-        def settled(outcome: Settlement) -> None:
+        async def settled(outcome: Settlement) -> None:
             if outcome.destination_owner_id == owed.owner:
-                received(message, owed, link_id)
+                await received(message, owed, link_id, saved(outcome))
 
         await self._process(item, owed=owed, link_id=link_id, timeout=timeout, received=settled)
 
@@ -564,7 +578,7 @@ class WhatsAppIntake:
         owed: OwedDownload | None = None,
         link_id: str | None = None,
         timeout: float | None = None,
-        received: Callable[[Settlement], None] | None = None,
+        received: Callable[[Settlement], Awaitable[None]] | None = None,
     ) -> bool:
         """Finish one claimed message; ``False`` when the claim was lost first."""
 
@@ -637,7 +651,7 @@ class WhatsAppIntake:
                 log.warning("WhatsApp message claim lost before settling")
                 return False
             if received is not None:
-                received(settled)
+                await received(settled)
             raise
         except BaseException:
             await _stop(lease, heartbeat)
@@ -673,7 +687,7 @@ class WhatsAppIntake:
                     if owed is not None:
                         failure = await self._settle_download_failure(item, owed, link_id, held, code)
                         if failure is not None and received is not None:
-                            received(failure)
+                            await received(failure)
                     else:
                         await self._settle(
                             key, held, Settlement("failed", error_code=code), deadline=deadline
@@ -690,7 +704,7 @@ class WhatsAppIntake:
         if received is None:
             await self._reply(message, settlement, log)
         else:
-            received(settlement)
+            await received(settlement)
         await self._react(message, settlement, log)
         if settlement.report_arrival:
             self.destination.report_arrival(settlement)
@@ -954,14 +968,14 @@ class WhatsAppIntake:
     async def _mark_read(
         self, message: InboundMessage, sender: bytes, owner: str, link_id: str,
         current: SenderLink | None,
-    ) -> None:
+    ) -> bool:
         if self.transport is None or not self.send_enabled() or not self.intake_enabled():
-            return
+            return False
         if self.clock() - message.sent_at >= SERVICE_WINDOW:
-            return
+            return False
         if current is None or current.id != link_id or current.destination_owner_id != owner:
             suppressed("unknown_sender", sender)
-            return
+            return False
         log = logger.bind(message_ref=ref(self.keys.message(message.id)), sender_ref=ref(sender))
         await self._send_receipt(
             message,
@@ -969,6 +983,7 @@ class WhatsAppIntake:
             "mark_read",
             log,
         )
+        return True
 
     async def _send_receipt(
         self, message: InboundMessage, payload: dict[str, Any], resolved_key: str, log,
