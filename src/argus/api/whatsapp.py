@@ -182,13 +182,13 @@ class DocumentsDestination:
     def _saved_business_copy(self, digest: str, grants: tuple[GrantedSpace, ...]) -> Captured | None:
         if not isinstance(self.documents.store, PostgresDocumentStore):
             return None
-        owners = {grant.space_id: grant.owner_id for grant in grants}
         with PostgresHeldFiles(self.documents.store).pool.connection() as db:
-            known = self.documents.store.saved_hash(db, digest, list(owners))
+            known = self.documents.store.saved_hash(db, digest, [grant.space_id for grant in grants])
         if known is None:
             return None
-        space, connection_id = known
-        return Captured(connection_id, True, owners[space], space, previous_business_copy=True)
+        return Captured(
+            known.connection_id, True, known.custodian_id, known.space_id, previous_business_copy=True
+        )
 
     def prepare(
         self,
@@ -210,9 +210,7 @@ class DocumentsDestination:
         scope = scope_of(settlement.space_id)
         draft = documents.get(user_id=custodian, connection_id=connection_id, scope=scope)
         if isinstance(scope, BusinessSpace):
-            reachable = any(
-                g.space_id == scope.space_id and g.owner_id == custodian for g in grants
-            )
+            reachable = any(grant.space_id == scope.space_id for grant in grants)
             if reachable and settlement.previous_business_copy:
                 return settlement
             # A legacy copy can only be reused while it is still reachable.

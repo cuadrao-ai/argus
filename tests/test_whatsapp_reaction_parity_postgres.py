@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 from uuid import uuid4
 
@@ -100,9 +101,9 @@ async def test_a_held_file_gets_pin_then_check_as_soon_as_it_is_assigned(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("when", ("before_capture", "before_read", "after_unknown_eyes"))
+@pytest.mark.parametrize("when", ("before_capture", "stale_custodian", "before_read", "after_unknown_eyes"))
 async def test_exact_web_repeat_has_no_reaction_and_only_one_paid_read(
-    actions, users, when,
+    actions, users, monkeypatch, when,
 ):
     world, extractor = _rig(actions, users)
     from tests.ingestion.whatsapp_support import ALICE_PHONE
@@ -127,8 +128,21 @@ async def test_exact_web_repeat_has_no_reaction_and_only_one_paid_read(
         assert await read_receipt(world.documents, world.alice, web.connection_id) == "prepared"
         return web.connection_id
 
-    if when == "before_capture":
+    if when in ("before_capture", "stale_custodian"):
         received_web = await web_read()
+        if when == "stale_custodian":
+            [grant] = world.store.eligible_businesses(world.alice)
+            assert grant.owner_id == world.alice != world.bob
+            # The capture grant was read before the custody move committed.
+            stale = replace(grant, owner_id=world.bob)
+            eligible = world.store.eligible_businesses
+
+            def prior_grant(person):
+                assert person == world.alice
+                monkeypatch.setattr(world.store, "eligible_businesses", eligible)
+                return (stale,)
+
+            monkeypatch.setattr(world.store, "eligible_businesses", prior_grant)
     else:
         send = world.transport.send
 
@@ -141,7 +155,7 @@ async def test_exact_web_repeat_has_no_reaction_and_only_one_paid_read(
             world.transport.send = lose_eyes
     await _send(world, message_id, content=content)
     captured = world.record(message_id).connection_id
-    if when != "before_capture":
+    if when in ("before_read", "after_unknown_eyes"):
         assert _kept(world, message_id) == (
             None if when == "after_unknown_eyes" else "👀", True
         )
@@ -154,6 +168,7 @@ async def test_exact_web_repeat_has_no_reaction_and_only_one_paid_read(
     assert _kept(world, message_id) == (None, False)
     expected = {
         "before_capture": [],
+        "stale_custodian": [],
         "before_read": [(message_id, "👀"), (message_id, "")],
         "after_unknown_eyes": [(message_id, "")],
     }

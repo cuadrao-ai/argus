@@ -1609,7 +1609,9 @@ class DocumentsService:
                 repeat = self.store.saved_hash(db, draft.sha256, list(eligible))
                 if repeat is None:
                     return None
-                return scoped._settle_repeat(db, row, draft, *repeat, holder=holder)
+                return scoped._settle_repeat(
+                    db, row, draft, repeat.space_id, repeat.connection_id, holder=holder
+                )
 
     def _settle_repeat(
         self, db: Connection, row: HeldFile, draft: DocumentDraft, space: str, target: str,
@@ -1685,7 +1687,7 @@ class DocumentsService:
         if placed is None:
             repeat = self.store.saved_hash(db, source.draft.sha256, [space])
             if repeat is not None:
-                result = self._settle_repeat(db, row, source.draft, *repeat)
+                result = self._settle_repeat(db, row, source.draft, repeat.space_id, repeat.connection_id)
             else:
                 try:
                     with db.transaction():
