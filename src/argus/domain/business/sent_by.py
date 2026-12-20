@@ -7,6 +7,7 @@ from uuid import UUID
 from argus.domain.business.contracts.authority import PersonName, SentBy
 from argus.domain.business.people import named, people
 from argus.domain.ingestion.email_intake.alignment import bare_address
+from argus.domain.ingestion.whatsapp.store import BUSINESS_CAPTURE
 
 
 def member_sender(actor_id: UUID | str, person: PersonName) -> SentBy:
@@ -64,11 +65,11 @@ def receipt_senders(tx, views: list[dict]) -> dict[str, SentBy]:  # noqa: ANN001
     if messages := by_channel.get("whatsapp"):
         rows = tx.rows(
             "select m.receipt, l.id as link, l.destination_owner_id as actor, l.last4"
-            " from (select distinct on (i.connection_id) i.connection_id::text as receipt,"
-            " i.sender_link_id from public.whatsapp_inbound_messages i"
-            " join public.financial_source_connections c on c.id=i.connection_id"
-            " where c.owner_space_id=%s and i.status='captured' and c.id=any(%s::uuid[])"
-            " order by i.connection_id, i.received_at, i.id) m"
+            " from (select distinct on (wa.connection_id) wa.connection_id::text as receipt,"
+            " wa.sender_link_id from public.whatsapp_inbound_messages wa"
+            " join public.financial_source_connections c on c.id=wa.connection_id"
+            f" where c.owner_space_id=%s and {BUSINESS_CAPTURE} and c.id=any(%s::uuid[])"
+            " order by wa.connection_id, wa.received_at, wa.id) m"
             " join public.whatsapp_sender_links l on l.id=m.sender_link_id",
             (space_id, [view["id"] for view in messages]),
         )

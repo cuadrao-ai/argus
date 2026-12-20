@@ -98,7 +98,8 @@ failures without another webhook delivery.
 A caption is kept as the document's `source_text`. It never chooses a person or
 a Business. A file whose bytes the sender already has waiting, or that is
 already in one of their eligible Businesses, is a duplicate. A duplicate keeps
-the one existing file and starts no new read.
+the one existing file and starts no new read. Its private intake outcome does
+not change the existing file’s channel, sender, or Business list version.
 
 ## Where a file goes
 

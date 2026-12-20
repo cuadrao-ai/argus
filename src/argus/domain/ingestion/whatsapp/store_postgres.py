@@ -30,6 +30,7 @@ from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
 from argus.domain.ingestion.whatsapp.senders import postgres_senders
 from argus.domain.ingestion.whatsapp.store import (
+    BUSINESS_CAPTURE,
     UNLINKED_REPLY_RESERVED,
     BusinessCopy,
     CapturePublisher,
@@ -49,7 +50,7 @@ from argus.domain.postgres_connection import BorrowedConnection
 _INBOUND_COLUMNS = (
     "provider_message_key, sender_hash, status, destination_owner_id::text, "
     "connection_id::text, error_code, claim_until, received_at, updated_at, sender_link_id::text,"
-    " (download_envelope is not null or (status='failed' and download_attempts>0))"
+    " (download_envelope is not null or (status='failed' and download_attempts>0)), capture_duplicate"
 )
 
 
@@ -415,9 +416,9 @@ class PostgresWhatsAppStore:
     def captured_connections(self, *, destination_owner_id: str) -> frozenset[str]:
         with self._pool.connection() as connection:
             rows = connection.execute(
-                "select distinct m.connection_id::text from public.whatsapp_inbound_messages m"
-                " join public.financial_source_connections c on c.id=m.connection_id"
-                " where c.user_id=%s and c.owner_space_id is not null and m.status='captured'",
+                "select distinct wa.connection_id::text from public.whatsapp_inbound_messages wa"
+                " join public.financial_source_connections c on c.id=wa.connection_id"
+                f" where c.user_id=%s and c.owner_space_id is not null and {BUSINESS_CAPTURE}",
                 (destination_owner_id,),
             ).fetchall()
         return frozenset(row[0] for row in rows)
