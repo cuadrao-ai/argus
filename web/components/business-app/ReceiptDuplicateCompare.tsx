@@ -22,7 +22,7 @@ import { DOCUMENT_REMOVED, useWorkspaceChanged } from "./workspace-changes";
 import type { DossierTab } from "./dossier-attention";
 import styles from "./dossier/compare.module.css";
 import { StatusPill } from "./foundation/StatusChip";
-import { BUSINESS_VISIT_TOAST_SCOPE, retryUndo, showRepeatedToast, showUndoFailed } from "./foundation/toast-outcomes";
+import { BUSINESS_VISIT_TOAST_SCOPE, retryUndo, showPurged, showRepeatedToast } from "./foundation/toast-outcomes";
 import { showToast } from "./foundation/toasts";
 import { DUPLICATE_KEYS as KEYS, duplicateBasisKey } from "./dossier-attention";
 
@@ -183,26 +183,23 @@ export function ReceiptDuplicateCompare({ dossier, candidate, busy = false, onBa
       if (next.deleted) {
         const restore = source.restoreDocument;
         const restoreOnce = restore && next.restore_available ? retryUndo(key => restore(next.draft_id, key)) : null;
-        let offered: number | undefined;
-        const undo = async () => {
-          if (!restoreOnce || getChosenGrant() !== grant) return;
-          try {
-            await restoreOnce();
-            if (getChosenGrant() !== grant) return;
-            changed(DOCUMENT_REMOVED);
-            showToast({ kind: "success", text: t("business.document_delete.restored") });
-          } catch (error) {
-            if (getChosenGrant() !== grant) return;
-            if ((error as { code?: unknown } | null)?.code === "business_document_purged") {
-              changed(DOCUMENT_REMOVED);
-              showToast({ kind: "info", text: t("business.document_delete.purged_already") });
-            } else offered = showUndoFailed(t, BUSINESS_VISIT_TOAST_SCOPE, () => void undo(), offered);
-          }
-        };
         onDeleted(next);
-        if (getChosenGrant() === grant) offered = showRepeatedToast("duplicate-delete", {
-          kind: "success", text: t(`${KEYS}.deleted`), ...(restoreOnce
-            ? { scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.transactions.undo"), run: () => void undo() } } : { action: undefined }),
+        if (getChosenGrant() === grant) showRepeatedToast("duplicate-delete", result => {
+          const undo = async () => {
+            if (!restoreOnce || getChosenGrant() !== grant) return;
+            try {
+              await restoreOnce();
+              if (getChosenGrant() !== grant) return;
+              changed(DOCUMENT_REMOVED);
+              result.show({ kind: "success", text: t("business.document_delete.restored") });
+            } catch (error) {
+              if (getChosenGrant() !== grant) return;
+              if (showPurged(t, error, result)) changed(DOCUMENT_REMOVED);
+              else result.undoFailed(t, BUSINESS_VISIT_TOAST_SCOPE, () => void undo());
+            }
+          };
+          return { kind: "success", text: t(`${KEYS}.deleted`), ...(restoreOnce
+            ? { scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.transactions.undo"), run: () => void undo() } } : { action: undefined }) };
         });
       } else {
         showToast({ kind: "success", text: t(`${KEYS}.marked_different`) });

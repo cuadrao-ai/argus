@@ -10,7 +10,7 @@ import { RECORD_SAVED, useWorkspaceChanged } from "./workspace-changes";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { useShownRecord } from "./useShownRecord";
-import { recordToastScope, retryUndo, showUndoFailed } from "./foundation/toast-outcomes";
+import { recordToastScope, retryUndo, showPurged, showUndoFailed } from "./foundation/toast-outcomes";
 import { clearToastScope, showToast } from "./foundation/toasts";
 import { MenuCheckItem, useCloseMoreMenu } from "./ReceiptReviewFooter";
 import { Switch } from "@/components/ui/Switch";
@@ -87,9 +87,7 @@ export function useReceiptMarksActions({ dossier, busy = false, onBusyChange, on
         showToast({ kind: "success", text: restored });
       } catch (error) {
         if (!shown(undoScope)) return;
-        if ((error as { code?: unknown } | null)?.code === "business_document_purged") {
-          showToast({ kind: "info", text: t("business.document_delete.purged_already") });
-        } else offered = showUndoFailed(t, undoScope, undo, offered);
+        if (!showPurged(t, error)) offered = showUndoFailed(t, undoScope, undo, offered);
       }
     }); };
     offered = showToast({ kind: "success", text, scope: undoScope, action: { label: t("business.transactions.undo"), run: undo } });

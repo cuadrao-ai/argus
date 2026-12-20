@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
@@ -12,6 +12,7 @@ import { DossierPlaceNav, DossierSizeButton, type DossierPlace, type JumpRow } f
 import DossierReadFields, { DOSSIER_TITLE_BAR } from "./dossier/DossierReadFields";
 import styles from "./dossier/dossier.module.css";
 import { FOCUS_RING } from "./foundation/presentation";
+import { ReportToastPageFooter } from "./foundation/ToastViewport";
 import { TrayFooter, TraySlot, useRecordTray } from "./record-tray";
 
 /** The receipt's place in the list it was opened from, with the moves the list allows now. */
@@ -64,6 +65,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
   const { t } = useTranslation();
   const { openPanel, panel } = useBusiness();
   const tray = useRecordTray();
+  const reportToastPageFooter = useContext(ReportToastPageFooter);
   const ids = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const known = title !== null;
@@ -146,7 +148,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
       <div className="-mx-4 tablet:-mx-8">{body}</div>
       {footer ? (
         // The workspace region pads its bottom by 48px and sticky offsets count from inside that padding; -48px on both puts the footer on the pane's edge.
-        <div data-testid="receipt-review-footer" className="sticky bottom-[-48px] z-10 -mx-4 -mb-12 border-t border-[#DCE0DA] bg-[#FFFEFA] px-4 py-3 tablet:-mx-8 tablet:px-6 dark:border-white/10 dark:bg-[#1f2225]">
+        <div ref={reportToastPageFooter} data-testid="receipt-review-footer" className="sticky bottom-[-48px] z-10 -mx-4 -mb-12 border-t border-[#DCE0DA] bg-[#FFFEFA] px-4 py-3 tablet:-mx-8 tablet:px-6 dark:border-white/10 dark:bg-[#1f2225]">
           {footer}
         </div>
       ) : null}

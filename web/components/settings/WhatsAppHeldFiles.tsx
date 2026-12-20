@@ -10,7 +10,7 @@ import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { primaryButtonClass, secondaryButtonClass } from "@/components/business-app/business-ui";
-import { showGone } from "@/components/business-app/foundation/toast-outcomes";
+import { heldFileBusy, showGone } from "@/components/business-app/foundation/toast-outcomes";
 import { showToast } from "@/components/business-app/foundation/toasts";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import { dueDistance } from "@/lib/business-month-close";
@@ -248,7 +248,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
         await exit.left;
         if (controller.signal.aborted) return;
         setData(current => current && ({ ...current, files: current.files.filter(row => row.id !== file.id) }));
-      } else if (code !== "document_busy") {
+      } else if (!heldFileBusy(error)) {
         setProblem({ id: file.id, code: code === "business_permission_denied" ? code : "failed" });
         exit.cancel();
         setBusy({ id: file.id, left: false });

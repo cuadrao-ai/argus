@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { clearToasts, runToastAction } from "../components/business-app/foundation/toasts";
-import { retryUndo, showGone, showRepeatedToast } from "../components/business-app/foundation/toast-outcomes";
+import { retryUndo, showGone, showRepeatedToast, showPurged } from "../components/business-app/foundation/toast-outcomes";
 
 test("uncertain undo retries reuse the key; a definite refusal gets a fresh one", async () => {
   const keys: string[] = [];
@@ -56,5 +56,63 @@ test("each repeated result replaces its own card and acts on the latest subject 
   runToastAction(latest);
   runToastAction(other);
   expect(acted).toEqual(["latest", "other"]);
+  clearToasts();
+});
+
+test.each(["record-delete", "duplicate-delete", "view-delete"] as const)(
+  "%s replaces the visible Undo error and retry with its next result",
+  (kind) => {
+    const t = ((key: string) => key) as import("i18next").TFunction;
+    const acted: string[] = [];
+    let offered: number | undefined;
+    const original = showRepeatedToast(kind, result => {
+      const fail = () => { offered = result.undoFailed(t, "visit", fail); };
+      return { kind: "success", text: "old", scope: "visit", action: { label: "Undo", run: fail } };
+    });
+    runToastAction(original);
+    if (offered === undefined) throw new Error("Undo did not show a failure");
+    const firstFailure = offered;
+    runToastAction(firstFailure);
+    expect(offered).not.toBe(firstFailure);
+    const failure = offered;
+    const newest = showRepeatedToast(kind, { kind: "success", text: "new", scope: "visit", action: { label: "Undo", run: () => { acted.push("new"); } } });
+    expect(newest).toBe(failure);
+    runToastAction(newest);
+    expect(acted).toEqual(["new"]);
+    clearToasts();
+  },
+);
+
+test("a late Undo failure never displaces a newer result in that slot", () => {
+  const t = ((key: string) => key) as import("i18next").TFunction;
+  let fail = () => undefined as number | undefined;
+  const acted: string[] = [];
+  const old = showRepeatedToast("record-delete", result => {
+    fail = () => result.undoFailed(t, "visit", () => { acted.push("old"); });
+    return { kind: "success", text: "old", scope: "visit", action: { label: "Undo", run: () => {} } };
+  });
+  runToastAction(old);
+  const latest = showRepeatedToast("record-delete", { kind: "success", text: "new", scope: "visit", action: { label: "Undo", run: () => { acted.push("new"); } } });
+  expect(fail()).toBeUndefined();
+  runToastAction(latest);
+  expect(acted).toEqual(["new"]);
+  clearToasts();
+});
+
+test("repeating restore replaces the prior View action", () => {
+  const acted: string[] = [];
+  const show = (id: string) => showRepeatedToast("document-restore", { kind: "success", text: "Restored", scope: "visit", action: { label: "View", run: () => { acted.push(id); } } });
+  const first = show("first");
+  expect(show("second")).toBe(first);
+  runToastAction(first);
+  expect(acted).toEqual(["second"]);
+  clearToasts();
+});
+
+test("purged is separate from gone and ordinary retryable failures", () => {
+  const t = ((key: string) => key) as import("i18next").TFunction;
+  expect(showPurged(t, { status: 404, code: "business_document_purged" })).toBe(true);
+  expect(showPurged(t, { status: 404 })).toBe(false);
+  expect(showPurged(t, { status: 503 })).toBe(false);
   clearToasts();
 });
