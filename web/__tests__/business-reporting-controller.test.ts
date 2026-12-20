@@ -50,8 +50,10 @@ describe("Business report controller", () => {
     const request = reportRequestSchema.parse({ schema_version: 2, page: 4, page_size: 100, filters: { period: { kind: "last_month" } }, sort: "name_asc", presentation: { ...recordedReportAnswer.presentation, density: 40, hidden: ["attachment"] } });
     const recipe = viewRecipeSchema.parse(recipeFromRequest(request));
     const controller = createBusinessReportController(scope, reportRequestSchema.parse({ filters: { period: { kind: "this_year" } } }), transport());
+    controller.rememberAnchor("draft:one");
     await controller.openView({ id: "saved", name: "Compras", recipe, version: 3, created_at: "now", updated_at: "now" });
     expect(controller.getSnapshot().request).toEqual({ ...request, filters: { ...request.filters, period: { kind: "this_year" } }, page: 1 });
+    expect(controller.getSnapshot().anchor).toBeNull();
     expect(recipe).not.toHaveProperty("page");
   });
   test("presentation round trips all columns and changes density without another query or page reset", async () => {
@@ -106,7 +108,7 @@ describe("Business report controller", () => {
     expect(other.getSnapshot().load.kind).toBe("failed");
     expect(other.getSnapshot().views.kind).toBe("failed");
   });
-  test("a removed page quietly opens the last available page and keeps missing anchor state", async () => {
+  test("a removed page quietly opens the last available page and silently clears its anchor", async () => {
     const pages: number[] = [];
     const controller = createBusinessReportController(scope, { ...defaultReportRequest(), page: 8 }, transport({ query: async (_scope, request) => { pages.push(request.page); return answer(request, 30); } }));
     controller.rememberAnchor("draft:removed"); await controller.load();
@@ -114,8 +116,50 @@ describe("Business report controller", () => {
     expect(load.kind).toBe("ready");
     expect(load.kind === "ready" && load.answer.page).toBe(2);
     expect(controller.getSnapshot().request.page).toBe(2);
-    expect(controller.getSnapshot().missingAnchor).toBe(true);
+    expect(controller.getSnapshot().anchor).toBeNull();
     expect(pages).toEqual([8, 2]);
+  });
+  const listChanges: Array<[string, (request: ReportRequest) => unknown]> = [
+    ["page", request => ({ ...request, page: 2 })],
+    ["family", request => ({ ...request, filters: { ...request.filters, record_families: ["sale"] } })],
+    ["search", request => ({ ...request, filters: { ...request.filters, q: "almacén" } })],
+    ["period", request => ({ ...request, filters: { ...request.filters, period: { kind: "latest_month" } } })],
+    ["filter", request => ({ ...request, filters: { ...request.filters, ready: false } })],
+    ["sort", request => ({ ...request, schema_version: 2, sort: "amount_desc" })],
+    ["page size", request => ({ ...request, page_size: 50 })],
+  ];
+  test.each(listChanges)("%s forgets a focus anchor without another query", async (_label, change) => {
+    const initial = defaultReportRequest();
+    let requests = 0;
+    const controller = createBusinessReportController(scope, initial, transport({ query: async (_scope, request) => { requests++; return answer(request); } }));
+    controller.rememberAnchor("draft:one");
+    await controller.load(reportRequestSchema.parse(change(initial)));
+    expect(controller.getSnapshot().anchor).toBeNull();
+    expect(requests).toBe(1);
+  });
+
+  test("a destination publishes its request and anchor together, including an explicit empty anchor", async () => {
+    const initial = defaultReportRequest();
+    const controller = createBusinessReportController(scope, initial, transport());
+    controller.rememberAnchor("draft:old");
+    const observed: [number, string | null][] = [];
+    const stop = controller.subscribe(() => {
+      const { request, anchor } = controller.getSnapshot();
+      observed.push([request.page, anchor]);
+    });
+    await controller.load({ ...initial, page: 2 }, { anchor: "draft:destination" });
+    expect(observed).toEqual([[2, "draft:destination"], [2, "draft:destination"]]);
+    await controller.load(controller.getSnapshot().request, { anchor: null });
+    expect(controller.getSnapshot().anchor).toBeNull();
+    stop();
+  });
+
+  test("a same-request refresh does not declare the absent focus row gone", async () => {
+    const controller = createBusinessReportController(scope, undefined, transport());
+    await controller.load();
+    controller.rememberAnchor("draft:one");
+    expect(await controller.refreshQuietly()).toEqual([]);
+    expect(controller.getSnapshot().anchor).toBe("draft:one");
   });
   test("an uncertain view write replays the frozen command/key, while stale versions require reconciliation", async () => {
     const commands: ReportViewCommand[] = [];

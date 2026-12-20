@@ -3321,7 +3321,6 @@
       "scope_clear": "Search the whole business",
       "scoped_label": "Search {{place}}",
       "open_record": "Open record",
-      "record_unavailable": "That record is no longer here.",
       "no_results_hint": "Search by merchant, amount, category, account or a note's text.",
       "region": "Business records",
       "loading": "Searching this business",
