@@ -37,6 +37,135 @@ async def test_whatsapp_webhook_commits_before_fetching_media(webhook: Webhook) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("accepted,same_second", ((0, False), (1, False), (9, False), (7, True)))
+async def test_acknowledges_newest_settled_file_once_per_pass_even_if_rejected(
+    webhook: Webhook, accepted: int, same_second: bool
+) -> None:
+    from tests.ingestion.whatsapp_support import Media, fixture
+
+    intake = whatsapp.whatsapp_runtime().intake
+    delivery = fixture("document_forwarded.json")
+    messages = delivery["entry"][0]["changes"][0]["value"]["messages"]
+    template = messages.pop()
+    at = webhook.clock.now - timedelta(seconds=30)
+    for i in range(accepted + 1):
+        media_id = str(700000000003000 + i)
+        accepted_type = i < accepted
+        if accepted_type:
+            webhook.graph.media[media_id] = Media(RECEIPT_PNG + bytes([i]), "image/png")
+        messages.append(
+            {
+                **template,
+                "id": f"wamid.BLUE-{i}",
+                "timestamp": str(int((at + timedelta(seconds=0 if same_second else i)).timestamp())),
+                "document": {
+                    **template["document"],
+                    "id": media_id,
+                    "filename": f"synthetic-{i}.{'png' if accepted_type else 'zip'}",
+                    "mime_type": "image/png" if accepted_type else "application/zip",
+                },
+            }
+        )
+
+    from json import dumps
+
+    raw = dumps(delivery).encode()
+    assert (await webhook.post(raw)).status_code == 200
+    assert not webhook.graph.requests and not webhook.replies
+    newest = messages[-1]["id"]
+    assert webhook.store.inbound(intake.keys.message(newest)).status == "rejected"
+
+    def acknowledged():
+        return [msg["message_id"] for msg in webhook.replies if msg.get("status") == "read"]
+
+    remaining = {msg["id"] for msg in messages}
+    expected = []
+    while remaining:
+        assert await intake.download_due(limit=8) == min(8, len(remaining))
+        with webhook.pool.connection() as db:
+            settled = {
+                mid for mid, owed in zip(
+                    sorted(remaining),
+                    db.execute(
+                        "select m.download_envelope is not null"
+                        " from unnest(%s::bytea[]) with ordinality as incoming(key,idx)"
+                        " join public.whatsapp_inbound_messages m"
+                        " on m.provider_message_key=incoming.key order by incoming.idx",
+                        ([intake.keys.message(mid) for mid in sorted(remaining)],),
+                    ).fetchall(),
+                    strict=True,
+                )
+                if not owed[0]
+            }
+        assert settled
+        expected.append(max(settled, key=lambda mid: int(mid.rsplit("-", 1)[1])))
+        assert acknowledged() == expected
+        remaining -= settled
+
+    assert newest in acknowledged()
+    assert await intake.download_due(limit=8) == 0
+    assert len(webhook.graph.requests) == 2 * accepted
+    assert all(event.get("reaction", {}).get("message_id") != newest for event in webhook.replies)
+
+
+@pytest.mark.asyncio
+async def test_a_short_pass_marks_once_and_the_next_pass_can_mark_again(
+    webhook: Webhook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from argus.domain.ingestion.whatsapp import intake as intake_module
+
+    from tests.ingestion.whatsapp_support import encode, fixture
+
+    intake = whatsapp.whatsapp_runtime().intake
+    delivery = fixture(
+        "document_forwarded.json", id="wamid.SHORT-PASS-1",
+        document={"id": "700000000000391", "filename": "one.zip", "mime_type": "application/zip"},
+    )
+    messages = delivery["entry"][0]["changes"][0]["value"]["messages"]
+    messages.append({**messages[0], "id": "wamid.SHORT-PASS-2"})
+    assert (await webhook.post(encode(delivery, webhook.clock.now))).status_code == 200
+    elapsed = 0
+    work = intake._download
+
+    async def exhaust_pass(*args, **kwargs):
+        nonlocal elapsed
+        await work(*args, **kwargs)
+        elapsed += 40
+
+    monkeypatch.setattr(intake_module, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(intake, "_download", exhaust_pass)
+
+    assert await intake.download_due(limit=8, budget_seconds=30) == 1
+    assert [event["status"] for event in webhook.replies] == ["read"]
+    assert await intake.download_due(limit=8, budget_seconds=30) == 1
+    assert [event["status"] for event in webhook.replies] == ["read", "read"]
+    assert {event["message_id"] for event in webhook.replies} == {
+        "wamid.SHORT-PASS-1", "wamid.SHORT-PASS-2",
+    }
+    assert not webhook.graph.requests
+
+
+@pytest.mark.asyncio
+async def test_admission_rejection_does_not_acknowledge_a_revoked_sender(webhook: Webhook) -> None:
+    from tests.ingestion.whatsapp_support import encode, fixture
+
+    intake = whatsapp.whatsapp_runtime().intake
+    delivery = fixture(
+        "document_forwarded.json", id="wamid.REVOKED-BLUE",
+        document={"id": "700000000000374", "filename": "synthetic.zip", "mime_type": "application/zip"},
+    )
+    key = intake.keys.message("wamid.REVOKED-BLUE")
+    assert (await webhook.post(encode(delivery, webhook.clock.now))).status_code == 200
+    assert webhook.store.inbound(key).download_saved
+    webhook.store.revoke(destination_owner_id=webhook.owner, now=webhook.clock.now)
+    assert await intake.download_due(limit=1) == 1
+    assert not webhook.graph.requests and not webhook.replies
+    assert await intake.download_due(limit=1) == 0
+    assert webhook.store.inbound(key).status == "rejected"
+    assert not webhook.store.inbound(key).download_saved
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("pre_enrolled", (0, 3, 5))
 async def test_a_mixed_forward_retains_rejected_names_without_fetching_them(
     webhook: Webhook, pre_enrolled: int,
@@ -93,7 +222,7 @@ async def test_a_mixed_forward_retains_rejected_names_without_fetching_them(
             ).fetchall()
     assert (await webhook.post(raw)).status_code == 200
     assert not webhook.graph.requests
-    assert await intake.download_due(limit=5) == 1
+    assert await intake.download_due(limit=5) == 5
     assert len(webhook.graph.requests) == 2
     assert webhook.store.inbound(intake.keys.message(first)).status == "captured"
 

@@ -1,64 +1,167 @@
-"""Over HTTP, on the real app, Auth and Postgres: the state a WhatsApp reaction
-reads for a file is the Bandeja's own (#2562). A row in Leyendo shows 👀 and
-every other row shows ✅, so WhatsApp and the app never disagree."""
+"""The reply and reactions follow the persisted WhatsApp state on Postgres."""
 
 from __future__ import annotations
 
-from datetime import datetime
+import asyncio
+from datetime import timedelta
+from uuid import uuid4
 
+import psycopg
 import pytest
-from argus.domain.ingestion.whatsapp.reactions import STATES, file_state
+from argus.api.documents import dispatch_preparation
+from argus.domain.ingestion.documents.wake import CHANNEL
+from argus.domain.ingestion.whatsapp.held import held_files
+from argus.domain.ingestion.whatsapp.landing import land_owed
+from argus.domain.ingestion.whatsapp.replies import ReplyFailed
+from argus.domain.owner_scope import BusinessSpace
 
-from tests import test_business_listos_postgres as listos
-from tests.business.test_business_api import RECEIPT
-from tests.document_reads_support import leave_reads_waiting
-from tests.test_business_listos_postgres import _label, _read
-from tests.test_business_reading_setting_postgres import _reading, _upload
+from tests.document_reads_support import read_receipt
+from tests.ingestion.whatsapp_support import RECEIPT_PNG
+from tests.tax_id_support import business_rnc
+from tests.test_financial_accounts_postgres import DSN
+from tests.test_whatsapp_intake_postgres import _worker
+from tests.test_whatsapp_reactions_postgres import (
+    _kept,
+    _reactions,
+    _saved,
+    _second_business,
+    _send,
+)
+from tests.test_whatsapp_receipt_read_postgres import (
+    _rig,
+    _route,
+    actions,
+    pytestmark,
+    reads_finish_inside_the_request,
+    users,
+)
+from workflows.held_recheck import HeldRecheck
 
-pytestmark = listos.pytestmark
-people = listos.people
-rig = listos.rig
-
-
-class _SpentBudget:
-    def charge(self, business_id: str, now: datetime) -> str:
-        return "business_read_budget_day"
-
-
-def _seen(rig, receipt_id: str) -> tuple[str | None, str | None, str]:  # noqa: ANN001
-    """The Bandeja label, the reaction and the file state, read the same moment."""
-
-    label = _label(rig, receipt_id)
-    state = file_state(rig.documents, receipt_id)
-    return label, STATES[state].reaction, state
-
-
-def test_a_finished_read_is_check_whatever_its_gaps(rig) -> None:  # noqa: ANN001
-    assert _seen(rig, _read(rig)) == ("ready", "✅", "done")
-    assert _seen(rig, _read(rig, {"rnc": None})) == ("needs_attention", "✅", "done")
-
-
-@pytest.mark.parametrize("failure", ["encrypted_document", "extraction_provider_failed"])
-def test_a_read_that_failed_is_check_like_no_se_pudo_leer(rig, failure: str) -> None:  # noqa: ANN001
-    rig.stub.failure = failure
-    uploaded = _upload(rig, RECEIPT + failure.encode())
-    assert uploaded.status_code == 200, uploaded.text
-    assert _seen(rig, uploaded.json()["id"]) == ("cant_read", "✅", "done")
+__all__ = ["_route", "actions", "pytestmark", "reads_finish_inside_the_request", "users"]
 
 
-def test_a_read_the_limit_holds_keeps_eyes(rig, monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.setattr(rig.documents, "read_budget", _SpentBudget())
-    held = _upload(rig, RECEIPT + b"\xc2").json()["id"]
-    assert _seen(rig, held) == ("reading", "👀", "read_limit")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recheck", (False, True))
+async def test_a_held_file_gets_pin_then_check_as_soon_as_it_is_assigned(
+    actions, users, monkeypatch, recheck,
+):
+    world, extractor = _rig(actions, users)
+    _second_business(world, monkeypatch)
+    buyer = business_rnc()
+    extractor.buyer_rnc = buyer
+    message_id, connection_id = await _saved(world)
+    key = world.keys.message(message_id)
+
+    with psycopg.connect(DSN, autocommit=True) as listener:
+        listener.execute(f"listen {CHANNEL}")
+        assert await read_receipt(world.documents, world.alice, connection_id) == "prepared"
+        notice = await asyncio.to_thread(lambda: list(listener.notifies(timeout=1, stop_after=1)))
+    assert len(notice) == 1
+    await _reactions(world).run_due()
+    assert world.transport.reactions() == [(message_id, "👀"), (message_id, "📌")]
+
+    [held] = held_files(world.documents.store).list_for_user(world.alice)
+    assert (held.state, held.reason) == ("held", "no_match")
+    space = world.business(world.alice).space_id
+    if recheck:
+        with world.store._pool.connection() as db:
+            db.execute(
+                "update public.spaces set business_rnc=%s,business_tax_id_type='rnc' where id=%s",
+                (buyer, space),
+            )
+        assert (await asyncio.to_thread(HeldRecheck(world.documents).run))["placed"] == 1
+    else:
+        result = await asyncio.to_thread(
+            world.documents.adopt, user_id=world.alice, held_id=held.id, business_id=space
+        )
+        assert result.status == "queued"
+    target = world.store.inbound(key).connection_id
+    tick = asyncio.get_running_loop()
+    observed = []
+
+    def on_reaction_due():
+        async def send_and_observe():
+            observed.append(world.transport.reactions()[:])
+            await _reactions(world).run_due()
+
+        asyncio.run_coroutine_threadsafe(send_and_observe(), tick).result(timeout=5)
+
+    landings = await asyncio.to_thread(land_owed, world.documents, reaction_due=on_reaction_due)
+    assert observed == [[(message_id, "👀"), (message_id, "📌")]]
+    assert world.transport.reactions()[-1] == (message_id, "✅")
+    assert _kept(world, message_id) == ("✅", False)
+    assert recheck or target in landings
+
+    world.clock.now += timedelta(minutes=1)
+    attempt = world.store.reply_groups.claim(now=world.clock.now, limit=10)
+    assert (
+        attempt.outcomes.businesses[0][1], attempt.outcomes.held, attempt.outcomes.reading
+    ) == (1, 0, 0)
 
 
-def test_a_read_still_waiting_keeps_eyes(rig, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
-    leave_reads_waiting(monkeypatch)
-    waiting = _upload(rig, RECEIPT + b"\xc3").json()["id"]
-    assert _seen(rig, waiting) == ("reading", "👀", "working")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ("before_capture", "before_read", "after_unknown_eyes"))
+async def test_exact_web_repeat_has_no_reaction_and_only_one_paid_read(
+    actions, users, when,
+):
+    world, extractor = _rig(actions, users)
+    from tests.ingestion.whatsapp_support import ALICE_PHONE
 
+    await world.link(world.alice, ALICE_PHONE)
+    world.transport.sent.clear()
+    content = RECEIPT_PNG + uuid4().bytes
+    message_id = f"wamid.{uuid4()}"
+    space = world.business(world.alice).space_id
 
-def test_a_business_that_does_not_read_receipts_is_check(rig) -> None:  # noqa: ANN001
-    assert _reading(rig, False).status_code == 200
-    saved = _upload(rig, RECEIPT + b"\xc4").json()["id"]
-    assert _seen(rig, saved) == ("needs_attention", "✅", "done")
+    async def web_read():
+        scope = BusinessSpace(space)
+        documents = world.documents.for_sender(world.alice, scope)
+        web = await documents.upload(
+            user_id=world.alice,
+            scope=scope,
+            media_type="image/png",
+            filename="synthetic.png",
+            content=content,
+        )
+        await dispatch_preparation(documents, world.alice, web.connection_id, scope=scope)
+        assert await read_receipt(world.documents, world.alice, web.connection_id) == "prepared"
+        return web.connection_id
+
+    if when == "before_capture":
+        received_web = await web_read()
+    else:
+        send = world.transport.send
+
+        async def lose_eyes(payload):
+            if payload.get("reaction", {}).get("emoji") == "👀":
+                raise ReplyFailed("transport", outcome_unknown=True)
+            await send(payload)
+
+        if when == "after_unknown_eyes":
+            world.transport.send = lose_eyes
+    await _send(world, message_id, content=content)
+    captured = world.record(message_id).connection_id
+    if when != "before_capture":
+        assert _kept(world, message_id) == (
+            None if when == "after_unknown_eyes" else "👀", True
+        )
+        received_web = await web_read()
+        assert await read_receipt(world.documents, world.alice, captured) == "prepared"
+
+    await _reactions(world).run_due()
+    last = world.record(message_id)
+    assert last.connection_id == received_web
+    assert _kept(world, message_id) == (None, False)
+    expected = {
+        "before_capture": [],
+        "before_read": [(message_id, "👀"), (message_id, "")],
+        "after_unknown_eyes": [(message_id, "")],
+    }
+    assert world.transport.reactions() == expected[when]
+    assert extractor.calls == 1
+
+    world.clock.now += timedelta(minutes=1)
+    assert await _worker(world).run_once()
+    assert world.transport.bodies() == ["Esta ya la teníamos, gracias. No se guardó dos veces."]
+    await _reactions(world).run_due()
+    assert world.transport.reactions() == expected[when]

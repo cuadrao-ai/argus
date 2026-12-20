@@ -13,7 +13,7 @@ from argus.domain.ingestion.whatsapp.config import (
     load_whatsapp_settings,
 )
 from argus.domain.ingestion.whatsapp.identity import WhatsAppKeys
-from argus.domain.ingestion.whatsapp.reactions import FileReactions, SavedFiles
+from argus.domain.ingestion.whatsapp.reactions import FileReactions, PostgresReactions
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import (
     DUE_EVERY,
@@ -36,7 +36,7 @@ class FailureReplyUpkeep:
         store: ReplyGroupStore,
         *,
         clock: Callable[[], datetime],
-        reactions: SavedFiles | None = None,
+        reactions: PostgresReactions | None = None,
     ) -> None:
         self.store, self.clock, self.reactions = store, clock, reactions
         self._next_due: datetime | None = None
@@ -50,7 +50,7 @@ class FailureReplyUpkeep:
         if load_whatsapp_settings().intake_ready:
             self.store.recover(now=now)
             if self.reactions is not None:
-                self.reactions.ledger.expire(now=now)
+                self.reactions.expire(now=now)
 
     def send_due(self) -> datetime | None:
         now = self.clock()
@@ -66,7 +66,12 @@ class FailureReplyUpkeep:
             self._next_due = min(self._next_due, upcoming)
         return self._next_due
 
-    async def _send(self, settings: WhatsAppSettings) -> datetime | None:
+    def react_due(self) -> None:
+        settings = load_whatsapp_settings()
+        if settings.replies_ready and self.reactions is not None:
+            asyncio.run(self._send(settings, replies=False))
+
+    async def _send(self, settings: WhatsAppSettings, *, replies: bool = True) -> datetime | None:
         assert settings.access_token and settings.sender_key and settings.phone_number_id
         assert settings.sealing_box is not None
         codec = ReplyGroupCodec(
@@ -86,12 +91,14 @@ class FailureReplyUpkeep:
             )
             if self.reactions is not None:
                 await FileReactions(
-                    files=self.reactions,
+                    ledger=self.reactions,
                     codec=codec,
                     transport=transport,
                     clock=self.clock,
                     enabled=lambda: load_whatsapp_settings().replies_ready,
                 ).run_due(until=stop_reacting_at)
+            if not replies:
+                return None
             worker = FailureReplyWorker(
                 store=self.store,
                 codec=codec,

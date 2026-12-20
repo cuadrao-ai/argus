@@ -187,8 +187,17 @@ conversation. No reply carries a link. The words live in `REPLIES` in
 `src/argus/domain/ingestion/whatsapp/replies.py`. Replies go out only while
 `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` is on.
 
-- **A new file.** The documents worker marks the message as read once
-  the file has settled.
+- **Blue checks.** After the webhook commits, the worker marks the newest file
+  settled for each sender in a download pass as read. It covers the earlier
+  messages in that chat, even rejected files and repeats. The limit is one mark
+  per sender per actual pass, not per forward. A pass takes up to eight files;
+  a time cap or retry can split a smaller forward too. Admission-rejected media
+  is acknowledged without fetching it.
+- **File reactions.** 👀 means pending, 📌 means held without a Business, and
+  ✅ means placed in a Business, even if its landing is still finishing.
+  Reactions advance inside the service window. Repeats get no reaction; a repeat
+  found during reading clears any earlier reaction. Each file keeps its own
+  state; there is no album detection.
 - **Linking.** A linked number hears `linked`. A code that cannot link hears
   `whatsapp_link_code_invalid`. Each number gets at most one of these per Santo
   Domingo day. Any other message from an unlinked number gets no reply.
@@ -200,7 +209,8 @@ conversation. No reply carries a link. The words live in `REPLIES` in
   The reply then says how many files arrived, how many are in each Business's
   Bandeja (up to five Businesses by name), how many wait without a Business,
   how many were duplicates, which ones could not be received, how many will be
-  read tomorrow, and how many are still being read.
+  read tomorrow, and how many are still being read. The summary separates its
+  sections with a blank line unless the whole reply is one or two lines.
 - **Daily limit.** A reply that reports a file that was not received counts
   toward `CUADRAO_WHATSAPP_REPLY_DAILY_LIMIT` per sender per UTC day (default
   10). The last allowed one says that no more such notices go out that day.

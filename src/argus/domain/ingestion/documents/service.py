@@ -1615,10 +1615,13 @@ class DocumentsService:
         self, db: Connection, row: HeldFile, draft: DocumentDraft, space: str, target: str,
         *, holder: str | None = None,
     ) -> DocumentOutcome:
+        from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
+
         if not PostgresHeldFiles(self.store).assign_messages(
             db, row, space, target, self.hub.clock()
         ):
             raise DocumentServiceError("held_message_unavailable")
+        PostgresWhatsAppStore.mark_repeat_on(db, row.user_id, row.connection_id, target)
         resolution = draft.resolution
         charged = resolution.get("held_read_charged_at")
         if isinstance(charged, str) and not resolution.get("held_read_settled"):

@@ -35,6 +35,7 @@ from argus.domain.ingestion.documents.service import (
     DocumentsService,
     document_ref,
 )
+from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 from argus.domain.ingestion.secrets import SecretBox
 from argus.domain.ingestion.whatsapp.config import (
     WhatsAppSettings,
@@ -49,7 +50,6 @@ from argus.domain.ingestion.whatsapp.intake import (
     WhatsAppIntake,
 )
 from argus.domain.ingestion.whatsapp.media import GraphMedia
-from argus.domain.ingestion.whatsapp.reactions import FileState, file_state
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
 from argus.domain.ingestion.whatsapp.routing import log_unread_routing, unread_reason
@@ -137,6 +137,9 @@ class DocumentsDestination:
         if previous and previous.active:
             return Captured(previous.connection_id, True, owner_id, None)
         if grants:
+            match = await asyncio.to_thread(self._saved_business_copy, digest, grants)
+            if match is not None:
+                return match
             refs = [
                 document_ref(g.owner_id, BusinessSpace(g.space_id), digest)
                 for g in grants
@@ -175,6 +178,17 @@ class DocumentsDestination:
             storage_user_id=owner_id,
             space_id=None,
         )
+
+    def _saved_business_copy(self, digest: str, grants: tuple[GrantedSpace, ...]) -> Captured | None:
+        if not isinstance(self.documents.store, PostgresDocumentStore):
+            return None
+        owners = {grant.space_id: grant.owner_id for grant in grants}
+        with PostgresHeldFiles(self.documents.store).pool.connection() as db:
+            known = self.documents.store.saved_hash(db, digest, list(owners))
+        if known is None:
+            return None
+        space, connection_id = known
+        return Captured(connection_id, True, owners[space], space, previous_business_copy=True)
 
     def prepare(
         self,
@@ -305,9 +319,6 @@ class DocumentsDestination:
             report_arrival=not outcome.replayed,
             reading=outcome.status == "queued",
         )
-
-    def file_state(self, connection_id: str) -> FileState:
-        return file_state(self.documents, connection_id)
 
     @staticmethod
     def report_arrival(settled: Settlement) -> None:

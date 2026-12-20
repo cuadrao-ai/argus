@@ -86,6 +86,17 @@ def _limit_statement_time(
     return settled_at
 
 
+def _active_senders(db: Connection, senders: list[bytes]) -> dict[bytes, SenderLink]:
+    return {
+        bytes(sender): SenderLink(*row)
+        for sender, *row in db.execute(
+            "select wa_id_hash,destination_owner_id::text,last4,linked_at,reply_language,id::text"
+            " from public.whatsapp_sender_links where wa_id_hash=any(%s) and status='active'",
+            (senders,),
+        )
+    }
+
+
 class PostgresWhatsAppStore:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
@@ -140,27 +151,31 @@ class PostgresWhatsAppStore:
             plumbing = Cursor(db)
             plumbing.execute("begin")
             messages = db.execute(
-                "insert into public.whatsapp_inbound_messages as m "
-                "(provider_message_key,sender_hash,status,received_at,updated_at)"
-                " select key,sender,'received',%s,%s from unnest(%s::bytea[],%s::bytea[]) as f(key,sender)"
+                "with arrivals as materialized (select key,sender,"
+                " nextval('public.whatsapp_inbound_messages_arrival_sequence_seq') as sequence"
+                " from unnest(%s::bytea[],%s::bytea[]) with ordinality as f(key,sender,ordinal)"
+                " order by ordinal)"
+                " insert into public.whatsapp_inbound_messages as m"
+                " (provider_message_key,sender_hash,status,received_at,updated_at,arrival_sequence)"
+                " overriding system value select key,sender,'received',%s,%s,sequence from arrivals"
                 " order by key on conflict (provider_message_key) do update"
                 " set provider_message_key=excluded.provider_message_key"
                 f" returning {_INBOUND_COLUMNS}, reply_group_id",
-                (now, now, keys, senders),
+                (keys, senders, now, now),
             )
-            links = db.execute(
-                "select wa_id_hash,destination_owner_id::text,last4,linked_at,reply_language,id::text"
-                " from public.whatsapp_sender_links where wa_id_hash=any(%s) and status='active'",
-                (senders,),
-            )
+            links = _active_senders(db, senders)
             claimed = messages.fetchall()
             yield (
                 db,
                 {bytes(row[0]): _record(row[:-1]) for row in claimed},
-                {bytes(sender): SenderLink(*row) for sender, *row in links},
+                links,
                 {bytes(row[0]): row[-1] for row in claimed if row[-1] is not None},
             )
             plumbing.execute("commit")
+
+    def sender_links(self, senders: list[bytes]) -> dict[bytes, SenderLink]:
+        with self._pool.connection() as db:
+            return _active_senders(db, senders)
 
     @staticmethod
     def publish_delivery(
@@ -184,15 +199,27 @@ class PostgresWhatsAppStore:
                 f" from public.whatsapp_inbound_messages where {DOWNLOAD_DUE}"
                 " order by download_due_at,provider_message_key limit 1 for update skip locked)"
                 " update public.whatsapp_inbound_messages m set claim_until=%s,updated_at=%s,"
-                " download_attempts=least(%s,due.download_attempts+1) from due"
+                " download_attempts=case when m.status='rejected' then m.download_attempts "
+                " else least(%s,due.download_attempts+1) end from due"
                 " where m.provider_message_key=due.provider_message_key"
                 " returning m.provider_message_key,m.sender_hash,m.destination_owner_id::text,"
-                " m.claim_until,m.download_attempts,due.download_attempts>=%s,m.download_envelope",
+                " m.claim_until,m.download_attempts,due.download_attempts>=%s,m.download_envelope,"
+                "m.status='rejected',m.arrival_sequence",
                 (now, now, lease, now, MAX_DOWNLOAD_ATTEMPTS, MAX_DOWNLOAD_ATTEMPTS),
             ).fetchone()
         if row is None:
             return None
-        return OwedDownload(bytes(row[0]), bytes(row[1]), *row[2:6], bytes(row[6]))
+        return OwedDownload(bytes(row[0]), bytes(row[1]), *row[2:6], bytes(row[6]), row[7], row[8])
+
+    def finish_rejected_download(self, key: bytes, lease: datetime, now: datetime) -> bool:
+        with self._pool.connection() as db:
+            return db.execute(
+                "update public.whatsapp_inbound_messages set claim_until=null,"
+                " download_envelope=null,download_due_at=null,updated_at=%s"
+                " where provider_message_key=%s and status='rejected'"
+                " and claim_until=%s and claim_until>%s and download_envelope is not null",
+                (now, key, lease, now),
+            ).rowcount == 1
 
     def retry_download(
         self, key: bytes, lease: datetime, now: datetime, due: datetime
@@ -300,7 +327,7 @@ class PostgresWhatsAppStore:
             connection.execute(
                 "update public.whatsapp_inbound_messages set status = %s, "
                 "destination_owner_id = %s, connection_id = %s, error_code = %s, "
-                "claim_until = null, updated_at = %s, sender_link_id = %s "
+                "claim_until = null, updated_at = %s, sender_link_id = %s, capture_duplicate = %s "
                 "where provider_message_key = %s",
                 (
                     settlement.status,
@@ -309,6 +336,7 @@ class PostgresWhatsAppStore:
                     settlement.error_code,
                     settled_at,
                     link_id,
+                    settlement.status == "captured" and settlement.duplicate,
                     provider_message_key,
                 ),
             )
@@ -325,6 +353,18 @@ class PostgresWhatsAppStore:
             if settlement_seconds(claim_until, settlement_time(now), deadline) <= 0:
                 raise TimeoutError("whatsapp_settlement_timeout")
             return settlement
+
+    @staticmethod
+    def mark_repeat_on(db: Connection, owner: str, original: str, target: str) -> None:
+        db.execute(
+            "update public.whatsapp_inbound_messages m set capture_duplicate=true,"
+            " reaction_due_at=case when reaction_lease_until is not null then reaction_due_at end"
+            " from public.whatsapp_held_files h where h.provider_message_key=m.provider_message_key"
+            " and h.user_id=%s and h.connection_id=%s and h.assigned_connection_id=%s"
+            " and m.connection_id=h.assigned_connection_id and h.state='assigned'"
+            " and m.status='captured' and not m.capture_duplicate",
+            (owner, original, target),
+        )
 
     def renew(
         self,

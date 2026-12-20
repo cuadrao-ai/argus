@@ -117,10 +117,11 @@ async def test_terminal_forward_stays_separate_after_its_quiet_minute(pool, user
     world.clock.now += timedelta(seconds=60)
     groups = world.store.reply_groups
     assert groups.claim(now=world.clock.now, limit=10) is True
+    from argus.domain.ingestion.whatsapp.held import held_files
+
     with pool.connection() as db:
-        db.execute(
-            """update public.financial_document_extractions set
-               draft=jsonb_set(draft,'{status}','"prepared"') where connection_id=%s""", (cid,),
+        held_files(world.documents.store).set_reason(
+            db, world.alice, cid, "no_buyer_rnc", world.clock.now,
         )
     world.clock.now += timedelta(seconds=10)
     await _failed(world, 1)

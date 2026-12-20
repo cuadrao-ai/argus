@@ -35,11 +35,7 @@ from argus.domain.ingestion.whatsapp.config import (
 from argus.domain.ingestion.whatsapp.document_step import FailureReplyUpkeep
 from argus.domain.ingestion.whatsapp.held import HeldFileExpiry
 from argus.domain.ingestion.whatsapp.landing import land_owed
-from argus.domain.ingestion.whatsapp.reactions import (
-    PostgresReactions,
-    SavedFiles,
-    file_state,
-)
+from argus.domain.ingestion.whatsapp.reactions import PostgresReactions
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
@@ -154,7 +150,7 @@ async def serve() -> None:
             FailureReplyUpkeep(
                 PostgresReplyGroups(pool),
                 clock=service.hub.clock,
-                reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
+                reactions=PostgresReactions(pool),
             )
             if landing
             else None
@@ -200,6 +196,7 @@ async def serve() -> None:
                     land_owed,
                     service,
                     download_due=download_due if intake is not None else None,
+                    reaction_due=replies.react_due if replies is not None and whatsapp.replies_ready else None,
                 )
                 if landing
                 else None,
