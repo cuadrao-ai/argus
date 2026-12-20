@@ -198,7 +198,7 @@ def test_a_busy_destination_leaves_the_saved_read_held_until_it_can_land(sender,
 
     assert held.read(sender, row) == "prepared"
     [waiting] = sender.files.waiting_for_user(sender.owner, row.id)
-    assert waiting.file.state == "held"
+    assert waiting.held.state == "held"
     assert sender.extractor.calls == 1 and adopt.counts(sender) == (0, 1)
 
     worker = HeldRecheck(sender.service)
