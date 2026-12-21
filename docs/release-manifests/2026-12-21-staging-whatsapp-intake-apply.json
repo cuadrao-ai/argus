@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-21-whatsapp-intake",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "7b662cd2092eee804a8d38a9ac7549385f5377be",
+  "versions_sha256": "7e770714e9668d5fdc232539d05f347703aaef884c04b21746d8ff5a90c03de6",
+  "issued_at": "2026-12-21T03:56:00Z",
+  "expires_at": "2026-12-24T03:55:00Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-20 in chat (\"yes, apply the migrations and resume staging\") for the WhatsApp intake milestone. Applies 20261219043605 (whatsapp_file_state, #2965), 20261220063817 (whatsapp_download_envelope, #3006) and 20261220180246 (whatsapp_state_signals, #3011), all for #2952, in version order. Each file is one transaction. 20261220180246 is one-way: it widens the reaction check and adds reaction_lease_until and a state trigger; the new worker must start right after it. Merged in integration, candidate 7b662cd20. This apply goes before the staging deploy of 7b662cd20 (worker, then API, then app). Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
