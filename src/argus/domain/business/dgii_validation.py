@@ -35,6 +35,7 @@ from argus.domain.business.fiscal_identity import (
     ncf_kind,
     normalized_ncf,
     normalized_taxpayer_id,
+    sale_buyer_identity,
     valid_foreign_id,
 )
 from argus.domain.business.purchase_review import (
@@ -209,8 +210,22 @@ def record_issues(
     from argus.domain.business.dgii_line import REQUIRED_ZERO_606, confirmed_declaration
 
     declaration = confirmed_declaration(record)
+    printed = fact_value(record, "ecf") or fact_value(record, "ncf")
+    ncf = normalized_ncf(printed)
+    date_changed = (
+        not isinstance(record.facts.occurred_on, Known)
+        or record.facts.occurred_on.value != record.occurred_on
+    )
     if declaration is None:
         issue("fiscal_declaration_missing", "declaration")
+        if direction(record.document_type) is SALE:
+            if date_changed:
+                issue("fiscal_activity_revision_changed", "occurred_on")
+            if printed and ncf is None:
+                issue("fiscal_ncf_unsupported", "ncf")
+            buyer = sale_buyer_identity(fact_value(record, "rnc"), filer_identity)
+            if ncf and client_required(ncf, record.amount) and normalized_taxpayer_id(buyer) is None:
+                issue("fiscal_sale_client_required", "rnc")
         return issues
     if record.kind not in TYPE_KINDS[record.document_type]:
         # Recorded before the type owned the kind: the money says one
@@ -220,7 +235,6 @@ def record_issues(
         issue("fiscal_conversion_required", "currency")
     if record.approved_revision < 1 or not record.source_ids:
         issue("fiscal_approval_evidence_missing", "approved_revision")
-    ncf = normalized_ncf(fact_value(record, "ecf") or fact_value(record, "ncf"))
     purchase = isinstance(declaration, PurchaseDeclaration)
 
     def supported(number: str | None) -> bool:
@@ -233,10 +247,7 @@ def record_issues(
         issue("fiscal_ncf_unsupported", "ncf")
     if declaration.modified_ncf is not None and not supported(declaration.modified_ncf):
         issue("fiscal_ncf_unsupported", "modified_ncf")
-    if (
-        not isinstance(record.facts.occurred_on, Known)
-        or record.facts.occurred_on.value != record.occurred_on
-    ):
+    if date_changed:
         issue("fiscal_activity_revision_changed", "occurred_on")
     if not isinstance(record.facts.amount, Known) or Decimal(
         record.facts.amount.value
@@ -272,12 +283,18 @@ def record_issues(
             continue
         if getattr(declaration, name) is None:
             issue("fiscal_fact_required", name)
+    saved_identity = fact_value(record, "rnc")
     identity = (
-        normalized_taxpayer_id(fact_value(record, "rnc"))
-        if declaration.id_type != "3"
-        else fact_value(record, "rnc")
+        normalized_taxpayer_id(saved_identity) if declaration.id_type != "3" else saved_identity
     )
-    if not consumption:
+    own_buyer = (
+        not purchase
+        and saved_identity is not None
+        and sale_buyer_identity(saved_identity, filer_identity) is None
+    )
+    if not consumption and own_buyer:
+        issue("fiscal_sale_client_required", "rnc")
+    elif not consumption:
         expected = COUNTERPARTY_ID_LENGTH.get(declaration.id_type)
         if (
             identity is None

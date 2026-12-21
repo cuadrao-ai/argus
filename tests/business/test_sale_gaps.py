@@ -15,6 +15,7 @@ import pytest
 from argus.domain.business.bandeja_group import listo_gaps
 from argus.domain.business.contracts.facts import Known, Unknown
 from argus.domain.business.dgii_columns import PAYMENT_BUCKETS
+from argus.domain.business.dgii_export import line_assessments
 from argus.domain.business.fiscal_identity import (
     client_required,
     consumer_final,
@@ -426,6 +427,10 @@ def test_consumer_credit_uses_the_original_total_in_registros_and_607(
     note = sale_for_buyer_check("B04", False, original)
     *_, row = registros((original, note))
     assert (row.ready, row.missing) == ((False, ("missing_rnc",)) if held else (True, ()))
+    assessments = line_assessments(
+        (original, note), rnc="199990013", captured_on=note.occurred_on,
+    )
+    assert assessments[note.activity_id].missing == (("missing_rnc",) if held else None)
     lines = packet((original, note)).rows["607"]
     if held:
         assert lines == []

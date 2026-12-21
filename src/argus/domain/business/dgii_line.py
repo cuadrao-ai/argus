@@ -78,6 +78,7 @@ ISSUE_REASON = {
     ("fiscal_identity_required", "rnc"): "invalid_rnc",
     ("fiscal_identity_length", "rnc"): "invalid_rnc",
     ("fiscal_b01_rnc_required", "rnc"): "missing_rnc",
+    ("fiscal_sale_client_required", "rnc"): "missing_rnc",
     ("fiscal_identity_check_digit", "rnc"): "invalid_rnc",
     ("fiscal_ncf_malformed", "ncf"): "invalid_ncf",
     ("fiscal_ncf_unsupported", "ncf"): "invalid_ncf",

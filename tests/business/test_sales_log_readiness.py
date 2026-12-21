@@ -328,3 +328,90 @@ def test_credit_note_never_applies_a_sale_payment_suggestion() -> None:
         facts, None, None, None, LinkedSources(suggestions=shown, sale=True)
     )
     assert line.cash is None
+
+
+@pytest.mark.parametrize(("case", "expected"), [
+    ("date_unread", ("missing_date",)),
+    ("date_unread_no_declaration", ("income_type_missing", "missing_date")),
+    ("no_ncf", ("missing_ncf",)),
+    ("bad_ncf", ("invalid_ncf",)),
+    ("bad_ncf_no_declaration", ("income_type_missing", "invalid_ncf")),
+    ("no_client", ("missing_rnc",)),
+    ("no_client_no_declaration", ("income_type_missing", "missing_rnc")),
+    ("foreign_client", None),
+    ("invalid_foreign_client", ("missing_rnc",)),
+])
+def test_the_sale_assessment_owns_the_projected_fiscal_facts(faker, case, expected):
+    _, subject = sale_books(faker)
+    if case.startswith("date_unread"):
+        subject = replace(
+            subject, facts=subject.facts.model_copy(update={"occurred_on": Unknown()}),
+        )
+    if case == "no_ncf":
+        fiscal = subject.facts.fiscal.model_copy(update={"ncf": Unknown()})
+        subject = replace(subject, facts=subject.facts.model_copy(update={"fiscal": fiscal}))
+    if case.startswith("bad_ncf"):
+        ncf = subject.facts.fiscal.ncf.model_copy(update={"value": "B01"})
+        fiscal = subject.facts.fiscal.model_copy(update={"ncf": ncf})
+        subject = replace(subject, facts=subject.facts.model_copy(update={"fiscal": fiscal}))
+    if case.startswith("no_client"):
+        fiscal = subject.facts.fiscal.model_copy(update={"rnc": Unknown()})
+        subject = replace(subject, facts=subject.facts.model_copy(update={"fiscal": fiscal}))
+    if case in ("foreign_client", "invalid_foreign_client"):
+        identity = "XZ9876543" if case == "foreign_client" else "X"
+        rnc = subject.facts.fiscal.rnc.model_copy(update={"value": identity})
+        fiscal = subject.facts.fiscal.model_copy(update={"rnc": rnc})
+        declaration = subject.declaration.model_copy(update={"id_type": "3"})
+        subject = replace(
+            subject, facts=subject.facts.model_copy(update={"fiscal": fiscal}),
+            declaration=declaration,
+        )
+    if case.endswith("_no_declaration"):
+        subject = replace(subject, declaration=None)
+    verdict = line_assessments((subject,), rnc=FILER, captured_on=NOW.date())[subject.activity_id]
+    row_without_projection_facts = row(
+        faker, family="sale", stage="ready_for_export",
+        linked_activity_ids=(subject.activity_id,),
+    )
+    assert verdict.missing == expected
+    assert readiness(row_without_projection_facts, verdict)[0] is (expected is None)
+
+
+@pytest.mark.parametrize(("kind", "consumer"), [("B01", False), ("B02", True)])
+@pytest.mark.parametrize("dashed", [False, True], ids=["plain", "dashed"])
+def test_own_rnc_never_supplies_a_required_sale_buyer(faker, kind, consumer, dashed):
+    _, subject = sale_books(faker, series=kind)
+    value = f"{FILER[:3]}-{FILER[3:8]}-{FILER[8]}" if dashed else FILER
+    rnc = subject.facts.fiscal.rnc.model_copy(update={"value": value})
+    fiscal = subject.facts.fiscal.model_copy(update={"rnc": rnc})
+    subject = replace(subject, facts=subject.facts.model_copy(update={"fiscal": fiscal}))
+    verdicts = line_assessments((subject,), rnc=FILER, captured_on=NOW.date())
+    projected = row(
+        faker, family="sale", stage="ready_for_export", counterparty_key=None,
+        gross_amount=subject.amount, report_date=subject.occurred_on,
+        linked_activity_ids=(subject.activity_id,),
+    )
+    (sale,) = with_export_verdicts((projected,), verdicts)
+    expected = () if consumer else ("missing_rnc",)
+    assert (sale.ready, sale.missing, sale.fiscal_data) == (
+        consumer, expected, None if consumer else "missing",
+    )
+    manifest, lines = fiscal_manifest(
+        (subject,), rnc=FILER, business_name="", start=date(2026, 9, 1),
+        end=date(2026, 9, 30), captured_on=NOW.date(),
+    )
+    assert lines["607"] == []
+    assert manifest["consumption_summary"]["count"] == int(consumer)
+    books = source(sale, approved={subject.activity_id: subject})
+    identity = ReportIdentity("business", "actor", "owner", "grant", "filters")
+    query = report(record_families=["sale"], currencies=["DOP"])
+    listing = run_query(identity, books.records, query, NOW, matching_ids=set())
+    assert listing.overview.not_ready == int(not consumer)
+    assert sum(item["count"] for item in not_ready_rows(books.records)) == int(not consumer)
+    assert summarize_export(books, query).dgii.pending_fiscal_count == int(not consumer)
+    revisar = run_query(
+        identity, books.records,
+        report(record_families=["sale"], currencies=["DOP"], fiscal_data="missing"),
+        NOW, matching_ids=set(),
+    )
+    assert [item.missing for item in revisar.items] == ([] if consumer else [expected])

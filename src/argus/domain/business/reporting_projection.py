@@ -34,6 +34,7 @@ from argus.domain.business.fiscal_identity import (
     ncf_code,
     normalized_ncf,
     normalized_taxpayer_id,
+    sale_buyer_identity,
 )
 from argus.domain.business.purchase_review import (
     kept_off_606_purchase,
@@ -179,15 +180,9 @@ def project(
         None,
     )
     saved_identity = fact_value(approved, "rnc")
+    if found is SALE:
+        saved_identity = sale_buyer_identity(saved_identity, filer_identity)
     identity = normalized_taxpayer_id(saved_identity)
-    # A sale's fiscal identity is the buyer; an issuer is never a customer.
-    # Two numbers with no normalized form are not the same number.
-    if (
-        found is SALE
-        and identity is not None
-        and identity == normalized_taxpayer_id(filer_identity)
-    ):
-        identity = saved_identity = None
     payload = {
         "recorded": recorded,
         "draft": draft.dependency_fingerprint if draft else None,

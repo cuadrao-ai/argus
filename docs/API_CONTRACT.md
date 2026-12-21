@@ -5352,8 +5352,10 @@ accept path recorded.
   (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
   payment bucket; a credit note needs none). Both sides read their assessment
   issues and workflow blockers. Currency conversion does not make a row
-  incomplete, and a sale excluded from 607 detail owes no 607 answer. A 607
-  amount or payment total conflict names `amounts_mismatch`. Every
+  incomplete, and a sale excluded from 607 detail owes no 607 answer. When a
+  607 line needs a client, the Business's own RNC or cédula does not count as
+  the buyer; that line is held with `missing_rnc`. A 607 amount or payment
+  total conflict names `amounts_mismatch`. Every
   key is a code of the one registry, `missing_reasons.py`, which holds each
   reason's code, the field a person fixes and the locale path of its words. A
   reason the Bandeja's Listo rule also names has the same code there

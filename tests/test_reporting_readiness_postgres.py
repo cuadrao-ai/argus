@@ -191,3 +191,55 @@ def test_sale_cent_handoff_from_readiness_through_the_real_export(
     assert [item["Cheque/ Transferencia/ Depósito"] for item in rows] == (
         [payment] if payment else []
     )
+
+
+@pytest.mark.parametrize(("series", "index"), [("B01", 4), ("B02", 5)])
+@pytest.mark.parametrize("dashed", [False, True], ids=["plain", "dashed"])
+def test_registros_and_607_cannot_name_the_filer_as_its_own_buyer(
+    actions, faker, series, index, dashed,
+) -> None:
+    service, context, _ = actions
+    filer = business_rnc()
+    buyer = f"{filer[:3]}-{filer[3:8]}-{filer[8]}" if dashed else filer
+    account = dgii.business_account(service, context, nickname=faker.word())
+    reviewed, kind = dgii.review(
+        service, context, account, index, override={
+            "ncf": faker.numerify(f"{series}########"), "rnc": buyer,
+        },
+    )
+    assert reviewed.outcome == "applied", reviewed
+    recorded = dgii.approve(service, context, (reviewed.draft_id, reviewed.version, kind))
+    assert recorded.outcome == "applied", recorded
+    # Legacy approved facts could retain punctuation trimmed by today's declaration write.
+    if dashed:
+        with service.authority.pool.connection() as db:
+            db.execute("set local session_replication_role=replica")
+            changed = db.execute(
+                "update public.business_draft_revisions"
+                " set after_facts=jsonb_set(after_facts,'{fiscal,rnc,value}',to_jsonb(%s::text))"
+                " where draft_id=%s and after_facts#>>'{fiscal,rnc,value}'=%s",
+                (buyer, reviewed.draft_id, filer),
+            )
+            assert changed.rowcount > 0
+    # Older approvals can still carry the same identity as the current filer.
+    set_profile(service.authority, context, dgii.filer_change(filer), str(uuid4()))
+    query = ReportRequest(filters={"record_families": ["sale"]})
+    source = read_export_source(service.authority, context)
+    assert source.approved[str(recorded.activity_id)].facts.fiscal.rnc.value == buyer
+    report = read_report(service.authority, context, query)
+    (sale,) = report.items
+    assert (sale.counterparty_key, sale.counterparty_id) == (None, None)
+    consumer = series == "B02"
+    reasons = () if consumer else ("missing_rnc",)
+    assert (sale.ready, sale.missing, sale.fiscal_data) == (
+        consumer, reasons, None if consumer else "missing",
+    )
+    assert report.overview.not_ready == int(not consumer)
+    assert sum(item["count"] for item in not_ready_rows(report.items)) == int(not consumer)
+    preview = summarize_export(source, query).dgii
+    assert (preview.record_count, preview.pending_fiscal_count) == (0, int(not consumer))
+    revisar = read_report(service.authority, context, ReportRequest(
+        filters={"record_families": ["sale"], "fiscal_data": "missing"},
+    ))
+    assert [item.missing for item in revisar.items] == ([] if consumer else [reasons])
+    assert build_file(source, RecordsExport(report=query, mode="dgii", format="csv")).row_count == 0
