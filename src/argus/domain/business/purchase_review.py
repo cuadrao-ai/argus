@@ -619,6 +619,11 @@ def id_type_of(facts: BusinessFacts) -> str | None:
     return counterparty_id_type(_fiscal(facts, "rnc"))
 
 
+def sale_id_type_options(facts: BusinessFacts) -> tuple[str, ...]:
+    kind = id_type_of(facts)
+    return (kind, "3") if kind is not None else ("3",)
+
+
 def stated_id_type(
     facts: BusinessFacts, declaration: DgiiDeclaration | None
 ) -> DgiiDeclaration | None:

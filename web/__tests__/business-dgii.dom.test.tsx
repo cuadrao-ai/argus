@@ -216,7 +216,7 @@ test("the 607 editor names its rows as the board does, in both languages, and le
   ];
   const view = await mountEditor({
     fields: { "606": [], "607": sale607 },
-    dossier: (dossier) => ({ ...dossier, document_type: "venta", dgii: { form: "607", id_type: "1" }, source_owned_fields: [], sale_payment: { form: null, options: ["bank", "gift"] } }),
+    dossier: (dossier) => ({ ...dossier, document_type: "venta", dgii: { form: "607", id_type: "3" }, fiscal_fields: sale607.map((item) => item.name === "id_type" ? { ...item, options: ["1", "3"] } : item), source_owned_fields: [], sale_payment: { form: null, options: ["bank", "gift"] } }),
   });
   try {
     const labels = () => [...view.host.querySelectorAll("[data-field]")].map((row) => row.firstElementChild?.textContent);
@@ -224,7 +224,7 @@ test("the 607 editor names its rows as the board does, in both languages, and le
     await act(async () => { await view.i18n.changeLanguage("en"); });
     assert.deepEqual(labels(), ["ID type", "Billed amount", "ITBIS billed", "ITBIS withheld by third parties", "Income tax withheld by third parties", "Withholding date", "Other taxes/fees"]);
     await view.open("id_type");
-    assert.deepEqual([...view.host.querySelector<HTMLSelectElement>("#fiscal-declaration-id_type")!.options].map((option) => [option.value, option.text, option.disabled]), [["", "No value", false], ["1", "01 · RNC", true], ["3", "03 · Passport or tax ID", false]]);
+    assert.deepEqual([...view.host.querySelector<HTMLSelectElement>("#fiscal-declaration-id_type")!.options].map((option) => [option.value, option.text, option.disabled]), [["", "No value", false], ["1", "01 · RNC", false], ["3", "03 · Passport or tax ID", false]]);
   } finally { await view.dispose(); }
 });
 
@@ -249,7 +249,12 @@ for (const form of ["606", "607"] as const) {
     const view = await mountEditor({
       productionI18n: true,
       fields: { "606": [], "607": [], [form]: formFields },
-      dossier: (dossier) => ({ ...dossier, dgii: { form }, source_owned_fields: form === "606" ? ["id_type"] : [] }),
+      dossier: (dossier) => ({
+        ...dossier,
+        dgii: { form },
+        source_owned_fields: form === "606" ? ["id_type"] : [],
+        ...(form === "607" ? { fiscal_fields: [field(name, name, "select", codes)] } : {}),
+      }),
     });
     const showWithholding = async () => {
       const fold = foldOf(view.host);

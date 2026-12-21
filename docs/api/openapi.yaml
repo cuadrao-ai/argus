@@ -10839,6 +10839,13 @@ components:
         declaration_suggestions:
           $ref: '#/components/schemas/DeclarationSuggestions'
           default: {}
+        fiscal_fields:
+          anyOf:
+          - type: array
+            items:
+              $ref: '#/components/schemas/FiscalField'
+          - type: 'null'
+          description: The fiscal catalog with the sale's own selectable options.
         payment_split_editable:
           type: boolean
           default: false
@@ -12941,6 +12948,13 @@ components:
         declaration_suggestions:
           $ref: '#/components/schemas/DeclarationSuggestions'
           default: {}
+        fiscal_fields:
+          anyOf:
+          - type: array
+            items:
+              $ref: '#/components/schemas/FiscalField'
+          - type: 'null'
+          description: The fiscal catalog with the sale's own selectable options.
         payment_split_editable:
           type: boolean
           default: false
@@ -18669,13 +18683,16 @@ components:
           - type: string
             const: "606"
           - type: 'null'
-          description: The 606 offer for Compras before preview counts, or null.
+          deprecated: true
+          description: Legacy 606 offer for tabs opened before deploy, or null.
         dgii_file_form:
           anyOf:
           - type: string
-            const: '607'
+            enum:
+            - '606'
+            - '607'
           - type: 'null'
-          description: The 607 offer for Ventas before preview counts, omitted otherwise.
+          description: The export form for the selected family before preview counts.
         items:
           items:
             $ref: '#/components/schemas/ReportRecord'
@@ -18753,6 +18770,7 @@ components:
       - presentation
       - columns
       - dgii_export_form
+      - dgii_file_form
       - items
       - matching_count
       - page

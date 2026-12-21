@@ -56,10 +56,7 @@ def run(rows, filters=None, **changes):
 def test_export_form_is_known_from_the_report_even_with_no_matching_rows(families, form):
     answer = run([], ReportFilters(record_families=families))
     assert answer.matching_count == 0
-    if form == "607":
-        assert answer.model_dump()["dgii_file_form"] == form
-    else:
-        assert "dgii_file_form" not in answer.model_dump()
+    assert answer.model_dump()["dgii_file_form"] == form
     assert answer.dgii_export_form == (form if form == "606" else None)
 
 

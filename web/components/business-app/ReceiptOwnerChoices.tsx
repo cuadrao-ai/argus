@@ -46,9 +46,9 @@ function shownChoice({ dossier, fields, failed, readOnly }: ChoicesView, choice:
  */
 function saleAnswer({ dossier, fields, failed }: ChoicesView, choice: SaleChoice) {
   const saved = choice === "sale_payment" ? dossier.sale_payment?.form : dossier.dgii?.form === "607" ? dossier.dgii.income_type : null;
-  const codes = choice === "sale_payment" ? dossier.sale_payment?.options : fields?.["607"].find((item) => item.name === "income_type")?.options;
+  const codes = choice === "sale_payment" ? dossier.sale_payment?.options : (dossier.fiscal_fields ?? fields?.["607"])?.find((item) => item.name === "income_type")?.options;
   const proposed = dossier.declaration_suggestions?.[choice];
-  const suggested = !saved && !failed && proposed && codes?.includes(proposed.value) ? proposed : null;
+  const suggested = !saved && !failed && proposed && codes ? proposed : null;
   return { value: String(saved ?? suggested?.value ?? ""), codes: codes ?? null, source: suggested?.source ?? null, suggested };
 }
 

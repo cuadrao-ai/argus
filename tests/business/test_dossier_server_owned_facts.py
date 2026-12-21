@@ -24,6 +24,7 @@ from argus.domain.business.contracts.dossier import (
     BusinessDossier,
 )
 from argus.domain.business.contracts.facts import BusinessFacts, MontosReview, NetAmount
+from argus.domain.business.dgii_form import sale_fields
 from argus.domain.business.dgii_validation import is_credit, is_debit, record_issues
 from argus.domain.business.fact_blockers import record_note
 from argus.domain.business.purchase_review import (
@@ -221,6 +222,15 @@ def test_a_sale_derives_tipo_de_id_except_for_a_chosen_passport():
     assert written_from(facts, held, (), None, NO_SOURCES).id_type == "1"
     assert written_from(facts, held.model_copy(update={"id_type": "3"}), (), None, NO_SOURCES).id_type == "3"
     assert "id_type" not in inheritance_state(facts, held, ())
+
+
+@pytest.mark.parametrize(
+    ("rnc", "options"),
+    [(links.RNC, ("1", "3")), ("00100000001", ("2", "3")), (None, ("3",))],
+)
+def test_sale_id_options_follow_the_current_buyer_identity(rnc, options):
+    facts = links.read(rnc=rnc) if rnc is not None else BusinessFacts()
+    assert next(field.options for field in sale_fields(facts) if field.name == "id_type") == options
 
 
 def test_the_new_facts_are_on_the_dossier_and_out_of_the_model_view():

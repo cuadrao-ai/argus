@@ -3814,6 +3814,9 @@ adds `labels`, the label of each option that has one, by code, from the one
 code table (`argus.domain.business.dgii_codes`): the 606 `category` (Tipo de
 Bienes y Servicios Comprados, 01 to 11) and `payment_method` (Forma de Pago,
 01 to 07). Every other field's `labels` is empty. Codes are unchanged.
+A sale's dossier provides its own `fiscal_fields` with the same field shape
+and the permitted Tipo Id options: the buyer ID's derived type, when known,
+and passport. Purchases continue to use the unchanged 606 catalog.
 
 The summary keeps positive credit-note magnitudes separate from signed
 economic reductions. Consumer-final purchases (B02 and E32,
@@ -5218,9 +5221,10 @@ accept path recorded.
   The strict body is `{schema_version:1, filters, sort:"date_desc",
   page:1, page_size:25}`. A `columns` list from the first table, in an old
   link or saved view, is accepted and dropped; nothing reads it. Pages are positive integers; sizes are 25, 50 or 100.
-  `dgii_file_form` is `"607"` for Ventas and absent otherwise.
-  `dgii_export_form` remains `"606"` for Compras and null otherwise.
-  Neither depends on preview counts.
+  `dgii_file_form` always answers `"606"` for Compras, `"607"` for Ventas,
+  or null otherwise, without waiting for preview counts. The deprecated
+  `dgii_export_form` remains `"606"` for Compras and null otherwise, only for
+  tabs opened before deploy.
   `matching_count`, `page_count` and totals cover all matches before slicing.
   A page above the last is empty with unchanged counts. Sorting is report date
   descending, then stable row ID ascending, with unknown dates last. No query

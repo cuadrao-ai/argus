@@ -343,7 +343,7 @@ test("an unknown fiscal form does not break the report and hides its card", asyn
   assert.ok(Boolean(exportMode("table")));
 });
 
-test("the unchanged purchase wire offers 606 before preview", async () => {
+test("the canonical purchase offer shows 606 before preview", async () => {
   const page = await mount();
   const held = holdPreview();
   await page.click(exportButton());
@@ -352,14 +352,15 @@ test("the unchanged purchase wire offers 606 before preview", async () => {
   await page.settle(() => downloadButton()?.disabled === false);
 });
 
-test("an older API without either offer field still shows its 606 after the preview", async () => {
-  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_file_form: undefined, dgii_export_form: undefined }) });
+test("the new client ignores a legacy-only 606 offer", async () => {
+  assert.equal(dgiiFileFormSchema.parse(undefined), null);
+  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_file_form: null, dgii_export_form: "606" }) });
   const held = holdPreview();
   await page.click(exportButton());
   assert.ok(exportMode("dgii") === null);
   held.release();
   await page.settle(() => downloadButton()?.disabled === false);
-  assert.ok(exportMode("dgii") !== null);
+  assert.ok(exportMode("dgii") === null);
 });
 
 test("a failed preview keeps options and the existing retry, without enabling download", async () => {

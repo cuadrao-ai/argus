@@ -42,6 +42,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   // The form is the declaration's own; a record with none declares on its kind's.
   const form: FiscalForm = dossier.dgii?.form ?? recordForm(dossier);
+  const formFields = dossier.fiscal_fields ?? fields?.[form];
   const initialValues = () => Object.fromEntries([
     ...Object.entries(dossier.dgii ?? {}).map(([name, value]) => [name, String(value ?? "")]),
     ...Object.entries(dossier.inheritance ?? {}).filter(([, entry]) => entry.inherited).map(([name, entry]) => [name, entry.value ?? ""]),
@@ -80,9 +81,9 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const follows = (name: string, shown: Links) => links.get(name) ?? shown[name]?.inherited;
   /** The review Guardar sends. A field that follows its source goes as the dossier gave it: the server works out its value. */
   const draft = (selectedLinks = links): DgiiReview | null => {
-    if (!fields) return null;
+    if (!formFields) return null;
     const declaration: DgiiDeclaration = { form };
-    for (const field of fields[form]) if (field.name !== "rnc" && field.name !== "ncf") declaration[field.name] = ((selectedLinks.get(field.name) ?? given[field.name]?.inherited) ? stored[field.name] : values[field.name]) || null;
+    for (const field of formFields) if (field.name !== "rnc" && field.name !== "ncf") declaration[field.name] = ((selectedLinks.get(field.name) ?? given[field.name]?.inherited) ? stored[field.name] : values[field.name]) || null;
     if (form === "606") { if (values.category_suggested === "true") declaration.category_suggested = true; declaration.actual_refund = actualRefund; declaration.purchase_activity_id = actualRefund ? values.purchase_activity_id || null : null; }
     const changed = (linked: boolean) => [...selectedLinks].filter(([, value]) => value === linked).map(([name]) => name);
     const montos = { ...(changed(false).length ? { override_inherited: changed(false) } : {}), ...(changed(true).length ? { restore_inherited: changed(true) } : {}) };
@@ -136,7 +137,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
     open: editing === name,
     saving,
     locked: uncertain,
-    disabled: !editable || !fields,
+    disabled: !editable || !formFields,
     onOpen: canChange(name) ? () => setEditing(name) : undefined,
     onSave: () => void save(),
     onCancel: reset,
@@ -177,12 +178,10 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
     const restoreAction = inherited && !linked && !readOnly && canChange(field.name)
       ? <RestoreButton field={field.name} value={sourceValue} onRestore={() => restore(field.name)} />
       : null;
-    const saleIdType = form === "607" && field.name === "id_type";
-    const options = saleIdType ? field.options.filter((option) => option === "3" || option === value) : field.options;
     const dateProblem = checked && broken.has(field.name);
     const control = field.kind === "date" ? <DatePicker key={fieldResets[field.name]} id={id} label={label} value={value} disabled={locked} invalid={dateProblem} onChange={(iso, invalid) => setValue(iso ?? "", invalid)} />
       : field.kind === "money" ? <MoneyInput key={fieldResets[field.name]} flush label={label} currency={currency} value={value || null} allowZero disabled={locked} testId={id} onValueChange={({ value: next, invalid }) => setValue(next ?? "", invalid)} />
-      : field.kind === "select" ? <ReviewSelect id={id} name={field.name} aria-label={label} value={value} disabled={locked} onChange={(event) => setValue(event.target.value)}><option value="">{t("business.dossier.row.no_data")}</option>{options.map((option) => <option key={option} value={option} disabled={saleIdType && option !== "3"}>{dgiiOptionLabel(t, field.name, option)}</option>)}</ReviewSelect>
+      : field.kind === "select" ? <ReviewSelect id={id} name={field.name} aria-label={label} value={value} disabled={locked} onChange={(event) => setValue(event.target.value)}><option value="">{t("business.dossier.row.no_data")}</option>{field.options.map((option) => <option key={option} value={option}>{dgiiOptionLabel(t, field.name, option)}</option>)}</ReviewSelect>
       : <input id={id} name={field.name} className={REVIEW_INPUT_CLASS} autoComplete="off" aria-label={label} value={value} disabled={locked} onChange={(event) => setValue(event.target.value)} />;
     const shown = !value ? "" : field.kind === "date" ? formatDay(value, locale)
       : field.kind === "money" ? formatAmount(value, currency || "DOP", locale)
@@ -203,7 +202,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const calculatedRow = ({ row, amount }: { row: string; amount: string }) => <DossierRow key={row} row={row} look="number" total label={t(`business.dossier.placeholder.fiscal_${row}`)} value={formatAmount(amount, currency || "DOP", locale)} status={{ kind: "calculated", text: t(`business.dossier.placeholder.fiscal_${row}_hint`) }} />;
   return <div className={`${styles.stack} @container`} data-testid={EDITOR_ID}>
     <div className={`${styles.stack} ${OFF_FIELD_CLASS}`}>
-      {fiscalFieldGroups(fields?.[form] ?? [], noteKind !== null, form === "607" ? dossier.sale_payment?.options : undefined).filter(({ group }) => !(group === "identity" && dossier.kept_off_606)).map(({ group, fields: grouped }) => {
+      {fiscalFieldGroups(formFields ?? [], noteKind !== null, form === "607" ? dossier.sale_payment?.options : undefined).filter(({ group }) => !(group === "identity" && dossier.kept_off_606)).map(({ group, fields: grouped }) => {
         const fold = foldOf(group, grouped, values, broken);
         const fieldsId = `${EDITOR_ID}-${group}-fields`;
         const open = unfolded.has(group);

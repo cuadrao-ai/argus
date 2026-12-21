@@ -1,3 +1,4 @@
+import type { DgiiField } from "./business-dgii";
 import type { BandejaGroup, BusinessAccount, DocumentDeleteAccess, ReceiptAttention, ReceiptSummary } from "./business-api";
 import type { DgiiDeclaration, SalePayment, SuggestedField, SuggestionSource } from "./business-dgii";
 import type { PersonName, PersonShown } from "./person-name";
@@ -290,6 +291,7 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   year_to_check?: boolean;
   /** What the server offers for each 606 answer this open expense lacks, under the declaration's field name. The approval saves the ones the person saw. */
   declaration_suggestions?: Partial<Record<SuggestedField | SuggestedSaleField, DeclarationSuggestion | null>> & { amount_side?: AmountSideSuggestion | null };
+  fiscal_fields?: readonly DgiiField[];
   /** What the e-CF XML proved by itself; null for any other source. */
   ecf_checks?: EcfVerification | null;
   /** The DGII QR the receipt carried; null when there was none. */

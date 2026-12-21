@@ -97,6 +97,7 @@ from argus.domain.business.contracts.facts import (
     BusinessResolution,
     Known,
 )
+from argus.domain.business.dgii_form import sale_fields
 from argus.domain.business.dgii_snapshot import account_types
 from argus.domain.business.dgii_validation import purchase_calculated
 from argus.domain.business.document_type import (
@@ -1195,6 +1196,7 @@ def dossier(
         declaration_suggestions=linked.suggestions
         if declaration_editable or facts_editable and direction(resolution.document_type) is SALE
         else DeclarationSuggestions(),
+        fiscal_fields=sale_fields(facts) if direction(resolution.document_type) is SALE else None,
         payment_split_editable=facts_editable
         and takes_payment_split(resolution.document_type),
         sale_payment=sale_payment(resolution.document_type, declaration, facts.amount.value),

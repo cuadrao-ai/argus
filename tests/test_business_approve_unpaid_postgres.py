@@ -148,6 +148,24 @@ def test_purchase_dossier_has_only_the_original_suggestion_keys(world, faker) ->
     assert "income_type" not in dossier["dgii"]
 
 
+def test_fiscal_fields_keep_purchase_options_and_narrow_sale_id_by_buyer(world, faker) -> None:  # noqa: ANN001
+    purchase, _ = _reviewed(world, "expense", faker.numerify("B01########"))
+    sale, _ = _reviewed(world, "income", faker.numerify("B01########"))
+    catalog = _get(world, "/business/fiscal-profile/fields").json()
+
+    bought = _get(world, f"/business/drafts/{purchase}/dossier").json()
+    assert "fiscal_fields" not in bought
+    assert next(field["options"] for field in catalog["606"] if field["name"] == "id_type") == ["1", "2"]
+
+    sold = _get(world, f"/business/drafts/{sale}/dossier").json()
+    assert next(field["options"] for field in sold["fiscal_fields"] if field["name"] == "id_type") == ["1", "3"]
+    assert {
+        field["name"]: field["options"] for field in sold["fiscal_fields"] if field["name"] != "id_type"
+    } == {
+        field["name"]: field["options"] for field in catalog["607"] if field["name"] != "id_type"
+    }
+
+
 def _ledger(activity: str) -> list[tuple]:
     with Connection.connect(shared.DSN) as db:
         return db.execute(
