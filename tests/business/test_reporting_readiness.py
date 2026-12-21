@@ -353,12 +353,11 @@ def test_foreign_duplicates_match_dop_without_changing_export(approved_rows, fam
 
     dop_rows = judge(dop, projected(dop))
     usd_rows = judge(usd, projected(usd))
-    expected = (True, ()) if family == "sale" else (False, ("duplicate_document",))
+    expected = (False, ("duplicate_document",))
     assert [(row.ready, row.missing) for row in dop_rows] == [expected, expected]
     assert [(row.ready, row.missing) for row in usd_rows] == [expected, expected]
     filtered = run(usd_rows, ReportFilters(period=SEPTEMBER, ready=False))
-    count = 0 if family == "sale" else 2
-    assert (filtered.matching_count, filtered.overview.not_ready) == (count, count)
+    assert (filtered.matching_count, filtered.overview.not_ready) == (2, 2)
 
     good = (
         approved_rows[2],

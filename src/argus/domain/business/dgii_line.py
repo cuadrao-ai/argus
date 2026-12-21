@@ -74,6 +74,7 @@ ISSUE_REASON = {
     ("fiscal_declaration_missing", "declaration"): "expense_type_missing",
     ("fiscal_fact_required", "category"): "expense_type_missing",
     ("fiscal_fact_required", "income_type"): "income_type_missing",
+    ("fiscal_fact_required", "itbis"): "missing_itbis",
     ("fiscal_identity_required", "rnc"): "invalid_rnc",
     ("fiscal_identity_length", "rnc"): "invalid_rnc",
     ("fiscal_b01_rnc_required", "rnc"): "missing_rnc",
@@ -91,7 +92,10 @@ ISSUE_REASON = {
     ("fiscal_billed_amount_must_be_positive", "billed_amount"): "billed_amount_zero",
     ("fiscal_split_over_net", "billed_amount"): "fiscal_split_over_net",
     ("fiscal_split_under_net", "billed_amount"): "fiscal_split_under_net",
+    ("fiscal_invoice_total_conflict", "amount"): "amounts_mismatch",
+    ("fiscal_payment_total_conflict", "cash"): "amounts_mismatch",
     ("fiscal_itbis_cost_exceeds_tax", "itbis_cost"): "itbis_cost_over_itbis",
+    ("fiscal_itbis_exceeds_billed_amount", "billed_amount"): "itbis_over_limit",
     ("fiscal_payment_date_after_period", "paid_on"): "payment_after_month",
     ("fiscal_credit_settlement_required", "purchase_activity_id"): "credit_note_reference",
     ("fiscal_credit_reference_conflict", "modified_ncf"): "credit_note_reference",
@@ -126,12 +130,22 @@ def _warn_unnamed(code: str, field: str | None) -> None:
 def missing_items(record: FiscalRecord, issues: list[dict]) -> tuple[str, ...]:
     """Every named fix the record needs, in the registry's order, or DETAIL_MISSING."""
     absent = identity_digits(fact_value(record, "rnc")) is None
+    side = direction(record.document_type)
     found = set()
     for issue in issues:
         pair = issue["code"], issue["field"]
-        if pair == ("fiscal_declaration_missing", "declaration") and direction(record.document_type) is SALE:
+        if pair == ("fiscal_declaration_missing", "declaration") and side is SALE:
             pair = "fiscal_fact_required", "income_type"
         key = issue.get("message_key") or ISSUE_REASON.get(pair)
+        if side is PURCHASE and key in {
+            "amounts_mismatch", "missing_itbis",
+        }:
+            # Keep the 606's existing reasons for these shared issue pairs.
+            key = None
+        if pair == ("fiscal_payment_total_conflict", "cash") and (
+            "payment_method_missing" in unanswered(record)
+        ):
+            key = "payment_method_missing"
         if key not in REASONS:
             _warn_unnamed(issue["code"], issue["field"])
             continue

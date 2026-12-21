@@ -1,7 +1,10 @@
-"""Registros sales use document facts; fiscal assessments retain their own rules."""
+"""Ventas and the 607 use the same assessment of missing data."""
 
+import csv
+import io
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -16,84 +19,146 @@ from argus.domain.business.bandeja_group import (
 )
 from argus.domain.business.contracts.dossier import BandejaStanding
 from argus.domain.business.contracts.facts import Unknown
-from argus.domain.business.dgii_export import line_assessments
+from argus.domain.business.dgii_columns import PAYMENT_BUCKETS, SALES_COLUMNS
+from argus.domain.business.dgii_export import fiscal_manifest, line_assessments
+from argus.domain.business.dgii_validation import FiscalRecord
 from argus.domain.business.fact_blockers import blockers
-from argus.domain.business.reporting_file import summarize_export
+from argus.domain.business.month_close_store import not_ready_rows
+from argus.domain.business.reporting import ReportIdentity
+from argus.domain.business.reporting_file import (
+    RecordsExport,
+    build_file,
+    summarize_export,
+)
 from argus.domain.business.reporting_projection import readiness, with_export_verdicts
+from argus.domain.business.reporting_query import run_query
+from argus.domain.business.reporting_store import ExportSource
 from faker import Faker
 from fastapi.testclient import TestClient
 
 from tests.business.test_records_export_filename import (
     client as export_client,  # noqa: F401
 )
-from tests.business.test_records_file import NOW, report, row, source
+from tests.business.test_records_file import FILER, NOW, report, row, source, xlsx
 from tests.dgii.test_packet import practice_records
 
 
-@pytest.mark.parametrize(
-    "number,identity,day,expected",
-    [
-        ("B0200000001", None, date(2026, 9, 1), ()),
-        ("B0100000001", None, date(2026, 9, 1), ("missing_rnc",)),
-        ("E310000000001", None, date(2026, 9, 1), ("missing_rnc",)),
-        (None, None, date(2026, 9, 1), ("missing_ncf",)),
-        ("B0200000001", None, None, ("missing_date",)),
-        ("B0100000001", None, None, ("missing_rnc", "missing_date")),
-        (None, None, None, ("missing_date", "missing_ncf")),
-        (" b0100000001 ", "131000001", date(2026, 9, 1), ()),
-        ("E310000000001", "131000001", date(2026, 9, 1), ()),
-        ("B3100000001", None, date(2026, 9, 1), ("missing_rnc",)),
-        ("E010000000001", None, date(2026, 9, 1), ("missing_rnc",)),
-    ],
-)
-def test_sale_light_check(
+def sale_books(
     faker: Faker,
-    number: str | None,
-    identity: str | None,
-    day: date | None,
-    expected: tuple[str, ...],
-) -> None:
+    *,
+    amount: str = "11800.00",
+    currency: str = "DOP",
+    series: str = "B01",
+    payment: str | None = "cash",
+    income: str | None = "1",
+    legacy_split: bool = False,
+    itbis: str = "1800.00",
+) -> tuple[ExportSource, FiscalRecord]:
     sale = practice_records()[4]
-    assessment = line_assessments((sale,), rnc="199990013", captured_on=NOW.date())[
-        sale.activity_id
+    identifier = faker.uuid4()
+    number = series + faker.numerify("#" * (8 if series.startswith("B") else 10))
+    fiscal = sale.facts.fiscal.model_copy(update={
+        "ncf": sale.facts.fiscal.ncf.model_copy(update={"value": number}),
+        "itbis": sale.facts.fiscal.itbis.model_copy(update={"value": itbis}),
+    })
+    facts = sale.facts.model_copy(update={
+        "fiscal": fiscal,
+        "amount": sale.facts.amount.model_copy(update={"value": amount}),
+        "currency": sale.facts.currency.model_copy(update={"value": currency}),
+    })
+    buckets = dict.fromkeys(PAYMENT_BUCKETS)
+    if legacy_split:
+        buckets.update(cash="6000.00", bank=f"{Decimal(amount) - 6000:.2f}")
+    elif payment is not None:
+        buckets[payment] = amount
+    declaration = sale.declaration.model_copy(update={
+        **buckets, "billed_amount": "10000.00", "income_type": income,
+    })
+    sale = replace(
+        sale, activity_id=identifier, amount=amount, currency=currency, facts=facts,
+        declaration=declaration,
+    )
+    projected = row(
+        faker, family="sale", fiscal_number=number, currency=currency,
+        gross_amount=amount, stage="ready_for_export", report_date=sale.occurred_on,
+        linked_activity_ids=(identifier,),
+    )
+    verdicts = line_assessments((sale,), rnc=FILER, captured_on=NOW.date())
+    return source(
+        *with_export_verdicts((projected,), verdicts), approved={identifier: sale},
+    ), sale
+
+
+@pytest.mark.parametrize(("total", "payment"), [
+    ("11799.99", "bank"), ("11800.00", "cash"), ("11800.01", "card"),
+])
+def test_one_cent_sale_reaches_both_files_with_balanced_payment(faker, total, payment):
+    books, sale = sale_books(faker, amount=total, payment=payment)
+    query = report(record_families=["sale"])
+    file = build_file(books, RecordsExport(report=query, mode="dgii", format="csv"))
+    _headers, *csv_rows = csv.reader(io.StringIO(file.content.decode("utf-8-sig")))
+    manifest, txt = fiscal_manifest(
+        (sale,), rnc=FILER, business_name="", start=date(2026, 9, 1),
+        end=date(2026, 9, 30), captured_on=NOW.date(),
+    )
+    assert csv_rows == [list(line) for line in txt["607"]]
+    assert len(csv_rows) == 1
+    assert manifest["totals_dop"]["607_detail_gross"] == "11800.00"
+    assert manifest["totals_dop"]["sales_gross"] == total
+    exported = dict(zip((key for key, _ in SALES_COLUMNS), csv_rows[0], strict=True))
+    assert (exported["billed_amount"], exported["itbis"], exported[payment]) == (
+        "10000.00", "1800.00", "11800.00",
+    )
+    workbook = build_file(books, RecordsExport(report=query, mode="dgii", format="xlsx"))
+    _header, *cells = xlsx(workbook.content)
+    assert len(cells) == 1
+    excel_row = [
+        f"{Decimal(value):.2f}" if kind == "n" else value or ""
+        for kind, value, _ in cells[0]
     ]
-    projected = row(
-        faker,
-        family="sale",
-        fiscal_number=number,
-        counterparty_key=identity,
-        report_date=day,
-        linked_activity_ids=(sale.activity_id,),
-    )
-    (judged,) = with_export_verdicts((projected,), {sale.activity_id: assessment})
-    assert (judged.ready, judged.missing) == (not expected, expected)
-    assert readiness(projected, None) == (not expected, expected)
-    assert judged.missing_fields == tuple(
-        dict.fromkeys(
-            "counterparty_id"
-            if code == "missing_rnc"
-            else "date"
-            if code == "missing_date"
-            else "fiscal_number"
-            for code in expected
-        )
-    )
+    assert excel_row + [""] * (len(SALES_COLUMNS) - len(excel_row)) == csv_rows[0]
+    assert getattr(sale.declaration, payment) == total
 
 
-@pytest.mark.parametrize(
-    "technical", [None, "approval_provenance_unavailable", "report_effect_incomplete"]
-)
-def test_sale_complete_facts_ignore_workflow_and_technical_holds(
-    faker: Faker, technical: str | None
-) -> None:
+@pytest.mark.parametrize(("changes", "data", "reasons", "pending"), [
+    ({"amount": "11799.98"}, "missing", ("amounts_mismatch",), 1),
+    ({"amount": "11800.02"}, "missing", ("amounts_mismatch",), 1),
+    ({"payment": None}, "missing", ("payment_method_missing",), 1),
+    ({"income": None}, "missing", ("income_type_missing",), 1),
+    ({"itbis": "10000.01"}, "missing", ("itbis_over_limit",), 1),
+    ({"currency": "USD"}, "missing", (), 0),
+    ({"series": "E31", "amount": "11800.02", "payment": None, "income": None}, None, (), 0),
+    ({"series": "B02", "amount": "11800.02", "payment": None, "income": None}, None, (), 0),
+    ({"legacy_split": True}, "complete", (), 0),
+    ({"legacy_split": True, "amount": "11800.01"}, "missing", ("amounts_mismatch",), 1),
+])
+def test_sale_assessment_drives_row_counts_preview_and_revisar(faker, changes, data, reasons, pending):
+    books, _ = sale_books(faker, **changes)
+    query = report(record_families=["sale"], currencies=[changes.get("currency", "DOP")])
+    (sale,) = books.records
+    assert (sale.ready, sale.fiscal_data, sale.missing) == (not reasons, data, reasons)
+    if pending:
+        assert sale.export_missing == reasons[0]
+    identity = ReportIdentity("business", "actor", "owner", "grant", "filters")
+    listing = run_query(identity, books.records, query, NOW, matching_ids=set())
+    assert listing.overview.not_ready == int(bool(reasons))
+    assert sum(item["count"] for item in not_ready_rows(books.records)) == int(bool(reasons))
+    assert summarize_export(books, query).dgii.pending_fiscal_count == pending
+    revisar = run_query(
+        identity, books.records,
+        report(record_families=["sale"], currencies=["DOP"], fiscal_data="missing"),
+        NOW, matching_ids=set(),
+    )
+    assert [item.missing for item in revisar.items] == ([reasons] if pending else [])
+
+
+@pytest.mark.parametrize("family", ["purchase", "sale"])
+def test_incomplete_workflow_uses_the_same_readiness(faker: Faker, family: str) -> None:
     projected = row(
-        faker,
-        family="sale",
-        fiscal_number="B0200000001",
+        faker, family=family, fiscal_number="B0100000001",
         workflow_blockers=("possible_duplicate", "future_blocker"),
-        technical_state=technical,
     )
-    assert readiness(projected, None) == (True, ())
+    assert readiness(projected, None) == (False, ("duplicate", "detail_missing"))
 
 
 @pytest.mark.parametrize("family,expected", [("purchase", "606"), ("sale", "607")])

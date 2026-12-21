@@ -24,6 +24,7 @@
     },
     "business.dossier.confirm.placeholder.amounts_mismatch": "The amounts do not add up",
     "business.dossier.placeholder.expense_type": "Expense type",
+    "business.dossier.placeholder.gap.missing_itbis.title": "The ITBIS is missing",
     "business.dossier.placeholder.payment_form": "Payment method",
     "business.dossier.standing.missing": "Missing",
     "business.export.filename": {
@@ -50,6 +51,7 @@
     "business.transactions.layout.column_state": "Status",
     "business.transactions.layout.overview.purchases": "Purchases",
     "business.transactions.layout.overview.sales": "Sales",
+    "business.transactions.layout.workflow.missing.amounts_mismatch": "The amounts do not add up",
     "business.transactions.layout.workflow.missing.billed_amount_zero": "The services or goods amount is missing",
     "business.transactions.layout.workflow.missing.credit_note_payment_form": "A credit note uses payment method 06",
     "business.transactions.layout.workflow.missing.credit_note_reference": "Check the receipt it modifies",
@@ -111,6 +113,7 @@
     },
     "business.dossier.confirm.placeholder.amounts_mismatch": "Los montos no cuadran",
     "business.dossier.placeholder.expense_type": "Tipo de gasto",
+    "business.dossier.placeholder.gap.missing_itbis.title": "Falta el ITBIS",
     "business.dossier.placeholder.payment_form": "Forma de pago",
     "business.dossier.standing.missing": "Falta",
     "business.export.filename": {
@@ -137,6 +140,7 @@
     "business.transactions.layout.column_state": "Estado",
     "business.transactions.layout.overview.purchases": "Compras",
     "business.transactions.layout.overview.sales": "Ventas",
+    "business.transactions.layout.workflow.missing.amounts_mismatch": "Los montos no cuadran",
     "business.transactions.layout.workflow.missing.billed_amount_zero": "Falta el monto de servicios o bienes",
     "business.transactions.layout.workflow.missing.credit_note_payment_form": "Una nota de crédito usa forma de pago 06",
     "business.transactions.layout.workflow.missing.credit_note_reference": "Revisa el comprobante que modifica",
@@ -174,6 +178,7 @@
     "common.yes": "Sí"
   },
   "reason_paths": {
+    "amounts_mismatch": "business.transactions.layout.workflow.missing.amounts_mismatch",
     "billed_amount_zero": "business.transactions.layout.workflow.missing.billed_amount_zero",
     "blocked": "business.dossier.placeholder.gap.blocked.title",
     "check_details": "business.dossier.placeholder.gap.check_details.title",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -40,6 +41,7 @@ from argus.domain.business.purchase_review import (
     AMOUNT_SIDES,
     adds_up,
     net_after_discount,
+    sale_payment,
 )
 
 
@@ -179,6 +181,17 @@ def sale_client_basis(
 ) -> tuple[str | None, str] | None:
     """The original sale's fiscal inputs for the common buyer rule."""
     return (fact_value(original, "ncf"), original.amount) if original else None
+
+
+def sale_line_gross(values: Mapping[str, str | None]) -> Decimal:
+    """The gross represented by a sale line's own complete amount columns."""
+    return sum(
+        (
+            amount_or_zero(values[name] or None)
+            for name in ("billed_amount", "itbis", "selective_tax", "other_taxes", "legal_tip")
+        ),
+        Decimal(0),
+    )
 
 
 def record_issues(
@@ -427,12 +440,14 @@ def record_issues(
             if split_mismatch:
                 issue("fiscal_invoice_total_conflict", "amount")
         else:
-            # A 607 line's payments are its Total exactly, so its amounts are too.
-            gross = base + Decimal(tax) + sum(
-                amount_or_zero(values[name])
-                for name in ("selective_tax", "other_taxes", "legal_tip")
-            )
-            if gross != Decimal(record.amount):
+            gross = sale_line_gross({**values, "itbis": tax})
+            total = Decimal(record.amount)
+            # A whole payment can absorb the cent without guessing a split.
+            if not adds_up(total, gross) or (
+                gross != total
+                and not is_credit(record)
+                and sale_payment(record.document_type, declaration, record.amount).form is None
+            ):
                 issue("fiscal_invoice_total_conflict", "amount")
         if base >= MONEY_LIMIT:
             issue("fiscal_amount_precision_or_limit", "billed_amount")

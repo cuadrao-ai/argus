@@ -1,11 +1,14 @@
 """Real-store readiness, including a blocker created after approval."""
 
+import csv
+import io
 from uuid import uuid4
 
 import pytest
 from argus.domain.business.contracts.actions import ReviewDraft
 from argus.domain.business.contracts.facts import BusinessFactPatch
 from argus.domain.business.fiscal_profile import set_profile
+from argus.domain.business.month_close_store import not_ready_rows
 from argus.domain.business.reporting_file import (
     RecordsExport,
     build_file,
@@ -97,10 +100,9 @@ def test_store_row_filter_and_count_share_current_readiness(readiness_records, r
     service, context, sale, exported, dollars = readiness_records
     all_rows = read_report(service.authority, context, ReportRequest()).items
     indexed = {row.draft_id: row for row in all_rows}
-    # A sale is a log: its date, B01 NCF and client RNC make it ready, and a
-    # workflow hold does not.
+    # The archived account makes either side incomplete, even with a clean line.
     assert indexed[sale].workflow_blockers == ("business_record_not_found",)
-    assert (indexed[sale].ready, indexed[sale].missing) == (True, ())
+    assert (indexed[sale].ready, indexed[sale].missing) == (False, ("detail_missing",))
     assert (
         indexed[exported].ready,
         indexed[exported].missing,
@@ -114,7 +116,7 @@ def test_store_row_filter_and_count_share_current_readiness(readiness_records, r
     assert {row.row_id for row in result.items} == {row.row_id for row in expected}
     assert result.matching_count == len(expected)
     assert result.overview.not_ready == sum(not row.ready for row in expected)
-    assert result.overview.not_ready == 1
+    assert result.overview.not_ready == 2
 
 
 def test_usd_readiness_does_not_change_the_export_dialog_or_file(readiness_records):
@@ -147,4 +149,45 @@ def test_usd_readiness_does_not_change_the_export_dialog_or_file(readiness_recor
     )
     assert after.dgii.model_dump(exclude={"filenames"}) == before.dgii.model_dump(
         exclude={"filenames"}
+    )
+
+
+
+@pytest.mark.parametrize(
+    ("billed", "payment", "missing"),
+    [("1999.99", "2359.99", ()), ("1999.98", None, ("amounts_mismatch",))],
+)
+def test_sale_cent_handoff_from_readiness_through_the_real_export(
+    actions, faker, billed, payment, missing,
+) -> None:
+    service, context, _ = actions
+    set_profile(service.authority, context, dgii.filer_change(business_rnc()), str(uuid4()))
+    account = dgii.business_account(service, context, nickname=faker.word())
+    ncf = faker.numerify("B01########")
+    reviewed, kind = dgii.review(
+        service, context, account, 4, override={"ncf": ncf},
+        declared={"billed_amount": billed},
+    )
+    assert reviewed.outcome == "applied", reviewed
+    accepted = dgii.approve(service, context, (reviewed.draft_id, reviewed.version, kind))
+    assert accepted.outcome == "applied", accepted
+    request = ReportRequest(filters={"record_families": ["sale"]})
+    report = read_report(service.authority, context, request)
+    (sale,) = report.items
+    assert (sale.ready, sale.missing, sale.fiscal_data) == (
+        not missing, missing, "missing" if missing else "complete",
+    )
+    assert report.overview.not_ready == int(bool(missing))
+    assert sum(item["count"] for item in not_ready_rows(report.items)) == int(bool(missing))
+    source = read_export_source(service.authority, context)
+    preview = summarize_export(source, request)
+    assert preview.dgii.pending_fiscal_count == int(bool(missing))
+    revisar = read_report(service.authority, context, ReportRequest(
+        filters={"record_families": ["sale"], "fiscal_data": "missing"},
+    ))
+    assert [item.missing for item in revisar.items] == ([missing] if missing else [])
+    exported = build_file(source, RecordsExport(report=request, mode="dgii", format="csv"))
+    rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    assert [item["Cheque/ Transferencia/ Depósito"] for item in rows] == (
+        [payment] if payment else []
     )

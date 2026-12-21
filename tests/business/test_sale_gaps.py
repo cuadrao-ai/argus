@@ -180,6 +180,7 @@ def registros(records):
         row.model_copy(
             update={
                 "family": "sale",
+                "fiscal_data": None,
                 "fiscal_number": subject.facts.fiscal.ncf.value,
                 "counterparty_key": normalized_taxpayer_id(subject.facts.fiscal.rnc.value),
                 "counterparty": "selected",
@@ -235,7 +236,7 @@ def test_each_missing_sale_answer_counts_on_its_own(income_type, paid, missing) 
     assert row.fiscal_data == "missing"
 
 
-def test_a_consumer_sale_still_needs_its_income_type_and_payment_form() -> None:
+def test_a_small_consumer_sale_owes_no_607_detail_answers() -> None:
     [subject] = [
         record
         for record in practice_records()
@@ -249,7 +250,7 @@ def test_a_consumer_sale_still_needs_its_income_type_and_payment_form() -> None:
         ),
     )
     [row] = registros((blank,))
-    assert row.missing == ("income_type_missing", "payment_method_missing")
+    assert (row.ready, row.fiscal_data, row.missing) == (True, None, ())
 
 
 def unnamed_consumer_sale(total: str):
@@ -395,9 +396,10 @@ def test_sales_readiness_asks_for_the_buyer_on_special_sales_and_named_credits(
     else:
         draft = no_party(draft)
     assert listo_gaps(draft) == (() if with_client else ("missing_client", "missing_rnc"))
-    assert (row.ready, row.missing) == (
-        (True, ()) if with_client else (False, ("missing_rnc",))
+    missing = () if with_client else (
+        ("missing_rnc", "credit_note_reference") if original else ("missing_rnc",)
     )
+    assert (row.ready, row.missing) == (not missing, missing)
     result = packet(records)
     buyer_issues = {
         (issue["code"], issue["field"])
