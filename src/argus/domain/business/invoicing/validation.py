@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from datetime import date
 from decimal import Decimal
 
 from argus.domain.business.contracts.dgii import to_cents
@@ -11,6 +10,7 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceDraft,
     InvoiceItem,
 )
+from argus.domain.calendar_date import calendar_date
 
 
 def decimal_input(value: str) -> Decimal | None:
@@ -97,7 +97,7 @@ def draft_errors(data: InvoiceDraft) -> dict[str, str]:
     dates = {}
     for key in ("issued_on", "due_on"):
         try:
-            dates[key] = date.fromisoformat(getattr(data, key))
+            dates[key] = calendar_date(getattr(data, key))
         except ValueError:
             errors[key] = "date"
     if len(dates) == 2 and dates["due_on"] < dates["issued_on"]:

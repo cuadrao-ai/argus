@@ -1,4 +1,5 @@
-"""Generated raw Python 3.10 casefold data for Postgres symbols."""
+"""Unicode 13 casefold data, frozen with the applied SQL function
+``public.argus_search_symbol_casefold``; changing it needs a migration."""
 
 from __future__ import annotations
 

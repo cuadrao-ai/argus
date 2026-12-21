@@ -548,7 +548,7 @@ through step 4 and gate the landed SHA before any deploy-capable action.
 Local preflight doctrine:
 
 - Run `.github/setup.sh` first and confirm `poetry run python --version` reports
-  the `.python-version` runtime (`3.10.x`; currently `3.10.20`). Python 3.14
+  the `.python-version` runtime (`3.12.x`; currently `3.12.16`). Python 3.14
   green runs are non-canonical for deployed-runtime proof.
 - Do local candidate work from sibling worktrees only, never nested inside
   another Argus checkout, so dotenv cannot inherit a parent `.env` and turn a
