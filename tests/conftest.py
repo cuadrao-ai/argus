@@ -86,15 +86,14 @@ def reset_receipt_clock_each_test():
 def provider_free_env(monkeypatch):
     """Suite runs stay provider-free unless a live eval is explicitly requested.
 
-    Sanctioned live runs own their own provider mode and credentials, including
-    the mode `ARGUS_EVAL_ENV_FILE` supplies, so this fixture must not touch
-    either. Credentials are emptied rather than deleted: `load_project_dotenv()`
+    Sanctioned live runs own their credentials, including credentials supplied
+    by `ARGUS_EVAL_ENV_FILE`. Credentials are emptied rather than deleted:
+    `load_project_dotenv()`
     uses `override=False`, which refills an absent variable from a worktree
     `.env`.
     """
     if _live_evals_requested():
         return
-    monkeypatch.setenv("ARGUS_MARKET_DATA_PROVIDER_MODE", "synthetic_unit_fixture")
     for name in PROVIDER_CREDENTIAL_ENV_VARS:
         monkeypatch.setenv(name, "")
 

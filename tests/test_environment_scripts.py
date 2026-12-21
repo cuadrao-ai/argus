@@ -248,13 +248,17 @@ def test_dev_script_ignores_database_urls_even_when_env_contains_them() -> None:
     assert "Database URLs: Ignored" in dev_script
 
 
-def test_dev_script_disables_disk_market_data_cache_for_stable_memory_qa() -> None:
+def test_local_modes_do_not_advertise_retired_market_data() -> None:
     dev_script = _source(".github/dev.sh")
+    qa_script = _source(".github/qa.sh")
     env_contract = ENV_CONTRACT.read_text()
+    env_example = _source(".env.example")
 
-    assert "Synthetic fixtures (no API calls)" in dev_script
-    assert "Disk market-data cache: Disabled" in dev_script
-    assert "export ENABLE_MARKET_DATA_CACHE=false" in env_contract
+    assert "Market Data:" not in dev_script
+    assert "Market Data:" not in qa_script
+    for name in ("ARGUS_MARKET_DATA_PROVIDER_MODE", "ENABLE_MARKET_DATA_CACHE"):
+        assert name not in env_contract
+        assert name not in env_example
 
 
 def test_dev_and_qa_scripts_source_shared_env_contract() -> None:

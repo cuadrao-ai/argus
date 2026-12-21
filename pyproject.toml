@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "argus"
 version = "0.1.0"
-description = "Argus - Pattern Analysis & Backtesting Engine"
+description = "Cuadrao Business receipt review and fiscal reporting"
 authors = ["Admin <admin@example.com>"]
 # Active Argus package source lives under src/argus.
 package-mode = true
