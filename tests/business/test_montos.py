@@ -208,3 +208,17 @@ def test_sale_inherits_net_and_fiscal_itbis_override_does_not_edit_main_itbis():
     assert overridden.itbis == "150"
     assert facts.fiscal.itbis.value == "180"
     assert inherit_amounts(facts, overridden, ()).itbis == "180.00"
+
+
+@pytest.mark.parametrize(("previous", "written"), [
+    ((), ()), ((), ("itbis",)), ((), ("billed_amount",)), (("itbis",), ()),
+])
+def test_blank_sale_amounts_keep_their_source_unless_the_edit_names_them(previous, written):
+    facts = receipt("1180", "180")
+    initial = inherit_amounts(facts, apply_payment_split(None, SalePaymentSplit()), previous)
+    declaration = initial.model_copy(update={"billed_amount": None, "itbis": None})
+    overrides = inheritance_overrides(facts, initial, declaration, previous, written=written)
+    stored = inherit_amounts(facts, declaration, overrides)
+    assert set(overrides) == set(previous) | set(written)
+    assert stored.itbis == (None if "itbis" in overrides else "180.00")
+    assert stored.billed_amount == (None if "billed_amount" in overrides else "1000.00")

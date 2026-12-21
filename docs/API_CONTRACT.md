@@ -3301,7 +3301,9 @@ Servicios, Bienes or llevado al costo counts as zero, as on the line, so
 can be negative. It is null only while the purchase has no ITBIS: the export
 holds that record and writes no line. `dgii_calculated` is null for a sale and
 for a record with no 606 declaration: Monto Facturado on the 607 is an answer
-linked to the net amount, and the 607 line calculates nothing.
+linked to the net amount. A blank 607 amount in a review keeps following its
+source unless the field is already overridden or the review names it in
+`montos.override_inherited`. An explicit clear still holds it apart.
 
 `paid_on` follows the payment form. For `01`, `02`, `03` and `07` it is
 `occurred_on`. For any other code, or none, it is null for a person to give.
