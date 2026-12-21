@@ -52,7 +52,7 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
   const [heights, setHeights] = useState<Record<number, number>>({});
   const [drawerPlacement, setDrawerPlacement] = useState<{ style: CSSProperties; overDrawer: boolean }>();
   const [pageFooterBottom, setPageFooterBottom] = useState(0);
-  const [host, setHost] = useState<HTMLElement | null>(null);
+  const [portal, setPortal] = useState<{ host: HTMLElement; workspace: HTMLElement }>();
   const viewport = useRef<HTMLDivElement>(null);
   const opened = hover || focus;
   const drawn = items.length > 0 || exits.length > 0;
@@ -102,26 +102,32 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
   // Paint in the same stacking context as the local menus. Moving the portal's
   // host, not the portal target, preserves card instances, clocks and focus state.
   const inDrawer = Boolean(workspace && drawer && !isBelowTablet && drawerPlacement?.overDrawer);
+  const host = workspace ? portal?.host : undefined;
+  const surface = portal?.workspace === workspace ? (inDrawer ? drawer : workspace) : null;
   useLayoutEffect(() => {
-    if (!workspace) return;
-    const portal = document.createElement("div");
-    portal.style.display = "contents";
-    setHost(portal);
-    return () => { portal.remove(); };
+    if (!workspace) {
+      setPortal(undefined);
+      return;
+    }
+    const host = document.createElement("div");
+    host.style.display = "contents";
+    setPortal({ host, workspace });
+    return () => { host.remove(); };
   }, [workspace]);
   useLayoutEffect(() => {
-    const surface = inDrawer ? drawer : workspace;
+    // Moving or replacing a host need not dispatch a pointer leave.
+    setHover(false);
     if (!host || !surface || host.parentElement === surface) return;
     const focused = document.activeElement;
     surface.appendChild(host);
     if (focused instanceof HTMLElement && host.contains(focused)) focused.focus({ preventScroll: true });
-  }, [drawer, host, inDrawer, workspace]);
+  }, [host, surface]);
 
   useLayoutEffect(() => {
     setToastDeckPaused(opened);
     if (focus && !viewport.current?.contains(document.activeElement)) setFocus(false);
     if (!items.length && hover) setHover(false);
-  }, [focus, hover, items, opened]);
+  }, [focus, host, hover, items, opened, surface]);
   useLayoutEffect(() => mountToastViewport(), []);
 
   useEffect(() => {
@@ -154,7 +160,7 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
     sync();
     document.addEventListener("visibilitychange", sync);
     return () => { cancelAnimationFrame(frame); document.removeEventListener("visibilitychange", sync); };
-  }, [frontToast, opened]);
+  }, [frontToast, host, opened]);
 
   const measure = useCallback((id: number, height: number | null) => {
     setHeights(current => {
@@ -184,6 +190,9 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
     ...PHONE_BOTTOM,
     bottom: footerBottom ? `max(var(--toast-phone-bottom), ${footerBottom}px)` : undefined,
   } : drawer ? drawerPlacement?.style : footerBottom ? { bottom: Math.max(DESKTOP_MARGIN, footerBottom) } : undefined;
+  const updateHover = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!hover && event.pointerType !== "touch") setHover(true);
+  };
   const deck = <div
     ref={viewport}
     data-testid="toast-viewport"
@@ -193,21 +202,22 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
     <div className={`relative mx-auto ${items.length ? "pointer-events-auto" : ""}`}
       style={{ height: deckHeight, width: isBelowTablet ? "calc(100% - 2rem)" : DESKTOP_WIDTH }}
       data-toast-deck={opened ? "open" : "closed"}
-      onPointerEnter={event => { if (event.pointerType !== "touch") setHover(true); }}
+      onPointerEnter={updateHover}
+      onPointerMove={updateHover}
       onPointerLeave={() => setHover(false)}
       onFocus={() => setFocus(true)}
       onBlur={event => {
         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocus(false);
       }}
     >
-      {cards.map(card => <ToastCard key={card.toast.id} {...card} onHeight={measure} />)}
+      {cards.map(card => <ToastCard key={card.toast.id} {...card} onHeight={measure} surface={surface} />)}
     </div>
   </div>;
-  return workspace && host ? createPortal(deck, host) : deck;
+  return host ? createPortal(deck, host) : deck;
 }
 
 function ToastCard({
-  toast, index, y, folded, exit, onHeight,
+  toast, index, y, folded, exit, onHeight, surface,
 }: {
   toast: Toast;
   index: number;
@@ -215,10 +225,11 @@ function ToastCard({
   folded: boolean;
   exit?: ToastExit["reason"];
   onHeight: (id: number, height: number | null) => void;
+  surface: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
-  const swipe = useRef<{ x: number; y: number; at: number; axis?: "x" | "y" } | null>(null);
+  const swipe = useRef<{ x: number; y: number; at: number; pointerId: number; axis?: "x" | "y" } | null>(null);
   const [entered, setEntered] = useState(false);
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const tone = TOAST_TONES[toast.kind];
@@ -247,10 +258,21 @@ function ToastCard({
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  const release = () => { swipe.current = null; setDrag({ x: 0, y: 0 }); };
+  const release = useCallback(() => {
+    const pointerId = swipe.current?.pointerId;
+    swipe.current = null;
+    if (pointerId !== undefined && ref.current?.hasPointerCapture?.(pointerId)) {
+      ref.current.releasePointerCapture(pointerId);
+    }
+    setDrag({ x: 0, y: 0 });
+  }, []);
+  useLayoutEffect(() => {
+    if (swipe.current) release();
+  }, [release, surface]);
+
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0 || (event.target instanceof Element && event.target.closest("button"))) return;
-    swipe.current = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+    swipe.current = { x: event.clientX, y: event.clientY, at: event.timeStamp, pointerId: event.pointerId };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
