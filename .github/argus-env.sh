@@ -100,9 +100,7 @@ argus_export_dev_mode() {
   export APP_ENV="${APP_ENV:-local}"
   export CUADRAO_PERSISTENCE_MODE=memory
   export ARGUS_DEV_MEMORY_FALLBACK=true
-  export ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture
   export CUADRAO_MOCK_AUTH=true
-  export ENABLE_MARKET_DATA_CACHE=false
   export ARGUS_CONTEXT_PACKETS_ENABLED=false
   unset DATABASE_URL
 }
@@ -110,7 +108,6 @@ argus_export_dev_mode() {
 argus_export_qa_mode() {
   export CUADRAO_PERSISTENCE_MODE=supabase
   export ARGUS_DEV_MEMORY_FALLBACK=false
-  export ARGUS_MARKET_DATA_PROVIDER_MODE=live_provider
   export CUADRAO_MOCK_AUTH=false
   export ARGUS_CONTEXT_PACKETS_ENABLED="${ARGUS_CONTEXT_PACKETS_ENABLED:-true}"
 }

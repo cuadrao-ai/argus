@@ -245,7 +245,7 @@ def test_ci_runs_database_release_gates_with_disposable_local_supabase() -> None
     assert "tests/test_registered_auth_local_supabase.py" in joined_steps
     assert "scripts/qa/assert_pytest_gate.py" in joined_steps
     assert database_job["env"]["CUADRAO_OPENROUTER_API_KEY_DEV"] == ""
-    assert database_job["env"]["ARGUS_MARKET_DATA_PROVIDER_MODE"] == "synthetic_unit_fixture"
+    assert "ARGUS_MARKET_DATA_PROVIDER_MODE" not in database_job["env"]
     assert "live_provider" not in joined_steps
 
 
