@@ -92,7 +92,6 @@ PINNED: dict[str, str] = {
     "business_draft_reference_invalid": "action plans: no web words yet",
     "business_export_column_unavailable": "Registros export file: no web words yet",
     "business_export_currency_required": "Registros export file: no web words yet",
-    "business_export_dgii_sales_unavailable": "Registros export file: no web words yet",
     "business_export_family_required": "Registros export file: no web words yet",
     "business_export_unavailable": "export download: no web words yet",
     "business_fact_provenance_invalid": "record draft edits and owner questions: no web words yet",

@@ -6862,7 +6862,7 @@ paths:
         A purchase Total mismatch alone does not hold its 606 line. Formato DGII 606
         carries saved fiscal amounts, not the receipt Total, and renders money half up to cents.
         The 607 retains its exact Total check. A line that requires currency conversion
-        still waits for a rate.
+        still waits for a rate. Ventas offers a 23-column 607 spreadsheet or CSV.
       parameters:
       - name: Accept-Language
         in: header
@@ -9721,6 +9721,10 @@ components:
         action:
           type: string
           const: record_income
+        suggestions:
+          anyOf:
+          - $ref: '#/components/schemas/DeclarationSuggestions'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -10835,6 +10839,13 @@ components:
         declaration_suggestions:
           $ref: '#/components/schemas/DeclarationSuggestions'
           default: {}
+        fiscal_fields:
+          anyOf:
+          - type: array
+            items:
+              $ref: '#/components/schemas/FiscalField'
+          - type: 'null'
+          description: The fiscal catalog with the sale's own selectable options.
         payment_split_editable:
           type: boolean
           default: false
@@ -12221,6 +12232,14 @@ components:
           anyOf:
           - $ref: '#/components/schemas/AmountSideSuggestion'
           - type: 'null'
+        income_type:
+          anyOf:
+          - $ref: '#/components/schemas/SaleIncomeSuggestion'
+          - type: 'null'
+        sale_payment:
+          anyOf:
+          - $ref: '#/components/schemas/SalePaymentSuggestion'
+          - type: 'null'
       additionalProperties: false
       type: object
       description: 'One suggestion per 606 answer a person gives, under the declaration''s
@@ -12339,7 +12358,9 @@ components:
       properties:
         form:
           type: string
-          const: '606'
+          enum:
+          - '606'
+          - '607'
         currency:
           type: string
           default: DOP
@@ -12927,6 +12948,13 @@ components:
         declaration_suggestions:
           $ref: '#/components/schemas/DeclarationSuggestions'
           default: {}
+        fiscal_fields:
+          anyOf:
+          - type: array
+            items:
+              $ref: '#/components/schemas/FiscalField'
+          - type: 'null'
+          description: The fiscal catalog with the sale's own selectable options.
         payment_split_editable:
           type: boolean
           default: false
@@ -18655,7 +18683,16 @@ components:
           - type: string
             const: "606"
           - type: 'null'
-          description: The DGII form the export offers before preview counts, or null.
+          deprecated: true
+          description: Legacy 606 offer for tabs opened before deploy, or null.
+        dgii_file_form:
+          anyOf:
+          - type: string
+            enum:
+            - '606'
+            - '607'
+          - type: 'null'
+          description: The export form for the selected family before preview counts.
         items:
           items:
             $ref: '#/components/schemas/ReportRecord'
@@ -18733,6 +18770,7 @@ components:
       - presentation
       - columns
       - dgii_export_form
+      - dgii_file_form
       - items
       - matching_count
       - page
@@ -19628,6 +19666,28 @@ components:
       - estado
       - status
       - record_count
+    SaleIncomeSuggestion:
+      properties:
+        value:
+          type: string
+          enum:
+          - '1'
+          - '2'
+          - '3'
+          - '4'
+          - '5'
+          - '6'
+        source:
+          type: string
+          enum:
+          - last_choice
+          - receipt
+          - reading
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - source
     SalePayment:
       properties:
         form:
@@ -19706,6 +19766,29 @@ components:
       description: 'The 607 payment split a person writes on a sale, before or after
 
         approval. Absent fields stay as they were.'
+    SalePaymentSuggestion:
+      properties:
+        value:
+          type: string
+          enum:
+          - cash
+          - bank
+          - card
+          - credit
+          - gift
+          - barter
+          - other_payment
+        source:
+          type: string
+          enum:
+          - last_choice
+          - receipt
+          - reading
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - source
     SalesDeclaration:
       properties:
         id_type:

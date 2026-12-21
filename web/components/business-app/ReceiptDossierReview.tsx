@@ -399,7 +399,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const approvalHeld = () => !dossier?.approval_action || annotationBusy || inFlight.current || duplicateBusy || fiscalBusy || holdsEdits || autosave.busy || autosave.failed || operation.kind !== "idle" || acceptOut;
   const approvalBody = (request: ApprovalSend, current: BusinessDossier) => {
     const approval = current.approval_action!;
-    const options = { acceptGaps: request.acceptGaps, suggestions: approval === "record_expense" ? request.suggestions : undefined };
+    const options = { acceptGaps: request.acceptGaps, suggestions: request.suggestions };
     return { approval, options, body: JSON.stringify({ draftId, version: current.version, action: approval, ...options }) };
   };
 

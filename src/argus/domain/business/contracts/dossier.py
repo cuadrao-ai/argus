@@ -26,6 +26,7 @@ from .checks import DgiiQr, EcfVerification
 from .dgii import (
     DeclarationSuggestions,
     DgiiDeclaration,
+    FiscalField,
     PurchaseCalculated,
     SalePayment,
 )
@@ -558,6 +559,10 @@ class BusinessDossier(RecordContext, DetailReadiness):
     #: What the server offers for each 606 answer this open expense lacks, with
     #: where it came from. The approval saves it, so only an approval takes one.
     declaration_suggestions: DeclarationSuggestions = DeclarationSuggestions()
+    #: The fiscal catalog with the sale's own selectable options.
+    fiscal_fields: tuple[FiscalField, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     #: The caller may write the 607 payment split now, on the same terms as
     #: declaration_editable, on a sale.
     payment_split_editable: bool = False
@@ -644,6 +649,7 @@ _UNMEASURED_DOSSIER_FIELDS = {
     "editable_fields": True,
     "declaration_editable": True,
     "declaration_suggestions": True,
+    "fiscal_fields": True,
     "payment_split_editable": True,
     "sale_payment": True,
     "approval_action": True,

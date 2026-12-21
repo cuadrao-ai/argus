@@ -1,5 +1,7 @@
 "use client";
 
+import type { DgiiFileForm } from "@/lib/business-reports-api";
+
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { TFunction } from "i18next";
 import { reportFailure, type ReportFailure, type ReportingTransport } from "@/lib/business-reporting-wire";
@@ -8,7 +10,7 @@ import { RecordsExportPreviews } from "./records-export-preview";
 import { chooseSavePlace, saveToPlace, type SaveAsPlace } from "@/lib/save-file-as";
 
 /** What Exportar was opened on: the table's request as it stood, and how the screen names it. */
-export type ExportPanelRequest = { scope: ReportScope; request: ReportRequest; periodLabel: string; filterCount: number; dgiiForm?: "606" | null };
+export type ExportPanelRequest = { scope: ReportScope; request: ReportRequest; periodLabel: string; filterCount: number; dgiiForm?: DgiiFileForm | null };
 
 /** Records an action inside Exportar asks the screen to show. */
 export type ExportReview = Pick<ExportPanelRequest, "scope" | "request">;

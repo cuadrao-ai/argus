@@ -21,7 +21,7 @@ from argus.domain.business.dgii_validation import (
     fact_value,
     is_credit,
 )
-from argus.domain.business.document_type import PURCHASE, direction
+from argus.domain.business.document_type import PURCHASE, SALE, direction
 from argus.domain.business.fiscal_identity import (
     identity_digits,
     ncf_kind,
@@ -128,7 +128,10 @@ def missing_items(record: FiscalRecord, issues: list[dict]) -> tuple[str, ...]:
     absent = identity_digits(fact_value(record, "rnc")) is None
     found = set()
     for issue in issues:
-        key = issue.get("message_key") or ISSUE_REASON.get((issue["code"], issue["field"]))
+        pair = issue["code"], issue["field"]
+        if pair == ("fiscal_declaration_missing", "declaration") and direction(record.document_type) is SALE:
+            pair = "fiscal_fact_required", "income_type"
+        key = issue.get("message_key") or ISSUE_REASON.get(pair)
         if key not in REASONS:
             _warn_unnamed(issue["code"], issue["field"])
             continue

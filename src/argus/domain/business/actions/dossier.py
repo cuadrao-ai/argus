@@ -65,6 +65,8 @@ from argus.domain.business.contracts.dgii import (
     DeclarationSuggestions,
     DgiiDeclaration,
     PurchaseDeclaration,
+    SalePaymentForm,
+    SalesDeclaration,
     SuggestedAnswer,
     SuggestedField,
     SuggestionSource,
@@ -95,9 +97,15 @@ from argus.domain.business.contracts.facts import (
     BusinessResolution,
     Known,
 )
+from argus.domain.business.dgii_form import sale_fields
 from argus.domain.business.dgii_snapshot import account_types
 from argus.domain.business.dgii_validation import purchase_calculated
-from argus.domain.business.document_type import DocumentType, direction, kind_disagrees
+from argus.domain.business.document_type import (
+    SALE,
+    DocumentType,
+    direction,
+    kind_disagrees,
+)
 from argus.domain.business.fact_blockers import (
     account_blocker,
     blockers,
@@ -527,10 +535,22 @@ def review_sources(
         and (purchase is not None or built is not None)
         and not kept_off_606_purchase(document_type, facts)
     )
+    sale = direction(document_type) is SALE and state == "open"
+    sale_payment_available = sale and record_note(facts, stored) != "credit"
     if shown is None:
-        shown = offered_suggestions(tx, draft_id, stored) if offers else DeclarationSuggestions()
+        if sale:
+            shown = offered_suggestions(
+                tx, draft_id, stored, sale=True, sale_payment_available=sale_payment_available
+            )
+        else:
+            shown = offered_suggestions(tx, draft_id, stored) if offers else DeclarationSuggestions()
     elif any(
-        getattr(shown, field) is not None and not (offers and _takes_suggestion(purchase, field))
+        getattr(shown, field) is not None
+        and not (
+            (sale if field in _SALE_FIELDS else offers)
+            and (field != "sale_payment" or sale_payment_available)
+            and _takes_suggestion(stored, field)
+        )
         for field in get_args(SuggestedField)
     ):
         raise ActionError("invalid_input", "suggestion_stale")
@@ -539,6 +559,7 @@ def review_sources(
         suggestions=shown,
         original_ncf=original_ncf(facts, stored, _approved_facts(tx)),
         built=built,
+        sale=sale,
     )
 
 
@@ -556,6 +577,8 @@ _SUGGESTION_SOURCES: dict[SuggestedField, tuple[SuggestionSource, ...]] = {
     "payment_method": ("receipt", "last_choice"),
     "category": ("last_choice", "reading"),
     "amount_side": ("last_choice", "reading"),
+    "income_type": ("last_choice",),
+    "sale_payment": ("receipt", "last_choice"),
 }
 #: The read's own name for each answer.
 _READ_FIELD: dict[SuggestedField, str] = {
@@ -565,11 +588,32 @@ _READ_FIELD: dict[SuggestedField, str] = {
 }
 
 
-def _takes_suggestion(purchase: PurchaseDeclaration | None, field: SuggestedField) -> bool:
+_SALE_FIELDS = ("income_type", "sale_payment")
+_READ_SALE_PAYMENT = {
+    "01": "cash",
+    "02": "bank",
+    "03": "card",
+    "04": "credit",
+    "05": "barter",
+}
+
+
+def _takes_suggestion(declaration: DgiiDeclaration | None, field: SuggestedField) -> bool:
     """Whether the draft takes a suggestion for ``field``: its answer is
     blank. The side always does, since a typed amount holds its own side
     apart from the suggested one."""
 
+    if field == "income_type":
+        return (
+            not isinstance(declaration, SalesDeclaration)
+            or declaration.income_type is None
+        )
+    if field == "sale_payment":
+        return not isinstance(declaration, SalesDeclaration) or not any(
+            getattr(declaration, bucket) is not None
+            for bucket in get_args(SalePaymentForm)
+        )
+    purchase = declaration if isinstance(declaration, PurchaseDeclaration) else None
     return field == "amount_side" or blank_answer(purchase, field)
 
 
@@ -630,25 +674,39 @@ def _read_answers(tx: ActionTransaction, draft_id: UUID) -> Mapping[str, str | N
     if read is None:
         return {}
     answers = {field: read[1]["receipt"].get(name) for field, name in _READ_FIELD.items()}
-    return {**answers, "amount_side": read_side(answers["amount_side"])}
+    return {
+        **answers,
+        "amount_side": read_side(answers["amount_side"]),
+        "sale_payment": _READ_SALE_PAYMENT.get(answers["payment_method"]),
+    }
 
 
 def offered_suggestions(
-    tx: ActionTransaction, draft_id: UUID, declaration: DgiiDeclaration | None
+    tx: ActionTransaction,
+    draft_id: UUID,
+    declaration: DgiiDeclaration | None,
+    *,
+    sale: bool = False,
+    sale_payment_available: bool = False,
 ) -> DeclarationSuggestions:
     """The suggestion for each answer the draft has not got, from what the
     reader read and the last choice for this RNC: what the dossier shows and
     what a bulk approval saves."""
 
-    purchase = declaration if isinstance(declaration, PurchaseDeclaration) else None
     blank: tuple[SuggestedField, ...] = tuple(
-        field for field in get_args(SuggestedField) if _takes_suggestion(purchase, field)
+        field
+        for field in get_args(SuggestedField)
+        if (field in _SALE_FIELDS) == sale
+        and (field != "sale_payment" or sale_payment_available)
+        and _takes_suggestion(declaration, field)
     )
     read = _read_answers(tx, draft_id)
     remembered = last_choices(tx, draft_id, blank)
     return DeclarationSuggestions.model_validate(
         {
-            field: best_suggestion(field, read.get(field), lambda field=field: remembered.get(field))
+            field: best_suggestion(
+                field, read.get(field), lambda field=field: remembered.get(field)
+            )
             for field in blank
         }
     )
@@ -1136,8 +1194,9 @@ def dossier(
         editable_fields=editable_fields,
         declaration_editable=declaration_editable,
         declaration_suggestions=linked.suggestions
-        if declaration_editable
+        if declaration_editable or facts_editable and direction(resolution.document_type) is SALE
         else DeclarationSuggestions(),
+        fiscal_fields=sale_fields(facts) if direction(resolution.document_type) is SALE else None,
         payment_split_editable=facts_editable
         and takes_payment_split(resolution.document_type),
         sale_payment=sale_payment(resolution.document_type, declaration, facts.amount.value),

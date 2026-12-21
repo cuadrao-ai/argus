@@ -1120,9 +1120,10 @@ table's columns, counts and file names for each currency choice, the 606
 counts, and `bandeja_count`, the documents of the period still in the Bandeja
 (`bandeja_days` in `src/argus/api/business_receipt_activity.py`). `build_file`
 answers `POST /business/reports/export`. Its `table` mode writes the rows and
-columns the screen shows. Its `dgii` mode writes the 606 lines
-(`line_values` in `dgii_export.py`) and refuses sales with
-`business_export_dgii_sales_unavailable`. The file's words come from
+columns the screen shows. Its `dgii` mode writes the tab's 606 or 607 lines
+(`line_values` in `dgii_export.py`), with the form from `Direction` in
+`document_type.py`. Registros reportability leaves excluded sales visible in
+the table without counting them as fiscal file holds. The file's words come from
 `shared/cuadrao_shared/records_file_words.generated.json`, which
 `scripts/generate_records_file_words.py` builds.
 

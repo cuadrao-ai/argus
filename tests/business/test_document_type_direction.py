@@ -160,7 +160,7 @@ def _review(
         mutations.dossier, "log_changed_suggestions", lambda *args: None
     )
     monkeypatch.setattr(
-        mutations.dossier, "offered_suggestions", lambda *args: DeclarationSuggestions()
+        mutations.dossier, "offered_suggestions", lambda *args, **kwargs: DeclarationSuggestions()
     )
     if event is not None:
         monkeypatch.setattr(mutations, "event_at", lambda *args: event)

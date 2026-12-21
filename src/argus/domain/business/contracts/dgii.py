@@ -73,7 +73,9 @@ IsrWithholding = Literal["01", "02", "03", "04", "05", "06", "07", "08", "09"]
 #: receipt's lines.
 AmountSide = Literal["goods", "services", "mixed"]
 #: The 606 answers the server may suggest.
-SuggestedField = Literal["category", "payment_method", "amount_side"]
+SuggestedField = Literal[
+    "category", "payment_method", "amount_side", "income_type", "sale_payment"
+]
 #: The suggested answers a declaration saves under their own name. The side
 #: is saved as the amounts it gives.
 SuggestedAnswer = Literal["category", "payment_method"]
@@ -103,6 +105,20 @@ class AmountSideSuggestion(BaseModel):
     source: SuggestionSource
 
 
+class SaleIncomeSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: Literal["1", "2", "3", "4", "5", "6"]
+    source: SuggestionSource
+
+
+class SalePaymentSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: SalePaymentForm
+    source: SuggestionSource
+
+
 class DeclarationSuggestions(BaseModel):
     """One suggestion per 606 answer a person gives, under the declaration's
     own field name. Null where the server has none or the draft has its own.
@@ -115,6 +131,13 @@ class DeclarationSuggestions(BaseModel):
     category: ExpenseTypeSuggestion | None = None
     payment_method: PaymentFormSuggestion | None = None
     amount_side: AmountSideSuggestion | None = None
+    #: Sale suggestions are present only when offered.
+    income_type: SaleIncomeSuggestion | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    sale_payment: SalePaymentSuggestion | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class PurchaseDeclaration(Declaration):

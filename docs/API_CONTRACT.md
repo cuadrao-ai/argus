@@ -2485,6 +2485,11 @@ is null unless the draft is an open expense whose approval writes a 606
 declaration (`declaration_editable` true, and a saved purchase declaration or
 an RNC and a 606-reported fiscal number), null where the draft has that answer
 of its own, and it never reads another Business.
+Sales use `income_type` (the latest choice in the Business) and `sale_payment`
+(the receipt's printed form, then this buyer's last choice). These suggestion
+keys are omitted when not offered and do not appear on purchases. A chosen form owns
+one bucket for the whole sale total. Tipo Id follows the buyer identity's digit
+length except when a passport is explicitly picked.
 `amount_side` is a third suggestion in the same shape: the side Servicios and
 Bienes follow while linked. Its `value` is `goods` (the whole net is Bienes),
 `services` (the whole net is Servicios) or `mixed` (both, by the receipt's
@@ -3021,7 +3026,7 @@ The same existing
 `POST /business/drafts/{draft_id}/approve` takes the action-discriminated union
 `ApproveExpense | ApproveIncome`: `{version, action: "record_expense"}` or
 `{version, action: "record_income"}`, with the existing required
-`Idempotency-Key`. `record_expense` also takes `suggestions`, the dossier's
+`Idempotency-Key`. Both actions also take `suggestions`, the dossier's
 `declaration_suggestions` the person saw, which the approval saves (see
 `declaration_suggestions`). Every action takes `accept_gaps`, the Listos gaps
 the person saw and accepts the record over (see the Listos rule); without it a
@@ -3809,6 +3814,9 @@ adds `labels`, the label of each option that has one, by code, from the one
 code table (`argus.domain.business.dgii_codes`): the 606 `category` (Tipo de
 Bienes y Servicios Comprados, 01 to 11) and `payment_method` (Forma de Pago,
 01 to 07). Every other field's `labels` is empty. Codes are unchanged.
+A sale's dossier provides its own `fiscal_fields` with the same field shape
+and the permitted Tipo Id options: the buyer ID's derived type, when known,
+and passport. Purchases continue to use the unchanged 606 catalog.
 
 The summary keeps positive credit-note magnitudes separate from signed
 economic reductions. Consumer-final purchases (B02 and E32,
@@ -5213,8 +5221,10 @@ accept path recorded.
   The strict body is `{schema_version:1, filters, sort:"date_desc",
   page:1, page_size:25}`. A `columns` list from the first table, in an old
   link or saved view, is accepted and dropped; nothing reads it. Pages are positive integers; sizes are 25, 50 or 100.
-  `dgii_export_form` is `"606"` when the export offers Formato DGII and
-  null when it does not. This answer does not depend on preview counts.
+  `dgii_file_form` always answers `"606"` for Compras, `"607"` for Ventas,
+  or null otherwise, without waiting for preview counts. The deprecated
+  `dgii_export_form` remains `"606"` for Compras and null otherwise, only for
+  tabs opened before deploy.
   `matching_count`, `page_count` and totals cover all matches before slicing.
   A page above the last is empty with unchanged counts. Sorting is report date
   descending, then stable row ID ascending, with unknown dates last. No query
@@ -5502,9 +5512,8 @@ accept path recorded.
   (`counterparty`): the file writes the row’s `title` even while the table hides the column. `default` is
   Forma de pago on Compras: it is offered checked while the table hides it, and
   then it is the last column. The modal renders this list.
-  `dgii` is null on Ventas, which offers only Lo que ves. On Compras it
-  counts by the tab and period only, whatever the other filters say:
-  `form` is `606`, `currency` the form's one
+  `dgii` counts by the tab and period only, whatever the other filters say.
+  `form` is `606` for Compras or `607` for Ventas, `currency` the form's one
   currency (`DOP`), `record_count` the records whose
   current `fiscal_data` is `complete` (a line on its month's form),
   `pending_count` every record the form holds back, the two counts below,
@@ -5519,6 +5528,8 @@ accept path recorded.
   changes retain it until its chip or Limpiar clears it. Lo que ves retains the
   table request.
   These form inclusion and rate counts remain separate from report readiness.
+  Ventas retains E-series and below-threshold B02 sales in the table but
+  neither adds a 607 detail line nor counts toward pending or Revisar.
   `rnc_warning_count` counts exported purchase rows with an inactive
   or unverified RNC, and `rnc_supplier_count` counts their unique normalized
   supplier identities. `rnc_suppliers` groups those rows by normalized `rnc`,
@@ -5566,8 +5577,7 @@ accept path recorded.
   table export drops the retired `missing` and `funding` selections before
   validating the list. At least one current selection must remain. A column
   the preview for that choice does not list is refused with
-  `business_export_column_unavailable`. A sale with `mode: "dgii"` is refused
-  with 422 `business_export_dgii_sales_unavailable`.
+  `business_export_column_unavailable`.
   Table headers and values use the web locales through
   `records_file_words.generated.json`, generated by
   `scripts/generate_records_file_words.py`. Expense type and payment method
@@ -5584,7 +5594,9 @@ accept path recorded.
   with both payment cells blank when unpaid. Expense type and payment method
   use the exact choices from the official workbook. Empty or zero ITBIS and
   income withholding amounts are numeric zero. The codes and amount fields
-  come from `dgii_export.line_values`.
+  come from `dgii_export.line_values`. The 607 has 23 columns in annex
+  order. Fecha Comprobante and Fecha de Retención each use one AAAAMMDD
+  text cell. Codes and fiscal identities are text; money cells are numeric.
   A cell that starts with `=`, `+`, `-` or `@` is text in both formats
   (a quote prefix in Excel, a leading `'` in CSV). The grant is checked again
   after the file is built and before it is released.

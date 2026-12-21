@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, get_args
 from uuid import UUID
 
 from argus.domain.business.accepted_dates import reader_date_reason
@@ -12,6 +12,7 @@ from argus.domain.business.contracts.dgii import (
     DgiiDeclaration,
     FiscalReview,
     PurchaseDeclaration,
+    SalePaymentForm,
     SuggestedField,
     printed_identifier,
 )
@@ -23,6 +24,7 @@ from argus.domain.business.contracts.facts import (
     OwnerDoesNotKnow,
     Unknown,
 )
+from argus.domain.business.document_type import PURCHASE, SALE
 from argus.domain.business.fiscal_identity import document_identity
 from argus.domain.ingestion.reconcile.model import ImportEvent
 from argus.domain.ingestion.reconcile.store_postgres import listed_event
@@ -104,6 +106,13 @@ def _typed_alone(side: str, pair: str) -> str:
 #: (``fiscal_overrides`` holds it) and the other side holds none: an amount
 #: that followed the Tipo de gasto, a suggestion or the rest of the net is no
 #: choice.
+_SALE_BUCKETS = get_args(SalePaymentForm)
+_STATED_BUCKETS = tuple(
+    f"case when coalesce(({_DGII}->>'{name}')::numeric,0)>0 then '{name}' end"
+    for name in _SALE_BUCKETS
+)
+_SALE_PAYMENT = f"(select case when count(bucket)=1 then min(bucket) end from unnest(array[{','.join(_STATED_BUCKETS)}]) paid(bucket))"
+
 _LAST_CHOICE: dict[SuggestedField, tuple[str, tuple[str, ...]]] = {
     "category": (
         f"case when {_DGII}->>'category_suggested' is distinct from 'true'"
@@ -111,6 +120,8 @@ _LAST_CHOICE: dict[SuggestedField, tuple[str, tuple[str, ...]]] = {
         ("category",),
     ),
     "payment_method": (f"{_DGII}->>'payment_method'", ("payment_method",)),
+    "income_type": (f"{_DGII}->>'income_type'", ("income_type",)),
+    "sale_payment": (_SALE_PAYMENT, _SALE_BUCKETS),
     "amount_side": (
         f"case when {_typed_alone('services_amount', 'goods_amount')} then 'services'"
         f" when {_typed_alone('goods_amount', 'services_amount')} then 'goods' end",
@@ -133,6 +144,10 @@ def last_choices(
 
     def newest(field: SuggestedField) -> str:
         value, dated_by = _LAST_CHOICE[field]
+        form = SALE.form if field in ("income_type", "sale_payment") else PURCHASE.form
+        buyer = (
+            "" if field == "income_type" else " and other.business_rnc=me.business_rnc"
+        )
         changed = " or ".join(
             f"(r.after_dgii->>'{name}') is distinct from (r.before_dgii->>'{name}')"
             for name in dated_by
@@ -141,7 +156,7 @@ def last_choices(
             f"(select '{field}' as field,{value} as value"
             " from public.financial_import_events me"
             " join public.financial_import_events other"
-            " on other.owner_space_id=me.owner_space_id and other.business_rnc=me.business_rnc"
+            f" on other.owner_space_id=me.owner_space_id{buyer}"
             " left join lateral ("
             "   select r.created_at as chosen_at from public.business_draft_revisions r"
             "   where r.space_id=other.owner_space_id and r.draft_id=other.id"
@@ -150,8 +165,9 @@ def last_choices(
             " ) choice on true"
             " where me.id=%s and me.owner_space_id=%s and other.id<>me.id"
             f" and {listed_event('other')} and other.state in ('open','accepting','accepted')"
-            f" and {_DGII}->>'form'='606'"
-            f" and {value} is not null"
+            f" and {_DGII}->>'form'='{form}'"
+            + (" and choice.chosen_at is not null" if field in ("income_type", "sale_payment") else "")
+            + f" and {value} is not null"
             " order by choice.chosen_at desc nulls last,other.id limit 1)"
         )
 

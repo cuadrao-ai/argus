@@ -25,6 +25,7 @@ from argus.domain.business.document_money import (
     DocumentMoney,
     money_totals,
 )
+from argus.domain.business.document_type import PURCHASE, SALE
 from argus.domain.business.ledger import business_day
 from argus.domain.business.reporting import (
     FiscalAmount,
@@ -253,8 +254,15 @@ def report_columns(
     )
 
 
-def dgii_export_form(families: tuple[Family, ...]) -> Literal["606"] | None:
-    return "606" if families == ("purchase",) else None
+def dgii_export_form(families: tuple[Family, ...]) -> Literal["606", "607"] | None:
+    return next(
+        (
+            direction.form
+            for direction in (PURCHASE, SALE)
+            if families == (direction.family,)
+        ),
+        None,
+    )
 
 
 class ReportAnswer(Contract):
@@ -265,7 +273,8 @@ class ReportAnswer(Contract):
     columns: tuple[ReportColumn, ...]
     items: tuple[ReportRecord, ...]
     overview: ReportOverview = ReportOverview()
-    dgii_export_form: Literal["606"] | None
+    dgii_export_form: Literal["606"] | None = Field(json_schema_extra={"deprecated": True})
+    dgii_file_form: Literal["606", "607"] | None
     effective_sort: str = "date_desc"
     sort_unavailable_reason: str | None = None
     matching_count: int
@@ -797,8 +806,10 @@ def run_query(
     presentation = (
         request.presentation if isinstance(request, ReportRequestV2) else Presentation()
     )
+    form = dgii_export_form(request.filters.record_families)
     return ReportAnswer(
-        dgii_export_form=dgii_export_form(request.filters.record_families),
+        dgii_export_form=form if form == PURCHASE.form else None,
+        dgii_file_form=form,
         presentation=presentation,
         columns=report_columns(presentation, request.filters.record_families, country),
         excluded_personal=ExcludedPersonal(

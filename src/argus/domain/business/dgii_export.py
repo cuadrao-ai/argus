@@ -42,6 +42,7 @@ from argus.domain.business.dgii_validation import (
     is_credit,
     purchase_calculated,
     record_issues,
+    reportable_607,
     sale_client_basis,
     sale_credit_original,
 )
@@ -473,10 +474,11 @@ class LineAssessment:
     # legacy export fields continue to read only the manifest's issues.
     readiness_issues: tuple[dict, ...] | None = None
     sale_original: FiscalRecord | None = None
+    filing_excluded: bool = False
 
     @property
     def can_export(self) -> bool:
-        return self.issues is None
+        return not self.filing_excluded and self.issues is None
 
     @staticmethod
     def credit_adjustment(
@@ -659,9 +661,21 @@ def line_assessments(
         )
         for identifier, assessment in manifest_assessments(manifest, by_id).items():
             record = assessment.record
-            missing_ncf = not (
+            number = normalized_ncf(
                 fact_value(record, "ecf") or fact_value(record, "ncf")
             )
+            if (
+                fiscal_form(record) == SALE.form
+                and number
+                and (
+                    not reportable_607(number)
+                    or consumer_final(number)
+                    and not client_required(number, record.amount)
+                )
+            ):
+                verdicts[identifier] = replace(assessment, filing_excluded=True)
+                continue
+            missing_ncf = not (fact_value(record, "ecf") or fact_value(record, "ncf"))
             if assessment.issues is not None and (
                 missing_ncf or not declarable(record.currency)
             ):

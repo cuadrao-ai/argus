@@ -342,7 +342,7 @@ def approve(
             else "expense"
         )
         shown = (
-            request.suggestions if isinstance(request, ApproveExpense) else None
+            request.suggestions if isinstance(request, (ApproveExpense, ApproveIncome)) else None
         ) or DeclarationSuggestions()
         if isinstance(requested, ListoItem):
             shown = None
