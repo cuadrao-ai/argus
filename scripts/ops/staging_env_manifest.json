@@ -221,7 +221,7 @@
           "kind": "plain",
           "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -558,8 +558,7 @@
           "kind": "generated",
           "b64_bytes": 32,
           "production": {
-            "enter": "the production ingestion encryption key (32 bytes, URL-safe base64), shared with the document worker",
-            "optional": true
+            "enter": "the production ingestion encryption key (32 bytes, URL-safe base64), shared with the document worker"
           },
           "local": {
             "enter": "the selected local store",
@@ -1153,8 +1152,7 @@
           "kind": "secret",
           "keep_current": true,
           "production": {
-            "enter": "the same CUADRAO_INGESTION_SECRET_KEY as the production API when replies are enabled",
-            "optional": true
+            "enter": "the same CUADRAO_INGESTION_SECRET_KEY as the production API when intake is enabled"
           }
         },
         {

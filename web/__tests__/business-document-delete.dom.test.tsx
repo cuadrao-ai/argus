@@ -15,7 +15,8 @@ const cleanups: (() => Promise<void>)[] = [];
 let restorePurged = false;
 // The Bandeja label the dossier serves; undefined leaves the sample's own.
 let dossierLabel: "needs_attention" | null | undefined;
-afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); document.body.innerHTML = ""; restorePurged = false; dossierLabel = undefined; });
+afterEach(async () => { while (cleanups.length) await cleanups.pop()!();
+  (await import("@/components/business-app/foundation/toasts")).clearToasts(); document.body.innerHTML = ""; restorePurged = false; dossierLabel = undefined; });
 
 async function mount(role: "owner" | "admin" | "editor" | "viewer" = "owner", failFirst = false, noteCount = 0, deletedDossier = false, extra: (rows: { ready: ReceiptDetail; blurry: ReceiptDetail }) => ReceiptDetail[] = () => [], readingOff = false, typedNotes = false) {
   window.history.replaceState(null, "", "/biz");
@@ -25,6 +26,7 @@ async function mount(role: "owner" | "admin" | "editor" | "viewer" = "owner", fa
   const { I18nextProvider } = await import("react-i18next");
   const spanish = (await import("@/public/locales/es-419/common.json")).default;
   const { BusinessWorkspaceProvider, useBusiness } = await import("@/components/business-app/BusinessWorkspace");
+  const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const BusinessPanel = (await import("@/components/business-app/BusinessPanel")).default;
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
@@ -108,7 +110,7 @@ async function mount(role: "owner" | "admin" | "editor" | "viewer" = "owner", fa
   function Probe() { api = useBusiness(); return <BusinessPanel />; }
   const host = document.createElement("div"); document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><BusinessWorkspaceProvider source={source}><Probe /></BusinessWorkspaceProvider></BusinessConsentTestProvider></I18nextProvider>); });
+  await act(async () => { root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><ToastBoundary><BusinessWorkspaceProvider source={source}><Probe /></BusinessWorkspaceProvider></ToastBoundary></BusinessConsentTestProvider></I18nextProvider>); });
   cleanups.push(async () => { await act(async () => root.unmount()); host.remove(); setChosenGrant(null); });
   const wait = async (done: () => boolean) => {
     for (let i = 0; i < 80; i++) { await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); }); if (done()) return; }
@@ -301,7 +303,7 @@ test("Eliminados uses the server count, lists provenance and restores with a Ver
   await page.click(page.button("Restaurar", row));
   await page.wait(() => !document.querySelector('[data-testid="deleted-document-row"]'));
   assert.deepEqual(page.restores, ["deleted"]);
-  assert.match(document.body.textContent ?? "", /Documento restaurado en la Bandeja/);
+  assert.match(document.body.textContent ?? "", /Documento restaurado en la Bandeja\./);
   await page.click(document.getElementById("reception-tab-all"));
   await page.wait(() => !!document.querySelector('button[aria-label="Eliminar Documento eliminado"]'));
   await page.click(page.button("Ver"));
@@ -550,7 +552,7 @@ test("Borrar definitivamente asks without Estado, retries its key and leaves no 
   assert.equal(page.purges.length, 2);
   assert.equal(page.purges[0].key, page.purges[1].key);
   assert.equal(page.purges[0].id, "deleted");
-  assert.match(document.body.textContent ?? "", /Documento borrado definitivamente/);
+  assert.match(document.body.textContent ?? "", /Documento borrado definitivamente\./);
   assert.ok(page.button("Deshacer") === null);
   assert.match(document.body.textContent ?? "", /Los documentos que elimines aparecerán aquí hasta que se borren definitivamente\./);
 });

@@ -41,6 +41,8 @@ SettledStatus = Literal["linked", "rejected", "captured", "failed"]
 RETRYABLE: frozenset[InboundStatus] = frozenset({"received", "failed"})
 # Code attempts get at most one reply per sender per Dominican calendar day.
 REPLY_DAY = ZoneInfo("America/Santo_Domingo")
+# A repeat is transport history, not a Business receipt source. SQL uses alias wa.
+BUSINESS_CAPTURE = "wa.status='captured' and not wa.capture_duplicate"
 UNLINKED_REPLY_RESERVED = "whatsapp_unlinked_reply_reserved"
 
 
@@ -73,6 +75,12 @@ class InboundRecord:
     received_at: datetime
     updated_at: datetime
     sender_link_id: str | None = None
+    download_saved: bool = False
+    capture_duplicate: bool = False
+
+    @property
+    def retryable(self) -> bool:
+        return self.status in RETRYABLE and not self.download_saved
 
 
 @dataclass(frozen=True)
@@ -394,6 +402,7 @@ class InMemoryWhatsAppStore:
                 claim_until=None,
                 updated_at=settled_at,
                 sender_link_id=link_id,
+                capture_duplicate=settlement.status == "captured" and settlement.duplicate,
             )
             if reply_failure is not None:
                 self.reply_failures.append(reply_failure)
@@ -458,6 +467,7 @@ class InMemoryWhatsAppStore:
                 record.connection_id
                 for record in self._inbound.values()
                 if record.status == "captured"
+                and not record.capture_duplicate
                 and record.connection_id is not None
                 and (row := self._connection(destination_owner_id, record.connection_id)) is not None
                 and isinstance(row.scope, BusinessSpace)

@@ -18,7 +18,7 @@ from argus.domain.business.accepted_dates import reader_date_reason
 from argus.domain.business.bandeja_group import ListoGap
 from argus.domain.business.contracts.facts import Unknown
 from argus.domain.business.dgii_606_rules import RULES
-from argus.domain.business.dgii_export import line_assessments
+from argus.domain.business.dgii_export import BLOCKER_REASON, line_assessments
 from argus.domain.business.dgii_line import ISSUE_REASON
 from argus.domain.business.missing_reasons import (
     DETAIL_MISSING,
@@ -26,7 +26,6 @@ from argus.domain.business.missing_reasons import (
     REGISTROS_WORDS,
 )
 from argus.domain.business.reporting_projection import (
-    BLOCKER_REASON,
     with_export_verdicts,
 )
 from argus.domain.business.reporting_query import ReportRecord
@@ -51,11 +50,7 @@ def words_at(language: str, path: str):
 
 
 def registros_codes() -> set[str]:
-    return {
-        code
-        for code, reason in REASONS.items()
-        if reason.words == f"{REGISTROS_WORDS}.{code}"
-    }
+    return {code for code, reason in REASONS.items() if not reason.bandeja_only}
 
 
 def judged(records, *, blockers: tuple[str, ...] = ()) -> ReportRecord:
@@ -95,6 +90,12 @@ def unread(subject, name: str):
     return replace(subject, facts=facts.model_copy(update={"fiscal": fiscal}))
 
 
+def mismatched_sale():
+    subject = sale(income_type="1", paid=True)
+    declaration = subject.declaration.model_copy(update={"cash": "1.00"})
+    return replace(subject, declaration=declaration)
+
+
 #: A record that makes the server send each word the rule table's cases do not.
 SENT = {
     "expense_type_missing": lambda: judged((without(table.record(), "category"),)),
@@ -107,6 +108,10 @@ SENT = {
     "missing_date": lambda: judged((unread(table.record(), "occurred_on"),)),
     "duplicate": lambda: judged((table.record(),), blockers=("possible_duplicate",)),
     "income_type_missing": lambda: registros((sale(income_type=None, paid=True),))[0],
+    "amounts_mismatch": lambda: registros((mismatched_sale(),))[0],
+    "missing_itbis": lambda: registros(
+        (unread(sale(income_type="1", paid=True), "itbis"),)
+    )[0],
 }
 
 
@@ -148,7 +153,11 @@ class TestTheRegistry:
 
     @pytest.mark.parametrize("language", LOCALES)
     def test_the_registros_words_hold_no_reason_the_registry_lacks(self, language):
-        assert set(words_at(language, REGISTROS_WORDS)) == registros_codes()
+        prefix = f"{REGISTROS_WORDS}."
+        paths = {REASONS[code].words for code in registros_codes()}
+        assert {prefix + key for key in words_at(language, REGISTROS_WORDS)} == {
+            path for path in paths if path.startswith(prefix)
+        }
 
     def test_every_registros_word_is_one_the_server_sends(self):
         assert sent_by_the_server() == registros_codes()
@@ -162,6 +171,14 @@ class TestTheRegistry:
     def test_the_server_reads_the_words_the_locale_holds(self):
         assert missing_reasons.words("missing_rnc", "es-419") == "Falta el RNC"
         assert missing_reasons.words("missing_rnc", "en") == "RNC is missing"
+
+    @pytest.mark.parametrize("language", LOCALES)
+    def test_export_reads_each_reason_at_its_registered_path(self, language):
+        generated = generate_records_file_words.locale_words(language)
+        for code in registros_codes():
+            path = REASONS[code].words
+            expected = words_at(language, path)
+            assert generated[path] == missing_reasons.words(code, language) == expected
 
 
 class TestADateTheBusinessAcceptsCanBeTooOldForItsNcf:

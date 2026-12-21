@@ -50,36 +50,8 @@ describe("synthetic Business fallback", () => {
     const route = syntheticRoute();
     await fulfillSyntheticBusinessFallback(route);
 
-    expect(route.responses).toHaveLength(1);
-    const answer = reportAnswerSchema.parse(route.responses[0]);
-    expect(answer).toEqual({
-      presentation: recordedAnswer.presentation,
-      default_presentation: recordedAnswer.default_presentation,
-      columns: recordedAnswer.columns,
-      items: [],
-      overview: { not_ready: 0, needs_review: 0, needs_fiscal_data: 0, ready_for_export: 0 },
-      effective_sort: "date_desc",
-      sort_unavailable_reason: null,
-      matching_count: 0,
-      page: 1,
-      page_size: 25,
-      page_count: 0,
-      totals: [],
-      fingerprint: "0".repeat(64),
-      captured_at: "2026-10-21T17:45:00Z",
-      resolved_period: { from_date: null, to_date: null, calendar: "America/Santo_Domingo" },
-      excluded_unknown_dates: 0,
-      excluded_personal: { income: 0, expense: 0 },
-      counterparties: [],
-      categories: [],
-      expense_types: recordedAnswer.expense_types,
-      coverage_notes: [
-        "records_only_evidence_separate",
-        "legal_cancellation_coverage_unavailable",
-        "source_document_subtype_may_be_unknown",
-        "counterparty_identity_requires_explicit_tax_id",
-      ],
-    });
+    expect(route.responses).toEqual([recordedAnswer]);
+    expect(reportAnswerSchema.safeParse(route.responses[0]).success).toBe(true);
   });
 
   test("echoes valid pagination in a deterministic report", async () => {
@@ -90,7 +62,7 @@ describe("synthetic Business fallback", () => {
     await fulfillSyntheticBusinessFallback(second);
 
     expect(first.responses).toEqual(second.responses);
-    expect(reportAnswerSchema.parse(first.responses[0])).toMatchObject({ page: 3, page_size: 50, page_count: 0, items: [] });
+    expect(first.responses).toEqual([{ ...recordedAnswer, page: 3, page_size: 50 }]);
   });
 
   test.each([...BUSINESS_GUIDE_CARD_IDS])("returns the dismissed state for the known guide card %s", async (card) => {

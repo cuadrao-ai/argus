@@ -48,9 +48,8 @@ def completion(faker, monkeypatch):  # noqa: ANN001, ANN201
         "preparation_job": {"attempt_id": faker.uuid4()},
     }
     service = actions_module.BusinessActions(None, None)
-    monkeypatch.setattr(service, "_attachment_context", lambda *args: (None, None))
+    monkeypatch.setattr(service, "_attachment_write", lambda *args: nullcontext((None, tx)))
     monkeypatch.setattr(service, "_attachment_row", lambda *args: row)
-    monkeypatch.setattr(actions_module, "transaction", lambda *args: nullcontext(tx))
     standings = {event.id: replace(LISTO, draft_id=event.id, version=event.version)}
     monkeypatch.setattr(listos, "draft_standings", lambda *args: standings)
     arguments = {
@@ -68,7 +67,7 @@ def completion(faker, monkeypatch):  # noqa: ANN001, ANN201
     )
 
 
-@pytest.mark.parametrize("repeated,expected", [(False, "listo"), (True, "attention")])
+@pytest.mark.parametrize("repeated,expected", [(None, "listo"), ("open", "attention")])
 def test_completion_persists_the_group_after_duplicate_checks(completion, repeated, expected):  # noqa: ANN001, ANN201
     rig = completion
     rig.standings[rig.event.id] = replace(rig.standings[rig.event.id], repeated=repeated)
@@ -107,7 +106,7 @@ def test_stale_completion_cannot_stamp_later_facts(completion, race):  # noqa: A
 def test_replayed_completion_keeps_the_original_group(completion):  # noqa: ANN001, ANN201
     rig = completion
     rig.service.complete_attachment_read(**rig.arguments)
-    rig.standings[rig.event.id] = replace(rig.standings[rig.event.id], repeated=True)
+    rig.standings[rig.event.id] = replace(rig.standings[rig.event.id], repeated="open")
 
     rig.service.complete_attachment_read(**rig.arguments)
 

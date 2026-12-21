@@ -1,6 +1,6 @@
 """On real Postgres, a held WhatsApp file whose read was refused waits as
 ``read_failed``, which Archivos sin negocio shows as «No se pudo leer» (#2562).
-It never waits as «Sin RNC del comprador» and is never placed by an RNC it
+It never waits as «El documento no trae RNC del comprador» and is never placed by an RNC it
 shows. The WhatsApp reply stays as approved."""
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from tests.document_extractor_support import start_request
 from tests.document_reads_support import read_receipt
 from tests.ingestion import whatsapp_cases as cases
 from tests.ingestion.whatsapp_support import ALICE_PHONE, RECEIPT_PNG
-from tests.test_whatsapp_intake_postgres import _worker
+from tests.test_whatsapp_intake_postgres import _counts, _worker
 from tests.test_whatsapp_reactions_postgres import _second_business, _send
 from tests.test_whatsapp_receipt_read_postgres import (
     _rig,
@@ -116,6 +116,7 @@ async def test_a_held_file_with_nothing_to_read_waits_as_read_failed(
     actions, users, monkeypatch, kind  # noqa: ANN001
 ):
     world, extractor = _rig(actions, users)
+    extractor.buyer_rnc = None
     _second_business(world, monkeypatch)
     screen = _file()
     _reader(extractor, monkeypatch, {screen: kind})
@@ -131,7 +132,7 @@ async def test_a_held_file_with_nothing_to_read_waits_as_read_failed(
     [body] = await _reply(world)
     assert body.splitlines() == [
         "Recibimos 3 facturas, gracias.",
-        "3 quedaron sin negocio. Te esperan en Cuadrao.",
+        "📌  3 quedaron sin negocio. Te esperan en Cuadrao.",
     ]
 
 
@@ -156,32 +157,55 @@ async def test_a_read_with_nothing_to_read_is_not_placed_by_the_rnc_it_names(
     [body] = await _reply(world)
     assert body.splitlines() == [
         "Recibimos tu factura, gracias.",
-        "1 quedó sin negocio. Te espera en Cuadrao.",
+        "📌  1 quedó sin negocio. Te espera en Cuadrao.",
     ]
 
 
 @pytest.mark.asyncio
-async def test_the_only_business_keeps_a_file_it_cannot_read(
+async def test_a_file_the_only_business_cannot_read_waits_with_its_sender(
     actions, users, monkeypatch  # noqa: ANN001
 ):
     world, extractor = _rig(actions, users)
     screen = _file()
-    _reader(extractor, monkeypatch, {screen: "unreadable"})
+    _reader(extractor, monkeypatch, {screen: "unreadable"}, buyer=extractor.buyer_rnc)
 
     [connection_id] = await _forward(world, screen)
 
-    assert held_files(world.documents.store).list_for_user(world.alice) == []
-    draft = world.documents.store.draft(user_id=world.alice, connection_id=connection_id)
-    assert (draft.status, draft.error_code) == ("needs_attention", "unreadable_document")
-    with world.documents.business_actions.authority.pool.connection() as db:
-        [business] = db.execute(
-            "select s.name from public.financial_source_connections c"
-            " join public.spaces s on s.id=c.owner_space_id where c.id=%s",
-            (connection_id,),
-        ).fetchone()
+    [row] = held_files(world.documents.store).list_for_user(world.alice)
+    assert (row.connection_id, row.state, row.reason) == (
+        connection_id,
+        "held",
+        "read_failed",
+    )
+    assert world.captures(world.alice) == [connection_id]
     [body] = await _reply(world)
     assert body.splitlines() == [
         "Recibimos tu factura, gracias.",
-        "Ya está en la Bandeja:",
-        f"• {business}: 1",
+        "📌  1 quedó sin negocio. Te espera en Cuadrao.",
     ]
+
+
+@pytest.mark.asyncio
+async def test_business_closes_between_claim_and_send(actions, users):  # noqa: ANN001
+    world, _ = _rig(actions, users)
+    pool = world.documents.business_actions.authority.pool
+    await _forward(world, _file())
+    space = world.business(world.alice).space_id
+    groups = world.store.reply_groups
+    world.clock.now += timedelta(minutes=1)
+    attempt = groups.claim(now=world.clock.now, limit=10)
+    assert len(attempt.outcomes.businesses) == 1
+    with pool.connection() as db:
+        db.execute("update public.spaces set closed_at=now() where id=%s", (space,))
+    assert not groups.authorized(attempt, now=world.clock.now)
+    # A different worker claims the refreshed group after a restart.
+    restarted = type(groups)(pool)
+    fresh = restarted.claim(now=world.clock.now, limit=10)
+    assert restarted.authorized(fresh, now=world.clock.now)
+    assert fresh.outcomes.held == 0
+    assert fresh.outcomes.businesses == (("", 1),)
+    # The file was placed, but a now-inaccessible Business name stays private.
+    assert "1 negocio más" in world.intake.reply_codec.payload(fresh)["text"]["body"]
+    restarted.finish(fresh, now=world.clock.now, outcome="sent")
+    assert restarted.claim(now=world.clock.now, limit=10) is None
+    assert not _counts(pool, world)

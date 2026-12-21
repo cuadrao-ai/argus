@@ -124,7 +124,9 @@ def _review(world, draft: str, body: dict, headers: dict):  # noqa: ANN001, ANN2
     )
 
 
-def registros_export(world, family: str, mode: str, columns: list[str], *, fmt: str = "csv"):  # noqa: ANN001, ANN201
+def registros_export(
+    world, family: str, mode: str, columns: list[str], *, fmt: str = "csv"
+):  # noqa: ANN001, ANN201
     return world.client.post(
         f"{API}/business/reports/export",
         json={
@@ -156,12 +158,6 @@ def table_file(world, family: str) -> list[dict[str, str]]:  # noqa: ANN001
             world, family, "table", ["date", "fiscal_number", "gross_amount", "stage"]
         )
     )
-
-
-def assert_sales_dgii_refused(world) -> None:  # noqa: ANN001
-    answer = registros_export(world, "sale", "dgii", [])
-    assert answer.status_code == 422, answer.text
-    assert answer.json()["code"] == "business_export_dgii_sales_unavailable"
 
 
 def _known(values: dict) -> dict:

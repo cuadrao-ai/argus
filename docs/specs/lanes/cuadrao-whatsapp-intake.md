@@ -82,46 +82,51 @@ answers 429 `too_many_requests`.
 
 The webhook is `POST /api/v1/webhooks/whatsapp`. It accepts a body of at most
 512 KiB with a valid `X-Hub-Signature-256`, and it keeps only messages sent to
-the configured `CUADRAO_WHATSAPP_NUMBER_ID`. It answers 200 only after every
-message in the delivery is settled. Otherwise it answers 503
-`whatsapp_webhook_retry`, and WhatsApp delivers again.
+the configured `CUADRAO_WHATSAPP_NUMBER_ID`. It answers 200 once the delivery's
+decisions and sealed download work are saved in one transaction. If the
+delivery cannot commit, it answers 503 `whatsapp_webhook_retry` so it can be
+delivered again. The worker downloads saved files and retries temporary
+failures without another webhook delivery.
 
 | The message | What Cuadrao does |
 | --- | --- |
 | Any message from a number with no active link | Settles it with no download, no read and no file. A code-shaped text tries to link (above). |
 | Text, or a type other than image and document, from a linked number | Settles it as `rejected`. The sender gets the guidance reply (below). |
 | An image or document from a linked number that is not JPEG, PNG or PDF | Settles it as `rejected` with `whatsapp_media_unsupported`, with no download. |
-| A JPEG, PNG or PDF from a linked number | Downloads it from the messaging provider, saves it, and places it (next section). A file over the document size limit, or one whose provider media link has expired, is not saved and is reported as not received. |
+| A JPEG, PNG or PDF from a linked number | Saves download work and wakes the documents worker. The worker rechecks the link, downloads and saves the file, then places it as described below. An over-limit or expired file is not saved and is reported as not received. |
 
 A caption is kept as the document's `source_text`. It never chooses a person or
 a Business. A file whose bytes the sender already has waiting, or that is
 already in one of their eligible Businesses, is a duplicate. A duplicate keeps
-the one existing file and starts no new read.
+the one existing file and starts no new read. Its private intake outcome does
+not change the existing file’s channel, sender, or Business list version.
 
 ## Where a file goes
 
-`DocumentsDestination` in `src/argus/api/whatsapp.py` decides by the number of
-eligible Businesses at capture.
+A new file waits privately; the number of eligible Businesses never routes it.
+If at least one can take it, it gets one read. `route_read` compares the
+buyer and issuer fiscal IDs against the eligible Businesses. A unique match
+assigns it through the existing landing; a file the Bandeja would label
+«No se pudo leer» never routes by a fiscal ID. Other results leave a reason.
 
-- **Exactly one.** The file goes straight to that Business's Bandeja, saved
-  under the Business custodian with the sender's grant. Its read runs under
-  that Business's reading setting and its daily and monthly read limits. A
-  Business over its limit shows the file as **Se lee mañana**, and `ReadResume`
-  reads it once the limit resets.
-- **Two or more.** The file is held. While the number stays linked, it gets one
-  read under the sender's held read count. `route_document` in
-  `src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
-  buyer RNC or cédula from that read with the sender's eligible Businesses
-  only. One match places the file and its read in that Business. A sale matches
-  the issuer's Business and a purchase matches the buyer's Business. A read the
-  Bandeja would label «No se pudo leer» is never placed by an RNC it shows. The
-  file waits as `read_failed`.
-- **None.** The file is held unread, with no read.
+The worker revisits waiting files on its existing minute. The same rule routes
+a saved read; a Business becoming eligible can also start an unread file.
+A connection shared by older messages is checked once. Each file can settle
+without rolling back another file's placement.
+Before a paid read, the document store looks for a saved read by source hash
+in eligible Businesses, including files first read after a web upload. A
+repeat uses that file without a new read, record or charge. If the saved
+match is first found after the call, the repeat refunds the sender's charge
+even when the Business is at its cap. If the Business copy is still unread,
+the same assignment path as a manual move places the saved read on that copy.
+A busy copy leaves the original held for a re-check, not stuck pending.
 
 ## Held files
 
 A held file is a private draft in the sender's own Personal partition, marked
-`whatsapp_held`, with one row in `whatsapp_held_files`. Row security lets a
+`whatsapp_held`, with one row in `whatsapp_held_files`. A queued read is
+`pending`, not held; the read finishes by assigning it or marking it held.
+The next-day budget retry moves from held to pending as it queues. Row security lets a
 person read only their own rows. A held draft makes no record and does not
 appear in the document list. The row's `reason` is one of these:
 
@@ -132,23 +137,32 @@ appear in the document list. The row's `reason` is one of these:
 | `two_matches` | More than one eligible Business matches. |
 | `no_eligible_business` | The sender had no eligible Business, so the file was not read. |
 | `held_read_cap` | The held read count for the day is spent. The read runs again the next Santo Domingo day. |
-| `read_failed` | The read failed or found nothing to read, or the link ended before the read started. |
+| `read_failed` | The read failed or found nothing to read, the link ended before it started, or a matching Business copy is still busy. |
 
 The held read count allows `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` reads per
-person per Santo Domingo day (default 100). It counts only reads whose Business
-is unknown. `src/argus/domain/business/read_budget.py` owns it.
+person per Santo Domingo day (default 100). A read starts on the sender's
+count. In the automatic assignment transaction its charge moves to the
+Business, if there is capacity. At the Business limit the file still lands
+without taking the Business over its limit, and the sender retains the
+charge. An unassigned file stays on the sender's count. The same applies
+when a re-check places a file. `src/argus/domain/business/read_budget.py` owns
+both counts, the transfer and the repeat refund.
 
 The sender works with held files in the same WhatsApp settings panel
 (`web/components/settings/WhatsAppHeldFiles.tsx`):
 
 - `GET /api/v1/whatsapp/held-files` lists each waiting file with its reason,
-  arrival, expiry, media type and preview link. It also lists the eligible
+  time it became held, expiry, media type and preview link. Pending reads do not
+  appear or contribute to any held count. It also lists the eligible
   Businesses for the picker. It names no other Business.
 - `GET /api/v1/whatsapp/held-files/{held_id}/preview` returns the file. An
   unread photo comes back as a copy rebuilt without its metadata.
 - `POST /api/v1/whatsapp/held-files/{held_id}/assign` moves the file to a
   chosen Business through `DocumentsService.adopt`. It checks eligibility again
-  and refuses with 403 `business_permission_denied` when the sender lost it. A
+  and refuses with 403 `business_permission_denied` when the sender lost it.
+  The answer is immediate: the file leaves the held list, the Business shows
+  it as Leyendo…, and the document worker lands it after the answer
+  (`land` in `src/argus/domain/ingestion/whatsapp/landing.py`). A
   file that was read keeps that read and is never read again. When the
   Business has reads left today, the read moves from the held count to the
   Business count. When the Business is at its limit, the read stays on the held
@@ -156,7 +170,7 @@ The sender works with held files in the same WhatsApp settings panel
   unread file starts one read in the Business.
 
 A held file that nobody assigns is erased, objects included, `PURGE_AFTER`
-after it arrived. `PURGE_AFTER` is seven days, in
+after it became held. `PURGE_AFTER` is seven days, in
 `src/argus/domain/business/contracts/deletion.py`.
 
 After the person unlinks, their held files stay until they assign them or the
@@ -174,8 +188,17 @@ conversation. No reply carries a link. The words live in `REPLIES` in
 `src/argus/domain/ingestion/whatsapp/replies.py`. Replies go out only while
 `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` is on.
 
-- **A new file.** The webhook marks the message as read. That is the only
-  thing the API sends for a file.
+- **Blue checks.** After the webhook commits, the worker marks a sender's
+  settled message before their first reaction in the pass. At pass end it
+  marks the newest settled message if newer or if there was no reaction.
+  This covers earlier messages, even rejected files and repeats. At most two
+  marks per sender per actual pass; a time cap or retry can split a forward.
+  Admission-rejected media is acknowledged without fetching it.
+- **File reactions.** 👀 means pending, 📌 means held without a Business, and
+  ✅ means placed in a Business, even if its landing is still finishing.
+  Reactions advance inside the service window. Repeats get no reaction; a repeat
+  found during reading clears any earlier reaction. Each file keeps its own
+  state; there is no album detection.
 - **Linking.** A linked number hears `linked`. A code that cannot link hears
   `whatsapp_link_code_invalid`. Each number gets at most one of these per Santo
   Domingo day. Any other message from an unlinked number gets no reply.
@@ -187,7 +210,8 @@ conversation. No reply carries a link. The words live in `REPLIES` in
   The reply then says how many files arrived, how many are in each Business's
   Bandeja (up to five Businesses by name), how many wait without a Business,
   how many were duplicates, which ones could not be received, how many will be
-  read tomorrow, and how many are still being read.
+  read tomorrow, and how many are still being read. The summary separates its
+  sections with a blank line unless the whole reply is one or two lines.
 - **Daily limit.** A reply that reports a file that was not received counts
   toward `CUADRAO_WHATSAPP_REPLY_DAILY_LIMIT` per sender per UTC day (default
   10). The last allowed one says that no more such notices go out that day.
@@ -205,16 +229,18 @@ A receipt that reaches a Business gets one Actividad row: an upload by the
 person linked to the sending number, with the WhatsApp channel after the
 action. The row is written in the transaction that publishes the receipt in
 the Business (`record_whatsapp_upload` in
-`src/argus/domain/business/transactions.py`). That is the settlement of a
-direct capture, or the routing or assignment of a held file. A redelivery, a
+`src/argus/domain/business/transactions.py`). That is the routing or assignment of a held file. A redelivery, a
 receipt the Business already holds, a refused message and a file still held
 privately add no row.
 
 ## While WhatsApp is off
 
 `CUADRAO_WHATSAPP_INTAKE_ENABLED` is the one switch, and it is `false` by
-default. Intake also needs every WhatsApp credential, the document surface and
-document extraction. While intake is off:
+default. Intake also needs every WhatsApp credential, the document surface,
+document extraction and a valid ingestion sealing key shared by the API and
+document worker, even with replies off. If the key is unavailable, intake
+behaves as off and startup and internal readiness report it. Ordinary document
+reads keep running. While intake is off:
 
 - The webhook and every signed-in WhatsApp route answer 404
   `whatsapp_unavailable`, except `DELETE /api/v1/whatsapp/link`.
@@ -237,7 +263,8 @@ document extraction. While intake is off:
 | Held files and their expiry | `src/argus/domain/ingestion/whatsapp/held.py` |
 | Held read count and hand-over | `src/argus/domain/business/read_budget.py` |
 | Assignment, and routing after a held read | `DocumentsService` in `src/argus/domain/ingestion/documents/service.py` |
+| Landing of an assigned file | `src/argus/domain/ingestion/whatsapp/landing.py`. The only mark that a landing is owed is the Business file as the assignment staged it (`OWED` in `whatsapp/held.py`). No time limit ends it: the worker tries an owed landing on each pass until it commits |
 | Reply words | `src/argus/domain/ingestion/whatsapp/replies.py` |
 | Reply grouping | `src/argus/domain/ingestion/whatsapp/reply_groups.py` and `reply_groups_postgres.py` |
-| Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py` |
+| Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py`; re-check in `workflows/held_recheck.py` |
 | Settings panel | `web/components/settings/WhatsAppLinkModal.tsx` and `WhatsAppHeldFiles.tsx` |

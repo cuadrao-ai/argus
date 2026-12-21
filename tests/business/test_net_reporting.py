@@ -3,6 +3,8 @@ from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
 
+import pytest
+from argus.domain.business.amount_inheritance import inherit_amounts
 from argus.domain.business.contracts.facts import (
     BusinessFacts,
     FiscalFacts,
@@ -16,18 +18,23 @@ from argus.domain.business.month_close import (
     money_of,
     project_documents,
     read_fiscal,
+    to_minor,
 )
+from argus.domain.business.receipt_amounts import read_amount_facts
 from argus.domain.business.reporting import ReportRow
 from argus.domain.business.reporting_file import _table_cell
 from argus.domain.business.reporting_preferences import Presentation
 from argus.domain.business.reporting_projection import project
 from argus.domain.business.reporting_store import RecordedRecord
+from argus.domain.ingestion.documents.models import ReceiptDetails
 
 from tests.business import month_rows
+from tests.business.split_cases import DAY, declared, following
 from tests.business.test_business_export import activity
 from tests.business.test_business_reporting_query import record, run
 from tests.business.test_month_close import document
-from tests.dgii.test_packet import practice_records
+from tests.dgii import test_606_rule_table as table
+from tests.dgii.test_packet import packet, practice_records
 
 
 def known(value):
@@ -220,9 +227,43 @@ def test_legacy_activity_total_keeps_read_tip_when_fact_total_is_unknown():
     assert projected.total_minor == 128000
 
 
-def test_report_keeps_exact_subcent_net_without_breaking_totals():
-    answer = run([record(net_amount="170.425")])
-    net = next(total for total in answer.totals if total.basis == "document_net_family_amount")
-    assert net.amount is None
-    assert net.unsupported_count == 1
-    assert not net.complete
+@pytest.mark.parametrize(
+    ("raw", "rounded"),
+    [
+        ("170.425", "170.43"),
+        ("-1.005", "-1.01"),
+        ("1.00499999999999999999999999999", "1.00"),
+    ],
+)
+def test_report_keeps_exact_subcent_net_and_counts_it_half_up(raw, rounded):
+    answer = run([record(net_amount=raw)])
+    net = next(t for t in answer.totals if t.basis == "document_net_family_amount")
+    assert answer.items[0].net_amount == raw
+    assert (net.amount, net.unsupported_count, net.complete) == (rounded, 0, True)
+
+
+def test_month_close_rounds_to_the_currency_minor_unit():
+    assert to_minor("15.125", "DOP") == 1513
+    assert to_minor("15.5", "JPY") == 16
+    assert to_minor("15.1245", "BHD") == 15125
+
+
+def test_read_subtotal_rounds_the_same_in_bienes_registros_inicio_and_the_606():
+    purchase = table.record(base="15.12", itbis="0.00", occurred=DAY)
+    read = read_amount_facts(ReceiptDetails(subtotal="15.125"), table.SOURCE)
+    facts = purchase.facts.model_copy(update=read)
+    declaration = inherit_amounts(
+        facts, declared(facts, category="09", payment_method="01"), (), following("goods")
+    )
+    records = (replace(purchase, facts=facts, declaration=declaration),)
+
+    _, rows = month_rows.rows(records)
+    report = run(rows)
+    net = next(t for t in report.totals if t.basis == "document_net_family_amount")
+    goods = next(t for t in report.fiscal_totals if t.basis == "goods")
+    month = month_rows.block(month_rows.inicio(records, "2026-09"))
+    [line] = packet(records).rows["606"]
+
+    assert facts.net_amount.value == report.items[0].net_amount == "15.125"
+    assert net.amount == goods.amount == month["expense_before_itbis"] == "15.13"
+    assert line[7:10] == ("", "15.13", "15.13")

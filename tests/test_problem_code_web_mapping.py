@@ -20,8 +20,9 @@ outside the scope, such as the import reconciler.
 
 The web side runs web/__tests__/fixtures/problem-code-owners.ts, which reads the
 TypeScript AST. A web place is a source file that reads the code as a literal (map
-key, case, comparison, call argument, list member, named constant), or one locale
-key family read through a template key such as ``business.dgii.error.${code}``.
+key, case, comparison, call argument, list member, named constant), a locale
+key family read through a template key such as ``business.dgii.error.${code}``,
+or the generated ``reason_paths`` map that ``rowSaveFailure`` reads.
 """
 
 from __future__ import annotations
@@ -36,6 +37,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from argus.domain.business.missing_reasons import REASONS
+
+from scripts import generate_records_file_words
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -88,7 +92,6 @@ PINNED: dict[str, str] = {
     "business_draft_reference_invalid": "action plans: no web words yet",
     "business_export_column_unavailable": "Registros export file: no web words yet",
     "business_export_currency_required": "Registros export file: no web words yet",
-    "business_export_dgii_sales_unavailable": "Registros export file: no web words yet",
     "business_export_family_required": "Registros export file: no web words yet",
     "business_export_unavailable": "export download: no web words yet",
     "business_fact_provenance_invalid": "record draft edits and owner questions: no web words yet",
@@ -389,7 +392,13 @@ def web_owners(codes: list[str]) -> dict[str, list[str]]:
         text=True,
         check=True,
     )
-    return json.loads(result.stdout)
+    owners: dict[str, list[str]] = json.loads(result.stdout)
+    generated = generate_records_file_words.TARGET
+    reason_paths = json.loads(generated.read_text(encoding="utf-8"))["reason_paths"]
+    assert reason_paths == {code: reason.words for code, reason in REASONS.items()}
+    for code in set(codes).intersection(reason_paths):
+        owners.setdefault(code, []).append(f"{generated.name}:reason_paths")
+    return owners
 
 
 @pytest.fixture(scope="module")

@@ -36,6 +36,7 @@ from argus.domain.business.dgii_validation import (
     declarable,
     fact_value,
 )
+from argus.domain.business.document_type import PURCHASE
 from argus.domain.business.export import spreadsheet_cell
 from argus.domain.business.fiscal_identity import identity_digits
 from argus.domain.business.month_close import unreviewed_in_month
@@ -87,11 +88,6 @@ _DGII_TEXT = frozenset(
 )
 _DGII_DATES = frozenset({"occurred_on", "paid_on", "withheld_on"})
 _SPLIT_DATES = frozenset({"occurred_on", "paid_on"})
-_PURCHASE_HEADERS = tuple(
-    f"{label} ({part})" if name in _SPLIT_DATES else label
-    for name, label in COLUMNS["606"]
-    for part in (("AAAAMM", "DD") if name in _SPLIT_DATES else (None,))
-)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CSV = "text/csv; charset=utf-8"
 
@@ -169,7 +165,7 @@ class RncSupplier(Contract):
 
 
 class DgiiExport(Contract):
-    form: Literal["606"]
+    form: Literal["606", "607"]
     #: The one currency the form states; Revisar shows its pending records.
     currency: str = DECLARABLE_CURRENCY
     record_count: int
@@ -650,10 +646,10 @@ def _xlsx(
     return output.getvalue()
 
 
-def _dgii_cell(name: str, value: str) -> Cell:
+def _dgii_cell(name: str, value: str, *, purchase: bool) -> Cell:
     if value == "":
-        return Decimal(0) if name in REQUIRED_ZERO_606 else None
-    if name in TOOL_LABELS:
+        return Decimal(0) if purchase and name in REQUIRED_ZERO_606 else None
+    if purchase and name in TOOL_LABELS:
         return TOOL_LABELS[name][value]
     if name in _DGII_TEXT or name in _DGII_DATES:
         return value
@@ -672,9 +668,15 @@ def build_file(
     if choice.mode == "dgii":
         form = dgii_export_form(request.filters.record_families)
         if form is None:
-            raise ActionError("invalid_input", "business_export_dgii_sales_unavailable")
+            raise ActionError("invalid_input", "business_export_family_required")
         columns = COLUMNS[form]
-        headers = _PURCHASE_HEADERS
+        purchase = form == PURCHASE.form
+        split_dates = _SPLIT_DATES if purchase else frozenset()
+        headers = tuple(
+            f"{label} ({part})" if name in split_dates else label
+            for name, label in columns
+            for part in (("AAAAMM", "DD") if name in split_dates else (None,))
+        )
         records = _dgii_records(source, _dgii_selection(source, request))
         rows = [
             [
@@ -682,14 +684,14 @@ def build_file(
                 for (name, _), value in zip(columns, line_values(record), strict=True)
                 for cell in (
                     (value[:6] or None, value[6:] or None)
-                    if name in _SPLIT_DATES
-                    else (_dgii_cell(name, value),)
+                    if name in split_dates
+                    else (_dgii_cell(name, value, purchase=purchase),)
                 )
             ]
             for record in records
         ]
         dates = [record.occurred_on for record in records]
-        sheet = "606"
+        sheet = form
     else:
         selected = _with_currencies(request, choice.currencies)
         if selected is None:

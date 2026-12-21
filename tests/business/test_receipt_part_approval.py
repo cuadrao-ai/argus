@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from argus.domain.business.actions import approval, listos
 from argus.domain.business.authority import ActionError
-from argus.domain.business.bandeja_group import CONFIRMABLE
+from argus.domain.business.bandeja_group import RULE
 from argus.domain.business.contracts.dossier import BandejaStanding, ReceiptPart
 from argus.domain.business.contracts.facts import BusinessFacts, Known
 
@@ -35,7 +35,9 @@ def listed(monkeypatch: pytest.MonkeyPatch):
 
     def view(second: str) -> None:
         record = SimpleNamespace(
-            blockers=(),
+            approval_available=second == "read",
+            review_state="open",
+            confirmable=(),
             parts=(_part("read"), _part(second)),
             facts=BusinessFacts(
                 kind=Known(value="expense", origin="extracted", source_ids=(uuid4(),))
@@ -69,12 +71,11 @@ def test_no_accept_takes_a_joined_record_before_its_one_read_lands(listed, secon
 
     with pytest.raises(ActionError) as refused:
         approval._reviewed_facts(
-            None, uuid4(), 1, "expense", accept_gaps=tuple(CONFIRMABLE)
+            None, uuid4(), 1, "expense", accept_gaps=tuple(row.reason for row in RULE)
         )
 
-    assert (refused.value.result.code, refused.value.result.gaps) == ("not_listo", (gap,))
-    # The web offers an accept over a gap only when every gap is confirmable.
-    assert gap not in CONFIRMABLE
+    result = refused.value.result
+    assert (result.code, result.gaps, result.confirmable) == ("not_listo", (gap,), ())
 
 
 def test_a_joined_record_whose_read_landed_is_accepted(listed):

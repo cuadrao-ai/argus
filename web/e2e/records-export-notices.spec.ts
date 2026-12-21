@@ -1,18 +1,18 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createBusinessReportHttpFixture } from "../__tests__/fixtures/business-report-http-fixture";
 import { fulfillAcceptedBusinessConsent, installBreakpointFixture, type Language, type Theme } from "./support/breakpoint-fixture";
 import { fulfillSyntheticBusinessFallback } from "./support/synthetic-business-fallback";
 
-async function open606(page: Page, theme: Theme = "light") {
+async function open606(page: Page, theme: Theme = "light", sale = false) {
   const fixture = createBusinessReportHttpFixture();
   fixture.controls.bandejaCount = 3;
-  const purchases = fixture.records.filter((row) => row.family === "purchase");
+  const purchases = fixture.records.filter((row) => row.family === (sale ? "sale" : "purchase"));
   purchases.forEach((row) => { row.currency = "DOP"; row.fiscal_data = "complete"; row.stage = "ready_for_export"; });
   purchases[0].fiscal_data = "missing";
   purchases[0].ready = false;
-  purchases[0].missing = ["expense_type_missing"];
+  purchases[0].missing = [sale ? "income_type_missing" : "expense_type_missing"];
   purchases[0].stage = "needs_fiscal_data";
   purchases[1].currency = "USD";
   fixture.controls.rncSuppliers = Array.from({ length: 12 }, (_, index) => ({
@@ -22,11 +22,25 @@ async function open606(page: Page, theme: Theme = "light") {
     status: index % 2 ? "rnc_unverified" : "rnc_inactive",
     record_count: 1,
   }));
+  if (sale) await page.addInitScript(() => { delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker; });
   await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
   await page.route("**/api/v1/business/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (/\/(reports\/|report-views(?:\/|$))/.test(path)) {
+      if (sale && process.env.DGII_607_EVIDENCE_DIR && path.endsWith("/reports/export")) {
+        const choice = request.postDataJSON() as { mode: string; format: "csv" | "xlsx" };
+        if (choice.mode === "dgii") {
+          const xlsx = choice.format === "xlsx";
+          return route.fulfill({
+            body: await readFile(join(process.env.DGII_607_EVIDENCE_DIR, `download-source.${choice.format}`)),
+            headers: {
+              "Content-Type": xlsx ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv; charset=utf-8",
+              "Content-Disposition": `attachment; filename="607.${choice.format}"`,
+            },
+          });
+        }
+      }
       const response = await fixture.request(request.url(), { method: request.method(), headers: request.headers(), body: request.postData() ?? undefined });
       return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) });
     }
@@ -34,13 +48,15 @@ async function open606(page: Page, theme: Theme = "light") {
   });
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.fallback() : route.abort("blockedbyclient"));
   await page.goto("/biz?view=transactions");
+  if (sale) await page.getByRole("tab", { name: "Ventas", exact: true }).click();
   await page.getByTestId("records-export").click();
   const download = page.getByTestId("records-export-download");
   await expect(download).toBeEnabled();
   const bandeja = page.getByTestId("records-export-bandeja-notice");
   await expect(page.getByTestId("records-export-mode-table").getByTestId("records-export-notices").locator(":scope > li")).toHaveText(["3 comprobantes de este período siguen en la Bandeja.Ver en Bandeja"]);
   await page.getByTestId("records-export-mode-dgii").getByRole("radio").check();
-  await expect(page.getByTestId("records-export-rnc-notice")).toBeVisible();
+  if (sale) await expect(page.getByTestId("records-export-rnc-notice")).toHaveCount(0);
+  else await expect(page.getByTestId("records-export-rnc-notice")).toBeVisible();
   await expect(page.getByTestId("records-export-mode-dgii")).toContainText("3 comprobantes de este período siguen en la Bandeja.");
   await expect(page.getByTestId("records-export-mode-table").getByTestId("records-export-notices")).toHaveCount(0);
   return { download, fixture, bandeja };
@@ -286,6 +302,47 @@ for (const width of [1440, 390]) {
       if (process.env.EVIDENCE_DIR) {
         await mkdir(process.env.EVIDENCE_DIR, { recursive: true });
         await page.screenshot({ path: join(process.env.EVIDENCE_DIR, `registros-${width}-${theme}-es-419.png`), fullPage: true, animations: "disabled" });
+      }
+    });
+  }
+}
+
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`607 shows the sales filing notices and opens sales review at ${viewport.width}px (${theme})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const { download } = await open606(page, theme, true);
+      await expect(page.getByTestId("records-export-mode-dgii")).toContainText("Formato DGII 607");
+      await expect(page.getByTestId("records-export-notices").locator(":scope > li").first()).toContainText("1 venta tiene datos fiscales pendientes y no se incluye.");
+      await expect(page.getByTestId("records-export-notices").locator(":scope > li").nth(1)).toContainText("1 venta en USD necesita tasa y no se incluye.");
+      await fullyVisible(download, page);
+      if (process.env.DGII_607_EVIDENCE_DIR) {
+        await mkdir(process.env.DGII_607_EVIDENCE_DIR, { recursive: true });
+        await page.screenshot({ path: join(process.env.DGII_607_EVIDENCE_DIR, `607-${viewport.width}-${theme}.png`), animations: "disabled" });
+      }
+      await page.getByRole("button", { name: "Revisar", exact: true }).click();
+      await expect(page.getByRole("tab", { name: "Ventas", exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByText("Datos fiscales: Faltan", { exact: true })).toBeVisible();
+      if (process.env.DGII_607_EVIDENCE_DIR && viewport.width === 1280 && theme === "light") {
+        await page.screenshot({ path: join(process.env.DGII_607_EVIDENCE_DIR, "607-review-ventas.png"), animations: "disabled" });
+        for (const format of ["xlsx", "csv"] as const) {
+          await page.getByTestId("records-export").click();
+          await page.getByTestId("records-export-mode-dgii").getByRole("radio").check();
+          if (format === "csv") await page.getByText("CSV", { exact: true }).click();
+          await expect(download).toBeEnabled();
+          const downloaded = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/reports/export"));
+          await download.click();
+          const response = await downloaded;
+          expect(response.ok()).toBe(true);
+          const body = await response.body();
+          const generated = await readFile(join(process.env.DGII_607_EVIDENCE_DIR, `download-source.${format}`));
+          if (format === "csv") {
+            const utf8 = (bytes: Buffer) => bytes.toString("utf8").replace(/^﻿/, "");
+            expect(utf8(body)).toEqual(utf8(generated));
+          } else expect(body).toEqual(generated);
+          await writeFile(join(process.env.DGII_607_EVIDENCE_DIR, `downloaded.${format}`), body);
+        }
       }
     });
   }

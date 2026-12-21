@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import string
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -22,6 +22,7 @@ MONEY_PATTERN = r"^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$"
 Money = Annotated[str, StringConstraints(pattern=MONEY_PATTERN)]
 #: The first amount the Money shape cannot hold.
 MONEY_LIMIT = Decimal("1000000000")
+_CENT = Decimal("0.01")
 
 _ASCII_UPPER = str.maketrans(string.ascii_lowercase, string.ascii_uppercase)
 _PRINTED_SEPARATOR = re.compile(r"(?<=[0-9])[-\s]+(?=[0-9])")
@@ -72,7 +73,9 @@ IsrWithholding = Literal["01", "02", "03", "04", "05", "06", "07", "08", "09"]
 #: receipt's lines.
 AmountSide = Literal["goods", "services", "mixed"]
 #: The 606 answers the server may suggest.
-SuggestedField = Literal["category", "payment_method", "amount_side"]
+SuggestedField = Literal[
+    "category", "payment_method", "amount_side", "income_type", "sale_payment"
+]
 #: The suggested answers a declaration saves under their own name. The side
 #: is saved as the amounts it gives.
 SuggestedAnswer = Literal["category", "payment_method"]
@@ -102,6 +105,20 @@ class AmountSideSuggestion(BaseModel):
     source: SuggestionSource
 
 
+class SaleIncomeSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: Literal["1", "2", "3", "4", "5", "6"]
+    source: SuggestionSource
+
+
+class SalePaymentSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: SalePaymentForm
+    source: SuggestionSource
+
+
 class DeclarationSuggestions(BaseModel):
     """One suggestion per 606 answer a person gives, under the declaration's
     own field name. Null where the server has none or the draft has its own.
@@ -114,6 +131,13 @@ class DeclarationSuggestions(BaseModel):
     category: ExpenseTypeSuggestion | None = None
     payment_method: PaymentFormSuggestion | None = None
     amount_side: AmountSideSuggestion | None = None
+    #: Sale suggestions are present only when offered.
+    income_type: SaleIncomeSuggestion | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    sale_payment: SalePaymentSuggestion | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class PurchaseDeclaration(Declaration):
@@ -309,8 +333,22 @@ def decimal_money(value: str) -> Decimal:
     return Decimal(value)
 
 
+def to_cents(
+    value: Decimal, *, digits: int = 2, rounding: str = ROUND_HALF_UP
+) -> Decimal:
+    """Round half up by default. Month close uses each currency's minor unit."""
+
+    unit = _CENT if digits == 2 else Decimal(1).scaleb(-digits)
+    if value.same_quantum(unit):
+        return value
+    # A read can exceed the default precision. Allow a carry before checking limits.
+    with localcontext() as context:
+        context.prec = max(context.prec, value.adjusted() + digits + 2)
+        return value.quantize(unit, rounding=rounding)
+
+
 def money_text(value: Decimal) -> str:
-    return format(value, ".2f")
+    return format(to_cents(value), "f")
 
 
 def date_cell(value: date) -> str:

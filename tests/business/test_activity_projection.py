@@ -713,7 +713,7 @@ def test_a_joined_record_counts_as_reading_only_while_a_part_is_read(read, leyen
         read_attention=None,
         credit_note=False,
         ecf_failed=False,
-        repeated=False,
+        repeated=None,
         blockers=(),
         flags=(),
     )

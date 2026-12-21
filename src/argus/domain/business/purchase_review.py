@@ -19,6 +19,7 @@ from argus.domain.business.contracts.dgii import (
     SuggestedAnswer,
     amount_or_zero,
     money_text,
+    to_cents,
 )
 from argus.domain.business.contracts.facts import (
     BusinessAccountFunding,
@@ -305,11 +306,24 @@ def exact_amount_text(value: Decimal) -> str:
 def exact_money() -> AbstractContextManager[Context]:
     """A Decimal context that adds and subtracts Amounts without rounding. The
     40-character Amount permits both large integers and tiny fractions in one
-    receipt, so keep all places plus a carry; only money text rounds."""
+    receipt, so keep all places plus a carry until ``to_cents`` rounds."""
 
     context = getcontext().copy()
     context.prec = max(context.prec, 82)
     return localcontext(context)
+
+
+#: How far a Total may sit from the sum of its parts and still add up: a
+#: receipt prints each amount rounded to the cent.
+CENT = Decimal("0.01")
+
+
+def adds_up(total: Decimal, parts: Decimal) -> bool:
+    """Whether ``parts`` add up to ``total`` within a cent: the one owner of
+    that rule. The dossier's Montos check and the 606 both read it."""
+
+    with exact_money():
+        return abs(total - parts) <= CENT
 
 
 AMOUNT_PARTS = ("itbis", "legal_tip", "selective_tax", "other_taxes")
@@ -438,16 +452,16 @@ def line_split(facts: BusinessFacts, net: str | None) -> tuple[str, str] | None:
     if net is None or not lines:
         return None
     with exact_money():
-        target = Decimal(money_text(Decimal(net)))
+        target = to_cents(Decimal(net))
         rated = all(line.itbis_rate is not None for line in lines)
         for included in (False, True) if rated else (False,):
             sums = {"service": Decimal(0), "good": Decimal(0)}
             for line in lines:
                 divisor = _WITH_ITBIS[line.itbis_rate] if included else Decimal(1)
                 sums[line.kind] += Decimal(line.amount) / divisor
-            if Decimal(money_text(sum(sums.values()))) != target:
+            if to_cents(sum(sums.values())) != target:
                 continue
-            services = Decimal(money_text(sums["service"]))
+            services = to_cents(sums["service"])
             goods = target - services
             if 0 < services < MONEY_LIMIT and 0 < goods < MONEY_LIMIT:
                 return money_text(services), money_text(goods)
@@ -455,14 +469,16 @@ def line_split(facts: BusinessFacts, net: str | None) -> tuple[str, str] | None:
 
 
 def remaining_amount(net: str | None, typed: str | None) -> str | None:
-    """The side a person left linked once they typed the other: the net after
-    discount less ``typed``. None when nothing is left, so it is never negative."""
+    """Return the linked side's exact remainder, including zero.
+
+    Return None if either amount is missing or the typed amount exceeds the net.
+    """
 
     if net is None or typed is None:
         return None
     with exact_money():
         left = Decimal(net) - Decimal(typed)
-        return exact_amount_text(left) if left > 0 else None
+        return exact_amount_text(left) if left >= 0 else None
 
 
 def read_side(kind: object) -> AmountSide | None:
@@ -493,11 +509,11 @@ def share_split(facts: BusinessFacts, net: str | None) -> tuple[str, str] | None
         return None
     with exact_money():
         printed = sum(Decimal(line.amount) for line in lines)
-        if printed <= 0 or Decimal(money_text(printed)) != Decimal(money_text(Decimal(total))):
+        if printed <= 0 or to_cents(printed) != to_cents(Decimal(total)):
             return None
         service = sum(Decimal(line.amount) for line in lines if line.kind == "service")
-        target = Decimal(money_text(Decimal(net)))
-        services = Decimal(money_text(target * service / printed))
+        target = to_cents(Decimal(net))
+        services = to_cents(target * service / printed)
         goods = target - services
         if 0 < services < MONEY_LIMIT and 0 < goods < MONEY_LIMIT:
             return money_text(services), money_text(goods)
@@ -603,15 +619,26 @@ def id_type_of(facts: BusinessFacts) -> str | None:
     return counterparty_id_type(_fiscal(facts, "rnc"))
 
 
-def stated_id_type(facts: BusinessFacts, declaration: DgiiDeclaration | None) -> DgiiDeclaration | None:
-    """A purchase line with the Tipo Id its RNC states now. No person gives
-    it, so a saved one is never read: a line saved while the record held
-    another number reads the current one's. A sale keeps the one a person gave."""
+def sale_id_type_options(facts: BusinessFacts) -> tuple[str, ...]:
+    kind = id_type_of(facts)
+    return (kind, "3") if kind is not None else ("3",)
 
-    if not isinstance(declaration, PurchaseDeclaration):
+
+def stated_id_type(
+    facts: BusinessFacts, declaration: DgiiDeclaration | None
+) -> DgiiDeclaration | None:
+    """The current counterparty states the Tipo Id, except a chosen passport."""
+
+    if declaration is None or (
+        isinstance(declaration, SalesDeclaration) and declaration.id_type == "3"
+    ):
         return declaration
     kind = id_type_of(facts)
-    return declaration if declaration.id_type == kind else declaration.model_copy(update={"id_type": kind})
+    return (
+        declaration
+        if declaration.id_type == kind
+        else declaration.model_copy(update={"id_type": kind})
+    )
 
 
 def _fiscal(facts: BusinessFacts, name: str) -> str | None:

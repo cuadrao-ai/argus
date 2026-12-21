@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -56,7 +57,8 @@ import BusinessClosedView from "./BusinessClosedView";
 import { BusinessClosedNotice } from "@/components/status/BusinessClosedNotice";
 import { RemovedMemberScreen } from "@/components/status/RemovedMemberScreen";
 import type { BusinessDirectory, ClosedGrantedSpace } from "@/lib/business-api";
-import { ToastViewport } from "./foundation/ToastViewport";
+import { ReportToastDrawer } from "./foundation/ToastViewport";
+import { BUSINESS_VISIT_TOAST_SCOPE } from "./foundation/toast-outcomes";
 import { clearToasts,showToast } from "./foundation/toasts";
 import { BusinessReviewShortcutsProvider } from "./BusinessReviewShortcuts";
 import { useBusinessKeyboardShortcuts } from "./business-keyboard-shortcuts";
@@ -192,7 +194,7 @@ export type BusinessContextValue = Readonly<{
   invitationsAvailable?: boolean;
   visibleSettings?: ReturnType<typeof useVisibleBusinessSettings>;
   /** The one-time access line for the chosen client Business was dismissed. */
-  markAccessSeen: () => Promise<void>;
+  markAccessSeen: (grantId?: string) => Promise<void>;
   revision: number;
   reload: () => void;
   /** Reloads and settles once every list has answered, "failed" when any could not. */
@@ -303,6 +305,11 @@ function writePanelToUrl(panel: BusinessPanelState, fromSearch = false) {
     url.searchParams.delete("email");
     url.searchParams.delete("segment");
     url.searchParams.delete("tab");
+    if (panel.kind !== "transactions" && recordList(panel) !== "transactions" && onBandeja(panel) !== undefined) {
+      url.searchParams.delete("report");
+      url.searchParams.delete("report_row");
+      url.searchParams.delete("report_scope");
+    }
     if (onBandeja(panel) === false) url.searchParams.delete(RECEPTION_VIEW_PARAM);
     if (panel.kind === "business" && panel.tab) url.searchParams.set("tab", panel.tab);
     if (panel.kind === "receipt") url.searchParams.set("receipt", panel.receiptId);
@@ -473,14 +480,20 @@ function BusinessWorkspaceContent({
     );
     return () => { cancelled = true; };
   }, [source, revision, accessRevision, setAccess]);
-  const markAccessSeen = useCallback(async () => {
-    if (!chosen || chosen.role === "owner") return;
-    await source.markAccessSeen(chosen.grant_id);
+  const markAccessSeen = useCallback(async (grantId = chosen?.grant_id) => {
+    const granted = grantId === chosen?.grant_id ? chosen : spaces?.find(space => space.grant_id === grantId);
+    if (!granted || granted.role === "owner") return;
+    await source.markAccessSeen(granted.grant_id);
     setAccessRevision((value) => value + 1);
-    setSpaces((current) => current?.map((space) => (space.grant_id === chosen.grant_id ? { ...space, access_seen: true } : space)) ?? current);
-  }, [chosen, source]);
+    setSpaces((current) => current?.map((space) => (space.grant_id === granted.grant_id ? { ...space, access_seen: true } : space)) ?? current);
+  }, [chosen, source, spaces]);
   const [bridge, setBridge] = useState<ChatShellBridge | null>(null);
   const [recordDrawer, setRecordDrawer] = useState<RecordDrawer | null>(null);
+  const reportToastDrawer = useContext(ReportToastDrawer);
+  const reportDrawer = useCallback((drawer: RecordDrawer | null) => {
+    setRecordDrawer(drawer);
+    reportToastDrawer(drawer?.node ?? null);
+  }, [reportToastDrawer]);
   const [intake, setIntake] = useState<{ target: IntakeTarget; fromIsland: boolean } | null>(null);
   const intakeTarget = intake?.target ?? null;
   const [attachedReceipt, setAttachedReceipt] = useState<ReceiptSummary | null>(null);
@@ -606,7 +619,7 @@ function BusinessWorkspaceContent({
       if (source.mode !== "live") setCheckedPart(saved);
       changed(["record"]);
       setIntake(current => current?.target === target ? null : current);
-      showToast({ kind: "success", text: t("business.intake.part_added"), edge: "top" });
+      showToast({ kind: "success", text: t("business.intake.part_added") });
     }, grant => {
       if (grant === chosenGrant) changed(["lists", "record"]);
     });
@@ -894,8 +907,8 @@ function BusinessWorkspaceContent({
     if (!granted) return;
     const name = formatBusinessName(granted.name, t("business.overview.title", "My business"));
     const role = granted.business_role ? t(`workspace_setup_preview.permission_${granted.business_role}`) : "";
-    showToast({ kind: "success", text: t("business.switcher.access_line", { name, role }), action: { label: t("business.notifications.go_to_business"), run: () => enterBusiness.current(grantId) } });
-  }, [directoryStatus, spaces, t]);
+    showToast({ kind: "success", text: t("business.switcher.access_line", { name, role }), scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.notifications.go_to_business"), run: () => { void markAccessSeen(grantId).then(() => enterBusiness.current(grantId), () => enterBusiness.current(grantId)); } } });
+  }, [directoryStatus, spaces, t, markAccessSeen]);
   const workspace = useMemo<ChatWorkspace>(() => {
     const island = (phone = false) => closedAccess ? null : <ReceiptUploadIsland key={chosenGrant} phone={phone} drawer={recordDrawer}
       queue={uploadQueue} grant={chosenGrant} panelOpen={Boolean(intakeTarget)} onOpen={target => {
@@ -942,7 +955,7 @@ function BusinessWorkspaceContent({
       <WorkspaceChangesContext.Provider value={announced}>
       <RecordsExportJobContext.Provider value={exportJob}>
       <ChatWorkspaceProvider value={workspace}>
-        <ReportRecordDrawer.Provider value={setRecordDrawer}>{children}</ReportRecordDrawer.Provider>
+        <ReportRecordDrawer.Provider value={reportDrawer}>{children}</ReportRecordDrawer.Provider>
         {creatingBusiness?<CreateBusinessPreview countries={countries} accountKey={source.mode==="live"?userId??"":"preview"} live={source.mode==="live"} onClose={()=>setCreatingBusiness(false)} onCreated={business=>{setCreatingBusiness(false);window.dispatchEvent(new Event(LOCAL_BUSINESS_EVENT));chooseBusiness(business.grant_id??business.id);reload();openPanel({kind:"overview"});showToast({kind:"success",text:t("identity.business_created",{name:formatBusinessName(business.name,t("business.overview.title","My business"))})});}}/>:null}
         {canInvite && invitationBusiness === chosen?.space_id ? <BusinessInvitationForm onClose={() => setInvitationBusiness(null)} /> : null}
         <ReceiptIntakeDialog
@@ -970,7 +983,6 @@ function BusinessWorkspaceContent({
             });
           }}
         />
-        <ToastViewport />
       </ChatWorkspaceProvider>
       </RecordsExportJobContext.Provider>
       </WorkspaceChangesContext.Provider>
@@ -981,6 +993,7 @@ function BusinessWorkspaceContent({
 export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; children: ReactNode;userId?:string|null }) {
   const [access, setAccess] = useState<WorkspaceAccess>("open");
   const [readCache] = useState(createReadCache);
+  useLayoutEffect(() => clearToasts, []);
   useLayoutEffect(() => subscribeBusinessReadRefusal((_grant, kind) => {
     // A later answer from the same retired screen cannot replace its first refusal.
     setAccess(current => current === "open" ? (kind === "business_closed" ? "closed" : "removed") : current);

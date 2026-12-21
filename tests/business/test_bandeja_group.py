@@ -11,11 +11,11 @@ from uuid import uuid4
 
 import pytest
 from argus.domain.business.bandeja_group import (
-    CONFIRMABLE,
     READ_FAILURES,
     READ_HELD,
     RULE,
     DraftStanding,
+    confirmable_gaps,
     email_group,
     group_of,
     listo_gaps,
@@ -61,7 +61,7 @@ LISTO = DraftStanding(
     read_attention=None,
     credit_note=False,
     ecf_failed=False,
-    repeated=False,
+    repeated=None,
     blockers=(),
     flags=(),
 )
@@ -104,7 +104,7 @@ def test_draft_group_uses_the_presence_of_a_gap(reason, expected) -> None:  # no
         (replace(LISTO, read="unclear"), "check_details"),
         (replace(LISTO, read_attention="several_purchases"), "several_purchases"),
         (replace(LISTO, read_attention="no_purchase_found"), "no_purchase_found"),
-        (replace(LISTO, repeated=True), "duplicate"),
+        (replace(LISTO, repeated="open"), "duplicate"),
         (replace(LISTO, blockers=("possible_duplicate",)), "duplicate"),
         (replace(LISTO, credit_note=True), "credit_note"),
         (with_facts(counterparty=Unknown()), "missing_merchant"),
@@ -463,33 +463,78 @@ ACCEPTED_OVER: dict[str, bool] = {
 }
 
 
+#: A repeat no person settled holds the duplicate gap: its own row of the rule.
+HELD_REPEAT = ("duplicate", False)
+
+
 def test_every_reason_of_the_rule_says_whether_a_person_may_accept_over_it() -> None:
-    assert {(gap.reason, gap.confirmable) for gap in RULE} == set(ACCEPTED_OVER.items())
-    assert CONFIRMABLE == {reason for reason, over in ACCEPTED_OVER.items() if over}
+    rows = {(gap.reason, gap.confirmable) for gap in RULE}
+
+    assert rows - {HELD_REPEAT} == set(ACCEPTED_OVER.items())
+    assert HELD_REPEAT in rows
 
 
 @pytest.mark.parametrize("reason", ACCEPTED_OVER)
 def test_an_accept_goes_over_a_gap_only_when_it_may_and_names_it(reason: str) -> None:
-    assert refusing((reason,), ()) == (reason,)
-    assert refusing((reason,), (reason,)) == (() if ACCEPTED_OVER[reason] else (reason,))
+    over = (reason,) if ACCEPTED_OVER[reason] else ()
+
+    assert refusing((reason,), over, ()) == (reason,)
+    assert refusing((reason,), over, (reason,)) == (() if over else (reason,))
 
 
 def test_an_accept_names_every_gap_it_goes_over() -> None:
     gaps = ("missing_rnc", "missing_ncf", "missing_itbis")
 
-    assert refusing(gaps, ("missing_rnc", "missing_itbis")) == ("missing_ncf",)
-    assert refusing(gaps, gaps) == ()
-    assert refusing(gaps, (*gaps, "invalid_rnc")) == ()
+    assert refusing(gaps, gaps, ("missing_rnc", "missing_itbis")) == ("missing_ncf",)
+    assert refusing(gaps, gaps, gaps) == ()
+    assert refusing(gaps, gaps, (*gaps, "invalid_rnc")) == ()
 
 
 def test_one_gap_no_person_may_accept_over_refuses_whatever_else_is_named() -> None:
-    gaps = ("missing_rnc", "unverified_sender")
+    draft = replace(with_fiscal(rnc=Unknown()), sender="new")
+    gaps = listo_gaps(draft)
 
-    assert refusing(gaps, gaps) == ("unverified_sender",)
+    assert (gaps, confirmable_gaps(draft)) == (
+        ("missing_rnc", "unverified_sender"),
+        ("missing_rnc",),
+    )
+    assert refusing(gaps, confirmable_gaps(draft), gaps) == ("unverified_sender",)
 
 
 def test_a_draft_with_no_gap_refuses_nothing() -> None:
-    assert refusing(listo_gaps(LISTO), ()) == ()
+    assert refusing(listo_gaps(LISTO), confirmable_gaps(LISTO), ()) == ()
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        pytest.param(replace(LISTO, blockers=("possible_duplicate",)), id="alone"),
+        pytest.param(
+            replace(LISTO, repeated="open", blockers=("possible_duplicate",)),
+            id="with a repeated comprobante",
+        ),
+    ],
+)
+def test_a_repeat_no_person_settled_is_never_accepted_over(draft: DraftStanding) -> None:
+    assert (listo_gaps(draft), confirmable_gaps(draft)) == (("duplicate",), ())
+    assert refusing(listo_gaps(draft), confirmable_gaps(draft), ("duplicate",)) == (
+        "duplicate",
+    )
+
+
+def test_a_comprobante_repeated_only_by_open_drafts_may_be_accepted_over() -> None:
+    draft = replace(LISTO, repeated="open")
+
+    assert (listo_gaps(draft), confirmable_gaps(draft)) == (("duplicate",), ("duplicate",))
+
+
+def test_a_comprobante_already_recorded_is_never_accepted_over() -> None:
+    draft = replace(LISTO, repeated="recorded")
+
+    assert (listo_gaps(draft), confirmable_gaps(draft)) == (("duplicate",), ())
+    assert refusing(listo_gaps(draft), confirmable_gaps(draft), ("duplicate",)) == (
+        "duplicate",
+    )
 
 
 @pytest.mark.parametrize(

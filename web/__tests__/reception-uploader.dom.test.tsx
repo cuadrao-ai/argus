@@ -29,7 +29,7 @@ async function senderCell(lng: typeof LANGUAGES[number] | "cimode", receipt: Par
   const [row] = receptionRows([{ ...seed, id: "uploaded", email_delivery_ids: [], ...receipt }], [], emails);
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   await act(async () => {
-    root.render(<I18nextProvider i18n={i18n}><ul><Row row={row} rowKey="uploaded" arrived={false} view="all" selectable={false} checkable={false} checked={false} unseen={false} onCheck={() => {}} panel={{ kind: "inbox" }} openPanel={() => {}} preferences={{ order: ["file", "source", "sender", "amount", "currency", "status", "arrival"], hidden: [], density: "amplio" }} /></ul></I18nextProvider>);
+    root.render(<I18nextProvider i18n={i18n}><ul><Row row={row} rowKey="uploaded" arrived={false} selectable={false} checkable={false} checked={false} unseen={false} onCheck={() => {}} panel={{ kind: "inbox" }} openPanel={() => {}} preferences={{ order: ["file", "source", "sender", "amount", "currency", "status", "arrival"], hidden: [], density: "amplio" }} /></ul></I18nextProvider>);
   });
   cleanup = async () => { await act(async () => root.unmount()); host.remove(); };
   const cell = host.querySelector<HTMLElement>('[data-testid="reception-sender"]')!;
@@ -87,4 +87,41 @@ test("Bandeja renders a nameless web upload with the shared channel, empty value
   assert.equal(row.querySelector('[data-testid="reception-channel"]')?.textContent, "business.dossier.web");
   assert.equal(row.querySelector('[data-testid="reception-sender"]')?.textContent, "business.dossier.row.no_data");
   assert.ok(row.textContent?.includes("business.document_delete.unnamed"));
+});
+
+test("Bandeja keeps the tail and extension only when the server marks the title as a filename", async () => {
+  const name = "a7c3e91b0d4f6e28b5c1907d3a8e6f42c9b0d17e5a3f8c26d4b91e07f6a2c835.pdf";
+  const title = () => document.querySelector('[data-testid="reception-row"] button')?.textContent;
+  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+  const computed = globalThis.getComputedStyle;
+  const context = HTMLCanvasElement.prototype.getContext;
+  let available = 21;
+  let measures = 0;
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => available });
+  Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => name.length });
+  globalThis.getComputedStyle = () => ({ whiteSpace: "nowrap" }) as CSSStyleDeclaration;
+  HTMLCanvasElement.prototype.getContext = (() => ({ measureText: (value: string) => { measures++; return { width: value.length }; } })) as typeof context;
+  try {
+    await senderCell("en", { title: name, filename: name, title_is_file_name: true, amount: null });
+    assert.ok(title() === "a7c3e91b…f6a2c835.pdf", "the visible filename keeps the tail and extension");
+    await cleanup();
+
+    measures = 0;
+    await senderCell("en", { title: name, filename: name, title_is_file_name: false, amount: null });
+    assert.ok(title() === name, "a non-file title stays raw for the existing CSS end clamp");
+    assert.ok(measures === 0, "a non-file title does not measure glyphs");
+    await cleanup();
+
+    available = 100;
+    await senderCell("en", { title: name, filename: name, title_is_file_name: true, amount: null });
+    assert.ok(title() === name, "a filename that fits stays whole");
+  } finally {
+    if (width) Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
+    else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+    if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scroll);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollWidth");
+    globalThis.getComputedStyle = computed;
+    HTMLCanvasElement.prototype.getContext = context;
+  }
 });

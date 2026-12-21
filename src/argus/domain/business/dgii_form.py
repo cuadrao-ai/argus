@@ -1,6 +1,14 @@
-from argus.domain.business.contracts.dgii import PurchaseDeclaration, SalesDeclaration
+from functools import cache
+
+from argus.domain.business.contracts.dgii import (
+    FiscalField,
+    PurchaseDeclaration,
+    SalesDeclaration,
+)
+from argus.domain.business.contracts.facts import BusinessFacts
 from argus.domain.business.dgii_codes import LABELS
 from argus.domain.business.dgii_columns import COLUMNS
+from argus.domain.business.purchase_review import sale_id_type_options
 
 
 def input_fields(form: str) -> list[dict]:
@@ -35,3 +43,17 @@ def input_fields(form: str) -> list[dict]:
             }
         )
     return result
+
+
+@cache
+def _sale_fields() -> tuple[FiscalField, ...]:
+    return tuple(FiscalField.model_validate(field) for field in input_fields("607"))
+
+
+def sale_fields(facts: BusinessFacts) -> tuple[FiscalField, ...]:
+    return tuple(
+        field.model_copy(update={"options": sale_id_type_options(facts)})
+        if field.name == "id_type"
+        else field
+        for field in _sale_fields()
+    )

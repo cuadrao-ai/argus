@@ -82,8 +82,8 @@ $$ begin raise exception 'push is down'; end $$;
 """
 HOLD = (
     "insert into public.whatsapp_held_files"
-    "(id,user_id,sender_link_id,provider_message_key,connection_id,reason,held_at)"
-    " values(%s,%s,%s,%s,%s,'no_match',%s) on conflict(provider_message_key) do nothing"
+    "(id,user_id,sender_link_id,provider_message_key,connection_id,state,reason,held_at)"
+    " values(%s,%s,%s,%s,%s,'held','no_match',%s) on conflict(provider_message_key) do nothing"
 )
 INVITE = (
     "insert into public.business_access_invites"
@@ -163,6 +163,11 @@ def pushing() -> Iterator[psycopg.Connection]:
     with scratch_database() as db:
         db.execute(PUSH)
         db.execute(MIGRATION.read_text())
+        with psycopg.connect(shared.DSN) as source:
+            (current,) = source.execute(
+                "select pg_get_functiondef('argus_private.nudge_notices()'::regprocedure)"
+            ).fetchone()
+        db.execute(current)
         yield db
 
 
@@ -232,9 +237,7 @@ def test_a_waiting_file_nudges_its_sender_when_it_arrives_and_when_it_changes(
 
     assert bell.nudged(HOLD, *first) == {sender: 1}
     assert bell.nudged(HOLD, *first) == {}
-    assert bell.nudged(FILES + "reason='read_failed' where id=%s", first[0]) == {
-        sender: 1
-    }
+    assert bell.nudged(FILES + "reason='read_failed' where id=%s", first[0]) == {}
     bell.db.execute(HOLD, second)
     bell.db.execute(HOLD, theirs)
     assert bell.nudged(
@@ -242,6 +245,37 @@ def test_a_waiting_file_nudges_its_sender_when_it_arrives_and_when_it_changes(
         [first[0], second[0], theirs[0]],
     ) == {sender: 1, other: 1}
     assert bell.nudged(FILES + "reason='no_match' where id=%s", str(uuid4())) == {}
+
+
+def test_pending_insert_and_direct_assignment_do_not_nudge_but_waiting_changes_do(
+    bell: Bell,
+) -> None:
+    sender = bell.person()
+    first, second = held(sender), held(sender)
+    adding = (
+        "insert into public.whatsapp_held_files"
+        "(id,user_id,sender_link_id,provider_message_key,connection_id,state)"
+        " values(%s,%s,%s,%s,%s,'pending')"
+    )
+    assert bell.nudged(adding, *first[:5]) == {}
+    assert bell.nudged(adding, *second[:5]) == {}
+    assert bell.nudged(
+        FILES + "state='assigned',reason='matched',settled_at=%s where id=%s",
+        NOW, second[0],
+    ) == {}
+    assert bell.nudged(
+        FILES + "state='held',reason='held_read_cap',held_at=%s where id=%s",
+        NOW, first[0],
+    ) == {sender: 1}
+    assert bell.nudged(
+        FILES + "state='pending',reason=null,held_at=null where id=%s", first[0]
+    ) == {sender: 1}
+    assert bell.nudged(
+        FILES + "state='held',reason='no_match',held_at=%s where id=%s", NOW, first[0]
+    ) == {sender: 1}
+    assert bell.nudged(
+        FILES + "state='assigned',settled_at=%s where id=%s", NOW, first[0]
+    ) == {sender: 1}
 
 
 def test_reading_the_waiting_files_notice_nudges_the_reader(bell: Bell) -> None:

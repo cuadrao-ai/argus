@@ -56,12 +56,12 @@ function FilePreview({ file, current, reload, reading, openOriginal, framing }: 
 
 type StageProps = { file: DossierFile; reading: boolean; read?: ReadReceiptFile; addedPart?: boolean; framing?: ReceiptFraming };
 function FileStage({ file, reading, read, addedPart, framing }: StageProps) {
-  const { current, reload, takeCopy } = useReceiptSource(file, read, addedPart ? reading : undefined);
+  const { current, reload, takeCopy, retryCopy } = useReceiptSource(file, read, addedPart ? reading : undefined);
   return <>
     <div className={`${styles.docFill} ${motion.stage}`} data-separated-controls={framing?.separateControls || undefined} data-testid="receipt-original-source">
       <FilePreview framing={framing} openOriginal={takeCopy} file={file} current={current} reload={reload} reading={reading} />
     </div>
-    <DocumentFoot file={file} download={takeCopy} />
+    <DocumentFoot file={file} download={takeCopy} retryCopy={retryCopy} />
   </>;
 }
 
@@ -77,7 +77,7 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
   painted: boolean;
   onSettled: (side: CompareSide, status: ComparePreviewStatus) => void;
 }) {
-  const { current, reload, takeCopy } = useReceiptSource(file);
+  const { current, reload, takeCopy, retryCopy } = useReceiptSource(file);
   const isPdf = current.kind === "ready" && current.blob.type === "application/pdf";
   const [imageFailed, setImageFailed] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
@@ -125,7 +125,7 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
       <FilePreview openOriginal={takeCopy} file={file} current={imageFailed ? { kind: "failed" } : current}
         reload={() => { onSettled(side, undefined); setImageFailed(false); reload(); }} reading={false} />
     </div>
-    {visible ? <DocumentFoot file={file} download={selected ? takeCopy : undefined} /> : null}
+    {visible ? <DocumentFoot file={file} download={selected ? takeCopy : undefined} retryCopy={selected ? retryCopy : undefined} /> : null}
   </>;
 }
 
@@ -186,7 +186,7 @@ function CompareFiles({ files, side, noFile }: TwoDocuments) {
  * download of the file on screen. A file that came by email offers its email,
  * and says so when it arrived more than once.
  */
-function DocumentFoot({ file, download }: { file: DossierFile; download?: (name: string) => void }) {
+function DocumentFoot({ file, download, retryCopy }: { file: DossierFile; download?: (name: string) => void; retryCopy?: () => void }) {
   const { t } = useTranslation();
   const { openPanel } = useBusiness();
   const receivingChannels = useReceivingChannels();
@@ -205,6 +205,9 @@ function DocumentFoot({ file, download }: { file: DossierFile; download?: (name:
         {Icon && file.channel ? <><Icon size={15} aria-hidden="true" className="shrink-0" /><span className="whitespace-nowrap" data-testid="receipt-source-channel">{file.channel === "email" ? t("business.dossier.arrived_by_email", "Arrived by email") : channelLabel(file.channel)}{file.channel === "email" && firstEmail ? <>{" · "}{seeEmail(t("business.dossier.see_email", "See email"), "receipt-see-email")}</> : null}</span><span aria-hidden="true">·</span></> : null}
         <CutText wrapOnTouch fileName text={name} className={styles.docFile} />
       </span>
+      {retryCopy ? <div role="alert" className={styles.note}>
+        {t("business.review.source_error")} <button type="button" className={secondaryButtonClass} onClick={retryCopy}>{t("business.dossier.retry_source")}</button>
+      </div> : null}
       {download ? <button type="button" data-receipt-download={name} onClick={() => download(name)} className={styles.docLink} aria-label={t("business.dossier.document.download", { name })}><Download size={16} aria-hidden="true" />{t("business.review.download", "Download")}</button> : null}
     </div>
   </>;

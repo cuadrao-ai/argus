@@ -136,9 +136,9 @@ def test_receipt_summary_and_dossier_report_one_origin(
         _emailed(web, monkeypatch, content)
         configure_email_intake(None)
     else:
-        phone(ALICE_PHONE, content)
-        [saved] = _get(web, "/business/receipts", web.alice.headers, view="all")["items"]
-        asyncio.run(read_receipt(web.documents, web.alice.id, saved["id"]))
+        source = phone(ALICE_PHONE, content)
+        assert not _get(web, "/business/receipts", web.alice.headers, view="all")["items"]
+        assert asyncio.run(read_receipt(web.documents, web.alice.id, source)) == "prepared"
         whatsapp_api.configure_whatsapp(None)
 
     headers = web.alice.headers
@@ -585,6 +585,9 @@ def test_the_server_picks_the_purchases_a_credit_note_may_refund(world) -> None:
         modified_ncf=PURCHASE_NCF,
         payment_method="06",
     )
+    other_supplier = _fiscal(EDITED_SUPPLIER, CREDIT_NCF)
+    for credit_note in (declaration, other_supplier):
+        credit_note["declaration"]["goods_amount"] = "100.00"
     dossier = _review_with(world, draft, refund, declaration, alice.headers)
     # The DOP purchase from the account, and only it: not the owner-funded one
     # of the same supplier and day, not the USD one.
@@ -618,9 +621,7 @@ def test_the_server_picks_the_purchases_a_credit_note_may_refund(world) -> None:
             [paid] if listed else []
         ), day
     # Another supplier's credit note refunds none of this supplier's purchases.
-    elsewhere = _review_with(
-        world, draft, refund, _fiscal(EDITED_SUPPLIER, CREDIT_NCF), alice.headers
-    )
+    elsewhere = _review_with(world, draft, refund, other_supplier, alice.headers)
     assert elsewhere["refund_candidates"] == []
     # An ordinary expense with an ordinary invoice refunds nothing.
     plain = _review_with(

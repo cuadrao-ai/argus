@@ -11,7 +11,6 @@ import { randomId } from "@/lib/random-id";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import BusinessCloseDialog, { BusinessCloseShell, useBusinessCloseCopy, type BusinessCloseState } from "./BusinessCloseDialog";
 import { useBusinessCloseDownloads } from "./useBusinessCloseDownloads";
-import { ToastViewport } from "./foundation/ToastViewport";
 import { secondaryButtonClass } from "./business-ui";
 import { formatBusinessName } from "./business-format";
 
@@ -76,5 +75,5 @@ export default function BusinessLifecycleEntry({ spaceId }: { spaceId: string })
 function BusinessCloseFlow({ business, ...dialog }: { business: OwnedBusiness } & Omit<ComponentProps<typeof BusinessCloseDialog>, "preview" | "downloads">) {
   const downloads = useBusinessCloseDownloads(business);
   // This entry draws without the workspace, so it brings the toast's one place with it.
-  return <><BusinessCloseDialog {...dialog} preview={business} downloads={downloads} /><ToastViewport /></>;
+  return <BusinessCloseDialog {...dialog} preview={business} downloads={downloads} />;
 }

@@ -67,18 +67,9 @@ def after_each_commit(pool: Watched, look: Callable[[], None]) -> Iterator[None]
         del pool.seen
 
 
-def lease(sender, row, until) -> None:
-    with sender.pool.connection() as db:
-        db.execute(
-            "update public.financial_source_connections set lease_until=%s,"
-            " lease_holder=%s where id=%s",
-            (until, str(uuid4()) if until else None, row.connection_id),
-        )
-
-
 def test_a_file_still_being_read_does_not_wait_in_the_bell(sender, bell):
     mine = bell.as_person(sender.owner)
-    first = adopt.capture(sender)
+    first = adopt.held.upload(sender, reason=None)
     assert mine.get("/notifications").json() == NOTHING
 
     assert adopt.held.read(sender, first) == "prepared"
@@ -86,22 +77,18 @@ def test_a_file_still_being_read_does_not_wait_in_the_bell(sender, bell):
     assert mine.get("/notifications").json() == waits
 
     sender.now += timedelta(days=1)
-    adopt.capture(sender)
+    adopt.held.upload(sender, reason=None)
     assert mine.get("/notifications").json() == waits
 
-    lease(sender, first, sender.now + timedelta(minutes=1))
-    assert mine.get("/notifications").json() == NOTHING
-    lease(sender, first, None)
-    assert mine.get("/notifications").json() == waits
 
 
 def test_a_file_whose_read_ends_joins_the_run_at_its_own_place(sender):
     from argus.domain.business.notifications.held import HeldRun, open_run
 
     def run() -> HeldRun | None:
-        return open_run(sender.files, sender.owner, sender.now)
+        return open_run(sender.files, sender.owner)
 
-    left = adopt.capture(sender)
+    left = adopt.held.upload(sender, reason=None)
     assert adopt.held.read(sender, left) == "prepared"
     sender.now += timedelta(days=1)
     with sender.pool.connection() as db:
@@ -110,15 +97,16 @@ def test_a_file_whose_read_ends_joins_the_run_at_its_own_place(sender):
             "assigned_space_id=%s,assigned_connection_id=%s,settled_at=%s where id=%s",
             (sender.space, str(uuid4()), sender.now - timedelta(hours=1), left.id),
         )
-    reading = adopt.capture(sender)
+    reading = adopt.held.upload(sender, reason=None)
     sender.now += timedelta(minutes=1)
-    waiting = adopt.capture(sender)
+    waiting = adopt.held.upload(sender, reason=None)
     assert adopt.held.read(sender, waiting) == "prepared"
-    assert run() == HeldRun(waiting.id, waiting.held_at, waiting.held_at, 1)
+    started = sender.now
+    assert run() == HeldRun(waiting.id, started, started, 1)
 
     sender.now += timedelta(days=1)
     assert adopt.held.read(sender, reading) == "prepared"
-    assert run() == HeldRun(waiting.id, waiting.held_at, reading.held_at, 2)
+    assert run() == HeldRun(reading.id, sender.now, started, 2)
 
 
 @pytest.mark.parametrize(
@@ -133,7 +121,7 @@ def test_a_file_waits_in_the_bell_from_the_commit_that_stores_how_its_read_ended
 ):
     from argus.api import business_notifications as api
 
-    row = adopt.capture(sender)
+    row = adopt.held.upload(sender, reason=None)
     if reason == "read_failed":
 
         async def reject(**kwargs):
@@ -147,7 +135,7 @@ def test_a_file_waits_in_the_bell_from_the_commit_that_stores_how_its_read_ended
                 "update public.business_client_grants set revoked_at=now() where id=%s",
                 (sender.grant,),
             )
-    seen: list[tuple[str, bool]] = []
+    seen: list[tuple[str | None, bool]] = []
 
     def look() -> None:
         [stored] = sender.files.list_for_user(sender.owner)

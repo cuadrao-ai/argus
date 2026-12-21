@@ -100,6 +100,23 @@ test("one gap shows its count and exposes its reason only through the tooltip", 
   assert.equal(document.querySelector('[role="tooltip"]')?.textContent, "Falta el RNC");
 });
 
+for (const [lng, pill, reason] of [["es-419", "Falta 1 dato", "Servicios + Bienes supera el subtotal"], ["en", "1 detail missing", "Services + Goods is more than the subtotal"]]) {
+  test(`${lng}: a held split keeps the count and names the reason on hover`, async () => {
+    const host = await status({ ready: false, missing: ["fiscal_split_over_net"], reasons: {
+      fiscal_split_over_net: { field: "billed_amount", words: "business.transactions.layout.workflow.missing.fiscal_split_over_net" },
+    } }, "cell", lng);
+    assert.equal(host.textContent, pill);
+    const trigger = host.querySelector<HTMLElement>('[tabindex="0"]')!;
+    const { act } = await import("react");
+    const { TOOLTIP_DELAY_MS } = await import("@/components/ui/Tooltip");
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, TOOLTIP_DELAY_MS + 50));
+    });
+    assert.equal(document.querySelector('[role="tooltip"]')?.textContent, reason);
+  });
+}
+
 for (const [lng, pill, chip] of [["es-419", "Falta 1 dato", /Falta NCF/], ["en", "1 detail missing", /NCF missing|\[placeholder\]/]] as const) {
   for (const surface of ["table", "phone", "legacy-table", "legacy-list"] as const) {
     test(`${lng} ${surface}: a purchase missing its NCF says so only in Estado, never in an NCF chip`, async () => {

@@ -328,7 +328,7 @@ def test_legacy_tax_precision_is_reported_without_rounding():
     )
 
 
-def period_packet():
+def period_records():
     root = Path(__file__).parent / "fixtures"
     payload = json.loads((root / "period-202609-records.json").read_text())
     records = []
@@ -378,9 +378,14 @@ def period_packet():
                 (str(UUID(int=index + 100)),),
             )
         )
+    return tuple(records), payload
+
+
+def period_packet():
+    records, payload = period_records()
     return Packet(
         *fiscal_manifest(
-            tuple(records),
+            records,
             rnc=payload["filer_rnc"],
             business_name=payload["business_name"],
             start=date.fromisoformat(payload["start"]),

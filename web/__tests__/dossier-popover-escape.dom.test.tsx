@@ -43,8 +43,11 @@ for (const kind of ["more", "popover"] as const) {
       assert.ok(trigger);
       await act(async () => trigger.click());
       assert.equal(trigger.getAttribute("aria-expanded"), "true");
-      // Tab can leave this non-modal menu while it remains open.
-      document.querySelector<HTMLButtonElement>("[data-after-menu]")!.focus();
+      await act(async () => document.querySelector<HTMLButtonElement>("[data-after-menu]")!.focus());
+      assert.equal(trigger.getAttribute("aria-expanded"), "false", "focus leaving the host dismisses the layer");
+      assert.equal(closes, 0, "focus only dismisses the layer");
+      await act(async () => trigger.click());
+      assert.equal(trigger.getAttribute("aria-expanded"), "true");
       const escape = () => act(async () => {
         (document.activeElement ?? trigger).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       });

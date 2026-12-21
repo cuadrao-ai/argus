@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from argus.domain.db_timing import connect_document_listener
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
+from argus.domain.ingestion.documents import wake as document_wake
 from argus.domain.ingestion.documents import worker as document_worker
 from argus.domain.ingestion.documents.config import DocumentJobSettings
 from argus.domain.ingestion.documents.jobs import (
@@ -25,8 +27,10 @@ from argus.domain.ingestion.documents.jobs import (
 from argus.domain.ingestion.documents.models import ExtractionBatch
 from argus.domain.ingestion.documents.service import DocumentsService
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
+from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.owner_scope import PERSONAL
+from psycopg import OperationalError
 from psycopg_pool import ConnectionPool
 
 from tests import test_document_jobs_postgres as support
@@ -370,3 +374,203 @@ def test_the_worker_command_starts_and_stops_on_sigterm() -> None:
     finally:
         watchdog.cancel()
         process.kill()
+
+
+async def listener_pid(pool, *, different_from=None) -> int:
+    for _ in range(200):
+        with pool.connection() as observer:
+            (pids,) = observer.execute(
+                "select array(select pid from pg_stat_activity"
+                " where application_name='cuadrao-documents-listener'"
+                " and query='LISTEN cuadrao_document_jobs' and state='idle')"
+            ).fetchone()
+        newer = [pid for pid in pids if pid != different_from]
+        if newer:
+            assert len(pids) == 1
+            return newer[0]
+        await asyncio.sleep(0.01)
+    pytest.fail("The dedicated session did not listen.")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("commit", [True, False], ids=["commit_wakes", "rollback_backstop"])
+async def test_committed_notice_wakes_the_reader_and_the_old_poll_still_works(
+    pool, users, monkeypatch, commit,
+):
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
+    monkeypatch.setattr(document_worker, "POLL_SECONDS", 5 if commit else 1)
+    gauge = Gauge()
+    api = support.instance(pool, support.Clock(), gauge)
+    worker = DocumentWorker(
+        api.service, DocumentJobSettings(idle_poll_seconds=5), wake=DocumentWake(shared.DSN)
+    )
+    napping = asyncio.Event()
+    nap = worker._nap
+
+    async def record_nap(stop, seconds):
+        napping.set()
+        await nap(stop, seconds)
+
+    monkeypatch.setattr(worker, "_nap", record_nap)
+    stop = asyncio.Event()
+    running = asyncio.create_task(worker.run(stop))
+    try:
+        await asyncio.wait_for(napping.wait(), 3)
+        await listener_pid(pool)
+        with pool.connection() as sender:
+            [connection] = await waiting(api.service, users["owner"], 1)
+            sender.execute("select pg_notify('cuadrao_document_jobs','')")
+            await asyncio.sleep(0.05)
+            assert gauge.read == []
+            if commit:
+                sender.commit()
+            else:
+                sender.rollback()
+                await asyncio.sleep(0.15)
+                assert gauge.read == []
+
+        async def read_started():
+            while not gauge.read:
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(read_started(), 1 if commit else 3)
+        assert gauge.read == [connection]
+    finally:
+        stop.set()
+        await asyncio.wait_for(running, 7)
+    with pool.connection() as observer:
+        assert observer.execute(
+            "select count(*) from pg_stat_activity"
+            " where application_name='cuadrao-documents-listener'"
+        ).fetchone() == (0,)
+
+
+@pytest.mark.asyncio
+async def test_the_next_poll_reopens_a_lost_document_listener(pool, monkeypatch):
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
+    monkeypatch.setattr(document_worker, "POLL_SECONDS", 0.1)
+    api = support.instance(pool, support.Clock(), Gauge())
+    worker = DocumentWorker(
+        api.service, DocumentJobSettings(idle_poll_seconds=1), wake=DocumentWake(shared.DSN)
+    )
+    stop = asyncio.Event()
+    running = asyncio.create_task(worker.run(stop))
+    try:
+        first = await listener_pid(pool)
+        with pool.connection() as observer:
+            assert observer.execute("select pg_terminate_backend(%s)", (first,)).fetchone() == (True,)
+        assert await listener_pid(pool, different_from=first) != first
+    finally:
+        stop.set()
+        await asyncio.wait_for(running, 3)
+
+
+STOP_SECONDS = 3
+
+
+async def wait_dropping_one_cancel() -> None:
+    """psycopg's socket waits on Python 3.10 can return through one cancel."""
+    try:
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        pass
+    await asyncio.Event().wait()
+
+
+class ListensDroppingOneCancel:
+    def __init__(self, connection) -> None:
+        self.connection = connection
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        await self.connection.__aexit__(*exc)
+
+    async def execute(self, query: str) -> None:
+        await self.connection.execute(query)
+
+    async def notifies(self):
+        try:
+            async for notice in self.connection.notifies():
+                yield notice
+        except asyncio.CancelledError:
+            pass
+        async for notice in self.connection.notifies():
+            yield notice
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["connecting", "listening", "reconnecting"])
+async def test_a_stop_ends_the_worker_promptly_in_every_listener_phase(pool, monkeypatch, phase):
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "false")
+    monkeypatch.setattr(document_worker, "POLL_SECONDS", 0.1)
+    attempts: list[str] = []
+    connecting = asyncio.Event()
+
+    async def connect(url: str):
+        attempts.append(url)
+        if phase == "listening":
+            return ListensDroppingOneCancel(await connect_document_listener(url))
+        if phase == "reconnecting" and len(attempts) == 1:
+            raise OperationalError("the listener's database is down")
+        connecting.set()
+        await wait_dropping_one_cancel()
+
+    monkeypatch.setattr(document_wake, "connect_document_listener", connect)
+    api = support.instance(pool, support.Clock(), Gauge())
+    worker = DocumentWorker(
+        api.service, DocumentJobSettings(idle_poll_seconds=1), wake=DocumentWake(shared.DSN)
+    )
+    stop = asyncio.Event()
+    running = asyncio.create_task(worker.run(stop))
+    try:
+        if phase == "listening":
+            await listener_pid(pool)
+        else:
+            await asyncio.wait_for(connecting.wait(), 3)
+        assert len(attempts) == (2 if phase == "reconnecting" else 1)
+        stop.set()
+        started = time.monotonic()
+        await asyncio.wait({running}, timeout=STOP_SECONDS)
+        assert running.done(), f"the worker still waits on its listener while {phase}"
+        assert time.monotonic() - started < STOP_SECONDS
+    finally:
+        stop.set()
+        while not running.done():
+            running.cancel()
+            await asyncio.wait({running}, timeout=0.1)
+    with pool.connection() as observer:
+        assert observer.execute(
+            "select count(*) from pg_stat_activity"
+            " where application_name='cuadrao-documents-listener'"
+        ).fetchone() == (0,)
+
+
+@pytest.mark.asyncio
+async def test_shutdown_waits_on_a_listener_that_never_stops_only_for_its_bound(monkeypatch):
+    released, ended = asyncio.Event(), asyncio.Event()
+
+    async def never_stops(url: str):
+        try:
+            while not released.is_set():
+                try:
+                    await released.wait()
+                except asyncio.CancelledError:
+                    pass
+            raise OperationalError("released")
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(document_wake, "connect_document_listener", never_stops)
+    wake = DocumentWake(shared.DSN)
+    wake.arm()
+    await asyncio.sleep(0)
+    started = time.monotonic()
+    closing = asyncio.create_task(wake.close())
+    await asyncio.wait({closing}, timeout=5)
+    waited = time.monotonic() - started
+    released.set()
+    await asyncio.wait_for(ended.wait(), 1)
+    await closing
+    assert document_wake.CLOSE_SECONDS <= waited < document_wake.CLOSE_SECONDS + 0.5

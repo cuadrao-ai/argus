@@ -66,6 +66,9 @@ def desk(pool, users, monkeypatch):
         "HELD_READS_PER_DAY": "1",
     }.items():
         monkeypatch.setenv("CUADRAO_WHATSAPP_" + key, value)
+    from tests.ingestion.whatsapp_support import ENV
+
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     from tests.business_reading_support import ROUTE
 
     monkeypatch.setattr(
@@ -125,7 +128,7 @@ def linked_desk(desk):
     return desk
 
 
-def upload(desk, *, content=None):
+def upload(desk, *, content=None, reason="no_match", dispatch=True):
     message = uuid4().bytes * 2
 
     async def capture():
@@ -140,13 +143,14 @@ def upload(desk, *, content=None):
                 user_id=desk.owner,
                 sender_link_id=getattr(desk, "sender_link_id", str(uuid4())),
                 provider_message_key=message,
-                reason="no_match",
+                reason=reason,
                 now=desk.now,
             ),
         )
-        await dispatch_preparation(
-            desk.service, desk.owner, result.connection_id, scope=PERSONAL
-        )
+        if dispatch:
+            await dispatch_preparation(
+                desk.service, desk.owner, result.connection_id, scope=PERSONAL
+            )
 
     asyncio.run(capture())
     return next(
@@ -203,8 +207,30 @@ def test_cap_resumes_next_santo_domingo_day(linked_desk, monkeypatch):
     assert resume.run(desk.now) == {"due": 0, "requeued": 0}
     desk.now = next_business_day(desk.now) + timedelta(seconds=1)
     assert resume.run(desk.now) == {"due": 1, "requeued": 1}
+    queued = next(row for row in desk.files.list_for_user(desk.owner) if row.id == waiting.id)
+    assert (queued.state, queued.reason) == ("pending", None)
     assert read(desk, waiting) == "prepared"
     assert desk.extractor.calls == 2
+
+
+@pytest.mark.parametrize("dispatched", [False, True], ids=["unstarted", "deadline"])
+def test_terminal_preparation_returns_a_pending_file_to_held(linked_desk, dispatched):
+    from argus.domain.ingestion.documents.jobs import READ_DEADLINE, PreparationJobs
+
+    desk = linked_desk
+    row = upload(desk, reason=None, dispatch=dispatched)
+    assert desk.files.waiting_count(desk.owner) == 0
+    if dispatched:
+        desk.now += READ_DEADLINE + timedelta(seconds=1)
+        PreparationJobs(desk.service).sweep()
+    else:
+        desk.service.release_queued(
+            user_id=desk.owner, connection_id=row.connection_id,
+            scope=PERSONAL, code="document_delivery_failed",
+        )
+    [file] = desk.files.list_for_user(desk.owner)
+    assert (file.state, file.reason, file.held_at) == ("held", "read_failed", desk.now)
+    assert desk.extractor.calls == 0
 
 
 def test_hand_over_limits_original_day_and_aborted_transaction(pool, users, space):

@@ -703,6 +703,7 @@
         "created_at": "<fixture5>",
         "draft_id": "<fixture0>",
         "duplicate": null,
+        "inherited_declaration_fields": [],
         "part_change": null,
         "part_other_filename": null,
         "reason": null,
@@ -1343,6 +1344,7 @@
         "created_at": "<fixture8>",
         "draft_id": "<fixture5>",
         "duplicate": null,
+        "inherited_declaration_fields": [],
         "part_change": null,
         "part_other_filename": null,
         "reason": null,
@@ -1703,6 +1705,7 @@
         "created_at": "<fixture9>",
         "draft_id": "<fixture5>",
         "duplicate": null,
+        "inherited_declaration_fields": [],
         "part_change": {
           "action": "joined",
           "hand_edits_lost": false,
@@ -2067,6 +2070,7 @@
         "created_at": "<fixture11>",
         "draft_id": "<fixture5>",
         "duplicate": null,
+        "inherited_declaration_fields": [],
         "part_change": null,
         "part_other_filename": null,
         "reason": null,
@@ -2473,6 +2477,7 @@
         "created_at": "<fixture4>",
         "draft_id": "<fixture5>",
         "duplicate": null,
+        "inherited_declaration_fields": [],
         "part_change": null,
         "part_other_filename": null,
         "reason": null,
@@ -2703,9 +2708,7 @@
       "read"
     ],
     "comprobante_type": "B01",
-    "confirmable": [
-      "duplicate"
-    ],
+    "confirmable": [],
     "current_note": null,
     "declaration_editable": true,
     "declaration_suggestions": {
@@ -3179,6 +3182,7 @@
         "created_at": "<fixture11>",
         "draft_id": "<fixture0>",
         "duplicate": null,
+        "inherited_declaration_fields": [],
         "part_change": null,
         "part_other_filename": null,
         "reason": null,

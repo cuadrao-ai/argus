@@ -60,6 +60,9 @@
   --cuadrao-green: #2f5a49;
   /* A floating menu's surface, light and dark, one owner for Business menus. */
   --cuadrao-menu-surface: #ffffff;
+  /* Within a Business surface: ordinary content, toast, then interaction. */
+  --cuadrao-layer-toast: 35;
+  --cuadrao-layer-inline-overlay: 70;
   --argus-scroll-indicator: rgba(0, 0, 0, 0.12);
   --argus-scroll-indicator-dark: rgba(255, 255, 255, 0.16);
   /* The segmented control's states, one owner for every selector and set of page tabs.
@@ -715,4 +718,14 @@ body[data-workspace-bounded] [data-workspace-canvas] {
 }
 :root.dark[data-amounts-hidden="true"] .cuadrao-amount {
   --cuadrao-amount-blur-ink: rgba(255, 255, 255, 0.6);
+}
+
+/* Native popovers paint above author layers, including the shared toast deck. */
+:where([data-floating-layer]) {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  color: inherit;
+  overflow: auto;
 }

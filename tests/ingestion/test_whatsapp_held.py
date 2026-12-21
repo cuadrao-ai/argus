@@ -13,11 +13,12 @@ from argus.domain.business.read_budget import (
     ReadBudgetSettings,
 )
 from argus.domain.ingestion.documents.service import DocumentServiceError
-from argus.domain.ingestion.whatsapp.held import HeldFileExpiry, held_files
+from argus.domain.ingestion.whatsapp.held import HeldFileExpiry, Reason, held_files
 from argus.domain.owner_scope import PERSONAL
 
 from tests.ingestion import test_read_budget as budgets
 from tests.ingestion import test_whatsapp_idle_statements as idle_tests
+from tests.ingestion.whatsapp_support import ENV
 
 rig = budgets.rig
 idle = idle_tests.idle
@@ -35,9 +36,10 @@ def intake(monkeypatch):
         "NUMBER_ID": "1234",
     }.items():
         monkeypatch.setenv("CUADRAO_WHATSAPP_" + key, value)
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
 
 
-async def capture(rig, content=None):
+async def capture(rig, content=None, *, reason: Reason | None = "no_match"):
     service, _, clock = rig
     outcome = await service.upload(
         user_id="owner",
@@ -52,7 +54,7 @@ async def capture(rig, content=None):
         sender_link_id=str(uuid4()),
         provider_message_key=uuid4().bytes * 2,
         connection_id=outcome.connection_id,
-        reason="no_match",
+        reason=reason,
         now=clock(),
     )
 
@@ -334,7 +336,7 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
         counts,
     )
     whatsapp = sum(n for sql, n in pool.statements.items() if "whatsapp" in sql)
-    # Each hour: reply cleanup and reaction expiry, then one reply and one reaction due check a minute.
-    expected = 4 + 120 * int(outbound) if intake_on else 0
+    # The minute re-check and the initial owed-landing list add one query each time due.
+    expected = 1 + 4 + 60 + 120 * int(outbound) if intake_on else 0
     assert whatsapp == expected + 7 * int(intake_on and not before)
     assert sum(pool.statements.values()) == 324 + expected + int(intake_on and not before)

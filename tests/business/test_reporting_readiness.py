@@ -279,8 +279,10 @@ def test_foreign_amount_mismatch_matches_dop_without_changing_export(
     [dop_row] = judge((mismatch,))
     [usd_row] = judge((usd,), (rows((usd,))[0].model_copy(update={"currency": "USD"}),))
     assert dop_row.ready is False
-    assert dop_row.missing == ("detail_missing",)
+    assert dop_row.missing == ("fiscal_split_over_net",)
+    assert dop_row.missing_fields == ("net_amount",)
     assert (usd_row.ready, usd_row.missing) == (dop_row.ready, dop_row.missing)
+    assert usd_row.missing_fields == dop_row.missing_fields
     filtered = run((usd_row,), ReportFilters(period=SEPTEMBER, ready=False))
     assert (filtered.matching_count, filtered.overview.not_ready) == (1, 1)
 
@@ -314,12 +316,13 @@ def test_foreign_amount_mismatch_matches_dop_without_changing_export(
             dataset, RecordsExport(report=report(), mode="dgii", format="csv")
         )
         assert len(lines["606"]) == result.row_count == 1
+        assert judged[0].missing_fields == (dop_row.missing_fields if subject == usd else ())
         return (
             manifest,
             lines,
             result.content,
             summarize_export(dataset, report()).dgii,
-            judged[0].model_dump(exclude={"ready", "missing", "reasons"}),
+            judged[0].model_dump(exclude={"ready", "missing", "reasons", "missing_fields"}),
         )
 
     assert export(usd) == export(replace(original, currency="USD"))
@@ -350,12 +353,11 @@ def test_foreign_duplicates_match_dop_without_changing_export(approved_rows, fam
 
     dop_rows = judge(dop, projected(dop))
     usd_rows = judge(usd, projected(usd))
-    expected = (True, ()) if family == "sale" else (False, ("duplicate_document",))
+    expected = (False, ("duplicate_document",))
     assert [(row.ready, row.missing) for row in dop_rows] == [expected, expected]
     assert [(row.ready, row.missing) for row in usd_rows] == [expected, expected]
     filtered = run(usd_rows, ReportFilters(period=SEPTEMBER, ready=False))
-    count = 0 if family == "sale" else 2
-    assert (filtered.matching_count, filtered.overview.not_ready) == (count, count)
+    assert (filtered.matching_count, filtered.overview.not_ready) == (2, 2)
 
     good = (
         approved_rows[2],

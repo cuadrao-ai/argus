@@ -1625,6 +1625,10 @@ become replacement characters. Capture does not require a model, provider key,
 OCR tools, successful extraction or candidate sink. Existing
 registered-owner/accounts/ingestion/document feature gates remain. The model
 stays `ARGUS_VISION_MODEL`; no fallback or retry is implied by capture or recovery.
+When the Business already holds the same bytes in an assigned WhatsApp file
+that still waits for its landing, the upload lands that file first and
+answers with it as a duplicate. If the landing cannot finish, the upload
+answers 409 `document_busy` and changes nothing.
 
 Each person has three counts a minute, kept in process memory by
 `require_document_context` in `src/argus/api/documents.py`. The next call past
@@ -1850,40 +1854,47 @@ Santo Domingo day. Other unlinked text is silent.
   in constant time before parsing: else 401 `whatsapp_webhook_rejected`. A body
   over 512 KiB is 413 `whatsapp_webhook_too_large`; a signed body that is not
   a WhatsApp `messages` change is 400 `whatsapp_webhook_invalid`. With
-  intake off, the route answers 404 `whatsapp_unavailable` before a claim.
-  The request claims each message, checks its sender link and saves accepted
-  media in the sender's default Business. When the sender is still linked and
-  Business reading is on, the read job and captured claim commit together.
-  The webhook then acknowledges the sender. With reading off, the file waits
-  saved and unread. Media and ordinary text from an unlinked sender settle
-  silently. Code-shaped text can receive one link-flow reply per
-  Santo Domingo day. The API answers 200 `{received: true}` after processing.
-  A settled replay returns 200 without repeating work. A live claim or an
-  interrupted request returns 503 `whatsapp_webhook_retry` when a response
-  is possible. Redelivery can reclaim a lapsed lease.
-  The document worker reads queued files and sends due grouped failure replies.
-  Post-read replies are off until W11. The webhook query string is redacted
-  from access logs.
-- GET `/api/v1/whatsapp/held-files` returns the signed-in sender's pending files,
-  newest first. Each row includes `id`, `reason`, `reading`, `held_at`, `expires_at`,
-  `media_type` and a relative `preview_url`. The expiration is seven days after
-  receipt. `receiving_businesses` contains the current eligible destinations with
+  intake off or without a valid intake sealing key, the route answers 404
+  `whatsapp_unavailable` before a claim. The request checks sender links in message order, saves sealed download
+  work and reply-group membership for accepted files, and wakes the documents
+  worker in the same commit. It answers 200 `{received: true}` after the commit.
+  Saved and settled replays return 200 without repeating work, including
+  while the worker holds a claim. If the delivery cannot commit, the request
+  answers 503 `whatsapp_webhook_retry`; redelivery can retake an unsaved lapsed
+  claim. Unlinked media and ordinary text still settle silently. Code-shaped
+  text may receive one link-flow reply per Santo Domingo day in the request.
+  The worker rechecks the link, downloads and saves accepted files, and queues
+  eligible reads. It marks the newest file settled per linked sender in each
+  download pass as read. Rejected media can be marked without a download.
+  File reactions and grouped replies use the held-file state and duplicate
+  mark. Temporary download failures are retried by the worker, not by
+  webhook redelivery.
+  The webhook query string is redacted from access logs.
+- GET `/api/v1/whatsapp/held-files` returns only the signed-in sender's held files,
+  newest first. Each row includes `id`, `reason`, `held_at`, `expires_at`,
+  `media_type` and a relative `preview_url`. A pending read is not listed.
+  The expiration is seven days after the file became held. `receiving_businesses` contains the current eligible destinations with
   their `space_id` and `name`. A sender can recover files after unlinking.
 - GET `/api/v1/whatsapp/held-files/{held_id}/preview` serves a PDF or a
-  metadata-free JPEG to the sender while the file is held. An unknown, assigned,
+  metadata-free JPEG to the sender while the file is held. An unknown, pending, assigned,
   expired or other sender's file returns 404 `held_file_unavailable`. Listing
   and preview use `Cache-Control: private, no-store`. Preview leaves the
   draft, extraction job and read budget unchanged.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
-  Adoption rechecks the sender's grant and returns 204 after the file reaches
-  the selected Business. A completed read travels with the file. A held read
+  Adoption rechecks the sender's grant and returns 204 once the file is
+  assigned: it has left the held list and the selected Business shows it as
+  being read (`read_pending`). The 204 does not wait for the Business record.
+  The document worker lands the file after the answer. A completed read
+  travels with the file. A held read
   that ended on a code no other read follows (a cut-off answer, or a file that
   cannot be read) travels too: the file lands `needs_attention` with that code
   and is not read again. Its original
-  charge moves to the Business in the same transaction when capacity permits.
+  charge moves to the Business in the landing's transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
-  `document_busy`. Retrying a completed assignment to the same eligible
+  `document_busy`. The same 409 answers an assignment whose Business holds
+  the same bytes in a file that still waits for its landing; the retry
+  succeeds once that file has landed. Retrying a completed assignment to the same eligible
   Business returns 204. A different eligible destination for that file
   returns 409 `held_file_already_assigned`.
 - POST `/api/v1/whatsapp/link-codes` (registered-only) takes `{language, disclosure_token}`.
@@ -2215,7 +2226,7 @@ A receipt is `listo` only when the server confirms all of these, in this order:
 
 The upload year is the year, on the Business calendar (America/Santo_Domingo), when the record's first file or message reached the Business. A date from the QR (`qr_decoded`) or from a person is never a year to check, so a person's edit of the date ends it. `bandeja_group.year_to_check` owns the rule. The dossier carries its two answers, `upload_year` (null with no source) and `year_to_check`. The review calendar offers the date in the upload year exactly when `year_to_check` is true and the date field holds no edit; the web compares no years. Both fields are excluded from the model-facing dossier.
 
-`BusinessDossier` carries the same standing for its one record. `bandeja_group: {group, reason, label}` holds the three values the rule above gives the row of a receipt linked to this draft alone; the dossier's own `draft_id` and `version` name the record. An `accepted` record has a null `group` and `reason` and the `label` `accepted`. A record being approved is `listo` with `ready`, a deleted record is `eliminados` with a null `label`, and a record whose receipt is being read is `reading`. `listo_gaps` lists each distinct reason once, in the rule's order, when `group` is `attention`, and is empty for every other record. `confirmable` lists the subset the person may accept over, in that same order, as defined by `bandeja_group.RULE`. For a record in attention, `reason` is always one of its gaps: it is the first gap, except that a possible repeat no person settled shows `duplicate` before an earlier gap, as the list does. `bandeja_group.group_of` and `bandeja_group.listo_gaps` own both values, and the web renders them without a rule of its own. The dossier's `blockers` still decide `approval_available`; they are not the Listos gaps.
+`BusinessDossier` carries the same standing for its one record. `bandeja_group: {group, reason, label}` holds the three values the rule above gives the row of a receipt linked to this draft alone; the dossier's own `draft_id` and `version` name the record. An `accepted` record has a null `group` and `reason` and the `label` `accepted`. A record being approved is `listo` with `ready`, a deleted record is `eliminados` with a null `label`, and a record whose receipt is being read is `reading`. `listo_gaps` lists each distinct reason once, in the rule's order, when `group` is `attention`, and is empty for every other record. A record in attention that no row of the rule finds, such as one whose read failed, has its `reason` as its one gap. `confirmable` lists the subset the person may accept over, in that same order, as defined by `bandeja_group.RULE`. A gap whose blocker is present is never in it: `duplicate` is confirmable for a comprobante only open records repeat, and never once a record with that comprobante is recorded (accepting, accepted, or deleted and still restorable) or while a possible repeat no person settled stands. For a record in attention, `reason` is always one of its gaps: it is the first gap, except that a possible repeat no person settled shows `duplicate` before an earlier gap, as the list does. `approval_available` is true exactly when the rule admits an accept now: the record is open and `listo` or in `attention`, the caller holds `approve`, no read runs or waits on a joined file, and every gap is confirmable. A write-time check that always refuses the record is a gap the rule holds, so none of them refuses an accept the dossier offers: a comprobante already recorded is `duplicate`, and an account approval cannot record on is `blocked`. A refund that names no original purchase, and what the money write checks as it records, such as an account's balance, can still refuse an offered accept. `bandeja_group.group_of`, `listo_gaps` and `confirmable_gaps` own the standing and gaps, the dossier's `approval_available` applies `bandeja_group.refusing` to them, the approve route reads those same fields, and the web renders them without a rule of its own. Each of the dossier's `blockers` stands behind a Listos gap.
 
 The dossier's `missing` lists the accepted record's Registros reason codes in the order returned by `readiness()`. A draft or a complete record has an empty list. For each code in `missing` or `listo_gaps`, `reasons[code]` gives the registry's `field` (null when there is no single field to fix) and `words` (the locale key).
 
@@ -2223,9 +2234,9 @@ The dossier's `missing` lists the accepted record's Registros reason codes in th
 
 A Venta, a receipt marked Personal and one in a foreign currency are `listo` when nothing above fails, and a list approval records a Venta with its own approval (`record_income`). Every other open receipt is `attention`, except one in `reading`, which is in neither tab until its read settles. A group decides nothing by itself: no read, worker, model or schedule approves.
 
-A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follows the same rule, read again in the transaction that claims the draft. A `listo` record is accepted as it is. A record in `attention` is accepted only when a person may accept over every gap in `listo_gaps` and the request names each one in `accept_gaps`. Every other accept is refused with 422 `not_listo`, and `context` carries `gaps` (every gap, in the rule's order; the group's `reason` alone for a record that is not in `attention`) and `confirmable` (the ones a person may accept over). Aceptar opens the dossier header’s problem list. It offers acceptance only when every gap is confirmable and the dossier supplies an available approval action. Otherwise it explains which problems need attention. Opening the list from the header shows the same rows without an approval action. The approval names those gaps in `accept_gaps`. After a `not_listo` refusal the list shows the gaps and confirmable subset from the response. A new approval uses a new idempotency key. A name whose gap is gone is ignored. The stored approve command keeps `accept_gaps`, so the decision is in the action receipt. A refusal that has its own code keeps it and comes first: a blocker's code (such as `fact_required`, `possible_duplicate` or `business_questions_unresolved`), `duplicate_comprobante`, and 403 `email_sender_unauthorized`. `approve-listos` takes no `accept_gaps`, so a list never takes a record with a gap.
+A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follows the same rule, read again in the transaction that claims the draft. A `listo` record is accepted as it is. A record in `attention` is accepted only when a person may accept over every gap in `listo_gaps` and the request names each one in `accept_gaps`. Every other accept a person can resolve is refused with 422 `not_listo`, and `context` carries `gaps` (every gap, in the rule's order; `["reading"]` while a read runs) and `confirmable` (the ones a person may accept over). A blocker that landed after the dossier opened, such as a possible repeat, is refused this way too, with its gap. Aceptar opens the dossier header’s problem list. It offers acceptance only when every gap is confirmable and the dossier supplies an available approval action. Otherwise it explains which problems need attention. Opening the list from the header shows the same rows without an approval action. The approval names those gaps in `accept_gaps`. After a `not_listo` refusal the list shows the gaps and confirmable subset from the response. A new approval uses a new idempotency key. A name whose gap is gone is ignored. The stored approve command keeps `accept_gaps`, so the decision is in the action receipt. A comprobante already recorded is refused with `duplicate_comprobante` and `context.existing_record_id`, the record it repeats (`fiscal_duplicate_document` for a sale), in a single accept and in `approve-listos`. 403 `email_sender_unauthorized` keeps its code, because the route checks it first. A record that is no longer open is refused with `business_draft_not_open` and no gaps. `approve-listos` takes no `accept_gaps`, so a list never takes a record with a gap.
 
-`bandeja_group.RULE` owns which gaps a person may accept over (`bandeja_group.CONFIRMABLE`), and `bandeja_group.refusing` owns the decision:
+`bandeja_group.RULE` owns which gaps a person may accept over (`bandeja_group.confirmable_gaps`, per record), and `bandeja_group.refusing` owns the decision:
 
 | `reason` | A person may accept over it | Why |
 | --- | --- | --- |
@@ -2233,7 +2244,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 | `check_details` | yes | The server could not confirm the read or the year, and the person's own look settles it |
 | `several_purchases` | yes | The person chose the purchase this record is, and settles the rest after it is recorded |
 | `no_purchase_found` | no | The record has no amount |
-| `duplicate` | yes | Another open record holds the same comprobante. The second accept is still refused with `duplicate_comprobante`, and a possible repeat no person settled is still refused by its blocker, `possible_duplicate` |
+| `duplicate` | yes, while only open records repeat its comprobante and no possible repeat no person settled stands | Another open record holds the same comprobante, and the first accept records it. Once a record with that comprobante is recorded (accepting, accepted, or deleted and still restorable), the gap is held, and an accept is refused with `duplicate_comprobante` and the record's id. A possible repeat no person settled holds the gap: it is never confirmable until a person settles it in Comparar |
 | `credit_note` | yes | A credit note is never Listos by its kind, and a person records it alone |
 | `missing_date`, `missing_amount`, `missing_currency` | no | The money record cannot be written without them |
 | `sin_comprobante` | yes | A person stated there is no comprobante, and the DGII packet leaves the record out |
@@ -2241,7 +2252,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 | `invalid_rnc`, `invalid_ncf` | yes | A number to look at again, stored exactly as read; the 606 export still refuses it |
 | `ecf_check_failed` | yes | A failed check on the e-CF that no edit of the record clears |
 | `review_flag` | yes | A warning, such as `itbis_high` or `amounts_mismatch` |
-| `blocked` | no | Something else refuses the approval, with its own code |
+| `blocked` | no | Something else holds the approval, such as an open question or an account approval cannot record on; the refusal is `not_listo` with this gap |
 | `unverified_sender` | no | A security gate: the sender is authorized first |
 
 `ReceiptActivityCounts` also carries `bandeja_listo_count` and `bandeja_attention_count`, the Bandeja's Listos and Por resolver tabs. `bandeja_listo_count` equals the rows whose `bandeja_group.group` is `listo`, a note being approved included. `bandeja_attention_count` is every other row the Bandeja lists outside the `reading` group: receipts in `attention`, open notes, and emails whose `standing` is `no_receipt`. A receipt with `bandeja_group.group` `reading` (and `reason` `reading`) and an email whose `standing` is `reading` are in neither number and show only on Todos. `reading_count` counts those being read now. A receipt the read limit holds is in the `reading` group and nothing is reading it, so `reading_count` and `presentation` leave it out and only `pending_review_count` counts it: the two tabs plus `reading_count` plus the held receipts sum to `pending_review_count`. `ready_to_review_count` keeps its own rule and still counts a held receipt. A failed read is in `attention`. `GET /business/receipt-activity`, the `activity` of `GET /business/receipts` and `GET /business/overview` return the same pair, from one function. Bandeja, Inicio and the sidebar render this pair and no other count for these two tabs. `ready_to_review_count` stays the "por revisar" number. `overview.needs_review` of `POST /business/reports/query` is a different count: the records of a period that have an approval blocker, for the Registros card.
@@ -2322,16 +2333,19 @@ must not debit a Business bank account or decide whether capital or debt is owed
 
 Approval needs no account and no payment answer. `funding` is a `fact_required`
 blocker only for a refund and for a document with a credit note number (B04 or
-E34), and `business_share` for nothing; a `partial` share stays refused with
-`business_allocation_unsupported`. Any other expense or income whose
+E34), and `business_share` for nothing; a `partial` share is the
+`business_allocation_unsupported` blocker, so an accept answers 422 `not_listo`
+with its `blocked` gap. Any other expense or income whose
 `funding` is `unknown` or `owner_does_not_know` records one row with a null
 `account_id` and a null `funding`. It moves no account and states nothing about
 who paid. It is `pendiente` until a person marks it through
 `PATCH /business/month-close/documents/{activity_id}`, which needs a method and
 no account. A record with no account is never a refund candidate, and a refund
 that names one answers 422
-`recorded_correction_unsupported`. An open funding question still blocks with
-`business_questions_unresolved`, as every open question does.
+`recorded_correction_unsupported`. An open funding question still holds the
+record: its `business_questions_unresolved` blocker is the `blocked` gap, so an
+accept answers 422 `not_listo` with `gaps: ["blocked"]`, as every open
+question does.
 
 `POST /business/drafts/approve-listos` lets a member with `approve` accept a named list
 of Listos receipts. It takes `{items: [{draft_id, version}]}` and an
@@ -2432,7 +2446,8 @@ immutable before/after `history`, live `capabilities`, `blockers`,
 `fiscal_inclusion_available` and `refund_candidates`. `approval_action` is the
 approve action this draft takes, by its kind (`record_expense`,
 `record_income`, `record_refund`, the `action` the approve route's body
-discriminates on), and null while `approval_available` is false.
+discriminates on), and null while `approval_available` is false. The Listos
+rule says when `approval_available` is true.
 The dossier's `origin` gives the original upload's `channel`, `sent_by`, `received_at`,
 `filename` and `size_bytes`. The receipt summary carries the same five fields directly.
 `record_origins` reads both from the saved upload and its intake history for the current
@@ -2470,6 +2485,11 @@ is null unless the draft is an open expense whose approval writes a 606
 declaration (`declaration_editable` true, and a saved purchase declaration or
 an RNC and a 606-reported fiscal number), null where the draft has that answer
 of its own, and it never reads another Business.
+Sales use `income_type` (the latest choice in the Business) and `sale_payment`
+(the receipt's printed form, then this buyer's last choice). These suggestion
+keys are omitted when not offered and do not appear on purchases. A chosen form owns
+one bucket for the whole sale total. Tipo Id follows the buyer identity's digit
+length except when a passport is explicitly picked.
 `amount_side` is a third suggestion in the same shape: the side Servicios and
 Bienes follow while linked. Its `value` is `goods` (the whole net is Bienes),
 `services` (the whole net is Servicios) or `mixed` (both, by the receipt's
@@ -2593,6 +2613,11 @@ command evidence is unavailable, or when older evidence without that marker
 cannot tell an omitted answer from a cleared one; an empty array means no
 explicit declaration changes.
 
+`inherited_declaration_fields` lists the 606 sides that moved automatically
+with the subtotal or the other side. Historial shows each change with its
+source. The list is empty when no side followed a change or the saved
+command cannot establish it. The revision keeps its original `reason`.
+
 `reviewed_fact_fields` names, from the same saved command, the changed facts the
 person submitted: patched facts, typed subtotal or legal tip, and the fiscal
 facts of a fiscal review. It is null when the revision has no command
@@ -2600,7 +2625,7 @@ evidence. A document type switch displays one type change, plus only the fact
 and declaration fields these lists name; the activity kind the type sets is not
 a second change. Without a fact list, the switch also displays every other
 changed fact. The switch replaces the other form's declaration, so a null
-declaration list adds no declaration change. These four display fields are
+declaration list adds no declaration change. These display fields are
 excluded from the model-facing dossier.
 
 A revision that writes a declaration records as `before_dgii` the declaration
@@ -2788,18 +2813,14 @@ and `Idempotency-Key`. The body's `purchase` carries the 606 fields a person
 confirms (`PurchaseReview`: every field of the 606 declaration but `form`, so
 `id_type`, `modified_ncf`, the amounts, the taxes, the withholdings, the tip,
 `category`, `payment_method`, `paid_on`, `actual_refund` and
-`purchase_activity_id`); absent fields stay as they were, and a confirmed
-`category` with neither amount fills the services or goods side from the total
-less ITBIS, selective tax, other taxes and tip, the tip and taxes of the same
-write included. An amount filled this way stays the server's: every later
-revision works it out again from the current total, ITBIS, taxes, tip and
-`category`, on the side the `category` names, whichever write moved them, and it
-reads null while the total or the `category` is unknown or the result does not
-fit a 606 amount. A person's amount ends that, on `purchase` or as a change to the amounts in
-`dgii.declaration`: it is not rewritten, and on `purchase` that holds even when it
-equals the rule's result. An unchanged amount sent in `dgii.declaration` stays
-derived. The export holds a split that does not add up to the total with
-`fiscal_invoice_total_conflict`. `purchase` on a record that takes no 606 (a `venta`, with a
+`purchase_activity_id`). Absent answers keep their values or follow their
+sources. Saving `services_amount` or `goods_amount` in `purchase` gives that
+side the typed value, even when it equals the value shown. The other side
+follows the remainder of the subtotal after discount. In `dgii.declaration`,
+an unchanged amount keeps its link unless named in `montos.override_inherited`.
+A typed side above the net after discount returns 422 `fiscal_split_over_net`
+without saving a revision. A fiscal split never changes the subtotal.
+`purchase` on a record that takes no 606 (a `venta`, with a
 607 or with nothing), open or approved, is 422 `fiscal_direction_unsupported`
 and writes nothing. A `dgii.declaration` whose `form` is not the type's own
 is the same 422. A declaration saved for the other form is no declaration of
@@ -2928,7 +2949,9 @@ still needs, first fix first, a missing value before a wrong one:
 `expense_type_missing`, `income_type_missing`, `missing_rnc`, `invalid_rnc`,
 `invalid_ncf`, `missing_date`, `missing_ncf`, `payment_method_missing`,
 `payment_date_missing`, `duplicate_document`, `own_rnc_required`,
-`billed_amount_zero`, `itbis_cost_over_itbis`, `payment_after_month`,
+`billed_amount_zero`, `fiscal_split_over_net`, `fiscal_split_under_net`,
+`amounts_mismatch`, `missing_itbis`,
+`itbis_cost_over_itbis`, `payment_after_month`,
 `credit_note_reference`, `credit_note_too_late`, `credit_note_payment_form`,
 `modified_ncf_not_allowed`, `modified_ncf_invalid`, `date_in_future`,
 `date_too_old`, `payment_date_in_future`, `payment_before_invoice`,
@@ -3004,7 +3027,7 @@ The same existing
 `POST /business/drafts/{draft_id}/approve` takes the action-discriminated union
 `ApproveExpense | ApproveIncome`: `{version, action: "record_expense"}` or
 `{version, action: "record_income"}`, with the existing required
-`Idempotency-Key`. `record_expense` also takes `suggestions`, the dossier's
+`Idempotency-Key`. Both actions also take `suggestions`, the dossier's
 `declaration_suggestions` the person saw, which the approval saves (see
 `declaration_suggestions`). Every action takes `accept_gaps`, the Listos gaps
 the person saw and accepts the record over (see the Listos rule); without it a
@@ -3197,15 +3220,29 @@ mapping is
 | `services_amount` (606), by the side followed | `net_amount`, less `discount` |
 
 An explicit override stops inheritance even when the typed value equals the
-source. Goods and services are overridden one at a time and restored together.
-While one side is held apart with an amount and the other is not, the other
-follows `net_amount_remainder`: the net after discount less the typed side
-(`purchase_review.remaining_amount`), or null when nothing is left, so the two
-add up to the net and neither is negative. A typed side larger than the net
-leaves the other null and the 606 check `fiscal_invoice_total_conflict`
-reports it. A side held apart with no amount moves nothing to the other.
-Holding both apart keeps both as typed. Restoring either restores both sides
-to their rule. Their sum must equal the net amount before export.
+source. Saving one side of a 606 replaces the previous side's override, even
+on an older record with both overrides. Restoring either restores both.
+The last side in `override_inherited` takes precedence over an echoed amount.
+If a request changes both sides without a marker, the server uses the
+populated side when the other is null or zero. With both populated, the last
+field in 606 order (`goods_amount`) wins.
+While one side is held apart with an amount, the other follows
+`net_amount_remainder`. `purchase_review.remaining_amount` subtracts the typed
+amount from the net after discount. An exact match leaves `0.00` on the linked
+side. The remainder is null only if an input is missing or the result is
+negative. A side held apart with no amount
+moves nothing to the other. A later Montos edit can lower the net below a
+saved side. The edit succeeds, the typed amount stays, and the other side is
+null. The 606 holds the record with `fiscal_split_over_net` on `billed_amount`
+even for a one-cent overrun. The sum of saved sides still has a one-cent
+tolerance. On older records with both sides typed, a positive sum more than
+one cent below the net gives `fiscal_split_under_net` on `billed_amount`.
+Saving either side fills the remainder and clears that reason. Registros
+names either split reason in `missing` and identifies the `net_amount` column
+in `missing_fields`. If a purchase’s Total differs from its parts by more
+than a cent, the dossier still warns, but that alone does not hold the 606
+line. The 606 has no Total column and keeps the saved amounts. A sale’s
+amounts must still equal its Total exactly for the 607.
 
 The rule for the two sides is `purchase_review.side_amounts`, from the side
 the record follows. An open review follows `declaration_suggestions.amount_side`;
@@ -3264,7 +3301,9 @@ Servicios, Bienes or llevado al costo counts as zero, as on the line, so
 can be negative. It is null only while the purchase has no ITBIS: the export
 holds that record and writes no line. `dgii_calculated` is null for a sale and
 for a record with no 606 declaration: Monto Facturado on the 607 is an answer
-linked to the net amount, and the 607 line calculates nothing.
+linked to the net amount. A blank 607 amount in a review keeps following its
+source unless the field is already overridden or the review names it in
+`montos.override_inherited`. An explicit clear still holds it apart.
 
 `paid_on` follows the payment form. For `01`, `02`, `03` and `07` it is
 `occurred_on`. For any other code, or none, it is null for a person to give.
@@ -3778,6 +3817,9 @@ adds `labels`, the label of each option that has one, by code, from the one
 code table (`argus.domain.business.dgii_codes`): the 606 `category` (Tipo de
 Bienes y Servicios Comprados, 01 to 11) and `payment_method` (Forma de Pago,
 01 to 07). Every other field's `labels` is empty. Codes are unchanged.
+A sale's dossier provides its own `fiscal_fields` with the same field shape
+and the permitted Tipo Id options: the buyer ID's derived type, when known,
+and passport. Purchases continue to use the unchanged 606 catalog.
 
 The summary keeps positive credit-note magnitudes separate from signed
 economic reductions. Consumer-final purchases (B02 and E32,
@@ -4414,11 +4456,10 @@ accept path recorded.
   While WhatsApp receiving is available and the caller's own WhatsApp files wait
   in Archivos sin negocio, one more item lists them: `{id, kind:
   whatsapp_files_waiting, count, unread}`. `count` is the caller's
-  `whatsapp_held_files` rows in state `held` whose read has ended; the web never
-  counts. A file still being read is not in this item: one rule
-  (`held_read_pending`) decides it here and for `reading` in GET
-  `/api/v1/whatsapp/held-files`. `held_count` in GET `/api/v1/whatsapp/link`
-  counts every held row, so it can be higher while a file is read. The item
+  `whatsapp_held_files` rows in state `held`. The same state owns
+  `held_count` in GET `/api/v1/whatsapp/link` and the rows in GET
+  `/api/v1/whatsapp/held-files`. A file queued for reading, including a
+  next-day retry, is pending and does not count. The item
   lasts one waiting run, from a file held while none waited until none waits,
   and `id` is the newest waiting file, so it changes when a file arrives. A
   reading names the newest waiting file it read. The item is unread while its
@@ -5183,8 +5224,10 @@ accept path recorded.
   The strict body is `{schema_version:1, filters, sort:"date_desc",
   page:1, page_size:25}`. A `columns` list from the first table, in an old
   link or saved view, is accepted and dropped; nothing reads it. Pages are positive integers; sizes are 25, 50 or 100.
-  `dgii_export_form` is `"606"` when the export offers Formato DGII and
-  null when it does not. This answer does not depend on preview counts.
+  `dgii_file_form` always answers `"606"` for Compras, `"607"` for Ventas,
+  or null otherwise, without waiting for preview counts. The deprecated
+  `dgii_export_form` remains `"606"` for Compras and null otherwise, only for
+  tabs opened before deploy.
   `matching_count`, `page_count` and totals cover all matches before slicing.
   A page above the last is empty with unchanged counts. Sorting is report date
   descending, then stable row ID ascending, with unknown dates last. No query
@@ -5301,20 +5344,20 @@ accept path recorded.
   `missing_fiscal_data` words, and `export_missing_several` is true when there
   is more than one.
   Independently of these legacy fields, every row carries `ready` and `missing`,
-  the full ordered list of reason keys. `readiness` is their one owner. Every
+  the full ordered list of reason keys. `readiness` delegates to
+  `dgii_export.LineAssessment`, the owner of data completeness, export
+  eligibility and the separate credit adjustment verdict. Every
   row also needs the answers its form asks of a person, by one rule,
   `dgii_line.unanswered`: a purchase its Tipo de gasto (`expense_type_missing`),
   Forma de pago (`payment_method_missing`) and an amount in Servicios or Bienes
   (`billed_amount_zero`, when both are null), a sale its Tipo de ingreso
   (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
-  payment bucket; a credit note needs none). Sales otherwise require only Fecha
-  and NCF, plus Cliente RNC unless `fiscal_identity.client_required` lets the
-  sale go unnamed (a B02 or E32 under the DGII limit, or a credit note on such
-  a sale whose original is known) or the buyer has a valid foreign id, in
-  registry order.
-  Approval and accepted edits already require Total. Sales ignore other 607
-  assessment issues, workflow blockers and technical state for this verdict.
-  Purchases retain the fiscal and blocker rules below. Every
+  payment bucket; a credit note needs none). Both sides read their assessment
+  issues and workflow blockers. Currency conversion does not make a row
+  incomplete, and a sale excluded from 607 detail owes no 607 answer. When a
+  607 line needs a client, the Business's own RNC or cédula does not count as
+  the buyer; that line is held with `missing_rnc`. A 607 amount or payment
+  total conflict names `amounts_mismatch`. Every
   key is a code of the one registry, `missing_reasons.py`, which holds each
   reason's code, the field a person fixes and the locale path of its words. A
   reason the Bandeja's Listo rule also names has the same code there
@@ -5325,12 +5368,15 @@ accept path recorded.
   for those reason fields, in registry order and limited to the record's family.
   It includes hidden columns. A clean record has an empty list. A reason without
   a matching column stays in `missing`. Distinct blocker reasons
-  follow in the projection's blocker-table order; repeated reasons appear once.
+  follow in the assessment's blocker-table order; repeated reasons appear once.
   The `possible_duplicate` blocker (a repeated read) yields its own word,
   `duplicate`; `duplicate_document` stays the fiscal number already
   recorded.
   Unmapped blockers yield `detail_missing` and log a warning. Technical failures
-  also yield `detail_missing`. Blocker rows and rows downloaded in the retired
+  also yield `detail_missing`, except when a readable purchase credit with
+  an unknown adjustment already has a named fiscal reason. This exception
+  does not change `technical_state`. A credit adjustment can be known even
+  if the 606 ITBIS ceiling holds its line. Blocker rows and rows downloaded in the retired
   DGII TXT receive the current verdict; export history cannot make missing data ready. Rows excluded
   by a fiscal rule are ready unless they have a blocker or technical failure.
   `fiscal_conversion_required` alone leaves a complete foreign-currency row
@@ -5421,8 +5467,9 @@ accept path recorded.
   purchases from their own currency's coverage.
 
   A purchase adds up when it has Servicios or Bienes and the two, a blank one
-  as zero, are its `net_amount`. The 606 export makes the same check
-  (`billed_is_net` in `dgii_validation.py`). In a purchase that adds up, a
+  as zero, are within 0.01 (inclusive) of its net after discount. The 606
+  export uses the same comparison (`billed_is_net` in `dgii_validation.py`),
+  separately from the strict cap on a typed side. In a purchase that adds up, a
   blank side is a known zero: it adds no money and no `unknown_count`, and
   stays out of `populated_count`. In a purchase that does not add up, each
   side increments `unknown_count`, so neither total is complete. A typed side
@@ -5432,12 +5479,16 @@ accept path recorded.
   `known_amount_minor` is the exact signed sum of known effects, with decimal
   `known_amount` for display. Missing ITBIS, the sides of a purchase that does
   not add up, unknown currency/family, or unknown effects increment
-  `unknown_count`; unsupported effects increment `unsupported_count`. Fiscal amounts with only redundant fractional zeroes
-  are normalized exactly to the currency's precision and counted. A populated
-  fiscal amount that the exact minor-unit parser cannot represent, including
-  real extra precision such as DOP `1.234`, contributes no money and increments
-  `unsupported_count` without failing the query or changing other records.
-  It is never rounded. `complete` requires both counts to be zero, otherwise
+  `unknown_count`; unsupported effects increment `unsupported_count`. Bienes
+  and Servicios amounts that need more precision in a two-decimal currency
+  round half up to cents before the exact minor-unit parser. At other currency
+  scales, only redundant zeros may be removed; an unrepresentable value
+  increments `unsupported_count` without failing the query. Document totals,
+  including Compras sin ITBIS and Inicio Gastos, use the currency's minor units,
+  rounded half up. The 606 file writes monetary cells half up to cents from
+  the saved facts and declaration. These conversions do not rewrite read
+  values or relax the two-decimal limit on hand-entered fiscal amounts.
+  `complete` requires both counts to be zero, otherwise
   final `amount_minor` and `amount` are null. A goods or services total
   is a complete zero only when every purchase it covers adds up. Coverage counts field presence
   even when an effect cannot be included safely. A validated linked credit is
@@ -5462,9 +5513,8 @@ accept path recorded.
   (`counterparty`): the file writes the row’s `title` even while the table hides the column. `default` is
   Forma de pago on Compras: it is offered checked while the table hides it, and
   then it is the last column. The modal renders this list.
-  `dgii` is null on Ventas, which offers only Lo que ves. On Compras it
-  counts by the tab and period only, whatever the other filters say:
-  `form` is `606`, `currency` the form's one
+  `dgii` counts by the tab and period only, whatever the other filters say.
+  `form` is `606` for Compras or `607` for Ventas, `currency` the form's one
   currency (`DOP`), `record_count` the records whose
   current `fiscal_data` is `complete` (a line on its month's form),
   `pending_count` every record the form holds back, the two counts below,
@@ -5479,6 +5529,8 @@ accept path recorded.
   changes retain it until its chip or Limpiar clears it. Lo que ves retains the
   table request.
   These form inclusion and rate counts remain separate from report readiness.
+  Ventas retains E-series and below-threshold B02 sales in the table but
+  neither adds a 607 detail line nor counts toward pending or Revisar.
   `rnc_warning_count` counts exported purchase rows with an inactive
   or unverified RNC, and `rnc_supplier_count` counts their unique normalized
   supplier identities. `rnc_suppliers` groups those rows by normalized `rnc`,
@@ -5526,8 +5578,7 @@ accept path recorded.
   table export drops the retired `missing` and `funding` selections before
   validating the list. At least one current selection must remain. A column
   the preview for that choice does not list is refused with
-  `business_export_column_unavailable`. A sale with `mode: "dgii"` is refused
-  with 422 `business_export_dgii_sales_unavailable`.
+  `business_export_column_unavailable`.
   Table headers and values use the web locales through
   `records_file_words.generated.json`, generated by
   `scripts/generate_records_file_words.py`. Expense type and payment method
@@ -5544,7 +5595,9 @@ accept path recorded.
   with both payment cells blank when unpaid. Expense type and payment method
   use the exact choices from the official workbook. Empty or zero ITBIS and
   income withholding amounts are numeric zero. The codes and amount fields
-  come from `dgii_export.line_values`.
+  come from `dgii_export.line_values`. The 607 has 23 columns in annex
+  order. Fecha Comprobante and Fecha de Retención each use one AAAAMMDD
+  text cell. Codes and fiscal identities are text; money cells are numeric.
   A cell that starts with `=`, `+`, `-` or `@` is text in both formats
   (a quote prefix in Excel, a leading `'` in CSV). The grant is checked again
   after the file is built and before it is released.

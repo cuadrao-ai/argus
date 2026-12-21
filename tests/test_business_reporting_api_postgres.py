@@ -734,6 +734,7 @@ def test_fiscal_totals_use_current_hand_entered_declaration_and_filtered_records
     from argus.domain.business.contracts.dgii import PurchaseReview
 
     from tests.test_business_dgii_postgres import approve, cash_account, reviewed
+    from tests.test_business_fiscal_links_postgres import _saved_before_the_links
 
     http, _ = client
     service, context, _ = actions
@@ -747,29 +748,33 @@ def test_fiscal_totals_use_current_hand_entered_declaration_and_filtered_records
     assert before["matching_count"] == 1
     net = Decimal(before["items"][0]["net_amount"])
 
-    def typed(goods: str, services: str) -> dict:
+    def typed(goods: str) -> dict:
         changed = service.review(
             context,
             first.draft_id,
             ReviewDraft(
                 version=service.dossier(context, first.draft_id).version,
-                purchase=PurchaseReview(goods_amount=goods, services_amount=services),
+                purchase=PurchaseReview(goods_amount=goods),
             ),
             str(uuid4()),
         )
         assert changed.outcome == "applied", changed
         return query(http, filters={"q": "P01"})
 
-    # Typed sides that are not the net keep their amounts but stay partial (#2714).
+    # Older splits with both sides held stay partial until the next side save.
+    _saved_before_the_links(
+        service, context, first.draft_id, ("goods_amount", "services_amount"),
+        goods_amount="12.34", services_amount="56.78",
+    )
     open_sides = {
-        item["basis"]: item for item in typed("12.34", "56.78")["fiscal_totals"]
+        item["basis"]: item for item in query(http, filters={"q": "P01"})["fiscal_totals"]
     }
     for basis, minor in (("goods", 1234), ("services", 5678)):
         assert open_sides[basis]["amount_minor"] is None
         assert open_sides[basis]["known_amount_minor"] == minor
         assert (open_sides[basis]["populated_count"], open_sides[basis]["unknown_count"]) == (1, 1)
     assert open_sides["itbis"]["amount_minor"] == 18000
-    after = typed("12.34", str(net - Decimal("12.34")))
+    after = typed("12.34")
     assert after["matching_count"] == 1
     assert after["items"][0]["draft_id"] == str(first.draft_id)
     assert after["fingerprint"] != before["fingerprint"]

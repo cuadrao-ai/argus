@@ -8,7 +8,9 @@ import pytest
 from argus.domain.business.read_budget import ReadBudgetSettings
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.email_intake.budget import business_day
+from argus.domain.ingestion.whatsapp.landing import land
 from argus.domain.ingestion.whatsapp.senders import postgres_senders
+from argus.domain.owner_scope import BusinessSpace
 
 from tests import test_business_actions_postgres as business
 from tests import test_whatsapp_held_files_postgres as held
@@ -79,9 +81,24 @@ def counts(sender):
         )
 
 
-def assign(sender, row):
-    return sender.service.adopt(
-        user_id=sender.owner, held_id=row.id, business_id=sender.space
+def assigned(documents, *, user_id: str, held_id: str, business_id: str):
+    """The request, then the worker's landing: the file as its Business holds it."""
+    answered = documents.adopt(user_id=user_id, held_id=held_id, business_id=business_id)
+    land(documents, user_id, answered.connection_id)
+    return documents.outcome(
+        user_id=documents.store.owner(connection_id=answered.connection_id),
+        connection_id=answered.connection_id,
+        scope=BusinessSpace(business_id),
+        replayed=answered.replayed,
+    )
+
+
+def assign(sender, row, business=None):
+    return assigned(
+        sender.service,
+        user_id=sender.owner,
+        held_id=row.id,
+        business_id=business or sender.space,
     )
 
 
@@ -142,6 +159,46 @@ def test_assign_after_disconnect_carries_read_once_and_debits_original_day(sende
             "select count(*) from public.financial_import_events where user_id=%s",
             (sender.owner,),
         ).fetchone() == (0,)
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_minute_recheck_routes_a_saved_read_when_a_business_becomes_eligible(
+    sender, monkeypatch, full
+):
+    from argus.domain.business.spaces import PostgresSpaceStore
+
+    from tests.business_reading_support import turn_reading
+    from workflows.held_recheck import HeldRecheck
+
+    other, _ = PostgresSpaceStore(sender.pool).create(
+        sender.owner, f"Compras {uuid4().hex[:8]}"
+    )
+    prepare_phone_business(sender.pool, other.id, sender.owner)
+    extract_for_business(sender, monkeypatch)
+    turn_reading(sender.service.business_receipt_consent, sender.space, sender.custodian, False)
+    row = capture(sender)
+    assert held.read(sender, row) == "prepared"
+    assert counts(sender) == (0, 1)
+    [waiting] = sender.files.list_for_user(sender.owner)
+    assert waiting.state == "held"
+
+    enable(sender)
+    if full:
+        sender.service.read_budget.settings = ReadBudgetSettings(per_day=1)
+        assert sender.service.read_budget.charge(sender.space, sender.now) is None
+    check = HeldRecheck(sender.service)
+    check.tick()
+    check.tick()
+    [placed] = sender.files.list_for_user(sender.owner)
+    assert placed.state == "assigned" and placed.assigned_space_id == sender.space
+    assert counts(sender) == (1, int(full))
+    assert sender.extractor.calls == 1
+    assert sender.service.outcome(
+        user_id=sender.custodian,
+        connection_id=placed.assigned_connection_id,
+        scope=BusinessSpace(sender.space),
+        replayed=False,
+    ).status == "review_ready"
 
 
 def test_worker_routes_and_manual_replay_finds_same_destination(sender, monkeypatch):
@@ -249,6 +306,7 @@ def test_interrupted_route_retries_saved_batch_without_copy_or_charge_left_behin
     sender, monkeypatch
 ):
     from argus.domain.ingestion.documents.jobs import PreparationJobs
+    from argus.domain.ingestion.whatsapp import landing
 
     row = capture(sender)
     enable(sender)
@@ -259,7 +317,7 @@ def test_interrupted_route_retries_saved_batch_without_copy_or_charge_left_behin
         raise RuntimeError("synthetic interrupted assignment")
 
     with monkeypatch.context() as patch:
-        patch.setattr(held.PostgresHeldFiles, "settle", interrupt)
+        patch.setattr(landing, "assign", interrupt)
         assert held.read(sender, row) == "document_extraction_failed"
     assert sender.objects.objects == original_objects
     assert counts(sender) == (0, 1)
@@ -507,9 +565,7 @@ def test_resend_after_access_loss_reuses_only_original_private_read(
 
     business = change_receiving_business(sender)
     resent = hold_resend(sender, original)
-    result = sender.service.adopt(
-        user_id=sender.owner, held_id=resent.id, business_id=business
-    )
+    result = assign(sender, resent, business)
     assert result.connection_id != first.connection_id and result.status == "review_ready"
     destination = dict(user_id=sender.owner, connection_id=result.connection_id)
     draft = sender.service.store.draft(**destination)
@@ -540,8 +596,9 @@ def test_resend_after_access_loss_reuses_only_original_private_read(
     assert messages[unrelated.provider_message_key] == unrelated.connection_id
 
 
-def test_resend_after_unread_assignment_settles_its_own_later_read(sender):
+def test_resend_after_unread_assignment_settles_its_own_later_read(sender, monkeypatch):
     from argus.domain.ingestion.documents.jobs import PreparationJobs
+    from argus.domain.ingestion.whatsapp.landing import land
     from argus.domain.owner_scope import PERSONAL
 
     original = capture(sender)
@@ -557,11 +614,26 @@ def test_resend_after_unread_assignment_settles_its_own_later_read(sender):
     PreparationJobs(sender.service).start(
         user_id=sender.owner, connection_id=resent.connection_id
     )
+    buyer = business_rnc()
+    extract = sender.extractor.extract
+
+    async def read_buyer(**kwargs):
+        batch = await extract(**kwargs)
+        return batch.model_copy(
+            update={"receipt": batch.receipt.model_copy(update={"buyer_rnc": buyer})}
+        )
+
+    monkeypatch.setattr(sender.extractor, "extract", read_buyer)
     assert held.read(sender, resent) == "prepared"
     assert counts(sender) == (0, 1)
-
+    with sender.pool.connection() as db:
+        db.execute(
+            "update public.spaces set business_rnc=%s,business_tax_id_type='rnc' where id=%s",
+            (buyer, business),
+        )
     routed = sender.service.route_saved_hold(user_id=sender.owner, held_id=resent.id)
-    assert routed[0] == business and routed[1].status == "review_ready"
+    assert routed[0] == business and routed[1].status == "queued"
+    land(sender.service, sender.owner, routed[1].connection_id)
     assert sender.extractor.calls == 1
     assert counts(sender) == (0, 0)
     with sender.pool.connection() as db:
@@ -624,7 +696,10 @@ def test_new_delivery_matches_saved_buyer_against_only_current_grants(
     destination, result = sender.service.route_saved_hold(
         user_id=sender.owner, held_id=resent.id
     )
-    assert destination == b and result.status == "review_ready"
+    assert destination == b and result.status == "queued"
+    from argus.domain.ingestion.whatsapp.landing import land
+
+    land(sender.service, sender.owner, result.connection_id)
     assert sender.extractor.calls == 1 and counts(sender) == (1, 0)
 
 

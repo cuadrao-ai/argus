@@ -16,6 +16,7 @@ from argus.domain.business.contracts.authority import (
     Capability,
     TrustedActor,
 )
+from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole, Permission
 from argus.domain.owner_scope import BusinessSpace
@@ -30,6 +31,7 @@ class ActionError(Exception):
         existing_record_id: UUID | None = None,
         gaps: tuple[str, ...] = (),
         *,
+        confirmable: tuple[str, ...] = (),
         context: dict[str, str] | None = None,
     ) -> None:
         self.result = Refused(
@@ -37,6 +39,7 @@ class ActionError(Exception):
             code=code,
             existing_record_id=existing_record_id,
             gaps=gaps,
+            confirmable=confirmable,
             context=context,
         )
         self.code = code
@@ -147,6 +150,21 @@ def _still_proven(actor: TrustedActor, grant_id: UUID | None) -> Authorization |
     return None if live is None or live.expires else live
 
 
+_LIVE_AUTHORITY = """select g.id, g.issuer_id, g.capabilities, g.business_role,
+                g.expires_at is not null as expires,
+                s.created_by::text as owner_id, s.current_owner_id::text, s.name, s.country, g.space_id,
+                s.business_tax_id_type, s.business_rnc
+            from public.business_client_grants g
+            join public.spaces s on s.id=g.space_id
+            join auth.users u on u.id=g.grantee_id
+            where g.grantee_id=%s and g.revoked_at is null
+                and (g.expires_at is null or g.expires_at > clock_timestamp())
+                and 'read'=any(g.capabilities)
+                and s.kind='business' and s.closed_at is null
+                and coalesce(u.is_anonymous,false)=false"""
+_GRANT_ORDER = "order by cardinality(g.capabilities) desc, g.created_at, g.id"
+
+
 def authorize(
     connection: Connection,
     actor: TrustedActor,
@@ -157,22 +175,11 @@ def authorize(
     )
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
-            """select g.id, g.issuer_id, g.capabilities, g.business_role,
-                g.expires_at is not null as expires,
-                s.created_by::text as owner_id, s.current_owner_id::text, s.name, s.country
-            from public.business_client_grants g
-            join public.spaces s on s.id=g.space_id
-            join auth.users u on u.id=g.grantee_id
-            where g.space_id=%s and g.grantee_id=%s
-                and (%s::uuid is null or g.id=%s)
-                and g.revoked_at is null
-                and (g.expires_at is null or g.expires_at > clock_timestamp())
-                and 'read'=any(g.capabilities)
-                and s.kind='business' and s.closed_at is null
-                and coalesce(u.is_anonymous,false)=false
-            order by cardinality(g.capabilities) desc, g.created_at, g.id
-            limit 1 for share of g, s""",
-            (actor.space_id, actor.actor_id, grant_id, grant_id),
+            _LIVE_AUTHORITY
+            + " and g.space_id=%s and (%s::uuid is null or g.id=%s) "
+            + _GRANT_ORDER
+            + " limit 1 for share of g, s",
+            (actor.actor_id, actor.space_id, grant_id, grant_id),
         )
         row = cursor.fetchone()
     if row is None:
@@ -186,6 +193,34 @@ def authorize(
             # The close paused this grant; it was not removed.
             raise ActionError("permission_denied", "business_closed")
         raise ActionError("not_found", "business_record_not_found")
+    return _authorization(actor, grant_id, row)
+
+
+def member_authorizations(
+    connection: Connection, person_id: str
+) -> dict[str, tuple[Authorization, TaxId | None]]:
+    with connection.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            _LIVE_AUTHORITY
+            + " order by (s.current_owner_id=%s::uuid and s.business_legacy_default) desc,"
+              " s.name, g.space_id, cardinality(g.capabilities) desc, g.created_at, g.id"
+              " for share of g,s",
+            (person_id, person_id),
+        )
+        found = {}
+        for row in cursor:
+            space = str(row["space_id"])
+            if space not in found:
+                actor = TrustedActor(actor_id=person_id, actor_kind="member", space_id=space)
+                tax_id = (
+                    TaxId(type=row["business_tax_id_type"], value=row["business_rnc"])
+                    if row["business_rnc"] is not None else None
+                )
+                found[space] = _authorization(actor, None, row), tax_id
+        return found
+
+
+def _authorization(actor: TrustedActor, grant_id: UUID | None, row: dict) -> Authorization:
     context = ActionContext(
         actor,
         row["id"],

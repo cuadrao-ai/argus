@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-21-whatsapp-intake",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "23af53cd734669f4a959c2608ca63b4e3e2d0c0b",
+  "versions_sha256": "7e770714e9668d5fdc232539d05f347703aaef884c04b21746d8ff5a90c03de6",
+  "issued_at": "2026-12-21T17:40:00Z",
+  "expires_at": "2026-12-22T17:40:00Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-21 in chat (\"Ok let's proceed\") the production release of 23af53cd7, which needs 20261219043605 (whatsapp_file_state, #2965), 20261220063817 (whatsapp_download_envelope, #3006) and 20261220180246 (whatsapp_state_signals, #3011), all for #2952, applied to production lgdhvepyrzbnscqssgqq in version order before the production deploy. Each file is one transaction. 20261220180246 is one-way: it widens the reaction check and adds reaction_lease_until and a state trigger; the new worker must start right after it. Applied to staging first (record #3014, 2026-12-21) and walked there at 23af53cd7. Check-only first, then a real apply, each run on Lucas's go at run time."
+}

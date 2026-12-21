@@ -11,8 +11,9 @@ from pydantic import ValidationError
 
 from argus.domain.business.amount_inheritance import INHERITANCE, same_value
 from argus.domain.business.contracts.actions import ReviewCommand, ReviewDraft
-from argus.domain.business.contracts.dgii import SalePaymentForm
+from argus.domain.business.contracts.dgii import PurchaseDeclaration, SalePaymentForm
 from argus.domain.business.contracts.facts import HUMAN_AMOUNT_FIELDS, FiscalFacts
+from argus.domain.business.purchase_review import AMOUNT_SIDES, net_after_discount
 
 if TYPE_CHECKING:
     from argus.domain.business.contracts.dossier import DraftRevision, WebActionSource
@@ -85,10 +86,35 @@ def human_review(revision: "DraftRevision", sources: dict[UUID, "WebActionSource
     if len(commands) != 1:
         return revision
     [(command, kept)] = commands
+    request = command.request
+    reviewed = _reviewed_declaration(revision, request, kept)
     return revision.model_copy(update={
-        "reviewed_fact_fields": _reviewed_facts(revision, command.request),
-        "reviewed_declaration_fields": _reviewed_declaration(revision, command.request, kept),
+        "reviewed_fact_fields": _reviewed_facts(revision, request),
+        "reviewed_declaration_fields": reviewed,
+        "inherited_declaration_fields": _linked_sides(revision, request, reviewed),
     })
+
+
+def _linked_sides(
+    revision: "DraftRevision", request: ReviewDraft, reviewed: tuple[str, ...] | None
+) -> tuple[str, ...]:
+    """A side moved with its source. An unrelated save can drop a suggestion
+    from the stored line without changing what the review shows."""
+    before, after = revision.before_dgii, revision.after_dgii
+    if reviewed is None or not isinstance(after, PurchaseDeclaration) or revision.before is None:
+        return ()
+    moved = tuple(
+        side for side in AMOUNT_SIDES if side not in reviewed
+        and not same_value(side, getattr(before, side, None), getattr(after, side))
+    )
+    if moved and (
+        any(side in reviewed for side in AMOUNT_SIDES)
+        or (request.purchase and request.purchase.model_fields_set.intersection(AMOUNT_SIDES))
+        or (request.montos and set(request.montos.override_inherited).intersection(AMOUNT_SIDES))
+        or net_after_discount(revision.before, before) != net_after_discount(revision.after, after)
+    ):
+        return moved
+    return ()
 
 
 def _reviewed_facts(revision: "DraftRevision", request: ReviewDraft) -> tuple[str, ...]:
@@ -112,7 +138,12 @@ def _reviewed_declaration(revision: "DraftRevision", request: ReviewDraft, kept:
     for answers in (request.purchase, request.payment_split):
         if answers is None:
             continue
-        names.update(answers.model_fields_set)
+        names.update(
+            name for name in answers.model_fields_set
+            if name not in AMOUNT_SIDES or same_value(
+                name, getattr(answers, name), getattr(revision.after_dgii, name, None)
+            )
+        )
         unnamed = set(type(answers).model_fields) - answers.model_fields_set
         if not kept and any(_cleared(revision, name) for name in unnamed):
             # An answer this older evidence omits may be one the person cleared.
@@ -126,10 +157,14 @@ def _reviewed_declaration(revision: "DraftRevision", request: ReviewDraft, kept:
         sent = request.dgii.declaration
         fields = type(sent).model_fields.keys()
         names.update(fields - INHERITANCE.keys())
+        # The editor can send the previewed remainder next to the typed side.
+        linked = fields & INHERITANCE.keys()
+        if names.intersection(AMOUNT_SIDES):
+            linked.difference_update(AMOUNT_SIDES)
         # A linked value saved as sent may be the person's; one saved otherwise
         # followed its source.
         names.update(
-            name for name in fields & INHERITANCE.keys()
+            name for name in linked
             if same_value(name, getattr(sent, name), getattr(revision.after_dgii, name, None))
         )
     names.difference_update({"form", "category_suggested", "suggestion_sources"})

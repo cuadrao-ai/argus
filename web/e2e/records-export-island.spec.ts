@@ -83,9 +83,8 @@ for (const theme of ["light", "dark"] as const) {
       await evidence(page, `1-preparando-${tag}`);
 
       await answer();
-      await expect(island).toHaveAttribute("data-state", "done");
-      await expect(island).toHaveText("");
-      await expect(page.getByText("Listo. Revisa tus descargas")).toBeVisible();
+      await expect(island).toHaveCount(0);
+      await expect(page.getByText("Listo. Revisa tus descargas.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Descargar de nuevo" })).toBeVisible();
       await page.waitForTimeout(450);
       await evidence(page, `2-listo-${tag}`);
@@ -122,7 +121,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("records-export-panel")).toHaveCount(0);
       await expect(island).toHaveAttribute("data-state", "preparing");
       await answer();
-      await expect(page.getByText("Listo. Revisa tus descargas")).toBeVisible();
+      await expect(page.getByText("Listo. Revisa tus descargas.")).toBeVisible();
     });
   }
 }

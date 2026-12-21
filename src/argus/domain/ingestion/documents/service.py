@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cache, partial
 from typing import TYPE_CHECKING, Protocol
@@ -18,8 +18,7 @@ from loguru import logger
 
 from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.document_type import DocumentType
-from argus.domain.business.fiscal_identity import printed_tax_id
-from argus.domain.business.read_budget import HELD_READ_REFUSAL, READ_BUDGET_REFUSALS
+from argus.domain.business.read_budget import READ_BUDGET_REFUSALS
 from argus.domain.document_geometry import ReceiptDocumentCrop
 from argus.domain.ingestion.connections import (
     LIVE,
@@ -85,16 +84,31 @@ from argus.domain.ingestion.documents.store import (
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
-from argus.domain.ingestion.whatsapp.held import MARK, PostgresHeldFiles, is_held
+from argus.domain.ingestion.whatsapp.held import (
+    MARK,
+    OWED,
+    InMemoryHeldFiles,
+    PostgresHeldFiles,
+    finish_failed_write,
+    held_files,
+    is_held,
+)
+from argus.domain.ingestion.whatsapp.routing import (
+    Trigger,
+    log_routing,
+    log_unread_routing,
+    route_read,
+)
 from argus.domain.owner_scope import PERSONAL, BusinessSpace, OwnerScope, space_id
 
 if TYPE_CHECKING:
     from psycopg import Connection
 
-    from argus.domain.business.access import GrantedSpace
     from argus.domain.business.actions import BusinessActions
     from argus.domain.business.contracts.actions import Applied
-    from argus.domain.ingestion.whatsapp.held import HeldFile
+    from argus.domain.business.contracts.dgii import TaxId
+    from argus.domain.ingestion.whatsapp.held import HeldFile, HeldSource, Reason
+    from argus.domain.ingestion.whatsapp.senders import Assignable
 
 # Marks a batch the owner entered by hand: one purchase, nothing read.
 ENTERED_BY_OWNER = {"entered_by": "owner"}
@@ -253,6 +267,8 @@ class DocumentsService:
         # An app with a Postgres pool never falls back to legacy Business
         # delivery; without a pool there is no canonical wiring to require.
         self.business_preparation_required = business_preparation_required
+        #: True for the copy ``on_connection`` binds to a caller's transaction.
+        self.in_caller_transaction = False
         hub.register(self)
 
     def revoke(self, connection: SourceConnection, credential: str | None) -> None:
@@ -404,8 +420,11 @@ class DocumentsService:
             raise DocumentServiceError("document_version_conflict", retryable=True)
         return self._update(user_id, draft, proposal=proposal)
 
-    def on_connection(self, db: Connection) -> DocumentsService:
-        """Use the caller's transaction for publication, preparation and settlement."""
+    def on_connection(self, db: Connection, *, recovers: bool = True) -> DocumentsService:
+        """Use the caller's transaction for publication, preparation and settlement.
+        Each borrow marks a savepoint, so a caller can recover from a failure
+        inside one. ``recovers`` false marks none: that caller recovers only
+        inside the savepoints it marks itself."""
         from argus.domain.business.actions import BusinessActions
         from argus.domain.ingestion.connections_postgres import (
             PostgresConnectionRepository,
@@ -419,9 +438,10 @@ class DocumentsService:
                 with db.transaction():
                     yield db
 
-        pool = Savepoints(db)
+        pool = Savepoints(db) if recovers else BorrowedConnection(db)
         assert isinstance(self.store, PostgresDocumentStore)
         scoped = copy(self)
+        scoped.in_caller_transaction = True
         scoped.hub = copy(self.hub)
         scoped.hub.connections = PostgresConnectionRepository(pool)
         scoped.store = PostgresDocumentStore(pool, self.store.objects)
@@ -551,6 +571,10 @@ class DocumentsService:
                 raise DocumentServiceError("document_unavailable") from None
             connection = self._connection(user_id, error.existing_id, scope=scope)
             replayed = True
+            if space_id(scope) is not None:
+                from argus.domain.ingestion.whatsapp.landing import land_first
+
+                land_first(self, connection.id)
         queue_read = consent and not defer_capture
         draft = DocumentDraft(
             connection_id=connection.id,
@@ -622,11 +646,13 @@ class DocumentsService:
 
         draft = self.get(user_id=user_id, connection_id=connection_id, scope=scope)
         if draft.status == "queued":
-            self.store.update(
-                user_id=user_id,
-                draft=self.revise(draft, status="saved", consent=False, error_code=code),
-                expected_version=draft.version,
-                unstarted=True,
+            released = self.revise(draft, status="saved", consent=False, error_code=code)
+            finish_failed_write(
+                self.store, user_id, draft, self.hub.clock(),
+                lambda store: store.update(
+                    user_id=user_id, draft=released,
+                    expected_version=draft.version, unstarted=True,
+                ),
             )
 
     def _business_permission(self, scope: OwnerScope, user_id: str) -> dict:
@@ -898,6 +924,13 @@ class DocumentsService:
                     holder=holder,
                     attempt_id=attempt_id,
                 )
+            if batch is None and is_held(draft) and isinstance(self.store, PostgresDocumentStore):
+                duplicate = await asyncio.to_thread(
+                    self._repeat_held_read, draft, user_id, holder
+                )
+                if duplicate:
+                    ready()
+                    return duplicate
             if batch is None:
                 # The claim names the attempt; a flag-off writer names none.
                 draft = self._update(
@@ -1023,7 +1056,7 @@ class DocumentsService:
             ):
                 raise DocumentServiceError("document_lease_lost", retryable=True)
             if is_held(draft):
-                if not load_whatsapp_settings().intake_enabled:
+                if not load_whatsapp_settings().intake_ready:
                     raise DocumentServiceError("document_reading_not_allowed")
                 if isinstance(self.store, PostgresDocumentStore):
                     finishing_held = True
@@ -1031,6 +1064,8 @@ class DocumentsService:
                     ready()
                     return outcome
             draft, attached = self._finish_read(connection, draft, batch, holder, attempt_id, business)
+            if is_held(draft) and isinstance(files := held_files(self.store), InMemoryHeldFiles):
+                files.finish(user_id, connection_id, "no_match", self.hub.clock())
             ready()
             business_id = space_id(scope)
             if provider_called and business_id is not None:
@@ -1251,7 +1286,7 @@ class DocumentsService:
         *,
         metadata: Mapping[str, object] | None = None,
         duration_ms: int | None = None,
-        held_reason: str | None = None,
+        held_reason: Reason | None = None,
     ) -> DocumentDraft:
         """The one place a read that ended on ``code`` settles: the draft shows
         why, and the connection records the failure. ``metadata`` and
@@ -1277,8 +1312,10 @@ class DocumentsService:
                 **({"consent": False} if unread else {}),
                 source_available=code != "document_source_unavailable",
             )
-        if is_held(draft) and not withdrawn and load_whatsapp_settings().intake_enabled:
-            held_reason = "held_read_cap" if code == HELD_READ_REFUSAL else "read_failed"
+        if is_held(draft) and held_reason is None:
+            from argus.domain.ingestion.whatsapp.routing import refused_read_reason
+
+            held_reason = refused_read_reason(code)
         failure = dict(
             connection_id=connection_id,
             holder=holder,
@@ -1286,15 +1323,17 @@ class DocumentsService:
             status="error",
             now=self.hub.clock(),
         )
-        if held_reason is None or not isinstance(self.store, PostgresDocumentStore):
+        if held_reason is None:
             self.hub.connections.record_failure(**failure)
             return settled
-        with PostgresHeldFiles(self.store).pool.connection() as db, db.transaction():
-            db.execute(
-                "update public.whatsapp_held_files set reason=%s where user_id=%s"
-                " and connection_id=%s and state='held'",
-                (held_reason, user_id, connection_id),
-            )
+        log_unread_routing(connection_id, held_reason, "read_refused")
+        files = held_files(self.store)
+        if isinstance(files, InMemoryHeldFiles):
+            files.finish(user_id, connection_id, held_reason, self.hub.clock())
+            self.hub.connections.record_failure(**failure)
+            return settled
+        with files.pool.connection() as db, db.transaction():
+            files.set_reason(db, user_id, connection_id, held_reason, self.hub.clock())
             self.on_connection(db).hub.connections.record_failure(**failure)
         return settled
 
@@ -1338,7 +1377,7 @@ class DocumentsService:
                 raise DocumentServiceError("document_lease_lost", retryable=True)
             return marked
 
-        if not load_whatsapp_settings().intake_enabled:
+        if not load_whatsapp_settings().intake_ready:
             raise DocumentServiceError("document_reading_not_allowed")
         if not isinstance(self.store, PostgresDocumentStore):
             return charge(self.store)
@@ -1346,12 +1385,9 @@ class DocumentsService:
         from argus.domain.postgres_connection import BorrowedConnection
 
         refused = DocumentServiceError("document_reading_not_allowed")
-        with PostgresHeldFiles(self.store).pool.connection() as db, db.transaction():
-            original = db.execute(
-                "select sender_link_id::text,id::text from public.whatsapp_held_files where user_id=%s"
-                " and connection_id=%s and state='held' order by held_at,id limit 1",
-                (user_id, draft.connection_id),
-            ).fetchone()
+        files = PostgresHeldFiles(self.store)
+        with files.pool.connection() as db, db.transaction():
+            original = files.open_id(db, user_id, draft.connection_id)
             if original is not None:
                 reason = PostgresWhatsAppStore(BorrowedConnection(db)).held_read_refusal(
                     owner_id=user_id, sender_link_id=original[0]
@@ -1373,27 +1409,22 @@ class DocumentsService:
         files = PostgresHeldFiles(self.store)
         user_id = connection.user_id
         with files.pool.connection() as db, db.transaction():
-            record = db.execute(
-                "select id::text from public.whatsapp_held_files where user_id=%s"
-                " and connection_id=%s and state='held' order by held_at,id limit 1",
-                (user_id, connection.id),
-            ).fetchone()
+            record = files.open_id(db, user_id, connection.id)
             if record is None:
                 raise DocumentServiceError("held_file_unavailable")
             scoped = self.on_connection(db)
-            with PostgresHeldFiles(scoped.store).assignment(user_id, record[0]) as (
+            with PostgresHeldFiles(scoped.store).assignment(user_id, record[1]) as (
                 _,
                 row,
             ):
-                if row is None or row.state != "held":
+                if row is None or row.state not in ("pending", "held"):
                     raise DocumentServiceError("held_file_unavailable")
                 draft, _ = scoped._finish_read(
                     connection, draft, batch, holder, None, False
                 )
                 scoped.hub.connections.release(connection_id=connection.id, holder=holder)
-                routed = scoped._route_held(db, row, batch, new_delivery=False)
-        if routed and not routed[1].replayed:
-            self._report_whatsapp_arrival(draft, user_id, routed[0])
+                routed = scoped._route_held(db, row, batch, trigger="read_finished")
+        self._land_routed(user_id, draft, routed)
         return DocumentOutcome(
             connection.id, replayed, len(batch.candidates), draft.status
         )
@@ -1479,9 +1510,9 @@ class DocumentsService:
             status: DraftStatus = "saved"
             if batch is not None:
                 self._validate(batch, original.connection_id)
-                provenance["held_read_id"] = original.resolution.get(
-                    "held_read_id", previous_id
-                )
+                provenance["held_read_id"] = original.resolution.get("held_read_id", previous_id)
+                if original.resolution.get("held_read_settled"):
+                    provenance["held_read_settled"] = True
                 batch = self._rebind_batch(
                     batch,
                     target,
@@ -1554,85 +1585,174 @@ class DocumentsService:
             candidates.append(candidate.model_copy(update=changes))
         return batch.model_copy(update={"candidates": tuple(candidates)})
 
+    def _repeat_held_read(
+        self, draft: DocumentDraft, user: str, holder: str
+    ) -> DocumentOutcome | None:
+        from argus.domain.ingestion.whatsapp.senders import taking_files
+        from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
+        from argus.domain.postgres_connection import BorrowedConnection
+
+        assert isinstance(self.store, PostgresDocumentStore)
+        files = PostgresHeldFiles(self.store)
+        with files.pool.connection() as db, db.transaction():
+            original = files.open_id(db, user, draft.connection_id)
+            if original is None:
+                return None
+            scoped = self.on_connection(db, recovers=False)
+            with PostgresHeldFiles(scoped.store).assignment(user, original[1]) as (_, row):
+                if row is None or row.state not in ("pending", "held"):
+                    return None
+                store = PostgresWhatsAppStore(BorrowedConnection(db))
+                if store.active_capture_link(user) != original[0]:
+                    return None
+                eligible = taking_files(db, user)
+                repeat = self.store.saved_hash(db, draft.sha256, list(eligible))
+                if repeat is None:
+                    return None
+                return scoped._settle_repeat(
+                    db, row, draft, repeat.space_id, repeat.connection_id, holder=holder
+                )
+
+    def _settle_repeat(
+        self, db: Connection, row: HeldFile, draft: DocumentDraft, space: str, target: str,
+        *, holder: str | None = None,
+    ) -> DocumentOutcome:
+        from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
+
+        if not PostgresHeldFiles(self.store).assign_messages(
+            db, row, space, target, self.hub.clock()
+        ):
+            raise DocumentServiceError("held_message_unavailable")
+        PostgresWhatsAppStore.mark_repeat_on(db, row.user_id, row.connection_id, target)
+        resolution = draft.resolution
+        charged = resolution.get("held_read_charged_at")
+        if isinstance(charged, str) and not resolution.get("held_read_settled"):
+            PostgresHeldFiles(self.store).budget(self.read_budget).refund(
+                row.user_id, datetime.fromisoformat(charged)
+            )
+            resolution = {**resolution, "held_read_settled": True}
+        self._update(
+            row.user_id, draft, holder=holder, status="saved", consent=False,
+            resolution=resolution,
+        )
+        if holder is not None:
+            self.hub.connections.release(connection_id=row.connection_id, holder=holder)
+        return DocumentOutcome(target, True, 0, "saved")
+
     def route_saved_hold(
         self, *, user_id: str, held_id: str
     ) -> tuple[str, DocumentOutcome] | None:
-        """Route a new delivery of retained bytes inside its publication transaction."""
-        if not load_whatsapp_settings().webhook_ready or not isinstance(
+        if not load_whatsapp_settings().intake_ready or not isinstance(
             self.store, PostgresDocumentStore
         ):
             raise DocumentServiceError("whatsapp_unavailable")
         with PostgresHeldFiles(self.store).assignment(user_id, held_id) as (db, row):
-            if row is None or row.state != "held":
+            if row is None or row.state not in ("pending", "held"):
                 return None
             scoped = self.on_connection(db)
             batch = scoped.store.get(user_id=user_id, connection_id=row.connection_id)
-            return scoped._route_held(db, row, batch, new_delivery=True)
+            return scoped._route_held(db, row, batch, trigger="delivery") if batch else None
+
+    def _land_routed(
+        self, user_id: str, original: DocumentDraft, routed: tuple[str, DocumentOutcome] | None
+    ) -> None:
+        from argus.domain.ingestion.whatsapp.landing import land
+
+        if routed is not None and not routed[1].replayed:
+            self._report_whatsapp_arrival(original, user_id, routed[0])
+            land(self, user_id, routed[1].connection_id)
 
     def _route_held(
-        self,
-        db: Connection,
-        row: HeldFile,
-        batch: ExtractionBatch | None,
-        *,
-        new_delivery: bool,
+        self, db: Connection, row: HeldFile, batch: ExtractionBatch, *, trigger: Trigger,
+        eligible: Mapping[str, tuple[TaxId, Assignable]] | None = None,
+        source: HeldSource | None = None,
     ) -> tuple[str, DocumentOutcome] | None:
-        from argus.domain.business.actions.mutations import read_refusal
-        from argus.domain.business.document_type import buyer_tax_id, issuer_tax_id
-        from argus.domain.business.receipts import cant_read
-        from argus.domain.ingestion.whatsapp.routing import route_document
-        from argus.domain.ingestion.whatsapp.senders import postgres_senders
+        from argus.domain.ingestion.whatsapp import landing
+        from argus.domain.ingestion.whatsapp.senders import taking_files
 
-        grants = {
-            g.space_id: g for g in postgres_senders(db).eligible_businesses(row.user_id)
-        }
-        if batch is not None and cant_read(read_refusal(batch)):
-            # The Business hand-off refuses this read, so placing it would fail.
-            route = "read_failed"
-        elif new_delivery and len(grants) == 1:
-            route = BusinessSpace(next(iter(grants)))
-        else:
-            # A file held for a read must still match a fiscal party if another
-            # grant disappears while the provider is reading.
-            identities = dict(
-                db.execute(
-                    "select id::text,business_rnc from public.spaces where id=any(%s::uuid[])",
-                    (list(grants),),
-                ).fetchall()
-            )
-            receipt = batch.receipt if batch else None
-            qr = batch.dgii_qr if batch else None
-            route = route_document(
-                identities,
-                issuer=issuer_tax_id(qr, printed_tax_id(receipt.rnc) if receipt else None),
-                buyer=buyer_tax_id(
-                    qr, printed_tax_id(receipt.buyer_rnc) if receipt else None
-                ),
-            )
-        if isinstance(route, BusinessSpace):
-            assigned, _ = self._adopt_locked(db, row, grants[route.space_id])
-            return route.space_id, assigned
-        db.execute(
-            "update public.whatsapp_held_files set reason=%s where user_id=%s"
-            " and connection_id=%s and state='held'",
-            (route, row.user_id, row.connection_id),
-        )
-        return None
+        files = PostgresHeldFiles(self.store)
+        if eligible is None:
+            eligible = taking_files(db, row.user_id)
+        decision = route_read({space: tax.value for space, (tax, _) in eligible.items()}, batch)
+        if not isinstance(decision.route, BusinessSpace):
+            log_routing(row.connection_id, decision, trigger)
+            files.set_reason(db, row.user_id, row.connection_id, decision.route, self.hub.clock())
+            return None
+        space = decision.route.space_id
+        proof = eligible[space][1]
+        source = source or files.source_for(db, row)
+        if source is None:
+            raise DocumentServiceError("held_file_unavailable")
+        placed = landing.assign(self, db, row, source, proof)
+        if placed is None:
+            repeat = self.store.saved_hash(db, source.draft.sha256, [space])
+            if repeat is not None:
+                result = self._settle_repeat(db, row, source.draft, repeat.space_id, repeat.connection_id)
+            else:
+                try:
+                    with db.transaction():
+                        # The shared move handles a duplicate insert in its own savepoint.
+                        result, _ = self.on_connection(db)._adopt_locked(db, row, space, proof.owner_id)
+                        self._update(row.user_id, source.draft, resolution={
+                            **source.draft.resolution, "held_read_settled": True,
+                        })
+                except DocumentServiceError as error:
+                    if not error.retryable or trigger == "recheck":
+                        raise
+                    # The saved read stays available to re-check while the destination is busy.
+                    files.set_reason(db, row.user_id, row.connection_id, "read_failed", self.hub.clock())
+                    log_routing(row.connection_id, replace(decision, route="read_failed"), trigger)
+                    return None
+            log_routing(row.connection_id, decision, trigger)
+            return space, result
+        log_routing(row.connection_id, decision, trigger)
+        original = self._connection(row.user_id, row.connection_id, scope=PERSONAL)
+        self._settle_held_charge(db, original, source.draft, space, self.hub.clock())
+        self._update(row.user_id, source.draft, resolution={
+            **source.draft.resolution, "held_read_settled": True,
+        })
+        return space, placed
 
     def adopt(self, *, user_id: str, held_id: str, business_id: str) -> DocumentOutcome:
-        """Assign a sender's retained file under their current Business grant."""
-        from argus.domain.ingestion.whatsapp.senders import postgres_senders
+        """Assign a sender's retained file under their current Business grant.
+        The documents worker lands it after the answer (``whatsapp.landing``)."""
+        from argus.domain.ingestion.whatsapp import landing
+        from argus.domain.ingestion.whatsapp.senders import assignable
 
         if not load_whatsapp_settings().webhook_ready or not isinstance(
             self.store, PostgresDocumentStore
         ):
             raise DocumentServiceError("whatsapp_unavailable")
+        with PostgresHeldFiles(self.store).assigning(user_id, held_id) as (db, found):
+            proof = assignable(db, user_id, business_id)
+            row, held = found()
+            if proof is None:
+                raise DocumentServiceError("business_permission_denied")
+            if row is None or row.state in ("expired", "pending"):
+                raise DocumentServiceError("held_file_unavailable")
+            staged = (
+                None
+                if row.state == "assigned"
+                else landing.assign(self, db, row, held, proof)
+            )
+        if staged is None:
+            # Already assigned, or the Business holds these bytes: nothing was
+            # written, and the one-step assignment decides under its own locks.
+            return self._adopt_in_one_step(user_id, held_id, business_id)
+        self._report_whatsapp_arrival(held.draft, user_id, business_id)
+        return staged
+
+    def _adopt_in_one_step(
+        self, user_id: str, held_id: str, business_id: str
+    ) -> DocumentOutcome:
+        from argus.domain.ingestion.whatsapp.senders import postgres_senders
+
         with PostgresHeldFiles(self.store).assignment(user_id, held_id) as (db, row):
             grants = postgres_senders(db).eligible_businesses(user_id)
             grant = next((g for g in grants if g.space_id == business_id), None)
             if grant is None:
                 raise DocumentServiceError("business_permission_denied")
-            if row is None or row.state == "expired":
+            if row is None or row.state in ("expired", "pending"):
                 raise DocumentServiceError("held_file_unavailable")
             scoped = self.on_connection(db)
             if row.state == "assigned":
@@ -1644,7 +1764,7 @@ class DocumentsService:
                     scope=BusinessSpace(business_id),
                     replayed=True,
                 )
-            result, draft = scoped._adopt_locked(db, row, grant)
+            result, draft = scoped._adopt_locked(db, row, grant.space_id, grant.owner_id)
         if not result.replayed:
             self._report_whatsapp_arrival(draft, user_id, business_id)
         return result
@@ -1664,7 +1784,7 @@ class DocumentsService:
         )
 
     def _adopt_locked(
-        self, db: Connection, row: HeldFile, grant: GrantedSpace
+        self, db: Connection, row: HeldFile, business_id: str, owner: str
     ) -> tuple[DocumentOutcome, DocumentDraft]:
         from argus.domain.business.authority import ActionError
         from argus.domain.business.transactions import (
@@ -1683,36 +1803,32 @@ class DocumentsService:
         draft = self._stored_draft(connection)
         batch = self.store.get(user_id=user, connection_id=original)
         files = PostgresHeldFiles(self.store)
-        scope = BusinessSpace(grant.space_id)
-        lock_owner(db, grant.owner_id)
-        lock_sources(db, grant.owner_id)
+        scope = BusinessSpace(business_id)
+        lock_owner(db, owner)
+        lock_sources(db, owner)
         source = self._read_source(user, original)
         rebuilt = self._rebuilt_copy(user, draft)
-        paths = [source_path(user_id=grant.owner_id, sha256=draft.sha256)]
+        paths = [source_path(user_id=owner, sha256=draft.sha256)]
         if rebuilt:
             paths.append(
-                source_path(user_id=grant.owner_id, sha256=draft.sha256, kind="rebuilt")
+                source_path(user_id=owner, sha256=draft.sha256, kind="rebuilt")
             )
         new_paths = [path for path in paths if self.store.objects.get(path) is None]
         try:
             with db.transaction():
                 if batch is not None:
-                    self._settle_held_charge(db, connection, draft, grant.space_id, now)
+                    self._settle_held_charge(db, connection, draft, business_id, now)
                 destination = self.for_sender(user, scope)
-                result = destination._receive_held(grant, draft, source, rebuilt, batch)
+                result = destination._receive_held(scope, owner, draft, source, rebuilt, batch)
                 if not result.replayed:
                     try:
-                        sender = whatsapp_uploader(db, user, grant.space_id)
+                        sender = whatsapp_uploader(db, user, business_id)
                     except ActionError:
                         raise DocumentServiceError("business_permission_denied") from None
                     record_whatsapp_upload(db, sender, result.connection_id)
                 # Older captures can share one Personal connection. The assignment
                 # lock settles all its original messages with the same single read.
-                siblings = db.execute(
-                    "select id::text,provider_message_key,sender_link_id from public.whatsapp_held_files"
-                    " where user_id=%s and connection_id=%s and state='held' for update",
-                    (user, original),
-                ).fetchall()
+                siblings = files.open_siblings(db, user, original)
                 for held_id, message, link in siblings:
                     if not files.settle(
                         user_id=user,
@@ -1756,11 +1872,18 @@ class DocumentsService:
         draft: DocumentDraft,
         business_id: str,
         now: datetime,
+        *,
+        landing: str | None = None,
     ) -> None:
+        """Hand the held read's charge to the Business, once. ``landing`` is
+        the Business file a landing is placing: its hand-over is this call."""
+        if draft.resolution.get("held_read_settled"):
+            return
         origin = draft.resolution.get("held_read_id")
         if origin:
             row = db.execute(
-                "select h.state from public.whatsapp_held_files h"
+                f"select h.state,{OWED},h.assigned_connection_id::text"
+                " from public.whatsapp_held_files h"
                 " join public.financial_source_connections c on c.id=h.connection_id and c.user_id=h.user_id"
                 " join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id"
                 " where h.id=%s and h.user_id=%s and c.owner_space_id is null and d.draft->>'sha256'=%s",
@@ -1768,7 +1891,8 @@ class DocumentsService:
             ).fetchone()
             if row is None or row[0] == "expired":
                 raise DocumentServiceError("held_read_charge_missing")
-            if row[0] == "assigned":
+            # An assignment hands the charge over when it lands, not before.
+            if row[0] == "assigned" and not (row[1] or row[2] == landing):
                 return
         instant = self._held_charge_time(connection, draft)
         if instant is None:
@@ -1777,9 +1901,11 @@ class DocumentsService:
             # Older charge records have a time but no held-row ID. A previous
             # assignment after that charge has already settled it under the lock.
             if db.execute(
-                "select 1 from public.whatsapp_held_files where user_id=%s and connection_id=%s"
-                " and state='assigned' and held_at<=%s and settled_at>=%s",
-                (connection.user_id, connection.id, instant, instant),
+                "select 1 from public.whatsapp_held_files h where h.user_id=%s"
+                " and h.connection_id=%s and h.state='assigned' and h.held_at<=%s"
+                f" and h.settled_at>=%s and not {OWED}"
+                " and h.assigned_connection_id::text is distinct from %s",
+                (connection.user_id, connection.id, instant, instant, landing),
             ).fetchone():
                 return
         transfer = (
@@ -1819,7 +1945,8 @@ class DocumentsService:
 
     def _receive_held(
         self,
-        grant: GrantedSpace,
+        scope: BusinessSpace,
+        owner: str,
         original: DocumentDraft,
         source: bytes,
         rebuilt: tuple[str, bytes] | None,
@@ -1829,7 +1956,6 @@ class DocumentsService:
         from argus.domain.business.actions.mutations import read_refusal
         from argus.domain.business.authority import ActionError
 
-        scope, owner = BusinessSpace(grant.space_id), grant.owner_id
         permission = self._business_permission(scope, owner)
         if not permission["enabled"]:
             raise DocumentServiceError("business_permission_denied")

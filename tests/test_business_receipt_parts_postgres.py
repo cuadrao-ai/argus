@@ -6,7 +6,6 @@ from io import BytesIO
 from uuid import uuid4
 
 import pytest
-from argus.domain.business.bandeja_group import CONFIRMABLE
 from PIL import Image
 
 from tests import test_business_listos_postgres as inbox
@@ -163,6 +162,28 @@ def test_joining_reads_both_files_once_and_that_reading_is_the_record(rig):
     assert _part_actions(got) == ["joined"]
 
 
+def test_a_repeat_of_a_joined_record_points_at_the_file_bandeja_shows(rig):
+    receipts, drafts = _pair(rig)
+    kept = drafts[0]
+    inbox._set_read(rig, 77, {})
+    assert _join(rig, [drafts[1], kept]).json()["draft_id"] == kept
+    # Storage now holds the joined part before the record's own file: no
+    # storage or plan order may choose which file the repeat points at.
+    with inbox.Connection.connect(inbox.shared.DSN) as db:
+        db.execute(
+            "update public.business_draft_sources set created_at=created_at"
+            " where draft_id=%s and not receipt_part",
+            (kept,),
+        )
+    inbox._set_read(rig, 77, {"ncf": "B0100000079"})
+    repeat = inbox._upload(rig, inbox.RECEIPT + b"same facts as the joined purchase").json()["id"]
+
+    rows = {row["id"]: row for row in _rows(rig)}
+    assert set(rows) == {receipts[0], repeat}
+    assert rows[repeat]["attention"] == "duplicate"
+    assert rows[repeat]["duplicate_of"] == receipts[0], (rows[repeat]["duplicate_of"], receipts)
+
+
 def test_no_value_of_an_earlier_reading_stays_and_a_typed_one_does(rig):
     first, second = inbox._read(rig), inbox._read(rig)
     kept, other = (inbox._named_draft(rig, receipt) for receipt in (first, second))
@@ -236,8 +257,9 @@ def test_no_accept_takes_a_joined_record_until_its_one_read_lands(rig):
     assert _join(rig, list(drafts)).status_code == 200
     item = inbox._named(rig, receipts[0])
     # Every gap the dossier lists is one a person may accept over.
-    gaps = _dossier(rig, kept)["listo_gaps"]
-    assert "check_details" in gaps and set(gaps) <= set(CONFIRMABLE), gaps
+    shown = _dossier(rig, kept)
+    gaps = shown["listo_gaps"]
+    assert "check_details" in gaps and set(gaps) == set(shown["confirmable"]), gaps
 
     # Alone, naming every gap the dossier shows, and in a Listos list.
     alone = inbox._approve_alone(rig, item)

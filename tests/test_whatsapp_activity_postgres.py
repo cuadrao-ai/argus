@@ -15,9 +15,11 @@ from argus.domain.business.transactions import record_legacy_action
 from argus.domain.owner_scope import BusinessSpace
 from faker import Faker
 
+from tests.document_reads_support import read_receipt
 from tests.ingestion.whatsapp_cases import BOB_PHONE, image
 from tests.ingestion.whatsapp_link_support import NOTICE
 from tests.ingestion.whatsapp_support import RECEIPT_PNG, Media, encode, fixture
+from tests.test_whatsapp_receipt_read_postgres import Extractor
 from tests.test_whatsapp_webhook_postgres import (
     MEDIA_ID,
     MESSAGE_ID,
@@ -53,6 +55,12 @@ def member(webhook: Webhook, actions, users) -> dict[str, str]:
                 "update public.profiles set display_name=%s where id=%s",
                 (display_name, who),
             )
+        [rnc] = db.execute(
+            "select business_rnc from public.spaces where id=%s", (space,)
+        ).fetchone()
+    # Every read names this Business as the buyer, so the member's file lands there.
+    webhook.documents.extractor = Extractor()
+    webhook.documents.extractor.buyer_rnc = rnc
     runtime = whatsapp_runtime()
     issued = runtime.intake.issue_code(
         destination_owner_id=person, reply_language="es-419", disclosure=NOTICE
@@ -79,11 +87,19 @@ def uploads(webhook: Webhook, actions, person: str, filters=UPLOADS) -> list[Act
     return [item for item in page.items if item.action == "receipt_upload"]
 
 
-async def send(webhook: Webhook, message_id: str = MESSAGE_ID, content: bytes = RECEIPT_PNG):
+async def send(
+    webhook: Webhook, message_id: str = MESSAGE_ID, content: bytes = RECEIPT_PNG
+):
     webhook.graph.media[MEDIA_ID] = Media(content, "image/png")
     raw = encode(image(MEDIA_ID, message_id, BOB_PHONE), webhook.clock.now)
-    response = await webhook.post(raw)
+    response = await webhook.deliver(raw)
     assert response.status_code == 200, response.text
+    record = webhook.store.inbound(whatsapp_runtime().intake.keys.message(message_id))
+    if record.status == "captured":
+        # A new file waits with its sender until its read lands it.
+        await read_receipt(
+            webhook.documents, record.destination_owner_id, record.connection_id
+        )
     return raw
 
 
@@ -106,7 +122,7 @@ async def test_a_capture_lists_once_as_the_linked_members_upload(
 
     # The provider delivers the same message again, then the sender sends the
     # same bytes as a new message: the Business already holds this receipt.
-    assert (await webhook.post(raw)).status_code == 200
+    assert (await webhook.deliver(raw)).status_code == 200
     await send(webhook, f"{MESSAGE_ID}-AGAIN")
 
     assert [item.id for item in uploads(webhook, actions, webhook.owner)] == [row.id]
@@ -142,7 +158,7 @@ async def test_a_capture_that_saves_nothing_lists_nothing(
         if refused == "unreadable_bytes":
             webhook.graph.media[MEDIA_ID] = Media(b"not an image", "image/png")
 
-    await webhook.post(encode(body, webhook.clock.now))
+    await webhook.deliver(encode(body, webhook.clock.now))
 
     inbound = webhook.store.inbound(webhook.key)
     assert inbound.status in ("rejected", "failed") and webhook.drafts() == []

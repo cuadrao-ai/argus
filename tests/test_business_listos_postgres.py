@@ -498,9 +498,7 @@ def test_an_open_question_needs_a_person(rig) -> None:  # noqa: ANN001
             (rig.alice.space_id, item["draft_id"]),
         )
     assert _group(rig, receipt) == ("attention", "blocked")
-    assert _results(_approve_many(rig, [item])) == [
-        ("refused", "business_questions_unresolved")
-    ]
+    assert _results(_approve_many(rig, [item])) == [("refused", "not_listo")]
 
 
 def _mark_personal(rig, item: dict, personal: bool) -> dict:  # noqa: ANN001
@@ -882,7 +880,7 @@ def test_one_failure_among_many_leaves_the_rest(rig) -> None:  # noqa: ANN001
     assert _results(_approve_many(rig, items)) == [
         ("applied", None),
         ("refused", "not_listo"),
-        ("refused", "fact_required"),
+        ("refused", "not_listo"),
         ("refused", "business_record_not_found"),
         ("applied", None),
     ]

@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TypeVar
@@ -59,6 +59,9 @@ from argus.domain.ingestion.documents.service import (
     DocumentsService,
     lease_live,
 )
+from argus.domain.ingestion.documents.store import DocumentStore
+from argus.domain.ingestion.whatsapp.held import finish_failed_write
+from argus.domain.ingestion.whatsapp.landing import land_owed
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -127,6 +130,42 @@ def own_claim(draft: DocumentDraft, job: PreparationJob | None) -> bool:
     return job is not None and job.claimed and draft.version == job.draft_version + 1
 
 
+class OwedLandings:
+    """The assigned WhatsApp files one sweep found waiting to land."""
+
+    def __init__(self, service: DocumentsService) -> None:
+        self.service = service
+        self.found: set[str] = set()
+        self.passed = False
+        self.unknown = False
+
+    def owes(self, connection_id: str) -> bool:
+        """Whether the sweep leaves this staged file to its landing. Makes the
+        sweep's one landing pass first; a pass that failed leaves every staged
+        file to the next sweep."""
+        if not self.passed:
+            self.passed = True
+            try:
+                self.found = land_owed(self.service)
+            except Exception as error:
+                self.unknown = True
+                capture_exception(error, job="whatsapp_landing")
+                logger.warning(
+                    "whatsapp_landing_pass_failed failure_mode={}", type(error).__name__
+                )
+        return self.unknown or connection_id in self.found
+
+
+@dataclass
+class LandingPasses:
+    """The landing passes asked of the sweep."""
+
+    land: Callable[[], object]
+    download: Callable[[], Awaitable[bool]] | None = None
+    download_wanted: asyncio.Event = field(default_factory=asyncio.Event)
+    wanted: asyncio.Event = field(default_factory=asyncio.Event)
+
+
 class PreparationJobs:
     """The row is the queue: every waiting attempt keeps its draft ``queued``
     until a puller takes it."""
@@ -160,9 +199,40 @@ class PreparationJobs:
 
     def sweep(self, *, limit: int = 50) -> SweepReport:
         report, now = SweepReport(), self.service.hub.clock()
-        for user_id, connection_id in self.service.store.pending(now=now, limit=limit):
+        store, owed = self.service.store, OwedLandings(self.service)
+        listed = store.pending(now=now, limit=limit)
+        self._reconcile_each(listed, now, report, owed)
+        if owed.found and len(listed) == limit:
+            self._reconcile_each(
+                self._listed_past(owed, listed, now, limit), now, report, owed
+            )
+        return report
+
+    def _listed_past(
+        self,
+        owed: OwedLandings,
+        listed: list[tuple[str, str]],
+        now: datetime,
+        limit: int,
+    ) -> list[tuple[str, str]]:
+        """The files a full list left out because files that wait to land, which
+        the sweep leaves to their landing, took their places in it."""
+        further = self.service.store.pending(now=now, limit=limit + len(owed.found))
+        seen = set(listed)
+        return [row for row in further if row not in seen]
+
+    def _reconcile_each(
+        self,
+        listed: list[tuple[str, str]],
+        now: datetime,
+        report: SweepReport,
+        owed: OwedLandings,
+    ) -> None:
+        for user_id, connection_id in listed:
+            if connection_id in owed.found:
+                continue
             try:
-                self._reconcile(user_id, connection_id, now, report)
+                self._reconcile(user_id, connection_id, now, report, owed)
             except ConnectionNotFound:
                 continue
             except Exception as error:
@@ -172,10 +242,14 @@ class PreparationJobs:
                     connection_id=connection_id,
                     failure_mode=type(error).__name__,
                 )
-        return report
 
     def _reconcile(
-        self, user_id: str, connection_id: str, now: datetime, report: SweepReport
+        self,
+        user_id: str,
+        connection_id: str,
+        now: datetime,
+        report: SweepReport,
+        owed: OwedLandings | None = None,
     ) -> None:
         store = self.service.store
         draft = store.draft(user_id=user_id, connection_id=connection_id)
@@ -186,6 +260,8 @@ class PreparationJobs:
         if draft is None:
             return
         if draft.status == "queued" and not draft.source_available:
+            if job is None and (owed or OwedLandings(self.service)).owes(connection_id):
+                return
             if (
                 draft.updated_at + DISPATCH_WINDOW <= now
                 and not lease_live(connection, now)
@@ -317,12 +393,12 @@ class PreparationJobs:
             if draft.status == "needs_attention"
             else self.service.revise(draft, status="needs_attention", error_code=code)
         )
-        if job is None:
-            ended = settled is not None and self.service.store.update(
-                user_id=user_id, draft=settled, expected_version=draft.version
-            )
-        else:
-            ended = self.service.store.advance(
+        def write(store: DocumentStore) -> bool:
+            if job is None:
+                return settled is not None and store.update(
+                    user_id=user_id, draft=settled, expected_version=draft.version
+                )
+            return store.advance(
                 user_id=user_id,
                 connection_id=connection_id,
                 now=now,
@@ -330,6 +406,8 @@ class PreparationJobs:
                 job=job.model_copy(update={"retry": False}),
                 draft=settled,
             )
+
+        ended = finish_failed_write(self.service.store, user_id, draft, now, write)
         if ended:
             asked = (job.asked_at if job else None) or draft.created_at
             log_ready(
@@ -391,10 +469,13 @@ async def sweep_forever(
     interval: float,
     upkeep: Callable[[], object] | None = None,
     scheduled_upkeep: Callable[[], datetime | None] | None = None,
+    landings: LandingPasses | None = None,
 ) -> None:
-    """Run maintenance at its usual pace and wake this same sweep for known deadlines."""
+    """Run maintenance at its usual pace and wake this same sweep for known
+    deadlines. A landing pass that is asked for runs between two sweeps."""
     loop = asyncio.get_running_loop()
     next_regular = loop.time()
+    await _rest(0.0, landings)
     while True:
         wake_at = None
         if scheduled_upkeep is not None:
@@ -409,7 +490,37 @@ async def sweep_forever(
         if wake_at is not None:
             # Subtract work already done on this pass from the absolute deadline.
             delay = min(delay, (wake_at - jobs.service.hub.clock()).total_seconds())
-        await asyncio.sleep(max(0.0, delay))
+        await _rest(max(0.0, delay), landings)
+
+
+async def _rest(seconds: float, landings: LandingPasses | None) -> None:
+    """Wait ``seconds``, making each landing pass that is asked for meanwhile."""
+    if landings is None:
+        await asyncio.sleep(seconds)
+        return
+    loop = asyncio.get_running_loop()
+    until = loop.time() + seconds
+    while True:
+        if landings.wanted.is_set():
+            landings.wanted.clear()
+            await _to_end(landings.land, "WhatsApp landing pass")
+        if landings.download is not None and landings.download_wanted.is_set():
+            landings.download_wanted.clear()
+            try:
+                if await landings.download():
+                    landings.wanted.set()
+            except Exception as error:
+                logger.warning(
+                    "WhatsApp download pass failed", failure_mode=type(error).__name__
+                )
+            return
+        left = until - loop.time()
+        if left <= 0:
+            return
+        try:
+            await asyncio.wait_for(landings.wanted.wait(), left)
+        except asyncio.TimeoutError:
+            return
 
 
 _Result = TypeVar("_Result")

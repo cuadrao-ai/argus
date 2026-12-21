@@ -2,7 +2,8 @@
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
-import { recordGone, referenceCode } from "@/lib/failure-screen";
+import { recordGone, referenceCode, refusedForGood } from "@/lib/failure-screen";
+import { supportEmail } from "@/lib/support-email";
 import { ReceiptShortcutRegistration, receiptNavigationActions, receiptPlace } from "./BusinessReviewShortcuts";
 import ReceiptSeenBoundary from "./ReceiptSeenBoundary";
 import type { ReceiptDetail } from "@/lib/business-api";
@@ -10,7 +11,7 @@ import type { ReceiptDetail } from "@/lib/business-api";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { CircleAlert, Loader2, RotateCcw, StickyNote } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { factsRevision, readReviewNote, type BusinessDossier, type ListoGap } from "@/lib/business-dossier";
+import { readReviewNote, type BusinessDossier, type ListoGap } from "@/lib/business-dossier";
 import { documentFamily } from "@/lib/counterparty-term";
 import type { DgiiFields } from "@/lib/business-dgii";
 import FiscalDeclarationEditor from "./FiscalDeclarationEditor";
@@ -18,7 +19,8 @@ import DossierDetails from "./dossier/DossierDetails";
 import ReceiptDocuments from "./dossier/ReceiptDocuments";
 import DossierDocument from "./dossier/DossierDocument";
 import ReceiptPartNotice from "./dossier/ReceiptPartNotice";
-import ReceiptPartActions from "./dossier/ReceiptPartActions";
+import { ReceiptPartActions, ReceiptPartConfirmation } from "./dossier/ReceiptPartActions";
+import { useDossierMoreActions } from "./dossier/useDossierMoreActions";
 import { receiptPartFailure, STALE_PART_WORD } from "@/lib/receipt-part-errors";
 import { useReadLanding } from "./dossier/DossierReadFields";
 import { DossierStatus } from "./dossier/DossierHeader";
@@ -27,11 +29,12 @@ import { recordForm } from "./dossier/fiscal-rows";
 import { useJumpRows } from "./dossier/jump-rows";
 import { readDossier, useNeighborPrefetch, useReadEpoch } from "./dossier/dossier-reads";
 import { acceptInBackground, acceptStillOut, forgetBackgroundAccept, useAcceptOut } from "./dossier/background-accepts";
-import { deletedSince, showRecordGone } from "./dossier/deleted-since";
+import { clearToastScope } from "./foundation/toasts";
+import { recordToastScope, showGone } from "./foundation/toast-outcomes";
+import { deletedSince } from "./dossier/deleted-since";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { receiptTarget, useHeldRows } from "./dossier/held-rows";
-import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions, type BusinessCaptureInput } from "@/lib/business-api";
-import ManualCaptureDialog from "./ManualCaptureDialog";
+import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions } from "@/lib/business-api";
 import { randomId } from "@/lib/random-id";
 import { useRecordTray } from "./record-tray";
 import { useDossierAnnotations } from "./dossier/useDossierAnnotations";
@@ -62,14 +65,14 @@ import { dossierProblems, dossierRowLabel, type DossierProblem } from "./dossier
 import ReceiptReviewQuestions from "./ReceiptReviewQuestions";
 import ReceiptHistory from "./ReceiptHistory";
 import ReceiptDocumentType from "./ReceiptDocumentType";
-import ReceiptMarksCard from "./ReceiptMarksCard";
+import { ReceiptMarksMenu } from "./ReceiptMarksCard";
 import ReceiptReviewFrame, { DossierLoading, useDossierTab, type DossierTabs } from "./ReceiptReviewFrame";
-import { DeleteDocumentMenuItem, RestoreDocumentButton, useDocumentDelete } from "./DocumentDeleteControls";
+import { DeleteDocumentMenuItem, RestoreDocumentButton } from "./DocumentDeleteControls";
 import ReceiptReviewFooter, { KEY_HINT_CLASS, MenuItem, ReceiptMoreMenu, usePrimaryKeys } from "./ReceiptReviewFooter";
 import { formatMoney, UNKNOWN_VALUE } from "./business-format";
 import { recordsCurrencySchema } from "@/lib/business-reports-api";
 import { bandejaReceipts, handTitleFocus } from "./bandeja-order";
-import { primaryButtonClass, secondaryButtonClass } from "./business-ui";
+import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { useShownRecord } from "./useShownRecord";
 import { ContentFade } from "./business-skeletons";
@@ -83,7 +86,7 @@ function rowValues(target: EventTarget): string[] {
 }
 
 type Operation = { kind: "idle" | "approving" } | { kind: "uncertain"; version: number };
-type Problem = { text: string; reference?: string };
+type Problem = { text: string; reference?: string; permanent?: boolean; retry?: () => void };
 type ApprovalRequest = { next: boolean; acceptGaps?: readonly ListoGap[] };
 type ApprovalSend = { next: boolean } & BusinessApprovalOptions;
 /** The gap list the owner is reviewing for this draft revision. */
@@ -151,6 +154,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const receiptIds = reviewList?.receiptIds ?? [];
   const cache = useBusinessCache(source);
   const [dossier, setDossier] = useState<BusinessDossier | null>(() => cache.kept<BusinessDossier>(["dossier", draftId]) ?? null);
+  const toastScope = dossier ? recordToastScope(dossier.draft_id, dossier.version) : null;
+  useEffect(() => () => { if (toastScope) clearToastScope(toastScope); }, [toastScope]);
   useEffect(() => { if (dossier) cache.put(["dossier", dossier.draft_id], dossier); }, [cache, dossier]);
   const landing = useReadLanding(readLanded ? dossier?.draft_id ?? null : null);
   const canDelete = dossier?.delete_available === true && !!source.deleteDocument &&
@@ -159,20 +164,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const files = dossier?.supporting_files ?? [];
   const attachments = dossier?.sources.filter(item => item.kind === "attachment").filter(item => dossier.retained_source_ids.includes(item.id) && !files.some(file => file.source_id === item.id)) ?? [];
   const original = attachments.find(item => item.connection_id === dossier?.original_connection_id);
-  const deletion = useDocumentDelete(canDelete && dossier ? {
-    id: draftId,
-    name: title,
-    merchant: dossier.facts.counterparty.value,
-    family: documentFamily(dossier.document_type),
-    date: dossier.facts.occurred_on.value,
-    amount: dossier.facts.amount.value,
-    currency: dossier.facts.currency.value,
-    filename: dossier.origin?.filename ?? null,
-    partCount: dossier.parts?.length,
-    state: dossier.bandeja_group?.label ? t(`business.bandeja.label.${dossier.bandeja_group.label}`) : null,
-    accepted: dossier.review_state === "accepted",
-    receipt: original ? { id: original.connection_id, preview_media_type: original.preview_media_type } : undefined,
-  } : null, { initialPreview: origin?.confirmDelete === true });
   const [unavailable, setUnavailable] = useState(false);
   const [operation, setOperation] = useState<Operation>({ kind: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -188,14 +179,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   }
   const [flash, setFlash] = useState<RowFlash | null>(null);
   const [checking, setChecking] = useState<"refresh" | "keep_edits" | null>(null);
-  const [captureOpen, setCaptureOpen] = useState(false);
-  const [captureTarget, setCaptureTarget] = useState<BusinessCaptureInput["draft"]>();
-  const [captureRevision, setCaptureRevision] = useState<number>();
-  const [captureRetained, setCaptureRetained] = useState(false);
-  const [capturePending, setCapturePending] = useState(false);
   const [noteDirty, setNoteDirty] = useState(false);
   const [settling, setSettling] = useState(false);
-  const [markBusy, setMarkBusy] = useState(false);
   const [duplicateBusy, setDuplicateBusy] = useState(false);
   const duplicateCompare = useDuplicateCompare(dossier);
   const [advancing, setAdvancing] = useState(false);
@@ -219,7 +204,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     }
   }, [approvalCheck, checking]);
   const [leaving, setLeaving] = useState<{ proceed: () => void } | null>(null);
-  const [retyping, setRetyping] = useState<{ answer: (go: boolean) => void } | null>(null);
   const releaseGuard = useRef<(() => void) | null>(null);
   const inFlight = useRef(false);
   // Reuse the key only when the approval request is the same.
@@ -234,14 +218,14 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     releaseGuard.current?.();
     openPanel({ kind: origin?.list ?? "inbox" });
   };
-  const gone = () => {
+  const gone = (answer: Parameters<typeof showGone>[2]) => {
     const current = shown(draftId);
     dropGone(current);
-    if (current) showRecordGone(t);
+    if (current) showGone(t, "document", answer);
   };
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
   const loadFailed = (error: unknown) => {
-    if (recordGone(error)) return gone();
+    if (recordGone(error)) return gone({ error });
     cache.forget(["dossier", draftId]);
     const { code, status } = (error ?? {}) as { code?: string; status?: number };
     const refused = status === 401 || status === 403 || code === "permission_denied";
@@ -279,8 +263,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const autosave = useReviewAutosave({
     source, draftId, dossier, fields, label: rowName,
     onSaved: (next) => { setDossier(next); changed(RECORD_SAVED); },
-    onLost: (reference) => {
-      setProblem({ text: t("business.dossier.unavailable", "This record isn't available with your current access."), reference });
+    onLost: (error) => {
+      setProblem({ text: t("business.dossier.unavailable"), reference: referenceCode(error), permanent: refusedForGood(error) });
       cache.forget(["dossier", draftId]);
       setDossier(null);
       setUnavailable(true);
@@ -291,14 +275,40 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const rows = useReviewRows({ dossier, autosave });
   const amountsPreview = useAmountsPreview(dossier, rows.rows, source.previewAmounts);
   const dirty = rows.unsaved.length > 0;
-  const holdsEdits = dirty || fiscalDirty || noteDirty || captureRetained;
+  const editing = dirty || fiscalDirty || noteDirty;
+  const [annotationBusy, setAnnotationBusy] = useState(false);
   const refreshing = checking === "refresh";
 
   // An approval Aceptar y siguiente sent from this record is still out: nothing here may accept or edit it again, so
   // every write's guard below includes it.
   const acceptOut = useAcceptOut(draftId);
+  const busy = annotationBusy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving" || acceptOut;
+  const moreActions = useDossierMoreActions({
+    dossier, busy: busy || editing || fiscalBusy, onChanged: setDossier, onProblem: setProblem, initialPreview: origin?.confirmDelete === true,
+    onNoteUnavailable: () => { setUnavailable(true); setDossier(null); },
+    onNoteSaved: (saved) => { setDossier(saved); setUnavailable(false); changed(["lists", "notes", "record"]); },
+    target: canDelete && dossier ? {
+      id: draftId,
+      name: title,
+      merchant: dossier.facts.counterparty.value,
+      family: documentFamily(dossier.document_type),
+      date: dossier.facts.occurred_on.value,
+      amount: dossier.facts.amount.value,
+      currency: dossier.facts.currency.value,
+      filename: dossier.origin?.filename ?? null,
+      partCount: dossier.parts?.length,
+      state: dossier.bandeja_group?.label ? t(`business.bandeja.label.${dossier.bandeja_group.label}`) : null,
+      accepted: dossier.review_state === "accepted",
+      receipt: original ? { id: original.connection_id, preview_media_type: original.preview_media_type } : undefined,
+    } : null,
+  });
+  const {
+    deletion, parts: partActions, marks, markBusy, typeConfirmation, confirmRetype, scopeReady,
+    captureOpen, setCaptureOpen, captureRetained, capturePending, captureDialog, startNote,
+  } = moreActions;
+  const holdsEdits = editing || captureRetained;
   const annotationBlocked = markBusy || dirty || fiscalDirty || fiscalBusy || autosave.busy || autosave.failed || duplicateBusy || checking !== null || capturePending || captureOpen || settling || deletion.busy || operation.kind !== "idle" || acceptOut;
-  const annotations = useDossierAnnotations(dossier, annotationBlocked, setDossier, loadFailed,
+  const annotations = useDossierAnnotations(dossier, annotationBlocked, setAnnotationBusy, setDossier, loadFailed,
     error => setProblem({ text: t("business.dossier.supporting.restore_error"), reference: referenceCode(error) }));
   const jumpList = useJumpRows(receiptIds);
   const heldRows = useHeldRows();
@@ -314,18 +324,18 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
 
   const receiptId = receipt?.id;
   useEffect(() => {
-    if (!holdsEdits && !annotations.busy) return;
+    if (!holdsEdits && !annotationBusy) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     const release = guardPanel((next, proceed) => {
       const same = next.kind === "draft" ? next.draftId === draftId : next.kind === "receipt" && next.receiptId === receiptId;
-      if (annotations.busy) return;
+      if (annotationBusy) return;
       if (same) proceed();
       else setLeaving({ proceed });
     });
     releaseGuard.current = release;
     return () => { window.removeEventListener("beforeunload", warn); release(); };
-  }, [annotations.busy, draftId, guardPanel, holdsEdits, receiptId]);
+  }, [annotationBusy, draftId, guardPanel, holdsEdits, receiptId]);
 
   const settle = async () => {
     if (!dossier || settling || inFlight.current) return;
@@ -386,10 +396,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     acceptWasOut.current = acceptOut;
   }, [acceptOut]);
 
-  const approvalHeld = () => !dossier?.approval_action || annotations.busy || inFlight.current || duplicateBusy || fiscalBusy || holdsEdits || autosave.busy || autosave.failed || operation.kind !== "idle" || acceptOut;
+  const approvalHeld = () => !dossier?.approval_action || annotationBusy || inFlight.current || duplicateBusy || fiscalBusy || holdsEdits || autosave.busy || autosave.failed || operation.kind !== "idle" || acceptOut;
   const approvalBody = (request: ApprovalSend, current: BusinessDossier) => {
     const approval = current.approval_action!;
-    const options = { acceptGaps: request.acceptGaps, suggestions: approval === "record_expense" ? request.suggestions : undefined };
+    const options = { acceptGaps: request.acceptGaps, suggestions: request.suggestions };
     return { approval, options, body: JSON.stringify({ draftId, version: current.version, action: approval, ...options }) };
   };
 
@@ -410,7 +420,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
       changed(RECORD_SAVED);
       return next;
     } catch (error) {
-      if (await deletedSince(source, draftId, error)) { gone(); return null; }
+      const deleted = await deletedSince(source, draftId, error);
+      if (deleted) { gone(deleted); return null; }
       const { code, status } = error as { code?: string; status?: number };
       const refusedGaps = approvalRefusalGaps(error);
       const reference = referenceCode(error);
@@ -508,7 +519,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     }
   };
 
-  const captureDialog = <ManualCaptureDialog key="capture" isOpen={captureOpen} target={captureTarget} revision={captureRevision} onClose={() => setCaptureOpen(false)} onPending={setCapturePending} onRetained={setCaptureRetained} onUnavailable={() => { setUnavailable(true); setDossier(null); }} onSaved={(saved) => { setDossier(saved); setCaptureOpen(false); setUnavailable(false); changed(["lists", "notes", "record"]); }} />;
   const captureRecovery = businessTypedNotesAvailable(records.workspace) && captureRetained && !captureOpen ? <button type="button" className={`${secondaryButtonClass} mb-4`} disabled={dirty || fiscalDirty || noteDirty} onClick={() => setCaptureOpen(true)}>{capturePending ? t("business.capture.reopen", "Reopen unconfirmed note") : t("business.capture.reopen_retained", "Reopen retained note")}</button> : null;
   const leavingDialog = leaving ? <ConfirmDialog
     isOpen
@@ -527,8 +537,9 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     {captureRecovery}
     <section className={SURFACE_CARD} data-testid="receipt-load-error">
       <p role="alert" className="flex items-start gap-2 text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{problem?.text ?? t("business.dossier.unavailable", "This record isn't available with your current access.")}</p>
+      {problem?.permanent ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
       {problem?.reference ? <div className="mt-1 text-[#9e2f39] dark:text-[#ec9aa0]"><ReferenceCode reference={problem.reference} /></div> : null}
-      <button type="button" disabled={checking !== null} onClick={() => void refresh()} className={`${secondaryButtonClass} mt-4`}>{t("common.retry", "Retry")}</button>
+      {!problem?.permanent ? <button type="button" disabled={checking !== null} onClick={() => void refresh()} className={`${secondaryButtonClass} mt-4`}>{t("common.retry", "Retry")}</button> : null}
     </section></DossierBare>{captureDialog}{leavingDialog}</>
   );
   if (!dossier) return <><DossierLoading recordId={draftId} back={origin?.list ?? "inbox"} picked={picked} onTab={setTab}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
@@ -539,14 +550,13 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const recorded = dossier.review_state === "accepted";
   // The server names the approve action; without one there is nothing this screen may approve.
   const supportedKind = Boolean(dossier.approval_action);
-  const settled = !dossier.deleted && !annotations.busy && !duplicateBusy && !capturePending && !captureOpen && !fiscalBusy && !markBusy && !settling && !deletion.busy && operation.kind === "idle" && dossier.approval_result?.status !== "outcome_unknown";
+  const settled = !dossier.deleted && !annotationBusy && !duplicateBusy && !capturePending && !captureOpen && !fiscalBusy && !markBusy && !settling && !deletion.busy && operation.kind === "idle" && dossier.approval_result?.status !== "outcome_unknown";
   const mutable = settled && !fiscalDirty && !refreshing && !acceptOut;
   const canPrepare = dossier.capabilities.includes("prepare");
   const canApprove = dossier.capabilities.includes("approve");
   const line = approvalLine(canApprove, canPrepare);
   const viewableFiles = annotations.readFile ? files.filter(file => dossier.retained_source_ids.includes(file.source_id) && receiptFilePurpose(chosen, file.preview_media_type)) : [];
   const viewed = pickedFile === undefined ? viewableFiles[0] : viewableFiles.find(file => file.source_id === pickedFile);
-  const busy = annotations.busy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving" || acceptOut;
   const saveHolds = autosave.busy || autosave.failed || holdsEdits;
   const reviewing = dossier.review_state === "open" && !dossier.deleted;
   const canReviewApproval = reviewing && mutable && !saveHolds && checking === null;
@@ -630,10 +640,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     fiscal_number: { name: "ncf", value: fiscalFacts?.ecf.value ?? fiscalFacts?.ncf.value ?? "" },
     itbis: { name: "itbis", value: fiscalFacts?.itbis.value ?? "" },
   };
-  // The server drops the whole declaration on a new type: answers it would clear are named first.
-  const retypeClears = sale ? Boolean(dossier.dgii?.income_type || dossier.sale_payment?.form) : Boolean(dossier.dgii?.category || dossier.dgii?.payment_method);
-  const confirmRetype = () => retypeClears ? new Promise<boolean>((answer) => setRetyping({ answer })) : Promise.resolve(true);
-  const answerRetype = (go: boolean) => { retyping?.answer(go); setRetyping(null); };
   const mayEdit = (row: ReviewRow) => {
     if (row === "category" || row === "payment_method" || row === "income_type" || row === "sale_payment") return answersEditable;
     return dossier.editable_fields?.includes(row) === true && (row !== "document_type" || dossier.document_type_editable === true)
@@ -650,7 +656,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     return {
       open: Boolean(open),
       saving,
-      locked: save?.state === "failed" && save.unknown,
+      locked: save?.state === "failed" && save.kind === "lost",
       onOpen: mayEdit(row) && mutable ? () => rows.open(row) : undefined,
       disabled: !mayEdit(row) || !mutable,
       onSave: () => { if (!mayEdit(row) || !mutable) return; if (edit?.change.write === "type" && !saving && changesRecord(dossier, edit.change)) void confirmRetype().then((go) => { if (go) rows.save(row); }); else rows.save(row); },
@@ -726,7 +732,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     {notice}
     <ReceiptPartNotice part={newPart} />
     {acceptFailures}
-    {problem ? <div role="alert" className="text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]"><p className="flex items-start gap-2"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{problem.text}</p>{problem.reference ? <ReferenceCode reference={problem.reference} /> : null}</div> : null}
+    {problem ? <div role="alert" data-testid="dossier-problem" className="text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]"><p className="flex items-start gap-2"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{problem.text}</p>{problem.reference ? <ReferenceCode reference={problem.reference} /> : null}{problem.retry ? <button type="button" className={quietButtonClass} disabled={!scopeReady || busy || holdsEdits || fiscalBusy || markBusy || deletion.busy} onClick={problem.retry}>{t("common.retry")}</button> : null}</div> : null}
     {duplicate ? <div role="alert" data-testid="dossier-duplicate" className={SURFACE_CARD}><p className="text-[15px] leading-[22px] text-[#172b26] dark:text-white">{t("business.dossier.duplicate_recorded", "You already recorded this fiscal receipt.")}</p>{duplicate.recordId ? <button type="button" className={`${secondaryButtonClass} mt-3`} onClick={() => openPanel(receiptTarget(duplicate.recordId!, { receipt_id: null, draft_id: duplicate.recordId }))}>{t("business.dossier.see_recorded", "See the recorded one")}</button> : null}</div> : null}
     {unsettled ? <div className={SURFACE_CARD}>
       {dossier.approval_result?.status === "failed" ? <p role="alert" className="text-[13px] text-black/70 dark:text-white/70">{t("business.dossier.approval_failed", "Approval did not finish. Check the current record before another action.")}</p> : null}
@@ -776,6 +782,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
             onFocus={(event) => setHighlight(rowValues(event.target))}
             onMouseOver={(event) => setHighlight(rowValues(event.target))}
             onMouseLeave={() => setHighlight([])}
+            onAnimationEnd={({ target }) => {
+              if (!(target instanceof HTMLElement) || !target.dataset.flash) return;
+              setFlash((current) => current?.row === target.dataset.fact ? null : current);
+            }}
             onBlur={() => setHighlight([])}
           >
             <ReceiptRecordFacts dossier={dossier} accounts={accounts} problems={problems} flash={flash} choices={choicesView ? <ReceiptOwnerChoices {...choicesView} pick={choicePick} note={choiceNote} onReload={() => setFieldsAttempt((value) => value + 1)} /> : undefined} typeRow={dossier.document_type ? <ReceiptDocumentType dossier={dossier} edit={rowEdit("document_type")} note={rowNote("document_type")} /> : undefined} review={{
@@ -798,7 +808,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
           <ReceiptReadPurchases dossier={dossier} busy={settling || busy} onSettle={canApprove ? settle : undefined} />
         </> },
         { key: "fiscal", content: <FiscalDeclarationEditor key={`${dossier.draft_id}-${dossier.version}`} dossier={dossier} fields={fields} disabled={busy || dirty || capturePending || captureOpen || markBusy || settling || deletion.busy} reviewFiscal={source.reviewFiscal} previewLinks={source.previewAmounts} montosCalculated={amountsPreview?.dgii_calculated} onBusy={setFiscalBusy} onDirty={trackFiscalEdits} onChanged={(value) => { setDossier(value); changed(RECORD_SAVED); }} /> },
-        { key: "detalles", content: <DossierDetails entryVisit={entry.visit} dossier={dossier} detailsCard={detailsCard} selectedSupportingSourceId={viewed?.source_id} receiptLimits={records.workspace?.receipt_limits} busy={annotations.busy || annotationBlocked}
+        { key: "detalles", content: <DossierDetails entryVisit={entry.visit} dossier={dossier} detailsCard={detailsCard} selectedSupportingSourceId={viewed?.source_id} receiptLimits={records.workspace?.receipt_limits} busy={annotationBusy || annotationBlocked}
           onSaveNote={annotations.onSaveNote} onNoteDirty={setNoteDirty} onAppend={annotations.onAppend} onUnlink={removeFile} onRestore={annotations.onRestore}
           viewableFiles={viewableFiles} onViewFile={sourceId => { pickFile(sourceId); if (!tray || tray.narrow) setTab("documento"); }} /> },
         { key: "historial", content: <ReceiptHistory documentOrigin={dossier.document_origin} onParent={id => openPanel({ kind: "draft", draftId: id, list: "inbox" })} origin={dossier.origin} supportingFiles={files} documentType={dossier.document_type} history={dossier.history} accounts={accounts} sources={dossier.sources} approval={dossier.approval_result} dgiiFields={fields} salePaymentForms={dossier.sale_payment?.options} /> },
@@ -835,10 +845,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
           : reason ? <p id={reasonId} data-testid="approve-reason">{reason}</p>
           : null}
         more={<ReceiptMoreMenu groups={[
-            businessTypedNotesAvailable(records.workspace) && reviewing && canPrepare && mutable && !noteDirty && !Object.keys(rows.rows).length ? <MenuItem key="note" icon={StickyNote} label={t("business.capture.add_note", "Add note")} onSelect={() => { setCaptureTarget({ draft_id: dossier.draft_id, version: dossier.version }); setCaptureRevision(factsRevision(dossier)); setCaptureOpen(true); }} /> : null,
-            dossier.add_part_available || dossier.separate_available ? <ReceiptPartActions key={`parts-${dossier.draft_id}`} dossier={dossier} disabled={busy || holdsEdits || fiscalBusy || deletion.busy} onProblem={text => setProblem({ text })} /> : null,
-            <ReceiptMarksCard key="marks" dossier={dossier} onBusyChange={setMarkBusy} busy={busy || holdsEdits || fiscalBusy} onChanged={setDossier} bare retype={mayEdit("document_type") ? { confirm: confirmRetype } : undefined} />,
-            canDelete ? <DeleteDocumentMenuItem key="delete" disabled={busy || holdsEdits || fiscalBusy || deletion.busy} onClick={deletion.ask} /> : null,
+            businessTypedNotesAvailable(records.workspace) && reviewing && canPrepare && mutable && !noteDirty && !Object.keys(rows.rows).length ? <MenuItem key="note" icon={StickyNote} label={t("business.capture.add_note", "Add note")} disabled={!scopeReady} onSelect={startNote} /> : null,
+            dossier.add_part_available || dossier.separate_available ? <ReceiptPartActions key={`parts-${dossier.draft_id}`} dossier={dossier} actions={partActions} disabled={!scopeReady || busy || holdsEdits || fiscalBusy || deletion.busy || markBusy} /> : null,
+            <ReceiptMarksMenu key="marks" dossier={dossier} actions={marks} disabled={!scopeReady || busy || holdsEdits || fiscalBusy || markBusy || deletion.busy} canRetype={mayEdit("document_type")} />,
+            canDelete ? <DeleteDocumentMenuItem key="delete" disabled={!scopeReady || busy || holdsEdits || fiscalBusy || markBusy || deletion.busy} onClick={deletion.ask} /> : null,
           ]} />}
         actions={<>
           {dossier.restore_available ? <RestoreDocumentButton id={draftId} onRestored={() => void refresh()} target={{ ...receiptTarget(draftId, { receipt_id: upload?.id ?? null, draft_id: draftId }), list: "inbox" }} /> : null}
@@ -853,15 +863,16 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
       />}
     />
     {deletion.dialog}
-    {retyping ? <ConfirmDialog
+    <ReceiptPartConfirmation dossier={dossier} actions={partActions} />
+    {typeConfirmation ? <ConfirmDialog
       isOpen
       tone="primary"
       title={t("business.dossier.type_label", "Type")}
-      description={sale ? t("business.dossier.placeholder.type_clears_sale_choices") : t("business.dossier.type_clears_choices", "Changing the type clears the expense type and payment form.")}
+      description={typeConfirmation.description}
       confirmLabel={t("common.save", "Save")}
       cancelLabel={t("common.cancel", "Cancel")}
-      onCancel={() => answerRetype(false)}
-      onConfirm={() => answerRetype(true)}
+      onCancel={typeConfirmation.cancel}
+      onConfirm={typeConfirmation.confirm}
     /> : null}
     {seen}
   </></ContentFade>

@@ -22,13 +22,12 @@ import { DossierStatus } from "./dossier/DossierHeader";
 import { DossierBare } from "./dossier/DossierParts";
 import { useJumpRows } from "./dossier/jump-rows";
 import { receiptTarget, rowRecord, useHeldRows } from "./dossier/held-rows";
-import { showRecordGone } from "./dossier/deleted-since";
+import { showGone } from "./foundation/toast-outcomes";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { preloadReceiptPreview } from "./useReceiptSource";
 import ReceiptReviewFrame, { DossierLoading, useDossierTab } from "./ReceiptReviewFrame";
 import { RestoreDocumentButton, receiptDeleteTarget, useDocumentDelete } from "./DocumentDeleteControls";
 import { SURFACE_CARD } from "./foundation/surfaces";
-import { showToast } from "./foundation/toasts";
 import { handTitleFocus } from "./bandeja-order";
 import { receiptReviewAccess } from "./receipt-review-access";
 import { useShownRecord } from "./useShownRecord";
@@ -116,7 +115,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       return;
     }
     openPanel({ kind: origin?.list ?? "inbox" });
-    showRecordGone(t);
+    showGone(t, "document", { error });
   };
   const onLoadFailed = useEffectEvent(loadFailed);
   // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
@@ -403,18 +402,18 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
   const [attempt, setAttempt] = useState(0);
   // The tab the person tapped while this id resolved; the record it opens takes it.
   const [picked, setPicked] = useState<DossierTab | null>(null);
-  const gone = () => {
+  const gone = (error: unknown) => {
     openPanel({ kind: "transactions" });
-    showToast({ kind: "info", text: t("business.expenses.gone") });
+    showGone(t, "expense", { error });
   };
   const onLoaded = useEffectEvent((expense: BusinessExpenseDetail) => {
     const target = expensePanel(expense);
-    if (target.kind === "expense") gone();
+    if (target.kind === "expense") openPanel({ kind: "transactions" });
     else openPanel({ ...target, ...(detailsCard ? { detailsCard } : {}), ...(picked ? { dossierTab: picked } : {}) });
   });
   // A record that is gone closes onto Registros, so a dead link never leaves a panel whose Reintentar cannot work.
   const onLoadFailed = useEffectEvent((error: unknown) => {
-    if (recordGone(error)) gone();
+    if (recordGone(error)) gone(error);
     else setFailure(referenceCode(error));
   });
   // The read keys on the record, not on the workspace's revision or its navigation callback.

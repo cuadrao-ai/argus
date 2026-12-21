@@ -2,16 +2,15 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
+from argus.domain.business.contracts.dgii import to_cents
 from argus.domain.business.contracts.invoicing import (
     CustomerInput,
     InvoiceAmounts,
     InvoiceDraft,
     InvoiceItem,
 )
-
-CENT = Decimal("0.01")
 
 
 def decimal_input(value: str) -> Decimal | None:
@@ -22,7 +21,7 @@ def decimal_input(value: str) -> Decimal | None:
 
 
 def money(value: Decimal) -> str:
-    return format(value.quantize(CENT, rounding=ROUND_HALF_UP), ".2f")
+    return format(to_cents(value), ".2f")
 
 
 def email_valid(value: str) -> bool:

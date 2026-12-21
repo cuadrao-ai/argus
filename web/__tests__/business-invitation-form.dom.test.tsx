@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { assertDialogSheetFit } from "./helpers/assert-dialog-sheet-fit";
 import {afterAll,afterEach,beforeAll,expect,mock,test} from "bun:test";
 import {GlobalRegistrator} from "@happy-dom/global-registrator";
@@ -240,19 +241,39 @@ test("another conflict remains retryable rather than claiming invitations are of
  }finally{await page.unmount();}
 });
 
-test("a refused send says so, offers the contact line, and its draft never comes back",async()=>{
- serve({send:()=>Response.json({code:"permission_denied"},{status:403})});
+for(const [status,code,contact] of [[403,"permission_denied",false],[404,"business_unavailable",true]] as const){
+test(`a refused send clears its draft and offers support only for a permanent refusal (${code})`,async()=>{
+ serve({send:()=>Response.json({code,request_id:"invite-refusal"},{status})});
  const page=await mountForm();
- await page.typeEmail(0,"privado@example.test");await page.submit();
- await page.settle(()=>page.refusals.length===1);
- const alert=document.querySelector('form [role="alert"]')!;
- expect(alert.textContent).toContain(english.business.lifecycle.errors.business_unavailable);
- expect(alert.textContent).toContain(english.auth.business_unavailable.body.replace("{{supportEmail}}",supportEmail));
- expect(alert.querySelector('[data-testid="error-reference"]')).not.toBeNull();
- expect(page.sendButton().disabled).toBe(true);
- await page.unmount();
+ try{
+  await page.typeEmail(0,"privado@example.test");await page.submit();
+  await page.settle(()=>page.refusals.length===1);
+  const alert=document.querySelector('form [role="alert"]')!;
+  assert.ok(alert.textContent?.includes(english.business.lifecycle.errors.business_unavailable));
+  assert.equal(alert.textContent?.includes(english.auth.business_unavailable.body.replace("{{supportEmail}}",supportEmail)),contact);
+  assert.equal(alert.querySelector("[data-reference-short]")?.textContent,"Ref. invite-r");
+  assert.equal(page.sendButton().disabled,true);
+  if(contact)assert.notEqual(page.sendButton().textContent,copy.batch_retry);
+ }finally{await page.unmount();}
  const again=await page.reopen();
  try{expect(again.emails()[0]!.value).toBe("");}finally{await again.unmount();}
+});
+}
+
+test("a permanent email refusal keeps the recipients but offers no retry",async()=>{
+ serve({send:()=>Response.json({code:"email_capture_unavailable",request_id:"email-refusal"},{status:503})});
+ const page=await mountForm();
+ try{
+  await page.typeEmail(0,"privado@example.test");await page.submit();
+  const alert=document.querySelector('form [role="alert"]')!;
+  assert.ok(alert.textContent?.includes(english.business.email.activate_failed));
+  assert.ok(alert.textContent?.includes(english.auth.business_unavailable.body.replace("{{supportEmail}}",supportEmail)));
+  assert.equal(alert.querySelector("[data-reference-short]")?.textContent,"Ref. email-re");
+  assert.notEqual(page.sendButton().textContent,copy.batch_retry);
+  assert.equal(page.sendButton().disabled,true);
+  assert.equal(page.emails()[0]!.value,"privado@example.test");
+  assert.equal(page.refusals.length,0);
+ }finally{await page.unmount();}
 });
 
 test("a refused access read stops the form before anyone types",async()=>{

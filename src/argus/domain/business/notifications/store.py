@@ -186,15 +186,12 @@ class PostgresNotificationStore:
                 )
 
     def held_file_read(self, recipient_user_id: str) -> tuple[datetime, str] | None:
-        """The place of the held file this person's reading names: when it was
-        held, then its id. The column kept the name ``run_id`` from when a
-        reading named the run's first file."""
+        """The reading's own position, even after the named file moves."""
 
         with self.pool.connection() as db:
             row = db.execute(
-                "select h.held_at,h.id::text from public.whatsapp_held_notice_reads r"
-                " join public.whatsapp_held_files h on h.id=r.run_id"
-                " and h.user_id=r.user_id where r.user_id=%s",
+                "select run_held_at,run_id::text from public.whatsapp_held_notice_reads"
+                " where user_id=%s",
                 (recipient_user_id,),
             ).fetchone()
         return (row[0], row[1]) if row else None
@@ -202,15 +199,14 @@ class PostgresNotificationStore:
     def read_held_file(
         self, recipient_user_id: str, file_id: str, held_at: datetime
     ) -> None:
-        """Moves the reading forward only: one of an older file changes nothing.
-        The stored file's place comes from its held row. A reading that names
-        no held row gives way."""
+        """Save the observed position, moving only forward."""
 
         with self.pool.connection() as db:
             db.execute(
-                "insert into public.whatsapp_held_notice_reads as r(user_id,run_id)"
-                " values(%s,%s) on conflict(user_id) do update set run_id=excluded.run_id"
-                " where ((%s::timestamptz,excluded.run_id)>(select h.held_at,h.id"
-                " from public.whatsapp_held_files h where h.id=r.run_id)) is not false",
+                "insert into public.whatsapp_held_notice_reads as r"
+                "(user_id,run_id,run_held_at) values(%s,%s,%s)"
+                " on conflict(user_id) do update set"
+                " run_id=excluded.run_id,run_held_at=excluded.run_held_at"
+                " where (excluded.run_held_at,excluded.run_id)>(r.run_held_at,r.run_id)",
                 (recipient_user_id, file_id, held_at),
             )

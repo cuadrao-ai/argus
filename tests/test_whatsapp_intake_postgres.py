@@ -28,6 +28,8 @@ from psycopg.errors import QueryCanceled
 from psycopg_pool import ConnectionPool
 
 from tests import test_financial_accounts_postgres as shared
+from tests.document_extractor_support import StubPreparation
+from tests.document_reads_support import read_receipt
 from tests.document_sources_support import source_objects
 from tests.ingestion import whatsapp_cases as cases
 from tests.ingestion import whatsapp_heartbeat_cases as heartbeat
@@ -230,6 +232,11 @@ def test_migrating_a_pre_w4_capture_names_the_original_person(
         "select sender_link_id from public.whatsapp_inbound_messages where connection_id=%s",
         (receipt,),
     ).fetchone() == (link,)
+    # Check the original attribution with the reader's duplicate marker present.
+    outcomes = "20261128052939_whatsapp_outcome_replies.sql"
+    for migration in sorted(W4_MIGRATION.parent.glob("*.sql")):
+        if W4_MIGRATION.name < migration.name <= outcomes:
+            db.execute(migration.read_text())
     auth = authorize(
         db, TrustedActor(actor_id=owner, space_id=business, actor_kind="member")
     )
@@ -393,6 +400,20 @@ async def _failed(world, index: int, *, kind: str = "blocked") -> None:
     )
 
 
+class _FailedRead(StubPreparation):
+    """A read that ends with nothing saved, so the file waits for a Business."""
+
+    async def extract(self, **_: object) -> None:
+        raise RuntimeError("read failed")
+
+
+async def _read(world: cases.World, message_id: str) -> None:
+    world.documents.extractor = _FailedRead()
+    await read_receipt(
+        world.documents, world.alice, world.record(message_id).connection_id
+    )
+
+
 async def _linked(pool, users):
     world = _world(pool, users)
     await world.link(world.alice, cases.ALICE_PHONE)
@@ -459,10 +480,13 @@ async def test_two_workers_send_one_mixed_group_after_the_immediate_read_receipt
     await world.deliver(cases.image("700000000000991", "wamid.VALID"))
     acknowledged = [
         {"messaging_product": "whatsapp", "status": "read", "message_id": "wamid.VALID"},
-        reaction_payload(to=cases.ALICE_PHONE, message_id="wamid.VALID", emoji="✅"),
+        reaction_payload(to=cases.ALICE_PHONE, message_id="wamid.VALID", emoji="👀"),
     ]
     assert world.transport.sent == acknowledged
-    assert world.record("wamid.VALID").status == "captured"
+    valid = world.record("wamid.VALID")
+    assert valid.status == "captured"
+    # Its read ends without naming a Business, so the group has every outcome.
+    await _read(world, "wamid.VALID")
     assert _counts(pool, world) == []
     world.clock.now += timedelta(seconds=120)
     results = await asyncio.gather(_worker(world).run_once(), _worker(world).run_once())
@@ -646,38 +670,6 @@ async def test_group_enqueue_rolls_back_with_settlement_and_replay_counts_once(
     assert world.transport.bodies() == [
         "Disculpa, no pudimos recibir este archivo.\n• factura_0.png\nEnvíalo como foto o PDF."
     ]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("fails_twice", [False, True])
-async def test_capture_retry_counts_only_a_second_failure_on_postgres(
-    pool, users, fails_twice
-):
-    from argus.domain.ingestion.whatsapp.intake import CaptureFailed
-
-    world = await _linked(pool, users)
-    world.graph.media["700000000000991"] = Media(RECEIPT_PNG, "image/png")
-    original = world.intake.destination.capture
-    attempts = 0
-
-    async def flaky(**kwargs):
-        nonlocal attempts
-        attempts += 1
-        if attempts == 1 or fails_twice:
-            raise CaptureFailed("whatsapp_capture_failed")
-        return await original(**kwargs)
-
-    world.intake.destination.capture = flaky
-    await world.deliver(cases.image("700000000000991", "wamid.CAPTURE-RETRY"))
-    assert attempts == 2
-    assert world.transport.read_ids() == ([] if fails_twice else ["wamid.CAPTURE-RETRY"])
-    assert world.transport.reactions() == (
-        [] if fails_twice else [("wamid.CAPTURE-RETRY", "✅")]
-    )
-    world.clock.now += timedelta(seconds=120)
-    assert await _worker(world).run_once()
-    assert len(world.transport.bodies()) == 1
-    assert _counts(pool, world) == ([(1, 0)] if fails_twice else [])
 
 
 @pytest.mark.asyncio

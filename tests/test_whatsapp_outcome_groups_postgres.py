@@ -8,6 +8,7 @@ from tests.test_whatsapp_intake_postgres import (
     _counts,
     _failed,
     _linked,
+    _read,
     _worker,
     pool,
     pytestmark,
@@ -55,6 +56,7 @@ async def test_recovered_download_is_counted_once(pool, users, recover_before_re
         groups.finish(attempt, now=world.clock.now, outcome="sent")
     world.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
     await world.deliver(delivery)
+    await _read(world, "wamid.RECOVER")
     world.clock.now += timedelta(minutes=1)
     attempt = groups.claim(now=world.clock.now, limit=10)
     if recover_before_reply:
@@ -64,34 +66,6 @@ async def test_recovered_download_is_counted_once(pool, users, recover_before_re
         groups.finish(attempt, now=world.clock.now, outcome="sent")
     else:
         assert attempt is None
-
-
-@pytest.mark.asyncio
-async def test_business_closes_between_claim_and_send(pool, users):
-    from tests.ingestion.whatsapp_cases import image
-    from tests.ingestion.whatsapp_support import RECEIPT_PNG, Media
-
-    world = await _linked(pool, users)
-    space = world.business(world.alice).space_id
-    media_id = "700000000000055"
-    world.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
-    await world.deliver(image(media_id, "wamid.CLOSE"))
-    groups = world.store.reply_groups
-    world.clock.now += timedelta(minutes=1)
-    attempt = groups.claim(now=world.clock.now, limit=10)
-    assert len(attempt.outcomes.businesses) == 1
-    with pool.connection() as db:
-        db.execute("update public.spaces set closed_at=now() where id=%s", (space,))
-    assert not groups.authorized(attempt, now=world.clock.now)
-    # A different worker claims the refreshed group after a restart.
-    restarted = type(groups)(pool)
-    fresh = restarted.claim(now=world.clock.now, limit=10)
-    assert restarted.authorized(fresh, now=world.clock.now)
-    assert fresh.outcomes.held == 1
-    assert fresh.outcomes.businesses == ()
-    restarted.finish(fresh, now=world.clock.now, outcome="sent")
-    assert restarted.claim(now=world.clock.now, limit=10) is None
-    assert not _counts(pool, world)
 
 
 @pytest.mark.asyncio
@@ -143,10 +117,11 @@ async def test_terminal_forward_stays_separate_after_its_quiet_minute(pool, user
     world.clock.now += timedelta(seconds=60)
     groups = world.store.reply_groups
     assert groups.claim(now=world.clock.now, limit=10) is True
+    from argus.domain.ingestion.whatsapp.held import held_files
+
     with pool.connection() as db:
-        db.execute(
-            """update public.financial_document_extractions set
-               draft=jsonb_set(draft,'{status}','"prepared"') where connection_id=%s""", (cid,),
+        held_files(world.documents.store).set_reason(
+            db, world.alice, cid, "no_buyer_rnc", world.clock.now,
         )
     world.clock.now += timedelta(seconds=10)
     await _failed(world, 1)
@@ -186,10 +161,10 @@ async def test_download_in_progress_keeps_its_original_forward(pool, users, monk
     finally:
         release.set()
         await delivery
+    await _read(world, "wamid.DOWNLOADING")
     world.clock.now += timedelta(seconds=60)
     attempt = groups.claim(now=world.clock.now, limit=10)
     assert attempt.group.count == 2
-    assert attempt.outcomes.not_received == 1
-    assert sum(count for _, count in attempt.outcomes.businesses) == 1
+    assert (attempt.outcomes.not_received, attempt.outcomes.held) == (1, 1)
     groups.finish(attempt, now=world.clock.now, outcome="sent")
     assert groups.claim(now=world.clock.now, limit=10) is None

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from time import monotonic
@@ -18,6 +18,12 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from loguru import logger
 
+from argus.domain.ingestion.whatsapp.downloads import (
+    MAX_DOWNLOAD_ATTEMPTS,
+    DownloadCodec,
+    OwedDownload,
+    retry_after,
+)
 from argus.domain.ingestion.whatsapp.identity import (
     WhatsAppKeys,
     code_candidates,
@@ -41,8 +47,6 @@ from argus.domain.ingestion.whatsapp.payload import (
 )
 from argus.domain.ingestion.whatsapp.reactions import (
     FileReactions,
-    FileState,
-    SavedFiles,
     saved,
 )
 from argus.domain.ingestion.whatsapp.replies import (
@@ -57,12 +61,15 @@ from argus.domain.ingestion.whatsapp.reply_groups import (
     ReplyGroupCodec,
     suppressed,
 )
-from argus.domain.ingestion.whatsapp.reply_groups_postgres import CaptureForReply
+from argus.domain.ingestion.whatsapp.reply_groups_postgres import (
+    CaptureForReply,
+    ReplyEnrollment,
+)
 from argus.domain.ingestion.whatsapp.store import (
-    RETRYABLE,
     CapturePublisher,
     CaptureSource,
     ReplyLanguage,
+    SenderLink,
     Settlement,
     WhatsAppStore,
 )
@@ -93,13 +100,6 @@ class CaptureRejected(Exception):
         self.code = code
 
 
-class CaptureFailed(Exception):
-    def __init__(self, code: str, *, retry_delivery: bool = False) -> None:
-        super().__init__(code)
-        self.code = code
-        self.retry_delivery = retry_delivery
-
-
 @dataclass(frozen=True)
 class Captured:
     connection_id: str
@@ -116,8 +116,6 @@ class IntakeDestination(CapturePublisher, Protocol):
 
     def report_arrival(self, settled: Settlement) -> None: ...
 
-    def file_state(self, connection_id: str) -> FileState: ...
-
     async def capture(
         self,
         *,
@@ -127,8 +125,6 @@ class IntakeDestination(CapturePublisher, Protocol):
         media_type: str,
         source_text: str | None,
     ) -> Captured: ...
-
-
 
 
 class MediaSource(Protocol):
@@ -225,6 +221,8 @@ class WhatsAppIntake:
         max_bytes: int,
         send_enabled: Callable[[], bool] = lambda: True,
         reply_codec: ReplyGroupCodec | None = None,
+        download_codec: DownloadCodec | None = None,
+        intake_enabled: Callable[[], bool] = lambda: True,
     ) -> None:
         self.store, self.keys, self.media = store, keys, media
         self.destination, self.clock = destination, clock
@@ -233,6 +231,8 @@ class WhatsAppIntake:
         self.renew_seconds: float = RENEW_SECONDS
         self.send_enabled = send_enabled
         self.reply_codec = reply_codec
+        self.download_codec = download_codec
+        self.intake_enabled = intake_enabled
 
     def issue_code(
         self, *, destination_owner_id: str, reply_language: ReplyLanguage, disclosure: str
@@ -256,7 +256,8 @@ class WhatsAppIntake:
         )
         return IssuedCode(code, expires_at)
 
-    async def handle(self, delivery: Delivery) -> None:
+    @staticmethod
+    def _observe_delivery(delivery: Delivery) -> None:
         logger.info(
             "WhatsApp delivery verified",
             messages=len(delivery.messages),
@@ -272,6 +273,233 @@ class WhatsAppIntake:
                 graph_code=failure.code,
                 failure_reason=failure.reason,
             )
+
+    async def accept(self, delivery: Delivery) -> None:
+        if not isinstance(self.store, PostgresWhatsAppStore):
+            await self.handle(delivery)
+            return
+        self._observe_delivery(delivery)
+        if not delivery.messages:
+            return
+        for message, settlement in await asyncio.to_thread(
+            self._accept_delivery, delivery
+        ):
+            sender = self.keys.sender(message.sender)
+            key = self.keys.message(message.id)
+            log = logger.bind(message_ref=ref(key), sender_ref=ref(sender))
+            try:
+                await self._reply(message, settlement, log)
+            except Exception as error:
+                log.warning(
+                    "WhatsApp acknowledgement not sent", failure_mode=type(error).__name__
+                )
+
+    def _accept_delivery(
+        self, delivery: Delivery
+    ) -> list[tuple[InboundMessage, Settlement]]:
+        assert isinstance(self.store, PostgresWhatsAppStore)
+        now = self.clock()
+        messages = {}
+        for message in delivery.messages:
+            messages.setdefault(
+                self.keys.message(message.id), (message, self.keys.sender(message.sender))
+            )
+        outcomes = []
+        memberships = []
+        replies = []
+        with self.store.accepting(
+            list(messages), [sender for _, sender in messages.values()], now
+        ) as (
+            db,
+            rows,
+            links,
+            grouped,
+        ):
+            for key, (message, sender) in messages.items():
+                row = rows[key]
+                if not row.retryable:
+                    continue
+                if row.claim_until is not None and row.claim_until > now:
+                    raise DeliveryInFlight()
+                link = links.get(sender)
+                envelope = None
+                if link is None:
+                    candidates = (
+                        code_candidates(message.body)
+                        if isinstance(message, TextMessage)
+                        else []
+                    )
+                    for code in candidates:
+                        link = self.store.redeem_on(
+                            db,
+                            code_digest=self.keys.code(code),
+                            sender_hash=sender,
+                            last4=last4(message.sender),
+                            now=now,
+                        )
+                        if link:
+                            links[sender] = link
+                            break
+                    if link is not None:
+                        settlement = Settlement(
+                            "linked",
+                            link.destination_owner_id,
+                            reply_language=link.reply_language,
+                            sender_link_id=link.id,
+                        )
+                        replies.append((message, settlement))
+                    else:
+                        settlement = Settlement(
+                            "rejected",
+                            error_code="whatsapp_link_code_invalid"
+                            if candidates
+                            else "whatsapp_sender_not_linked",
+                        )
+                        if candidates:
+                            replies.append((message, settlement))
+                else:
+                    owner = link.destination_owner_id
+                    media = isinstance(message, MediaMessage)
+                    accepted = media and message.mime_type in ACCEPTED_MEDIA_TYPES
+                    settlement = (
+                        Settlement("received", owner) if accepted else self._reject_linked(message, owner)
+                    )
+                    if isinstance(message, MediaMessage) and (accepted or self.send_enabled()):
+                        if self.download_codec is None:
+                            raise RuntimeError("whatsapp_download_codec_unavailable")
+                        envelope = self.download_codec.seal(
+                            key, message, link.id, include_media=accepted,
+                        ).hex()
+                    failed_file = (
+                        media and settlement.status == "rejected"
+                    )
+                    codec = self._grouping_codec()
+                    group_id = grouped.get(key)
+                    if codec is not None and (group_id is None or failed_file):
+                        memberships.append(
+                            ReplyEnrollment(
+                                codec.pending(message, link),
+                                link.id,
+                                row.received_at,
+                                failed_file=failed_file,
+                                group_id=group_id,
+                            )
+                        )
+                outcomes.append(
+                    dict(
+                        key=key.hex(),
+                        status=settlement.status,
+                        owner=settlement.destination_owner_id,
+                        code=settlement.error_code,
+                        envelope=envelope,
+                    )
+                )
+            if memberships:
+                self.store.reply_groups.enroll_claimed(db, memberships)
+            if outcomes:
+                self.store.publish_delivery(
+                    db, outcomes, now, wake=any(row["envelope"] for row in outcomes)
+                )
+        return replies
+
+    @staticmethod
+    def _reject_linked(message: InboundMessage, owner: str) -> Settlement:
+        if isinstance(message, TextMessage):
+            code = "whatsapp_receipt_missing"
+        elif isinstance(message, UnsupportedMessage):
+            code = "whatsapp_message_unsupported"
+        else:
+            code = "whatsapp_media_unsupported"
+        return Settlement("rejected", owner, error_code=code)
+
+    async def download_due(self, *, limit: int, budget_seconds: float = 50) -> int:
+        if not isinstance(self.store, PostgresWhatsAppStore) or not self.intake_enabled():
+            return 0
+        if self.download_codec is None:
+            raise RuntimeError("whatsapp_download_codec_unavailable")
+        deadline = monotonic() + budget_seconds
+        marks: dict[bytes, tuple[MediaMessage, str, str, int]] = {}
+        first: dict[bytes, tuple[datetime, int]] = {}
+
+        async def received(
+            message: MediaMessage, owed: OwedDownload, link_id: str, reacting: bool,
+        ) -> None:
+            previous = marks.get(owed.sender)
+            stamp = message.sent_at, owed.arrival_sequence
+            if previous is None or stamp >= (previous[0].sent_at, previous[3]):
+                marks[owed.sender] = message, owed.owner, link_id, owed.arrival_sequence
+            if (
+                reacting and owed.sender not in first and self.transport is not None
+                and self.intake_enabled() and self.send_enabled()
+            ):
+                current = await asyncio.to_thread(self.store.sender_link, sender_hash=owed.sender)
+                if await self._mark_read(message, owed.sender, owed.owner, link_id, current):
+                    first[owed.sender] = stamp
+
+        try:
+            for count in range(limit):
+                if monotonic() >= deadline or not self.intake_enabled():
+                    return count
+                now = self.clock()
+                owed = await asyncio.to_thread(
+                    self.store.claim_download,
+                    now=now,
+                    lease=now + timedelta(seconds=CLAIM_SECONDS),
+                )
+                if owed is None:
+                    return count
+                await self._download(
+                    owed, timeout=max(1, deadline - monotonic()), received=received
+                )
+            return limit
+        finally:
+            marks = {
+                sender: row for sender, row in marks.items()
+                if sender not in first or (row[0].sent_at, row[3]) > first[sender]
+            }
+            if marks and self.transport is not None and self.intake_enabled() and self.send_enabled():
+                current = await asyncio.to_thread(self.store.sender_links, list(marks))
+                await asyncio.gather(*(
+                    self._mark_read(message, sender, owner, link_id, current.get(sender))
+                    for sender, (message, owner, link_id, _) in marks.items()
+                ))
+
+    async def _download(
+        self, owed: OwedDownload, *, timeout: float,
+        received: Callable[[MediaMessage, OwedDownload, str, bool], Awaitable[None]],
+    ) -> None:
+        assert self.download_codec is not None
+        log = logger.bind(message_ref=ref(owed.key), sender_ref=ref(owed.sender))
+        try:
+            message, link_id = self.download_codec.open(owed)
+        except Exception as error:
+            log.warning(
+                "WhatsApp download envelope could not be opened",
+                failure_mode=type(error).__name__,
+            )
+            if owed.acknowledgement_only:
+                await asyncio.to_thread(self.store.finish_rejected_download, owed.key, owed.lease, self.clock())
+            else:
+                await self._settle(
+                    owed.key,
+                    owed.lease,
+                    Settlement("failed", error_code="whatsapp_processing_failed"),
+                )
+            return
+        if owed.acknowledgement_only:
+            if await asyncio.to_thread(self.store.finish_rejected_download, owed.key, owed.lease, self.clock()):
+                await received(message, owed, link_id, False)
+            return
+        item = _Held(message, owed.sender, owed.key, owed.lease, log)
+
+        async def settled(outcome: Settlement) -> None:
+            if outcome.destination_owner_id == owed.owner:
+                await received(message, owed, link_id, saved(outcome))
+
+        await self._process(item, owed=owed, link_id=link_id, timeout=timeout, received=settled)
+
+    async def handle(self, delivery: Delivery) -> None:
+        self._observe_delivery(delivery)
         in_flight = False
         first_error: Exception | None = None
         arrived_at = self.clock()
@@ -340,10 +568,18 @@ class WhatsAppIntake:
         log = logger.bind(message_ref=ref(key), sender_ref=ref(sender))
         if not claim.claimed:
             log.info("WhatsApp message replayed", status=claim.record.status)
-            return claim.record.status not in RETRYABLE
+            return not claim.record.retryable
         return _Held(message, sender, key, claim.record.claim_until, log)
 
-    async def _process(self, item: _Held) -> bool:
+    async def _process(
+        self,
+        item: _Held,
+        *,
+        owed: OwedDownload | None = None,
+        link_id: str | None = None,
+        timeout: float | None = None,
+        received: Callable[[Settlement], Awaitable[None]] | None = None,
+    ) -> bool:
         """Finish one claimed message; ``False`` when the claim was lost first."""
 
         message, sender, key, held, log = (
@@ -375,10 +611,19 @@ class WhatsAppIntake:
         heartbeat = (
             asyncio.create_task(self._heartbeat(key, lease)) if held is not None else None
         )
-        deadline = monotonic() + self.processing_seconds
-        work = asyncio.create_task(self._decide(message, sender))
+        duration = (
+            min(timeout, self.processing_seconds)
+            if timeout is not None
+            else self.processing_seconds
+        )
+        deadline = monotonic() + duration
+        work = asyncio.create_task(
+            self._decide(message, sender)
+            if owed is None
+            else self._decide_download(message, owed, link_id)
+        )
         try:
-            settlement, pending = await _bounded(work, self.processing_seconds)
+            settlement, pending = await _bounded(work, duration)
         except Exception as error:
             code = (
                 "whatsapp_processing_timeout"
@@ -386,42 +631,80 @@ class WhatsAppIntake:
                 else "whatsapp_processing_failed"
             )
             await _stop(lease, heartbeat)
-            settled = await self._settle(
-                key, lease.held, Settlement("failed", error_code=code)
-            )
+            if owed is not None and await self._retry_owed(owed, lease.held, message):
+                log.warning(
+                    "WhatsApp download deferred", failure_mode=type(error).__name__
+                )
+                return True
+            if owed is not None:
+                settled = await self._settle_download_failure(
+                    item, owed, link_id, lease.held, code
+                )
+            else:
+                settled = await self._settle(
+                    key, lease.held, Settlement("failed", error_code=code)
+                )
             log.warning("WhatsApp message failed", failure_mode=type(error).__name__)
             if settled is None:
                 # Another worker owns the claim now; its outcome is the one
                 # the sender hears, so this worker stays silent.
                 log.warning("WhatsApp message claim lost before settling")
                 return False
+            if received is not None:
+                await received(settled)
             raise
         except BaseException:
             await _stop(lease, heartbeat)
             raise
         await _stop(lease, heartbeat)
         held = lease.held
+        if (
+            owed is not None
+            and settlement.status == "failed"
+            and settlement.error_code
+            not in {
+                "whatsapp_media_expired",
+                "sender_link_revoked",
+            }
+            and await self._retry_owed(owed, held, message)
+        ):
+            return True
         try:
             settled = await self._settle(
                 key, held, settlement, reply_failure=pending, deadline=deadline
             )
-        except Exception:
+        except Exception as error:
+            if owed is not None and await self._retry_owed(owed, held, message):
+                log.warning(
+                    "WhatsApp settlement deferred", failure_mode=type(error).__name__
+                )
+                return True
             # A rolled-back capture is no longer running. Release only this attempt's
             # lease; a concurrent settlement or redelivery keeps its own outcome.
-            if pending is not None:
+            if owed is not None or pending is not None:
                 try:
-                    await self._settle(
-                        key, held, Settlement("failed", error_code="whatsapp_settlement_failed"),
-                        deadline=deadline,
-                    )
+                    code = "whatsapp_settlement_failed"
+                    if owed is not None:
+                        failure = await self._settle_download_failure(item, owed, link_id, held, code)
+                        if failure is not None and received is not None:
+                            await received(failure)
+                    else:
+                        await self._settle(
+                            key, held, Settlement("failed", error_code=code), deadline=deadline
+                        )
                 except Exception as error:
-                    log.warning("WhatsApp claim release failed", failure_mode=type(error).__name__)
+                    log.warning(
+                        "WhatsApp claim release failed", failure_mode=type(error).__name__
+                    )
             raise
         if settled is None:
             log.warning("WhatsApp message claim lost before settling")
             return False
         settlement = settled
-        await self._reply(message, settlement, log)
+        if received is None:
+            await self._reply(message, settlement, log)
+        else:
+            await received(settlement)
         await self._react(message, settlement, log)
         if settlement.report_arrival:
             self.destination.report_arrival(settlement)
@@ -437,6 +720,68 @@ class WhatsAppIntake:
                 reason=FAILURE_REASONS[settlement.error_code],
             )
         return True
+
+    async def _retry_owed(
+        self, owed: OwedDownload, held: datetime | None, message: InboundMessage
+    ) -> bool:
+        assert isinstance(self.store, PostgresWhatsAppStore) and held is not None
+        now = self.clock()
+        end = message.sent_at + SERVICE_WINDOW
+        if owed.attempts >= MAX_DOWNLOAD_ATTEMPTS or now >= end:
+            return False
+        await asyncio.to_thread(
+            self.store.retry_download,
+            owed.key,
+            held,
+            now,
+            min(retry_after(now, owed.attempts), end),
+        )
+        return True
+
+    async def _owed_link(self, owed: OwedDownload, link_id: str | None) -> SenderLink | None:
+        link = await asyncio.to_thread(self.store.sender_link, sender_hash=owed.sender)
+        if link and link.id == link_id and link.destination_owner_id == owed.owner:
+            return link
+        return None
+
+    async def _settle_download_failure(
+        self,
+        item: _Held,
+        owed: OwedDownload,
+        link_id: str | None,
+        held: datetime | None,
+        code: str,
+    ) -> Settlement | None:
+        link = await self._owed_link(owed, link_id)
+        if link is None:
+            return await self._settle(
+                item.key, held, Settlement("failed", error_code="sender_link_revoked")
+            )
+        codec = self._grouping_codec()
+        return await self._settle(
+            item.key,
+            held,
+            Settlement("failed", owed.owner, error_code=code),
+            reply_failure=codec.pending(item.message, link) if codec is not None else None,
+        )
+
+    async def _decide_download(
+        self, message: MediaMessage, owed: OwedDownload, link_id: str | None
+    ) -> tuple[Settlement, PendingFailure | None]:
+        link = await self._owed_link(owed, link_id)
+        if link is None:
+            return Settlement("failed", error_code="sender_link_revoked"), None
+        codec = self._grouping_codec()
+        pending = codec.pending(message, link) if codec is not None else None
+        if owed.exhausted or self.clock() - message.sent_at >= SERVICE_WINDOW:
+            settlement = Settlement(
+                "failed", owed.owner, error_code="whatsapp_media_expired"
+            )
+        else:
+            settlement = await self._capture(message, owed.owner)
+        return replace(
+            settlement, reply_language=link.reply_language, sender_link_id=link.id
+        ), pending
 
     async def _renew(self, key: bytes, lease: _Lease) -> bool:
         assert lease.held is not None
@@ -508,18 +853,12 @@ class WhatsAppIntake:
         owner = link.destination_owner_id
         codec = self._grouping_codec()
         pending = codec.pending(message, link) if codec is not None else None
-        if isinstance(message, TextMessage):
-            settlement = Settlement(
-                "rejected", owner, error_code="whatsapp_receipt_missing"
-            )
-        elif isinstance(message, UnsupportedMessage):
-            settlement = Settlement(
-                "rejected", owner, error_code="whatsapp_message_unsupported"
-            )
-        else:
+        if isinstance(message, MediaMessage):
             if pending is not None and isinstance(self.store, PostgresWhatsAppStore):
                 await asyncio.to_thread(self.store.reply_groups.start_file, pending)
             settlement = await self._capture(message, owner)
+        else:
+            settlement = self._reject_linked(message, owner)
         return replace(
             settlement, reply_language=link.reply_language, sender_link_id=link.id
         ), pending
@@ -558,24 +897,13 @@ class WhatsAppIntake:
             return Settlement("rejected", owner, error_code="whatsapp_media_unsupported")
         try:
             fetched = await self.media.fetch(message.media_id)
-            for attempt in range(2):
-                try:
-                    captured = await self.destination.capture(
-                        owner_id=owner,
-                        content=fetched.content,
-                        filename=message.filename,
-                        media_type=fetched.mime_type,
-                        source_text=message.caption,
-                    )
-                    break
-                except CaptureFailed as error:
-                    if attempt:
-                        if error.retry_delivery:
-                            raise
-                        return Settlement(
-                            "rejected", owner, error_code="whatsapp_capture_failed"
-                        )
-                    await asyncio.sleep(0.25)
+            captured = await self.destination.capture(
+                owner_id=owner,
+                content=fetched.content,
+                filename=message.filename,
+                media_type=fetched.mime_type,
+                source_text=message.caption,
+            )
         except (MediaRejected, CaptureRejected) as error:
             return Settlement("rejected", owner, error_code=error.code)
         except MediaUnavailable as error:
@@ -602,44 +930,67 @@ class WhatsAppIntake:
             return
         if self.clock() - message.sent_at >= SERVICE_WINDOW:
             return
+        sender = self.keys.sender(message.sender)
         if saved(settlement):
-            resolved_key = "mark_read"
-        elif settlement.status == "linked":
+            if settlement.destination_owner_id and settlement.sender_link_id:
+                current = await asyncio.to_thread(self.store.sender_link, sender_hash=sender)
+                await self._mark_read(
+                    message, sender, settlement.destination_owner_id, settlement.sender_link_id, current
+                )
+            return
+        if settlement.status == "linked":
             resolved_key = "linked"
+            current = await asyncio.to_thread(self.store.sender_link, sender_hash=sender)
+            if current is None or not current.authorizes(settlement):
+                suppressed("unknown_sender", sender)
+                return
         elif settlement.error_code == "whatsapp_link_code_invalid":
             resolved_key = settlement.error_code
         else:
             return
 
-        sender = self.keys.sender(message.sender)
-        if resolved_key != "whatsapp_link_code_invalid":
-            current = await asyncio.to_thread(self.store.sender_link, sender_hash=sender)
-            if current is None or not current.authorizes(settlement):
-                suppressed("unknown_sender", sender)
-                return
-        if resolved_key == "mark_read":
-            payload = {
-                "messaging_product": "whatsapp",
-                "status": "read",
-                "message_id": message.id,
-            }
-        else:
-            reserved = await asyncio.to_thread(
-                self.store.reserve_unlinked_reply,
-                sender_hash=sender,
-                provider_message_key=self.keys.message(message.id),
-                now=self.clock(),
-            )
-            if not reserved:
-                suppressed("unlinked_daily_limit", sender)
-                return
-            payload = reply_payload(
-                to=message.sender,
-                in_reply_to=message.id,
-                body=compose_reply(resolved_key, language=settlement.reply_language),
-            )
+        reserved = await asyncio.to_thread(
+            self.store.reserve_unlinked_reply,
+            sender_hash=sender,
+            provider_message_key=self.keys.message(message.id),
+            now=self.clock(),
+        )
+        if not reserved:
+            suppressed("unlinked_daily_limit", sender)
+            return
+        payload = reply_payload(
+            to=message.sender,
+            in_reply_to=message.id,
+            body=compose_reply(resolved_key, language=settlement.reply_language),
+        )
+        await self._send_receipt(message, payload, resolved_key, log)
+
+    async def _mark_read(
+        self, message: InboundMessage, sender: bytes, owner: str, link_id: str,
+        current: SenderLink | None,
+    ) -> bool:
+        if self.transport is None or not self.send_enabled() or not self.intake_enabled():
+            return False
+        if self.clock() - message.sent_at >= SERVICE_WINDOW:
+            return False
+        if current is None or current.id != link_id or current.destination_owner_id != owner:
+            suppressed("unknown_sender", sender)
+            return False
+        log = logger.bind(message_ref=ref(self.keys.message(message.id)), sender_ref=ref(sender))
+        await self._send_receipt(
+            message,
+            {"messaging_product": "whatsapp", "status": "read", "message_id": message.id},
+            "mark_read",
+            log,
+        )
+        return True
+
+    async def _send_receipt(
+        self, message: InboundMessage, payload: dict[str, Any], resolved_key: str, log,
+    ) -> None:
         if self.clock() - message.sent_at >= SERVICE_WINDOW:
             return
+        assert self.transport is not None
         try:
             await self.transport.send(payload)
         except ReplyFailed as error:
@@ -688,7 +1039,7 @@ class WhatsAppIntake:
             return
         try:
             await FileReactions(
-                files=SavedFiles(self.store.reactions, self.destination.file_state),
+                ledger=self.store.reactions,
                 codec=self.reply_codec,
                 transport=self.transport,
                 clock=self.clock,

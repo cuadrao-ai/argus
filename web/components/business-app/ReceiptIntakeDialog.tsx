@@ -27,7 +27,7 @@ import { ReceiptReadingOption, useReceiptReading } from "./ReceiptReadingControl
 import { CopyButton, WrappingAddress, useCopyLabels } from "./foundation/CopyButton";
 import { CHANNEL_ICON } from "./foundation/channel-icons";
 import { EmptyState } from "./foundation/EmptyState";
-import { showToast } from "./foundation/toasts";
+import { BUSINESS_VISIT_TOAST_SCOPE, showRepeatedToast } from "./foundation/toast-outcomes";
 import { enteredIn, getChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
 import { useForwardAddress } from "./useForwardAddress";
 import { useInputCapabilities } from "./useInputCapabilities";
@@ -184,7 +184,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
       restoreInFlight.current = false;
       setRestoring(false);
     }
-    if (restored.length > 0) showToast({ kind: "success", text: t("business.document_delete.restored"), action: { label: t("business.document_delete.view"), run: () => openPanel(view === "receipt" ? { kind: "receipt", receiptId: restored[0], list: "inbox" } : { kind: "inbox" }) } });
+    if (restored.length > 0) showRepeatedToast("document-restore", { kind: "success", text: t("business.document_delete.restored"), scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.document_delete.view"), run: () => openPanel(view === "receipt" ? { kind: "receipt", receiptId: restored[0], list: "inbox" } : { kind: "inbox" }) } });
   };
   const renderRow = (item: ReceiptUpload) => {
     const restoreFailure = item.status === "saved" && "receipt" in item ? restoreFailures.get(item.receipt.id) : undefined;
@@ -384,7 +384,11 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
           />
 
         {isPart ? (
-          failed?.status === "failed" && failed.partFailure ? <p role="alert" className={DANGER}>{t([failed.partFailure, "business.reception_preview.error"])}</p>
+          failed?.status === "failed" && failed.partFailure ? <div role="alert" className={DANGER}>
+            <p>{t([failed.partFailure, "business.reception_preview.error"])}</p>
+            {failure === "server" || failure === "unavailable" || failure === "offline"
+              ? <button type="button" className={intakeLinkClass} onClick={() => queue.retry(failed.key)}>{t("common.retry")}</button> : null}
+          </div>
           : batch.attention.length ? <ul className="shrink-0">{batch.attention.map(renderRow)}</ul> : null
         ) : <>
         <section className={`${CARD} pr-3`} aria-label={t("business.intake.options_label")} data-testid="intake-options">

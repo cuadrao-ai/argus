@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ReactNode } from "react";
-import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
+import { FOCUS_RING, TOAST_TONES } from "@/components/business-app/foundation/presentation";
 
 const WEB = resolve(import.meta.dir, "..");
 const source = (path: string) => readFileSync(resolve(WEB, path), "utf8");
@@ -29,26 +29,32 @@ async function render(node: ReactNode) {
   return { host, act, close: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
-test("the toast close button wears the one focus ring, and each kind's stripe follows the theme", async () => {
+test("toast state colour belongs to the icon, action ring, and only the error border", async () => {
   const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
   const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
-  clearToasts();
   const page = await render(<ToastViewport />);
-  await page.act(async () => { showToast({ kind: "success", text: "Listo." }); });
-  const success = page.host.querySelector('[data-kind="success"]') as HTMLElement;
-  const close = success.querySelector('button[aria-label="Cerrar"]') as HTMLElement;
-  assert.ok(close.className.includes(FOCUS_RING), close.className);
-  assert.doesNotMatch(close.className, /outline-\[#/);
-  assert.equal(success.style.borderLeftColor, "", "no light-only inline stripe");
-  assert.ok(success.classList.contains("border-l-[var(--cuadrao-green)]"));
-  assert.ok(success.classList.contains("dark:border-l-[var(--cuadrao-green)]"), "the dark hairline must not win the stripe");
-  await page.act(async () => { showToast({ kind: "info", text: "Copiado." }); });
-  const info = page.host.querySelector('[data-kind="info"]') as HTMLElement;
-  assert.equal(info.style.borderLeftColor, "");
-  assert.ok(info.classList.contains("border-l-[#56635e]"));
-  assert.ok(info.classList.contains("dark:border-l-white/70"));
-  await page.act(async () => { clearToasts(); });
-  await page.close();
+  try {
+    for (const kind of ["success", "info", "error"] as const) {
+      await page.act(async () => {
+        clearToasts();
+        showToast({ kind, text: "Resultado.", ...(kind === "info" ? {} : { scope: "test", action: { label: "Reintentar", run() {} } }) });
+      });
+      const toast = page.host.querySelector<HTMLElement>('[data-testid="toast"]');
+      const ring = toast?.querySelector("[data-toast-ring]");
+      const icon = toast?.querySelector("[data-toast-icon]")?.getAttribute("class") ?? "";
+      const close = toast?.querySelector('button[aria-label="Cerrar"]')?.getAttribute("class") ?? "";
+      const card = toast?.className ?? "";
+      assert.ok(close.includes(FOCUS_RING), close);
+      assert.ok(icon.includes(TOAST_TONES[kind].ink), icon);
+      assert.ok(card.includes(TOAST_TONES[kind].border) && !card.includes("border-l-"), card);
+      if (kind === "info") assert.ok(!Boolean(ring), "no ring without an action");
+      else {
+        const ringClass = ring?.parentElement?.getAttribute("class") ?? "";
+        const stroke = ring?.getAttribute("stroke-width");
+        assert.ok(ringClass.includes(TOAST_TONES[kind].ink) && stroke === "2", ringClass);
+      }
+    }
+  } finally { await page.act(async () => clearToasts()); await page.close(); }
 });
 
 test("the small switch draws its off track with the segment border token", async () => {

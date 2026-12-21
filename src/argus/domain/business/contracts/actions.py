@@ -188,10 +188,15 @@ class ReviewDraft(Contract):
 
 
 #: The gaps the person saw and accepts the record over: every one of them, and
-#: only those ``bandeja_group.CONFIRMABLE`` lists. Kept on the stored approve
-#: command, so the decision is in the action receipt.
+#: only those ``bandeja_group.confirmable_gaps`` gives the record. Kept on the
+#: stored approve command, so the decision is in the action receipt.
 AcceptedGaps = Annotated[
     tuple[BandejaReason, ...], Field(default=(), exclude_if=lambda value: not value)
+]
+
+
+ShownSuggestions = Annotated[
+    DeclarationSuggestions | None, Field(default=None, exclude_if=lambda value: value is None)
 ]
 
 
@@ -201,15 +206,14 @@ class ApproveExpense(Contract):
     action: Literal["record_expense"]
     #: The dossier's suggestions the person saw filled in. The approval saves
     #: each into its 606 answer, with its source, while that answer is blank.
-    suggestions: DeclarationSuggestions | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    suggestions: ShownSuggestions
 
 
 class ApproveIncome(Contract):
     version: int = Field(ge=1, strict=True)
     accept_gaps: AcceptedGaps
     action: Literal["record_income"]
+    suggestions: ShownSuggestions
 
 
 class ApproveRefund(Contract):
@@ -449,6 +453,8 @@ class Refused(Contract):
     existing_record_id: UUID | None = None
     # Every gap a not_listo refusal found between the record and Listos.
     gaps: tuple[str, ...] = ()
+    # The gaps of a not_listo refusal a person may accept over by naming them.
+    confirmable: tuple[str, ...] = ()
     # Read back only: the review flags an approval_confirmation_required
     # refusal stored before an accept named its gaps.
     flags: tuple[str, ...] = ()
@@ -465,6 +471,8 @@ class Refused(Contract):
             payload.pop("context", None)
         if not self.gaps:
             payload.pop("gaps", None)
+        if not self.confirmable:
+            payload.pop("confirmable", None)
         if not self.flags:
             payload.pop("flags", None)
         return payload

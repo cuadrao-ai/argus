@@ -1,13 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { saveBlobDownload } from "@/lib/save-blob-download";
 import { RECEIPT_SOURCE_TIMEOUT_MS, type GrantedSpace, type ReceiptFilePurpose } from "@/lib/business-api";
 import { blobDataUrl, forgetReceiptPreview, keptReceiptPreview, loadReceiptPreview } from "@/lib/receipt-preview-cache";
 import type { BusinessDataSource } from "./business-data";
 import { useShownRecord } from "./useShownRecord";
-import { showToast } from "./foundation/toasts";
 import { useBusiness } from "./BusinessWorkspace";
 
 type ReceiptFile = { id: string; preview_media_type?: string | null; source_receipt_id?: string };
@@ -45,7 +43,6 @@ export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile, par
   // The record's own original is kept for the session; a supporting file read through its own reader is not.
   const kept = id && purpose === "preview" && !read ? receiptPreviewKey(userId, chosen, { id, preview_media_type: file?.preview_media_type }) : null;
   const shown = useShownRecord(identity);
-  const { t } = useTranslation();
   const [answer, setAnswer] = useState<{ identity: string; state: ReceiptSourceState; retryAfterRead?: boolean }>();
   const [retry, setRetry] = useState(0);
   const reload = useCallback(() => {
@@ -85,10 +82,12 @@ export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile, par
 
   // The viewer never supplies bytes to a save or open-tab action. Both go back
   // through the attachment endpoint with the grant active at the time of the click.
+  const [failure, setFailure] = useState<{ identity: string; retry: () => void }>();
   async function takeCopy(filename?: string) {
     if (!id || !canDownload || !shown(identity)) return;
+    setFailure(undefined);
     const tab = filename === undefined ? window.open("", "_blank") : null;
-    if (filename === undefined && !tab) return;
+    if (filename === undefined && !tab) { setFailure({ identity, retry: () => void takeCopy(filename) }); return; }
     if (tab) tab.opener = null;
     try {
       const blob = await fetchFile(id, "source", AbortSignal.timeout(RECEIPT_SOURCE_TIMEOUT_MS));
@@ -102,7 +101,7 @@ export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile, par
       }
     } catch {
       tab?.close();
-      if (shown(identity)) showToast({ kind: "info", text: t("business.review.source_error") });
+      if (shown(identity)) setFailure({ identity, retry: () => void takeCopy(filename) });
     }
   }
 
@@ -110,5 +109,6 @@ export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile, par
     current,
     takeCopy: canDownload && (current.kind === "ready" || current.kind === "download") ? takeCopy : undefined,
     reload,
+    retryCopy: failure?.identity === identity ? failure.retry : undefined,
   };
 }

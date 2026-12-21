@@ -7,12 +7,12 @@ import type { ReportRequest, ReportScope } from "@/lib/business-reports-api";
 import { businessScope, screenCache } from "@/lib/read-cache";
 import { useReadCache } from "../read-cache-context";
 
-export function useBusinessReport(scope: ReportScope, initial?: ReportRequest, transport?: ReportingTransport) {
+export function useBusinessReport(scope: ReportScope, initial?: { request: ReportRequest; anchor: string | null }, transport?: ReportingTransport) {
   const { userId, businessId, grantId } = scope;
   // Bound to this controller's grant, not the chosen one: a switch must revoke the controller, not rebuild it.
   const readCache = useReadCache();
   const cache = useMemo(() => screenCache(readCache, businessScope(grantId), transport ?? liveReportingTransport), [readCache, grantId, transport]);
-  const controller = useMemo(() => createBusinessReportController({ userId, businessId, grantId }, initial, transport, cache), [userId, businessId, grantId, initial, transport, cache]);
+  const controller = useMemo(() => createBusinessReportController({ userId, businessId, grantId }, initial?.request, transport, cache, initial?.anchor), [userId, businessId, grantId, initial, transport, cache]);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   useEffect(() => {
     void controller.load();

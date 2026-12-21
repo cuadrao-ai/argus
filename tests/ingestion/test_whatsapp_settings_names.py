@@ -4,6 +4,8 @@ import pytest
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 from pydantic import SecretStr
 
+from tests.ingestion.whatsapp_support import ENV
+
 # Field, canonical suffix, synthetic environment value, parsed value, default.
 SETTINGS = (
     ("intake_enabled", "INTAKE_ENABLED", "true", True, False),
@@ -34,7 +36,10 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> None:
     for suffix in [row[1] for row in SETTINGS] + ["PHONE_NUMBER_ID"]:
         for prefix in ("CUADRAO", "ARGUS"):
             monkeypatch.delenv(env_name(prefix, suffix), raising=False)
-    for name in ("CUADRAO_APP_ORIGIN", "ARGUS_APP_ORIGIN"):
+    for name in (
+        "CUADRAO_APP_ORIGIN", "ARGUS_APP_ORIGIN",
+        "CUADRAO_INGESTION_SECRET_KEY", "ARGUS_INGESTION_SECRET_KEY",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -80,6 +85,7 @@ def test_old_phone_number_alias_is_ignored(
 
 
 def test_the_cuadrao_names_work_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     for _, suffix, value, _, _ in SETTINGS:
         monkeypatch.setenv(env_name("CUADRAO", suffix), value)
     settings = load_whatsapp_settings()
@@ -113,6 +119,7 @@ def test_app_origin_keeps_its_existing_fallback(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_retired_group_delay_cannot_disable_intake(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", ENV["ARGUS_INGESTION_SECRET_KEY"])
     for _, suffix, value, _, _ in SETTINGS:
         monkeypatch.setenv(env_name("CUADRAO", suffix), value)
     monkeypatch.setenv("CUADRAO_WHATSAPP_REPLY_GROUP_WAIT_SECONDS", "obsolete")

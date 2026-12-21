@@ -66,6 +66,18 @@ and only reconciliation confirmation through MoneyService writes financial activ
 Plan proposals grant no sharing or authority to change plan currency. No separate
 ledger, draft store, OCR vendor or conversational runtime is introduced.
 
+## Business toast ownership
+
+`foundation/toasts.ts` owns the deck, deduplication, clocks and scope. The one
+`ToastViewport` at the Business root owns rendering, placement, motion, gestures
+and announcements. The workspace and dossier supply mounted paint hosts, not
+toast placement. The viewport moves one stable portal between them so local
+menus paint above it without clearing a result or restarting its clock.
+`foundation/toast-outcomes.ts` owns gone results, undo failures and the revision scope shared by marks and unlinks. Gone uses the server answer for the open id, never a list. The dossier clears the scope when the revision leaves.
+The upload island still owns work in progress and its failures. Export completion belongs to the Registros toast; close-dialog downloads speak in their rows. A failed action
+with its place still visible speaks there; only an action with no place left
+uses an error toast.
+
 ## Cuadrao action and integration principles
 
 These principles constrain future assigned Cuadrao contracts. They do not declare
@@ -576,10 +588,10 @@ The first file or message sets the arrival shown in Bandeja, the dossier and Ini
     state, and `ReceiptDossierReview.tsx` shows the read-again button in place
     of the accept buttons while the reading is not the record's.
   - **No accept before the reading lands.** `part_read_gap` in
-    `record_origin.py` reads those states, and `_reviewed_facts` in
-    `src/argus/domain/business/actions/approval.py`, the rule every single and
-    Listos accept passes, refuses the record with `not_listo` until it is
-    `None`. `_read_state` in `actions/listos.py` keeps the record out of
+    `record_origin.py` reads those states, and the dossier's
+    `approval_available` is false while it is not `None`. `_reviewed_facts`
+    in `src/argus/domain/business/actions/approval.py`, the rule every single
+    and Listos accept passes, refuses the record with `not_listo` until then. `_read_state` in `actions/listos.py` keeps the record out of
     Listos until `pair_read` is `landed`.
 
 ### How a receipt becomes a record
@@ -809,6 +821,14 @@ Registros. What the person sees lives in
 [the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#receipt-detail).
 Request and response shapes are in `docs/API_CONTRACT.md`.
 
+**Floating layers.** `web/components/ui/useFloatingLayer.ts` positions the
+dossier's anchored surfaces in the native top layer without changing their
+DOM ancestry, so the existing keyboard and focus owners still work. It flips
+on collision, clamps to the viewport, and observes geometry only while open.
+`web/app/globals.css` owns the layer order below the native top layer,
+including the toast deck. Existing surfaces outside the dossier keep their
+placement until [#3004](https://github.com/cuadrao-ai/argus/issues/3004).
+
 **The server owns every value, every editable field and every link.**
 `dossier` in `src/argus/domain/business/actions/dossier.py` builds the whole
 payload, `BusinessDossier` in `src/argus/domain/business/contracts/dossier.py`,
@@ -831,7 +851,7 @@ The payload fields that the dossier screen reads:
 | `editable_fields` | The fields the caller may change through review in the current state. Empty for a caller that is not a person. | `_editable_fields` in `actions/dossier.py` |
 | `declaration_editable`, `document_type_editable`, `payment_split_editable` | Whether the caller may write the 606 answers, the Compra or Venta type, and the 607 payment split. | `takes_purchase_declaration` and `takes_payment_split` in `purchase_review.py` |
 | `declaration_suggestions` | One suggestion, with its source, for each 606 answer the person has not given, and `amount_side`, the side Servicios and Bienes follow. | `review_sources` in `actions/dossier.py` |
-| `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. The row status slots read the gaps of an open record and the `missing` codes of an accepted one, so a hold marks its row in both states and a gap accepted over marks none. | `bandeja_group.RULE` and `listo_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
+| `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. A gap whose blocker is present, such as a possible repeat nobody settled, is never confirmable. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. The row status slots read the gaps of an open record and the `missing` codes of an accepted one, so a hold marks its row in both states and a gap accepted over marks none. | `bandeja_group.RULE`, `listo_gaps` and `confirmable_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
 | `review_flags`, `rnc_registry_status` | The checks on the amounts and numbers, and what the DGII register says of the RNC. | `review_flags.py`; `supplier_registry_read` in `actions/dossier.py` |
 | `review_flags` `ncf_type_differs` | The number names another comprobante type than its document: the receipt QR's e-NCF, or with no QR the number the reader last wrote itself in the draft's history. Judged on every read, never stored, so an edit is judged at once. `confirm` against the QR; a typed record has no document and is never flagged. | `ncf_type_flag` and `read_number` in `review_flags.py`, on `ncf_code` in `fiscal_identity.py`. The dossier, the Bandeja standings (`draft_standings` in `actions/listos.py`) and the 606 hold (`qr_hold` in `dgii_line.py`, Registros reason `invalid_ncf`) read the same function. The hold is judged before anything the number's own type decides: while it stands the record owes no 606 answer and is no consumer purchase kept off the 606, so `invalid_ncf` is its one reason |
 | `amounts_check` | Whether Montos adds up: `adds_up`, `difference` with the amount left over, or `unchecked`. | `amounts_check` in `review_flags.py`, which the `amounts_mismatch` flag also reads |
@@ -840,7 +860,8 @@ The payload fields that the dossier screen reads:
 | `kept_off_606` | A purchase on a consumer comprobante (B02, E32): it has no 606 answers, so no Reporte 606 card shows on General or Datos fiscales, it gets no 606 question or suggested answers, a review that changes a 606 answer is refused, and its Registros `dgii_606` is null. | `kept_off_606_purchase` in `purchase_review.py`, on `kept_off_606` in `fiscal_identity.py`; `purchase_606` in `reporting_projection.py`, `question_606_applies` in `actions/marks.py`, `review_sources` in `actions/dossier.py` and `gives_606_answer` in `purchase_review.py` read the same function |
 | `source_owned_fields` | The declaration fields that always follow their source, so their row is read-only: a purchase's Tipo de ID, and Propina legal. | `source_owned` in `amount_inheritance.py` |
 | `history` | Every saved revision with its before and after. | `business_draft_revisions` |
-| `approval_available`, `approval_action`, `delete_available`, `restore_available` | The actions the caller may take now. | `dossier` |
+| `approval_available`, `approval_action` | Whether the Listos rule admits an accept now, as the record is or naming every gap, and the approve action it takes. False while a read runs or a joined file's read has not landed. A write-time check that always refuses the record is a gap the rule holds: a comprobante already recorded is `duplicate`, and an account approval cannot record on is `blocked`. | `dossier` in `actions/dossier.py`, from `bandeja_group.refusing` over the dossier's own `listo_gaps` and `confirmable`; the approve route reads this field |
+| `delete_available`, `restore_available` | The actions the caller may take now. | `dossier` |
 
 **Several purchases in one file (off by default).** The reader stores the
 count and each document's page, normalized area and own evidence on
@@ -864,8 +885,14 @@ Unificar reads just that area's image and the new part. No file or read is copie
 
 **One owner per fact.** The list row and the dossier read the same owner for a
 shared fact. The pill is `bandeja_group.label`, from the same `group_of` rule
-that labels the Bandeja row. The reasons are `listo_gaps`, and the approve
-route reads that same rule again inside its transaction. A linked value comes
+that labels the Bandeja row. The reasons are `listo_gaps`. Whether the record
+can be accepted now has one owner, the dossier's `approval_available`, built
+from `bandeja_group.refusing` over its `listo_gaps` and `confirmable`
+(`bandeja_group.confirmable_gaps`). The approve route reads those dossier
+fields again inside its transaction and obeys them. A refusal a person can
+resolve, a blocker included, is `not_listo` with the gaps and the confirmable
+subset, so the screen opens the same problem list. A comprobante already
+recorded is refused with `duplicate_comprobante` and the record it repeats. A linked value comes
 from `inheritance_state`, and the 606 and 607 export the saved declaration
 without recomputing a link. `dgii_calculated` and the 606 line both call
 `purchase_calculated`, so the two amounts match the line.
@@ -899,8 +926,14 @@ ITBIS taken out. The rate has no other use and the 606 gains no field. A read
 that fills an existing draft merges every fact `BusinessFacts` names, so a
 new read fact reaches that draft too. When a person holds one side apart with an
 amount, `inheritance_state` gives the other side
-`purchase_review.remaining_amount`: the net less the typed side, or blank
-when nothing is left.
+`purchase_review.remaining_amount`: the net less the typed side, including
+zero. It is blank if an input is missing or the result would be negative.
+`saved_declaration_links` in `actions/declaration_links.py` is the save
+boundary: the latest saved side replaces the other override, and a typed
+side over the net refuses the fiscal save. A later Montos edit can leave the
+side over the net without refusing that edit; the fiscal assessment names
+the overage. `history_review._linked_sides` marks the side that changed by
+inheritance for Historial. Fiscal edits never flow back into Montos.
 
 **The server enforces what it offers.** `editable_fields` and the `*_editable`
 flags describe what a write will accept. They are not the guard. Every write
@@ -959,6 +992,8 @@ calculated or standing value. A test that needs one sets the field.
 
 ### Registros
 
+The row anchor returns focus in its own list. Changing the list from Registros clears the old anchor silently. Browser history and links restore the destination list and its own anchor together. Only a server answer for the record itself can say the record is gone.
+
 Registros lists the accepted records of a Business. What the person sees lives
 in
 [the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#registros).
@@ -986,7 +1021,12 @@ The web keeps no rule, list or default of its own.
 figures read one list, the Registros rows of the Business
 (`reporting_store.projected_records`), and count it with one function. They
 differ only in the period: Inicio passes the month's rows, by comprobante
-date, and Registros the rows of its current filter.
+date, and Registros the rows of its current filter. Read decimals are kept in the
+source. The 606 line and fiscal totals use `contracts/dgii.to_cents()` via
+`money_text`; it rounds half up by default and also supplies the
+currency-specific minor-unit conversion for document totals in
+`month_close.to_minor`. The 606 ITBIS ceiling explicitly keeps half-even
+rounding. The fiscal money input still accepts at most two decimal places.
 
 | Fact | Owner |
 | --- | --- |
@@ -996,21 +1036,31 @@ date, and Registros the rows of its current filter.
 | The before-ITBIS and ITBIS totals of a set of documents | `money_totals` in `src/argus/domain/business/document_money.py` |
 | Which rows a period's totals count, and their totals | `period_money` in `src/argus/domain/business/reporting_query.py`, read by `_net_totals` and `_fiscal_totals` there and by `month_close.month_money` |
 
-**Each row carries two facts.** `with_export_verdicts` in
-`reporting_projection.py` sets both from the row's DGII line, and nothing else
-writes them.
+**One assessment, distinct answers.** `LineAssessment` in `dgii_export.py`
+owns export eligibility, data completeness, and whether a credit adjustment
+is known. `project()` reads its workflow and technical standing from the same
+owner; `with_export_verdicts` maps the assessment to the wire fields. The
+finance totals read the adjustment effect, not a filing decision.
 
-- The status: `ready`, `missing` and `missing_fields`. `readiness()` owns it.
-  A purchase needs the answers its form asks (`dgii_line.unanswered`), the
-  fiscal fields that `missing_items` lists, and no workflow blocker. A sale
-  needs Fecha, NCF, its Tipo de ingreso and Forma de pago, and a client when
-  `client_required` in `src/argus/domain/business/fiscal_identity.py` asks for
-  one. The Estado cell, the Faltan datos card (`overview.not_ready`) and the
-  `ready: false` filter read it.
-- The 606 hold: `stage`, `fiscal_data`, `export_line` and `export_missing`.
-  It says whether the DGII file takes the row. The 606 file's lines, the
-  export dialog's counts and the `fiscal_data` filter that Revisar opens read
-  it.
+- The status: `ready`, `missing` and `missing_fields`. `readiness()` delegates to the assessment.
+  Both sides need the answers their form asks (`dgii_line.unanswered`),
+  the fiscal fixes `missing_items` lists and no workflow blocker. Sales
+  excluded from the 607 detail do not owe its fiscal answers. The Estado
+  cell, the Faltan datos card (`overview.not_ready`), Inicio and the
+  `ready: false` filter read that standing.
+- The 606/607 hold: `stage`, `fiscal_data`, `export_line` and `export_missing`.
+  The file's lines, the export counts and the `fiscal_data` filter that
+  Revisar opens read it. A Total mismatch alone is a purchase review warning,
+  not a 606 hold. For a sale, the amount check uses the same `adds_up` cent
+  rule as the 606 and the dossier. When an otherwise valid one-payment sale
+  differs by a cent, `line_values` writes the payment from the line's own
+  billed amount, taxes and tip without changing the saved Total or payment.
+  Currency still gates the file, even when the row is complete.
+- The credit adjustment: `adjustment_effect` follows the original and its
+  validation, not filing-period checks. A credit above the 606 ITBIS ceiling can
+  have a known adjustment and still be held by the file. For a readable purchase credit
+  with an unknown adjustment, a named fiscal reason replaces the extra generic
+  technical reason; it does not clear the technical state.
 
 The [field dictionary](specs/field-dictionary.md#score-cards) says what each
 one means and how they differ.
@@ -1068,13 +1118,14 @@ only when the table is neither the default table nor a view of the tab.
 
 **The export file.** `src/argus/domain/business/reporting_file.py` builds both
 files. `preview_export` answers `POST /business/reports/export/preview`: the
-table's columns, counts and file names for each currency choice, the 606
+table's columns, counts and file names for each currency choice, the 606 or 607
 counts, and `bandeja_count`, the documents of the period still in the Bandeja
 (`bandeja_days` in `src/argus/api/business_receipt_activity.py`). `build_file`
 answers `POST /business/reports/export`. Its `table` mode writes the rows and
-columns the screen shows. Its `dgii` mode writes the 606 lines
-(`line_values` in `dgii_export.py`) and refuses sales with
-`business_export_dgii_sales_unavailable`. The file's words come from
+columns the screen shows. Its `dgii` mode writes the tab's 606 or 607 lines
+(`line_values` in `dgii_export.py`), with the form from `Direction` in
+`document_type.py`. Registros reportability leaves excluded sales visible in
+the table without counting them as fiscal file holds. The file's words come from
 `shared/cuadrao_shared/records_file_words.generated.json`, which
 `scripts/generate_records_file_words.py` builds.
 
@@ -1183,20 +1234,33 @@ No agent answers text. What the sender sees and is told lives in
 lives in [the WhatsApp pilot runbook](runbooks/cuadrao-whatsapp-pilot.md).
 Endpoint shapes are in `docs/API_CONTRACT.md`. Tables are in `docs/DATA_MODEL.md`.
 
-**The API keeps only the webhook.** `receive_whatsapp_webhook` in
-`src/argus/api/routers/whatsapp.py` checks the provider's signature, parses the
-delivery, and calls `WhatsAppIntake.handle` in
-`src/argus/domain/ingestion/whatsapp/intake.py` inside the request. For each
-message the request commits a claim on its `whatsapp_inbound_messages` row,
-finds the active sender link, downloads the media, saves it through
-`DocumentsService.upload`, queues a read where one is allowed, and settles the
-row. Only then does WhatsApp get its 200. If any message is unfinished, the
-request answers 503 `whatsapp_webhook_retry` and WhatsApp delivers again. A
-redelivery retakes a claim whose 90-second lease (`CLAIM_SECONDS`) has run out.
-A message settled as `captured`, `linked` or `rejected` answers 200 with no new
-work, and a `failed` one is tried again once its lease has run out. A crash
-before the save therefore loses nothing. The API starts no WhatsApp task, timer or loop of its
-own. The only tasks are the claim heartbeat and the work of the request itself.
+**The API saves the delivery; the documents worker fetches the files.**
+`receive_whatsapp_webhook` checks the signature and parses the delivery.
+`WhatsAppIntake.accept` processes the messages in delivery order, commits
+sealed download work and reply-group membership, and notifies the worker in
+the same transaction. It answers 200 after the commit. A saved or settled
+replay does no work, even while a worker holds a claim. A delivery that cannot
+commit answers 503 `whatsapp_webhook_retry`. Link-code replies still run in the
+request; no file download or read does.
+
+The worker's existing landing and periodic re-check passes check for due
+downloads. The bounded download pass runs on the worker event loop, not on the
+thread that runs landing, purge and reply sends. It claims a row, rechecks the
+active link and fetches the bytes without holding a database connection. It
+then runs the existing capture and settle path and promptly wakes the read
+pull. Each pass marks a linked sender's settled file before its first reaction
+and marks the newest settled file at the end only if needed. Unsupported
+media already rejected at admission uses the same pass without a fetch. The final reply counts that file as not received. A passing fetch
+failure releases the claim and schedules a retry; the poll remains the
+backstop.
+
+The held-file state drives both the delivery summary and the single file-reaction
+mapping. A state transition tells the same landing pass to look for a due
+reaction, with the minute pass as a backstop. A reaction send holds a fenced
+lease, not a database connection; releasing it rechecks the state. Detected
+repeats use the same saved-read lookup and inbound duplicate mark for both
+signals, and clear a reaction they might have sent. No new worker, timer,
+listener or idle poll is needed.
 
 **The sender link decides who sent a file.** The webhook keys every lookup on
 an HMAC of the signed sender number under `CUADRAO_WHATSAPP_SENDER_KEY`
@@ -1208,29 +1272,123 @@ its text is looked up, to finish linking.
 **Eligible Businesses decide where a file can go.** `SenderBusinesses` in
 `src/argus/domain/ingestion/whatsapp/senders.py` keeps the person's grants that
 have the `prepare` permission, whose Business has an RNC or cédula, and whose
-Business has automatic reading on. `DocumentsDestination` in
-`src/argus/api/whatsapp.py` stages a file in the one eligible Business when
-there is exactly one. With none, or with two or more, it saves a held file: a
-private draft in the sender's Personal partition, marked `whatsapp_held`, with
-a `whatsapp_held_files` row (`src/argus/domain/ingestion/whatsapp/held.py`).
-When the sender has two or more eligible Businesses and the link's consent is
-on, the held file gets one read under the sender's own held read count. `route_document` in
-`src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
-buyer RNC from that read with the eligible Businesses only. One match moves the
-file and its read into that Business through `DocumentsService.adopt`, with no
-second read. Any other result keeps it held with a reason.
+Business has automatic reading on. `takes_files` in the same module is the one
+rule that combines those three answers. `assignable` asks it of the one
+Business a manual assignment names. Automatic routing asks once per sender,
+with authority and receipt consent batched. `DocumentsDestination` stages new
+files privately; `route_read` compares the issuer and buyer against the
+eligible Businesses after the read. A unique match stages the same durable
+landing as manual assignment and settles the budget in that transaction.
+The document store looks for matching saved bytes in eligible Businesses
+before charging for a read. See the [WhatsApp lane](specs/lanes/cuadrao-whatsapp-intake.md)
+for budget, re-check and duplicate rules.
+
+**A manual assignment answers before the file lands.** `DocumentsService.adopt`
+runs in the request and makes 5 database round trips for any file. It proves
+the sender's grant, the Business RNC and the reading permission for the chosen
+Business only (`assignable` in `whatsapp/senders.py`, by the rule
+`takes_files`). It then writes the held
+rows to `assigned`, creates the Business file with status `queued` and no bytes
+yet, writes the upload ledger row, and calls `pg_notify` on
+`cuadrao_document_jobs`. It makes no storage call. The Business shows the file
+as Leyendo… from that commit.
+
+The request sends 15 statements in those 5 round trips, the start and the
+commit among them. `assigning` in
+`whatsapp/held.py` runs them on a psycopg pipeline: a statement whose answer
+nobody reads (the transaction start, a lock, an insert) waits and travels with
+the next statement whose answer is read. Each owner keeps its own statement.
+The five trips are: the start, the sender's locks, the held file, the RNC and
+the grant; the reading permission; the Business owner's locks and the Business
+file's connection; the Business file, the ledger row, the held rows and the
+wake; the commit. Only `adopt`'s own statements run on the pipeline. A file
+that is already assigned, or whose bytes the Business already holds, writes
+nothing there and goes to the older one-step path (`_adopt_in_one_step`) in a
+transaction of its own.
+
+**The staged Business file is the only mark that a landing is owed.** An
+assigned row owes its landing while the Business file it names is live and
+still as the assignment staged it: `queued`, no bytes, no read asked (`OWED`
+in `whatsapp/held.py`). No column repeats this. The landing's commit ends the
+staged state, so a landing that committed is never owed again and one that
+rolled back still is.
+
+The landing is `land` in `src/argus/domain/ingestion/whatsapp/landing.py`.
+Under the same locks as the assignment it
+copies the bytes inside the bucket (`SourceObjects.copy`, or `exists` when the
+sender owns the Business), hands over a manual assignment's held charge, binds the read,
+and places the saved reading through `_finish_read` (the one place a read
+becomes a Business record), all in one transaction. A file that was
+never read gets its first read queued instead. A crash or a deploy rolls the
+transaction back and the next pass lands the file once. A refusal (reading
+turned off, a lost grant) leaves the file in the Business unread with its
+reason. A storage path names one content, so bytes already at the Business
+owner's path are the copy, also when the held copy is gone.
+
+The worker makes a landing pass (`land_owed`) on three triggers and has no
+timer for it: its own start, each notification, and the existing sweep when it
+first meets a queued file with no bytes and no job. A pass lists the files
+that wait in one statement and tries each one once. Storage that refuses a
+file ends the pass's tries: the files after it stay owed and still count as
+found, so the pass holds no lock through a storage outage file after file.
+The copy stays under the owner's locks, because an erase of the owner's
+objects takes the same lock and could otherwise remove bytes the landing then
+marks as there. Every pass runs on the
+sweep's task, in turn with the sweep (`LandingPasses` and `_rest` in
+`documents/jobs.py`), so a pass adds no thread and the worker pool stays at
+one connection for each read plus one. With WhatsApp intake off the worker
+makes no pass at its start.
+
+No clock ends an owed landing. The sweep's dispatch window settles only a
+queued file with no bytes that no assignment staged, which is a capture that
+died before its bytes arrived. A landing that waits (storage, the database
+or a lock is not there) stays owed, the next pass tries it again, and each
+try logs one line. Any other error fails the landing for good: in a second
+transaction the file is left saved and unread with the error's code, or
+`document_delivery_failed` when it names none, like a refused landing. No pass tries
+it again, and the same bytes can arrive again. The same transaction asks
+storage whether the owner's path holds the bytes and marks the source
+available when it does, so a retry or a download needs no new upload. Storage
+that cannot answer leaves the landing owed. The sweep makes one pass and
+skips the files it found waiting without reading them. A pass that cannot list
+them leaves every staged file to the next sweep.
+The only unavailable end is inside the landing: the held copy is gone and
+the owner's path does not hold the bytes. Then the file ends as
+`document_source_unavailable`. A landing that cannot copy while the owner's
+path holds the bytes ends saved with `document_delivery_failed` and its source
+available.
+
+**The same bytes arriving again land the file first.** When bytes arrive for
+a Business that already holds a file with those bytes (a web upload or another sender's assignment),
+`DocumentsService._upload` asks `land_first`. If that file still waits for
+its landing, it lands before the arrival counts as a duplicate, so the read
+it already has stays its only read and the sender's charge moves once. A
+caller that is already inside a transaction (the one-step assignment) cannot
+start a landing. It gets the retryable `document_busy`, as does an upload
+whose landing could not finish, and the file stays owed. A Business that
+already holds the bytes before the assignment takes the one-step path, which
+places the saved read on that file and asks for no other read.
+
+`_finish_read` writes only for the holder of a live lease on the file, so the
+landing takes that lease inside its transaction and releases it before the
+commit. It creates no read job. The landing borrows the service's stores with
+`on_connection(db, recovers=False)`: no step of a landing recovers from a
+failed statement, so a borrow marks no savepoint. A landing of a read file
+makes 86 round trips, 37 of them inside `_finish_read`. A landing of an
+unread file makes 44.
 
 **The document worker owns everything after the save.** The read itself runs
 in `python -m workflows.document_worker`, like every other read. The same
-worker's sweep (`workflows/document_worker.py`) runs three WhatsApp passes.
+worker's sweep (`workflows/document_worker.py`) runs the WhatsApp passes.
 `FailureReplyUpkeep` in `src/argus/domain/ingestion/whatsapp/document_step.py`
 runs the pass that sends the one reply per forward, at most once a minute. It
 also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
 `src/argus/domain/ingestion/whatsapp/held.py` erases held files `PURGE_AFTER`
-after they arrived. It runs in the worker's purge pass, at most once a day.
-`ReadResume` in
-`workflows/read_resume.py` also resumes held reads that the held read count
-refused, the next Santo Domingo day.
+after they became held. It runs in the worker's purge pass, at most once a day.
+`ReadResume` in `workflows/read_resume.py` resumes reads the held budget refused
+on the next Santo Domingo day. It queues the read and returns it to pending in
+one transaction on that same existing pass. `HeldRecheck` checks waiting
+files on the minute, with no new timer and one statement on unchanged input.
 
 **The document purges run in one pass, once a day.** `Purges` in
 `workflows/document_worker.py` is the only schedule they have. Each pass runs
@@ -1248,19 +1406,17 @@ An operator runs them by hand with the Render `resume-account-deletions` job
 
 **Off means gone.** `WhatsAppSettings` in
 `src/argus/domain/ingestion/whatsapp/config.py` owns the switch.
-`webhook_ready` is true only when `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true and
-the verify token, app secret, access token, sender key and number ID are all
-set. `replies_ready` needs intake and `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` on,
-plus the access token, sender key and number ID. The API builds the WhatsApp
-runtime at startup only while `webhook_ready` is true. While it is false, the
-webhook and every signed-in WhatsApp route answer 404 `whatsapp_unavailable`,
-except unlinking. On the worker, the reply pass sends
-nothing without `replies_ready`. Held reads, held expiry and read resume run
-whenever `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true, with or without webhook
-credentials (`held.py`, `workflows/read_resume.py`). With replies on and no
-`CUADRAO_INGESTION_SECRET_KEY`, a service stops at startup
-(`validate_whatsapp_startup`). Past receipts keep their WhatsApp channel and sender
-while intake is off, because a Bandeja list reads them from stored rows.
+`intake_ready` needs `CUADRAO_WHATSAPP_INTAKE_ENABLED` and a valid shared
+`CUADRAO_INGESTION_SECRET_KEY`. `webhook_ready` also needs the verify token,
+app secret, access token, sender key and number ID. `replies_ready` also needs
+the outbound switch, access token, sender key and number ID. The API builds
+the runtime only while `webhook_ready` is true; otherwise the webhook and
+signed-in routes answer 404 `whatsapp_unavailable`, except unlinking. With
+intake requested but no usable key, startup logs the missing prerequisite
+once and internal readiness reports WhatsApp unavailable. The shared worker
+keeps reading ordinary documents and skips WhatsApp work, including held
+reads, expiry and held read resume. Past receipts keep their WhatsApp channel
+and sender while intake is off, because Bandeja reads them from stored rows.
 
 ---
 # 7. Communication Protocols
@@ -1351,9 +1507,13 @@ on another server connection.
   the server connections left after the session-mode share. In session mode
   (port 5432 or a direct connection) each client pins a server connection, so
   both generations of a deploy fit at once. The worker takes what the API
-  leaves. `tests/test_connection_budget.py` checks the arithmetic, so the port
-  change is safe in either direction.
-- **One way to connect.** `TimedConnectionPool` and `connect` in
+  leaves. In addition to its SQL pool, each worker holds one listener session.
+  Reserve both sessions when transaction-mode worker generations overlap, or
+  one in each generation's session-mode budget. The worker's SQL pool gives up
+  those slots, not the API pools. `tests/test_connection_budget.py` checks
+  both modes.
+- **One way to connect.** `TimedConnectionPool`, `connect` and
+  `connect_document_listener` in
   `src/argus/domain/db_timing.py` build every pool and every single
   connection. They turn off prepared statements (`prepare_threshold=None`),
   which the pooler cannot keep across transactions, and set TCP keepalives.
@@ -1362,8 +1522,23 @@ on another server connection.
 - **No session state.** App SQL sets only transaction-scoped settings
   (`SET LOCAL`, `set_config(..., true)`), takes only transaction-scoped
   advisory locks (`pg_advisory_xact_lock`, `pg_advisory_xact_lock_shared`),
-  and never uses `LISTEN`, `NOTIFY`, temporary tables or held cursors.
-  `tests/test_session_state_guard.py` enforces it.
+  and never uses `LISTEN`, temporary tables or held cursors on
+  pooled SQL connections. The one exception is the document worker's
+  dedicated socket, named `cuadrao-documents-listener`, which subscribes to
+  `cuadrao_document_jobs` once per connection. A Supabase transaction-pooler
+  URL uses the same host and credentials on the session port (5432) for this
+  socket only. A direct or session URL keeps its port; unknown transaction
+  endpoints stay polling-only. The listener does no SQL while waiting. A
+  committed notification wakes the existing document pull loop without
+  carrying any work data. The existing poll is the fallback for a missing
+  notification and retries a lost listener connection. The senders are the
+  manual assignment of a held WhatsApp file and the landing that queues a
+  first read. Each calls `pg_notify(%s,'')` inside its own transaction, so the
+  notification carries no data, leaves at commit and keeps no session state.
+  No other pooled SQL sends a notification. The poll cadence does not change.
+  `tests/test_session_state_guard.py` keeps the `LISTEN` exception on the
+  dedicated connection path only, and the notification on those two senders
+  only.
 - **The Business lock.** `lock_owner` in
   `src/argus/domain/business/transactions.py` takes one advisory lock per
   Business (`financial_import:<owner>`). Every write, the export freeze and

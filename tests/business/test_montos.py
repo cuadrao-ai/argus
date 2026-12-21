@@ -160,7 +160,7 @@ def test_read_service_is_legal_tip_with_tip_only_as_fallback(service, tip, expec
     assert parts["net_amount"].value is None
 
 
-def test_manual_split_breaks_both_links_and_restore_replaces_both_values():
+def test_manual_split_keeps_the_last_override_and_restore_replaces_both_values():
     facts = receipt("1180", "180")
     goods = following("goods")
     initial = inherit_amounts(facts, apply_purchase(None, PurchaseReview(category="09")), (), goods)
@@ -169,9 +169,9 @@ def test_manual_split_breaks_both_links_and_restore_replaces_both_values():
     overrides = inheritance_overrides(
         facts, initial, edited, (), written=("goods_amount", "services_amount"), linked=goods
     )
-    assert not inheritance_state(facts, edited, overrides, goods)["goods_amount"].inherited
+    assert inheritance_state(facts, edited, overrides, goods)["goods_amount"].inherited
     assert not inheritance_state(facts, edited, overrides, goods)["services_amount"].inherited
-    assert inherit_amounts(facts, edited, overrides, goods).goods_amount == "600"
+    assert inherit_amounts(facts, edited, overrides, goods).goods_amount == "600.00"
     restored = inheritance_overrides(facts, edited, None, overrides, restore=("goods_amount",), linked=goods)
     result = inherit_amounts(facts, edited, restored, goods)
     assert result.goods_amount == "1000.00"
@@ -208,3 +208,17 @@ def test_sale_inherits_net_and_fiscal_itbis_override_does_not_edit_main_itbis():
     assert overridden.itbis == "150"
     assert facts.fiscal.itbis.value == "180"
     assert inherit_amounts(facts, overridden, ()).itbis == "180.00"
+
+
+@pytest.mark.parametrize(("previous", "written"), [
+    ((), ()), ((), ("itbis",)), ((), ("billed_amount",)), (("itbis",), ()),
+])
+def test_blank_sale_amounts_keep_their_source_unless_the_edit_names_them(previous, written):
+    facts = receipt("1180", "180")
+    initial = inherit_amounts(facts, apply_payment_split(None, SalePaymentSplit()), previous)
+    declaration = initial.model_copy(update={"billed_amount": None, "itbis": None})
+    overrides = inheritance_overrides(facts, initial, declaration, previous, written=written)
+    stored = inherit_amounts(facts, declaration, overrides)
+    assert set(overrides) == set(previous) | set(written)
+    assert stored.itbis == (None if "itbis" in overrides else "180.00")
+    assert stored.billed_amount == (None if "billed_amount" in overrides else "1000.00")

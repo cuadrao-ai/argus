@@ -45,7 +45,7 @@ GAPS: dict[str, DraftStanding] = {
     "check_details": replace(LISTO, read="unclear"),
     "several_purchases": replace(LISTO, read_attention="several_purchases"),
     "no_purchase_found": replace(LISTO, read_attention="no_purchase_found"),
-    "duplicate": replace(LISTO, repeated=True),
+    "duplicate": replace(LISTO, repeated="open"),
     "credit_note": replace(LISTO, credit_note=True),
     "missing_merchant": with_facts(counterparty=Unknown()),
     "missing_client": replace(
@@ -103,7 +103,7 @@ def _standing(  # noqa: ANN202
     deleted: bool = False,
     reading: bool = False,
 ):
-    return bandeja_standing(
+    group, gaps, _ = bandeja_standing(
         {
             **draft_row(_event(state, left), duplicate=duplicate),
             "deleted": deleted,
@@ -112,6 +112,7 @@ def _standing(  # noqa: ANN202
         draft,
         accepting=state == "accepting",
     )
+    return group, gaps
 
 
 def _open(draft: DraftStanding, **more: object):  # noqa: ANN202
@@ -326,7 +327,7 @@ def test_legacy_attention_stays_out_of_listos_when_receipt_documents_are_on(monk
     gaps = listo_gaps(standing)
     if old_list:
         assert listo_reason(standing) == "check_details"
-        assert confirmable_gaps(gaps) == ("check_details",)
+        assert confirmable_gaps(standing) == ("check_details",)
     else:
         assert listo_reason(standing) is None
         assert gaps == ()

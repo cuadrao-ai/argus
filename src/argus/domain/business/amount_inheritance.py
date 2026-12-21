@@ -11,7 +11,9 @@ from argus.domain.business.contracts.dgii import (
     DeclarationSuggestions,
     DgiiDeclaration,
     PurchaseDeclaration,
+    PurchaseReview,
     SalePaymentSplit,
+    SalesDeclaration,
 )
 from argus.domain.business.contracts.facts import BusinessFacts, InheritedValue, Known
 from argus.domain.business.document_type import SALE, DocumentType, direction
@@ -27,6 +29,7 @@ from argus.domain.business.purchase_review import (
     stated_id_type,
     stated_tip,
     take_suggestions,
+    whole_payment,
 )
 
 INHERITANCE = {
@@ -59,6 +62,7 @@ class LinkedSources:
     credit note is tied to (None for any other record)."""
 
     suggestions: DeclarationSuggestions = DeclarationSuggestions()
+    sale: bool = False
     original_ncf: str | None = None
     #: Only the amounts follow the receipt: a record that is not an open draft.
     amounts_only: bool = False
@@ -248,6 +252,19 @@ def _typed_side(
     return held[0]
 
 
+def split_over_net(
+    declaration: PurchaseDeclaration, overrides: tuple[str, ...] | None, net: str | None
+) -> bool:
+    """A typed amount has a hard limit. A linked amount may round up to cents."""
+    if net is None or not overrides:
+        return False
+    return any(
+        Decimal(value) > Decimal(net)
+        for side in AMOUNT_SIDES
+        if side in overrides and (value := getattr(declaration, side)) is not None
+    )
+
+
 def inherit_amounts(
     facts: BusinessFacts,
     declaration: DgiiDeclaration | None,
@@ -294,7 +311,8 @@ def saved_declaration(
 
     if declaration is None:
         if direction(approved_type) is SALE:
-            return inherit_amounts(facts, apply_payment_split(None, SalePaymentSplit()), overrides)
+            empty_sale = apply_payment_split(None, SalePaymentSplit())
+            return stated_id_type(facts, inherit_amounts(facts, empty_sale, overrides))
         return inherit_amounts(facts, built, overrides)
     declaration = stated_id_type(facts, declaration)
     if overrides is not None:
@@ -331,9 +349,18 @@ def written_from(
 
     if linked.amounts_only:
         return saved_declaration(
-            facts, declaration, overrides, bill_mark, linked.built, approved_type=linked.approved_type
+            facts,
+            declaration,
+            overrides,
+            bill_mark,
+            linked.built,
+            approved_type=linked.approved_type,
         )
-    return stated_id_type(facts, inherit_amounts(facts, _answered(declaration, linked), overrides, linked))
+    if linked.sale and not isinstance(declaration, SalesDeclaration):
+        declaration = apply_payment_split(None, SalePaymentSplit())
+    return stated_id_type(
+        facts, inherit_amounts(facts, _answered(declaration, linked), overrides, linked)
+    )
 
 
 def _answered(
@@ -367,9 +394,53 @@ def approved_from(
     suggestion shown beside a blank answer saved as that answer."""
 
     shown = written_from(facts, declaration, overrides, bill_mark, linked)
-    if not isinstance(shown, PurchaseDeclaration):
+    if isinstance(shown, SalesDeclaration):
+        if shown.income_type is None and linked.suggestions.income_type:
+            shown = shown.model_copy(
+                update={"income_type": linked.suggestions.income_type.value}
+            )
+        payment = linked.suggestions.sale_payment
+        if payment and isinstance(facts.amount, Known) and not credit_note(_number(facts)):
+            shown = whole_payment(shown, payment.value, facts.amount.value) or shown
         return shown
-    return take_suggestions(shown, linked.suggestions)
+    if isinstance(shown, PurchaseDeclaration):
+        return take_suggestions(shown, linked.suggestions)
+    return shown
+
+
+def submitted_side(
+    answers: PurchaseReview | PurchaseDeclaration, fields: set[str]
+) -> str | None:
+    """An unmarked 606 can send the unused side as zero or null. Prefer the
+    filled side, then the last field in 606 order when both are filled."""
+    sides = [side for side in AMOUNT_SIDES if side in fields]
+    if len(sides) == 2:
+        for side in reversed(sides):
+            if Decimal(getattr(answers, side) or "0"):
+                return side
+    return sides[-1] if sides else None
+
+
+def edited_side(
+    stored: DgiiDeclaration | None,
+    declared: DgiiDeclaration | None,
+    written: tuple[str, ...],
+    *,
+    unsaved: bool,
+) -> str | None:
+    """An explicit row wins over an echoed remainder. A full 606 without
+    a row marker identifies an edit by the change from the shown value."""
+    for name in reversed(written):
+        if name in AMOUNT_SIDES:
+            return name
+    if not isinstance(declared, PurchaseDeclaration):
+        return None
+    changed = {
+        side for side in AMOUNT_SIDES
+        if not (unsaved and getattr(declared, side) is None)
+        and not same_value(side, getattr(declared, side), getattr(stored, side, None))
+    }
+    return submitted_side(declared, changed)
 
 
 def inheritance_overrides(
@@ -402,16 +473,24 @@ def inheritance_overrides(
     overrides.update(written)
     if declared is not None:
         for name, (form, _) in INHERITANCE.items():
-            if form is not None and declared.form != form:
+            if name in AMOUNT_SIDES or (form is not None and declared.form != form):
                 continue
-            if name in written or (
-                not (unsaved and getattr(declared, name) is None)
-                and (stored is not None or getattr(declared, name) is not None)
-                and (stored is None or not same_value(name, getattr(declared, name), getattr(stored, name)))
+            submitted = getattr(declared, name)
+            # A blank 607 field still follows its source unless the edit names
+            # the override or the field had already stopped following.
+            if isinstance(declared, SalesDeclaration) and submitted is None and name not in overrides:
+                continue
+            if (
+                not (unsaved and submitted is None)
+                and (stored is not None or submitted is not None)
+                and (stored is None or not same_value(name, submitted, getattr(stored, name)))
             ):
                 overrides.add(name)
     if set(restore).intersection(AMOUNT_SIDES):
         overrides.difference_update(AMOUNT_SIDES)
+    elif side := edited_side(stored, declared, written, unsaved=unsaved):
+        overrides.difference_update(AMOUNT_SIDES)
+        overrides.add(side)
     overrides.difference_update(restore)
     form = getattr(declared or stored, "form", None)
     return held_apart(facts, form, tuple(overrides))

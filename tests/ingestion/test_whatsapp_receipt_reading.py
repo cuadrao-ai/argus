@@ -2,7 +2,6 @@
 receipt-reading setting is on."""
 
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import Mock
@@ -15,14 +14,13 @@ from argus.domain.ingestion.connections import InMemoryConnectionRepository
 from argus.domain.ingestion.contract import ImportCandidate, SourceRef
 from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
 from argus.domain.ingestion.documents.service import (
-    DocumentServiceError,
     DocumentsService,
 )
 from argus.domain.ingestion.documents.store import InMemoryDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.sink import SubmitResult
 from argus.domain.ingestion.whatsapp.ai_consent import LINK_DISCLOSURES
-from argus.domain.ingestion.whatsapp.held import HeldFile, held_files
+from argus.domain.ingestion.whatsapp.held import held_files
 from argus.domain.ingestion.whatsapp.senders import SenderBusinesses
 from argus.domain.ingestion.whatsapp.store import InMemoryWhatsAppStore
 from faker import Faker
@@ -129,24 +127,12 @@ def _status(world: cases.World, connection_id: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_finishing_the_read_sends_no_per_file_reply() -> None:
-    world, extractor, _ = await _world(on=True)
-    connection_id = await _deliver(world, "wamid.READ-ON")
-    assert _status(world, connection_id) == "queued"
-    assert extractor.calls == 0
-    replies = world.transport.bodies()
-    assert len(replies) == 1
-    assert world.transport.read_ids() == ["wamid.READ-ON"]
-    await read_receipt(world.documents, world.alice, connection_id)
-    assert _status(world, connection_id) == "review_ready"
-    assert extractor.calls == 1
-    assert world.transport.bodies() == replies
-
-
-@pytest.mark.asyncio
-async def test_with_the_switch_off_the_receipt_waits_unread_and_no_follow_up() -> None:
-    world, extractor, _ = await _world(on=False)
-    connection_id = await _deliver(world, "wamid.READ-OFF")
+@pytest.mark.parametrize("on", [False, True], ids=["reading_off", "reading_on"])
+async def test_in_memory_the_file_waits_unread_and_no_follow_up(on: bool) -> None:
+    """The in-memory store keeps a WhatsApp file with its sender. Only the
+    Postgres store reads it and lands it in the Business its read names."""
+    world, extractor, _ = await _world(on=on)
+    connection_id = await _send(world, "wamid.READ-OFF")
     assert _status(world, connection_id) == "saved"
     assert extractor.calls == 0
     assert len(world.transport.bodies()) == 1
@@ -154,72 +140,31 @@ async def test_with_the_switch_off_the_receipt_waits_unread_and_no_follow_up() -
 
 
 @pytest.mark.asyncio
-async def test_same_bytes_resent_in_a_new_message_keep_one_receipt_and_one_read() -> None:
+async def test_same_bytes_resent_in_a_new_message_keep_one_file() -> None:
     world, extractor, _ = await _world(on=True)
     connection_id = await _deliver(world, "wamid.READ-FIRST")
     await world.deliver(cases.image("700000000000201", "wamid.READ-RESENT"))
     await world.deliver(cases.image("700000000000201", "wamid.READ-RESENT"))
-    assert extractor.calls == 0
-    await read_receipt(world.documents, world.alice, connection_id)
     assert world.captures(world.alice) == [connection_id]
     assert world.captures(world.bob) == []
-    assert extractor.calls == 1
-    assert _status(world, connection_id) == "review_ready"
+    assert extractor.calls == 0
     assert world.record("wamid.READ-RESENT").connection_id == connection_id
     assert world.transport.read_ids() == ["wamid.READ-FIRST"]
     assert len(world.transport.bodies()) == 1
 
 
 @pytest.mark.asyncio
-async def test_with_outbound_off_the_receipt_is_read_and_nothing_is_sent() -> None:
-    world, extractor, _ = await _world(on=True)
+async def test_with_outbound_off_the_file_is_saved_and_nothing_is_sent() -> None:
+    world, _, _ = await _world(on=True)
     sent_before = len(world.transport.sent)
     world.intake.send_enabled = lambda: False
     world.graph.media["700000000000201"] = Media(RECEIPT_PNG, "image/png")
     await world.deliver(cases.image("700000000000201", "wamid.READ-QUIET"))
     [connection_id] = world.captures(world.alice)
-    await read_receipt(world.documents, world.alice, connection_id)
-    assert _status(world, connection_id) == "review_ready"
+    assert _status(world, connection_id) == "saved"
     assert len(world.transport.sent) == sent_before
 
 
-@pytest.mark.asyncio
-async def test_prepare_from_the_web_with_the_switch_off_is_refused_not_queued() -> None:
-    world, extractor, turn = await _world(on=True)
-    connection_id = await _deliver(world, "wamid.READ-WEB")
-    turn(False)
-    await read_receipt(world.documents, world.alice, connection_id)
-    scope = world.business(world.alice)
-    with pytest.raises(DocumentServiceError) as refused:
-        world.documents.queue(
-            user_id=world.alice, connection_id=connection_id, consent=True, scope=scope
-        )
-    assert refused.value.code == "business_receipt_reading_off"
-    assert _status(world, connection_id) == "saved"
-    assert extractor.calls == 0
-
-
-@pytest.mark.asyncio
-async def test_a_switch_turned_off_while_the_source_is_read_stops_before_the_provider() -> (
-    None
-):
-    world, extractor, turn = await _world(on=True)
-    store = world.documents.store
-    source = store.source
-
-    def revoke_while_reading(**kwargs: Any) -> bytes | None:
-        turn(False)
-        return source(**kwargs)
-
-    store.source = revoke_while_reading
-    connection_id = await _send(world, "wamid.READ-LATE")
-    assert extractor.calls == 0
-    assert _status(world, connection_id) == "saved"
-    assert len(world.transport.bodies()) == 1
-    assert world.transport.read_ids() == ["wamid.READ-LATE"]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("party", "printed", "matches"),
     [
@@ -229,32 +174,14 @@ async def test_a_switch_turned_off_while_the_source_is_read_stops_before_the_pro
         pytest.param("buyer_rnc", "RNC: no legible", False, id="no-clean-rnc"),
     ],
 )
-async def test_held_file_routes_by_the_tax_id_as_printed(
-    faker: Faker, monkeypatch: pytest.MonkeyPatch, party: str, printed: str, matches: bool
+def test_held_file_routes_by_the_tax_id_as_printed(
+    faker: Faker, party: str, printed: str, matches: bool
 ) -> None:
-    world, _, _ = await _world(on=True)
-    [target] = world.store.eligible_businesses(world.alice)
-    other = replace(target, space_id=str(faker.uuid4()), grant_id=str(faker.uuid4()))
+    from argus.domain.ingestion.whatsapp.routing import route_read
+    from argus.domain.owner_scope import BusinessSpace
+
+    target, other = str(faker.uuid4()), str(faker.uuid4())
     target_rnc, other_rnc = faker.numerify("1########"), faker.numerify("2########")
-    senders = Mock(spec=SenderBusinesses)
-    senders.eligible_businesses.return_value = (target, other)
-    monkeypatch.setattr(
-        "argus.domain.ingestion.whatsapp.senders.postgres_senders", lambda db: senders
-    )
-    db = Mock()
-    db.execute.return_value.fetchall.return_value = [
-        (target.space_id, target_rnc),
-        (other.space_id, other_rnc),
-    ]
-    row = HeldFile(
-        id=str(faker.uuid4()),
-        user_id=world.alice,
-        sender_link_id=str(faker.uuid4()),
-        provider_message_key=faker.binary(length=32),
-        connection_id=str(faker.uuid4()),
-        reason="no_match",
-        held_at=world.clock.now,
-    )
     batch = ExtractionBatch(
         candidates=(),
         receipt=ReceiptDetails.model_validate(
@@ -263,23 +190,8 @@ async def test_held_file_routes_by_the_tax_id_as_printed(
         readable=True,
         complete=True,
     )
-    outcome = Mock()
-    adopt = Mock(return_value=(outcome, None))
-    monkeypatch.setattr(world.documents, "_adopt_locked", adopt)
-
-    result = world.documents._route_held(db, row, batch, new_delivery=False)
-
-    if matches:
-        assert result == (target.space_id, outcome)
-        adopt.assert_called_once_with(db, row, target)
-    else:
-        assert result is None
-        adopt.assert_not_called()
-        assert db.execute.call_args.args[1] == (
-            "no_buyer_rnc",
-            world.alice,
-            row.connection_id,
-        )
+    route = route_read({target: target_rnc, other: other_rnc}, batch).route
+    assert route == (BusinessSpace(target) if matches else "no_buyer_rnc")
 
 
 def _legacy_link(webhook: Webhook, faker: Faker) -> None:
@@ -317,7 +229,7 @@ async def _post_one_file(webhook: Webhook, faker: Faker) -> None:
     media_id = faker.numerify("7##############")
     webhook.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
     raw = encode(cases.image(media_id, f"wamid.{faker.uuid4()}"), webhook.clock.now)
-    response = await webhook.post(raw)
+    response = await webhook.deliver(raw)
     assert response.status_code == 200, response.text
 
 

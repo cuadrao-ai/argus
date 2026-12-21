@@ -12,9 +12,23 @@ import re
 from pathlib import Path
 
 import pytest
+from argus.domain.ingestion.documents.wake import CHANNEL
 
 ROOT = Path(__file__).resolve().parents[1]
 SCANNED = ("src", "workflows")
+DOCUMENT_LISTEN = (
+    "src/argus/domain/ingestion/documents/wake.py",
+    "LISTEN cuadrao_document_jobs",
+)
+#: Where a transaction tells the document worker that it queued work.
+DOCUMENT_NOTIFY = (
+    "src/argus/domain/ingestion/whatsapp/held.py",
+    "src/argus/domain/ingestion/whatsapp/landing.py",
+    "src/argus/domain/ingestion/whatsapp/reactions.py",
+    "src/argus/domain/ingestion/whatsapp/store_postgres.py",
+)
+#: The wake carries no data and leaves at commit, so it keeps no session state.
+_WAKE = "pg_notify(%s,'')"
 
 # A statement starts the string or follows a semicolon.
 _START = r"(?:\A|;)\s*"
@@ -115,6 +129,10 @@ def _top_level_split(arguments: str) -> list[str]:
 def _offenders(label: str, source: str) -> list[str]:
     found = []
     for line, text in _strings(source):
+        if (label, text) == DOCUMENT_LISTEN:
+            continue  # This one statement cannot run on the transaction pool.
+        if label in DOCUMENT_NOTIFY:
+            text = text.replace(_WAKE, "")
         found += [
             f"{label}:{line} {rule}"
             for rule, pattern in SESSION_STATE.items()
@@ -184,3 +202,23 @@ def test_the_guard_catches_session_state(sql: str) -> None:
 )
 def test_the_guard_lets_transaction_scoped_sql_through(sql: str) -> None:
     assert [_offenders("probe", source) for source in _probes(sql)] == [[], []]
+
+
+def test_the_listener_exception_allows_only_the_dedicated_listen() -> None:
+    path, statement = DOCUMENT_LISTEN
+    assert not _offenders(path, f"SQL = {statement!r}")
+    assert _offenders("src/other.py", f"SQL = {statement!r}")
+    assert _offenders(path, f"SQL = {statement + '; LISTEN other'!r}")
+    send = "select pg_notify('cuadrao_document_jobs', '')"
+    assert _offenders(path, f"SQL = {send!r}")
+    assert statement == f"LISTEN {CHANNEL}"
+
+
+def test_the_sender_exception_allows_only_the_wake_with_no_data() -> None:
+    wake = f"select {_WAKE}"
+    for path in DOCUMENT_NOTIFY:
+        assert not _offenders(path, f"SQL = {wake!r}")
+        assert _offenders(path, "SQL = \"select pg_notify(%s,%s)\"")
+        assert _offenders(path, "SQL = \"select pg_notify('other','')\"")
+        assert _offenders(path, "SQL = 'notify cuadrao_document_jobs'")
+    assert _offenders("src/other.py", f"SQL = {wake!r}")

@@ -62,9 +62,8 @@ export function morphUploadPanel(opening: boolean, change: () => void, returnFoc
 }
 
 const SAVED_MS = 2000;
-const EXPORTED_MS = 1600;
 /** A job that runs comes before one that failed, and that before one that finished. */
-const ORDER = { uploading: 0, preparing: 0, failed: 1, saved: 2, done: 2, idle: 3 } as const;
+const ORDER = { uploading: 0, preparing: 0, failed: 1, saved: 2, idle: 3 } as const;
 
 /** A button when a click opens something. An export being prepared, or just saved, opens nothing. */
 function Surface({ open, label, children, ...rest }: { open: (() => void) | null; label: string; children: ReactNode } & HTMLAttributes<HTMLElement> & { inert?: boolean }) {
@@ -90,7 +89,7 @@ export default function ReceiptUploadIsland({ queue, grant, panelOpen, drawer, p
   const uploadState = batch.state === "saved" && !savedInRun ? "idle" : batch.state;
   const exporting = useRecordsExportJob();
   // The open export panel shows its own failure. An export of another Business stays out, as its uploads do.
-  const exported = exporting.state.kind === "idle" || (exporting.state.run.panel.scope.grantId ?? null) !== grant || failureOn(exporting.state, exporting.panel) ? null : exporting.state;
+  const exported = exporting.state.kind === "idle" || exporting.state.kind === "done" || (exporting.state.run.panel.scope.grantId ?? null) !== grant || failureOn(exporting.state, exporting.panel) ? null : exporting.state;
   // Of two jobs the one that runs shows, and of two that run, the newer.
   const exportInFront = exported !== null && (ORDER[exported.kind] < ORDER[uploadState] || (ORDER[exported.kind] === ORDER[uploadState] && exported.at >= (uploadState === "saved" ? batch.lastSavedAt : batch.lastAddedAt)));
   const state = exportInFront ? exported.kind : uploadState;
@@ -100,7 +99,7 @@ export default function ReceiptUploadIsland({ queue, grant, panelOpen, drawer, p
   const label = !exportInFront ? batch.progress ? t("business.intake.chip_uploading", batch.progress) : words
     : exported.kind === "failed" ? exportFailureText(t, exported.problem, exported.place !== null) : words;
   const open = exportInFront ? exported.kind === "failed" ? onOpenExport : null : () => batch.target && onOpen(batch.target);
-  const expires = exportInFront ? exported.kind === "done" ? exported.at + EXPORTED_MS : 0 : uploadState === "saved" ? batch.lastSavedAt + SAVED_MS : 0;
+  const expires = exportInFront ? 0 : uploadState === "saved" ? batch.lastSavedAt + SAVED_MS : 0;
   const subscribeExpiry = useCallback((notify: () => void) => {
     const remaining = expires - Date.now();
     if (remaining <= 0) return () => {};

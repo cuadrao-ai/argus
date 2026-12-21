@@ -2,19 +2,17 @@
 
 import CutText from "@/components/ui/CutText";
 import { businessDay } from "@/lib/business-day";
-import { Briefcase, Check, ChevronDown, Inbox, LoaderCircle } from "lucide-react";
-import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Briefcase, Check, ChevronDown, Inbox } from "lucide-react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { createPortal } from "react-dom";
 import type { TFunction } from "i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import BottomSheet from "@/components/ui/BottomSheet";
-import { BusinessContext } from "@/components/business-app/business-context";
 import { primaryButtonClass, secondaryButtonClass } from "@/components/business-app/business-ui";
-import { dismissToast, showToast } from "@/components/business-app/foundation/toasts";
+import { heldFileBusy, showGone } from "@/components/business-app/foundation/toast-outcomes";
+import { showToast } from "@/components/business-app/foundation/toasts";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
-import { ToastViewport } from "@/components/business-app/foundation/ToastViewport";
 import { dueDistance } from "@/lib/business-month-close";
 import { noticesChanged, onNoticesChanged } from "@/lib/notice-nudges";
 import { signalReads } from "@/lib/signal-reads";
@@ -50,6 +48,27 @@ function expiry(stamp: string, t: TFunction) {
   if (!distance || distance.direction !== "future") return t("business.dossier.supporting.purge_today");
   if (distance.days === 1) return t("business.dossier.supporting.purge_tomorrow");
   return t("business.dossier.supporting.purge_in", { count: distance.days });
+}
+
+/** An assigned row fades and slides 8px, then folds from its measured height; reduced motion only fades. */
+function leave(row: HTMLElement | undefined): { left: Promise<boolean>; cancel: () => void } {
+  const played: Animation[] = [];
+  let cancelled = false;
+  const play = (frames: Keyframe[], duration: number, easing: string): Promise<unknown> => {
+    if (cancelled || !row?.animate) return Promise.resolve();
+    const animation = row.animate(frames, { duration, easing, fill: "forwards" });
+    played.push(animation);
+    return animation.finished;
+  };
+  const height = row?.offsetHeight ?? 0;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? play([{ opacity: 1 }, { opacity: 0 }], 120, "ease-out")
+    : play([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(8px)" }], 150, "ease-out")
+      .then(() => play([{ height: height + "px", overflow: "hidden" }, { height: "0px", paddingBlock: "0px", overflow: "hidden" }], 260, "cubic-bezier(.2,0,0,1)"));
+  return {
+    left: motion.then(() => !cancelled, () => false),
+    cancel: () => { cancelled = true; played.forEach(animation => animation.cancel()); },
+  };
 }
 
 function BusinessIcon() {
@@ -122,8 +141,8 @@ function BusinessPicker({ businesses, selected, disabled, onChoose }: {
   </div>;
 }
 
-function FileRow({ file, businesses, busy, problem, onAssign }: {
-  file: WhatsAppHeldFile; businesses: Business[]; busy: string | null; problem?: string;
+function FileRow({ file, businesses, busy, assigning, left, problem, onAssign }: {
+  file: WhatsAppHeldFile; businesses: Business[]; busy: boolean; assigning: boolean; left: boolean; problem?: string;
   onAssign: (file: WhatsAppHeldFile, target: Business) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -131,13 +150,11 @@ function FileRow({ file, businesses, busy, problem, onAssign }: {
   const assign = useRef<HTMLButtonElement>(null);
   const fixed = businesses.length === 1 && (!chosen || chosen.space_id === businesses[0].space_id);
   const target = fixed ? businesses[0] : businesses.find(b => b.space_id === chosen?.space_id);
-  const reading = file.reading;
-  const busyHere = busy === file.id;
   const denied = problem === "business_permission_denied" && !target;
   const error = denied ? "workspace_setup_preview.upload_denied" : problem === "failed" ? "settings.whatsapp.problem_failed" : undefined;
-  const title = t(reading ? "business.bandeja.label.reading" : reasonKey[file.reason]);
-  return <li data-held-file={file.id} className="relative flex flex-col gap-3 px-4 py-3.5 before:absolute before:inset-x-0 before:top-0 before:ml-4 before:border-t before:border-[var(--surface-divider)] first:before:hidden">
-    <WhatsAppHeldFilePreview id={file.id} previewUrl={file.preview_url} mediaType={file.media_type} reading={reading}>
+  const title = t(reasonKey[file.reason]);
+  return <li data-held-file={file.id} hidden={left} aria-busy={assigning || undefined} className="relative flex flex-col gap-3 px-4 py-3.5 before:absolute before:inset-x-0 before:top-0 before:ml-4 before:border-t before:border-[var(--surface-divider)] first:before:hidden">
+    <WhatsAppHeldFilePreview id={file.id} previewUrl={file.preview_url} mediaType={file.media_type}>
       <span className="block text-base font-normal leading-6">{title}</span>
       <span className={`mt-0.5 block tabular-nums ${muted}`}>
         <time className="max-tablet:block" dateTime={file.held_at}>{t("business.dossier.received", { time: receivedAt(file.held_at, i18n.resolvedLanguage ?? "es-419") })}</time>
@@ -146,17 +163,17 @@ function FileRow({ file, businesses, busy, problem, onAssign }: {
     </WhatsAppHeldFilePreview>
     {businesses.length > 0 && <div className="flex items-center gap-2">
       {fixed ? <div className="flex min-w-0 flex-1 items-center gap-3"><BusinessIcon /><span className="truncate">{target?.name}</span></div> :
-        <BusinessPicker businesses={businesses} selected={target ?? (denied ? chosen : undefined)} disabled={reading || !!busy} onChoose={business => {
+        <BusinessPicker businesses={businesses} selected={target ?? (denied ? chosen : undefined)} disabled={busy} onChoose={business => {
           setChosen(business);
           requestAnimationFrame(() => assign.current?.focus());
         }} />}
-      <button ref={assign} data-held-control="" type="button" className={`${primaryButtonClass} ${busyHere ? "disabled:opacity-100" : ""}`} disabled={!target || reading || !!busy}
-        aria-busy={busyHere} onClick={() => {
+      <button ref={assign} data-held-control="" type="button" className={primaryButtonClass} disabled={!target || busy}
+        onClick={() => {
           if (!target) return;
           setChosen(target);
           onAssign(file, target);
         }}>
-        {busyHere && <LoaderCircle size={16} aria-hidden="true" className="motion-safe:animate-spin" />}{t("settings.whatsapp.held.assign")}
+        {t("settings.whatsapp.held.assign")}
       </button>
     </div>}
     {error && <p role="alert" className="text-sm leading-5 text-[#9e2f39] dark:text-[#ec9aa0]">{t(error)}</p>}
@@ -165,20 +182,18 @@ function FileRow({ file, businesses, busy, problem, onAssign }: {
 
 export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: () => void; onCountChange: (count: number) => void }) {
   const { t } = useTranslation();
-  const business = useContext(BusinessContext);
   const cache = usePersonCache();
   const readCache = useReadCache();
   const [data, setData] = useState<WhatsAppHeldFilesResponse | null>(() => cache.kept<WhatsAppHeldFilesResponse>(WHATSAPP_HELD) ?? null);
   useEffect(() => { if (data) cache.put(WHATSAPP_HELD, data); }, [cache, data]);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ id: string; left: boolean } | null>(null);
   const [problem, setProblem] = useState<{ id: string; code: string } | null>(null);
   const [reads] = useState(() => signalReads(getWhatsAppHeldFiles, {
     land: (next) => { setData(next); setFailed(false); },
     fail: (_error, speaks) => { if (speaks) setFailed(true); },
   }));
   const mutation = useRef<AbortController | null>(null);
-  const toast = useRef<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<number | null>(null);
   useEffect(() => onNoticesChanged(reads.changed), [reads]);
@@ -190,15 +205,8 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
     return () => {
       reads.stop();
       mutation.current?.abort();
-      if (toast.current !== null) dismissToast(toast.current);
     };
   }, [reads]);
-  const reading = data?.files.some(file => file.reading);
-  useEffect(() => {
-    if (!reading || busy || failed) return;
-    const timer = window.setTimeout(reads.ask, 3000);
-    return () => window.clearTimeout(timer);
-  }, [reading, busy, failed, reads, data]);
   useLayoutEffect(() => {
     if (focusAfter.current === null || busy) return;
     const rows = body.current?.querySelectorAll<HTMLElement>("[data-held-file]");
@@ -212,46 +220,50 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
     const assigned = reads.hold();
     const controller = new AbortController();
     mutation.current = controller;
-    setBusy(file.id);
+    const rowIndex = data.files.findIndex(row => row.id === file.id);
+    const exit = leave(body.current?.querySelectorAll<HTMLElement>("[data-held-file]")[rowIndex]);
+    setBusy({ id: file.id, left: false });
     setProblem(null);
+    void exit.left.then(left => { if (left) setBusy(current => current?.id === file.id ? { id: file.id, left } : current); });
+    let taken = false;
     try {
       await assignWhatsAppHeldFile(file.id, target.space_id, controller.signal);
+      taken = true;
       // The file is now a record in some Business, so no Business's kept data shows again.
       readCache.invalidate(BUSINESSES);
       if (controller.signal.aborted) return;
-      const rowIndex = data.files.findIndex(row => row.id === file.id);
-      const row = body.current?.querySelectorAll<HTMLElement>("[data-held-file]")[rowIndex];
-      if (row?.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        const collapse = row.animate([
-          { height: row.offsetHeight + "px", opacity: 1 },
-          { height: "0px", paddingBlock: "0px", transform: "translateX(12px)", opacity: 0 },
-        ], { duration: 220, easing: "cubic-bezier(.3,.7,.4,1)", fill: "forwards" });
-        row.style.overflow = "hidden";
-        await collapse.finished.catch(() => {});
-        if (controller.signal.aborted) return;
-      }
+      await exit.left;
+      if (controller.signal.aborted) return;
       focusAfter.current = rowIndex;
       setData(current => current && ({ ...current, files: current.files.filter(row => row.id !== file.id) }));
-      toast.current = showToast({ kind: "success", text: t("settings.whatsapp.held.assigned", { business: target.name }) });
+      showToast({ kind: "success", text: t("settings.whatsapp.held.assigned", { business: target.name }) });
     } catch (error) {
       if (controller.signal.aborted) return;
       const code = (error as Partial<WhatsAppLinkError>).code;
       if (code === "business_permission_denied") {
-        setProblem({ id: file.id, code });
         setData(current => current && ({ ...current, receiving_businesses: current.receiving_businesses.filter(b => b.space_id !== target.space_id) }));
-      } else if (code === "document_busy") {
-        setData(current => current && ({ ...current, files: current.files.map(row => row.id === file.id ? { ...row, reading: true } : row) }));
-      } else if (code !== "held_file_already_assigned" && code !== "held_file_unavailable") {
-        setProblem({ id: file.id, code: "failed" });
       }
-      focusAfter.current = data.files.findIndex(row => row.id === file.id);
+      if (showGone(t, "file", { error })) {
+        taken = true;
+        await exit.left;
+        if (controller.signal.aborted) return;
+        setData(current => current && ({ ...current, files: current.files.filter(row => row.id !== file.id) }));
+      } else if (!heldFileBusy(error)) {
+        setProblem({ id: file.id, code: code === "business_permission_denied" ? code : "failed" });
+        exit.cancel();
+        setBusy({ id: file.id, left: false });
+      }
+      focusAfter.current = rowIndex;
     } finally {
       // Adopting a draft can settle several held rows that point to the same source.
       if (!controller.signal.aborted) {
         noticesChanged();
         await assigned();
       }
-      if (!controller.signal.aborted) setBusy(null);
+      if (!controller.signal.aborted) {
+        if (!taken) exit.cancel();
+        setBusy(null);
+      }
       mutation.current = null;
     }
   }
@@ -263,8 +275,8 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       {data.receiving_businesses.length ? <p className={muted}>{t("settings.whatsapp.held_help")}</p> :
         <p className="rounded-surface bg-[#F7F5EE] p-4 dark:bg-[#1f2225]">{t("settings.whatsapp.setup_title")}</p>}
       <ul className="rounded-surface bg-[#F7F5EE] dark:bg-[#1f2225]" aria-label={t("settings.whatsapp.held_title")}>
-        {data.files.map(file => <FileRow key={file.id} file={file} businesses={data.receiving_businesses} busy={busy}
-          problem={problem?.id === file.id ? problem.code : undefined} onAssign={assign}/>)}
+        {data.files.map(file => <FileRow key={file.id} file={file} businesses={data.receiving_businesses} busy={!!busy}
+          assigning={busy?.id === file.id} left={busy?.id === file.id && busy.left} problem={problem?.id === file.id ? problem.code : undefined} onAssign={assign}/>)}
       </ul>
     </> : <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
       <span className="grid size-11 place-items-center rounded-full bg-[#F7F5EE] dark:bg-[#1f2225]"><Inbox size={22} aria-hidden="true" /></span>
@@ -272,6 +284,5 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
       <p className={`max-w-[300px] ${muted}`}>{t("settings.whatsapp.routing_help")}</p>
       <button type="button" className={`mt-2 ${secondaryButtonClass}`} onClick={onBack}>{t("common.back")}</button>
     </div>)}
-    {!business && data && createPortal(<ToastViewport />, document.body)}
   </div>;
 }

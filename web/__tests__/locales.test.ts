@@ -27,7 +27,7 @@ describe("Business access copy", () => {
   test.each([
     ["workspace_setup_preview.permission_admin_detail", "Configura el negocio, gestiona colaboradores y acepta registros.", "Sets up the business, manages collaborators and accepts records."],
     ["business.dossier.prepare_only", "Puedes revisar y preparar este documento. Lo acepta el dueño o un administrador.", "Your permission allows preparing this record. A person with acceptance permission must accept it."],
-    ["business.switcher.access_line", "Ahora tienes acceso a {{name}} · {{role}}", "You now have access to {{name}} · {{role}}"],
+    ["business.switcher.access_line", "Ahora tienes acceso a {{name}} · {{role}}.", "You now have access to {{name}} · {{role}}."],
     ["business.lifecycle.transfer.accept_body", "Serás el dueño. Solo tú podrás cerrar o traspasar el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.", "You will become the owner. Only you can close or hand over the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone."],
   ])("%s carries the approved words", (key, spanish, english) => {
     expect(translationAt(es419, key)).toBe(spanish);
@@ -42,6 +42,34 @@ describe("Business access copy", () => {
   ])("the access line has a role label for %s", (role, spanish, english) => {
     expect(translationAt(es419, `workspace_setup_preview.permission_${role}`)).toBe(spanish);
     expect(translationAt(en, `workspace_setup_preview.permission_${role}`)).toBe(english);
+  });
+});
+
+describe("Business toast copy", () => {
+  test.each([
+    ["business.lifecycle.transfer.accepted", "Traspaso completado.", "Handover completed."],
+    ["business.lifecycle.transfer.declined_recipient", "Traspaso rechazado.", "Handover declined."],
+    ["business.lifecycle.transfer.cancelled", "Traspaso retirado.", "Handover withdrawn."],
+    ["identity.business_created", "{{name}} creado.", "{{name}} created."],
+    ["business.document_delete.restored_in_records", "Documento restaurado en Registros.", "Document restored to Records."],
+    ["business.document_delete.restored", "Documento restaurado en la Bandeja.", "Document restored to the Inbox."],
+    ["business.document_delete.purged", "Documento borrado definitivamente.", "Document deleted for good."],
+    ["business.transactions.reporting.export.saved", "Guardado.", "Saved."],
+    ["business.transactions.reporting.export.done", "Listo. Revisa tus descargas.", "Done. Check your downloads."],
+    ["business.transactions.toast.igualadas_one", "{{count}} igualada.", "{{count}} matched."],
+    ["business.transactions.toast.igualadas_other", "{{count}} igualadas.", "{{count}} matched."],
+    ["business.transactions.toast.igualada", "Igualada: {{name}}, {{amount}}.", "Matched: {{name}}, {{amount}}."],
+    ["business.transactions.toast.rechazada", "Quitamos esa sugerencia.", "Suggestion removed."],
+    ["business.transactions.toast.sin_comprobante", "Marcada: {{reason}}.", "Marked: {{reason}}."],
+    ["business.transactions.toast.desigualada", "Desigualada: {{name}}.", "Unmatched: {{name}}."],
+    ["business.transactions.layout.views.deleted", "Se eliminó «{{name}}».", "Deleted “{{name}}”."],
+    ["cuadrao_invitation.sent_confirmation", "Invitación enviada a {{email}}.", "Invitation sent to {{email}}."],
+    ["business.review.gone", "Ese documento ya no está.", "That document is no longer here."],
+    ["business.expenses.gone", "Ese gasto ya no está.", "That expense is no longer here."],
+    ["business.email.not_found", "Ese correo ya no está.", "That email is no longer here."],
+  ])("%s carries the approved words and period in both languages", (key, spanish, english) => {
+    expect(translationAt(es419, key)).toBe(spanish);
+    expect(translationAt(en, key)).toBe(english);
   });
 });
 

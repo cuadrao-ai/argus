@@ -122,7 +122,7 @@ test("the sales export shows the same line inside the chosen option", async () =
   const initial = reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"], currencies: ["DOP"] } });
   const page = await openIn("table", 2, { initial });
   assert.ok(card("table").contains(bandeja()));
-  assert.ok(document.querySelector('[data-testid="records-export-mode-dgii"]') === null);
+  assert.ok(Boolean(document.querySelector('[data-testid="records-export-mode-dgii"]')));
   assert.equal(notices()!.children.length, 1);
   assert.ok(page.button("Ver en Bandeja"));
 });

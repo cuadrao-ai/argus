@@ -127,7 +127,7 @@ test("a row restore keeps its success toast and Ver opens that receipt", async (
   const page = await mount();
   await page.expand();
   await page.click(page.button("Restaurar", page.group()!));
-  assert.match(document.querySelector('[data-testid="toast"]')?.textContent ?? "", /Documento restaurado en la Bandeja/);
+  assert.match(document.querySelector('[data-testid="toast"]')?.textContent ?? "", /Documento restaurado en la Bandeja\./);
   await page.click(page.button("Ver"));
   assert.deepEqual(page.panels, [{ kind: "receipt", receiptId: "receipt-0", list: "inbox" }]);
 });

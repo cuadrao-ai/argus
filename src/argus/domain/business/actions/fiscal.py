@@ -2,15 +2,17 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple, get_args
 from uuid import UUID
 
 from argus.domain.business.accepted_dates import reader_date_reason
 from argus.domain.business.authority import ActionError
+from argus.domain.business.bandeja_group import Repeat
 from argus.domain.business.contracts.dgii import (
     DgiiDeclaration,
     FiscalReview,
     PurchaseDeclaration,
+    SalePaymentForm,
     SuggestedField,
     printed_identifier,
 )
@@ -22,6 +24,7 @@ from argus.domain.business.contracts.facts import (
     OwnerDoesNotKnow,
     Unknown,
 )
+from argus.domain.business.document_type import PURCHASE, SALE
 from argus.domain.business.fiscal_identity import document_identity
 from argus.domain.ingestion.reconcile.model import ImportEvent
 from argus.domain.ingestion.reconcile.store_postgres import listed_event
@@ -103,6 +106,13 @@ def _typed_alone(side: str, pair: str) -> str:
 #: (``fiscal_overrides`` holds it) and the other side holds none: an amount
 #: that followed the Tipo de gasto, a suggestion or the rest of the net is no
 #: choice.
+_SALE_BUCKETS = get_args(SalePaymentForm)
+_STATED_BUCKETS = tuple(
+    f"case when coalesce(({_DGII}->>'{name}')::numeric,0)>0 then '{name}' end"
+    for name in _SALE_BUCKETS
+)
+_SALE_PAYMENT = f"(select case when count(bucket)=1 then min(bucket) end from unnest(array[{','.join(_STATED_BUCKETS)}]) paid(bucket))"
+
 _LAST_CHOICE: dict[SuggestedField, tuple[str, tuple[str, ...]]] = {
     "category": (
         f"case when {_DGII}->>'category_suggested' is distinct from 'true'"
@@ -110,6 +120,8 @@ _LAST_CHOICE: dict[SuggestedField, tuple[str, tuple[str, ...]]] = {
         ("category",),
     ),
     "payment_method": (f"{_DGII}->>'payment_method'", ("payment_method",)),
+    "income_type": (f"{_DGII}->>'income_type'", ("income_type",)),
+    "sale_payment": (_SALE_PAYMENT, _SALE_BUCKETS),
     "amount_side": (
         f"case when {_typed_alone('services_amount', 'goods_amount')} then 'services'"
         f" when {_typed_alone('goods_amount', 'services_amount')} then 'goods' end",
@@ -132,6 +144,10 @@ def last_choices(
 
     def newest(field: SuggestedField) -> str:
         value, dated_by = _LAST_CHOICE[field]
+        form = SALE.form if field in ("income_type", "sale_payment") else PURCHASE.form
+        buyer = (
+            "" if field == "income_type" else " and other.business_rnc=me.business_rnc"
+        )
         changed = " or ".join(
             f"(r.after_dgii->>'{name}') is distinct from (r.before_dgii->>'{name}')"
             for name in dated_by
@@ -140,7 +156,7 @@ def last_choices(
             f"(select '{field}' as field,{value} as value"
             " from public.financial_import_events me"
             " join public.financial_import_events other"
-            " on other.owner_space_id=me.owner_space_id and other.business_rnc=me.business_rnc"
+            f" on other.owner_space_id=me.owner_space_id{buyer}"
             " left join lateral ("
             "   select r.created_at as chosen_at from public.business_draft_revisions r"
             "   where r.space_id=other.owner_space_id and r.draft_id=other.id"
@@ -149,8 +165,9 @@ def last_choices(
             " ) choice on true"
             " where me.id=%s and me.owner_space_id=%s and other.id<>me.id"
             f" and {listed_event('other')} and other.state in ('open','accepting','accepted')"
-            f" and {_DGII}->>'form'='606'"
-            f" and {value} is not null"
+            f" and {_DGII}->>'form'='{form}'"
+            + (" and choice.chosen_at is not null" if field in ("income_type", "sale_payment") else "")
+            + f" and {value} is not null"
             " order by choice.chosen_at desc nulls last,other.id limit 1)"
         )
 
@@ -206,17 +223,23 @@ def comprobante_identity(facts: Mapping[str, Any]) -> tuple[str, ...] | None:
     return identity
 
 
+class Twin(NamedTuple):
+    """Another document of the Business that is a draft's comprobante.
+    ``recorded``: approval refuses the draft over it, because it is accepting
+    or accepted, or a deleted approval still free to restore."""
+
+    id: UUID
+    recorded: bool
+
+
 def same_comprobante(
-    tx,
-    drafts: Mapping[str, Mapping[str, Any]],
-    states: Sequence[str],
-    *,
-    reserve_restorable: bool = False,
-) -> dict[str, tuple[UUID, ...]]:
-    """For each draft, by id, the other documents of this Business in
-    ``states`` that are its comprobante, oldest first. ``drafts`` maps each id
-    to its stored facts. Approval refuses a second recorded one, and readiness
-    and the duplicate review hold back the same pairs: all read this."""
+    tx, drafts: Mapping[str, Mapping[str, Any]]
+) -> dict[str, tuple[Twin, ...]]:
+    """For each draft, by id, the other documents of this Business that are
+    its comprobante, oldest first: open, recorded, or deleted and still
+    restorable. ``drafts`` maps each id to its stored facts. Approval refuses a
+    recorded twin, and readiness and the duplicate review hold back the same
+    pairs: all read this."""
 
     wanted: dict[tuple[str, ...], list[str]] = {}
     for draft_id, facts in drafts.items():
@@ -234,10 +257,10 @@ def same_comprobante(
     numbers = sorted({identity[-1] for identity in wanted})
     holding = [f"%{number}%" for number in numbers]
     rows = tx.rows(
-        "select id,resolution->'business'->'facts' as facts"
+        "select id,state,resolution->'business'->'facts' as facts"
         " from public.financial_import_events where owner_space_id=%s"
         f" and {listed_event()}"
-        " and (state=any(%s) or (%s and state='dismissed'"
+        " and (state in ('open','accepting','accepted') or (state='dismissed'"
         " and resolution->'deleted'->'previous_state'->>'state'='accepted'"
         " and not ((resolution->'deleted'->>'at')::timestamptz <@ %s)))"
         " and case when business_fiscal_number is not null"
@@ -248,28 +271,27 @@ def same_comprobante(
         " order by created_at,id",
         (
             tx.context.actor.space_id,
-            list(states),
-            reserve_restorable,
             DeletedDocument.expired_times(),
             numbers,
             holding,
             holding,
         ),
     )
-    found: dict[str, tuple[UUID, ...]] = {}
+    found: dict[str, tuple[Twin, ...]] = {}
     for row in rows:
         for draft_id in wanted.get(comprobante_identity(row["facts"]), ()):
             if draft_id != str(row["id"]):
-                found[draft_id] = (*found.get(draft_id, ()), row["id"])
+                twin = Twin(row["id"], row["state"] != "open")
+                found[draft_id] = (*found.get(draft_id, ()), twin)
     return found
 
 
 def repeated_comprobantes(
     tx, events: Iterable[ImportEvent]
-) -> dict[UUID, tuple[UUID, ...]]:
-    """For each draft, the other documents, open or recorded, that are its
-    comprobante. Only one can be approved, so a stored different-purchases
-    answer settles none of these pairs."""
+) -> dict[UUID, tuple[Twin, ...]]:
+    """For each draft, the other documents that are its comprobante. Only one
+    can be approved, so a stored different-purchases answer settles none of
+    these pairs."""
 
     drafts = {
         event.id: event.resolution["business"]["facts"]
@@ -277,26 +299,34 @@ def repeated_comprobantes(
         if "business" in event.resolution
     }
     return {
-        UUID(draft_id): others
-        for draft_id, others in same_comprobante(
-            tx, drafts, ("open", "accepting", "accepted")
-        ).items()
+        UUID(draft_id): twins
+        for draft_id, twins in same_comprobante(tx, drafts).items()
     }
+
+
+def repeat(twins: Iterable[Twin]) -> Repeat | None:
+    """How a draft repeats its twins, as the Listos rule reads it."""
+
+    recorded = [twin.recorded for twin in twins]
+    if not recorded:
+        return None
+    return "recorded" if any(recorded) else "open"
 
 
 def require_distinct_fiscal_document(tx, event, facts: BusinessFacts) -> None:
     stored = facts.model_dump(mode="json")
     identity = comprobante_identity(stored)
-    # Keep a deleted approval's number free to restore until its deadline.
-    matches = same_comprobante(
-        tx, {event.id: stored}, ("accepting", "accepted"), reserve_restorable=True
-    )
-    if identity is None or event.id not in matches:
+    recorded = [
+        twin.id
+        for twin in same_comprobante(tx, {event.id: stored}).get(event.id, ())
+        if twin.recorded
+    ]
+    if identity is None or not recorded:
         return
     if identity[0] == "sale":
         raise ActionError("invalid_input", "fiscal_duplicate_document")
     raise ActionError(
-        "invalid_input", "duplicate_comprobante", existing_record_id=matches[event.id][0]
+        "invalid_input", "duplicate_comprobante", existing_record_id=recorded[0]
     )
 
 

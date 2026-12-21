@@ -1,13 +1,10 @@
 "use client";
 
-import { businessDateMessage } from "@/lib/business-date-errors";
-
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import MoneyInput from "@/components/money/MoneyInput";
 import type { BusinessDossier, RefundCandidate } from "@/lib/business-dossier";
 import type { DgiiDeclaration, DgiiField, DgiiFields, DgiiReview } from "@/lib/business-dgii";
-import { referenceCode } from "@/lib/failure-screen";
 import { randomId } from "@/lib/random-id";
 import { resolveLanguage } from "@/lib/language-features";
 import { formatAmount, formatDay, formatMoney, UNKNOWN_VALUE } from "./business-format";
@@ -17,7 +14,7 @@ import { REVIEW_INPUT_CLASS, ReviewSelect } from "./ReceiptFieldControls";
 import type { BusinessDataSource } from "./business-data";
 import { DossierRow, RestoreButton, type RowEdit, type RowStatus } from "./dossier/DossierParts";
 import ReceiptRowSave from "./ReceiptRowSave";
-import type { RowSave } from "./receipt-review-save";
+import { rowSaveFailure, type FailedSave } from "./receipt-review-save";
 import { fiscalFieldLabel } from "./dossier/fiscal-field-label";
 import { calculatedRows, fiscalFieldGroups, foldOf, recordForm, type FiscalForm, type FiscalGroup } from "./dossier/fiscal-rows";
 import { dgiiOptionLabel } from "./receipt-fact-presentation";
@@ -45,6 +42,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   // The form is the declaration's own; a record with none declares on its kind's.
   const form: FiscalForm = dossier.dgii?.form ?? recordForm(dossier);
+  const formFields = dossier.fiscal_fields ?? fields?.[form];
   const initialValues = () => Object.fromEntries([
     ...Object.entries(dossier.dgii ?? {}).map(([name, value]) => [name, String(value ?? "")]),
     ...Object.entries(dossier.inheritance ?? {}).filter(([, entry]) => entry.inherited).map(([name, entry]) => [name, entry.value ?? ""]),
@@ -62,7 +60,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const [fieldResets, setFieldResets] = useState<Readonly<Record<string, number>>>({});
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [problem, setProblem] = useState<Extract<RowSave, { state: "failed" }> | null>(null);
+  const [problem, setProblem] = useState<FailedSave | null>(null);
   const [unfolded, setUnfolded] = useState<ReadonlySet<FiscalGroup>>(new Set());
   // The purchase the server refused for this refund: the choice stays, and the person picks another.
   const [refused, setRefused] = useState<string | null>(null);
@@ -83,9 +81,9 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const follows = (name: string, shown: Links) => links.get(name) ?? shown[name]?.inherited;
   /** The review Guardar sends. A field that follows its source goes as the dossier gave it: the server works out its value. */
   const draft = (selectedLinks = links): DgiiReview | null => {
-    if (!fields) return null;
+    if (!formFields) return null;
     const declaration: DgiiDeclaration = { form };
-    for (const field of fields[form]) if (field.name !== "rnc" && field.name !== "ncf") declaration[field.name] = ((selectedLinks.get(field.name) ?? given[field.name]?.inherited) ? stored[field.name] : values[field.name]) || null;
+    for (const field of formFields) if (field.name !== "rnc" && field.name !== "ncf") declaration[field.name] = ((selectedLinks.get(field.name) ?? given[field.name]?.inherited) ? stored[field.name] : values[field.name]) || null;
     if (form === "606") { if (values.category_suggested === "true") declaration.category_suggested = true; declaration.actual_refund = actualRefund; declaration.purchase_activity_id = actualRefund ? values.purchase_activity_id || null : null; }
     const changed = (linked: boolean) => [...selectedLinks].filter(([, value]) => value === linked).map(([name]) => name);
     const montos = { ...(changed(false).length ? { override_inherited: changed(false) } : {}), ...(changed(true).length ? { restore_inherited: changed(true) } : {}) };
@@ -97,7 +95,8 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const known: Links = unsaved ? preview.last?.inheritance ?? given : given;
   const paired = (name: string) => [name, ...(known[name]?.paired_with ?? [])];
   const save = async (input = draft(), restoring: readonly string[] = []) => {
-    if (!input || !editable || (!editing && !restoring.length)) return;
+    const name = editing ?? restoring[0];
+    if (!input || !editable || !name) return;
     if (!dirty && !restoring.length) { setEditing(null); return; }
     if ([...broken].some(name => !restoring.includes(name))) { setChecked(true); return; }
     const request = pending ?? { key: randomId(), version: dossier.version, input };
@@ -106,16 +105,16 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
       const value = await reviewFiscal(dossier.draft_id, request.version, request.input, request.key);
       setPending(null); setEditing(null); setDirty(false); onDirty(false); onChanged(value);
     } catch (error) {
-      const { status, code } = error as { status?: number; code?: string };
-      const lost = !(status && status >= 400 && status < 500);
-      setPending(lost ? request : null);
+      const { status, code } = (error ?? {}) as { status?: number; code?: string };
+      const field = name === "actual_refund" ? refundLabel : fiscalFieldLabel(t, form, name);
+      const unconfirmed = dossier.review_state === "open" ? t("business.dgii.save_failed")
+        : t("business.dossier.save_unconfirmed", { field: t("business.dossier.tab.fiscal") });
+      const failed = rowSaveFailure(error, t, locale, dossier, field, unconfirmed);
+      setPending(failed.kind === "lost" ? request : null);
       // Until the server leaves owner-paid purchases out of the list, picking one is refused this way.
       const purchase = request.input.declaration.purchase_activity_id;
       if (status === 422 && code === "recorded_correction_unsupported" && typeof purchase === "string") { setRefused(purchase); return; }
-      const fallback = lost && dossier.review_state === "open" ? t("business.dgii.save_failed")
-        : lost ? t("business.dossier.save_unconfirmed", { field: t("business.dossier.tab.fiscal") })
-        : t("business.dossier.placeholder.save_refused", { field: t("business.dossier.tab.fiscal") });
-      setProblem({ state: "failed", message: businessDateMessage(error, t, locale) || t(`business.dgii.error.${code}`, "") || fallback, reference: referenceCode(error), retry: lost, unknown: lost });
+      setProblem(failed);
     } finally { setSaving(false); onBusy(false); }
   };
   // Restoring is one save, including both sides of a linked amount pair.
@@ -138,7 +137,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
     open: editing === name,
     saving,
     locked: uncertain,
-    disabled: !editable || !fields,
+    disabled: !editable || !formFields,
     onOpen: canChange(name) ? () => setEditing(name) : undefined,
     onSave: () => void save(),
     onCancel: reset,
@@ -203,7 +202,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
   const calculatedRow = ({ row, amount }: { row: string; amount: string }) => <DossierRow key={row} row={row} look="number" total label={t(`business.dossier.placeholder.fiscal_${row}`)} value={formatAmount(amount, currency || "DOP", locale)} status={{ kind: "calculated", text: t(`business.dossier.placeholder.fiscal_${row}_hint`) }} />;
   return <div className={`${styles.stack} @container`} data-testid={EDITOR_ID}>
     <div className={`${styles.stack} ${OFF_FIELD_CLASS}`}>
-      {fiscalFieldGroups(fields?.[form] ?? [], noteKind !== null, form === "607" ? dossier.sale_payment?.options : undefined).filter(({ group }) => !(group === "identity" && dossier.kept_off_606)).map(({ group, fields: grouped }) => {
+      {fiscalFieldGroups(formFields ?? [], noteKind !== null, form === "607" ? dossier.sale_payment?.options : undefined).filter(({ group }) => !(group === "identity" && dossier.kept_off_606)).map(({ group, fields: grouped }) => {
         const fold = foldOf(group, grouped, values, broken);
         const fieldsId = `${EDITOR_ID}-${group}-fields`;
         const open = unfolded.has(group);

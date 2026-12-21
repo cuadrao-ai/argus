@@ -141,11 +141,17 @@ Registros has six summary cards. Lucas approved the purchase-side meanings on 20
 | Servicios | Populated net (pre-tax) services amounts, including values entered by hand. Its own coverage helper reports populated purchases, for example "12 de 25 compras". |
 | Faltan datos | The server’s `overview.not_ready`: records whose projected `ready` verdict is false within all current table filters, across all pages. |
 
-Missing Bienes or Servicios values are not zero. Total is not forced to equal Bienes + Servicios + ITBIS. Never add incompatible currencies. A fiscal amount that its currency cannot represent exactly is not summed, is counted and shown as unsupported, and is never rounded.
+A blank Bienes or Servicios side counts as zero only when at least one side is
+present and their sum is within one cent of the net after discount. Otherwise
+the split totals stay incomplete. The receipt Total need not equal its parts
+for a purchase to enter the 606. Never add incompatible currencies. For
+two-decimal currencies, extra precision in Bienes and Servicios rounds half
+up to cents for their totals. At other scales, a populated fiscal amount
+that cannot be represented exactly remains unsupported.
 
 The same single-type, single-currency request scopes the table and all six cards. Optional filters are shared across tabs except Tipo de gasto, which is Compras-only and clears on a switch to Ventas or a loaded sales recipe. Cards describe all matching records across all pages; changing pages does not change their totals. A new request hides the previous card values until its answer arrives. An empty answer shows zero matching records and no invented money amounts.
 
-The row status and the 606 hold are two facts. The status is `ready`, from `readiness()`: Estado, the Faltan datos card and `ready: false` read it. The hold is `fiscal_data`, from the record's DGII line: `complete` when the file takes the record with every required fiscal field, downloaded or not, and `missing` when the line holds it back. A record that is not at the export stage has no `fiscal_data`. The two can differ: a purchase in another currency can be ready while the 606 holds it. Filtros has no Datos fiscales group; Revisar in the export dialog selects `fiscal_data: missing`. Download history does not set either fact. Old views that name review stages still load, and Registros drops the stages.
+The row status and the 606 hold are two facts. The status is `ready`, from `LineAssessment.data_readiness` through `readiness()`: Estado, the Faltan datos card and `ready: false` read it. The hold is `fiscal_data`, from the record's DGII line: `complete` when the file takes the record with every required fiscal field, downloaded or not, and `missing` when the line holds it back. A record that is not at the export stage has no `fiscal_data`. The two can differ: a purchase in another currency can be ready while the 606 holds it. Filtros has no Datos fiscales group; Revisar in the export dialog selects `fiscal_data: missing`. Download history does not set either fact. Old views that name review stages still load, and Registros drops the stages.
 
 Emisor or Cliente options follow the selected tab across all dates. Each tax identity has one name from the latest report date with a nonempty name, stable row ID ascending on ties, undated last. The tax identity is the fallback when no name exists. Its chip shows only the count, for example Emisor · 3. Selecting all options clears the filter.
 

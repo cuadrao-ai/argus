@@ -12,7 +12,7 @@ leases for the next boot's sweep.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from loguru import logger
@@ -24,12 +24,14 @@ from argus.domain.ingestion.documents.config import (
     load_document_extraction_settings,
 )
 from argus.domain.ingestion.documents.jobs import (
+    LandingPasses,
     PreparationJobs,
     hold_back,
     run_attempt,
     sweep_forever,
 )
 from argus.domain.ingestion.documents.service import DocumentsService
+from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.observability.envelope import capture_exception
 
 POLL_SECONDS = 1.0
@@ -42,38 +44,78 @@ class DocumentWorker:
         settings: DocumentJobSettings,
         upkeep: Callable[[], object] | None = None,
         scheduled_upkeep: Callable[[], datetime | None] | None = None,
+        *,
+        wake: DocumentWake | None = None,
+        land: Callable[[], object] | None = None,
+        download: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self.service, self.settings, self.upkeep = service, settings, upkeep
         self.scheduled_upkeep = scheduled_upkeep
+        self.wake = wake
+        #: Lands the assigned files that wait: asked for at the start and on
+        #: each notification, never on a timer of its own.
+        self.landings = (
+            LandingPasses(land, download=download) if land is not None else None
+        )
         self.reads: set[asyncio.Task[str]] = set()
 
     async def run(self, stop: asyncio.Event) -> None:
         jobs = PreparationJobs(self.service)
+        if self.landings is not None:
+            # A notification sent while no worker listened is lost.
+            self.landings.wanted.set()
         sweeper = asyncio.create_task(
-            sweep_forever(jobs, self.settings.sweep_seconds, self.upkeep, self.scheduled_upkeep)
+            sweep_forever(
+                jobs,
+                self.settings.sweep_seconds,
+                self.upkeep,
+                self.scheduled_upkeep,
+                self.landings,
+            )
         )
         logger.info("Document worker started max_reads={}", self.settings.max_reads)
         delay = POLL_SECONDS
         try:
             while not stop.is_set():
+                if self.wake is not None:
+                    self.wake.arm()
                 found = await self._pull(stop)
                 if found or self.reads:
                     delay = POLL_SECONDS
-                await self._nap(stop, delay)
+                if await self._nap(stop, delay) and self.landings is not None:
+                    self.landings.wanted.set()
                 delay = min(delay * 2, self.settings.idle_poll_seconds)
         finally:
+            if self.wake is not None:
+                await self.wake.close()
             sweeper.cancel()
-            # Joins a sweep still on its thread. Waiting, not awaiting, so a
-            # cancel of this loop is never mistaken for the sweeper's own.
+            # Waiting, not awaiting, so a cancel of this loop is never mistaken
+            # for the sweeper's own.
             await asyncio.wait({sweeper})
         await self._drain()
 
-    async def _nap(self, stop: asyncio.Event, seconds: float) -> None:
-        waiting = asyncio.ensure_future(stop.wait())
+    async def _nap(self, stop: asyncio.Event, seconds: float) -> bool:
+        """Whether a notification ended the wait."""
+        waiting = {asyncio.create_task(stop.wait())}
+        signal, woken = None, False
+        # A landing needs no read slot, so a worker that lands always listens.
+        if self.wake is not None and (
+            self.landings is not None or len(self.reads) < self.settings.max_reads
+        ):
+            signal = asyncio.create_task(self.wake.notified.wait())
+            waiting.add(signal)
         try:
-            await asyncio.wait({waiting}, timeout=seconds)
+            done, _ = await asyncio.wait(
+                waiting, timeout=seconds, return_when=asyncio.FIRST_COMPLETED
+            )
+            woken = signal in done and self.wake is not None
+            if woken:
+                self.wake.notified.clear()
         finally:
-            waiting.cancel()
+            for task in waiting:
+                task.cancel()
+            await asyncio.gather(*waiting, return_exceptions=True)
+        return woken
 
     async def _pull(self, stop: asyncio.Event) -> bool:
         # As in the sweep: with extraction off a queued read neither runs nor fails.

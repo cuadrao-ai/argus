@@ -17,13 +17,14 @@ from argus.domain.business.actions.dossier import (
     review_questions,
     workflow_blockers,
 )
-from argus.domain.business.actions.fiscal import repeated_comprobantes
+from argus.domain.business.actions.fiscal import repeat, repeated_comprobantes
 from argus.domain.business.actions.refunds import refund_shaped
 from argus.domain.business.annotations import OWN_SOURCE_SQL
 from argus.domain.business.bandeja_group import (
     READ_HELD,
     DraftStanding,
     ReadState,
+    Repeat,
     listo_reason,
     upload_year,
 )
@@ -179,7 +180,7 @@ def draft_standing(
     blocked: Sequence[Blocker],
     flags: tuple[ReviewFlag, ...],
     read: ReadState,
-    repeated: bool,
+    repeated: Repeat | None,
     uploaded: int | None,
     every_gap: bool,
     document_parent: bool = False,
@@ -204,7 +205,7 @@ def _standing(
     blocked: Sequence[Blocker],
     flags: tuple[ReviewFlag, ...],
     read: ReadState,
-    repeated: bool,
+    repeated: Repeat | None,
     uploaded: int | None,
     document_parent: bool = False,
 ) -> DraftStanding:
@@ -320,7 +321,7 @@ def draft_standings(
                 witness=NumberWitness(qr=resolution.dgii_qr, read=read.number),
             ),
             read=read.state,
-            repeated=draft_id in repeated,
+            repeated=repeat(repeated.get(draft_id, ())),
             uploaded=uploaded.get(draft_id),
             document_parent=read.document_parent,
         )

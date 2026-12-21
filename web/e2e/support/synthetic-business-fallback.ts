@@ -2,7 +2,7 @@ import type { Request } from "@playwright/test";
 import { createFixtureBusinessDataSource } from "../../components/business-app/fixture-data";
 import { BUSINESS_GUIDE_CARD_IDS } from "../../lib/business-guide-api";
 import type { RegistryAnswer } from "../../lib/business-dgii";
-import { reportAnswerSchema, reportRequestSchema } from "../../lib/business-reports-api";
+import { reportRequestSchema } from "../../lib/business-reports-api";
 import { monthCloseWire } from "./month-close-wire";
 import recordedAnswer from "../../test-fixtures/records-default-report-answer.json";
 
@@ -50,34 +50,12 @@ export async function fulfillSyntheticBusinessFallback(
     if (method !== "POST" || url.search) throw new Error("Synthetic reports/query requires POST without query parameters");
     const report = reportRequestSchema.parse(request.postDataJSON());
     if (report.filters.period.kind !== "all" || report.sort !== "date_desc") throw new Error("Synthetic reports/query supports only all periods and date_desc");
-    return route.fulfill({ json: reportAnswerSchema.parse({
+    return route.fulfill({ json: {
+      ...recordedAnswer,
       presentation: report.schema_version === 2 ? report.presentation ?? recordedAnswer.presentation : recordedAnswer.presentation,
-      default_presentation: recordedAnswer.default_presentation,
-      columns: recordedAnswer.columns,
-      items: [],
-      overview: { not_ready: 0, needs_review: 0, needs_fiscal_data: 0, ready_for_export: 0 },
-      effective_sort: "date_desc",
-      sort_unavailable_reason: null,
-      matching_count: 0,
       page: report.page,
       page_size: report.page_size,
-      page_count: 0,
-      totals: [],
-      fingerprint: "0".repeat(64),
-      captured_at: "2026-10-21T17:45:00Z",
-      resolved_period: { from_date: null, to_date: null, calendar: "America/Santo_Domingo" },
-      excluded_unknown_dates: 0,
-      excluded_personal: { income: 0, expense: 0 },
-      counterparties: [],
-      categories: [],
-      expense_types: recordedAnswer.expense_types,
-      coverage_notes: [
-        "records_only_evidence_separate",
-        "legal_cancellation_coverage_unavailable",
-        "source_document_subtype_may_be_unknown",
-        "counterparty_identity_requires_explicit_tax_id",
-      ],
-    }) });
+    } });
   }
 
   const source = context.source ?? createFixtureBusinessDataSource({ receiptReading: { can_change: false } });

@@ -1,20 +1,20 @@
-import type { TFunction } from "i18next";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import { recordGone } from "@/lib/failure-screen";
 import type { BusinessDataSource } from "../business-data";
-import { showToast } from "../foundation/toasts";
-
-export function showRecordGone(t: TFunction): void {
-  showToast({ kind: "info", text: t("business.review.gone") });
-}
+import type { GoneAnswer } from "../foundation/toast-outcomes";
 
 type DossierRead = Pick<BusinessDataSource, "dossier">;
 
-export function readAfterConflict(source: DossierRead, draftId: string): Promise<BusinessDossier | "deleted" | null> {
-  return source.dossier(draftId).then((fresh) => (fresh.deleted ? "deleted" : fresh), (error: unknown) => (recordGone(error) ? "deleted" : null));
+export function readAfterConflict(source: DossierRead, draftId: string): Promise<BusinessDossier | GoneAnswer | null> {
+  return source.dossier(draftId).then(
+    (document) => document.draft_id !== draftId ? null : document.deleted ? { document: { draft_id: document.draft_id, deleted: true }, draftId } : document,
+    (error: unknown) => recordGone(error) ? { error } : null,
+  );
 }
 
-export async function deletedSince(source: DossierRead, draftId: string, error: unknown): Promise<boolean> {
-  if (recordGone(error)) return true;
-  return (error as { code?: string } | null)?.code === "stale_version" && (await readAfterConflict(source, draftId)) === "deleted";
+export async function deletedSince(source: DossierRead, draftId: string, error: unknown): Promise<GoneAnswer | null> {
+  if (recordGone(error)) return { error };
+  if ((error as { code?: string } | null)?.code !== "stale_version") return null;
+  const answer = await readAfterConflict(source, draftId);
+  return answer && !("draft_id" in answer) ? answer : null;
 }

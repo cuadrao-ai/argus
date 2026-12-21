@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
+from functools import lru_cache
+
+from loguru import logger
 
 from argus.domain.business import fiscal_identity
 from argus.domain.business.contracts.dgii import (
@@ -18,7 +21,7 @@ from argus.domain.business.dgii_validation import (
     fact_value,
     is_credit,
 )
-from argus.domain.business.document_type import PURCHASE, direction
+from argus.domain.business.document_type import PURCHASE, SALE, direction
 from argus.domain.business.fiscal_identity import (
     identity_digits,
     ncf_kind,
@@ -71,9 +74,11 @@ ISSUE_REASON = {
     ("fiscal_declaration_missing", "declaration"): "expense_type_missing",
     ("fiscal_fact_required", "category"): "expense_type_missing",
     ("fiscal_fact_required", "income_type"): "income_type_missing",
+    ("fiscal_fact_required", "itbis"): "missing_itbis",
     ("fiscal_identity_required", "rnc"): "invalid_rnc",
     ("fiscal_identity_length", "rnc"): "invalid_rnc",
     ("fiscal_b01_rnc_required", "rnc"): "missing_rnc",
+    ("fiscal_sale_client_required", "rnc"): "missing_rnc",
     ("fiscal_identity_check_digit", "rnc"): "invalid_rnc",
     ("fiscal_ncf_malformed", "ncf"): "invalid_ncf",
     ("fiscal_ncf_unsupported", "ncf"): "invalid_ncf",
@@ -86,7 +91,12 @@ ISSUE_REASON = {
     ("fiscal_duplicate_document", "ncf"): "duplicate_document",
     ("fiscal_supplier_must_match_filer", "rnc"): "own_rnc_required",
     ("fiscal_billed_amount_must_be_positive", "billed_amount"): "billed_amount_zero",
+    ("fiscal_split_over_net", "billed_amount"): "fiscal_split_over_net",
+    ("fiscal_split_under_net", "billed_amount"): "fiscal_split_under_net",
+    ("fiscal_invoice_total_conflict", "amount"): "amounts_mismatch",
+    ("fiscal_payment_total_conflict", "cash"): "amounts_mismatch",
     ("fiscal_itbis_cost_exceeds_tax", "itbis_cost"): "itbis_cost_over_itbis",
+    ("fiscal_itbis_exceeds_billed_amount", "billed_amount"): "itbis_over_limit",
     ("fiscal_payment_date_after_period", "paid_on"): "payment_after_month",
     ("fiscal_credit_settlement_required", "purchase_activity_id"): "credit_note_reference",
     ("fiscal_credit_reference_conflict", "modified_ncf"): "credit_note_reference",
@@ -113,16 +123,34 @@ PAYMENT_FORM_ISSUES = frozenset(
 )
 
 
+@lru_cache(maxsize=128)
+def _warn_unnamed(code: str, field: str | None) -> None:
+    logger.warning("Unmapped fiscal issue {} on {}: {}", code, field, DETAIL_MISSING)
+
+
 def missing_items(record: FiscalRecord, issues: list[dict]) -> tuple[str, ...]:
     """Every named fix the record needs, in the registry's order, or DETAIL_MISSING."""
     absent = identity_digits(fact_value(record, "rnc")) is None
-    found = [
-        issue.get("message_key") or ISSUE_REASON.get((issue["code"], issue["field"]))
-        for issue in issues
-    ]
-    found = [
-        "missing_rnc" if code == "invalid_rnc" and absent else code for code in found
-    ]
+    side = direction(record.document_type)
+    found = set()
+    for issue in issues:
+        pair = issue["code"], issue["field"]
+        if pair == ("fiscal_declaration_missing", "declaration") and side is SALE:
+            pair = "fiscal_fact_required", "income_type"
+        key = issue.get("message_key") or ISSUE_REASON.get(pair)
+        if side is PURCHASE and key in {
+            "amounts_mismatch", "missing_itbis",
+        }:
+            # Keep the 606's existing reasons for these shared issue pairs.
+            key = None
+        if pair == ("fiscal_payment_total_conflict", "cash") and (
+            "payment_method_missing" in unanswered(record)
+        ):
+            key = "payment_method_missing"
+        if key not in REASONS:
+            _warn_unnamed(issue["code"], issue["field"])
+            continue
+        found.add("missing_rnc" if key == "invalid_rnc" and absent else key)
     known = tuple(code for code in REASONS if code in found)
     return known or (DETAIL_MISSING,)
 

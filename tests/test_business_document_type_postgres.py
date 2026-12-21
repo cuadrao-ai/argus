@@ -710,10 +710,7 @@ def test_a_draft_saved_with_two_answers_is_held_until_one_is_chosen(
         json={"version": held["version"], "action": "record_income"},
         headers=_headers(web),
     )
-    assert (refused.status_code, refused.json()["code"]) == (
-        422,
-        "activity_kind_unsupported",
-    )
+    assert (refused.status_code, refused.json()["code"]) == (422, "not_listo")
 
     chosen = _review(
         web, draft, {"facts": {"kind": {"state": "known", "value": "income"}}}
@@ -747,10 +744,7 @@ def test_an_unrelated_review_leaves_a_held_draft_held(web) -> None:  # noqa: ANN
     assert held["facts"]["counterparty"]["value"] == "PRÁCTICA otro"
     assert held["approval_available"] is False
     refused = _approve_status(web, draft, held["version"])
-    assert (refused.status_code, refused.json()["code"]) == (
-        422,
-        "activity_kind_unsupported",
-    )
+    assert (refused.status_code, refused.json()["code"]) == (422, "not_listo")
 
     named = _review(web, draft, {"document_type": "recibo"})
     assert named.status_code == 200, named.text

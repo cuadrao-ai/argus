@@ -20,25 +20,30 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
+import httpx
+from argus.api.whatsapp import build_whatsapp_intake
 from argus.domain.business.actions.document_purge import DocumentExpiry
-from argus.domain.connection_budget import budget_for
+from argus.domain.connection_budget import budget_for, document_listener_url
 from argus.domain.db_timing import TimedConnectionPool
 from argus.domain.ingestion.documents.config import load_document_job_settings
+from argus.domain.ingestion.documents.wake import DocumentWake
 from argus.domain.ingestion.documents.worker import DocumentWorker
-from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
+from argus.domain.ingestion.whatsapp.config import (
+    load_whatsapp_settings,
+    validate_whatsapp_startup,
+)
 from argus.domain.ingestion.whatsapp.document_step import FailureReplyUpkeep
 from argus.domain.ingestion.whatsapp.held import HeldFileExpiry
-from argus.domain.ingestion.whatsapp.reactions import (
-    PostgresReactions,
-    SavedFiles,
-    file_state,
-)
+from argus.domain.ingestion.whatsapp.landing import land_owed
+from argus.domain.ingestion.whatsapp.reactions import PostgresReactions
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
+from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
 from argus.log_sink import configure_logging
 from loguru import logger
 
 from workflows.document_job import postgres_documents_service, storage_source_objects
+from workflows.held_recheck import HeldRecheck
 from workflows.read_resume import ReadResume
 
 
@@ -124,6 +129,10 @@ async def serve() -> None:
     for signum in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signum, stop.set)
     database_url = require_database_url()
+    listener_url = document_listener_url(database_url)
+    wake = DocumentWake(listener_url) if listener_url is not None else None
+    if wake is None:
+        logger.warning("No document listener session endpoint; polling continues")
     with TimedConnectionPool(
         database_url, budget_for(database_url).worker(settings.max_reads)
     ) as pool:
@@ -135,13 +144,65 @@ async def serve() -> None:
             every=timedelta(seconds=settings.purge_every_seconds),
             clock=service.hub.clock,
         )
-        replies = FailureReplyUpkeep(
-            PostgresReplyGroups(pool),
-            clock=service.hub.clock,
-            reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
+        whatsapp = load_whatsapp_settings()
+        landing = whatsapp.intake_ready
+        replies = (
+            FailureReplyUpkeep(
+                PostgresReplyGroups(pool),
+                clock=service.hub.clock,
+                reactions=PostgresReactions(pool),
+            )
+            if landing
+            else None
         )
-        upkeep = in_turn(purge_pass.tick, ReadResume(service).tick, replies.cleanup)
-        await DocumentWorker(service, settings, upkeep, scheduled_upkeep=replies.send_due).run(stop)
+        async with httpx.AsyncClient() as client:
+            intake = (
+                build_whatsapp_intake(
+                    whatsapp,
+                    documents=service,
+                    store=PostgresWhatsAppStore(pool),
+                    client=client,
+                    box=whatsapp.sealing_box,
+                )
+                if landing
+                and whatsapp.access_token
+                and whatsapp.sender_key
+                and whatsapp.phone_number_id
+                else None
+            )
+
+            def download_due() -> None:
+                assert worker.landings is not None
+                loop.call_soon_threadsafe(worker.landings.download_wanted.set)
+
+            async def download() -> bool:
+                assert intake is not None
+                return bool(await intake.download_due(limit=8, budget_seconds=45))
+
+            passes = [purge_pass.tick, ReadResume(service).tick]
+            if replies is not None:
+                passes += [
+                    replies.cleanup,
+                    HeldRecheck(service, download_due if intake is not None else None).tick,
+                ]
+            upkeep = in_turn(*passes)
+            worker = DocumentWorker(
+                service,
+                settings,
+                upkeep,
+                scheduled_upkeep=replies.send_due if replies is not None else None,
+                wake=wake,
+                land=partial(
+                    land_owed,
+                    service,
+                    download_due=download_due if intake is not None else None,
+                    reaction_due=replies.react_due if replies is not None and whatsapp.replies_ready else None,
+                )
+                if landing
+                else None,
+                download=download if intake is not None else None,
+            )
+            await worker.run(stop)
 
 
 def main() -> None:

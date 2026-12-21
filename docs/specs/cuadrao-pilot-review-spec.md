@@ -29,11 +29,20 @@ See [Receipt detail](../../.agent/designs/cuadrao-business-app/DESIGN.md#receipt
 
 Approval confirms that the read is right and that the record counts. It needs no 606 data, no account and no payment answer. Parte del negocio does not block. The server accepts 606 data after approval, and an export freezes nothing: 606 data, the Personal mark and the 606 answer stay editable, and the next export carries the change. The founder accepts that the app and a filed TXT can differ (2026-11-02). The RNC status and list date are saved on the record at approval.
 
+Editing Servicios or Bienes leaves Montos alone. The last side saved wins,
+and the other follows Subtotal less Descuento and the saved side. A full-net
+entry leaves the other side at zero. An over-net entry is refused; a later
+Montos change that causes an overage leaves a named reason instead. Historial
+shows the linked change. A purchase's Total mismatch is still a warning, not
+a 606 blocker by itself. The 606 carries the saved fiscal amounts, not the
+receipt Total. Sales keep their exact 607 check. Read values keep their
+precision; the 606 rounds money to cents, half up, when writing the file.
+
 Payment is a separate, optional step. An approved purchase or sale is pendiente until a person marks it paid or collected, with a method. No account is needed. Forma de pago stays blank until a person or the receipt sets it, and month close lists it as missing. Cuadrao never fills it with a default.
 
 ## Month close
 
-It lives in Registros, as a monthly step. It lists what is missing for the 606, and the owner can fill many rows at once. Inicio shows one reminder that opens this view. A foreign-currency line keeps today's behavior until José tells us how he declares it.
+It lives in Registros, as a monthly step. It lists what is missing for the 606, and the owner can fill many rows at once. Inicio shows one reminder that opens this view. A foreign-currency line waits for a rate even when all its data is complete; the current 606 does not convert it.
 
 ## DGII list
 
@@ -56,7 +65,9 @@ José is an accountant who runs client Businesses. For the one pilot client, Jos
 - **Empty:** reuse the existing art, with text for an empty Listos and an empty Por resolver.
 - **Loading:** the skeleton follows the final columns and the Listos checkboxes.
 - **Offline:** the existing connection banner shows in the Business app.
-- **Failure:** every failure shows what was refused, a `Ref.`, and a way out.
+- **Failure:** a refused value with a named reason shows only that reason and
+Cancelar, with no `Ref.` or support line. Other failure states follow the
+[Business design guide](../../.agent/designs/cuadrao-business-app/DESIGN.md#errors).
 
 ### Session and identity recovery
 

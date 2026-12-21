@@ -102,6 +102,11 @@ def pending_receipt_duplicates_for(
     }
 
 
+def _same_comprobante(tx: ActionTransaction, event: ImportEvent, other: ImportEvent) -> bool:
+    twins = repeated_comprobantes(tx, [event]).get(UUID(event.id), ())
+    return any(twin.id == UUID(other.id) for twin in twins)
+
+
 def _other_at(tx: ActionTransaction, request: ResolveDuplicate) -> ImportEvent:
     """The other draft the request names, at the version the person saw."""
 
@@ -158,9 +163,9 @@ def _delete_as_duplicate(
         tx, ExistingDraft(draft_id=draft_id, version=request.version)
     )
     other = _other_at(tx, request)
-    if UUID(other.id) not in repeated_comprobantes(tx, [event]).get(
-        draft_id, ()
-    ) and not _read_pair(tx, event, other, source_signature):
+    if not _same_comprobante(tx, event, other) and not _read_pair(
+        tx, event, other, source_signature
+    ):
         raise ActionError("invalid_input", "duplicate_pair_not_available")
     return document_deletion.delete(tx, draft_id, key, "duplicate")
 
@@ -224,7 +229,7 @@ def _keep_as_different(
         tx, ExistingDraft(draft_id=draft_id, version=request.version)
     )
     other = _other_at(tx, request)
-    if UUID(other.id) in repeated_comprobantes(tx, [event]).get(draft_id, ()):
+    if _same_comprobante(tx, event, other):
         # One comprobante can be approved only once, for purchases and sales.
         raise ActionError("invalid_input", "duplicate_same_comprobante")
     if not _read_pair(tx, event, other, source_signature):

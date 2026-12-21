@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from importlib.resources import files
 from typing import Literal
 
-#: The locale block that holds the words Registros shows and its file writes.
+#: The default locale block for Registros reasons.
 REGISTROS_WORDS = "business.transactions.layout.workflow.missing"
 _DOSSIER_WORDS = "business.dossier.gap"
 _DOSSIER_PLACEHOLDER_WORDS = "business.dossier.placeholder.gap"
@@ -29,6 +29,7 @@ class MissingReason:
     field: str | None
     #: Locale path of the words, the same in every language.
     words: str
+    bandeja_only: bool = False
 
 
 def _registros(code: str, field: str | None) -> MissingReason:
@@ -36,7 +37,7 @@ def _registros(code: str, field: str | None) -> MissingReason:
 
 
 def _bandeja(code: str, field: str | None, block: str) -> MissingReason:
-    return MissingReason(code, field, f"{block}.{code}.title")
+    return MissingReason(code, field, f"{block}.{code}.title", bandeja_only=True)
 
 
 REASONS: dict[str, MissingReason] = {
@@ -49,11 +50,21 @@ REASONS: dict[str, MissingReason] = {
         _registros("invalid_ncf", "ncf"),
         _registros("missing_date", "occurred_on"),
         _registros("missing_ncf", "ncf"),
+        MissingReason(
+            "missing_itbis", "itbis", f"{_DOSSIER_PLACEHOLDER_WORDS}.missing_itbis.title",
+        ),
         _registros("payment_method_missing", "payment_method"),
         _registros("payment_date_missing", "paid_on"),
         _registros("duplicate_document", "ncf"),
         _registros("own_rnc_required", "rnc"),
         _registros("billed_amount_zero", "billed_amount"),
+        _registros("fiscal_split_over_net", "billed_amount"),
+        MissingReason(
+            "fiscal_split_under_net",
+            "billed_amount",
+            "business.dossier.confirm.placeholder.amounts_mismatch",
+        ),
+        _registros("amounts_mismatch", "amount"),
         _registros("itbis_cost_over_itbis", "itbis_cost"),
         _registros("payment_after_month", "paid_on"),
         _registros("credit_note_reference", "modified_ncf"),
@@ -86,7 +97,6 @@ REASONS: dict[str, MissingReason] = {
         _bandeja("missing_currency", "currency", _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("sin_comprobante", "ncf", _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("ecf_check_failed", "ncf", _DOSSIER_PLACEHOLDER_WORDS),
-        _bandeja("missing_itbis", "itbis", _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("review_flag", None, _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("blocked", None, _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("unverified_sender", None, _DOSSIER_PLACEHOLDER_WORDS),
@@ -112,4 +122,4 @@ _FILE_WORDS = json.loads(
 def words(code: str, locale: Literal["es-419", "en"]) -> str:
     """The Registros words of a reason, as the locale holds them."""
 
-    return _FILE_WORDS[locale][REGISTROS_WORDS][code]
+    return _FILE_WORDS[locale][REASONS[code].words]

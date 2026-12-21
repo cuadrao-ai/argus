@@ -186,6 +186,11 @@ def get_dossier(
     "/{draft_id}/review",
     response_model=BusinessDossier,
     responses={409: _ACTION_CONFLICT},
+    description=(
+        "A typed 606 side above the net after discount returns 422 `fiscal_split_over_net`. "
+        "If a later amount edit puts the split over the net, the record carries "
+        "the same missing reason on `billed_amount`."
+    ),
 )
 def review_draft(
     request: Request,

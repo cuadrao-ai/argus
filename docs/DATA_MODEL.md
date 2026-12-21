@@ -1858,12 +1858,27 @@ Personal uploads with `financial_source_connections.owner_space_id` null:
 - `whatsapp_held_files`: `id`, `user_id`, captured `sender_link_id`, unique
   32-byte `provider_message_key`, `connection_id`, `reason`, `state`,
   `assigned_space_id`, `assigned_connection_id`, `held_at` and `settled_at`.
-  This row owns state (`held`, `assigned`, `expired`) and reason (`no_buyer_rnc`,
-  `no_match`, `two_matches`, `no_eligible_business`, `held_read_cap`, `read_failed`).
+  This row owns state (`pending`, `held`, `assigned`, `expired`) and reason (`no_buyer_rnc`,
+  `no_match`, `two_matches`, `no_eligible_business`, `held_read_cap`, `read_failed`,
+  or `matched` for direct placement). Pending has no reason or `held_at`.
+  `settled_at` is null exactly while pending or held. `held_at` is the start
+  of the current hold, not the upload time; a file assigned directly need
+  never have been held. Only held rows are eligible for expiry.
   Captured message and connection identifiers survive expiry as tombstones;
   they are not foreign keys. Identical bytes can have multiple message rows
   sharing one Personal draft. `resolution.whatsapp_held` is immutable provenance,
   not a second state or reason.
+  No column says whether an assigned file has landed in its Business. A manual
+  assignment stages the Business file that `assigned_connection_id` names: draft
+  status `queued`, `source_available` false and no `preparation_job`. The
+  document worker owes the landing while that file is live and still staged
+  (`OWED` in `src/argus/domain/ingestion/whatsapp/held.py`, built on `STAGED`
+  in `documents/store_postgres.py`). The landing's commit ends the staged
+  state, so no second mark exists. No time limit ends it: the worker tries an
+  owed landing again on each pass until it commits. The worker finds staged
+  files through `financial_document_extractions_pending_idx`.
+  Every read of this table names its columns (`_COLUMNS` in `held.py`). A
+  migration can add a column before the code that uses it is deployed.
 - `whatsapp_held_read_usage`: primary key `(user_id, day)`, with nonnegative
   `reads`. `business_day` owns the Santo Domingo day. `read_budget.py` owns the
   counter and `hand_over`: one transaction uses the existing Business
@@ -1883,14 +1898,13 @@ the worker's purge pass. `PURGE_AFTER` remains the only retention age.
 
 The bell's notice for these files keeps one read mark per person (migration
 `20261130071407_whatsapp_held_notice_reads.sql`). `whatsapp_held_notice_reads`
-has `user_id` as primary key, cascading from `auth.users`, and `run_id`, the
-newest waiting held file the person has read. The column keeps the name from
-when it held the run's first file. `run_id` is not a foreign key. One write
-moves the mark forward only, by `held_at` then `id` in `whatsapp_held_files`:
-a late reading of an older file changes nothing, and a mark that names no held
-row gives way. The bell
-derives the run, its count and whether a file arrived after that reading from
-`whatsapp_held_files`, and stores only this mark. Server-only: RLS enabled
+has `user_id` as primary key, cascading from `auth.users`. Migration
+`20261219043605_whatsapp_file_state.sql` copies each existing mark's held time
+into `run_held_at`. The mark owns its position: `run_held_at` and `run_id`,
+the observed hold time and ID of the newest file the person read. Neither
+depends on the file remaining held or present. Only a newer position can
+replace it. The live run and count still come from `whatsapp_held_files`.
+Server-only: RLS enabled
 with an own-rows SELECT policy, and every client grant revoked. Proven by
 `tests/test_business_notifications_held_files_postgres.py`.
 Expiry and assignment share owner, source and held-row locks. Expiry rejects
@@ -1927,18 +1941,28 @@ and identifies the person who linked the number.
   `status` (`received`, `linked`, `rejected`, `captured`, `failed`),
   `connection_id` (the captured document's statement connection), `error_code`,
   `claim_until`, `received_at` and `updated_at`. Linked, rejected and captured
-  are final. A received row whose claim lapsed, or a failed row, is reclaimed by
-  a redelivery of the same message. The webhook renews its lease during the
-  bounded save. Only the holder of the current lease can settle the claim.
+  are final. A received row without a download envelope whose claim lapsed
+  can be reclaimed on redelivery. Once an envelope commits, redelivery cannot
+  reclaim the row. Only the holder of the current lease can settle the claim.
   A captured document retains the active `sender_link_id` from settlement.
   Pre-W4 captures use the signed sender hash and the person's link active at
   settlement. A historical capture with no provable link stays unattributed.
   The captured row points to the draft in `financial_document_extractions`.
   If the file is eligible for a read, the bound read job and the captured
   claim become visible in the same transaction.
-  Claims store no recovery payload. The platform retries an unfinished delivery
-  after its lease expires. When an account is erased, a link referenced by a
-  surviving document retains only its last four digits as contact information.
+  `download_envelope` holds the media ID, MIME type, file name, caption,
+  provider message ID, sender number, sent time and sender link ID, sealed
+  against the message key. `download_due_at` and `download_attempts` schedule
+  worker retries. A partial index covers owed work, ordered by due time and
+  message key. A linked media rejection may keep an envelope with only the
+  fields needed to mark it as read; it stays rejected, and clearing that work
+  spends no download attempt. Download work otherwise belongs only to received
+  or failed rows. Settling a row clears its download work. Intake off keeps
+  owed work sealed.
+  When it is turned on again, the worker drains overdue rows in bounded
+  batches and clears work past the 24-hour window without fetching. Account erasure deletes owed rows even
+  if a surviving document keeps the masked link. That link retains only its
+  last four digits as contact information.
   The revoked link and the receipt lose the person and sender hash. Removing
   the last such document removes the masked link.
 
@@ -1957,8 +1981,10 @@ Migrations `20261128052939_whatsapp_outcome_replies.sql` and
 - `whatsapp_inbound_messages.reply_group_id` records each file’s membership before download.
   It survives consumption of the group, so a late save or redelivery cannot create another reply.
   A failed settlement releases its own claim and stays retryable without a receipt.
-  The capture transaction records `capture_duplicate`. The worker reads the saved connection,
-  extraction, held-file state and current Business grants to compose the summary.
+  Capture or a read-time repeat records `capture_duplicate`. For saved files,
+  the worker uses that mark, then the held-file state, to count the outcomes.
+  It reads the extraction only for a reading-limit code and the current
+  Business grants to show permitted names.
 - `whatsapp_reply_attempts` reserves a dispatch. Its `member_count` covers the group.
   A null `day` permits a summary without a daily failure charge. A known drop releases its
   reservation. An uncertain send retains its charge and is never replayed automatically.
@@ -1972,27 +1998,26 @@ backfills `reply_group_id` from the first migration’s temporary `member_keys` 
 
 ### WhatsApp file reactions (#2562)
 
-Migration `20261129220223_whatsapp_file_reactions.sql` adds four columns to
-`whatsapp_inbound_messages`. Only a newly saved file (`captured`, not
-`capture_duplicate`) uses them.
+Migrations `20261129220223_whatsapp_file_reactions.sql` and
+`20261220180246_whatsapp_state_signals.sql` extend `whatsapp_inbound_messages`.
 
-- `reaction_envelope` holds the sealed reply sample (sender, message id, file label) that a
-  reaction answers. `reaction_window_ends_at` is the end of the 24-hour service window. The
-  capture transaction sets both. Both are erased when ✅ is shown, when Graph refuses the
-  request itself (codes 100, 131008, 131009, 131051), or by the document worker once the
-  window or the sender link ends. Any other send failure, throttling included, is retried.
-  The worker's hourly cleanup runs while intake is on, as the reply groups' cleanup does.
-- `reaction` is the reaction WhatsApp accepted: null, `👀` or `✅`. It only moves forward.
-- `reaction_due_at` is the claim that one sender holds for 60 seconds, and then the next time
-  the document worker checks the file. A file being read is checked every minute. A file that
-  the read limit holds is checked every ten minutes.
+- `reaction_envelope` holds the sealed reply sample for a captured file.
+  `reaction_window_ends_at` holds the 24-hour cutoff. Both are erased when
+  the final reaction or repeat removal is sent, when the transport permanently
+  refuses it, or when the sender link or service window ends.
+- `reaction` is null, 👀, 📌 or ✅. It normally advances in that order.
+  A captured repeat that still has an envelope requests removal even if no
+  reaction was confirmed.
+- `reaction_due_at` schedules the next attempt. `reaction_lease_until` fences
+  one sender for 60 seconds. Pending and held files otherwise wait until
+  their window ends; the state-change trigger wakes the existing pass sooner
+  without rewriting a leased row. On release the worker rereads the state.
 
-`whatsapp_inbound_reaction_shape` keeps the envelope and window end together and limits
-them to newly saved files. The `forget_erased_whatsapp_reaction` trigger erases all three
-when account erasure drops a retained row's `sender_hash`. `whatsapp_inbound_reaction_due_idx`
-covers the files whose reaction can still change. The state that picks the reaction is
-`in_leyendo` in `bandeja_group.py` for a Business file and the held-file read for a file in
-Archivos sin negocio (`src/argus/domain/ingestion/whatsapp/reactions.py`).
+`whatsapp_inbound_reaction_shape` keeps the envelope and window together and
+allows a captured repeat to keep them until removal. The sender erasure
+trigger clears the envelope, its window, the next attempt and the lease.
+The existing due index covers only rows keeping an envelope. The reaction
+uses `whatsapp_held_files.state`, not the document draft or the Bandeja label.
 
 ### Notice nudges (#2913)
 
@@ -2009,7 +2034,7 @@ The message carries no notice data. The database defines the topic name
 
 | Table | Statements | Person nudged |
 | --- | --- | --- |
-| `whatsapp_held_files` | Insert, update | `user_id` |
+| `whatsapp_held_files` | Insert held; update that crosses into or out of held | `user_id` |
 | `whatsapp_held_notice_reads` | Insert, update | `user_id` |
 | `business_notifications` | Insert, update | `recipient_user_id` |
 | `business_access_invites` | Insert. Update that changes `revoked_at` or `accepted_at` | The invitation's addressee |
@@ -2759,8 +2784,13 @@ unknown.
 Gross `facts.amount` and recorded money are unchanged. The existing declaration
 JSON may carry a fiscal ITBIS override. `resolution.business.fiscal_overrides`
 records which fields no longer inherit from their source; null denotes older records
-whose override state must be interpreted from their saved declaration. The
-names are the keys of `amount_inheritance.INHERITANCE`, which now include
+whose override state must be interpreted from their saved declaration. A
+fiscal-side save keeps only the last saved side's override and writes its
+linked remainder (zero if the typed side uses the entire net, null if the
+remainder is unavailable or negative). A later Montos edit can make the typed
+side exceed the net without changing that override. The linked side change
+appears in Historial from the before/after revision, not a separate write or
+a new history kind. The names are the keys of `amount_inheritance.INHERITANCE`, which now include
 `id_type` and `modified_ncf`. A name in `amount_inheritance.SOURCE_OWNED`
 is never recorded: `legal_tip` once the record carries that fact, and
 `id_type` on any purchase. A save removes one an older save kept. No table,
@@ -2808,7 +2838,10 @@ action receipt in one transaction. A change to posted money facts advances
 the same activity's current revision in that transaction. A declaration-only
 change keeps its money revision. The event resolution records `accepted_edit_version`.
 Fiscal reports and exports use the latest posted facts and their source IDs,
-plus the current declaration. The original approval receipt continues to
+plus the current declaration. Export eligibility, Registros data
+completeness and whether the credit adjustment is known are derived on read,
+not stored as fiscal answers. Output rounding leaves the stored read decimal
+unchanged. The original approval receipt continues to
 identify the revision the approver accepted. Records accepted before
 in-place editing use the facts from their approval until corrected.
 

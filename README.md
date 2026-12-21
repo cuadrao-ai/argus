@@ -16,7 +16,9 @@ The personal iOS app is archived at tag `archive/ios-personal-2026-10-30` and br
    - A purchase is *pendiente* or *pagado*.
    - A sale is *pendiente* or *cobrado*.
    - The month-close view lists the sales still to collect and the ITBIS on sales already collected.
-5. **Export.** Approved records produce the 606 and 607 reports.
+5. **Export.** Eligible approved records produce the 606 and 607 reports.
+   A purchase Total mismatch still warns in review but does not by itself
+   keep the purchase out of the 606.
 
 ## Currencies
 

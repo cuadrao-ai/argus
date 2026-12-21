@@ -12,15 +12,17 @@ import json
 import sys
 from pathlib import Path
 
+from argus.domain.business.missing_reasons import REASONS
 from argus.domain.business.reporting_columns import COLUMN_LABELS, CURRENCY_LABEL
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCALES = ROOT / "web" / "public" / "locales"
 LANGUAGES = ("es-419", "en")
 TARGET = ROOT / "shared" / "cuadrao_shared" / "records_file_words.generated.json"
-#: Every column's name comes from the registry; these are the file's other words.
+#: Columns and missing reasons own their locale paths.
 PATHS = (
     *sorted(COLUMN_LABELS | {CURRENCY_LABEL}),
+    *sorted({reason.words for reason in REASONS.values() if not reason.bandeja_only}),
     "business.dgii.option.category",
     "business.dgii.option.payment_method",
     "business.dossier.standing.missing",
@@ -28,7 +30,6 @@ PATHS = (
     "business.export.form_no_aplica",
     "business.transactions.layout.overview.purchases",
     "business.transactions.layout.overview.sales",
-    "business.transactions.layout.workflow.missing",
     "business.transactions.layout.workflow.not_ready",
     "common.no",
     "common.yes",
@@ -48,6 +49,8 @@ def locale_words(language: str) -> dict[str, str | dict[str, str]]:
 
 def build() -> str:
     words = {language: locale_words(language) for language in LANGUAGES}
+    # A refused edit can name a reason the saved record does not yet have.
+    words["reason_paths"] = {code: reason.words for code, reason in REASONS.items()}
     return json.dumps(words, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 

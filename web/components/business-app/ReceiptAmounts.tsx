@@ -49,7 +49,7 @@ function CurrencyPicker({ currency, pick, flash }: { currency: string | null; pi
         {currency ?? t("business.terms.currency_choose")}
         {pick?.saving ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : pick ? <ChevronDown size={14} aria-hidden="true" /> : null}
       </button>
-      {open && pick ? <PickList label={label} value={currency ?? ""} options={pick.options.map((code) => ({ value: code, label: `${code} · ${currencyName(code, locale)}` }))} side="down" onChoose={choose} onLeave={(key) => { if (key === "Escape") trigger.current?.focus(); else setOpen(false); }} /> : null}
+      {open && pick ? <PickList label={label} value={currency ?? ""} options={pick.options.map((code) => ({ value: code, label: `${code} · ${currencyName(code, locale)}` }))} anchor={trigger} onChoose={choose} onLeave={(key) => { if (key === "Escape") trigger.current?.focus(); else setOpen(false); }} /> : null}
     </div>
   );
 }

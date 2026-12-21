@@ -311,9 +311,6 @@ def record_dispatch_preparation(
 ) -> None:
     """Record the owner binding and attempt using the service's database scope.
     ``read_refusal`` owns which drafts a read may be dispatched for."""
-    from uuid import UUID
-
-    from argus.domain.business.transactions import GrantImportStore
     from argus.domain.ingestion.documents.read_scope import read_refusal
     from argus.domain.owner_scope import space_id
 
@@ -323,6 +320,19 @@ def record_dispatch_preparation(
         )
     ):
         raise DocumentServiceError(refused)
+    bind_preparation(service, connection_id, scope=scope)
+    PreparationJobs(service).start(user_id=user_id, connection_id=connection_id)
+
+
+def bind_preparation(
+    service: DocumentsService, connection_id: str, *, scope: OwnerScope
+) -> None:
+    """Bind a Business receipt's read to the authority the service acts under."""
+    from uuid import UUID
+
+    from argus.domain.business.transactions import GrantImportStore
+    from argus.domain.owner_scope import space_id
+
     if space_id(scope) is not None and (
         service.business_actions is not None or service.business_preparation_required
     ):
@@ -332,7 +342,6 @@ def record_dispatch_preparation(
         service.business_actions.capture_attachment_preparation(
             imports.context, UUID(connection_id), target=None
         )
-    PreparationJobs(service).start(user_id=user_id, connection_id=connection_id)
 
 
 def release_unstarted(

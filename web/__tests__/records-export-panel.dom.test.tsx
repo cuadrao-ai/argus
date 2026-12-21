@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import DgiiRegistryTag from "@/components/business-app/DgiiRegistryTag";
-import { reportFiltersSchema, reportRequestSchema, type ReportRecord, type ReportRequest } from "@/lib/business-reports-api";
+import { dgiiFileFormSchema, reportFiltersSchema, reportRequestSchema, type ReportRecord, type ReportRequest } from "@/lib/business-reports-api";
 import { openRecordsExport, useRecordsExportRequested } from "@/components/business-app/transacciones/records-export-request";
 import { mountConnectedReport as mount, unmountConnectedReport as cleanup } from "./support/business-reports-connected";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
@@ -326,7 +326,7 @@ test("an old in-flight preview cannot replace the current version's answer", asy
 });
 
 test("the report's no-606 answer hides that option before and after the preview", async () => {
-  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_export_form: null }) });
+  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_file_form: null }) });
   const held = holdPreview();
   await page.click(exportButton());
   assert.ok(exportMode("dgii") === null);
@@ -335,14 +335,32 @@ test("the report's no-606 answer hides that option before and after the preview"
   assert.ok(exportMode("dgii") === null, "the preview is not an alternative source for the offer");
 });
 
-test("an older API without the offer field still shows its 606 after the preview", async () => {
-  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_export_form: undefined }) });
+test("an unknown fiscal form does not break the report and hides its card", async () => {
+  assert.equal(dgiiFileFormSchema.parse("608"), null);
+  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_file_form: dgiiFileFormSchema.parse("608") }) });
+  await open(page);
+  assert.ok(exportMode("dgii") === null);
+  assert.ok(Boolean(exportMode("table")));
+});
+
+test("the canonical purchase offer shows 606 before preview", async () => {
+  const page = await mount();
+  const held = holdPreview();
+  await page.click(exportButton());
+  assert.ok(exportMode("dgii") !== null);
+  held.release();
+  await page.settle(() => downloadButton()?.disabled === false);
+});
+
+test("the new client ignores a legacy-only 606 offer", async () => {
+  assert.equal(dgiiFileFormSchema.parse(undefined), null);
+  const page = await mount({ queryAnswer: (_, answer) => ({ ...answer, dgii_file_form: null, dgii_export_form: "606" }) });
   const held = holdPreview();
   await page.click(exportButton());
   assert.ok(exportMode("dgii") === null);
   held.release();
   await page.settle(() => downloadButton()?.disabled === false);
-  assert.ok(exportMode("dgii") !== null);
+  assert.ok(exportMode("dgii") === null);
 });
 
 test("a failed preview keeps options and the existing retry, without enabling download", async () => {
@@ -478,7 +496,7 @@ test("Descargar de nuevo saves the same file without another request", async () 
   await open(page);
   await page.click(downloadButton());
   await page.settle(() => page.downloads.length === 1);
-  assert.match(document.body.textContent!, /Listo\. Revisa tus descargas/);
+  assert.match(document.body.textContent!, /Listo\. Revisa tus descargas\./);
   await page.click(page.button("Descargar de nuevo"));
   assert.equal(page.downloads.length, 2);
   assert.equal(page.downloads[1], page.downloads[0]);
@@ -606,13 +624,13 @@ test("zero RNC warnings hide the notice in DGII mode", async () => {
   assert.ok(document.querySelector('[data-testid="records-export-rnc-notice"]') === null);
 });
 
-test("sales offer only Lo que ves and keep the table selected", async () => {
+test("sales offer Formato DGII 607 and Lo que ves and keep the table selected", async () => {
   const initial = reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"], currencies: ["DOP"] } });
   const page = await mount({ initial });
   await open(page);
   assert.match(dialogText(), /Exportar ventas/);
   assert.match(dialogText(), /Lo que ves/);
-  assert.ok(document.querySelector('[data-testid="records-export-mode-dgii"]') === null);
+  assert.match(dialogText(), /Formato DGII 607/);
   assert.ok(document.querySelector('[data-testid="records-export-dgii"]') === null);
   assert.equal(document.querySelector<HTMLInputElement>('[data-testid="records-export-mode-table"] input')!.checked, true);
   await page.click(downloadButton());

@@ -160,7 +160,7 @@ def _review(
         mutations.dossier, "log_changed_suggestions", lambda *args: None
     )
     monkeypatch.setattr(
-        mutations.dossier, "offered_suggestions", lambda *args: DeclarationSuggestions()
+        mutations.dossier, "offered_suggestions", lambda *args, **kwargs: DeclarationSuggestions()
     )
     if event is not None:
         monkeypatch.setattr(mutations, "event_at", lambda *args: event)
@@ -305,10 +305,10 @@ def test_approval_refuses_a_kind_the_type_does_not_admit(
 
     event = _event(document_type, _facts(PURCHASE_NCF, kind=kind))
     view = SimpleNamespace(
-        blockers=(),
-        parts=(),
+        approval_available=True,
+        listo_gaps=(),
+        confirmable=(),
         facts=_facts(PURCHASE_NCF, kind=kind),
-        bandeja_group=SimpleNamespace(group="listo"),
     )
     monkeypatch.setattr(approval.mutations, "event_at", lambda *args: event)
     monkeypatch.setattr(approval.dossier, "dossier", lambda *args: view)

@@ -11,14 +11,14 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Literal
 
 from loguru import logger
 from pydantic import ValidationError
 
 from argus.domain.business.authority import ActionError
-from argus.domain.business.contracts.dgii import PurchaseDeclaration
+from argus.domain.business.contracts.dgii import PurchaseDeclaration, to_cents
 from argus.domain.business.contracts.facts import (
     BusinessFacts,
     BusinessResolution,
@@ -130,9 +130,7 @@ def to_minor(text: str, currency: str) -> int:
     conversion.
     """
 
-    exponent = currency_exponent(currency)
-    quantum = Decimal(1).scaleb(-exponent)
-    rounded = Decimal(text).quantize(quantum, rounding=ROUND_HALF_UP)
+    rounded = to_cents(Decimal(text), digits=currency_exponent(currency))
     return parse_minor_units(format(rounded, "f"), currency)
 
 

@@ -70,15 +70,27 @@ def _preview(*, typed: dict, held: tuple = (), put_back: tuple = (), overrides: 
 
 @pytest.mark.parametrize(("change", "linked"), [
     ({"typed": {"goods_amount": "400.00"}, "held": ("goods_amount",)}, {"goods_amount": False, "services_amount": True, "paid_on": True, "itbis": True, "id_type": True}),
-    ({"typed": {"goods_amount": "400.00", "services_amount": "500.00"}, "held": ("goods_amount", "services_amount")}, {"goods_amount": False, "services_amount": False}),
     ({"typed": {"services_amount": "600.00"}, "held": ("services_amount",), "put_back": ("goods_amount",)}, {"goods_amount": True, "services_amount": True}),
     ({"typed": {}, "put_back": ("services_amount",), "overrides": ("goods_amount", "services_amount")}, {"goods_amount": True, "services_amount": True}),
     ({"typed": {"paid_on": links.DAY.replace(day=20)}, "held": ("paid_on",)}, {"paid_on": False, "goods_amount": True, "services_amount": True}),
-], ids=["one side typed", "both sides typed", "one side restored beside the other typed", "a saved split restored", "fecha pago typed"])
+], ids=["one side typed", "one side restored beside the other typed", "a saved split restored", "fecha pago typed"])
 def test_preview_links_follow_the_drafts_overrides_and_restores(change, linked):
     previewed = _preview(**change)
     assert {name: previewed[name].inherited for name in linked} == linked
     assert previewed["goods_amount"].value == "1000.00"
+
+
+@pytest.mark.parametrize("first,last,rest", [
+    ("goods_amount", "services_amount", "500.00"),
+    ("services_amount", "goods_amount", "600.00"),
+])
+def test_only_the_last_override_holds_a_side_apart(first, last, rest):
+    links = _preview(
+        typed={"goods_amount": "400.00", "services_amount": "500.00"}, held=(first, last)
+    )
+    assert not links[last].inherited
+    assert links[first].inherited
+    assert (links[first].field, links[first].value) == ("net_amount_remainder", rest)
 
 
 @pytest.mark.parametrize(("method", "day"), [("04", None), ("02", links.DAY.isoformat())])
@@ -127,6 +139,7 @@ def test_preview_of_amounts_alone_shows_the_links_follow_the_typed_amount():
     assert (result.inheritance["itbis"].value, result.inheritance["itbis"].inherited) == ("200", True)
 
 
-def test_preview_shows_the_other_side_as_the_rest_of_the_net_while_one_is_typed():
-    services = _preview(typed={"goods_amount": "400.00"}, held=("goods_amount",))["services_amount"]
-    assert (services.field, services.value, services.inherited) == ("net_amount_remainder", "600.00", True)
+@pytest.mark.parametrize("goods,remaining", [("400.00", "600.00"), ("1000.00", "0.00"), ("1000.01", None)])
+def test_preview_shows_the_other_side_as_the_rest_of_the_net_while_one_is_typed(goods, remaining):
+    services = _preview(typed={"goods_amount": goods}, held=("goods_amount",))["services_amount"]
+    assert (services.field, services.value, services.inherited) == ("net_amount_remainder", remaining, True)

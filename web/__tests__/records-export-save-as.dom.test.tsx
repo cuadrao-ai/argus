@@ -132,7 +132,7 @@ test("saved: the file is written to the chosen place and the toast says Guardado
   assert.deepEqual(save.removed, [], "a saved file is never removed");
   assert.equal(page.downloads.length, 0, "no second copy in Descargas");
   assert.ok(panel() === null, "the dialog closes once the file is saved");
-  await page.settle(() => toasts.textContent?.includes("Guardado") ?? false);
+  await page.settle(() => toasts.textContent?.includes("Guardado.") ?? false);
   assert.deepEqual([...toasts.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")), ["Cerrar"], "no action, only the toast's own close");
 });
 
@@ -165,7 +165,7 @@ test("a failed write discards the partial file, removes the empty one, and falls
   assert.deepEqual(save.removed, ["Compras todas las monedas.xlsx"], "the empty file goes; the download is the copy");
   assert.equal(await page.downloads[0].text(), "Contraparte 1");
   assert.equal(exportCalls(page), 1, "no second request");
-  assert.match(toasts.textContent!, /Listo\. Revisa tus descargas/);
+  assert.match(toasts.textContent!, /Listo\. Revisa tus descargas\./);
 });
 
 test("a failed build writes nothing and Reintentar asks the server again for the place already chosen", async () => {
@@ -184,7 +184,7 @@ test("a failed build writes nothing and Reintentar asks the server again for the
   await page.settle(() => save.written.length === 1);
   assert.equal(save.picked.length, 1, "the place is not asked again");
   assert.equal(exportCalls(page), 2);
-  await page.settle(() => toasts.textContent?.includes("Guardado") ?? false);
+  await page.settle(() => toasts.textContent?.includes("Guardado.") ?? false);
   assert.deepEqual(save.removed, [], "the file Reintentar wrote stays");
 });
 
@@ -275,7 +275,7 @@ test("where the browser has no Save As window, the export downloads as today", a
   await open(page);
   await page.click(downloadButton());
   await page.settle(() => page.downloads.length === 1);
-  assert.match(toasts.textContent!, /Listo\. Revisa tus descargas/);
+  assert.match(toasts.textContent!, /Listo\. Revisa tus descargas\./);
 });
 
 test("on a desktop browser without Save As, the tip shows once and stays dismissed", async () => {

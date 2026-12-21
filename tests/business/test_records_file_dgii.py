@@ -5,19 +5,24 @@ import hashlib
 import io
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
+from pathlib import Path
 
 import pytest
-from argus.domain.business.authority import ActionError
+from argus.domain.business.dgii_columns import SALES_COLUMNS
+from argus.domain.business.dgii_export import line_assessments
 from argus.domain.business.reporting_file import (
     RecordsExport,
     build_file,
     summarize_export,
 )
+from argus.domain.business.reporting_projection import with_export_verdicts
 from argus.domain.business.reporting_query import ReportRequestV2
 from argus.domain.business.reporting_store import ExportSource
 from faker import Faker
 
 from tests.business.test_records_file import (
+    NOW,
     SEPTEMBER,
     books,
     report,
@@ -26,7 +31,7 @@ from tests.business.test_records_file import (
     xlsx,
 )
 from tests.dgii import test_606_rule_table as rule_table
-from tests.dgii.test_packet import practice_records
+from tests.dgii.test_packet import period_records, practice_records
 
 
 @pytest.mark.parametrize("format", ("xlsx", "csv"))
@@ -162,12 +167,60 @@ def test_rnc_notice_counts_exported_rows_and_groups_normalized_supplier_identity
     assert summarize_export(active, report()).dgii.rnc_suppliers == ()
 
 
+def sales_books(faker):
+    records, payload = period_records()
+    assessments = line_assessments(
+        records, rnc=payload["filer_rnc"], captured_on=NOW.date()
+    )
+    projected = tuple(
+        row(
+            faker,
+            family="sale",
+            stage="ready_for_export",
+            currency="DOP",
+            report_date=record.occurred_on,
+            linked_activity_ids=(record.activity_id,),
+        )
+        for record in records
+        if record.document_type == "venta"
+    )
+    return source(
+        *with_export_verdicts(projected, assessments),
+        approved={record.activity_id: record for record in records},
+    )
+
+
 @pytest.mark.parametrize("format", ("csv", "xlsx"))
-def test_sales_dgii_file_is_unavailable(format):
+def test_sales_dgii_file_uses_single_text_dates_and_matches_the_month_txt(faker, format):
     request = report(record_families=["sale"])
-    with pytest.raises(ActionError) as refused:
-        build_file(books(), RecordsExport(report=request, mode="dgii", format=format))
-    assert refused.value.result.code == "business_export_dgii_sales_unavailable"
+    built = build_file(
+        sales_books(faker), RecordsExport(report=request, mode="dgii", format=format)
+    )
+    headers = [label for _, label in SALES_COLUMNS]
+    reference = Path(__file__).parents[1] / "dgii/fixtures/period-202609-607.txt"
+    expected = [line.split("|") for line in reference.read_text().splitlines()[1:]]
+    assert built.row_count == len(expected) > 0
+    if format == "csv":
+        actual_headers, *actual = csv.reader(
+            io.StringIO(built.content.decode("utf-8-sig"))
+        )
+        assert actual_headers == headers
+        assert sorted(actual) == sorted(expected)
+        return
+    header, *lines = xlsx(built.content)
+    assert [value for _, value, _ in header] == headers
+    normalized = []
+    for line in lines:
+        cells = []
+        for index, (kind, value, _) in enumerate(line):
+            if kind == "n":
+                assert index >= 7
+                cells.append(f"{Decimal(value):.2f}")
+            else:
+                assert not value or index < 7
+                cells.append(value or "")
+        normalized.append(cells + [""] * (len(headers) - len(cells)))
+    assert sorted(normalized) == sorted(expected)
 
 
 def test_rnc_snapshot_copies_entries_and_preserves_misses():
@@ -204,9 +257,13 @@ def test_dgii_file_writes_the_withholding_income_and_id_codes_without_names(
 
     month = books()
     approved = {
-        key: (_tipo_id(record, code) if name == "id_type" else replace(
-            record, declaration=record.declaration.model_copy(update={name: code})
-        ))
+        key: (
+            _tipo_id(record, code)
+            if name == "id_type"
+            else replace(
+                record, declaration=record.declaration.model_copy(update={name: code})
+            )
+        )
         if record.declaration.form == form
         else record
         for key, record in month.approved.items()
@@ -233,15 +290,24 @@ DGII_FILES = {
         3,
         "522622fd10960d89dd9570c92dd89e3596816572a58e56ed7bd05e80db76f9b0",
     ),
+    ("sale", "csv"): (
+        10,
+        "64375259085cb032d22d2dc57ab356c79629c2c2f57897df8f9e05a52e25a04c",
+    ),
+    ("sale", "xlsx"): (
+        10,
+        "bc354e057ca3c4f8fb428e550ebaf4e087599bb925bc11bd0e624d8f94be914f",
+    ),
 }
 
 
 @pytest.mark.parametrize("locale", ("es-419", "en"))
 @pytest.mark.parametrize(("family", "format"), sorted(DGII_FILES))
-def test_the_dgii_files_are_byte_identical_to_before_the_rename(family, format, locale):
+def test_the_dgii_files_match_the_frozen_workbook_bytes(faker, family, format, locale):
     request = ReportRequestV2(filters={"period": SEPTEMBER, "record_families": [family]})
     built = build_file(
-        books(), RecordsExport(report=request, mode="dgii", format=format), locale=locale
+        sales_books(faker) if family == "sale" else books(),
+        RecordsExport(report=request, mode="dgii", format=format), locale=locale
     )
     digest = hashlib.sha256(built.content).hexdigest()
     assert (built.row_count, digest) == DGII_FILES[family, format]

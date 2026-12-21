@@ -8,10 +8,12 @@ import unicodedata
 from collections.abc import Iterable, Set
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import Field
 
+from argus.domain.business.contracts.dgii import money_text
 from argus.domain.business.contracts.dossier import DetailReadiness
 from argus.domain.business.contracts.facts import InheritedValue, personal_mark_admits
 from argus.domain.business.country import DEFAULT_COUNTRY
@@ -23,6 +25,7 @@ from argus.domain.business.document_money import (
     DocumentMoney,
     money_totals,
 )
+from argus.domain.business.document_type import PURCHASE, SALE
 from argus.domain.business.ledger import business_day
 from argus.domain.business.reporting import (
     FiscalAmount,
@@ -54,6 +57,7 @@ from argus.domain.business.reporting_preferences import (
     ReportRecipe as ReportRecipe,
 )
 from argus.domain.recording.currency import (
+    currency_exponent,
     format_minor_units,
     parse_minor_units,
 )
@@ -250,8 +254,15 @@ def report_columns(
     )
 
 
-def dgii_export_form(families: tuple[Family, ...]) -> Literal["606"] | None:
-    return "606" if families == ("purchase",) else None
+def dgii_export_form(families: tuple[Family, ...]) -> Literal["606", "607"] | None:
+    return next(
+        (
+            direction.form
+            for direction in (PURCHASE, SALE)
+            if families == (direction.family,)
+        ),
+        None,
+    )
 
 
 class ReportAnswer(Contract):
@@ -262,7 +273,8 @@ class ReportAnswer(Contract):
     columns: tuple[ReportColumn, ...]
     items: tuple[ReportRecord, ...]
     overview: ReportOverview = ReportOverview()
-    dgii_export_form: Literal["606"] | None
+    dgii_export_form: Literal["606"] | None = Field(json_schema_extra={"deprecated": True})
+    dgii_file_form: Literal["606", "607"] | None
     effective_sort: str = "date_desc"
     sort_unavailable_reason: str | None = None
     matching_count: int
@@ -460,19 +472,19 @@ def _totals(
     return tuple(result)
 
 
-def _row_money(row: ReportRecord) -> DocumentMoney:
-    """The row's money as ``document_money`` counts it. A credit note counts
-    once its adjustment is known."""
+def _row_money(row: ReportRecord, basis: Basis) -> DocumentMoney:
+    """Convert only the amounts this total uses, so the ITBIS and net cards
+    do not round each other's amounts."""
 
     credit = row.document_kind == "credit_note"
-    amounts: dict[str, int | None] = {}
+    amounts: dict[str, int] = {}
     uncounted: dict[str, str] = {}
-    for name, text in (
-        ("total", row.gross_amount),
-        ("net", row.net_amount),
-        ("itbis", row.itbis_amount),
-    ):
-        amounts[name] = None
+    fields = (
+        (("itbis", row.itbis_amount),)
+        if basis == "itbis"
+        else (("total", row.gross_amount), ("net", row.net_amount))
+    )
+    for name, text in fields:
         if text is None:
             continue
         if row.currency is None:
@@ -488,9 +500,9 @@ def _row_money(row: ReportRecord) -> DocumentMoney:
         number=row.fiscal_number,
         sin_comprobante=row.fiscal_classification == "no_comprobante",
         credit=credit,
-        total_minor=amounts["total"],
-        net_minor=amounts["net"],
-        itbis_minor=amounts["itbis"],
+        total_minor=amounts.get("total"),
+        net_minor=amounts.get("net"),
+        itbis_minor=amounts.get("itbis"),
         effect=(row.adjustment_effect or "unknown") if credit else row.money_effect,
         uncounted=uncounted,
     )
@@ -503,7 +515,7 @@ def period_money(
     totals Registros' cards and Inicio's month show. The Personal mark alone
     decides whether a row counts, and then every basis counts it."""
 
-    return money_totals((_row_money(row) for row in rows if _admitted(row)), basis)
+    return money_totals((_row_money(row, basis) for row in rows if _admitted(row)), basis)
 
 
 def _amount_text(minor: int | None, currency: str | None) -> str | None:
@@ -536,11 +548,17 @@ def _net_totals(rows: tuple[ReportRecord, ...]) -> list[Total]:
 
 
 def _fiscal_minor_units(amount: str, currency: str) -> int:
-    """Discard only redundant fractional zeroes, then use the exact money parser."""
-    whole, dot, fraction = amount.strip().partition(".")
-    if dot and fraction:
-        fraction = fraction.rstrip("0")
-        amount = whole + ("." + fraction if fraction else "")
+    """Count subcent reads at cents. Other scales still require exact minor units."""
+
+    try:
+        return parse_minor_units(amount, currency)
+    except RecordingInputError as error:
+        if error.code != "amount_precision":
+            raise
+    if currency_exponent(currency) == 2:
+        amount = money_text(Decimal(amount))
+    else:
+        amount = amount.strip().rstrip("0").rstrip(".")
     return parse_minor_units(amount, currency)
 
 
@@ -788,8 +806,10 @@ def run_query(
     presentation = (
         request.presentation if isinstance(request, ReportRequestV2) else Presentation()
     )
+    form = dgii_export_form(request.filters.record_families)
     return ReportAnswer(
-        dgii_export_form=dgii_export_form(request.filters.record_families),
+        dgii_export_form=form if form == PURCHASE.form else None,
+        dgii_file_form=form,
         presentation=presentation,
         columns=report_columns(presentation, request.filters.record_families, country),
         excluded_personal=ExcludedPersonal(

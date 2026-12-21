@@ -126,7 +126,10 @@ def test_the_previewed_links_are_the_owners_own(actions):  # noqa: ANN001
     both = preview(
         {"goods_amount": "400.00", "services_amount": "500.00"}, ("goods_amount", "services_amount")
     )
-    assert (both["goods_amount"].inherited, both["services_amount"].inherited) == (False, False)
+    assert (both["goods_amount"].inherited, both["services_amount"].inherited) == (True, False)
+    assert (both["goods_amount"].field, Decimal(both["goods_amount"].value) + 500) == (
+        "net_amount_remainder", Decimal(shown.inheritance["goods_amount"].value),
+    )
 
     back = preview({"services_amount": "600.00"}, ("services_amount",), ("goods_amount",))
     assert (back["goods_amount"].inherited, back["services_amount"].inherited) == (True, True)

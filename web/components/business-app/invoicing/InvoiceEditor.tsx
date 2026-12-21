@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { fieldClass, fieldLabelClass } from "@/components/ui/form-field";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
+import DossierDocument from "../dossier/DossierDocument";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import InvoiceDocument, { InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceEmailPreview from "./InvoiceEmailPreview";
@@ -250,7 +251,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         </div>
         </fieldset>
       </form>
-      <aside className={styles.livePreview}>{step === "review" && !connection ? <div className={styles.stageTabs} role="tablist" aria-label={word("review_preview")}>
+      <aside className={styles.livePreview}><DossierDocument>{step === "review" && !connection ? <div className={styles.stageTabs} role="tablist" aria-label={word("review_preview")}>
         {(["invoice", "email"] as const).map(tab => <button key={tab} type="button" role="tab" id={`review-tab-${tab}`} aria-selected={reviewView === tab} aria-controls="invoice-review-preview" tabIndex={reviewView === tab ? 0 : -1} onClick={() => setReviewView(tab)} onKeyDown={event => {
           if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
           event.preventDefault();
@@ -258,7 +259,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
           setReviewView(next);
           document.getElementById(`review-tab-${next}`)?.focus();
         }}>{word(tab === "invoice" ? "invoice" : "email_preview")}</button>)}
-      </div> : <p className={styles.muted}>{word("live_preview")}</p>}<div id="invoice-review-preview" role={step === "review" ? "tabpanel" : undefined} aria-labelledby={step === "review" ? `review-tab-${reviewView}` : undefined}>{step === "review" && reviewView === "email" && !connection ? <InvoiceEmailPreview invoice={draft} business={business} /> : <InvoiceDocument invoice={draft} business={business} activeSection={step} connection={connection ? { amounts: connection.savedInput && JSON.stringify(draft) === JSON.stringify(connection.savedInput) ? connection.amounts : null } : undefined} />}</div></aside>
+      </div> : <p className={styles.muted}>{word("live_preview")}</p>}<div id="invoice-review-preview" role={step === "review" ? "tabpanel" : undefined} aria-labelledby={step === "review" ? `review-tab-${reviewView}` : undefined}>{step === "review" && reviewView === "email" && !connection ? <InvoiceEmailPreview invoice={draft} business={business} /> : <InvoiceDocument invoice={draft} business={business} activeSection={step} connection={connection ? { amounts: connection.savedInput && JSON.stringify(draft) === JSON.stringify(connection.savedInput) ? connection.amounts : null } : undefined} />}</div></DossierDocument></aside>
     </div>
   </section>
   </AdaptivePanel>

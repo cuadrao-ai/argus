@@ -159,6 +159,9 @@ Lucas set these on October 20, 2026:
 5. **Reduced motion is a fade.** Never a flight. Loading placeholders stop.
 6. **Composited only.** Animate `transform` and `opacity`. Never width, height,
    top or left on every frame.
+7. **Toast.** The same spring enters from 16px below, with a 160ms fade.
+   Leaving fades and drops 8px in 180ms; overflow pushes back in 220ms.
+   Reduced motion fades without sliding.
 
 ## 2. Status
 
@@ -356,7 +359,7 @@ described above, which grants nothing.
 - The dossier tells a person who can prepare and cannot accept: "Puedes
   revisar y preparar este recibo. Lo acepta el dueño o un administrador."
   (`business.dossier.prepare_only`).
-- The access banner reads "Ahora tienes acceso a {{name}} · {{role}}"
+- The access banner reads "Ahora tienes acceso a {{name}} · {{role}}."
   (`business.switcher.access_line`), with the role name from the keys above.
 
 ### Guide readiness and progress
@@ -1249,15 +1252,14 @@ news at four volumes:
 
 | Surface | When | How it leaves |
 | --- | --- | --- |
-| **Toast** | Confirmations only: something the owner just did finished, such as a save, a copy or a download. Never an error. | On its own after 4 seconds; 8 with **Deshacer**, which every destructive action offers. |
+| **Toast** | A finished save, copy or download. | On its own after 4 seconds; 8 with an action. |
+| **Error toast** | The failed action’s place is gone (see Errors). | After 8 seconds, with Reintentar. |
 | **Banner** | A condition of the whole app: the service is degraded, access changed, offline. | Docked at the top of the app, never inserted mid-page. Stays until the owner closes it or the condition ends. |
 | **Alert** | A choice that must come before anything else: delete, close a month, remove access. | Only by choosing. Never two at once. |
 | **Badge** | Something waiting quietly: receipts to review, new since the last visit. | When it is cleared. |
 
-One toast at a time (Lucas, October 21, 2026): the newest replaces the one on
-screen, Deshacer included, because stacked undos act on work the owner has
-moved past. Marks in a row share one toast ("3 facturas cobradas") with one
-Deshacer for all of them. An alert never stacks.
+Toasts form a deck of up to three. Repeated deletions of the same kind and repeated restorations replace their own card; Deshacer affects only the latest action. Consecutive Registros matches still share one toast and one
+Deshacer for their run. A choice alert never stacks.
 
 ### Business notification list, local design preview
 
@@ -1324,7 +1326,9 @@ next read, and the server refuses to accept it. For a person with no Business
 the bell opens by itself when a notice waits.
 
 The same message refreshes Archivos sin negocio in Ajustes › WhatsApp and its
-count. With the bell's switch off there is no bell and no channel.
+count. Only held files appear there or count. A pending read, including a
+next-day retry, does neither. The list has no polling timer. With the bell's
+switch off there is no bell and no channel.
 
 ### Personal invitation to Cuadrao, local design preview
 
@@ -1350,11 +1354,37 @@ from those local rows; joined remains zero. Closing and reopening preserves rows
 while ProfileMenu remains mounted. Reloading or remounting clears them. Real delivery,
 recipient acceptance, durable history, and pilot admission remain backend work.
 
+### Floating layers
+
+An anchored overlay opens in the top layer, above content and the toast deck.
+It flips when it would run out of room and stays inside the viewport, without
+moving the anchor's content. The dossier's problem jump washes the target for
+2.4 seconds without changing its stacking order; the wash clears at the end.
+
 ### Toasts and saves
 
-- One toast at a time, from one presenter, clear of the page's controls.
-- A plain confirmation lasts 4 seconds. A toast with Undo lasts longer and its
-  timer pauses on hover and focus.
+- One presenter, bottom center. Desktop: 360px wide, 24px above the bottom.
+  With the dossier open, center in the list area between the sidebar and the
+  dossier if it fits the deck and 24px on each side.
+  Otherwise center over the dossier, 16px above its action bar. Phone: 16px
+  on either side and 16px above the 64px tab bar and bottom safe area.
+  The solid surface uses the shared corners and state colours; no side stripe.
+  Open menus, popovers, pick lists, sheets and dialogs paint and receive
+  clicks above the toast. A result stays after the overlay closes.
+- Newest in front, with older cards peeking 10px behind and 5% smaller per step.
+  Pointer hover or keyboard focus opens the deck, with 8px between cards.
+  A fourth pushes the oldest and its action out. For toasts with no action,
+  matching kind and words restart the existing clock. Action toasts stay
+  independent even when their words match. An explicit batch replacement
+  moves the same card to the front, with a fresh clock and no enter motion.
+- A toast lasts 4 seconds, or 8 with an action. Every timer pauses on hover,
+  focus inside the deck or a hidden tab. The action’s 2px ring shows the
+  remaining time in the state colour.
+- Swipe down or sideways past 45px, or with a quick flick, to dismiss; an
+  upward swipe resists. The 28px X has a 44px target. Cmd+Z or Ctrl+Z runs
+  the frontmost Deshacer, except in an editor.
+- Clearing a scope removes its action toasts. Toasts with no action keep
+  their remaining time. Every action has a scope. A Personal, Venta or supporting-file result belongs to the document revision it left, not the Más menu.
 - Never insert a banner mid-page that shifts the content. Field errors stay beside their field.
 - A failed save never shows as success. Keep the owner's input and offer one
   honest retry.
@@ -1365,8 +1395,9 @@ recipient acceptance, durable history, and pilot admission remain backend work.
   and shows saving progress. Clear only that item's error after its save
   succeeds. A different item's save never clears it. Keep the error announcement
   separate from the changing retry control so progress does not repeat it.
-- Announce confirmations politely. An inline error is `role="alert"`. The
-  toast type has no error or warning kind, so the compiler refuses one.
+- Info and success are polite (`role="status"`); an error is `role="alert"`.
+  Toasts do not take focus, and their actions are reachable by keyboard.
+  The compiler still refuses a warning toast.
 
 ### Errors
 
@@ -1375,16 +1406,19 @@ Type the error first; each type has its own surface (Lucas, October 20, 2026):
 | Type | Example | Surface |
 | --- | --- | --- |
 | Validation | A typo in an RNC | Inline under the field, after the owner leaves it and live from then on. The action stays pressable and a failed press lists each broken field (see Forms). |
+| Refused value with a named reason | "Servicios + Bienes supera el subtotal" | Show only the reason under the open field. Use the same words from the server registry as the Registros tooltip. Keep the value and Cancelar. Omit the support line, Ref. and Reintentar. |
+| Refused value without a named reason | "No se guardó {{field}}. Revisa el valor." | Keep the field open with Cancelar and Ref. Omit the support line and Reintentar. |
 | Network | The connection dropped | The banner docked at the top ("Estás sin conexión. Lo que hagas ahora no se guarda hasta que vuelva."). It moves the bar and the page down, never covers them, and leaves when the connection is back. |
-| Server | The save failed on our side | Inline where the work is, with Reintentar and the reference code. A failed confirm says so inside its alert, whose button tries again. Never a toast. |
-| Refused | The server said this Business or this part of it is not available: 404 `business_unavailable`, 503 `email_capture_unavailable` | Inline where the work is, with no Reintentar, since asking again gets the same answer, and "Si crees que es un error, escríbenos a hola@cuadrao.ai." Never blames the connection. Only these status and code pairs (owner `refusedForGood` in `failure-screen.ts`); any other 503, `business_bank_unavailable` included, keeps Reintentar. |
+| Unconfirmed save | The connection dropped during a save or the server returned a 5xx | Say inline that the save is unconfirmed. Show Ref. and Reintentar. A failed confirm says so inside its alert, whose button tries again. |
+| Failed action with no place left on screen | Sign-out or undo failed | One error toast with Reintentar. If the action's original place still shows, failure stays there instead. |
+| Refused for good | `business_unavailable` (403 or 404) or `email_capture_unavailable` (503) | Only `refusedForGood` in `failure-screen.ts` decides this case. Show the reason, "Si crees que es un error, escríbenos a hola@cuadrao.ai." and Ref. Omit Reintentar. Other 503 responses, including `business_bank_unavailable`, keep Reintentar. |
 | Permission | Access was removed, or the signed-in Business home is unavailable | A full-page notice with the way back. The access-unavailable notice groups the lockup, page heading, support link and sign-out action in one centered, wrapping column, with the foundation type and spacing scale. `BusinessClosedNotice` owns this composition; the home must not grow a separate logo area above it. Its action reads `primaryButtonClass` from `business-ui.tsx`, and the support link uses the shared focus outline. `auth.business_unavailable` owns the selected-locale copy; `support-email.ts` supplies the address. Access decisions and sign-out behavior are unchanged. Session and identity recovery also replace the page under the contract below. |
 
 - When the surface that failed has closed, send the owner to where the work
   lives. A copy of the forwarding address that fails from the Agregar menu or
   from search opens Negocio, Recepción, where the address shows with
   its own copy button.
-- Every error has a way out: Reintentar, Actualizar or "Escríbenos a
+- Every error has a way out. Correct the value, use Cancelar, Reintentar or Actualizar, or follow "Escríbenos a
   hola@cuadrao.ai". A dead end is never shipped.
 - Never "Ocurrió un error". Say what broke and what happens next.
 - A modal is the last resort, for a choice the owner must make before anything else.
@@ -1591,7 +1625,7 @@ Pendientes shows the server's count of waiting rows and up to six rows from Band
 - A card is a small muted label, the total at 22px with its currency, and, when anything is overdue, a red line: "2 vencidas · RD$ 12,300.00", summed exactly per currency.
 - A row is a round 44px check, the name, a lateness chip ("30 días tarde" in red, "vence hoy", "vence en 8 días"; owner `formatLateness`), and the amount. A row with no due day shows its issue day instead.
 - Overdue rows come first, oldest first, then the nearest due. Four rows show, then "Ver las N".
-- The check removes the row and offers Deshacer, which sets it back to pendiente. A failed mark puts the row back and says so within the affected row, with Reintentar when trying again can help. The toast only confirms a mark; there is no error toast.
+- The check removes the row and offers Deshacer, which sets it back to pendiente. A failed mark puts the row back and says so within the affected row, with Reintentar when trying again can help. The toast only confirms the mark on this screen.
 - A Por pagar row opens its expense. A Por cobrar row is plain until an invoice has a record screen.
 
 - Keep the received-document outcome separate from opening an intake action.
@@ -1663,6 +1697,11 @@ of its own (`receptionMatches` in
   adds no chip.
 - A row in the `reading` group shows only on Todos, as Leyendo…, and no tab
   counts it. A read that fails follows [When a read fails](#when-a-read-fails).
+- A WhatsApp file that a person assigns from «Archivos sin negocio» is on Todos
+  as Leyendo… as soon as Asignar answers. It stays Leyendo… while the document
+  worker places it, then it takes the status its read gives it.
+- For a WhatsApp sender with one Business, a new file does not show «Leyendo…»
+  in Bandeja before the read finds where it belongs.
 - A deleted document leaves the other tabs and every count. The owner can
   restore one for 7 days. After 7 days the document worker purges it, and
   Borrar definitivamente purges it sooner. Owner: `PURGE_AFTER` in
@@ -1852,14 +1891,17 @@ does it.
    blocker in `src/argus/domain/business/actions/dossier.py`.
 6. **Before Listos: same comprobante.** A purchase with the same supplier RNC
    and NCF as another open or approved purchase stays out of Listos. It shows in
-   Por resolver as Necesita atención, with the reason `duplicate`. This layer
-   does not close Aprobar.
-   Only a `possible_duplicate` mark does. Owner: `same_comprobante` in
+   Por resolver as Necesita atención, with the reason `duplicate`. While every
+   such purchase is still open, this layer does not close Aprobar: the first
+   accept records the comprobante. Once one is approved, or deleted and still
+   restorable, Aprobar is closed. Owner: `same_comprobante` in
    `src/argus/domain/business/actions/fiscal.py`, read through
-   `repeated_purchases`.
+   `repeated_comprobantes`, and the `duplicate` rows of `bandeja_group.RULE`.
 7. **At approval: same comprobante already approved.** The server refuses a
-   purchase whose supplier RNC and NCF or e-CF match an approved purchase. A
-   database unique index backs the check. The dossier says "Ya registraste este
+   purchase whose supplier RNC and NCF or e-CF match an approved purchase, or a
+   deleted one still restorable. Layer 6 already closes Aprobar for it, so this
+   refusal answers an accept sent before that purchase was approved, and every
+   Aprobar todos item. A database unique index backs the check. The dossier says "Ya registraste este
    comprobante." with "Ver el registrado". Aprobar todos marks that row "Este
    comprobante ya está registrado". A sale with an NCF already approved gets
    "Este comprobante fiscal ya pertenece a otro registro guardado. Revísalo
@@ -2040,9 +2082,13 @@ shows a restore button in the status slot. Its tooltip is
 source value, and the check links the field again. Servicios and Bienes
 restore together. Typing one of them holds that one apart, and the other stays
 linked: it shows the rest of the net (Subtotal − Descuento, less the typed
-side) with the link icon and the tooltip "Sale de Montos". It is blank when
-the typed side is the whole net or more, so no amount is ever negative. Typing
-the other side too holds both apart. Servicios and Bienes start from what was
+side) with the link icon and the tooltip "Sale de Montos". It shows 0.00 when
+the typed side is the whole net and stays blank if a later Montos edit makes
+the remainder negative. The last side saved wins; editing Datos fiscales
+never changes Montos. Saving a side above the net is refused with "Servicios +
+Bienes supera el subtotal". If a later Montos edit causes the same overage,
+the edit succeeds and Registros names that reason. Historial shows the linked
+side's change with "Sale del subtotal". Servicios and Bienes start from what was
 bought, never from the Tipo de gasto: first the side the person last typed for
 that supplier, then the reader's kind of the receipt. Goods put the whole net
 in Bienes and services put it in Servicios, with the link icon and the tooltip
@@ -2200,10 +2246,20 @@ the actions sit on the right.
   shows only its icon. The delete confirmation shows "Sin dato" for a missing
   counterparty, date, total or file name.
 
-**Accepting over a problem.** Aceptar on a record with reasons opens one
-confirm that lists every reason. "Corregir" is the primary button and jumps to
-the first row. "Aceptar de todos modos" shows only when the server says every
-reason is confirmable.
+**Accepting over a problem.** Aceptar on a record with reasons opens the
+header's problem list with every reason. Each row jumps to its field, and
+"Parece repetido" opens Comparar. The list has no other button. "Aceptar de
+todos modos" shows only when the server offers the accept
+(`approval_available`): every reason is one a person may accept over. A
+possible repeat nobody settled, or a comprobante already approved, is never
+one. Without that button the heading
+reads "Corrige N dato antes de aceptar" (`business.dossier.confirm.placeholder.blocked_one`).
+On the server, `bandeja_group` owns which reasons a person may accept over,
+the dossier's `approval_available` owns whether the accept goes through, and
+the accept obeys both. When the server refuses an accept that a
+person can resolve, such as a repeat marked after the record opened, the same
+list opens with the reasons the server names. While the record is being read
+("Leyendo…"), Aceptar is off.
 
 **Removed on purpose.** Do not bring these back.
 
@@ -2380,6 +2436,8 @@ A month without receipts shows as empty, never as a closed month at RD$0.00.
 
 ### Registros
 
+The row anchor returns focus in its own list. Changing the list from Registros clears the old anchor silently. Browser history and links restore the destination list and its own anchor together. Only a server answer for the record itself can say the record is gone.
+
 Registros lists the accepted records of the selected Business, one row per
 record: purchases on Compras and sales on Ventas. A document still in the
 Bandeja is not in Registros. The server answers every row, count, total,
@@ -2411,7 +2469,12 @@ Faltan datos is the only card that acts. A click, Enter or Space selects the
 records with missing data (`ready: false`), and a second press clears that
 selection. The card shows a filter icon at the bottom right, filled while
 active, with hover and focus states. It is disabled at zero unless it is
-active. The other five cards have no click, cue or tab stop.
+active. The other five cards have no click, cue or tab stop. Faltan datos
+counts incomplete records, not everything held out of the file: a complete
+USD purchase still waits for a rate. A saved split over the net shows
+"Servicios + Bienes supera el subtotal" on hover or focus; an older
+both-typed split short by more than a cent shows "Los montos no cuadran".
+Both are named reasons under the existing "Falta 1 dato" pill when alone.
 
 **Toolbar.** Vistas, search, the period, Moneda and Filtros, then Exportar
 registros and the view options. From the tablet stop up, search lives in the
@@ -2549,13 +2612,14 @@ summary line, the option cards, the settings of the chosen card, Formato
 is off and the dialog says so.
 
 - "Lo que ves" exports the table as the person sees it: its filters, search
-  and columns. It is the only option on Ventas (#2447). The Columnas line
+  and columns. Both tabs offer it (#3010). The Columnas line
   counts the table's columns, and Editar opens the column choice inside the
   same dialog with a back arrow. A column the file always holds stays checked.
   Monedas offers every currency or only the screen's. An amount range ties it
   to the screen's currency.
-- "Formato DGII 606", on Compras only, exports the period's 606 lines. Its
-  line says "La DGII define las columnas. Solo en pesos."
+- "Formato DGII 606" on Compras and "Formato DGII 607" on Ventas export the
+  period's lines in pesos (#3010). Ventas retains all sales in the table;
+  E-series and B02 below the detail threshold do not count as pending.
 
 Notices sit inside the chosen card, only when their count is above zero, 10px
 apart. Each action sits in its own column at the right, and the text wraps on
@@ -2565,12 +2629,14 @@ the body while the download action stays in the footer.
 
 - The 606 card names the suppliers whose RNC is not active or not verified,
   with Ver proveedores.
-- The 606 card counts the purchases it leaves out for missing fiscal data
+- The fiscal card counts the records it leaves out for missing fiscal data
   (`dgii.pending_fiscal_count`), with Revisar. Revisar closes the dialog and
   shows that tab and period in pesos with `fiscal_data: missing`, the other
   filters and the search cleared. That selection is the chip "Datos fiscales:
-  Faltan".
-- The 606 card counts the foreign-currency purchases it leaves out until they
+  Faltan". A purchase's Total mismatch still shows "Los montos no cuadran" in
+  review, but does not by itself leave the purchase out of the 606. The 606
+  has no Total column and keeps the saved fiscal amounts.
+- The fiscal card counts the foreign-currency records it leaves out until they
   have a rate. The summary counts both kinds (`dgii.pending_count`). Table
   filters do not change these counts.
 - Both cards say how many documents of the period are still in the Bandeja:
@@ -2580,8 +2646,8 @@ the body while the download action stays in the footer.
 
 The action asks where to save when the browser can. Then the dialog closes and
 the [upload island](#upload-island-built-november-27-2026-2496) shows the
-export (#2517). A finished file says so in a toast: "Guardado", or "Listo.
-Revisa tus descargas" with "Descargar de nuevo". A failed file turns the
+export (#2517). A finished file says so in a toast: "Guardado.", or "Listo.
+Revisa tus descargas." with "Descargar de nuevo". The island leaves without a done check. Close-dialog downloads keep their result in each row, without a toast. A failed file turns the
 island red, and a click reopens the dialog at its error with Reintentar.
 Without Save As on a desktop, one guide card says where downloads go. Closing
 it fits the open dialog again. Amounts keep their currency and are never
@@ -2783,7 +2849,7 @@ Registros Revisión's parent mixed/all/none and search-results selection behavio
 
 Bulk organization confirms through the shared success toast with Deshacer, not
 an inline banner. Undo restores prior values per item, including mixed seen
-states. The existing single-toast timing, keyboard, focus/hover pause, phone
+states. The shared toast timing, keyboard, focus/hover pause, phone
 placement and reduced-motion behavior apply. Local undo is not durable API proof.
 
 Bandeja table cells use Registros' 12px left/right padding. Documento reserves

@@ -36,12 +36,12 @@ test("held photo thumbnails load on visibility or first open, then restore focus
   try {
     await act(async () => root.render(<StrictMode><I18nextProvider i18n={i18n}><WhatsAppHeldFilePreview
       id="synthetic" mediaType="image/png" previewUrl={previewUrl}
-    ><span>Sin RNC del comprador</span></WhatsAppHeldFilePreview><WhatsAppHeldFilePreview
+    ><span>El documento no trae RNC del comprador</span></WhatsAppHeldFilePreview><WhatsAppHeldFilePreview
       id="visible" mediaType="image/jpeg" previewUrl="/api/v1/whatsapp/held-files/visible/preview"
     ><span>Sin leer</span></WhatsAppHeldFilePreview></I18nextProvider></StrictMode>));
     const thumb = host.querySelector<HTMLButtonElement>('button[aria-label="Vista previa"]')!;
     const title = host.querySelector<HTMLButtonElement>('button[tabindex="-1"]')!;
-    assert.equal(title.textContent, "Sin RNC del comprador");
+    assert.equal(title.textContent, "El documento no trae RNC del comprador");
     assert.deepEqual(requests, []);
     const visibleThumb = host.querySelectorAll<HTMLButtonElement>('button[aria-label="Vista previa"]')[1];
     await act(async () => visible.get(visibleThumb)!());
@@ -92,7 +92,7 @@ async function mountHeldPreview(mediaType: string, respond: () => Promise<Respon
   globalThis.fetch = (async () => respond()) as typeof fetch;
   await act(async () => root.render(<I18nextProvider i18n={i18n}><WhatsAppHeldFilePreview
     id="synthetic" mediaType={mediaType} previewUrl="/api/v1/whatsapp/held-files/synthetic/preview"
-  ><span>Sin RNC del comprador</span></WhatsAppHeldFilePreview></I18nextProvider>));
+  ><span>El documento no trae RNC del comprador</span></WhatsAppHeldFilePreview></I18nextProvider>));
   const thumb = host.querySelector<HTMLButtonElement>('button[aria-label="Vista previa"]')!;
   const title = host.querySelector<HTMLButtonElement>('button[tabindex="-1"]')!;
   const row = thumb.parentElement!;
