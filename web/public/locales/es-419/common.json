@@ -1419,6 +1419,7 @@
           "not_ready": "Faltan datos",
           "unknown": "Estado no disponible",
           "missing": {
+            "amounts_mismatch": "Los montos no cuadran",
             "expense_type_missing": "Falta el tipo de gasto",
             "missing_rnc": "Falta el RNC",
             "invalid_rnc": "RNC con error",

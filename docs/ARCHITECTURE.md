@@ -1043,16 +1043,18 @@ owner; `with_export_verdicts` maps the assessment to the wire fields. The
 finance totals read the adjustment effect, not a filing decision.
 
 - The status: `ready`, `missing` and `missing_fields`. `readiness()` delegates to the assessment.
-  A purchase needs the answers its form asks (`dgii_line.unanswered`), the
-  fiscal fields that `missing_items` lists, and no workflow blocker. A sale
-  needs Fecha, NCF, its Tipo de ingreso and Forma de pago, and a client when
-  `client_required` in `src/argus/domain/business/fiscal_identity.py` asks for
-  one. The Estado cell, the Faltan datos card (`overview.not_ready`) and the
-  `ready: false` filter read it.
-- The 606 hold: `stage`, `fiscal_data`, `export_line` and `export_missing`.
-  It says whether the DGII file takes the row. The 606 file's lines, the
-  export dialog's counts and the `fiscal_data` filter that Revisar opens read
-  it. A Total mismatch alone is a purchase review warning, not a 606 hold.
+  Both sides need the answers their form asks (`dgii_line.unanswered`),
+  the fiscal fixes `missing_items` lists and no workflow blocker. Sales
+  excluded from the 607 detail do not owe its fiscal answers. The Estado
+  cell, the Faltan datos card (`overview.not_ready`), Inicio and the
+  `ready: false` filter read that standing.
+- The 606/607 hold: `stage`, `fiscal_data`, `export_line` and `export_missing`.
+  The file's lines, the export counts and the `fiscal_data` filter that
+  Revisar opens read it. A Total mismatch alone is a purchase review warning,
+  not a 606 hold. For a sale, the amount check uses the same `adds_up` cent
+  rule as the 606 and the dossier. When an otherwise valid one-payment sale
+  differs by a cent, `line_values` writes the payment from the line's own
+  billed amount, taxes and tip without changing the saved Total or payment.
   Currency still gates the file, even when the row is complete.
 - The credit adjustment: `adjustment_effect` follows the original and its
   validation, not filing-period checks. A credit above the 606 ITBIS ceiling can
@@ -1116,7 +1118,7 @@ only when the table is neither the default table nor a view of the tab.
 
 **The export file.** `src/argus/domain/business/reporting_file.py` builds both
 files. `preview_export` answers `POST /business/reports/export/preview`: the
-table's columns, counts and file names for each currency choice, the 606
+table's columns, counts and file names for each currency choice, the 606 or 607
 counts, and `bandeja_count`, the documents of the period still in the Bandeja
 (`bandeja_days` in `src/argus/api/business_receipt_activity.py`). `build_file`
 answers `POST /business/reports/export`. Its `table` mode writes the rows and

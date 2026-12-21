@@ -2950,6 +2950,7 @@ still needs, first fix first, a missing value before a wrong one:
 `invalid_ncf`, `missing_date`, `missing_ncf`, `payment_method_missing`,
 `payment_date_missing`, `duplicate_document`, `own_rnc_required`,
 `billed_amount_zero`, `fiscal_split_over_net`, `fiscal_split_under_net`,
+`amounts_mismatch`, `missing_itbis`,
 `itbis_cost_over_itbis`, `payment_after_month`,
 `credit_note_reference`, `credit_note_too_late`, `credit_note_payment_form`,
 `modified_ncf_not_allowed`, `modified_ncf_invalid`, `date_in_future`,
@@ -3300,7 +3301,9 @@ Servicios, Bienes or llevado al costo counts as zero, as on the line, so
 can be negative. It is null only while the purchase has no ITBIS: the export
 holds that record and writes no line. `dgii_calculated` is null for a sale and
 for a record with no 606 declaration: Monto Facturado on the 607 is an answer
-linked to the net amount, and the 607 line calculates nothing.
+linked to the net amount. A blank 607 amount in a review keeps following its
+source unless the field is already overridden or the review names it in
+`montos.override_inherited`. An explicit clear still holds it apart.
 
 `paid_on` follows the payment form. For `01`, `02`, `03` and `07` it is
 `occurred_on`. For any other code, or none, it is null for a person to give.
@@ -5349,14 +5352,12 @@ accept path recorded.
   Forma de pago (`payment_method_missing`) and an amount in Servicios or Bienes
   (`billed_amount_zero`, when both are null), a sale its Tipo de ingreso
   (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
-  payment bucket; a credit note needs none). Sales otherwise require only Fecha
-  and NCF, plus Cliente RNC unless `fiscal_identity.client_required` lets the
-  sale go unnamed (a B02 or E32 under the DGII limit, or a credit note on such
-  a sale whose original is known) or the buyer has a valid foreign id, in
-  registry order.
-  Approval and accepted edits already require Total. Sales ignore other 607
-  assessment issues, workflow blockers and technical state for this verdict.
-  Purchases retain the fiscal and blocker rules below. Every
+  payment bucket; a credit note needs none). Both sides read their assessment
+  issues and workflow blockers. Currency conversion does not make a row
+  incomplete, and a sale excluded from 607 detail owes no 607 answer. When a
+  607 line needs a client, the Business's own RNC or cédula does not count as
+  the buyer; that line is held with `missing_rnc`. A 607 amount or payment
+  total conflict names `amounts_mismatch`. Every
   key is a code of the one registry, `missing_reasons.py`, which holds each
   reason's code, the field a person fixes and the locale path of its words. A
   reason the Bandeja's Listo rule also names has the same code there

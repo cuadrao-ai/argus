@@ -90,6 +90,12 @@ def unread(subject, name: str):
     return replace(subject, facts=facts.model_copy(update={"fiscal": fiscal}))
 
 
+def mismatched_sale():
+    subject = sale(income_type="1", paid=True)
+    declaration = subject.declaration.model_copy(update={"cash": "1.00"})
+    return replace(subject, declaration=declaration)
+
+
 #: A record that makes the server send each word the rule table's cases do not.
 SENT = {
     "expense_type_missing": lambda: judged((without(table.record(), "category"),)),
@@ -102,6 +108,10 @@ SENT = {
     "missing_date": lambda: judged((unread(table.record(), "occurred_on"),)),
     "duplicate": lambda: judged((table.record(),), blockers=("possible_duplicate",)),
     "income_type_missing": lambda: registros((sale(income_type=None, paid=True),))[0],
+    "amounts_mismatch": lambda: registros((mismatched_sale(),))[0],
+    "missing_itbis": lambda: registros(
+        (unread(sale(income_type="1", paid=True), "itbis"),)
+    )[0],
 }
 
 

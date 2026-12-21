@@ -475,10 +475,15 @@ def inheritance_overrides(
         for name, (form, _) in INHERITANCE.items():
             if name in AMOUNT_SIDES or (form is not None and declared.form != form):
                 continue
+            submitted = getattr(declared, name)
+            # A blank 607 field still follows its source unless the edit names
+            # the override or the field had already stopped following.
+            if isinstance(declared, SalesDeclaration) and submitted is None and name not in overrides:
+                continue
             if (
-                not (unsaved and getattr(declared, name) is None)
-                and (stored is not None or getattr(declared, name) is not None)
-                and (stored is None or not same_value(name, getattr(declared, name), getattr(stored, name)))
+                not (unsaved and submitted is None)
+                and (stored is not None or submitted is not None)
+                and (stored is None or not same_value(name, submitted, getattr(stored, name)))
             ):
                 overrides.add(name)
     if set(restore).intersection(AMOUNT_SIDES):

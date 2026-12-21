@@ -80,11 +80,9 @@ def web(monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
             )
     finally:
         configure_email_intake(None)
-        for user_id in created:
-            try:
-                gateway.delete_auth_user(user_id)
-            except Exception:  # noqa: BLE001
-                pass
+        if created:
+            with Connection.connect(shared.DSN) as db:
+                shared._delete_users(db, {user_id: user_id for user_id in created})
 
 
 def _workspace_reading(world) -> dict:  # noqa: ANN001

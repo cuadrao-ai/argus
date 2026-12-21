@@ -120,6 +120,12 @@ def normalized_taxpayer_id(value: str | None) -> str | None:
     return digits
 
 
+def sale_buyer_identity(value: str | None, filer: str | None) -> str | None:
+    """The filer's own tax identity cannot be the buyer on its sale."""
+    own = normalized_taxpayer_id(filer)
+    return None if own is not None and normalized_taxpayer_id(value) == own else value
+
+
 def valid_foreign_id(value: str | None) -> bool:
     """The nonzero alphanumeric identity admitted by 607 ID type 3."""
     return (

@@ -43,8 +43,7 @@ from argus.domain.business.dgii_validation import (
     purchase_calculated,
     record_issues,
     reportable_607,
-    sale_client_basis,
-    sale_credit_original,
+    sale_line_gross,
 )
 from argus.domain.business.document_type import SALE, direction
 from argus.domain.business.fiscal_identity import (
@@ -54,9 +53,9 @@ from argus.domain.business.fiscal_identity import (
     kept_off_606,
     normalized_ncf,
     normalized_taxpayer_id,
-    valid_foreign_id,
 )
 from argus.domain.business.missing_reasons import DETAIL_MISSING, REASONS, registered
+from argus.domain.business.purchase_review import sale_payment
 from argus.domain.business.rnc_registry import RncRegistry, UnknownRncRegistry
 
 if TYPE_CHECKING:
@@ -92,6 +91,12 @@ def line_values(record: FiscalRecord) -> tuple[str, ...]:
     calculated = purchase_calculated(record.facts, declaration, record.fiscal_overrides)
     if calculated is not None:
         values.update(calculated.model_dump())
+    if isinstance(declaration, SalesDeclaration) and not is_credit(record):
+        gross = sale_line_gross(values)
+        if gross != Decimal(record.amount):
+            payment = sale_payment(record.document_type, declaration, record.amount)
+            if payment.form is not None:
+                values[payment.form] = money_text(gross)
     result = []
     for name, _ in COLUMNS[declaration.form]:
         value = None if name in {"itbis_perceived", "income_perceived"} else values[name]
@@ -355,7 +360,7 @@ def fiscal_manifest(
                     )
                     continue
             totals["607_detail_itbis"] += sign * tax
-            totals["607_detail_gross"] += sign * gross
+            totals["607_detail_gross"] += sign * sale_line_gross(mapped)
         rows[form].append(values)
         item.update(
             disposition=form,
@@ -473,7 +478,6 @@ class LineAssessment:
     # Export holds can stop later checks. Readiness still needs every fix;
     # legacy export fields continue to read only the manifest's issues.
     readiness_issues: tuple[dict, ...] | None = None
-    sale_original: FiscalRecord | None = None
     filing_excluded: bool = False
 
     @property
@@ -555,34 +559,9 @@ class LineAssessment:
         """Current data completeness, independent of export history and rate holds.
         Each family counts the answers its form needs and lacks (``unanswered``)."""
 
-        answers = frozenset(unanswered(assessment.record) if assessment else ())
-        if row.family == "sale":
-            number = normalized_ncf(row.fiscal_number)
-            record = assessment.record if assessment else None
-            declaration = confirmed_declaration(record) if record else None
-            foreign_buyer = (
-                record is not None
-                and isinstance(declaration, SalesDeclaration)
-                and declaration.id_type == "3"
-                and valid_foreign_id(fact_value(record, "rnc"))
-            )
-            gaps = {
-                "missing_date": row.report_date is None,
-                "missing_ncf": number is None,
-                "missing_rnc": number is not None
-                and row.counterparty_key is None
-                and not foreign_buyer
-                and client_required(
-                    number,
-                    row.gross_amount,
-                    original_sale=sale_client_basis(
-                        assessment.sale_original if assessment else None
-                    ),
-                ),
-            }
-            missing = tuple(code for code in REASONS if gaps.get(code) or code in answers)
-            return not missing, missing
-
+        # A sale intentionally off the detail file owes none of its answers.
+        assessment = assessment if assessment and not assessment.filing_excluded else None
+        answers = unanswered(assessment.record) if assessment else ()
         missing: tuple[str, ...] = ()
         if assessment is not None and assessment.issues is not None:
             complete = (
@@ -703,10 +682,6 @@ def line_assessments(
                         *(issue for issue in complete if issue["field"] != "ncf"),
                     )
                 assessment = replace(assessment, readiness_issues=complete)
-            if is_credit(record):
-                assessment = replace(
-                    assessment, sale_original=sale_credit_original(record, by_id)
-                )
             verdicts[identifier] = assessment
     return verdicts
 
