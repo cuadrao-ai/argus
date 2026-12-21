@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, test } from "bun:test";
+import { afterAll, beforeAll, describe, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { useState } from "react";
 import { CANVAS, CONFIRM_ACTION, LOADING_TRACK, MUTED_TEXT, contrastRatio } from "@/components/business-app/foundation/presentation";
@@ -24,12 +24,14 @@ async function render(node: import("react").ReactNode) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => {
-    root.render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>);
+  const update = (next: import("react").ReactNode) => act(async () => {
+    root.render(<I18nextProvider i18n={i18n}>{next}</I18nextProvider>);
   });
+  await update(node);
   return {
     host,
     act,
+    update,
     close: () => act(async () => { root.unmount(); host.remove(); }),
   };
 }
@@ -354,6 +356,129 @@ describe("toasts", () => {
       Date.now = now;
       Reflect.deleteProperty(document, "hidden");
       await page.close();
+    }
+  });
+
+  test.each(["move", "rebuild"] as const)("a hover cannot strand the timer after a portal %s", async (transition) => {
+    const { clearToasts, showToast, toastTimeLeft } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const workspace = document.createElement("section");
+    const nextWorkspace = document.createElement("section");
+    const drawer = document.createElement("section");
+    let drawerWidth = 640;
+    Object.defineProperty(drawer, "offsetWidth", { get: () => drawerWidth });
+    document.body.append(workspace, nextWorkspace, drawer);
+    const originalWidth = window.innerWidth;
+    const resize = (width: number) => (window as unknown as { happyDOM: { setInnerWidth: (value: number) => void } }).happyDOM.setInnerWidth(width);
+    resize(1440);
+    const page = await render(<ToastViewport drawer={drawer} workspace={workspace} />);
+    jest.useFakeTimers();
+    try {
+      let id = 0;
+      await page.act(async () => {
+        id = showToast({ kind: "success", text: "Guardado.", scope: "test", action: { label: "Deshacer", run() {} } });
+      });
+      const advance = (ms: number) => page.act(async () => { jest.advanceTimersByTime(ms); });
+      const deck = (surface: HTMLElement) => surface.querySelector("[data-toast-deck]")?.getAttribute("data-toast-deck");
+      const hostIn = (surface: HTMLElement) => surface.querySelector('[data-testid="toast-viewport"]')?.parentElement?.parentElement === surface;
+      const hover = (node: Element, event = "pointerover") =>
+        page.act(async () => node.dispatchEvent(new PointerEvent(event, { bubbles: true, pointerType: "mouse", relatedTarget: document.body })));
+      const toast = workspace.querySelector('[data-testid="toast"]')!;
+      assert.ok(hostIn(workspace), "the host starts beside the drawer");
+      await hover(toast);
+      await advance(1000);
+      assert.ok(deck(workspace) === "open" && toastTimeLeft(id) === 8000, "hover pauses the action timer");
+
+      const destination = transition === "move" ? drawer : nextWorkspace;
+      if (transition === "move") {
+        drawerWidth = 1040;
+        await page.act(async () => window.dispatchEvent(new Event("resize")));
+      } else {
+        await page.update(<ToastViewport drawer={drawer} workspace={nextWorkspace} />);
+      }
+      assert.ok(hostIn(destination), "the portal host is in its new surface");
+
+      // A reparented deck need not receive pointerout from its old position.
+      await advance(8001);
+      const remaining = destination.querySelectorAll('[data-testid="toast"]').length;
+      assert.ok(remaining === 0 && deck(destination) === "closed", "the deck folds and its action toast expires without pointerout");
+      if (transition === "rebuild") {
+        assert.ok(nextWorkspace.children.length === 1, "only the current portal host remains");
+      }
+    } finally {
+      await page.act(async () => clearToasts());
+      jest.useRealTimers();
+      await page.close();
+      resize(originalWidth);
+      workspace.remove();
+      nextWorkspace.remove();
+      drawer.remove();
+    }
+  });
+
+  test("moving the portal cancels a drag that gets no pointerup and accepts the next hover", async () => {
+    const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const workspace = document.createElement("section");
+    const drawer = document.createElement("section");
+    let drawerWidth = 640;
+    Object.defineProperty(drawer, "offsetWidth", { get: () => drawerWidth });
+    document.body.append(workspace, drawer);
+    const originalWidth = window.innerWidth;
+    const resize = (width: number) => (window as unknown as { happyDOM: { setInnerWidth: (value: number) => void } }).happyDOM.setInnerWidth(width);
+    resize(1440);
+    const page = await render(<ToastViewport drawer={drawer} workspace={workspace} />);
+    try {
+      await page.act(async () => { showToast({ kind: "success", text: "Guardado." }); });
+      const toast = workspace.querySelector<HTMLElement>('[data-testid="toast"]')!;
+      const point = (type: string, x: number, pointerType: string) =>
+        toast.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 1, pointerType, clientX: x }));
+      await page.act(async () => {
+        point("pointerdown", 100, "touch");
+        point("pointermove", 130, "touch");
+      });
+      const dragged = toast.style.transform.startsWith("translate3d(30px,");
+      assert.ok(dragged, "the card follows the swipe");
+      drawerWidth = 1040;
+      await page.act(async () => window.dispatchEvent(new Event("resize")));
+      const atRest = toast.style.transform.startsWith("translate3d(0px,");
+      assert.ok(atRest, "the drag resets when the host moves");
+
+      await page.act(async () => point("pointermove", 140, "mouse"));
+      const opened = drawer.querySelector("[data-toast-deck]")?.getAttribute("data-toast-deck");
+      const staysAtRest = toast.style.transform.startsWith("translate3d(0px,");
+      assert.ok(opened === "open" && staysAtRest, "new hover evidence opens the deck without resuming the old swipe");
+    } finally {
+      await page.act(async () => clearToasts());
+      await page.close();
+      resize(originalWidth);
+      workspace.remove();
+      drawer.remove();
+    }
+  });
+
+  test("the action ring keeps drawing on the current portal after a rebuild", async () => {
+    const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const workspace = document.createElement("section");
+    const nextWorkspace = document.createElement("section");
+    document.body.append(workspace, nextWorkspace);
+    const page = await render(<ToastViewport workspace={workspace} />);
+    jest.useFakeTimers();
+    try {
+      await page.act(async () => { showToast({ kind: "success", text: "Guardado.", scope: "test", action: { label: "Deshacer", run() {} } }); });
+      await page.update(<ToastViewport workspace={nextWorkspace} />);
+      const ring = nextWorkspace.querySelector<SVGCircleElement>("[data-toast-ring]")!;
+      const before = Number(ring.style.strokeDashoffset);
+      await page.act(async () => { jest.advanceTimersByTime(2000); });
+      const after = Number(ring.style.strokeDashoffset);
+      assert.ok(after > before, "the ring draws on the rebuilt portal, not a detached card");
+    } finally {
+      await page.act(async () => clearToasts());
+      jest.useRealTimers();
+      await page.close();
+      workspace.remove();
+      nextWorkspace.remove();
     }
   });
 
