@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import json
 from dataclasses import replace
@@ -199,22 +200,23 @@ def test_live_read_grant_required_and_no_foreign_owner_substitution(actions, use
 
 @pytest.fixture
 def attachment(actions, request):
-    import hashlib
+    return _add_attachment(actions, getattr(request, "param", "application/pdf"))
 
+
+def _add_attachment(actions, media_type, objects=None, content=None, source_identifier=None):
     service, context, _ = actions
     with service.authority.pool.connection() as db:
         receipt = connection(db, context.owner_id, str(context.actor.space_id))
     from pathlib import Path
 
-    media_type = getattr(request, "param", "application/pdf")
-    content = (
+    content = content if content is not None else (
         (
             Path(__file__).parent / "document_extraction_fixtures/receipt-dop.png"
         ).read_bytes()
         if media_type == "image/png"
         else b"synthetic original\x00\xff"
     )
-    objects = InMemorySourceObjects()
+    objects = objects if objects is not None else InMemorySourceObjects()
     store = PostgresDocumentStore(service.authority.pool, objects)
     now = datetime.now(timezone.utc)
     assert store.capture(
@@ -232,9 +234,9 @@ def attachment(actions, request):
     )
     source_id = service.record_source(
         context,
-        "attachment",
+        str(uuid4()),
         AttachmentSource(
-            id=uuid4(),
+            id=source_identifier or uuid4(),
             channel="web",
             received_at=now,
             connection_id=UUID(receipt),
@@ -417,11 +419,9 @@ def test_foreign_business_draft_and_source_never_enter_export(actions, users):
     assert str(foreign_source) not in json.dumps(manifest)
 
 
-def test_revocation_waits_for_snapshot_grant_lock(actions, attachment, monkeypatch):
+def test_revocation_during_download_refuses_snapshot(actions, attachment, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
-
-    from psycopg.errors import LockNotAvailable
 
     service, context, grant = actions
     objects, _, _ = attachment
@@ -441,20 +441,16 @@ def test_revocation_waits_for_snapshot_grant_lock(actions, attachment, monkeypat
         try:
             assert reading.wait(5)
             with service.authority.pool.connection() as db:
-                with pytest.raises(LockNotAvailable), db.transaction():
-                    db.execute("set local lock_timeout='100ms'")
+                with db.transaction():
+                    db.execute("set local lock_timeout='1s'")
                     db.execute(
                         "update public.business_client_grants set revoked_at=now() where id=%s",
                         (grant,),
                     )
         finally:
             release.set()
-        assert exporting.result(timeout=5).content.startswith(b"PK")
-    with service.authority.pool.connection() as db:
-        db.execute(
-            "update public.business_client_grants set revoked_at=now() where id=%s",
-            (grant,),
-        )
+        with pytest.raises(ActionError, match="business_record_not_found"):
+            exporting.result(timeout=5)
     with pytest.raises(ActionError, match="business_record_not_found"):
         export_package(service.authority, context, PERIOD, objects)
 
@@ -711,3 +707,242 @@ def test_a_download_writes_no_dgii_line_and_the_purchase_stays_ready(actions):
         ).fetchone() == (0,)
     [row] = read_report(service.authority, context, ReportRequest()).items
     assert (row.draft_id, row.stage) == (str(draft[0]), "ready_for_export")
+
+
+
+def test_another_read_and_owner_lock_complete_during_download(actions, attachment, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from argus.domain.business.authority import BusinessAuthority
+    from argus.domain.business.transactions import lock_owner
+    from psycopg_pool import ConnectionPool
+
+    service, context, grant = actions
+    objects, _, _ = attachment
+    reading, release = Event(), Event()
+    original = objects.get
+
+    def held(path):
+        reading.set()
+        assert release.wait(10)
+        return original(path)
+
+    monkeypatch.setattr(objects, "get", held)
+    with ConnectionPool(shared.shared.DSN, min_size=1, max_size=1, timeout=2) as pool:
+        authority = BusinessAuthority(pool)
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            exporting = worker.submit(export_package, authority, context, PERIOD, objects)
+            try:
+                assert reading.wait(5)
+                assert authority.resolve_actor(context.actor, grant_id=grant).owner_id == context.owner_id
+                with pool.connection() as db, db.transaction():
+                    db.execute("set local lock_timeout='1s'")
+                    lock_owner(db, context.owner_id)
+            finally:
+                release.set()
+            assert exporting.result(timeout=10).content.startswith(b"PK")
+
+
+def test_disconnection_during_download_does_not_ship_its_bytes(actions, attachment, monkeypatch):
+    service, context, _ = actions
+    objects, source_id, _ = attachment
+    original = objects.get
+
+    def disconnected(path):
+        content = original(path)
+        with service.authority.pool.connection() as db:
+            db.execute("set local lock_timeout='1s'")
+            db.execute(
+                "update public.financial_source_connections c set status='disconnected',disconnected_at=now() "
+                "from public.business_sources s where c.id=s.connection_id and s.id=%s",
+                (source_id,),
+            )
+        return content
+
+    monkeypatch.setattr(objects, "get", disconnected)
+    files = unpack(export_package(service.authority, context, PERIOD, objects).content)
+    item = json.loads(files["manifest.json"])["sources"][0]
+    assert (item["availability"], item["file"]) == ("unavailable", None)
+
+
+def test_rebuilt_image_is_downloaded_once_per_package(actions, monkeypatch):
+    service, context, _ = actions
+    objects, source, _ = _add_attachment(actions, "image/png")
+    before = unpack(export_package(service.authority, context, PERIOD, objects).content)
+    original = objects.get
+    reads = []
+
+    def counted(path):
+        reads.append(path)
+        return original(path)
+
+    monkeypatch.setattr(objects, "get", counted)
+    after = unpack(export_package(service.authority, context, PERIOD, objects).content)
+    assert after[f"originals/{source}.jpg"] == before[f"originals/{source}.jpg"]
+    assert len(reads) == 1 and reads[0].startswith("rebuilt/")
+
+
+def test_source_budget_leaves_room_for_later_small_files(actions, monkeypatch):
+    from argus.domain.business import export
+    from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
+
+    service, context, _ = actions
+    objects = InMemorySourceObjects()
+    first = uuid4().int & ~255
+    originals = [
+        _add_attachment(
+            actions, "application/pdf", objects,
+            bytes([i + 1]) * export.MAX_SOURCE_BYTES, UUID(int=first + i),
+        )
+        for i in range(4)
+    ]
+    _, photo, _ = _add_attachment(
+        actions, "image/png", objects, source_identifier=UUID(int=first + 4)
+    )
+    with service.authority.pool.connection() as db:
+        (photo_connection,) = db.execute(
+            "select connection_id from public.business_sources where id=%s", (photo,)
+        ).fetchone()
+    ensure_rebuilt_image(
+        store=PostgresDocumentStore(service.authority.pool, objects),
+        user_id=context.owner_id, connection_id=str(photo_connection),
+    )
+    _, oversized, large = _add_attachment(
+        actions, "application/pdf", objects, b"x" * export.MAX_SOURCE_BYTES,
+        UUID(int=first + 5),
+    )
+    _, small, _ = _add_attachment(
+        actions, "application/xml", objects, b"<test/>", UUID(int=first + 6)
+    )
+    shared.create(service, context)  # Text counts too.
+    gets = []
+    original = objects.get
+
+    def counted(path):
+        gets.append(path)
+        return original(path)
+
+    monkeypatch.setattr(objects, "get", counted)
+    manifest = json.loads(unpack(export_package(service.authority, context, PERIOD, objects).content)["manifest.json"])
+    entries = {UUID(item["source_id"]): item for item in manifest["sources"]}
+    assert all(entries[source]["availability"] == "included" for _, source, _ in originals)
+    assert entries[photo]["availability"] == entries[small]["availability"] == "included"
+    assert entries[oversized]["availability"] == "size_limit"
+    assert not any(path.endswith(hashlib.sha256(large).hexdigest()) for path in gets)
+    assert len([path for path in gets if path.startswith("rebuilt/")]) == 1
+    assert sum(entry.get("size_bytes", 0) for entry in entries.values()) <= export.MAX_TOTAL_BYTES
+
+
+def test_a_source_lost_during_preparation_leaves_room_for_skipped_source(actions, monkeypatch):
+    from argus.domain.business import export
+
+    service, context, _ = actions
+    objects = InMemorySourceObjects()
+    first = uuid4().int & ~255
+    _, removed, _ = _add_attachment(
+        actions, "application/pdf", objects, b"first!", UUID(int=first)
+    )
+    _, skipped, _ = _add_attachment(
+        actions, "application/pdf", objects, b"other", UUID(int=first + 1)
+    )
+    _, small, content = _add_attachment(
+        actions, "application/xml", objects, b"tiny", UUID(int=first + 2)
+    )
+    monkeypatch.setattr(export, "MAX_TOTAL_BYTES", 10)
+    original = objects.get
+    third_hash = hashlib.sha256(content).hexdigest()
+    reads = []
+
+    def changed(path):
+        reads.append(path)
+        if path.endswith(third_hash):
+            with service.authority.pool.connection() as db:
+                db.execute(
+                    "update public.financial_source_connections c set status='disconnected',disconnected_at=now() "
+                    "from public.business_sources s where c.id=s.connection_id and s.id=%s",
+                    (removed,),
+                )
+        return original(path)
+
+    monkeypatch.setattr(objects, "get", changed)
+    manifest = json.loads(unpack(export_package(service.authority, context, PERIOD, objects).content)["manifest.json"])
+    entries = {UUID(item["source_id"]): item for item in manifest["sources"]}
+    assert entries[removed]["availability"] == "unavailable"
+    assert entries[skipped]["availability"] == entries[small]["availability"] == "included"
+    assert len(reads) == 3
+
+
+@pytest.mark.owner_acts
+@pytest.mark.parametrize("change", ["personal", "include_606"])
+def test_accepted_marks_changed_by_a_person_during_a_download(
+    actions, users, attachment, monkeypatch, change
+):
+    from argus.domain.business.contracts.actions import (
+        DecideFiscalInclusion,
+        MarkPersonal,
+    )
+    from argus.domain.business.contracts.authority import TrustedActor
+
+    from tests.test_business_dgii_postgres import approve, cash_account, reviewed
+
+    service, context, _ = actions
+    objects, source, content = attachment
+    purchase = reviewed(service, context, cash_account(service, context))
+    draft = purchase[0]
+    approved = approve(service, context, purchase)
+    assert approved.outcome == "applied", approved
+
+    def mark_personal():
+        result = service.mark_personal(
+            context, draft,
+            MarkPersonal(version=service.dossier(context, draft).version, personal=True),
+            str(uuid4()),
+        )
+        assert result.outcome == "applied", result
+
+    def include(answer):
+        result = service.decide_606(
+            accountant, draft,
+            DecideFiscalInclusion(version=service.dossier(context, draft).version, include=answer),
+            str(uuid4()),
+        )
+        assert result.outcome == "applied", result
+
+    if change == "include_606":
+        with service.authority.pool.connection() as db:
+            grant = db.execute(
+                "insert into public.business_client_grants"
+                " (space_id,grantee_id,issuer_id,business_role)"
+                " values(%s,%s,%s,'editor') returning id",
+                (context.actor.space_id, users["other"], context.owner_id),
+            ).fetchone()[0]
+        accountant = service.resolve_actor(
+            TrustedActor(actor_id=users["other"], actor_kind="member", space_id=context.actor.space_id),
+            grant_id=grant,
+        )
+        mark_personal()
+        include(True)
+
+    original = objects.get
+    reads = []
+
+    def changed(path):
+        reads.append(path)
+        value = original(path)
+        if len(reads) == 1:
+            mark_personal() if change == "personal" else include(False)
+        return value
+
+    monkeypatch.setattr(objects, "get", changed)
+    period = ExportPeriod(date(2026, 9, 1), date(2026, 9, 30))
+    files = unpack(export_package(service.authority, context, period, objects).content)
+    manifest = json.loads(files["manifest.json"])
+    [row] = manifest["records"]
+    [fiscal] = manifest["dgii"]["reconciliation"]
+    assert row["personal"] == "yes"
+    assert row["include_606"] == ("no" if change == "include_606" else "")
+    assert (fiscal["disposition"], fiscal["reason"]) == ("excluded", "personal")
+    assert len(sheet(files)) == 1
+    assert files[f"originals/{source}.pdf"] == content
+    assert len(reads) == 1

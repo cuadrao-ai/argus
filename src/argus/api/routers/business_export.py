@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -16,6 +18,7 @@ from argus.api.business_drafts import DraftContext, action_problem, require_draf
 from argus.api.business_naming import require_business_name
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE, require_saved_documents
+from argus.api.rate_limits import InFlightGate
 from argus.domain.business.authority import ActionError
 from argus.domain.business.export import ExportLimit, ExportPeriod, export_package
 from argus.domain.business.reporting_file import (
@@ -60,6 +63,33 @@ router = APIRouter(
 )
 
 
+_packages = InFlightGate()
+
+
+@contextmanager
+def _export_slot(request: Request, person_id: str) -> Iterator[None]:
+    key = f"person:{person_id}"
+
+    def busy() -> HTTPException:
+        return problem(
+            request, status_code=429, code="too_many_requests",
+            title="Too Many Requests", detail="too_many_requests",
+            headers={**NO_STORE, "Retry-After": "5"},
+        )
+
+    if not _packages.take(key, limit=1):
+        raise busy()
+    try:
+        if not _packages.take("process", limit=2):
+            raise busy()
+        try:
+            yield
+        finally:
+            _packages.release("process")
+    finally:
+        _packages.release(key)
+
+
 CalendarDate = Annotated[date, BeforeValidator(calendar_date)]
 Language = Annotated[
     str | None,
@@ -91,6 +121,10 @@ Language = Annotated[
         409: {"description": "Records changed again while the export refreshed its snapshot."},
         413: {
             "description": "A bounded export collection, cell or archive limit was exceeded."
+        },
+        429: {
+            "description": "Another export is in flight for this person or the process is busy.",
+            "headers": {"Retry-After": {"schema": {"type": "string"}}},
         },
     },
 )
@@ -129,25 +163,26 @@ def download_export(
             headers=NO_STORE,
         ) from None
     try:
-        # The Business the caller is working in: a chosen client's, else their own.
-        actor = (
-            context.for_draft(draft_id)
-            if draft_id is not None
-            else context.for_space(request, person.spaces)
-        )
-        if "assign_owner" in actor.permissions:
-            require_business_name(request, person.spaces, str(actor.actor.space_id))
-        objects = getattr(documents.store, "objects", None)
-        if objects is None:
-            raise problem(
-                request,
-                status_code=503,
-                code="business_export_unavailable",
-                title="Export unavailable",
-                detail="Original source storage is unavailable.",
-                headers=NO_STORE,
+        with _export_slot(request, person.person_id):
+            # The Business the caller is working in: a chosen client's, else their own.
+            actor = (
+                context.for_draft(draft_id)
+                if draft_id is not None
+                else context.for_space(request, person.spaces)
             )
-        package = export_package(context.service.authority, actor, period, objects)
+            if "assign_owner" in actor.permissions:
+                require_business_name(request, person.spaces, str(actor.actor.space_id))
+            objects = getattr(documents.store, "objects", None)
+            if objects is None:
+                raise problem(
+                    request,
+                    status_code=503,
+                    code="business_export_unavailable",
+                    title="Export unavailable",
+                    detail="Original source storage is unavailable.",
+                    headers=NO_STORE,
+                )
+            package = export_package(context.service.authority, actor, period, objects)
     except ActionError as error:
         raise action_problem(request, error.result) from None
     except ExportLimit as error:

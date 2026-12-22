@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -29,11 +29,17 @@ from argus.domain.business.month_close import document_settlement
 from argus.domain.business.purchase_review import net_amount
 from argus.domain.business.rnc_registry import (
     RncRegistry,
-    postgres_rnc_fetch,
-    registry_from_config,
+    registry_snapshot,
 )
 from argus.domain.ingestion.reconcile.store_postgres import listed_event
 from argus.domain.store import utcnow
+
+if TYPE_CHECKING:
+    from psycopg import Cursor
+
+    from argus.domain.business.authority import ActionContext, BusinessAuthority
+    from argus.domain.ingestion.documents.objects import SourceObjects
+    from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 
 MAX_ROWS = 1000
 MAX_SOURCES = 1000
@@ -419,6 +425,17 @@ def _xlsx(
     return output.getvalue()
 
 
+def _fits(size: int, total: int) -> bool:
+    return size <= MAX_SOURCE_BYTES and total + size <= MAX_TOTAL_BYTES
+
+
+def _note_bytes(source: ExportSource, total: int) -> int:
+    content = source.text.encode("utf-8")
+    if source.expected_sha256 and hashlib.sha256(content).hexdigest() != source.expected_sha256:
+        return 0
+    return len(content) if _fits(len(content), total) else 0
+
+
 def build_archive(
     snapshot: ExportSnapshot,
     read_original: Callable[[ExportSource], bytes | None],
@@ -469,10 +486,7 @@ def build_archive(
                 digest = hashlib.sha256(content).hexdigest()
                 if source.expected_sha256 and digest != source.expected_sha256:
                     entry["availability"] = "hash_mismatch"
-                elif (
-                    len(content) > MAX_SOURCE_BYTES
-                    or total + len(content) > MAX_TOTAL_BYTES
-                ):
+                elif not _fits(len(content), total):
                     entry["availability"] = "size_limit"
                 else:
                     extension = (
@@ -596,35 +610,342 @@ class _ActivityRevised(Exception):
 def export_package(authority, context, period: ExportPeriod, objects) -> ExportPackage:
     from argus.domain.business.authority import ActionError
 
+    originals: dict[UUID, _Prepared] = {}
     try:
-        return _export_snapshot(authority, context, period, objects)
+        return _export_snapshot(authority, context, period, objects, originals)
     except _ActivityRevised:
         pass
 
     # Re-select the period, money rows and evidence together after a correction.
     try:
-        return _export_snapshot(authority, context, period, objects)
+        return _export_snapshot(authority, context, period, objects, originals)
     except _ActivityRevised:
         raise ActionError("stale_version", "stale_version") from None
 
 
+_ORIGINAL_COLUMNS = (
+    "d.draft->>'sha256' as original_sha256,"
+    "d.draft->>'media_type' as original_media_type,"
+    "d.source_sha256,d.source_path,d.rebuilt_path,d.rebuilt_media_type,d.rebuilt_sha256,"
+    "d.source_size_bytes,d.rebuilt_size_bytes,"
+    "octet_length(d.source_bytes) as legacy_size,"
+    "case when d.source_path is null then encode(sha256(d.source_bytes),'hex') end as legacy_sha256"
+)
+
+
+def _original_rows(
+    cursor: Cursor[dict],
+    context: ActionContext,
+    sources: Sequence[ExportSource],
+    *,
+    locked: bool = False,
+) -> dict[UUID, dict[str, Any]]:
+    identifiers = [source.source_id for source in sources if source.text is None]
+    if not identifiers:
+        return {}
+    cursor.execute(
+        f"select s.id,{_ORIGINAL_COLUMNS},c.id as live_connection"
+        " from public.financial_document_extractions d"
+        " join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
+        " join public.business_sources s on s.connection_id=c.id and s.space_id=c.owner_space_id"
+        " where s.id=any(%s::uuid[]) and s.space_id=%s and c.user_id=%s"
+        " and c.status <> 'disconnected' and c.source='statement'"
+        + (" for share of c,d" if locked else ""),
+        (identifiers, context.actor.space_id, context.owner_id),
+    )
+    return {row["id"]: row for row in cursor.fetchall()}
+
+
+@dataclass(frozen=True)
+class _Pointer:
+    path: str | None
+    digest: str | None
+    size: int | None = field(compare=False)
+    media_type: str | None
+    legacy_sha256: str | None = None
+
+
+def _pointer(
+    source: ExportSource, row: Mapping[str, Any] | None, owner: str
+) -> _Pointer | None:
+    from argus.domain.ingestion.documents.objects import IMAGE_MEDIA_TYPES
+
+    if row is None or row["live_connection"] != source.connection_id:
+        return None
+    if row["original_sha256"] != source.original_sha256 or row["source_sha256"] not in (
+        None,
+        source.original_sha256,
+    ):
+        raise OriginalUnavailable("source_changed")
+    image = row["original_media_type"] in IMAGE_MEDIA_TYPES
+    if image:
+        path = row["rebuilt_path"]
+        if path is None:
+            return None
+        size = row["rebuilt_size_bytes"]
+        allowed = {f"rebuilt/{owner}/{source.original_sha256}"}
+        digest, media = row["rebuilt_sha256"], row["rebuilt_media_type"]
+    else:
+        path = row["source_path"]
+        sizes = [
+            n for n in (row["source_size_bytes"], row["legacy_size"]) if n is not None
+        ]
+        size = max(sizes) if sizes else None
+        allowed = {
+            f"sealed/{owner}/{source.original_sha256}",
+            f"{owner}/{source.connection_id}/{source.original_sha256}",
+        }
+        digest, media = source.original_sha256, source.media_type
+    if (size or 0) > MAX_SOURCE_BYTES:
+        raise OriginalUnavailable("size_limit")
+    if path is not None and path not in allowed:
+        raise OriginalUnavailable("path_mismatch")
+    return _Pointer(
+        path, digest, size, media, row["legacy_sha256"] if path is None else None
+    )
+
+
+@dataclass(frozen=True)
+class _Prepared:
+    pointer: _Pointer | None = None
+    content: bytes | None = None
+    reason: str | None = None
+    deferred_size: int | None = None
+
+
+class _Originals:
+    """Keep only fitting, verified original bytes until the owner snapshot."""
+
+    def __init__(
+        self,
+        authority: BusinessAuthority,
+        context: ActionContext,
+        store: PostgresDocumentStore,
+        objects: SourceObjects,
+        rows: dict[UUID, dict[str, Any] | None],
+        prepared: dict[UUID, _Prepared],
+    ) -> None:
+        self.authority, self.context = authority, context
+        self.store, self.objects, self.rows = store, objects, rows
+        self.prepared = prepared
+
+    def reuse(self, sources: Sequence[ExportSource]) -> None:
+        if not self.prepared:
+            return
+        selected = {source.source_id: source for source in sources if source.text is None}
+        for identifier in tuple(self.prepared):
+            item = self.prepared[identifier]
+            source = selected.get(identifier)
+            try:
+                live = (
+                    _pointer(source, self.rows.get(identifier), self.context.owner_id)
+                    if source is not None else None
+                )
+            except OriginalUnavailable:
+                live = None
+            if live is None or live != item.pointer or item.content is None:
+                del self.prepared[identifier]
+
+    def _rebuilt(self, source: ExportSource) -> dict[str, Any] | None:
+        from psycopg.rows import dict_row
+
+        from argus.domain.business.authority import authorize
+        from argus.domain.ingestion.documents.models import DocumentExtractionError
+        from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
+        from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
+
+        # Image production can write a copy. Recheck its permission first.
+        with self.authority.pool.connection() as db, db.transaction():
+            authorize(db, self.context.actor, self.context.grant_id).require("export")
+            with db.cursor(row_factory=dict_row) as cursor:
+                live = _original_rows(cursor, self.context, [source]).get(
+                    source.source_id
+                )
+        if live is None or live["live_connection"] != source.connection_id:
+            return None
+        if live["original_sha256"] != source.original_sha256:
+            raise OriginalUnavailable("source_changed")
+        try:
+            ensure_rebuilt_image(
+                store=self.store,
+                user_id=self.context.owner_id,
+                connection_id=str(source.connection_id),
+            )
+        except (SourceStorageUnavailable, DocumentExtractionError):
+            return None
+        with self.authority.pool.connection() as db, db.transaction():
+            with db.cursor(row_factory=dict_row) as cursor:
+                return _original_rows(cursor, self.context, [source]).get(
+                    source.source_id
+                )
+
+    def _bytes(self, source: ExportSource, pointer: _Pointer) -> bytes | None:
+        from loguru import logger
+
+        from argus.domain.ingestion.documents.objects import verify_content
+
+        if pointer.path is not None:
+            return verify_content(self.objects.get(pointer.path), pointer.digest or "")
+        with self.authority.pool.connection() as db:
+            stored = db.execute(
+                "select source_bytes from public.financial_document_extractions"
+                " where user_id=%s and connection_id=%s and source_path is null"
+                " and octet_length(source_bytes)<=%s",
+                (self.context.owner_id, source.connection_id, MAX_SOURCE_BYTES),
+            ).fetchone()
+        logger.info("document_original_read caller=export_inline_reader")
+        return verify_content(
+            bytes(stored[0]) if stored and stored[0] is not None else None,
+            pointer.digest or "",
+        )
+
+    def _fetch(self, source: ExportSource, total: int) -> _Prepared:
+        from argus.domain.ingestion.documents.objects import (
+            IMAGE_MEDIA_TYPES,
+            SourceStorageUnavailable,
+        )
+
+        owner = self.context.owner_id
+        row = self.rows.get(source.source_id)
+        pointer = None
+        try:
+            pointer = _pointer(source, row, owner)
+            if (
+                row is not None
+                and row["live_connection"] == source.connection_id
+                and row["original_media_type"] in IMAGE_MEDIA_TYPES
+            ):
+                if pointer is None:
+                    # A missing rebuilt copy can be produced lazily.
+                    row = self.rows[source.source_id] = self._rebuilt(source)
+                    pointer = _pointer(source, row, owner)
+            if pointer is None:
+                return _Prepared()
+            if pointer.size is not None and not _fits(pointer.size, total):
+                return _Prepared(pointer, deferred_size=pointer.size)
+            content = self._bytes(source, pointer)
+            if content is None and row["original_media_type"] in IMAGE_MEDIA_TYPES:
+                # A recorded copy can be missing from storage.
+                row = self.rows[source.source_id] = self._rebuilt(source)
+                pointer = _pointer(source, row, owner)
+                if pointer is None:
+                    return _Prepared()
+                if pointer.size is not None and not _fits(pointer.size, total):
+                    return _Prepared(pointer, deferred_size=pointer.size)
+                content = self._bytes(source, pointer)
+            if content is not None and not _fits(len(content), total):
+                if len(content) > MAX_SOURCE_BYTES:
+                    return _Prepared(pointer, reason="size_limit")
+                return _Prepared(pointer, deferred_size=len(content))
+            return _Prepared(pointer, content)
+        except OriginalUnavailable as error:
+            return _Prepared(pointer, reason=str(error))
+        except (SourceStorageUnavailable, OSError, TimeoutError):
+            return _Prepared(pointer)
+
+    def download(self, sources: Sequence[ExportSource]) -> list[ExportSource]:
+        total = 0
+        downloads = []
+        for source in sources:
+            if source.text is not None:
+                total += _note_bytes(source, total)
+            else:
+                old = self.prepared.get(source.source_id)
+                if old is None or (
+                    old.deferred_size is not None and _fits(old.deferred_size, total)
+                ):
+                    old = self.prepared[source.source_id] = self._fetch(source, total)
+                if old.pointer is not None and (
+                    old.content is not None or old.deferred_size is not None
+                ):
+                    source = replace(
+                        source,
+                        media_type=old.pointer.media_type,
+                        expected_sha256=old.pointer.digest,
+                    )
+                if old.content is not None:
+                    size = len(old.content)
+                    if _fits(size, total):
+                        total += size
+                    else:
+                        self.prepared[source.source_id] = replace(
+                            old, content=None, deferred_size=size
+                        )
+            downloads.append(source)
+        return downloads
+
+    def recheck(
+        self, sources: Sequence[ExportSource], rows: Mapping[UUID, dict[str, Any]]
+    ) -> None:
+        wanted = {source.source_id for source in sources}
+        for key in self.prepared.keys() - wanted:
+            del self.prepared[key]
+        for source in sources:
+            if source.text is not None:
+                continue
+            previous = self.prepared[source.source_id]
+            try:
+                live = _pointer(source, rows.get(source.source_id), self.context.owner_id)
+                if live is None:
+                    self.prepared[source.source_id] = _Prepared()
+                elif live.media_type != source.media_type or (
+                    previous.pointer is not None and live != previous.pointer
+                ):
+                    self.prepared[source.source_id] = _Prepared(reason="source_changed")
+            except OriginalUnavailable as error:
+                self.prepared[source.source_id] = _Prepared(reason=str(error))
+
+    def can_refill(self, sources: Sequence[ExportSource]) -> bool:
+        total = 0
+        for source in sources:
+            if source.text is not None:
+                total += _note_bytes(source, total)
+            else:
+                item = self.prepared[source.source_id]
+                if item.content is not None:
+                    total += len(item.content)
+                elif item.deferred_size is not None and _fits(item.deferred_size, total):
+                    return True
+        return False
+
+    def read(self, source: ExportSource) -> bytes | None:
+        item = self.prepared[source.source_id]
+        if item.reason is not None or item.deferred_size is not None:
+            raise OriginalUnavailable(item.reason or "size_limit")
+        return item.content
+
+
+def _fiscal_registry(cursor: Cursor[dict], snapshot: ExportSnapshot) -> RncRegistry:
+    from argus.domain.business.dgii_export import fiscal_form
+    from argus.domain.business.dgii_line import confirmed_declaration
+    from argus.domain.business.dgii_validation import fact_value
+    from argus.domain.business.fiscal_identity import identity_digits
+
+    return registry_snapshot(
+        cursor,
+        {
+            digits
+            for record in snapshot.fiscal_records
+            if snapshot.period.start <= record.occurred_on <= snapshot.period.end
+            if (form := fiscal_form(record)) is not None
+            if personal_mark_admits(
+                record.personal, record.include_606, sale=form == "607"
+            )
+            if confirmed_declaration(record) is not None
+            if (digits := identity_digits(fact_value(record, "rnc")))
+        },
+    )
+
+
 def _export_snapshot(
-    authority, context, period: ExportPeriod, objects
+    authority, context, period: ExportPeriod, objects, prepared_bytes: dict[UUID, _Prepared]
 ) -> ExportPackage:
-    from loguru import logger
     from psycopg.rows import dict_row
 
     from argus.domain.business.authority import ActionError, authorize
     from argus.domain.business.dgii_snapshot import fiscal_snapshot
     from argus.domain.business.month_close_store import read_settlements
     from argus.domain.business.transactions import lock_owner
-    from argus.domain.ingestion.documents.models import DocumentExtractionError
-    from argus.domain.ingestion.documents.objects import (
-        IMAGE_MEDIA_TYPES,
-        SourceStorageUnavailable,
-        verify_content,
-    )
-    from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
     from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
     from argus.domain.recording.canonical_groups import VisibleAccounts, load
     from argus.domain.recording.money_reads import current_activities
@@ -685,15 +1006,18 @@ def _export_snapshot(
             chosen = select_window(activities, drafts, period)
             unresolved, selected_drafts = chosen.unresolved, chosen.draft_ids
             cursor.execute(
-                "select s.id,s.kind,s.text_content,s.connection_id,d.draft,d.source_sha256,"
+                "select s.id,s.kind,s.text_content,s.connection_id,d.draft,"
                 " array_agg(distinct l.draft_id) as draft_ids,"
-                " array_remove(array_agg(distinct e.activity_id),null) as activity_ids"
+                " array_remove(array_agg(distinct e.activity_id),null) as activity_ids,"
+                f" {_ORIGINAL_COLUMNS},c.id as live_connection"
                 " from public.business_sources s join public.business_draft_sources l"
                 " on l.source_id=s.id and l.space_id=s.space_id"
                 " join public.financial_import_events e on e.id=l.draft_id and e.owner_space_id=l.space_id"
                 " left join public.financial_document_extractions d on d.connection_id=s.connection_id and d.user_id=e.user_id"
+                " left join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
+                " and c.owner_space_id=s.space_id and c.status<>'disconnected' and c.source='statement'"
                 " where s.space_id=%s and e.user_id=%s and l.draft_id=any(%s::uuid[])"
-                " group by s.id,d.draft,d.source_sha256 order by s.id limit %s",
+                " group by s.id,d.connection_id,c.id order by s.id limit %s",
                 (
                     context.actor.space_id,
                     context.owner_id,
@@ -701,6 +1025,9 @@ def _export_snapshot(
                     MAX_SOURCES + 1,
                 ),
             )
+            source_rows = cursor.fetchall()
+            if len(source_rows) > MAX_SOURCES:
+                raise ExportLimit("export_source_limit")
             sources = tuple(
                 ExportSource(
                     source_id=row["id"],
@@ -716,8 +1043,9 @@ def _export_snapshot(
                     original_sha256=row["source_sha256"]
                     or (row["draft"] or {}).get("sha256"),
                 )
-                for row in cursor.fetchall()
+                for row in source_rows
             )
+            originals = {row["id"]: row for row in source_rows if row["live_connection"] is not None}
             activities = tuple(
                 dict(
                     a,
@@ -734,180 +1062,102 @@ def _export_snapshot(
             )
 
     store = PostgresDocumentStore(authority.pool, objects)
-    downloads = []
-    for source in sources:
-        if source.text is None and source.media_type in IMAGE_MEDIA_TYPES:
-            # Rebuilding writes through another connection. Release snapshot
-            # locks before the capped producer; recheck access before and after.
-            with authority.pool.connection() as check, check.transaction():
-                authorize(check, context.actor, context.grant_id).require("export")
-                live = check.execute(
-                    "select 1 from public.business_sources s "
-                    "join public.financial_source_connections c on c.id=s.connection_id "
-                    "where s.id=%s and s.space_id=%s and c.id=%s and c.user_id=%s "
-                    "and c.owner_space_id=s.space_id and c.status <> 'disconnected'",
-                    (
-                        source.source_id,
-                        context.actor.space_id,
-                        source.connection_id,
-                        context.owner_id,
-                    ),
-                ).fetchone()
-            if live is not None:
-                try:
-                    ensure_rebuilt_image(
-                        store=store,
-                        user_id=context.owner_id,
-                        connection_id=str(source.connection_id),
-                    )
-                    rebuilt = store.rebuilt(
-                        user_id=context.owner_id, connection_id=str(source.connection_id)
-                    )
-                except (SourceStorageUnavailable, DocumentExtractionError):
-                    rebuilt = None
-                if rebuilt is not None:
-                    source = replace(
-                        source,
-                        media_type=rebuilt[0],
-                        expected_sha256=hashlib.sha256(rebuilt[1]).hexdigest(),
-                    )
-        downloads.append(source)
+    pending = {UUID(str(row["draft_id"])) for row in unresolved}
+    selected = [
+        source for source in sources
+        if chosen.activity_ids.intersection(source.activity_ids)
+        or pending.intersection(source.draft_ids)
+    ]
+    prepared = _Originals(authority, context, store, objects, originals, prepared_bytes)
+    prepared.reuse(selected)
 
-    # Recheck recorded rows and read declarations under the same owner lock
-    # used by reversals and 606 writes. Read committed sees any changes that
-    # landed while the originals were being prepared.
+    while True:
+        downloads = prepared.download(selected)
+
+        # Read committed sees corrections that landed during source preparation.
+        with authority.pool.connection() as connection, connection.transaction():
+            lock_owner(connection, context.owner_id)
+            current = authorize(connection, context.actor, context.grant_id)
+            current.require("export")
+            if current.context.owner_id != context.owner_id:
+                raise ActionError("not_found", "business_record_not_found")
+            with connection.cursor(row_factory=dict_row) as cursor:
+                # The scoped canonical read selected these globally unique group IDs.
+                versions = {UUID(a["activity_id"]): a["revision"] for a in activities}
+                activity_ids = versions.keys()
+                removed_ids = set()
+                if activity_ids:
+                    cursor.execute(
+                        "select id,current_revision from public.financial_activity_groups"
+                        " where id=any(%s::uuid[]) and reversed_at is null",
+                        (list(activity_ids),),
+                    )
+                    live = cursor.fetchall()
+                    if any(row["current_revision"] != versions[row["id"]] for row in live):
+                        raise _ActivityRevised
+                    removed_ids = activity_ids - {row["id"] for row in live}
+                edited_drafts = {
+                    d["id"]: d["resolution"]
+                    for d in drafts if d["state"] == "accepted"
+                }
+                if edited_drafts:
+                    cursor.execute(
+                        "select id, resolution"
+                        " from public.financial_import_events where owner_space_id=%s"
+                        " and id=any(%s::uuid[]) and state='accepted'",
+                        (context.actor.space_id, list(edited_drafts)),
+                    )
+                    for row in cursor.fetchall():
+                        previous = edited_drafts[row["id"]]
+                        live_resolution = row["resolution"]
+                        if live_resolution.get("accepted_edit_version") != previous.get(
+                            "accepted_edit_version"
+                        ) or (
+                            live_resolution != previous
+                            and _marks([row]) != _marks([{"resolution": previous}])
+                        ):
+                            raise _ActivityRevised
+                if removed_ids:
+                    activities, downloads = _without_removed_activities(
+                        activities, downloads, removed_ids
+                    )
+
+                fiscal_records, business_rnc, business_name = fiscal_snapshot(
+                    cursor, context, activities
+                )
+                snapshot = ExportSnapshot(
+                    period,
+                    activities,
+                    tuple(downloads),
+                    tuple(unresolved),
+                    utcnow(),
+                    fiscal_records,
+                    business_rnc,
+                    business_name,
+                    settlements=read_settlements(
+                        cursor, context.owner_id, str(context.actor.space_id)
+                    ),
+                )
+                live_sources = _original_rows(cursor, context, downloads, locked=True)
+                authorize(connection, context.actor, context.grant_id).require("export")
+                prepared.recheck(downloads, live_sources)
+                registry = _fiscal_registry(cursor, snapshot)
+
+        # Removed or changed evidence can make room for a previously skipped
+        # source. Each refill either settles a new source or finishes.
+        selected = downloads
+        if not prepared.can_refill(downloads):
+            break
+
+    content = build_archive(snapshot, prepared.read, registry)
     with authority.pool.connection() as connection, connection.transaction():
-        lock_owner(connection, context.owner_id)
         current = authorize(connection, context.actor, context.grant_id)
         current.require("export")
         if current.context.owner_id != context.owner_id:
             raise ActionError("not_found", "business_record_not_found")
-        with connection.cursor(row_factory=dict_row) as cursor:
-
-            def original(source: ExportSource) -> bytes | None:
-                authorize(connection, context.actor, context.grant_id).require("export")
-                cursor.execute(
-                    "select d.draft->>'sha256' as original_sha256, "
-                    "d.draft->>'media_type' as original_media_type, "
-                    "d.source_path,d.rebuilt_path,d.rebuilt_media_type,d.rebuilt_sha256, "
-                    "d.source_size_bytes, d.rebuilt_size_bytes, octet_length(d.source_bytes) as legacy_size, "
-                    "case when octet_length(d.source_bytes)<=%s then d.source_bytes end as legacy_bytes "
-                    "from public.financial_document_extractions d "
-                    "join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id "
-                    "join public.business_sources s on s.connection_id=c.id and s.space_id=c.owner_space_id "
-                    "where s.id=%s and s.space_id=%s and c.id=%s and c.user_id=%s "
-                    "and c.status <> 'disconnected' and c.source='statement' for share of c,d",
-                    (
-                        MAX_SOURCE_BYTES,
-                        source.source_id,
-                        context.actor.space_id,
-                        source.connection_id,
-                        context.owner_id,
-                    ),
-                )
-                row = cursor.fetchone()
-                if row is None:
-                    return None
-                if row["original_sha256"] != source.original_sha256:
-                    raise OriginalUnavailable("source_changed")
-                is_image = row["original_media_type"] in IMAGE_MEDIA_TYPES
-                size = (
-                    row["rebuilt_size_bytes"]
-                    if is_image
-                    else max(row["source_size_bytes"] or 0, row["legacy_size"] or 0)
-                )
-                if (size or 0) > MAX_SOURCE_BYTES:
-                    raise OriginalUnavailable("size_limit")
-                path = row["rebuilt_path"] if is_image else row["source_path"]
-                if is_image:
-                    if path is None:
-                        return None
-                    expected_paths = {
-                        f"rebuilt/{context.owner_id}/{source.original_sha256}"
-                    }
-                    digest = row["rebuilt_sha256"]
-                    if row["rebuilt_media_type"] != source.media_type:
-                        raise OriginalUnavailable("source_changed")
-                else:
-                    expected_paths = {
-                        f"sealed/{context.owner_id}/{source.original_sha256}",
-                        f"{context.owner_id}/{source.connection_id}/{source.original_sha256}",
-                    }
-                    digest = source.original_sha256
-                try:
-                    if path is None:
-                        legacy = row["legacy_bytes"]
-                        logger.info("document_original_read caller=export_inline_reader")
-                        return verify_content(
-                            bytes(legacy) if legacy is not None else None, digest or ""
-                        )
-                    if path not in expected_paths:
-                        raise OriginalUnavailable("path_mismatch")
-                    return verify_content(objects.get(path), digest or "")
-                except SourceStorageUnavailable:
-                    return None
-
-            def lookup(sql, params):
-                cursor.execute(sql, params)
-                return cursor.fetchone()
-
-            # The scoped canonical read selected these globally unique group IDs.
-            versions = {UUID(a["activity_id"]): a["revision"] for a in activities}
-            activity_ids = versions.keys()
-            removed_ids = set()
-            if activity_ids:
-                cursor.execute(
-                    "select id,current_revision from public.financial_activity_groups"
-                    " where id=any(%s::uuid[]) and reversed_at is null",
-                    (list(activity_ids),),
-                )
-                live = cursor.fetchall()
-                if any(row["current_revision"] != versions[row["id"]] for row in live):
-                    raise _ActivityRevised
-                removed_ids = activity_ids - {row["id"] for row in live}
-            edited_drafts = {
-                d["id"]: d["resolution"].get("accepted_edit_version")
-                for d in drafts if d["state"] == "accepted"
-            }
-            if edited_drafts:
-                cursor.execute(
-                    "select id, resolution->'accepted_edit_version' as version"
-                    " from public.financial_import_events where owner_space_id=%s"
-                    " and id=any(%s::uuid[]) and state='accepted'",
-                    (context.actor.space_id, list(edited_drafts)),
-                )
-                if any(row["version"] != edited_drafts[row["id"]] for row in cursor.fetchall()):
-                    raise _ActivityRevised
-            if removed_ids:
-                activities, downloads = _without_removed_activities(
-                    activities, downloads, removed_ids
-                )
-
-            fiscal_records, business_rnc, business_name = fiscal_snapshot(
-                cursor, context, activities
-            )
-            snapshot = ExportSnapshot(
-                period,
-                activities,
-                tuple(downloads),
-                tuple(unresolved),
-                utcnow(),
-                fiscal_records,
-                business_rnc,
-                business_name,
-                settlements=read_settlements(
-                    cursor, context.owner_id, str(context.actor.space_id)
-                ),
-            )
-            content = build_archive(
-                snapshot,
-                original,
-                registry_from_config("dgii", postgres_rnc_fetch(lookup)),
-            )
-            authorize(connection, context.actor, context.grant_id).require("export")
-            return ExportPackage(
-                content,
-                snapshot.business_name,
-                snapshot.business_rnc,
-                snapshot.captured_at,
-            )
+    return ExportPackage(
+        content,
+        snapshot.business_name,
+        snapshot.business_rnc,
+        snapshot.captured_at,
+    )
