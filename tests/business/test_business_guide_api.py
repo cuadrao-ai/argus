@@ -61,6 +61,10 @@ def test_each_card_dismisses_on_its_own_for_the_person(guide, card):
     assert response.json() == {"dismissed": True}
     assert response.headers["cache-control"] == "no-store"
     assert guide.table.rows == {(guide.person, card)}
+    again = guide.client.post(f"/business/guide-cards/{card}/dismiss")
+    assert again.status_code == 200, again.text
+    assert again.json() == {"dismissed": True}
+    assert guide.table.rows == {(guide.person, card)}
 
 
 def test_an_unknown_card_is_refused(guide):

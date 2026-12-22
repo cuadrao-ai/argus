@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -116,34 +117,57 @@ def test_each_guide_card_keeps_its_own_dismissal(web):
 def test_me_reads_only_the_persons_own_dismissals(users):
     owner, other = users["owner"], users["other"]
     with psycopg.connect(DSN) as db:
+        db.execute("set local role service_role")
         db.execute(INSERT, (owner,))
         db.execute(
             "insert into public.business_guide_dismissals (user_id, card_id)"
             " values (%s, 'registros-intro')",
             (other,),
         )
+        db.execute(
+            "insert into public.business_guide_dismissals (user_id, card_id)"
+            " select %s, 'retired-' || n from generate_series(1, 100) as n",
+            (owner,),
+        )
+    counts = []
     with psycopg_pool.ConnectionPool(DSN, min_size=0, max_size=2, open=True) as pool:
+        @contextmanager
+        def connection():
+            with pool.connection() as db:
+                def execute(*args):
+                    cursor = db.execute(*args)
+                    counts.append(cursor.rowcount)
+                    return cursor
+
+                yield SimpleNamespace(execute=execute)
+
         request = Request(
-            {"type": "http", "app": SimpleNamespace(state=SimpleNamespace(financial_accounts_pool=pool))}
+            {"type": "http", "app": SimpleNamespace(state=SimpleNamespace(
+                financial_accounts_pool=SimpleNamespace(connection=connection)
+            ))}
         )
         assert dismissed_guide_cards(request, owner) == ["bandeja-intro"]
         assert dismissed_guide_cards(request, other) == ["registros-intro"]
         assert dismissed_guide_cards(request, users["guest"]) == []
+        assert counts == [1, 1, 0]
 
 
 def test_guide_row_security_and_retry_keep_the_first_dismissal(users):
     owner, other, guest = (users[label] for label in ("owner", "other", "guest"))
     with psycopg.connect(DSN) as db:
         with db.transaction(), db.cursor() as cursor:
-            shared._set_authenticated_claims(cursor, user_id=owner, is_anonymous=False)
+            cursor.execute("set local role service_role")
             cursor.execute(INSERT, (owner,))
-            cursor.execute(SELECT)
+            cursor.execute(SELECT + " where user_id = %s", (owner,))
             first = cursor.fetchone()
             assert first is not None and first[0] == owner
+            cursor.execute(INSERT, (owner,))
+            cursor.execute(SELECT + " where user_id = %s", (owner,))
+            assert cursor.fetchall() == [first]
+            cursor.execute(INSERT, (other,))
 
         with db.transaction(), db.cursor() as cursor:
             shared._set_authenticated_claims(cursor, user_id=owner, is_anonymous=False)
-            cursor.execute(INSERT, (owner,))
             cursor.execute(SELECT)
             assert cursor.fetchall() == [first]
 
@@ -153,9 +177,11 @@ def test_guide_row_security_and_retry_keep_the_first_dismissal(users):
                     cursor, user_id=user, is_anonymous=anonymous
                 )
                 cursor.execute(SELECT)
-                assert cursor.fetchall() == []
+                visible = cursor.fetchall()
+                assert [row[0] for row in visible] == ([] if anonymous else [other])
 
         refused = (
+            (owner, False, INSERT, (owner,)),
             (owner, False, INSERT, (other,)),
             (guest, True, INSERT, (guest,)),
             (
@@ -192,25 +218,21 @@ def test_guide_row_security_and_retry_keep_the_first_dismissal(users):
             cursor.execute(SELECT)
 
 
-def test_guide_client_cannot_insert_a_dismissal_for_another_person(users, faker):
+def test_guide_client_cannot_insert_any_dismissal(users, faker):
     owner, other = users["owner"], users["other"]
     card_id = f"guide-{faker.uuid4()}"
-    # A plain insert isolates WITH CHECK from SELECT policy checks performed
-    # by ON CONFLICT or RETURNING. Each person starts without this card row.
+    # A plain insert ignores SELECT checks from ON CONFLICT or RETURNING.
+    # Each person starts without this card row.
     insert = (
         "insert into public.business_guide_dismissals (user_id, card_id)"
         " values (%s, %s)"
     )
     with psycopg.connect(DSN) as db:
-        with db.transaction(), db.cursor() as cursor:
-            shared._set_authenticated_claims(cursor, user_id=owner, is_anonymous=False)
-            cursor.execute(insert, (owner, card_id))
-            assert cursor.rowcount == 1
-
-        with (
-            pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"),
-            db.transaction(),
-            db.cursor() as cursor,
-        ):
-            shared._set_authenticated_claims(cursor, user_id=owner, is_anonymous=False)
-            cursor.execute(insert, (other, card_id))
+        for person in (owner, other):
+            with (
+                pytest.raises(psycopg.errors.InsufficientPrivilege),
+                db.transaction(),
+                db.cursor() as cursor,
+            ):
+                shared._set_authenticated_claims(cursor, user_id=owner, is_anonymous=False)
+                cursor.execute(insert, (person, card_id))

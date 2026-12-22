@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 from argus.api import state as api_state
@@ -10,6 +12,7 @@ from argus.api.account_access import registered_account_context
 from argus.api.business_guide import dismiss_guide_card
 from argus.api.main import app
 from argus.api.routers import profile
+from argus.api.schemas import GuideCardId
 from psycopg import OperationalError
 from starlette.requests import Request
 
@@ -21,6 +24,7 @@ class Dismissals:
         self.rows = rows
         self.failure = failure
         self.statements: list[tuple[str, tuple[str, ...]]] = []
+        self.returned_counts: list[int] = []
 
     def connection(self) -> Dismissals:
         if self.failure:
@@ -39,9 +43,12 @@ class Dismissals:
             self.rows.append(params)
             return SimpleNamespace()
         assert "where user_id = %s" in query
-        return SimpleNamespace(
-            fetchall=lambda: [(card,) for user, card in self.rows if user == params[0]]
-        )
+        cards = [(card,) for user, card in self.rows if user == params[0]]
+        if "card_id in (" in query:
+            allowed = re.findall(r"'([^']+)'", query)
+            cards = [(card,) for (card,) in cards if card in allowed]
+        self.returned_counts.append(len(cards))
+        return SimpleNamespace(fetchall=lambda: cards)
 
 
 def _request(pool: Dismissals | None) -> Request:
@@ -81,6 +88,18 @@ def test_me_returns_only_this_persons_dismissed_guides(me, faker):
     assert me(pool, beto) == ["bandeja-intro"]
     assert me(pool, carla) == []
     assert [params for _, params in pool.statements] == [(ana,), (beto,), (carla,)]
+    assert pool.returned_counts == [2, 1, 0]
+
+
+def test_me_returns_a_bounded_list_even_if_old_guides_are_present(me, faker):
+    person = faker.uuid4()
+    known = get_args(GuideCardId)
+    pool = Dismissals(
+        [(person, card_id) for card_id in known]
+        + [(person, f"retired-{i}") for i in range(100)]
+    )
+    assert me(pool, person) == list(known)
+    assert pool.returned_counts == [len(known)]
 
 
 def test_unreadable_dismissals_are_unknown_and_me_still_answers(me, faker):
