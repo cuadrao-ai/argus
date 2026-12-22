@@ -249,7 +249,9 @@ def answered(app: FastAPI, *asked: Any, **more: Any) -> Answer:
     return asyncio.run(ask(app, *asked, **more))
 
 
-@pytest.mark.parametrize("sent", [Faker().uuid4(), "a b\xe9;x", "x" * 500])
+@pytest.mark.parametrize(
+    "sent", [Faker().uuid4(), "a b\xe9;x", "x" * 500], ids=["uuid", "odd", "long"]
+)
 def test_the_callers_request_id_is_used_as_sent(app: FastAPI, sent: str) -> None:
     answer = answered(app, "GET", "/ok", [("x-request-id", sent)])
 
@@ -257,7 +259,7 @@ def test_the_callers_request_id_is_used_as_sent(app: FastAPI, sent: str) -> None
     assert json.loads(answer.body) == {"request_id": sent}
 
 
-@pytest.mark.parametrize("headers", [[], [("x-request-id", "")]])
+@pytest.mark.parametrize("headers", [[], [("x-request-id", "")]], ids=["none", "empty"])
 def test_a_request_with_no_id_gets_a_new_one(app: FastAPI, headers: Headers) -> None:
     answers = [answered(app, "GET", "/ok", headers) for _ in range(2)]
 
@@ -286,6 +288,7 @@ def test_an_id_already_on_the_request_comes_before_the_callers(app: FastAPI) -> 
         (("POST", "/body", JSON_BODY, [b'{"n":', b"1}"]), 200, "/body"),
         (("POST", "/raw", (), [b"ab", b"cd"]), 200, "/raw"),
     ],
+    ids=["answer", "refusal", "not-found", "wrong-method", "invalid", "json", "raw"],
 )
 def test_an_expected_answer_logs_one_line_and_captures_nothing(
     app: FastAPI, watched: Watched, asked: tuple[Any, ...], status: int, route: str
@@ -326,6 +329,7 @@ def test_refusals_keep_their_bodies_and_headers(app: FastAPI) -> None:
         ("/fails-in-the-loop/7", "/fails-in-the-loop/{item}", "ValueError", USER_ID),
         ("/answers-nothing", "/answers-nothing", "RuntimeError", None),
     ],
+    ids=["thread", "loop", "no-answer"],
 )
 def test_an_unhandled_failure_is_logged_and_captured_once(
     app: FastAPI, watched: Watched, path: str, route: str, error: str, user_id: str | None
@@ -361,7 +365,9 @@ def test_a_failure_after_the_answer_reaches_the_server_and_is_not_captured(
 
 
 @pytest.mark.parametrize(
-    ("origin", "status"), [(ORIGIN, 200), ("http://other.test", 400)]
+    ("origin", "status"),
+    [(ORIGIN, 200), ("http://other.test", 400)],
+    ids=["allowed", "refused"],
 )
 def test_a_preflight_is_answered_before_the_request_is_named(
     app: FastAPI, watched: Watched, origin: str, status: int
@@ -394,6 +400,7 @@ def test_repeated_headers_survive_and_the_routes_own_id_does_not(app: FastAPI) -
 @pytest.mark.parametrize(
     ("status", "cookies"),
     [(200, ["one=1", "sb-auth-token=new-a", "sb-refresh-token=new-r"]), (400, ["one=1"])],
+    ids=["good", "refused"],
 )
 def test_a_renewed_session_adds_its_cookies_to_a_good_answer_only(
     app: FastAPI, status: int, cookies: list[str]
@@ -406,6 +413,7 @@ def test_a_renewed_session_adds_its_cookies_to_a_good_answer_only(
 @pytest.mark.parametrize(
     ("path", "headers", "sent"),
     [("/body", JSON_BODY, b'{"n":'), ("/form", FORM_BODY, FORM_START)],
+    ids=["json", "form"],
 )
 def test_a_caller_who_leaves_mid_body_is_not_a_captured_failure(
     app: FastAPI, watched: Watched, path: str, headers: Headers, sent: bytes
