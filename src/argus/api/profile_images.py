@@ -70,7 +70,7 @@ IMAGE_UPLOAD_BODY = {
 IMAGE_BODY_BYTES = body_limit(image_rules.MAX_BYTES)
 IMAGE_UPLOAD_REFUSALS = {
     413: {"description": f"`image_too_large`: the picture is over {image_max_mib()}."},
-    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
+    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG or WebP."},
 }
 
 
@@ -235,7 +235,7 @@ async def read_image_upload(request: Request) -> tuple[str, bytes]:
             status_code=415,
             code="image_media_type_unsupported",
             title="Unsupported picture",
-            detail="Upload a JPEG, PNG, WebP or HEIF picture.",
+            detail="Upload a JPEG, PNG or WebP picture.",
             headers=NO_STORE,
         )
 

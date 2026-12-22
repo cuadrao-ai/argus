@@ -5301,7 +5301,7 @@ paths:
       tags:
       - financial-accounts
       - business
-      description: Replace the Business logo with raw JPEG, PNG, WebP or HEIF bytes (at most
+      description: Replace the Business logo with raw JPEG, PNG or WebP bytes (at most
         10 MiB). It is stored as a WebP square with its metadata dropped.
       parameters:
       - name: X-Business-Grant
@@ -5329,7 +5329,7 @@ paths:
         '413':
           description: '`image_too_large`: the picture is over 10 MiB.'
         '415':
-          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
+          description: '`image_media_type_unsupported`: not a JPEG, PNG or WebP.'
         '422':
           description: '`image_invalid`: not one still picture of at least 64 pixels on each
             side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`,
@@ -7861,7 +7861,7 @@ paths:
         '413':
           description: '`image_too_large`: the picture is over 10 MiB.'
         '415':
-          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
+          description: '`image_media_type_unsupported`: not a JPEG, PNG or WebP.'
         '409':
           description: '`business_workspace_stale`: the revision has changed.'
         '422':
@@ -7890,14 +7890,6 @@ paths:
               type: string
               format: binary
           image/webp:
-            schema:
-              type: string
-              format: binary
-          image/heic:
-            schema:
-              type: string
-              format: binary
-          image/heif:
             schema:
               type: string
               format: binary
@@ -8450,7 +8442,7 @@ paths:
         '413':
           description: '`image_too_large`: the picture is over 10 MiB.'
         '415':
-          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
+          description: '`image_media_type_unsupported`: not a JPEG, PNG or WebP.'
         '422':
           description: '`image_invalid`: not one still picture of at least 64 pixels on each
             side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`,
@@ -8481,14 +8473,6 @@ paths:
               type: string
               format: binary
           image/webp:
-            schema:
-              type: string
-              format: binary
-          image/heic:
-            schema:
-              type: string
-              format: binary
-          image/heif:
             schema:
               type: string
               format: binary

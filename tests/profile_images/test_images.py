@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 import pytest
 from argus.domain.profile_images.images import (
@@ -99,12 +100,23 @@ def test_a_picture_over_the_pixel_ceiling_is_refused_before_decoding() -> None:
     assert refused.value.reason == "too_many_pixels"
 
 
-@pytest.mark.parametrize("media_type", ["image/heic", "image/heif", "application/octet-stream"])
-def test_real_heic_is_accepted(media_type: str):
-    from pillow_heif import from_pillow
+# A plain-color 128 × 96 HEIC, kept so testing does not need its decoder.
+PLAIN_HEIC = Path(__file__).with_name("plain.heic")
 
-    content = io.BytesIO()
-    from_pillow(Image.new("RGB", (128, 96), BLUE)).save(content)
-    stored = _open(square_webp(content.getvalue(), media_type))
-    assert (stored.format, stored.size) == ("WEBP", (SIZE, SIZE))
-    assert _close_to(stored.getpixel((SIZE // 2, SIZE // 2)), BLUE)
+
+@pytest.mark.parametrize(
+    "media_type,reason",
+    [
+        ("image/heic", "media_type"),
+        ("image/heif", "media_type"),
+        ("", "undecodable"),
+        ("application/octet-stream", "undecodable"),
+        ("image/jpeg", "undecodable"),
+        ("image/png", "undecodable"),
+        ("image/webp", "undecodable"),
+    ],
+)
+def test_real_heic_is_refused(media_type: str, reason: str) -> None:
+    with pytest.raises(InvalidImage) as refused:
+        square_webp(PLAIN_HEIC.read_bytes(), media_type)
+    assert refused.value.reason == reason

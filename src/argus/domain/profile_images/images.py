@@ -11,7 +11,6 @@ from typing import Literal, TypeVar
 
 from loguru import logger
 from PIL import Image, ImageOps
-from pillow_heif import register_heif_opener
 from pydantic import BaseModel, ConfigDict, Field
 
 from argus.domain.profile_images.objects import ProfileImageStorageUnavailable
@@ -25,8 +24,6 @@ MEDIA_TYPES = {
     "image/jpeg": "JPEG",
     "image/png": "PNG",
     "image/webp": "WEBP",
-    "image/heic": "HEIF",
-    "image/heif": "HEIF",
 }
 UNSPECIFIED_TYPES = {"", "application/octet-stream"}
 OUTPUT_MEDIA_TYPE = "image/webp"
@@ -38,8 +35,6 @@ CONVERSIONS = 2
 CONVERSION_WAIT_SECONDS = 2.0
 _conversions = threading.BoundedSemaphore(CONVERSIONS)
 T = TypeVar("T")
-
-register_heif_opener()
 
 
 class Crop(BaseModel):
