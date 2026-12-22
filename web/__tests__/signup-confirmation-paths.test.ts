@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 const webRoot = join(import.meta.dir, "..");
 
-function spawn(fixture: string) {
+function spawn(fixture: string, ...args: string[]) {
   const result = Bun.spawnSync(
-    [process.execPath, join(import.meta.dir, "fixtures/signup-email-code", fixture)],
+    [process.execPath, join(import.meta.dir, "fixtures/signup-email-code", fixture), ...args],
     { cwd: webRoot },
   );
   expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
@@ -14,6 +14,10 @@ function spawn(fixture: string) {
 
 test("the signup confirmation route receives the typed password and installs the session", () => {
   spawn("default-verify.ts");
+});
+
+test.each(["success", "timeout", "leave"] as const)("signup confirmation without AbortSignal.any: %s", (scenario) => {
+  spawn("default-verify.ts", scenario);
 });
 
 test("a signup confirmation link installs the session and other email hashes do not", () => {

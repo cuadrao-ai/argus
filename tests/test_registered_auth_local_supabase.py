@@ -407,12 +407,19 @@ def test_other_or_invalid_codes_cannot_change_a_password(monkeypatch: pytest.Mon
             assert refused.status_code == 400
             assert refused.json()["code"] == "otp_expired"
             assert not refused.cookies
+            if kind in ("wrong", "expired"):
+                assert user_id is not None
+                confirmed = gateway.client.auth.admin.update_user_by_id(
+                    user_id, {"email_confirm": True}
+                )
+                assert confirmed.user is not None
+                assert confirmed.user.email_confirmed_at is not None
             current = local.post(
                 "/auth/v1/token", params={"grant_type": "password"},
                 json={"email": email, "password": replacement},
             )
             assert current.status_code == 400
-            if kind in ("magiclink", "recovery"):
+            if kind != "missing":
                 previous = local.post(
                     "/auth/v1/token", params={"grant_type": "password"},
                     json={"email": email, "password": original},

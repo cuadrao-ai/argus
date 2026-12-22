@@ -160,13 +160,22 @@ export async function confirmSignupWithEmail(
   options?: { signal?: AbortSignal; requestTimeoutMs?: number },
 ) {
   const generation = browserAuthGeneration();
-  const timeout = AbortSignal.timeout(options?.requestTimeoutMs ?? PASSWORD_AUTH_REQUEST_TIMEOUT_MS);
-  const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-  signal.throwIfAborted();
-  const response = await unauthenticatedApiFetch<AuthResponsePayload>("/auth/signup/confirm", {
-    method: "POST", body: JSON.stringify(payload), signal,
-  });
-  signal.throwIfAborted();
+  const callerSignal = options?.signal;
+  callerSignal?.throwIfAborted();
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort(callerSignal?.reason);
+  callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+  const timer = setTimeout(() => controller.abort(), options?.requestTimeoutMs ?? PASSWORD_AUTH_REQUEST_TIMEOUT_MS);
+  let response: AuthResponsePayload;
+  try {
+    response = await unauthenticatedApiFetch<AuthResponsePayload>("/auth/signup/confirm", {
+      method: "POST", body: JSON.stringify(payload), signal: controller.signal,
+    });
+    controller.signal.throwIfAborted();
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", abortFromCaller);
+  }
   requireBrowserAuthGeneration(generation);
   if (!response.session?.access_token || !response.session.refresh_token) {
     throw new Error("Confirmation did not return a session");
