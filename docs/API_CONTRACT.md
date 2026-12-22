@@ -4408,9 +4408,14 @@ person starts their space, every route below except POST `/space` answers 404
     carries no token; the server still checks the recipient on acceptance.
     Known rejection can retry;
     timeout, crash or unknown send outcome cannot automatically retry. A durable
-    send claim precedes transport. This avoids automatic duplicates after an
-    uncertain result but may conservatively leave an unsent message uncertain;
-    it is not an exactly-once delivery guarantee. Reads never send email.
+    send claim precedes transport. A concurrent replay of a sending invite
+    returns uncertain without another send. Transport does not hold a database
+    connection; revocation can finish before transport does, and the revoked
+    invitation cannot be accepted. Only the latest send of a nonterminal invite
+    updates delivery state.
+    This avoids automatic duplicates after an uncertain result but may
+    conservatively leave an unsent message uncertain; it is not an exactly-once
+    delivery guarantee. Reads never send email.
   - PATCH `/api/v1/business/access/grants/{id}` takes `{role}`. For a live member,
     the command updates the grant's `business_role` immediately and returns the
     updated access list. It creates no invitation or bell notice. An Owner or

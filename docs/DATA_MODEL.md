@@ -3211,9 +3211,11 @@ Owner-specific AI consent ends on loss of the Owner role. New membership never c
 Business sent": one row per send with `invite_id`, `space_id`, `resend` (true for
 Reenviar, false for the first send) and `sent_at`. The Reenviar cooldown, the
 per-invitation send total and the per-Business daily resend total are counted
-from it and from nowhere else. RLS is enabled with no policy and browser roles
-have no table access; the service role selects and inserts. Deleting the
-invitation or the Business cascades its rows.
+from it and from nowhere else. A reservation and the invite's sending state
+commit together before transport. Only the latest reservation of a nonterminal
+invitation can settle the delivery state. RLS is enabled with no policy and
+browser roles have no table access; the service role selects and inserts.
+Deleting the invitation or the Business cascades its rows.
 
 `argus_private.business_invitation_commands` owns per-recipient idempotency:
 primary key `(space_id, actor_id, command_key)` binds email, requested role and

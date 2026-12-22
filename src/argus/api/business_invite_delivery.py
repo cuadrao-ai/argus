@@ -1,5 +1,7 @@
 """The separately activated Business invite email hook; no Auth invitation token."""
 
+from collections.abc import Callable
+from functools import partial
 from smtplib import (
     SMTPAuthenticationError,
     SMTPDataError,
@@ -51,8 +53,7 @@ def require_invitations_available(request: Request) -> None:
     )
 
 
-def _send_invite(
-    request: Request,
+def _prepare_send(
     access: AccessList,
     invite: AccessInvite,
     space_id: str,
@@ -60,10 +61,39 @@ def _send_invite(
     connection: Connection | None,
     send_number: int,
     resend: bool,
+) -> Callable[[], DeliveryState]:
+    try:
+        spaces = (
+            PostgresSpaceStore(BorrowedConnection(connection))
+            if connection is not None
+            else business_spaces()
+        )
+        space = spaces.get(space_id) if spaces is not None else None
+        owner = next((g for g in access.grants if g.grantee_id == owner_id), None)
+        return partial(
+            _send_invite,
+            invite,
+            space_id,
+            (owner.display_name, owner.email or "") if owner is not None else None,
+            space.name if space is not None else None,
+            send_number,
+            resend,
+        )
+    except Exception:
+        return lambda: "uncertain"
+
+
+def _send_invite(
+    invite: AccessInvite,
+    space_id: str,
+    owner: tuple[str | None, str] | None,
+    business_name: str | None,
+    send_number: int,
+    resend: bool,
 ) -> DeliveryState:
     if not invitations_available():
         return "not_configured"
-    status = _attempt(request, access, invite, space_id, owner_id, connection, send_number)
+    status = _attempt(invite, owner, business_name, send_number)
     # One line per send. No address and no link: the ids name the invite.
     logger.info(
         "business_invite_email_send invite_id={} space_id={} send_number={} resend={} status={}",
@@ -77,29 +107,19 @@ def _send_invite(
 
 
 def _attempt(
-    request: Request,
-    access: AccessList,
     invite: AccessInvite,
-    space_id: str,
-    owner_id: str,
-    connection: Connection | None,
+    owner: tuple[str | None, str] | None,
+    business_name: str | None,
     send_number: int,
 ) -> DeliveryState:
     origin = (setting_value("APP_ORIGIN") or "").strip()
-    spaces = (
-        PostgresSpaceStore(BorrowedConnection(connection))
-        if connection is not None
-        else business_spaces()
-    )
-    space = spaces.get(space_id) if spaces is not None else None
-    owner = next((g for g in access.grants if g.grantee_id == owner_id), None)
     try:
-        if space is None or owner is None:
+        if business_name is None or owner is None:
             raise LookupError("Invite labels unavailable")
         send_invite_email(
             invite=invite,
-            owner_name=mail_name(owner.display_name, owner.email or ""),
-            business_name=spanish_name(space.name),
+            owner_name=mail_name(*owner),
+            business_name=spanish_name(business_name),
             sign_in_origin=origin,
             send_number=send_number,
         )
@@ -144,8 +164,8 @@ def deliver_invite(
         space_id,
         owner_id,
         invite.id,
-        lambda connection, send_number: _send_invite(
-            request, access, invite, space_id, owner_id, connection, send_number, resend
+        lambda connection, send_number: _prepare_send(
+            access, invite, space_id, owner_id, connection, send_number, resend
         ),
         resend,
     )
