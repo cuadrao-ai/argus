@@ -6,12 +6,19 @@ part carries its error code and its siblings still capture."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from email import policy
 from email.errors import MultipartInvariantViolationDefect
-from email.parser import BytesHeaderParser, BytesParser
+from email.parser import BytesHeaderParser
 
 from argus.domain.ingestion.documents import preparation
-from argus.domain.ingestion.documents.email_source import MAX_EMAIL_BYTES
+from argus.domain.ingestion.documents.email_source import (
+    MAX_ATTACHMENTS,
+    MAX_DEPTH,
+    MAX_EMAIL_BYTES,
+    MAX_PARSED_HEADER_BYTES,
+    MAX_PARTS,
+    MESSAGE_POLICY,
+    read_message,
+)
 from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.documents.service import stored_filename
 from argus.domain.ingestion.email_intake.alignment import from_address
@@ -45,7 +52,7 @@ def validate_envelope(content: bytes) -> None:
     header = content.split(separator, 1)[0]
     if len(header) > MAX_BODY_BYTES:
         raise DocumentExtractionError("document_email_limit")
-    parsed = BytesHeaderParser(policy=policy.default).parsebytes(header)
+    parsed = BytesHeaderParser(policy=MESSAGE_POLICY).parsebytes(header)
     if not parsed.keys() or any(
         not isinstance(defect, MultipartInvariantViolationDefect)
         for defect in parsed.defects
@@ -55,7 +62,7 @@ def validate_envelope(content: bytes) -> None:
 
 def parse_envelope(content: bytes) -> Envelope:
     validate_envelope(content)
-    message = BytesParser(policy=policy.default).parsebytes(content)
+    message = read_message(content)
     parts, plain, html = [], [], []
     stack, count, body_size = [(message, "1", 0)], 0, 0
     pixels = 0
@@ -64,7 +71,7 @@ def parse_envelope(content: bytes) -> Envelope:
         count += 1
         media = part.get_content_type()
         filename = stored_filename(part.get_filename() or "attachment")
-        if count > 64 or depth > 8 or len(parts) >= 16:
+        if count > MAX_PARTS or depth > MAX_DEPTH or len(parts) >= MAX_ATTACHMENTS:
             parts.append(EnvelopePart(key, filename, media, b"", "document_email_limit"))
             break
         if media == "message/rfc822":
@@ -114,7 +121,9 @@ def parse_envelope(content: bytes) -> Envelope:
             )
 
     def header(name: str) -> str | None:
-        value = str(message.get(name, "")).strip()
+        raw = next((v for n, v in message.raw_items() if n.lower() == name), "")
+        short = raw[:MAX_PARSED_HEADER_BYTES]
+        value = str(message.policy.header_fetch_parse(name, short)).strip()
         return "".join(char for char in value if char.isprintable())[:320] or None
 
     return Envelope(

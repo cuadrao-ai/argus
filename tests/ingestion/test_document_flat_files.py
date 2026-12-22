@@ -1,4 +1,6 @@
 import io
+import itertools
+import string
 import zipfile
 from pathlib import Path
 
@@ -6,7 +8,17 @@ import pytest
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.documents.preparation import prepare_document, validate_source
-from argus.domain.ingestion.documents.tabular import document_currency, xml_text
+from argus.domain.ingestion.documents.tabular import (
+    MAX_CELL_CHARS,
+    MAX_COLUMNS,
+    MAX_ENTRY_BYTES,
+    MAX_ROWS,
+    MAX_XML_LEAVES,
+    document_currency,
+    xml_text,
+)
+
+from tests.peak_memory import peak_memory
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ECF = Path(__file__).parents[1] / "document_extraction_fixtures" / "hotel-ecf.xml"
@@ -15,9 +27,10 @@ ECF = Path(__file__).parents[1] / "document_extraction_fixtures" / "hotel-ecf.xm
 def workbook(
     sheet='<row r="1"><c r="A1" t="inlineStr"><is><t>Receipt</t></is></c></row>',
     extra=None,
+    compression=zipfile.ZIP_DEFLATED,
 ):
     stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(stream, "w", compression) as archive:
         archive.writestr(
             "[Content_Types].xml",
             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>',
@@ -276,3 +289,178 @@ def test_the_ecf_summary_takes_the_invoice_level_other_currency():
     assert lines[3] == (
         "Total in another currency, informational only (USD, MontoTotalOtraMoneda): 1.70"
     )
+
+
+def _distinct_names(count):
+    letters = itertools.product(string.ascii_lowercase, repeat=4)
+    return ["".join(name) for name in itertools.islice(letters, count)]
+
+
+MEGABYTE = 1024 * 1024
+LONG_NAME = "n" * 50_000
+SPREADSHEET = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+
+
+@pytest.mark.parametrize(
+    "content,code",
+    [
+        pytest.param("<r>" + "<a/>" * 400_000 + "</r>", "document_row_limit", id="tags"),
+        pytest.param(
+            "<r " + " ".join(f'{name}=""' for name in _distinct_names(320_000)) + "/>",
+            "document_row_limit",
+            id="attributes",
+        ),
+        pytest.param(
+            f"<{LONG_NAME}>" + "<a>1</a>" * MAX_XML_LEAVES + f"</{LONG_NAME}>",
+            "document_text_limit",
+            id="long-path",
+        ),
+        pytest.param(
+            f'<r xmlns="{LONG_NAME}">'
+            + "".join(f"<{name}/>" for name in _distinct_names(2_000))
+            + "</r>",
+            "document_row_limit",
+            id="long-namespace",
+        ),
+        pytest.param(
+            f"<r other='xmlns=\"\"' xmlns:x = '{LONG_NAME}'>"
+            + "".join(f"<x:{name}/>" for name in _distinct_names(2_000))
+            + "</r>",
+            "document_row_limit",
+            id="long-namespace-after-another-attribute",
+        ),
+    ],
+)
+def test_an_xml_source_is_refused_within_its_limits(content, code):
+    source = content.encode()
+
+    def read():
+        with pytest.raises(DocumentExtractionError, match=code):
+            validate_source(source, "text/xml")
+
+    assert peak_memory(read) < 4 * MEGABYTE
+
+
+def test_xml_elements_without_text_cost_no_path():
+    source = (f"<{LONG_NAME}>" + "<a/>" * 2_000 + f"</{LONG_NAME}>").encode()
+    assert peak_memory(lambda: validate_source(source, "text/xml")) < 4 * MEGABYTE
+
+
+def test_a_long_electronic_invoice_is_read_whole():
+    items = 390
+    lines = "".join(
+        f"""
+      <Item>
+        <NumeroLinea>{n}</NumeroLinea><NombreItem>Artículo {n}</NombreItem>
+        <CantidadItem>1.00</CantidadItem><PrecioUnitarioItem>10.00</PrecioUnitarioItem>
+        <TablaImpuestoAdicional/><MontoItem>10.00</MontoItem>
+      </Item>"""
+        for n in range(1, items + 1)
+    )
+    source = (
+        '<?xml version="1.0" encoding="utf-8"?>\n<!-- factura -->\n'
+        '<ECF xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+        f"<Encabezado><Totales><MontoTotal>{items * 10}.00</MontoTotal></Totales>"
+        f"</Encabezado><DetallesItems>{lines}</DetallesItems>"
+        f"<Signature xmlns='http://www.w3.org/2000/09/xmldsig#'><X509Certificate>{'A' * MAX_CELL_CHARS}"
+        "</X509Certificate></Signature></ECF>"
+    ).encode()
+    prepared = prepare_document(source, "text/xml")
+    assert prepared.document_currency == "DOP"
+    assert prepared.text.count("ECF/DetallesItems/Item/MontoItem: 10.00") == items
+    assert f"ECF/DetallesItems/Item/NombreItem: Artículo {items}" in prepared.text
+
+
+@pytest.mark.parametrize(
+    "sheet,extra,code",
+    [
+        pytest.param(
+            "<row>" + '<c s="0"/>' * 5_000 + "</row>",
+            {
+                "xl/styles.xml": f'<styleSheet {SPREADSHEET}><numFmts><numFmt numFmtId="200" formatCode="{LONG_NAME}"/></numFmts><cellXfs><xf numFmtId="200"/></cellXfs></styleSheet>'
+            },
+            "document_cell_limit",
+            id="long-format",
+        ),
+        pytest.param(
+            "<row>" + '<c t="s"><v>0</v></c>' * 20_000 + "</row>",
+            {
+                "xl/sharedStrings.xml": f"<sst {SPREADSHEET}><si><t>{'x' * 4_000}</t></si></sst>"
+            },
+            "document_cell_limit",
+            id="wide-row",
+        ),
+        pytest.param(
+            ("<row>" + '<c t="s"><v>0</v></c>' * MAX_COLUMNS + "</row>") * MAX_ROWS,
+            {
+                "xl/sharedStrings.xml": f"<sst {SPREADSHEET}><si><t>{'x' * 4_000}</t></si></sst>"
+            },
+            "document_text_limit",
+            id="repeated-text",
+        ),
+        pytest.param(
+            "",
+            {
+                f"xl/worksheets/extra{n}.xml": "<r>" + "<a/>" * 200_000 + "</r>"
+                for n in range(3)
+            },
+            "document_row_limit",
+            id="tags-over-several-parts",
+        ),
+        pytest.param(
+            "",
+            {f"part{n}": b"" for n in range(60_000)},
+            "document_archive_limit",
+            id="many-parts",
+        ),
+    ],
+)
+def test_a_workbook_is_refused_within_its_limits(sheet, extra, code):
+    source = workbook(sheet, extra, zipfile.ZIP_STORED)
+
+    def read():
+        with pytest.raises(DocumentExtractionError, match=code):
+            validate_source(source, XLSX)
+
+    # One part of the largest size, its text and the elements kept from it.
+    assert peak_memory(read) < 24 * MEGABYTE
+
+
+def test_a_workbook_part_longer_than_it_declares_is_refused():
+    declared = 1_000
+    name = b"xl/long.xml"
+    text = b"<x>" + b"y" * (MAX_ENTRY_BYTES * 4) + b"</x>"
+    source = bytearray(workbook(extra={name.decode(): text}))
+    # The size is in the entry's own header and, last, in the archive directory.
+    source[source.index(name) - 8 : source.index(name) - 4] = declared.to_bytes(4, "little")
+    listed = source.rindex(name) - 22
+    source[listed : listed + 4] = declared.to_bytes(4, "little")
+
+    def read():
+        with pytest.raises(DocumentExtractionError, match="invalid_document"):
+            validate_source(bytes(source), XLSX)
+
+    assert peak_memory(read) < 3 * MAX_ENTRY_BYTES
+
+
+@pytest.mark.parametrize("inline", [True, False])
+def test_a_workbook_at_the_row_and_column_limits_is_read_whole(inline):
+    if inline:
+        cell = '<c t="inlineStr"><is><t>1</t></is></c>'
+        cells = [cell] * (MAX_ROWS * MAX_COLUMNS)
+        extra = {}
+    else:
+        cells = [
+            f'<c s="0" t="s"><v>{n}</v></c>' for n in range(MAX_ROWS * MAX_COLUMNS)
+        ]
+        texts = '<si><t xml:space="preserve">1</t></si>' * len(cells)
+        extra = {
+            "xl/sharedStrings.xml": f"<sst {SPREADSHEET}>{texts}</sst>",
+            "xl/styles.xml": f'<styleSheet {SPREADSHEET}><cellXfs><xf numFmtId="0"/></cellXfs></styleSheet>',
+        }
+    rows = "".join(
+        f'<row spans="1:{MAX_COLUMNS}">' + "".join(row) + "</row>"
+        for row in itertools.batched(cells, MAX_COLUMNS)
+    )
+    prepared = prepare_document(workbook(rows, extra, zipfile.ZIP_STORED), XLSX)
+    assert prepared.text.count('"?: 1"') == MAX_ROWS * MAX_COLUMNS

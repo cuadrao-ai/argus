@@ -14,11 +14,18 @@ from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 from pydantic import BaseModel, ConfigDict, Field
 
+from argus.domain.profile_images.heif import declared_pixels
 from argus.domain.profile_images.objects import ProfileImageStorageUnavailable
 
 SIZE = 256
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 25_000_000
+#: A phone stores one HEIF picture as tiles, with a gain map and mattes beside it.
+MAX_DECODED_PIXELS = 6 * MAX_PIXELS
+#: Only the orientation is used. A JPEG keeps EXIF in segments of up to 64 KB,
+#: and Pillow reads them all while it opens the file.
+MAX_EXIF_BYTES = 1024 * 1024
+_JPEG_SEGMENT_BYTES = 65_533
 MIN_SIDE = 64
 MAX_ZOOM = 4
 MEDIA_TYPES = {
@@ -105,6 +112,8 @@ def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Imag
         formats = [MEDIA_TYPES[media_type]]
     else:
         raise InvalidImage("media_type")
+    if content.count(b"Exif\0\0") * _JPEG_SEGMENT_BYTES > MAX_EXIF_BYTES:
+        raise InvalidImage("undecodable")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -115,7 +124,13 @@ def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Imag
                     raise InvalidImage("too_small")
                 if getattr(source, "n_frames", 1) != 1:
                     raise InvalidImage("animated")
+                if source.format == "HEIF":
+                    largest, decoded = declared_pixels(content, MAX_DECODED_PIXELS)
+                    if largest > MAX_PIXELS or decoded > MAX_DECODED_PIXELS:
+                        raise InvalidImage("too_many_pixels")
                 source.load()
+                if len(source.info.get("exif") or b"") > MAX_EXIF_BYTES:
+                    raise InvalidImage("undecodable")
                 oriented = ImageOps.exif_transpose(source)
                 mode = "RGBA" if oriented.has_transparency_data else "RGB"
                 return oriented.convert(mode)

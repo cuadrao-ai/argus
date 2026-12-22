@@ -10,6 +10,7 @@ import csv
 import io
 import json
 import posixpath
+import re
 import time
 import zipfile
 from datetime import datetime, timedelta
@@ -23,7 +24,6 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 XML_MEDIA_TYPES = frozenset({"application/xml", "text/xml"})
 FLAT_MEDIA_TYPES = frozenset({"text/plain", "text/csv", XLSX, *XML_MEDIA_TYPES})
 MAX_XML_LEAVES = 2000
-# A document nests no deeper than this; each level costs a path copy.
 MAX_XML_DEPTH = 32
 MAX_TEXT_BYTES = 200_000
 MAX_ROWS = 300
@@ -31,6 +31,24 @@ MAX_COLUMNS = 64
 MAX_CELL_CHARS = 4096
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 MAX_ENTRY_BYTES = 2 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 100
+MAX_SHEETS = 8
+# Tags and attributes. A workbook at the row and column limits needs about 11
+# for each cell.
+MAX_XML_MARKUP = 16 * MAX_ROWS * MAX_COLUMNS
+# The parser spells out the namespace in every distinct name it keeps.
+MAX_XML_NAME_CHARS = 32 * 1024 * 1024
+_ATTRIBUTE = re.compile(rb"""([^"'=]*)=\s*("[^"]*"|'[^']*')""")
+_WORKBOOK_PARTS = frozenset(
+    {
+        "[Content_Types].xml",
+        "xl/workbook.xml",
+        "xl/_rels/workbook.xml.rels",
+        "xl/styles.xml",
+        "xl/sharedStrings.xml",
+    }
+)
+_SHEET_FOLDER = "xl/worksheets/"
 _NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 # Built-in Excel number formats that are calendar dates; time-only formats
 # (18 to 21) never become a date.
@@ -53,11 +71,48 @@ def _text(content: bytes) -> str:
     return text
 
 
-def _xml(content: bytes) -> ET.Element:
+def _longest_namespace(content: bytes) -> int:
+    longest = 0
+    found = content.find(b"xmlns")
+    while found >= 0:
+        # A tag holds no "<" of its own, and its attributes follow each other.
+        position = content.rfind(b"<", 0, found) + 1
+        end = content.find(b"<", found)
+        if end < 0:
+            end = len(content)
+        while attribute := _ATTRIBUTE.match(content, position, end):
+            if b"xmlns" in attribute[1]:
+                longest = max(longest, len(attribute[2]))
+            position = attribute.end()
+        found = content.find(b"xmlns", end)
+    return longest
+
+
+class _XmlBudget:
+    """What the XML sources kept in memory together may hold, counted on the
+    bytes before any element is built."""
+
+    def __init__(self) -> None:
+        self._markup = 0
+        self._name_chars = 0
+
+    def take(self, content: bytes) -> None:
+        markup = content.count(b"<") + content.count(b"=")
+        self._markup += markup
+        if self._markup > MAX_XML_MARKUP:
+            _fail("document_row_limit")
+        self._name_chars += markup * _longest_namespace(content)
+        if self._name_chars > MAX_XML_NAME_CHARS:
+            _fail("document_row_limit")
+
+
+def _xml(content: bytes, budget: _XmlBudget | None = None) -> ET.Element:
+    (budget or _XmlBudget()).take(content)
     # Requiring UTF-8 also prevents UTF-16 encodings concealing declarations.
     try:
         text = content.decode("utf-8-sig")
-        if "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
+        upper = content.upper()
+        if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
             _fail("unsupported_spreadsheet_content")
         return ET.fromstring(text)
     except (UnicodeError, ET.ParseError):
@@ -113,23 +168,25 @@ def _leaves(root: ET.Element) -> list[tuple[str, str]]:
     dropped from the path, attributes ignored. Bounded like a sheet."""
 
     leaves = []
-    stack = [(root, _local(root.tag), 1)]
+    size = 0
+    stack: list[tuple[ET.Element, tuple[str, ...]]] = [(root, ())]
     while stack:
-        node, path, depth = stack.pop()
-        if depth > MAX_XML_DEPTH:
+        node, parents = stack.pop()
+        names = (*parents, _local(node.tag))
+        if len(names) > MAX_XML_DEPTH:
             _fail("document_row_limit")
-        children = list(node)
         text = (node.text or "").strip()
         if text:
             if len(text) > MAX_CELL_CHARS:
                 _fail("document_cell_limit")
+            path = "/".join(names)
             leaves.append((path, text))
             if len(leaves) > MAX_XML_LEAVES:
                 _fail("document_row_limit")
-        stack.extend(
-            (child, f"{path}/{_local(child.tag)}", depth + 1)
-            for child in reversed(children)
-        )
+            size += len(path) + len(text)
+            if size > MAX_TEXT_BYTES:
+                _fail("document_text_limit")
+        stack.extend((child, names) for child in reversed(node))
     return leaves
 
 
@@ -204,14 +261,18 @@ def _bounded(text: str) -> str:
 
 def _workbook(content: bytes) -> tuple[int, str]:
     deadline = time.monotonic() + 5
+    # Each archive entry has this signature in the directory the reader loads whole.
+    if content.count(b"PK\x01\x02") > MAX_ARCHIVE_ENTRIES:
+        _fail("document_archive_limit")
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         entries = archive.infolist()
         names = [e.filename for e in entries]
-        if len(entries) > 100 or len(set(names)) != len(names):
+        if len(entries) > MAX_ARCHIVE_ENTRIES or len(set(names)) != len(names):
             _fail("document_archive_limit")
         if sum(e.file_size for e in entries) > MAX_ARCHIVE_BYTES:
             _fail("document_archive_limit")
         documents = {}
+        budget = _XmlBudget()
         for entry in entries:
             path = PurePosixPath(entry.filename)
             if path.is_absolute() or ".." in path.parts or "\\" in entry.filename:
@@ -235,13 +296,17 @@ def _workbook(content: bytes) -> tuple[int, str]:
             if len(raw) > MAX_ENTRY_BYTES:
                 _fail("document_archive_limit")
             if entry.filename.endswith((".xml", ".rels")):
-                root = _xml(raw)
+                kept = entry.filename in _WORKBOOK_PARTS or entry.filename.startswith(
+                    _SHEET_FOLDER
+                )
+                root = _xml(raw, budget if kept else None)
                 if any(
-                    node.attrib.get("TargetMode", "").lower() == "external"
+                    node.get("TargetMode", "").lower() == "external"
                     for node in root.iter()
                 ):
                     _fail("unsupported_spreadsheet_content")
-                documents[entry.filename] = root
+                if kept:
+                    documents[entry.filename] = root
             if time.monotonic() > deadline:
                 _fail("document_preparation_timeout")
         if "xl/workbook.xml" not in documents or "[Content_Types].xml" not in documents:
@@ -265,10 +330,12 @@ def _workbook(content: bytes) -> tuple[int, str]:
             path = posixpath.normpath(
                 target.lstrip("/") if target.startswith("/") else "xl/" + target
             )
-            if not path.startswith("xl/worksheets/") or path not in documents:
+            if not path.startswith(_SHEET_FOLDER) or path not in documents:
                 _fail("unsupported_spreadsheet_content")
             sheets.append((path, sheet.attrib.get("name", path)))
-        if not 1 <= len(sheets) <= 8:
+            if len(sheets) > MAX_SHEETS:
+                _fail("document_page_limit")
+        if not sheets:
             _fail("document_page_limit")
         epoch = workbook.find(_NS + "workbookPr")
         date1904 = epoch is not None and epoch.attrib.get("date1904") in ("1", "true")
@@ -291,6 +358,7 @@ def _workbook(content: bytes) -> tuple[int, str]:
             _fail("document_cell_limit")
         output = []
         count = 0
+        size = 0
         for page, (name, label) in enumerate(sheets, 1):
             output.append(
                 f"Page {page} (sheet {json.dumps(label)}; Excel date epoch {1904 if date1904 else 1900}; source cell references retained):"
@@ -347,7 +415,12 @@ def _workbook(content: bytes) -> tuple[int, str]:
                         elif format_id != "0":
                             value += f" [number format {format_id}: {formats.get(format_id, 'built-in')}]"
                     values.append(f"{cell.attrib.get('r', '?')}: {value}")
+                    if len(values) > MAX_COLUMNS or len(values[-1]) > MAX_CELL_CHARS:
+                        _fail("document_cell_limit")
                 output.append(_row(values))
+                size += len(output[-1])
+                if size > MAX_TEXT_BYTES:
+                    _fail("document_text_limit")
             if time.monotonic() > deadline:
                 _fail("document_preparation_timeout")
         return len(sheets), _bounded("\n".join(output))

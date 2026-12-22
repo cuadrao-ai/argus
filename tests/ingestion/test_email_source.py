@@ -4,10 +4,16 @@ from pathlib import Path
 
 import pytest
 from argus.domain.ingestion.documents.config import DocumentExtractionSettings
-from argus.domain.ingestion.documents.email_source import parse_email
+from argus.domain.ingestion.documents.email_source import (
+    MAX_EMAIL_BYTES,
+    MAX_PARTS,
+    parse_email,
+)
 from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.documents.preparation import prepare_document, validate_source
 from PIL import Image
+
+from tests.peak_memory import peak_memory
 
 
 def png() -> bytes:
@@ -265,3 +271,107 @@ def test_email_inline_image_also_uses_received_message_budget(monkeypatch):
     msg.get_payload()[-1].replace_header("Content-Disposition", "inline")
     with pytest.raises(DocumentExtractionError, match="document_email_limit"):
         parse_envelope(msg.as_bytes())
+
+
+HEADERS = b"From: sender@example.test\r\nSubject: Factura\r\nMIME-Version: 1.0\r\n"
+MIXED = b"Content-Type: multipart/mixed; boundary=part\r\n\r\n"
+FORWARDED = b"--part\r\nContent-Type: message/rfc822\r\n\r\n"
+LONG_VALUE = b"; name" * 5_000
+
+
+@pytest.mark.parametrize("reader", ["upload", "envelope"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(
+            HEADERS + b"Content-Type: text/plain" + LONG_VALUE + b"\r\n\r\nhi",
+            id="long-type",
+        ),
+        pytest.param(
+            HEADERS + MIXED + b"--part\r\nContent-Type: text/plain" + LONG_VALUE + b"\r\n\r\nhi",
+            id="long-type-of-a-part",
+        ),
+        pytest.param(
+            HEADERS
+            + MIXED
+            + (b"--part\r\nContent-Disposition: attachment" + b"; name" * 600 + b"\r\n\r\nhi\r\n")
+            * 40,
+            id="long-headers-over-several-parts",
+        ),
+        pytest.param(HEADERS + MIXED + b"--part\r\n\r\n" * 100_000, id="parts"),
+        pytest.param(
+            HEADERS
+            + MIXED
+            + FORWARDED
+            + HEADERS
+            + MIXED.replace(b"=part", b"=inner")
+            + b"--inner\r\n\r\n" * 100_000,
+            id="parts-of-a-forwarded-message",
+        ),
+        pytest.param(
+            HEADERS
+            + b"".join(
+                b"Content-Type: multipart/mixed; boundary=b%d\r\n\r\n--b%d\r\n" % (n, n)
+                for n in range(200)
+            ),
+            id="nested-parts",
+        ),
+        pytest.param(HEADERS + MIXED + b"--part\r\n" + b"a:\r\n" * 450_000, id="headers"),
+        pytest.param(HEADERS + b"\r\n" + b"\r\n" * 600_000, id="lines"),
+    ],
+)
+def test_a_message_is_refused_within_its_limits(content, reader):
+    from argus.domain.ingestion.email_intake.envelope import parse_envelope
+
+    read = {"upload": parse_email, "envelope": parse_envelope}[reader]
+
+    def refused():
+        with pytest.raises(DocumentExtractionError, match="document_email_limit"):
+            read(content)
+
+    assert peak_memory(refused) < 48 * 1024 * 1024
+
+
+def test_a_long_message_with_forwards_and_full_size_attachments_is_read_whole():
+    from argus.domain.ingestion.email_intake.envelope import parse_envelope
+
+    pdf = b"%PDF-1.7\n" + bytes(range(256)) * 4_000
+    names = [f"{'ñ' * 200} {n}.pdf" for n in range(5)]
+    msg = EmailMessage()
+    for n in range(60):
+        msg["Received"] = f"from relay{n}.example.test by mx.example.test; " + "x" * 200
+    msg["DKIM-Signature"] = "v=1; a=rsa-sha256; b=" + "A" * 700
+    msg["From"] = "sender@example.test"
+    msg["To"] = ", ".join(f"persona{n}@example.test" for n in range(1_000))
+    msg["Subject"] = "Factura de diciembre " * 20
+    msg.set_content("Total DOP 150\n" * 1_000)
+    msg.add_alternative("<p>Total DOP 150</p>" * 1_000, subtype="html")
+    for name in names:
+        msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=name)
+    # A forwarded thread holds more parts than one message may have read from it.
+    forwarded = EmailMessage()
+    forwarded["From"] = "other@example.test"
+    forwarded.set_content("Anexos")
+    for n in range(2 * MAX_PARTS):
+        forwarded.add_attachment(b"x", maintype="image", subtype="gif", filename=f"{n}.gif")
+    msg.add_attachment(forwarded)
+    raw = msg.as_bytes()
+    assert MAX_EMAIL_BYTES // 2 < len(raw) < MAX_EMAIL_BYTES
+
+    parsed = parse_email(raw)
+    assert [(part.filename, part.content) for part in parsed.attachments] == [
+        (name, pdf) for name in names
+    ]
+    assert parsed.text.count("Total DOP 150") == 1_000
+    assert [part.media_type for part in parsed.skipped] == ["message/rfc822"]
+    envelope = parse_envelope(raw)
+    assert [part.content for part in envelope.parts if not part.error_code] == [pdf] * 5
+    assert envelope.subject == ("Factura de diciembre " * 20)[:320]
+
+
+def test_a_long_subject_is_read_from_its_start():
+    from argus.domain.ingestion.email_intake.envelope import parse_envelope
+
+    raw = b"Subject:" + b" =?utf-8?q?Factura?=" * 3_000 + b"\nFrom: a@example.test\n\nhi"
+    assert peak_memory(lambda: parse_envelope(raw)) < 8 * 1024 * 1024
+    assert parse_envelope(raw).subject == ("Factura" * 60)[:320]
