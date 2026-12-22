@@ -8,7 +8,8 @@ from itertools import product
 import pytest
 from argus.domain.business.contracts.dossier import DetailReadiness
 from argus.domain.business.document_type import Party, SideProblem, side_problem
-from argus.domain.business.fiscal_identity import NCF_TYPES
+from argus.domain.business.fiscal_identity import NCF_TYPES, taxpayer_id_validity
+from argus.domain.business.rnc_registry import UnknownRncRegistry
 from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 
 from tests.dgii_qr_support import URL
@@ -169,6 +170,74 @@ def test_a_misread_of_the_business_as_the_issuer_is_nobody_else(code, buyer, kin
         )
         is None
     )
+
+
+def _slip(own, misread) -> tuple[str, str]:  # noqa: ANN001
+    """A Business number, and one way a read can misprint it that still passes
+    a check digit."""
+
+    for digits in iter(own, None):
+        for shown in misread(digits):
+            valid = taxpayer_id_validity(shown, UnknownRncRegistry()) == "valid"
+            if valid and shown != digits:
+                return digits, shown
+
+
+SLIPS = {
+    "one_digit_wrong": _slip(
+        business_rnc,
+        lambda own: (own[:at] + d + own[at + 1 :] for at in range(9) for d in "0123456789"),
+    ),
+    "cut_short": _slip(business_cedula, lambda own: (own[:9], own[2:])),
+    "run_on_into_a_phone": _slip(business_rnc, lambda own: (own + "80", own + "82")),
+}
+#: Where a purchase or a sale looks for the Business, and so finds somebody else.
+SLIP_SIDES = [
+    ("recibo", _code("B01"), "buyer", "made_out_to_other"),
+    ("venta", _code("B01"), "issuer", "issued_by_other"),
+    ("recibo", _code("B13"), "issuer", "issued_by_other"),
+    ("recibo", _code("E41"), "issuer", "issued_by_other"),
+]
+
+
+@pytest.mark.parametrize("slip", SLIPS)
+@pytest.mark.parametrize("document_type,code,side,reason", SLIP_SIDES)
+def test_a_printed_misread_of_the_business_is_nobody_else(
+    document_type, code, side, reason, slip
+):
+    """Not even when it passes a check digit. A QR's number still counts, and
+    never takes the name printed beside the misread."""
+
+    own, shown = SLIPS[slip]
+
+    def judged(stated: str | None, *, qr: bool):  # noqa: ANN202
+        sides = {"issuer": (None, None), "buyer": (None, None), side: (stated, shown)}
+        return _judged(document_type, code, **sides, own=own, qr=qr)
+
+    assert judged(None, qr=False) is None
+    assert judged(None, qr=True) is None
+    assert judged(OTHER["rnc"], qr=True) == SideProblem(reason, Party(None, OTHER["rnc"]))
+    # A QR is exact: the same digits there are somebody else's, name and all.
+    name = {"issuer": "Emisor", "buyer": "Comprador"}[side]
+    assert judged(shown, qr=True) == SideProblem(reason, Party(name, shown))
+
+
+@pytest.mark.parametrize("slip", SLIPS)
+@pytest.mark.parametrize(
+    "document_type,misread,reason",
+    [
+        ("recibo", "issuer", "made_out_to_other"),
+        ("venta", "buyer", "issued_by_other"),
+    ],
+)
+def test_a_misread_never_puts_the_business_on_a_side(document_type, misread, reason, slip):
+    own, shown = SLIPS[slip]
+    other = {"issuer": "buyer", "buyer": "issuer"}[misread]
+    sides = {misread: (None, shown), other: (None, OTHER["rnc"])}
+
+    found = _judged(document_type, _code("B01"), **sides, own=own, qr=False)
+
+    assert found.reason == reason
 
 
 @pytest.mark.parametrize("own", ["own", None])

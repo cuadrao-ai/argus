@@ -273,6 +273,31 @@ def test_the_first_business_number_reads_the_printed_issuer_not_an_edited_rnc(
     assert moved == (document_type == "venta")
 
 
+#: Another number one digit from the Business's, as an exact QR states it.
+NEAR = OWN[:4] + str((int(OWN[4]) + 1) % 10) + OWN[5:]
+
+
+@pytest.mark.parametrize(
+    "issuer,number",
+    [(SUPPLIER, None), (NEAR, "E410000000001")],
+    ids=["a_supplier", "a_seller_the_qr_names"],
+)
+def test_a_recheck_whose_only_news_is_the_pair_writes_nothing(
+    monkeypatch, issuer, number
+):
+    qr = number and parse_dgii_url(URL).model_copy(
+        update={"rnc_emisor": issuer, "rnc_comprador": CLIENT, "encf": number}
+    )
+    draft = Draft(monkeypatch, own=None)
+    draft.read((Party("Emisor Ejemplo", issuer), Party("Cliente", CLIENT)), qr=qr)
+    draft.forget()
+    before = draft.event
+
+    draft.own = OWN
+    assert type_recheck.recheck_open_drafts(draft.tx) == 0
+    assert draft.event is before
+
+
 def test_the_first_business_number_keeps_todays_rule_for_a_draft_no_read_reaches(
     monkeypatch,
 ):

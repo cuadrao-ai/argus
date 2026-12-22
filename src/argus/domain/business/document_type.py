@@ -289,10 +289,9 @@ def side_problem(
     """Whether the Business is on the side its type needs: the buyer of a
     purchase, the issuer of a sale, and the issuer of a purchase on a code the
     buyer issues. It is judged on every read and never saved. The Business is
-    on a side when the QR or the print says so. Somebody else is only when a
-    number there passes its check digit, so a misread one stays quiet. With no
-    ``printed`` pair the print could still say the Business, so no side is
-    judged."""
+    on a side when the QR or the print says so, digit for digit. Somebody else
+    is only when ``_other_number`` finds one. With no ``printed`` pair the
+    print could still say the Business, so no side is judged."""
 
     allows = ncf_kind(number)
     buyer_issues = allows is not None and allows.buyer_issued
@@ -307,12 +306,12 @@ def side_problem(
     if buyer_issues:
         if own in issuers or (qr is None and own in buyers):
             return None
-        tax_id = _first_valid(issuers)
+        tax_id = _other_number(issuers, own)
         # The print can hold the seller as the issuer: a person there means
         # nothing with no QR, and a name counts only beside its own number.
         if tax_id is None or (
             qr is None
-            and not allows.filer_is_supplier
+            and self_billed(number)
             and len(tax_id) == FILER_TAX_ID_LENGTH["cedula"]
         ):
             return None
@@ -324,12 +323,12 @@ def side_problem(
             return None
         if own in buyers:
             return SideProblem("looks_like_purchase")
-        return _somebody_else("issued_by_other", issuer, issuers)
+        return _somebody_else("issued_by_other", issuer, issuers, own)
     if own in buyers:
         return None
     if own in issuers:
         return SideProblem("looks_like_sale")
-    return _somebody_else("made_out_to_other", buyer, buyers)
+    return _somebody_else("made_out_to_other", buyer, buyers, own)
 
 
 def _side_numbers(qr_number: str | None, printed: Party) -> tuple[str | None, str | None]:
@@ -338,18 +337,28 @@ def _side_numbers(qr_number: str | None, printed: Party) -> tuple[str | None, st
     return normalized_taxpayer_id(qr_number), normalized_taxpayer_id(printed.tax_id)
 
 
-def _first_valid(numbers: tuple[str | None, str | None]) -> str | None:
+def _other_number(numbers: tuple[str | None, str | None], own: str) -> str | None:
+    """The number that puts somebody else on a side: the first to pass its check
+    digit. A QR's is exact. A printed one a read can give for ``own`` is not
+    somebody else's."""
+
+    stated, shown = numbers
     unlisted = UnknownRncRegistry()
+    others = (stated, None if misread_of(shown, own) else shown)
     return next(
-        (n for n in numbers if taxpayer_id_validity(n, unlisted) == "valid"), None
+        (n for n in others if taxpayer_id_validity(n, unlisted) == "valid"), None
     )
 
 
 def _somebody_else(
-    reason: SideReason, printed: Party, numbers: tuple[str | None, str | None]
+    reason: SideReason, printed: Party, numbers: tuple[str | None, str | None], own: str
 ) -> SideProblem | None:
-    tax_id = _first_valid(numbers)
-    return SideProblem(reason, Party(printed.name, tax_id)) if tax_id else None
+    tax_id = _other_number(numbers, own)
+    if tax_id is None:
+        return None
+    # The name beside a misread of the Business's number is the Business's.
+    ours = numbers[1] != tax_id and misread_of(numbers[1], own)
+    return SideProblem(reason, Party(None if ours else printed.name, tax_id))
 
 
 def qr_counterparty_tax_id(qr: DgiiQr | None, side: Side) -> str | None:
