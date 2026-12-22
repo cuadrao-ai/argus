@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useContext, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { ChevronDown, Ellipsis, Info, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
@@ -101,7 +101,8 @@ export function ReceiptMoreMenu({ groups, ref }: { groups: ReactNode[]; ref?: Re
     if (!moved) target?.focus();
     if (moved || target) wanted.current = null;
   });
-  const shown = groups.filter(Boolean);
+  // Each group keeps its own key: one that joins above the others must not rebuild their rows, which hold the focus.
+  const shown = Children.toArray(groups);
   return (
     <CloseMenu.Provider value={close}><div
       ref={host}
@@ -114,7 +115,7 @@ export function ReceiptMoreMenu({ groups, ref }: { groups: ReactNode[]; ref?: Re
         <ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none max-tablet:hidden ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
       <div ref={panel} popover="manual" data-floating-layer="" id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={(event) => { wanted.current = null; walkRows(event); }} className="w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
-        {shown.map((group, index) => <Fragment key={index}>{index ? <div role="separator" className="my-1.5 h-px bg-[#DCE0DA] dark:bg-white/10" /> : null}{group}</Fragment>)}
+        {shown.map((group, index) => <Fragment key={isValidElement(group) ? group.key : index}>{index ? <div role="separator" className="my-1.5 h-px bg-[#DCE0DA] dark:bg-white/10" /> : null}{group}</Fragment>)}
       </div>
     </div></CloseMenu.Provider>
   );

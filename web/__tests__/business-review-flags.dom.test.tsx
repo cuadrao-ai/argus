@@ -119,6 +119,11 @@ async function render(dossier: BusinessDossier, language: Language = "es-419") {
     reloadDossier: async () => { await show({ ...context, source: { ...context.source } }); await settle(); },
     /** The directory answers with the grant this record is read under. */
     chooseBusiness: async () => { await show({ ...context, chosen: { grant_id: getChosenGrant() } as BusinessContextValue["chosen"] }); await settle(); },
+    /** The workspace answers after the record: "Agregar nota" joins Más, above the other rows. */
+    workspaceAnswers: async () => {
+      const records = { ...context.records, workspace: { typed_notes_available: true } } as BusinessContextValue["records"];
+      await show({ ...context, chosen: { grant_id: getChosenGrant() } as BusinessContextValue["chosen"], records }); await settle();
+    },
     approve: () => tap(copy.approve_action),
     approveAnyway: () => tap(copy.confirm.accept_anyway, step() ?? undefined),
     // A recorded receipt offers no Aceptar and has no Bandeja pill.
@@ -341,6 +346,11 @@ for (const chosen of ["before", "after"] as const) test(`a wrong type named by a
     if (chosen === "after") await page.chooseBusiness();
     assert.equal(venta()?.disabled, false);
     assert.ok(document.activeElement === venta());
+    const rows = () => page.host.querySelectorAll('[data-testid="receipt-more"] [role^="menuitem"]').length;
+    const [row, before] = [venta(), rows()];
+    await page.workspaceAnswers();
+    assert.equal(rows(), before + 1);
+    assert.ok(venta() === row && document.activeElement === row, "a row that joins the menu leaves the others in place");
   } finally {
     await page.close();
   }

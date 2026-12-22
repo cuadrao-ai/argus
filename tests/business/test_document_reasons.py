@@ -338,7 +338,7 @@ def test_the_business_name_never_stands_beside_another_number(
     assert found == SideProblem(reason, Party(None, OTHER["rnc"]))
 
 
-@pytest.mark.parametrize("across", [OTHER["rnc"], None])
+@pytest.mark.parametrize("across", [OTHER["rnc"], None], ids=["same_number", "no_number"])
 def test_a_name_printed_twice_stays_when_no_number_beside_it_is_another(across):
     issuer, buyer = (None, across), (OTHER["rnc"], None)
     found = _judged(
