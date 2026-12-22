@@ -17,7 +17,7 @@ from supabase_auth import SyncGoTrueClient
 from argus.api.access_tokens import AccessTokenVerifier
 from argus.api.account_access import AllowlistEntry
 from argus.api.age_confirmation import parse_age_confirmation
-from argus.api.schemas import Language, Locale, User
+from argus.api.schemas import Language, Locale, User, shorten_display_name
 from argus.domain.db_timing import CappedReadPool
 from argus.domain.identity_pool import identity_pool_for_database_url
 from argus.domain.login_browser_check import (
@@ -474,7 +474,7 @@ class SupabaseGateway(
             "id": user_id,
             "email": email,
             "username": _normalize_username(user_metadata.get("username")),
-            "display_name": user_metadata.get("display_name"),
+            "display_name": shorten_display_name(user_metadata.get("display_name")),
             "language": language,
             "locale": _PROFILE_LOCALE_BY_LANGUAGE[language],
             "is_admin": is_admin,

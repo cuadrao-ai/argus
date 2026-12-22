@@ -148,10 +148,9 @@ def test_signup_keeps_obfuscated_duplicate_indistinguishable_without_profile(
     )
 
     assert fresh.status_code == duplicate.status_code == 200
-    assert fresh.json() == fresh_provider_response
-    assert duplicate.json() == duplicate_provider_response
-    assert set(fresh.json()) == set(duplicate.json()) == {"session", "user"}
-    assert set(fresh.json()["user"]) == set(duplicate.json()["user"])
+    assert fresh.json() == duplicate.json() == {"session": None, "user": None}
+    assert "server-timing" not in fresh.headers
+    assert "server-timing" not in duplicate.headers
     assert profile_rows == {"fresh-user-id"}
     mock_gateway.get_or_create_profile_for_auth_user.assert_called_once_with(
         fresh_provider_response["user"]

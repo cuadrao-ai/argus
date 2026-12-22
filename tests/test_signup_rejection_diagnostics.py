@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from contextlib import nullcontext
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,7 +8,6 @@ from argus.api import state as api_state
 from argus.api.account_access import AllowlistEntry
 from argus.api.routers import auth
 from argus.api.schemas import SignupRequest
-from argus.domain.username_signup import UsernameSignupPrevalidation
 from faker import Faker
 from fastapi import BackgroundTasks, HTTPException, Request
 from loguru import logger
@@ -72,9 +70,8 @@ def test_closed_admission_reports_internal_reason_without_provider_call(signup_c
     assert body.captcha_token not in serialized
 
 
-@pytest.mark.parametrize("failure", ["provider", "username"])
 def test_known_rejection_stage_preserves_public_error_and_redacts_input(
-    signup_context, monkeypatch, failure
+    signup_context
 ):
     request, body, gateway = signup_context
     gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
@@ -82,13 +79,6 @@ def test_known_rejection_stage_preserves_public_error_and_redacts_input(
         f"provider rejected {body.email} {body.password} {body.captcha_token}"
     )
     gateway.signup.side_effect = RuntimeError(sensitive_detail)
-    if failure == "username":
-        body = body.model_copy(update={"username": "already-taken"})
-        monkeypatch.setattr(
-            auth,
-            "serialized_username_signup",
-            lambda *args: nullcontext(UsernameSignupPrevalidation(False, False)),
-        )
     records = []
     sink = logger.add(lambda message: records.append(message.record))
     try:
@@ -108,7 +98,7 @@ def test_known_rejection_stage_preserves_public_error_and_redacts_input(
         record for record in records if record["message"].startswith("Signup rejected:")
     ]
     assert len(rejections) == 1
-    reason = "signup_failed" if failure == "provider" else "username_unavailable"
+    reason = "signup_failed"
     assert rejections[0]["extra"]["reason"] == reason
     assert f"reason={reason}" in rejections[0]["message"]
     serialized = json.dumps(rejections, default=str) + json.dumps(caught.value.detail)
@@ -117,4 +107,22 @@ def test_known_rejection_stage_preserves_public_error_and_redacts_input(
     assert body.password not in serialized
     assert body.captcha_token not in serialized
     assert rejections[0]["exception"] is None
-    assert gateway.signup.call_count == (1 if failure == "provider" else 0)
+    gateway.signup.assert_called_once()
+
+
+def test_provider_signup_email_cooldown_reaches_the_uniform_response(signup_context):
+    from argus.domain.supabase_gateway import SupabaseGateway
+    from supabase_auth.errors import AuthApiError
+
+    request, body, gateway = signup_context
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
+    real = SupabaseGateway.__new__(SupabaseGateway)
+    real._auth = MagicMock()
+    real._auth.return_value.sign_up.side_effect = AuthApiError(
+        "email cooldown", 429, "over_email_send_rate_limit"
+    )
+    gateway.signup.side_effect = real.signup
+    result = auth.signup(request, body, BackgroundTasks())
+    assert result.status_code == 200
+    assert json.loads(result.body) == {"user": None, "session": None}
+    gateway.get_or_create_profile_for_auth_user.assert_not_called()

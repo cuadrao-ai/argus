@@ -9,6 +9,7 @@ from argus.api.main import app
 from argus.domain.supabase_gateway import SupabaseGateway
 from faker import Faker
 from fastapi.testclient import TestClient
+from supabase_auth.errors import AuthApiError
 
 client = TestClient(app)
 fake = Faker()
@@ -53,7 +54,7 @@ def _provider_user(email: str, *, existing: bool) -> dict[str, object]:
     }
 
 
-def _signup(email: str, language: str = "es-419"):
+def _signup(email: str, language: str = "es-419", **extra: object):
     return client.post(
         "/api/v1/auth/signup",
         json={
@@ -62,8 +63,9 @@ def _signup(email: str, language: str = "es-419"):
             "password": fake.password(length=12),
             "captcha_token": "captcha-proof",
             "language": language,
+            **extra,
         },
-        headers={"CF-Connecting-IP": fake.ipv4_public()},
+        headers={"CF-Connecting-IP": fake.ipv4_public(), "X-Request-Id": "signup-answer-test"},
     )
 
 
@@ -89,9 +91,9 @@ def test_existing_owner_gets_sign_in_email_and_response_stays_identical(
     duplicate = _signup(existing_email, language)
 
     assert fresh.status_code == duplicate.status_code == 200
-    assert fresh.json() == fresh_provider
-    assert duplicate.json() == duplicate_provider
-    assert fresh.headers.keys() == duplicate.headers.keys()
+    assert fresh.json() == duplicate.json() == {"user": None, "session": None}
+    assert fresh.headers == duplicate.headers
+    assert "server-timing" not in fresh.headers
     assert [message["recipient"] for message in sent] == [existing_email.lower()]
     assert sent[0]["subject"] == subject
     assert f"{APP_ORIGIN}/?auth=login" in str(sent[0]["plain_text"])
@@ -114,7 +116,7 @@ def test_failed_notice_leaves_the_duplicate_response_unchanged(
     response = _signup(existing_email)
 
     assert response.status_code == 200
-    assert response.json() == duplicate_provider
+    assert response.json() == {"user": None, "session": None}
 
 
 def test_denied_and_failed_signups_send_no_notice(
@@ -161,3 +163,109 @@ def test_notice_is_queued_after_the_response_not_sent_inline(
             {"recipient": existing_email, "language": "es-419"},
         )
     ]
+
+
+@pytest.mark.parametrize("username", [None, "", "already-taken", {"old": "field"}])
+def test_retired_signup_field_is_ignored(gateway, sent, username):
+    email = fake.unique.email()
+    gateway.signup.return_value = _provider_user(email, existing=False)
+    plain = _signup(email)
+    legacy = _signup(email, username=username)
+    assert plain.status_code == legacy.status_code == 200
+    assert plain.content == legacy.content
+    assert plain.headers == legacy.headers
+    assert "username" not in gateway.signup.call_args.kwargs
+    assert sent == []
+
+
+def test_signup_resend_has_the_same_response_for_each_confirmation_state(gateway, sent):
+    fresh_email = fake.unique.email()
+    existing_email = fake.unique.email()
+    unconfirmed_email = fake.unique.email()
+    duplicate = _provider_user(existing_email, existing=True)
+    gateway.signup.side_effect = [
+        _provider_user(fresh_email, existing=False),
+        AuthApiError("rate limited", 429, "over_email_send_rate_limit"),
+        duplicate, duplicate,
+        AuthApiError("rate limited", 429, "over_email_send_rate_limit"),
+        AuthApiError("rate limited", 429, "over_email_send_rate_limit"),
+    ]
+    responses = [
+        _signup(email)
+        for email in (fresh_email, fresh_email, existing_email, existing_email,
+                      unconfirmed_email, unconfirmed_email)
+    ]
+    for response in responses:
+        assert response.status_code == 200
+        assert response.content == responses[0].content
+        assert response.json() == {"user": None, "session": None}
+        assert response.headers == responses[0].headers
+        assert "server-timing" not in response.headers
+    gateway.get_or_create_profile_for_auth_user.assert_called_once()
+    gateway.record_age_confirmation.assert_called_once()
+    assert sent[0]["recipient"] == existing_email.lower()
+
+
+def test_signup_preserves_immediate_session_and_cookie_contract(gateway, sent):
+    email = fake.unique.email()
+    session = {"access_token": "issued-access", "refresh_token": "issued-refresh",
+               "expires_in": 3600}
+    gateway.signup.return_value = {**_provider_user(email, existing=False), "session": session}
+    response = _signup(email)
+    assert response.status_code == 200
+    assert response.json() == {"user": None, "session": session}
+    assert response.cookies["sb-auth-token"] == "issued-access"
+    assert response.cookies["sb-refresh-token"] == "issued-refresh"
+    assert sent == []
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("a" * 60, "a" * 60), ("a" * 61, "a" * 60),
+    ("  " + "a" * 60 + " ", "a" * 60), (" 	 ", None),
+    ("🙂" * 61, "🙂" * 60),
+    ("a" * 59 + " b", "a" * 59),
+])
+def test_signup_trims_and_cuts_the_display_name_without_refusing(gateway, sent, raw, expected):
+    email = fake.unique.email()
+    gateway.signup.return_value = _provider_user(email, existing=False)
+    response = _signup(email, display_name=raw)
+    assert response.status_code == 200
+    assert gateway.signup.call_args.kwargs["display_name"] == expected
+
+
+def test_confirmation_send_refusal_logs_reason_without_changing_response(gateway, sent):
+    import json
+
+    from loguru import logger
+
+    email = fake.unique.email()
+    name = fake.name()
+    sensitive_text = f"provider refused for {email}: {name}"
+    gateway.signup.side_effect = [
+        _provider_user(email, existing=False),
+        AuthApiError(sensitive_text, 429, "over_email_send_rate_limit"),
+    ]
+    records = []
+    sink = logger.add(lambda message: records.append(message.record))
+    try:
+        normal = _signup(email, display_name=name)
+        refused = _signup(email, display_name=name)
+    finally:
+        logger.remove(sink)
+    assert refused.status_code == normal.status_code == 200
+    assert refused.content == normal.content
+    assert refused.headers == normal.headers
+    warnings = [record for record in records if record["level"].name == "WARNING" and
+                record["extra"].get("reason") == "over_email_send_rate_limit"]
+    assert len(warnings) == 1
+    assert warnings[0]["extra"] == {
+        "surface": "direct_signup",
+        "reason": "over_email_send_rate_limit",
+        "request_id": "signup-answer-test",
+    }
+    serialized = json.dumps(warnings, default=str)
+    assert email not in serialized
+    assert name not in serialized
+    assert sensitive_text not in serialized
+    assert warnings[0]["exception"] is None
+    assert sent == []

@@ -126,7 +126,8 @@ Timezone: UTC server-side
 
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
-- `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
+- `Server-Timing`: On every response except `GET /health` and POST requests to `/auth/signup`,
+  `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing else:
   `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
   ran; `app` is the time to the response headers minus `auth`.
   `db-connect` is the time the request waited while the connection it received was opening.
@@ -147,7 +148,10 @@ A cookie-authenticated request with no access cookie or an expired access token
 renews through Supabase using its refresh cookie. Both cookies are replaced;
 the refresh cookie receives a new 30-day lifetime. The renewed access token
 passes the live-session and account-access checks. Invalid, revoked or
-mismatched refresh credentials fail closed.
+mismatched refresh credentials fail closed. Renewal and logout share the
+same bounded, process-local memory of refused refresh credentials for ten
+minutes. Only the provider's definitive refresh refusals are remembered;
+temporary failure and rate limiting do not change later attempts.
 Bearer requests keep their existing behavior and never use browser refresh
 cookies. The API retains no per-user Supabase session between requests.
 
@@ -383,7 +387,7 @@ command also reads this projection before writing and retains its existing
 
 `POST /api/v1/me/apple-name` accepts only `{ "display_name": "María 李" }`.
 It trims surrounding whitespace, preserves Unicode and interior spelling, and
-rejects blank or more than 200 characters with 422. It returns the existing
+shortens a longer name to 60 characters. A blank name returns 422. It returns the existing
 canonical `UserResponse`, including the current owner-scoped `apple_identity`
 projection and when a retry preserves an existing name.
 The text is user-supplied account presentation, not verified legal identity.
@@ -687,7 +691,6 @@ Create account.
   "captcha_token": "bounded-turnstile-token",
   "age_confirmed_at": "2026-10-17T12:00:00Z",
   "display_name": "Alex",
-  "username": "alex",
   "language": "es-419"
 }
 ```
@@ -699,6 +702,8 @@ Create account.
   or persists it.
 
 **Language persistence:**
+- The supplied display name is trimmed and shortened to 60 characters for new
+  profiles; blank names are empty. A longer saved name remains unchanged.
 - The private-alpha web client sends its selected `language` (`en` or `es-419`)
   in this request. The server validates it and derives `locale` (`en-US` or
   `es-419`); signup does not trust a separate client-supplied locale.
@@ -712,12 +717,12 @@ Create account.
 **Response:**
 ```json
 {
-  "user": {},
+  "user": null,
   "session": null
 }
 ```
 
-`session` is an auth-session object when signup immediately establishes a
+`user` is always null for signup. `session` is an auth-session object when signup immediately establishes a
 session. It is `null` when email confirmation is required; the client must show
 the existing localized check-your-email state and must not redirect into the app.
 
@@ -728,18 +733,13 @@ not be able to tell a denied email from a listed email that failed provider
 signup. Denial means an explicitly disabled row while the public gate is open,
 and an unlisted email as well when it is closed.
 
-When an optional username is supplied, the server trims and case-folds it and
-serializes same-email and same-username signup attempts before checking profile
-availability and creating the Auth user. A pre-provider username conflict uses
-the same generic `400 auth_signup_failed` response, so it cannot distinguish
-allowlisted emails from unlisted, requested, or disabled ones. The Auth provider
-and profile write are not called for that conflict. If the Auth email already
-exists, Argus preserves Supabase's public duplicate-signup response instead of
-letting the username check reveal that account. An obfuscated response with an
-empty identity list never creates a profile. After that response is sent, the
-server emails the existing address at most once per clock hour, in the request
-`language`, with a link to sign in. The response body, status and headers do
-not change, and a failed send is logged without the address.
+A legacy signup request's username is ignored. The profile's saved username is
+unchanged. When signup needs email confirmation, the response is always
+`{"user": null, "session": null}`, including an email cooldown. An existing
+account's empty identity list never creates a profile. After that response is
+sent, the server emails the existing address at most once per clock hour, in
+the request language, with a link to sign in. A failed send is logged without
+the address.
 
 ```json
 {
@@ -1007,6 +1007,9 @@ Update profile preferences. Partial update semantics are supported.
   only onboarding field the server still writes, and clients cannot send it.
   The Business web shows an account language only once it is confirmed; until
   then it shows Spanish, or the language this device last showed.
+- `display_name` is bounded at 60 characters after trimming. Longer values return
+  422; blank values clear the name. Longer names already saved still load, and
+  unrelated patches do not change them.
 - `preferred_name` is bounded at 40 characters; longer values return 422. An
   empty or whitespace-only value clears it rather than storing a blank name.
   Omitting it leaves it untouched, so editing another preference cannot wipe it.
