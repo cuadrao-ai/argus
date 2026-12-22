@@ -1293,8 +1293,8 @@ field is absent, it sends the original. The API validates the bytes it receives.
 
 ## `PUT /me/photo`
 
-Replace the person's profile photo. The body is the picture bytes: JPEG, PNG,
-WebP, HEIC or HEIF (case-insensitive), at most 10 MiB and 25 million pixels.
+Replace the person's profile photo. The body is the picture bytes: JPEG, PNG or
+WebP (case-insensitive), at most 10 MiB and 25 million pixels.
 Provide an optional `crop` query parameter as a JSON object with
 `{mode, zoom, x, y}`; when omitted the server uses a centered fill. The server
 requires one still image of at least 64 pixels on each side, applies orientation
@@ -4109,8 +4109,8 @@ person starts their space, every route below except POST `/space` answers 404
   size. The hints are for transport only; without them the picker sends the
   original. They do not replace server-side validation.
 - POST `/api/v1/business/spaces/{space_id}/appearance/assets` requires current
-  `manage` and `Idempotency-Key`. Send the picture bytes (JPEG, PNG, WebP, HEIC
-  or HEIF; at most 10 MiB and 25 million pixels) and both query parameters:
+  `manage` and `Idempotency-Key`. Send the picture bytes (JPEG, PNG or WebP;
+  at most 10 MiB and 25 million pixels) and both query parameters:
   `expected_revision` and `crop` (JSON as above). The request saves the image
   and its crop and answers with the current Business profile. A stale revision
   answers 409 `business_workspace_stale` without changing the saved appearance.

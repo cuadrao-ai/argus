@@ -51,7 +51,7 @@ _RESPONSES = {
         "description": "`business_permission_denied`: the live grant does not hold `manage`."
     },
     413: {"description": f"`image_too_large`: the picture is over {image_max_mib()}."},
-    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
+    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG or WebP."},
     422: {
         "description": f"`image_invalid`: not {image_dimension_description()} (`context.reason`: `undecodable`, `too_small`, `animated`, `too_many_pixels`)."
     },
@@ -106,7 +106,7 @@ async def _logo_upload_slot(
     responses={**_RESPONSES, 429: PICTURE_UPLOAD_BUSY},
     dependencies=[Depends(_logo_upload_slot, scope="function")],
     max_body_size=IMAGE_BODY_BYTES,
-    description=f"Replace the Business logo with raw JPEG, PNG, WebP or HEIF bytes (at most {image_max_mib()}). "
+    description=f"Replace the Business logo with raw JPEG, PNG or WebP bytes (at most {image_max_mib()}). "
     "It is stored as a WebP square with its metadata dropped.",
 )
 def put_logo(
