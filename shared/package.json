@@ -10,6 +10,7 @@
     "./email-address.json": "./cuadrao_shared/email_address.json",
     "./filer-tax-id.json": "./cuadrao_shared/filer_tax_id.json",
     "./notice-topic.json": "./cuadrao_shared/notice_topic.json",
+    "./person-name.json": "./cuadrao_shared/person_name.json",
     "./registros-split-purchases.json": "./cuadrao_shared/registros_split_purchases.json",
     "./receipt-part-media-types.json": "./cuadrao_shared/receipt_part_media_types.json",
     "./records-file-words.json": "./cuadrao_shared/records_file_words.generated.json",

@@ -113,7 +113,7 @@ def test_the_read_model_and_the_patch_state_the_rule_once() -> None:
         schemas.ProfilePatch.model_fields["preferred_name"].annotation
     )
     source = Path(schemas.__file__).read_text(encoding="utf-8")
-    assert source.count("BeforeValidator(_blank_preferred_name_is_no_name)") == 1
+    assert source.count("def _blank_name_is_no_name(") == 1
     assert "preferred_name: PreferredName" in source
 
 
@@ -148,10 +148,11 @@ def test_a_patch_that_omits_it_leaves_it_alone() -> None:
     assert client.get("/api/v1/me").json()["user"]["preferred_name"] == "Alex"
 
 
-def test_an_over_long_name_is_rejected_by_the_api() -> None:
+@pytest.mark.parametrize("padding", ["", "  "])
+def test_an_over_long_name_is_rejected_by_the_api(padding: str) -> None:
     response = _client().patch(
         "/api/v1/me",
-        json={"preferred_name": "x" * (PREFERRED_NAME_MAX_LENGTH + 1)},
+        json={"preferred_name": padding + "x" * (PREFERRED_NAME_MAX_LENGTH + 1) + padding},
     )
 
     assert response.status_code == 422
@@ -205,3 +206,48 @@ def test_nothing_infers_a_preferred_name_from_conversation() -> None:
         "src/argus/api/schemas.py",
         "src/argus/domain/supabase_gateway.py",
     }
+
+
+@pytest.mark.parametrize(("raw", "status", "saved"), [
+    ("a" * 60, 200, "a" * 60),
+    ("a" * 61, 422, None),
+    ("  " + "a" * 60 + "  ", 200, "a" * 60),
+    ("  " + "a" * 61, 422, None),
+    (" 	 ", 200, None),
+    ("🙂" * 60, 200, "🙂" * 60),
+    ("🙂" * 61, 422, None),
+])
+def test_display_name_patch_measures_the_trimmed_name(raw, status, saved):
+    client = _client()
+    response = client.patch("/api/v1/me", json={"display_name": raw})
+    assert response.status_code == status
+    if status == 200:
+        assert response.json()["user"]["display_name"] == saved
+        assert client.get("/api/v1/me").json()["user"]["display_name"] == saved
+
+
+def test_long_existing_display_name_does_not_block_read_or_language_change():
+    from argus.api import state as api_state
+
+    client = _client()
+    profile = api_state.store.get_or_create_dev_user()
+    long_name = "a" * 500
+    api_state.store.users[profile.id] = profile.model_copy(update={"display_name": long_name})
+    current = client.get("/api/v1/me")
+    assert current.status_code == 200
+    assert current.json()["user"]["display_name"] == long_name
+    saved = client.patch("/api/v1/me", json={"language": "es-419"})
+    assert saved.status_code == 200
+    assert saved.json()["user"]["display_name"] == long_name
+    assert saved.json()["user"]["language"] == "es-419"
+
+
+def test_name_limits_match_the_shared_file() -> None:
+    import json
+    from importlib.resources import files
+
+    from argus.api.schemas import DISPLAY_NAME_MAX_LENGTH
+
+    limits = json.loads(files("cuadrao_shared").joinpath("person_name.json").read_text("utf-8"))
+    assert DISPLAY_NAME_MAX_LENGTH == limits["display_name"]
+    assert PREFERRED_NAME_MAX_LENGTH == limits["preferred_name"]

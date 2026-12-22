@@ -72,7 +72,8 @@ def test_signup_does_not_emit_a_retired_product_event(
     )
 
     assert response.status_code == 200
-    assert response.json()["user"]["id"] == "user-1"
+    assert response.json()["user"] is None
+    assert response.json()["session"] == mock_gateway.signup.return_value["session"]
     assert "capture_product_event" not in Path(
         __file__
     ).resolve().parents[1].joinpath("src/argus/api/routers/auth.py").read_text(

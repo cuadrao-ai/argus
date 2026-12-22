@@ -39,8 +39,10 @@ export async function prepareIdentityPicture(
   transport: PictureTransport | null | undefined,
   edge: "short" | "long",
 ): Promise<Blob> {
-  if (!transport || !Number.isSafeInteger(transport.edge) || transport.edge <= 0 ||
-      !transport.media_types.includes(file.type.toLowerCase())) return file;
+  if (!transport || !Number.isSafeInteger(transport.edge) || transport.edge <= 0) return file;
+  const type = file.type.toLowerCase();
+  const acceptsOriginal = transport.media_types.includes(type);
+  if (!acceptsOriginal && type !== "image/heic" && type !== "image/heif") return file;
   try {
     const picture = await decodePicture(file);
     if (!picture) return file;
@@ -69,7 +71,7 @@ export async function prepareIdentityPicture(
       if (!encoded || (!hasAlpha && encoded.type !== "image/jpeg") ||
           (hasAlpha && encoded.type !== "image/webp" && encoded.type !== "image/png") ||
           !transport.media_types.includes(encoded.type) ||
-          (scale === 1 && file.size <= encoded.size)) return file;
+          (acceptsOriginal && scale === 1 && file.size <= encoded.size)) return file;
       return encoded;
     } finally {
       picture.close();

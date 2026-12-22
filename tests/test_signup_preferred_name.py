@@ -162,3 +162,19 @@ def test_a_lost_creation_race_keeps_the_winner_row() -> None:
     created = gateway.get_or_create_profile_for_auth_user(_auth_user("Ana Pérez"))
     assert created.preferred_name == "Anita"
     assert profiles.row["preferred_name"] == "Anita"
+
+
+@pytest.mark.parametrize(("raw", "name", "greeting"), [
+    ("a" * 60, "a" * 60, None),
+    ("a" * 61, "a" * 60, None),
+    ("  Ana " + "a" * 60, "Ana " + "a" * 56, "Ana"),
+    ("  ", None, None),
+    ("🙂" * 61, "🙂" * 60, None),
+    (123, None, None),
+    ({"given": "Ana"}, None, None),
+])
+def test_provider_metadata_is_bounded_before_profile_creation(raw, name, greeting):
+    profiles = _Profiles()
+    created = _gateway(profiles).get_or_create_profile_for_auth_user(_auth_user(raw))
+    assert created.display_name == name
+    assert created.preferred_name == greeting

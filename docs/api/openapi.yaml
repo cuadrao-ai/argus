@@ -5307,7 +5307,7 @@ paths:
       tags:
       - financial-accounts
       - business
-      description: Replace the Business logo with raw JPEG, PNG, WebP or HEIF bytes (at most
+      description: Replace the Business logo with raw JPEG, PNG or WebP bytes (at most
         10 MiB). It is stored as a WebP square with its metadata dropped.
       parameters:
       - name: X-Business-Grant
@@ -5335,7 +5335,7 @@ paths:
         '413':
           description: '`image_too_large`: the picture is over 10 MiB.'
         '415':
-          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
+          description: '`image_media_type_unsupported`: not a JPEG, PNG or WebP.'
         '422':
           description: '`image_invalid`: not one still picture of at least 64 pixels on each
             side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`,
@@ -7867,7 +7867,7 @@ paths:
         '413':
           description: '`image_too_large`: the picture is over 10 MiB.'
         '415':
-          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
+          description: '`image_media_type_unsupported`: not a JPEG, PNG or WebP.'
         '409':
           description: '`business_workspace_stale`: the revision has changed.'
         '422':
@@ -7896,14 +7896,6 @@ paths:
               type: string
               format: binary
           image/webp:
-            schema:
-              type: string
-              format: binary
-          image/heic:
-            schema:
-              type: string
-              format: binary
-          image/heif:
             schema:
               type: string
               format: binary
@@ -8456,7 +8448,7 @@ paths:
         '413':
           description: '`image_too_large`: the picture is over 10 MiB.'
         '415':
-          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
+          description: '`image_media_type_unsupported`: not a JPEG, PNG or WebP.'
         '422':
           description: '`image_invalid`: not one still picture of at least 64 pixels on each
             side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`,
@@ -8487,14 +8479,6 @@ paths:
               type: string
               format: binary
           image/webp:
-            schema:
-              type: string
-              format: binary
-          image/heic:
-            schema:
-              type: string
-              format: binary
-          image/heif:
             schema:
               type: string
               format: binary
@@ -9590,7 +9574,6 @@ components:
       properties:
         display_name:
           type: string
-          maxLength: 200
           minLength: 1
       additionalProperties: false
       type: object
@@ -16914,6 +16897,7 @@ components:
         display_name:
           anyOf:
           - type: string
+            maxLength: 60
           - type: 'null'
         preferred_name:
           anyOf:
@@ -20437,10 +20421,6 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-        username:
-          anyOf:
-          - type: string
-          - type: 'null'
       type: object
       required:
       - email
@@ -21520,7 +21500,8 @@ components:
       - height
   headers:
     Server-Timing:
-      description: 'On every response except `GET /health`. Durations in milliseconds, nothing
+      description: 'On every response except `GET /health` and POST requests to `/auth/signup`,
+        `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing
         else: `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db` for
         the steps that ran; `app` is the time to the response headers minus `auth`. `db-connect`
         is the time the request waited while the connection it received was opening; `db-wait`

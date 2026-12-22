@@ -30,7 +30,7 @@ URL = "/api/v1/me/apple-name"
 COMMAND = "argus.api.routers.profile_apple_name.initialize_apple_display_name"
 
 
-@pytest.mark.parametrize("name", [" ", "\t\n", "a" * 201, None, 12])
+@pytest.mark.parametrize("name", [" ", "\t\n", None, 12])
 def test_name_boundary_rejects_invalid_input(name):
     with pytest.raises(ValidationError):
         AppleDisplayNameRequest(display_name=name)
@@ -60,7 +60,6 @@ def client(surface_env, gateway, monkeypatch):  # noqa: F811
     "data",
     [
         {"display_name": " "},
-        {"display_name": "a" * 201},
         {"display_name": "Name", "user_id": "other"},
     ],
 )
@@ -149,3 +148,26 @@ def test_name_identity_failure_has_no_command_side_effect(client, monkeypatch):
     assert response.status_code == 503
     assert response.json()["code"] == "apple_name_unavailable"
     command.assert_not_called()
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("a" * 60, "a" * 60),
+    ("a" * 61, "a" * 60),
+    (" " + "a" * 201 + " ", "a" * 60),
+    ("🙂" * 61, "🙂" * 60),
+    ("a" * 59 + " b", "a" * 59),
+])
+def test_apple_name_cuts_a_long_name_instead_of_refusing(client, request, raw, expected):
+    fixture_gateway = request.getfixturevalue("gateway")
+    fixture_identities = request.getfixturevalue("identities")
+    saved = fixture_gateway.get_or_create_profile_for_auth_user(fixture_identities[ALICE]).model_dump()
+
+    def save(_pool, *, user_id, display_name):
+        assert user_id == saved["id"]
+        return {**saved, "display_name": display_name}
+
+    with patch(COMMAND, side_effect=save):
+        response = client.post(URL, json={"display_name": raw},
+                               headers={"Authorization": f"Bearer {ALICE}"})
+    assert response.status_code == 200, response.text
+    assert response.json()["user"]["display_name"] == expected
