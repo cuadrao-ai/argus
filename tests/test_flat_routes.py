@@ -4,6 +4,7 @@ resolves through the nested routers it was declared on."""
 from __future__ import annotations
 
 import pytest
+from argus.api.body_limits import JSON_BODY_BYTES
 from argus.api.flat_routes import add_routes
 from argus.api.main import API_ROUTERS, app
 from fastapi import APIRouter, Depends, FastAPI, Request
@@ -35,7 +36,7 @@ RESOLVED = (
 def _nested() -> FastAPI:
     nested = FastAPI()
     for router in API_ROUTERS:
-        nested.include_router(router)
+        nested.include_router(router, max_body_size=JSON_BODY_BYTES)
     return nested
 
 
@@ -112,10 +113,10 @@ def client() -> TestClient:
 
     middle = APIRouter(prefix="/middle")
     middle.include_router(leaf)
-    outer = APIRouter(prefix="/outer", max_body_size=10)
+    outer = APIRouter(prefix="/outer")
     outer.include_router(middle)
     api = FastAPI()
-    add_routes(api, outer)
+    add_routes(api, outer, max_body_size=10)
     api.dependency_overrides[person] = lambda: "stand-in"
     return TestClient(api)
 
@@ -147,4 +148,4 @@ def test_the_nearest_size_limit_wins(
 def test_a_route_the_helper_cannot_carry_is_refused() -> None:
     router = APIRouter(prefix="/plain", routes=[Route("/page", lambda request: None)])
     with pytest.raises(TypeError, match="unsupported route"):
-        add_routes(FastAPI(), router)
+        add_routes(FastAPI(), router, max_body_size=10)

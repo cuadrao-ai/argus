@@ -12,6 +12,7 @@ from fastapi import Depends, HTTPException, Request
 from loguru import logger
 
 from argus.api import state as api_state
+from argus.api.body_limits import body_limit, read_body
 from argus.api.dependencies import problem
 from argus.api.ingestion import (
     IngestionContext,
@@ -23,6 +24,7 @@ from argus.api.rate_limits import InFlightGate, SlidingWindowLimiter
 from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.documents.config import (
     CAPTURES_AT_ONCE,
+    SOURCE_MAX_BYTES,
     SOURCE_MEDIA_TYPES,
     DocumentExtractionSettings,
     captures_at_once,
@@ -40,6 +42,7 @@ from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.owner_scope import OwnerScope
 
 NO_STORE = {"Cache-Control": "no-store"}
+DOCUMENT_BODY_BYTES = body_limit(SOURCE_MAX_BYTES)
 _service: DocumentsService | None = None
 # A rate for one process is an honest in-memory count. Per person: uploads at
 # the configured rate and a few in flight at once, prepare and the reading
@@ -251,19 +254,18 @@ async def read_document_upload(request: Request) -> tuple[str, bytes]:
         detail="Upload a PDF, JPEG, PNG, TXT, CSV, XLSX, XML or EML file.",
     )
     limit = load_document_extraction_settings().max_bytes
-    content = bytearray()
-    async for chunk in request.stream():
-        if len(content) + len(chunk) > limit:
-            raise problem(
-                request,
-                status_code=413,
-                code="document_too_large",
-                title="Document too large",
-                detail=f"Upload a document of at most {limit / 1048576:g} MiB.",
-                headers=NO_STORE,
-            )
-        content.extend(chunk)
-    return media_type, bytes(content)
+
+    def refusal() -> HTTPException:
+        return problem(
+            request,
+            status_code=413,
+            code="document_too_large",
+            title="Document too large",
+            detail=f"Upload a document of at most {limit / 1048576:g} MiB.",
+            headers=NO_STORE,
+        )
+
+    return media_type, await read_body(request, limit, refusal)
 
 
 def document_filename(header: str | None) -> str:

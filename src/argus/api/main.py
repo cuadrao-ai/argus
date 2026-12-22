@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings
 
 from argus.api import app_setup, openapi_compat, pagination, search_utils
 from argus.api import state as api_state
+from argus.api.body_limits import JSON_BODY_BYTES
 from argus.api.business_invite_landing import router as business_invite_landing_router
 from argus.api.flat_routes import add_routes
 from argus.api.request_access import HEALTH_ROUTE
@@ -64,7 +65,7 @@ API_ROUTERS = (
     internal_client_ip.router,
 )
 for api_router in API_ROUTERS:
-    add_routes(app, api_router)
+    add_routes(app, api_router, max_body_size=JSON_BODY_BYTES)
 
 
 def _custom_openapi() -> dict:

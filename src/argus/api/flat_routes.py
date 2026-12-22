@@ -6,14 +6,14 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 
 
-def add_routes(app: FastAPI, router: APIRouter) -> None:
+def add_routes(app: FastAPI, router: APIRouter, *, max_body_size: int) -> None:
     """Include ``router``, with each of its routes straight on the app.
 
     The framework keeps an included router as one entry and matches the path
     again at every level. Each route here is that router's own, carrying what
     the framework resolved for it: the full path, dependencies and handler.
     """
-    app.include_router(router)
+    app.include_router(router, max_body_size=max_body_size)
     included = app.router.routes.pop()
     for context in iter_route_contexts([included]):
         original = context.original_route

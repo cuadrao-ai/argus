@@ -11,9 +11,20 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Header, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 from loguru import logger
 
+from argus.api.body_limits import body_limit, refuses_with
 from argus.api.business import (
     BusinessPerson,
     require_business_person,
@@ -180,12 +191,25 @@ def _suggestion(service, row: Suggestion) -> BankSuggestionResponse:  # noqa: AN
     )
 
 
+def _too_large(request: Request) -> HTTPException:
+    return problem(
+        request,
+        status_code=413,
+        code="statement_too_large",
+        title="Bank matching",
+        detail="statement_too_large",
+        headers=NO_STORE,
+    )
+
+
 @router.post(
     "/imports",
     response_model=BankImportResponse,
     status_code=201,
+    max_body_size=body_limit(_MAX_BYTES),
     dependencies=[Depends(require_bank_surface)],
 )
+@refuses_with(_too_large)
 def import_statement(
     request: Request,
     response: Response,
@@ -219,14 +243,7 @@ def import_statement(
     actor_id = UUID(scope.actor_id or scope.person_id)
     content = statement.file.read(_MAX_BYTES + 1)
     if len(content) > _MAX_BYTES:
-        raise problem(
-            request,
-            status_code=413,
-            code="statement_too_large",
-            title="Bank matching",
-            detail="statement_too_large",
-            headers=NO_STORE,
-        )
+        raise _too_large(request)
     service = bank_matching_service()
     if service is None:
         raise unavailable_problem(request)

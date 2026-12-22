@@ -261,6 +261,11 @@ the submitted value.
 An email address holds at most 254 characters on every request. A longer one
 returns `422` `validation_error`.
 
+A request body holds at most 1 MiB, unless its endpoint names its own size. A
+larger one returns `413` `http_error`. An endpoint with its own size returns the
+code its section names. Send a JSON body with `Content-Type: application/json`;
+without a content type it returns `422` `validation_error`.
+
 ## Display Date Conventions
 
 Machine-readable values must remain ISO 8601 (YYYY-MM-DD). User-facing cards and explanations must use readable display labels that respect the user's `locale`.

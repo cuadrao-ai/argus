@@ -19,6 +19,7 @@ from argus.api.business_spaces import (
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.profile_images import (
+    IMAGE_BODY_BYTES,
     image_dimension_description,
     image_max_mib,
     image_problem,
@@ -86,6 +87,7 @@ def _payload(
 
 @router.put(
     "/logo", response_model=BusinessSpaceInfo, responses=_RESPONSES,
+    max_body_size=IMAGE_BODY_BYTES,
     description=f"Replace the Business logo with raw JPEG, PNG, WebP or HEIF bytes (at most {image_max_mib()}). "
     "It is stored as a WebP square with its metadata dropped.",
 )

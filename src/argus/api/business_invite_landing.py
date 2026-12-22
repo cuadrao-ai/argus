@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
@@ -12,6 +12,7 @@ from psycopg import Error as DatabaseError
 from pydantic import BaseModel, Field, SecretStr, ValidationError
 from starlette.requests import ClientDisconnect
 
+from argus.api.body_limits import body_limit, keep_answer, read_body
 from argus.api.business_spaces import business_access
 from argus.api.client_ip import resolve_client_ip
 from argus.api.documents import NO_STORE
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/api/v1/business", tags=["business"])
 _limiter = SlidingWindowLimiter()
 WINDOW_SECONDS = 60
 REQUESTS_PER_WINDOW = 20
+MAX_PROOF_BYTES = 512
 
 
 class LinkProof(BaseModel):
@@ -46,17 +48,23 @@ class UnavailableLanding(BaseModel):
 _PROOF_BODY = LinkProof.model_json_schema()
 
 
-def _unavailable(status_code: int = 200, retry_after: int | None = None) -> JSONResponse:
+def _unavailable(
+    request: Request, status_code: int = 200, retry_after: int | None = None
+) -> JSONResponse:
     headers = dict(NO_STORE)
     if retry_after is not None:
         headers["Retry-After"] = str(retry_after)
-    return JSONResponse(
-        UnavailableLanding().model_dump(), status_code=status_code, headers=headers
+    return keep_answer(
+        request,
+        JSONResponse(
+            UnavailableLanding().model_dump(), status_code=status_code, headers=headers
+        ),
     )
 
 
 @router.post(
     "/invitations/landing",
+    max_body_size=body_limit(MAX_PROOF_BYTES),
     response_model=LiveLanding | UnavailableLanding,
     responses={
         429: {
@@ -84,30 +92,26 @@ async def invitation_landing(request: Request) -> JSONResponse:
         window_seconds=WINDOW_SECONDS,
     )
     if retry is not None:
-        return _unavailable(429, retry)
+        return _unavailable(request, 429, retry)
     if not business_invite_admission_enabled():
-        return _unavailable()
-    body = bytearray()
+        return _unavailable(request)
     try:
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > 512:
-                return _unavailable()
-            body.extend(chunk)
+        body = await read_body(request, MAX_PROOF_BYTES, lambda: HTTPException(413))
         proof = LinkProof.model_validate_json(body)
-    except (ClientDisconnect, ValidationError):
-        return _unavailable()
+    except (ClientDisconnect, HTTPException, ValidationError):
+        return _unavailable(request)
     code = proof.code.get_secret_value()
     if any(c not in "0123456789abcdef" for c in code):
-        return _unavailable()
+        return _unavailable(request)
     store = business_access()
     if not isinstance(store, PostgresAccessStore):
-        return _unavailable()
+        return _unavailable(request)
     try:
         landing = await run_in_threadpool(
             store.invitation_landing, str(proof.invite_id), code
         )
     except DatabaseError:
-        return _unavailable(503)
+        return _unavailable(request, 503)
     if landing is None:
-        return _unavailable()
+        return _unavailable(request)
     return JSONResponse(jsonable_encoder(landing), headers=NO_STORE)
