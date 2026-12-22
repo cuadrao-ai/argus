@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -15,12 +19,53 @@ from argus.llm.openrouter_request_policy import guard_openrouter_request
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 
-class FakeChatOpenRouter:
-    calls: list[dict] = []
+def test_memory_api_and_document_worker_start_without_retired_chat_dependencies():
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [
+            sys.executable, "-c", """
+import asyncio
+import sys
+from fastapi.testclient import TestClient
+from argus.api.main import app
+from argus.api.documents import documents_service
+from argus.domain.ingestion.documents.store import InMemoryDocumentStore
+from workflows.document_worker import DocumentWorker, load_document_job_settings
 
-    def __init__(self, **kwargs) -> None:
-        self.kwargs = kwargs
-        self.calls.append(kwargs)
+with TestClient(app) as client:
+    assert client.get("/health").status_code == 200
+    service = documents_service()
+    assert isinstance(service.store, InMemoryDocumentStore)
+    worker = DocumentWorker(service, load_document_job_settings())
+    stop = client.portal.call(asyncio.Event)
+    running = client.portal.start_task_soon(worker.run, stop)
+    client.portal.call(asyncio.sleep, 0.01)
+    client.portal.call(stop.set)
+    running.result(timeout=10)
+
+retired = {"langchain_openrouter", "langchain_core", "langchain", "langgraph", "langsmith", "orjson"}
+assert not (retired & sys.modules.keys()), retired & sys.modules.keys()
+""",
+        ],
+        cwd=root,
+        env={
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONPATH": os.pathsep.join(str(root / name) for name in ("src", "shared", "web")),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHON_DOTENV_DISABLED": "1",
+            "APP_ENV": "test",
+            "CUADRAO_PERSISTENCE_MODE": "memory",
+            "CUADRAO_MOCK_AUTH": "true",
+            "CUADRAO_FINANCIAL_ACCOUNTS_ENABLED": "true",
+            "CUADRAO_INGESTION_ENABLED": "true",
+            "CUADRAO_OPENROUTER_API_KEY_DEV": "",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("task", openrouter.OPENROUTER_TASK_MODEL_TIERS)
@@ -48,26 +93,6 @@ def test_luna_pro_sampling_capability_preserves_structured_request_policy(
     assert "temperature" not in payload
     assert payload == baseline
     assert payload["provider"]["require_parameters"] is True
-
-
-@pytest.mark.parametrize(
-    "model", ["openai/gpt-6-luna-pro", "openai/gpt-6-luna-pro-20260922"]
-)
-def test_luna_pro_factory_omits_unsupported_sampling_only(monkeypatch, model) -> None:
-    FakeChatOpenRouter.calls.clear()
-    monkeypatch.setenv("CUADRAO_OPENROUTER_API_KEY_DEV", "test-key")
-    monkeypatch.setattr(openrouter, "ChatOpenRouter", FakeChatOpenRouter)
-    assert openrouter.build_openrouter_model("interpretation", model_name=model)
-    assert FakeChatOpenRouter.calls == [
-        {
-            "model_name": model,
-            "max_tokens": 3200,
-            "timeout": 20,
-            "max_retries": 1,
-            "openrouter_api_key": "test-key",
-            "openrouter_provider": openrouter.openrouter_provider_policy(),
-        }
-    ]
 
 
 @pytest.mark.parametrize(
