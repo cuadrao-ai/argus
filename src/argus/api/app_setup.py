@@ -16,7 +16,7 @@ from argus.api import state as api_state
 from argus.api.age_confirmation import age_confirmation_response_code
 from argus.api.apple_sign_in import AppleCaptureFlagGateMiddleware
 from argus.api.dependencies import (
-    request_id_middleware,
+    RequestIdMiddleware,
     validate_startup_configuration,
     validation_problem_body,
 )
@@ -182,15 +182,17 @@ class BusinessRequestAuthorityMiddleware:
         with ExitStack() as request:
             request.enter_context(request_authority())
             # A request that may write reads every fact when it needs it.
-            if method in ("GET", "HEAD") or (method, scope.get("path")) in READ_ONLY_REQUESTS:
-                request.enter_context(request_reads())
+            only_reads = (
+                method in ("GET", "HEAD") or (method, scope.get("path")) in READ_ONLY_REQUESTS
+            )
+            request.enter_context(request_reads(keep=only_reads))
             await self.app(scope, receive, send)
 
 
 def add_core_middleware_and_handlers(app: FastAPI) -> None:
     app.add_middleware(BusinessRequestAuthorityMiddleware)
     app.add_middleware(AppleCaptureFlagGateMiddleware)
-    app.middleware("http")(request_id_middleware)
+    app.add_middleware(RequestIdMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_allow_origins(),

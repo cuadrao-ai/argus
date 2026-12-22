@@ -12,7 +12,12 @@ import pytest
 from argus.domain.business.actions import mutations, sources
 from argus.domain.business.contracts.actions import ExistingDraft
 from argus.domain.business.contracts.facts import BusinessFacts, Known
-from argus.domain.business.document_type import resolved_document_type
+from argus.domain.business.document_type import (
+    Party,
+    counterparty,
+    resolved_document_type,
+)
+from argus.domain.business.fiscal_identity import NCF_TYPES
 from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
 from argus.domain.ingestion.reconcile.model import ImportEvent
@@ -106,7 +111,7 @@ def test_the_named_type_wins_then_the_draft_then_the_issuer(
         _event(previous),
         _draft(document_type=named),
         batch,
-        *mutations._parties(batch), own,
+        *mutations.printed_parties(batch), own,
     )
     assert found == expected
 
@@ -114,7 +119,7 @@ def test_the_named_type_wins_then_the_draft_then_the_issuer(
 def test_the_issuer_from_the_qr_outranks_a_printed_own_rnc():
     batch = _batch(OWN, qr=True)
     found = mutations._read_document_type(
-        _event(), _draft(), batch, *mutations._parties(batch), OWN
+        _event(), _draft(), batch, *mutations.printed_parties(batch), OWN
     )
     assert found == ("recibo", True)
 
@@ -309,3 +314,57 @@ def test_a_venta_never_names_the_business_as_its_client(monkeypatch, printed, ke
         monkeypatch, {"kind": "income", "document_type": "venta"}, "recibo", OWN
     )
     assert back["facts"]["fiscal"]["rnc"]["value"] == OWN
+
+
+@pytest.mark.parametrize("code", ["B11", "B13", "B17", "E41", "E43", "E47"])
+@pytest.mark.parametrize("named", [None, "recibo", "venta"])
+def test_buyer_issued_numbers_are_purchases_unless_named(code, named):
+    number = code + "0" * (7 if code.startswith("B") else 9) + "1"
+    assert resolved_document_type(
+        named, OWN, OWN, buyer_tax_id=OTHER, number=number
+    ) == (named or "recibo", named is None)
+
+
+def test_the_buyer_issued_types_include_every_own_supplier():
+    assert {code for code, kind in NCF_TYPES.items() if kind.buyer_issued} == {"B11", "B13", "B17", "E41", "E43", "E47"}
+    assert all(not kind.filer_is_supplier or kind.buyer_issued for kind in NCF_TYPES.values())
+
+@pytest.mark.parametrize("code", (*NCF_TYPES, None, "malformed"))
+@pytest.mark.parametrize("issuer,buyer", [(OWN, OTHER), (OTHER, OWN), (OWN, OWN), (OTHER, OTHER)])
+@pytest.mark.parametrize("named", [None, "recibo", "venta"])
+def test_document_type_and_counterparty_across_all_fiscal_numbers(code, issuer, buyer, named):
+    number = code + "0" * (7 if code.startswith("B") else 9) + "1" if code in NCF_TYPES else code
+    buyer_issued = code in {"B11", "B13", "B17", "E41", "E43", "E47"}
+    kind = named or ("venta" if issuer == OWN and not buyer_issued else "recibo")
+    assert resolved_document_type(named, issuer, OWN, buyer_tax_id=buyer, number=number) == (kind, named is None)
+    other = counterparty(kind, issuer=Party("Issuer", issuer), buyer=Party("Buyer", buyer), business_tax_id=OWN, number=number)
+    if kind == "recibo" and code in {"B11", "E41"} and issuer == OWN:
+        assert (other.side, other.name) == (("unknown", None) if buyer == OWN else ("buyer", "Buyer"))
+    elif kind == "recibo":
+        assert (other.side, other.name) == ("issuer", "Issuer")
+    elif buyer != OWN:
+        assert (other.side, other.name) == ("buyer", "Buyer")
+    else:
+        assert (other.side, other.name) == (("buyer", None) if issuer == OWN else ("issuer", "Issuer"))
+
+
+@pytest.mark.parametrize("code", ["B11", "B13", "E41"])
+def test_read_projects_buyer_issued_purchase_to_the_correct_fiscal_party(code):
+    qr = code.startswith("E")
+    number = code + "0" * (7 if not qr else 9) + "1"
+    batch = _batch(OWN, qr=qr)
+    receipt = batch.receipt.model_copy(update={
+        "rnc": OTHER if qr else OWN,
+        "merchant": "Issuer",
+        "buyer_name": "Supplier",
+        "buyer_rnc": OWN if qr else OTHER,
+        "ncf": None if qr else number,
+        "ecf": number if qr else None,
+    })
+    batch = batch.model_copy(update={
+        "receipt": receipt,
+        "dgii_qr": batch.dgii_qr.model_copy(update={"encf": number, "rnc_emisor": OWN, "rnc_comprador": OTHER}) if qr else None,
+    })
+    projected = mutations.project_read(_event(), None, uuid4(), batch, _draft(), read_tax_id=lambda: OWN)
+    assert (projected.document_type, projected.detected) == ("recibo", True)
+    assert projected.facts.fiscal.rnc.value == (OWN if code == "B13" else OTHER)

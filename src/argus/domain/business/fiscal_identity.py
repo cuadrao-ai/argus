@@ -120,6 +120,16 @@ def normalized_taxpayer_id(value: str | None) -> str | None:
     return digits
 
 
+def misread_of(value: str | None, tax_id: str) -> bool:
+    """Whether a printed number is ``tax_id`` as a read can give it: whole, with
+    one digit wrong, cut short, or run on into other digits."""
+
+    printed = re.sub(r"\D", "", value or "")
+    if len(printed) == len(tax_id):
+        return sum(a != b for a, b in zip(printed, tax_id, strict=True)) <= 1
+    return tax_id in printed or (printed in tax_id and 2 * len(printed) > len(tax_id))
+
+
 def sale_buyer_identity(value: str | None, filer: str | None) -> str | None:
     """The filer's own tax identity cannot be the buyer on its sale."""
     own = normalized_taxpayer_id(filer)
@@ -243,6 +253,8 @@ class NcfType:
     purchase_606: bool = False
     #: A sale on it is a 607 line.
     sale_607: bool = False
+    #: The buyer issues it for its own purchase.
+    buyer_issued: bool = False
     #: The filer issues it for its own purchase, so the supplier is the filer.
     filer_is_supplier: bool = False
     #: A credit note on the 606 may modify it.
@@ -260,23 +272,23 @@ NCF_TYPES: dict[str, NcfType] = {
     "B02": NcfType(consumer_final=True, sale_607=True),
     "B03": NcfType(note="debit", purchase_606=True),
     "B04": NcfType(note="credit", purchase_606=True, sale_607=True),
-    "B11": NcfType(purchase_606=True),
+    "B11": NcfType(purchase_606=True, buyer_issued=True),
     "B12": NcfType(),
-    "B13": NcfType(purchase_606=True, filer_is_supplier=True),
+    "B13": NcfType(purchase_606=True, buyer_issued=True, filer_is_supplier=True),
     "B14": NcfType(purchase_606=True, sale_607=True),
     "B15": NcfType(purchase_606=True, sale_607=True),
     "B16": NcfType(sale_607=True),
-    "B17": NcfType(purchase_606=True, filer_is_supplier=True),
+    "B17": NcfType(purchase_606=True, buyer_issued=True, filer_is_supplier=True),
     "E31": NcfType(purchase_606=True, credit_original=True),
     "E32": NcfType(consumer_final=True),
     "E33": NcfType(note="debit", purchase_606=True),
     "E34": NcfType(note="credit", purchase_606=True),
-    "E41": NcfType(purchase_606=True),
-    "E43": NcfType(purchase_606=True, filer_is_supplier=True),
+    "E41": NcfType(purchase_606=True, buyer_issued=True),
+    "E43": NcfType(purchase_606=True, buyer_issued=True, filer_is_supplier=True),
     "E44": NcfType(purchase_606=True),
     "E45": NcfType(purchase_606=True),
     "E46": NcfType(),
-    "E47": NcfType(purchase_606=True, filer_is_supplier=True),
+    "E47": NcfType(purchase_606=True, buyer_issued=True, filer_is_supplier=True),
 }
 
 
@@ -292,6 +304,13 @@ def ncf_kind(value: str | None) -> NcfType | None:
     code DGII does not define."""
 
     return NCF_TYPES.get(ncf_code(value) or "")
+
+
+def self_billed(value: str | None) -> bool:
+    """A purchase comprobante the filer issues for what someone else sold it."""
+
+    kind = ncf_kind(value)
+    return kind is not None and kind.buyer_issued and not kind.filer_is_supplier
 
 
 def _type_digits(value: str | None) -> str | None:
