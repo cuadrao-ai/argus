@@ -1,0 +1,25 @@
+from __future__ import annotations
+
+from copy import copy
+
+from fastapi import APIRouter, FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
+
+
+def add_routes(app: FastAPI, router: APIRouter) -> None:
+    """Include ``router``, with each of its routes straight on the app.
+
+    The framework keeps an included router as one entry and matches the path
+    again at every level. Each route here is that router's own, carrying what
+    the framework resolved for it: the full path, dependencies and handler.
+    """
+    app.include_router(router)
+    included = app.router.routes.pop()
+    for context in iter_route_contexts([included]):
+        original = context.original_route
+        if not isinstance(original, APIRoute):
+            raise TypeError(f"unsupported route: {type(original).__name__}")
+        route = copy(original)
+        for name, own in vars(original).items():
+            setattr(route, name, getattr(context, name, own))
+        app.router.routes.append(route)

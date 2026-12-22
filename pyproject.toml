@@ -19,7 +19,7 @@ python-dotenv = "^1.2.2"
 # Logging
 loguru = "^0.7.3"
 # API Server
-# Exact: argus.api.flat_routes reads a framework name with no stability promise.
+# Exact: argus.api.flat_routes copies route state the framework does not promise.
 fastapi = "0.168.4"
 starlette = ">=1.11.2,<2.0.0"
 uvicorn = {version = "^0.32.0", extras = ["standard"]}

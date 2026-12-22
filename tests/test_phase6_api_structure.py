@@ -13,7 +13,7 @@ def _source(relative_path: str) -> str:
 def test_api_main_is_only_app_entrypoint() -> None:
     source = _source("src/argus/api/main.py")
 
-    assert "include_router(" in source
+    assert "add_routes(" in source
     assert "from argus.api.routers import" in source
     assert '@app.post("/api/v1/chat/stream")' not in source
     assert '@app.post("/api/v1/backtests/run")' not in source

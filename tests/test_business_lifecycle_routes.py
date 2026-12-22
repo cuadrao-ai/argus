@@ -218,9 +218,9 @@ def test_preview_carries_member_count_reopen_deadline_and_eligibility(client):
 
 
 def test_actual_application_mounts_lifecycle_and_transfer_behind_the_surface_gate():
-    from argus.api.routers.financial_accounts import router
+    from argus.api.main import app
 
-    paths = {route.path for route in router.routes}
+    paths = {route.path for route in app.routes}
     assert "/api/v1/business/owned-spaces" in paths
     assert "/api/v1/business/ownership-transfers" in paths
     assert "/api/v1/business/spaces/{space_id}/close" in paths

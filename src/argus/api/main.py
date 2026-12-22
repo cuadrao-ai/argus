@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings
 from argus.api import app_setup, openapi_compat, pagination, search_utils
 from argus.api import state as api_state
 from argus.api.business_invite_landing import router as business_invite_landing_router
+from argus.api.flat_routes import add_routes
 from argus.api.request_access import HEALTH_ROUTE
 from argus.api.routers import (
     account,
@@ -49,7 +50,7 @@ def health() -> dict[str, str | None]:
     }
 
 
-for api_router in (
+API_ROUTERS = (
     auth.router,
     auth_apple.router,
     business_invite_landing_router,
@@ -61,8 +62,9 @@ for api_router in (
     account.router,
     ops.router,
     internal_client_ip.router,
-):
-    app.include_router(api_router)
+)
+for api_router in API_ROUTERS:
+    add_routes(app, api_router)
 
 
 def _custom_openapi() -> dict:
