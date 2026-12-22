@@ -5,6 +5,7 @@ import type { BusinessAccount } from "@/lib/business-api";
 import { factsRevision, type BusinessDossier, type ListoGap, type ReviewFlagCode } from "@/lib/business-dossier";
 import type { BusinessContextValue, BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
 import { dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
+import { getChosenGrant } from "@/lib/business-grant";
 import en from "@/public/locales/en/common.json";
 import es from "@/public/locales/es-419/common.json";
 import { flaggedReceipt, READ_VALUES, refusal } from "./fixtures/review-flags";
@@ -116,6 +117,13 @@ async function render(dossier: BusinessDossier, language: Language = "es-419") {
   return {
     act, host, opened, settle, button, step, tap,
     reloadDossier: async () => { await show({ ...context, source: { ...context.source } }); await settle(); },
+    /** The directory answers with the grant this record is read under. */
+    chooseBusiness: async () => { await show({ ...context, chosen: { grant_id: getChosenGrant() } as BusinessContextValue["chosen"] }); await settle(); },
+    /** The workspace answers after the record: "Agregar nota" joins Más, above the other rows. */
+    workspaceAnswers: async () => {
+      const records = { ...context.records, workspace: { typed_notes_available: true } } as BusinessContextValue["records"];
+      await show({ ...context, chosen: { grant_id: getChosenGrant() } as BusinessContextValue["chosen"], records }); await settle();
+    },
     approve: () => tap(copy.approve_action),
     approveAnyway: () => tap(copy.confirm.accept_anyway, step() ?? undefined),
     // A recorded receipt offers no Aceptar and has no Bandeja pill.
@@ -299,6 +307,50 @@ test("a refusal updates the list and the next approval names the new gaps with a
     assert.ok(approvals[0].key && approvals[1].key);
     assert.notEqual(approvals[1].key, approvals[0].key);
     assert.ok(page.recorded(), "the receipt is recorded");
+  } finally {
+    await page.close();
+  }
+});
+
+test("a refusal that names whose document it is shows the title alone, and an accept over it names it", async () => {
+  const dossier = await flagged([], []);
+  const gaps = ["made_out_to_other"] satisfies ListoGap[];
+  const approvals = serve(dossier, refusal("not_listo", { gaps, confirmable: gaps }));
+  const page = await render(dossier);
+  try {
+    await page.approve();
+    assert.deepEqual([...page.step()!.querySelectorAll('[role="option"]')].map((row) => row.textContent), ["No está a nombre de este negocio"]);
+    await page.approveAnyway();
+    assert.deepEqual(approvals.map((item) => item.body.accept_gaps), [undefined, gaps]);
+    assert.ok(page.recorded());
+  } finally {
+    await page.close();
+  }
+});
+
+for (const chosen of ["before", "after"] as const) test(`a wrong type named by a refusal leads to Venta in Más, with the Business chosen ${chosen} the tap`, async () => {
+  const dossier = await flagged([], []);
+  const gaps = ["looks_like_sale"] satisfies ListoGap[];
+  serve(dossier, refusal("not_listo", { gaps, confirmable: gaps }));
+  const page = await render(dossier);
+  try {
+    if (chosen === "before") await page.chooseBusiness();
+    await page.approve();
+    assert.deepEqual([...page.step()!.querySelectorAll('[role="option"]')].map((row) => row.textContent), ["Parece una ventaLo emitió este negocio"]);
+    Object.assign(dossier, { ...await flagged([], gaps), version: dossier.version + 1, reasons: { looks_like_sale: { field: "document_type", words: "" } } });
+    await page.pickFirst();
+    assert.ok(page.step() === null);
+    assert.equal(page.host.querySelector('[data-testid="receipt-more"] button')?.getAttribute("aria-expanded"), "true");
+    const venta = () => page.host.querySelector<HTMLButtonElement>('[data-testid="receipt-mark-sale"]');
+    assert.equal(venta()?.disabled, chosen === "after");
+    if (chosen === "after") await page.chooseBusiness();
+    assert.equal(venta()?.disabled, false);
+    assert.ok(document.activeElement === venta());
+    const rows = () => page.host.querySelectorAll('[data-testid="receipt-more"] [role^="menuitem"]').length;
+    const [row, before] = [venta(), rows()];
+    await page.workspaceAnswers();
+    assert.equal(rows(), before + 1);
+    assert.ok(venta() === row && document.activeElement === row, "a row that joins the menu leaves the others in place");
   } finally {
     await page.close();
   }

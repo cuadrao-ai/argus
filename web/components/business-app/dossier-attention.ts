@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { BusinessDossier, BusinessDuplicateCandidate, ListoGap, ReviewFlag, ReviewFlagCode } from "@/lib/business-dossier";
 import { documentFamily, factLabel } from "@/lib/counterparty-term";
+import { formatRnc } from "@/lib/rnc-status";
 import { READ_FACT_ROWS, RECORD_FIELDS, type ReviewRow } from "./receipt-fact-rows";
 import type { SaveRow } from "./receipt-review-save";
 import { formatMoney } from "./business-format";
@@ -25,20 +26,23 @@ export type DossierProblem = {
   tab: DossierTab;
   /** The row the problem points at; null when no row holds it. */
   row: ReviewRow | null;
-  /** The tab and the row, as the problem list says where to go. */
+  /** The tab and the row, as the problem list says where to go, or whose document this is. */
   where: string;
+  /** No row fixes it and `where` says more than the title: the header opens the list for it alone. */
+  listed?: boolean;
   /** Only on the "Parece repetido" problem: the first document this one may repeat. */
   compare?: string;
   amountComparison?: { totals?: string; difference: string };
 };
 
-type Standing = Pick<BusinessDossier, "listo_gaps" | "missing" | "reasons" | "review_flags" | "duplicate_candidates" | "document_type" | "facts" | "year_to_check"> & Partial<Pick<BusinessDossier, "blockers">>;
+type Standing = Pick<BusinessDossier, "listo_gaps" | "missing" | "reasons" | "review_flags" | "duplicate_candidates" | "document_type" | "facts" | "year_to_check"> & Partial<Pick<BusinessDossier, "blockers" | "document_type_editable">>;
 
 const GAP = "business.dossier.gap";
 /** Copy the locked design does not hold yet waits here for its owner. */
 const PLACEHOLDER_GAP = "business.dossier.placeholder.gap";
 function problemRow(field: string | null | undefined): ReviewRow | null {
   if (field === "ncf") return "fiscal_number";
+  if (field === "document_type") return field;
   return READ_FACT_ROWS.find(row => row === field) ?? RECORD_FIELDS.find(row => row === field) ?? null;
 }
 /** The gaps whose words the flag copy already owns. */
@@ -49,6 +53,9 @@ const OWN_GAP: Partial<Record<ReviewFlagCode, ListoGap>> = { rnc_check_digit: "i
 const HELD_AS: Partial<Record<ReviewFlagCode, string>> = { ncf_type_differs: "invalid_ncf" };
 /** A flag that says only its title: the problem list and the row's status slot both show it. */
 const TITLE_ONLY: Partial<Record<ReviewFlagCode, string>> = { ncf_type_differs: "business.dossier.review_flag.ncf_malformed.title" };
+
+/** The reasons that say whose document this is, in place of the row: the party the server names, or a wrong type. */
+const WHOSE: Partial<Record<string, "party" | "type">> = { made_out_to_other: "party", issued_by_other: "party", looks_like_sale: "type", looks_like_purchase: "type", purchase_only_number: "type" };
 
 /** The name of a row of the form: the General cards, the problem list and the save lines say the same word. */
 export function dossierRowLabel(t: TFunction, row: SaveRow | "ncf" | "ecf", dossier: { document_type?: BusinessDossier["document_type"]; facts?: Pick<BusinessDossier["facts"], "fiscal"> } | null): string {
@@ -121,6 +128,15 @@ export function dossierProblems(dossier: Standing, t: TFunction): DossierProblem
     if (reason === "duplicate") {
       const basis = candidate ? duplicateBasisKey(candidate.basis, dossier.document_type) : null;
       return { key, reason, title: t(`${DUPLICATE_KEYS}.title`), text: basis ? t(basis) : words(reason, "text"), tab: "general", row: null, where: `${general} · ${t(`${DUPLICATE_KEYS}.compare`)}`, compare: candidate?.draft_id };
+    }
+    if (WHOSE[reason]) {
+      const detail = dossier.reasons?.[reason];
+      const number = detail?.party ? formatRnc(detail.party.tax_id) : null;
+      const name = detail?.party?.name;
+      const line = WHOSE[reason] === "type" ? words(reason, "text")
+        : number ? [t(`${GAP}.${reason}.text`, { name: name ?? number }), ...(name ? [number] : [])].join("\n") : "";
+      const row = dossier.document_type_editable ? problemRow(detail?.field) : null;
+      return { key, reason, title: words(reason, "title"), text: line, tab: "general", row, where: line, listed: Boolean(detail && line) && !row };
     }
     // `blocked` is the server's blockers: the first field one names is where the fix is.
     const blockedField = reason === "blocked" ? dossier.blockers?.find((blocker) => blocker.field)?.field ?? null : null;

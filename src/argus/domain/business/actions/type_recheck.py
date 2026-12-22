@@ -10,14 +10,16 @@ from __future__ import annotations
 
 from loguru import logger
 
-from argus.domain.business.actions import mutations
+from argus.domain.business.actions import dossier, mutations
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.actions import ExistingDraft
 from argus.domain.business.contracts.facts import BusinessResolution, Known
 from argus.domain.business.document_type import (
+    Party,
     buyer_tax_id,
     issuer_tax_id,
     resolved_document_type,
+    saved_parties,
 )
 from argus.domain.business.fiscal_identity import (
     misread_of,
@@ -25,16 +27,18 @@ from argus.domain.business.fiscal_identity import (
     self_billed,
 )
 from argus.domain.business.transactions import ActionTransaction
+from argus.domain.ingestion.documents.models import ExtractionBatch
 
 
 def recheck_open_drafts(tx: ActionTransaction) -> int:
     """Makes a Venta of each open receipt the read chose whose issuer is the
-    Business's own number, still marked as the read's choice. A type a person
-    named and an approved record stay. A purchase the Business issued stays a
-    receipt, and names its seller again when the read had put the Business
-    there. A draft the change refuses stays as it was, so it never blocks
-    saving the number. Each revision stores why it exists; the answer is how
-    many drafts became a Venta."""
+    Business's own number, still marked as the read's choice. The issuer is
+    the one the read printed, whatever RNC a person has set since. A type a
+    person named and an approved record stay. A purchase the Business issued
+    stays a receipt, and names its seller again when the read had put the
+    Business there. A draft the change refuses stays as it was, so it never
+    blocks saving the number. Each revision stores why it exists; the answer
+    is how many drafts became a Venta."""
 
     own = mutations.business_tax_id(tx)
     own_digits = normalized_taxpayer_id(own)
@@ -53,11 +57,16 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
         number = mutations.saved_number(resolution.facts)
         document_type = resolution.document_type
         if resolution.document_type_detected:
+            issuer, buyer = (
+                saved_parties(event.resolution)
+                or _newest_printed(tx, event.id)
+                or (Party(tax_id=read_rnc), Party())
+            )
             document_type, _ = resolved_document_type(
                 None,
-                issuer_tax_id(resolution.dgii_qr, read_rnc),
+                issuer_tax_id(resolution.dgii_qr, issuer.tax_id),
                 own,
-                buyer_tax_id=buyer_tax_id(resolution.dgii_qr, None),
+                buyer_tax_id=buyer_tax_id(resolution.dgii_qr, buyer.tax_id),
                 number=number,
             )
         sale = document_type == "venta"
@@ -106,3 +115,10 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
             document_type,
         )
     return moved
+
+
+def _newest_printed(tx: ActionTransaction, draft_id: str) -> tuple[Party, Party] | None:
+    """The parties of a draft read before they were kept, from its stored read."""
+
+    stored = dossier.newest_read(tx, draft_id, with_receipt=False)
+    return stored and mutations.printed_parties(ExtractionBatch.model_validate(stored[1]))

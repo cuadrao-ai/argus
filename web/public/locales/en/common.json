@@ -1715,6 +1715,22 @@
         }
       },
       "gap": {
+        "issued_by_other": {
+          "title": "Not issued by this business",
+          "text": "Issued by {{name}}"
+        },
+        "looks_like_purchase": {
+          "title": "Looks like a purchase",
+          "text": "It's made out to this business"
+        },
+        "looks_like_sale": {
+          "title": "Looks like a sale",
+          "text": "This business issued it"
+        },
+        "made_out_to_other": {
+          "title": "Not made out to this business",
+          "text": "It's made out to {{name}}"
+        },
         "missing_amount": {
           "title": "The total is missing",
           "text": "Enter the document's total."
@@ -1726,6 +1742,10 @@
         "missing_rnc": {
           "title": "The RNC is missing",
           "text": "Enter it as the document shows it."
+        },
+        "purchase_only_number": {
+          "title": "Looks like a purchase",
+          "text": "This receipt type is for purchases"
         }
       },
       "nav": {

@@ -13,7 +13,7 @@ from argus.domain.business.bandeja_group import (
     BandejaReason,
 )
 from argus.domain.business.contracts.deletion import DeletedDocument
-from argus.domain.business.document_type import DocumentType
+from argus.domain.business.document_type import DocumentType, SideProblem
 from argus.domain.business.fiscal_identity import NoteKind
 from argus.domain.business.receipt_preview import ReceiptPreview
 from argus.domain.business.rnc_registry import RncRegistryStatus
@@ -356,9 +356,17 @@ EditableField = FactField | Literal[
 ]
 
 
+class ReasonParty(Contract):
+    name: str | None
+    tax_id: str
+
+
 class ReasonDetails(Contract):
     field: str | None
     words: str
+    #: Who the document names instead of the Business, for the two reasons that
+    #: say somebody else is there.
+    party: ReasonParty | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DetailReadiness(Contract):
@@ -367,14 +375,26 @@ class DetailReadiness(Contract):
 
     @classmethod
     def from_codes(
-        cls, missing: tuple[str, ...], gaps: tuple[BandejaReason, ...] = ()
+        cls,
+        missing: tuple[str, ...],
+        gaps: tuple[BandejaReason, ...] = (),
+        side: SideProblem | None = None,
     ) -> DetailReadiness:
         from argus.domain.business.missing_reasons import REASONS
 
+        named = (
+            {side.reason: ReasonParty(name=side.party.name, tax_id=side.party.tax_id)}
+            if side is not None and side.party is not None
+            else {}
+        )
         return cls(
             missing=missing,
             reasons={
-                code: ReasonDetails(field=REASONS[code].field, words=REASONS[code].words)
+                code: ReasonDetails(
+                    field=REASONS[code].field,
+                    words=REASONS[code].words,
+                    party=named.get(code),
+                )
                 for code in dict.fromkeys((*missing, *gaps))
             },
         )

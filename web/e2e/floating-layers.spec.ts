@@ -110,12 +110,30 @@ for (const entry of dossierLayers) {
   });
 }
 
+/** An open record with one reason that says whose document it is. */
+const whose = (draft: string, reason: string, detail: { field: string | null; party?: { name: string | null; tax_id: string } }): BusinessOverride => (parts, route, source) =>
+  parts.join("/") !== `drafts/${draft}/dossier` || route.request().method() !== "GET" ? undefined : source.dossier(draft).then(dossier => ({
+    ...dossier,
+    bandeja_group: { group: "attention", reason, label: "needs_attention" },
+    listo_gaps: [reason],
+    confirmable: [reason],
+    reasons: { [reason]: { words: `business.dossier.gap.${reason}.title`, ...detail } },
+  }));
+
 const headerCases = [
-  { name: "Dossier review issues", owner: "web/components/business-app/dossier/DossierHeader.tsx", markers: 4, layer: "dossier-problem-list", setup: async (page: Page) => {
+  { name: "Dossier other Business", owner: "web/components/business-app/dossier/DossierHeader.tsx", layer: "dossier-problem-list", trigger: "dossier-reason", setup: async (page: Page) => {
+    const party = { name: "Distribuidora de Productos Agropecuarios y Ferreteros del Cibao Central & Asociados, SRL", tax_id: "130000018" };
+    await open(page, dossierFixtureIds.ready, { override: whose(dossierFixtureIds.ready, "made_out_to_other", { field: null, party }) });
+    await page.getByTestId("dossier-reason").press("Enter", { timeout: 5500 });
+    const line = page.getByTestId("dossier-problem-list").getByText("1-30-00001-8");
+    await expect(line).toHaveText(`Está a nombre de ${party.name}\n1-30-00001-8`, { useInnerText: true });
+    expect(await line.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  } },
+  { name: "Dossier review issues", owner: "web/components/business-app/dossier/DossierHeader.tsx", markers: 4, layer: "dossier-problem-list", trigger: "dossier-problems", setup: async (page: Page) => {
     await open(page, dossierFixtureIds.ready, { problems: true });
     await page.getByTestId("dossier-problems").click({ timeout: 5500 });
   } },
-  { name: "Dossier jump list", owner: "web/components/business-app/dossier/DossierHeader.tsx", layer: "dossier-jump-card", setup: async (page: Page) => {
+  { name: "Dossier jump list", owner: "web/components/business-app/dossier/DossierHeader.tsx", layer: "dossier-jump-card", trigger: "dossier-jump", setup: async (page: Page) => {
     await installReceiptBusiness(page, undefined, test.info().project.name === "dark" ? "dark" : "light");
     await openReceipt(page, /Imprenta Caribe/);
     await page.getByTestId("dossier-jump").click({ timeout: 5500 });
@@ -128,9 +146,18 @@ for (const entry of headerCases) {
     await expectTopLayer(layer);
     await page.keyboard.press("Escape");
     await expect(layer).toBeHidden();
-    await expect(page.getByTestId(entry.layer === "dossier-jump-card" ? "dossier-jump" : "dossier-problems")).toBeFocused();
+    await expect(page.getByTestId(entry.trigger)).toBeFocused();
   });
 }
+
+test("a wrong type opens Más on its Venta row", async ({ page }) => {
+  await open(page, dossierFixtureIds.ready, { override: whose(dossierFixtureIds.ready, "looks_like_sale", { field: "document_type" }) });
+  await page.getByTestId("dossier-reason").press("Enter");
+  await expectTopLayer(page.getByRole("menu", { name: "Más" }));
+  await expect(page.getByTestId("receipt-mark-sale")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("receipt-more").getByRole("button", { name: "Más", exact: true })).toBeFocused();
+});
 
 test("Más closes before Venta confirmation takes the pointer", async ({ page }) => {
   await open(page, dossierFixtureIds.fiscalDeclared);
