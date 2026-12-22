@@ -1,4 +1,5 @@
 import { z } from "zod";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
@@ -6,7 +7,7 @@ import { getChosenGrant, subscribeChosenGrant } from "./business-grant";
 
 const uuid = z.string().uuid();
 const text = (max: number) => z.string().max(max);
-export const customerInputSchema = z.strictObject({ name: text(200), email: text(254), tax_id: text(32), address: text(500), phone: text(40), notes: text(500) });
+export const customerInputSchema = z.strictObject({ name: text(200), email: text(emailAddress.max_length), tax_id: text(32), address: text(500), phone: text(40), notes: text(500) });
 export const customerInputLimits = {
   name: customerInputSchema.shape.name.maxLength ?? undefined,
   email: customerInputSchema.shape.email.maxLength ?? undefined,
@@ -19,7 +20,7 @@ export const invoiceDraftSchema = z.strictObject({
   document_type: z.enum(["E31", "E32"]), currency: z.enum(["DOP", "USD", "EUR"]), issued_on: text(10), due_on: text(10),
   items: z.array(itemSchema).max(50).refine(items => new Set(items.map(item => item.id)).size === items.length),
   terms: text(500), instructions: text(500), notes: text(500),
-  delivery: z.strictObject({ to: text(254), cc: z.array(text(254)).max(5), message: text(500) }),
+  delivery: z.strictObject({ to: text(emailAddress.max_length), cc: z.array(text(emailAddress.max_length)).max(5), message: text(500) }),
   payment_type: z.enum(["cash", "credit", "free"]).nullable(), income_type: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]).nullable(), tax_inclusion: z.enum(["excluded", "included"]).nullable(),
 });
 export const operationSchema = z.object({

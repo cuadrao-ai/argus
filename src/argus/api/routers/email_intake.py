@@ -40,6 +40,7 @@ from argus.domain.business.bandeja_group import email_group
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.sent_by import email_sender
 from argus.domain.business.space_name import MAX_NAME_LENGTH
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 from argus.domain.ingestion.email_intake.addressing import AliasTaken
 from argus.domain.ingestion.email_intake.alias import (
     ALIAS_UNAVAILABLE,
@@ -146,7 +147,10 @@ async def receive(
         event = ReceivedEvent.model_validate(raw)
         recipients = tuple(sorted({address.strip().lower() for address in event.data.to}))
         if any(
-            not address or len(address) > 254 or "\n" in address or "\r" in address
+            not address
+            or len(address) > MAX_EMAIL_LENGTH
+            or "\n" in address
+            or "\r" in address
             for address in recipients
         ):
             raise ValueError
@@ -228,7 +232,7 @@ class AliasBody(BaseModel):
 class SenderBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
     kind: Literal["address", "domain"]
-    value: str = Field(min_length=3, max_length=254)
+    value: str = Field(min_length=3, max_length=MAX_EMAIL_LENGTH)
     status: Literal["authorized", "blocked"]
 
 

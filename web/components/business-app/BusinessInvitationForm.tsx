@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, Plus, Trash2, X } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { fieldClass, fieldErrorClass } from "@/components/ui/form-field";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
@@ -58,7 +59,7 @@ export function peekInvitationDraftEmails(businessId: string): string[] {
 function emailProblem(row: Row, rows: Row[], known: KnownPeople): string | null {
   const email = clean(row.email);
   if (!email) return "invite_email_required";
-  if (email.length > 254) return "invite_email_long";
+  if (email.length > emailAddress.max_length) return "invite_email_long";
   if (!EMAIL.test(email)) return "invite_email_invalid";
   if (rows.some(other => other.id !== row.id && clean(other.email) === email)) return "batch_duplicate";
   if (known.members.includes(email)) return "batch_member";

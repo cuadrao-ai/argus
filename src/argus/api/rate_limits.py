@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
+from hashlib import blake2b
 from math import ceil
 from threading import Lock
 from time import monotonic
@@ -10,22 +11,22 @@ class InFlightGate:
     """Requests in flight per key, capped. The caller releases what it took."""
 
     def __init__(self) -> None:
-        self._active: defaultdict[str, int] = defaultdict(int)
+        self._active: dict[str, int] = {}
         self._lock = Lock()
 
     def take(self, key: str, *, limit: int) -> bool:
         with self._lock:
-            if self._active[key] >= limit:
+            active = self._active.get(key, 0)
+            if active >= limit:
                 return False
-            self._active[key] += 1
+            self._active[key] = active + 1
             return True
 
     def release(self, key: str) -> None:
         with self._lock:
-            if self._active[key] <= 1:
-                self._active.pop(key, None)
-            else:
-                self._active[key] -= 1
+            active = self._active.pop(key, 0)
+            if active > 1:
+                self._active[key] = active - 1
 
     def reset(self) -> None:
         with self._lock:
@@ -33,12 +34,16 @@ class InFlightGate:
 
 
 class SlidingWindowLimiter:
-    """Small bounded in-process limiter for authenticated API edge controls."""
+    """Attempts per key within a window, in this process and in bounded space.
 
-    def __init__(self, *, compact_threshold: int = 2048) -> None:
-        self._attempts: defaultdict[str, deque[float]] = defaultdict(deque)
+    A full list drops the key whose last attempt is oldest. It never refuses a
+    new caller.
+    """
+
+    def __init__(self, *, max_keys: int = 16_384) -> None:
+        self._attempts: OrderedDict[bytes, deque[float]] = OrderedDict()
         self._lock = Lock()
-        self._compact_threshold = compact_threshold
+        self._max_keys = max_keys
 
     def record_or_retry_after(
         self,
@@ -47,44 +52,37 @@ class SlidingWindowLimiter:
         limit: int,
         window_seconds: int,
     ) -> int | None:
-        now = monotonic()
+        marks = [_mark(key, window_seconds) for key in keys]
         with self._lock:
-            if len(self._attempts) >= self._compact_threshold:
-                self._compact(now=now, window_seconds=window_seconds)
+            now = monotonic()
             retry_after = 0
-            for key in keys:
-                attempts = self._attempts[key]
-                self._prune(attempts, now=now, window_seconds=window_seconds)
+            for mark in marks:
+                attempts = self._attempts.get(mark)
+                if attempts is None:
+                    continue
+                while attempts and now - attempts[0] >= window_seconds:
+                    attempts.popleft()
                 if len(attempts) >= limit:
                     retry_after = max(
                         retry_after,
                         ceil(window_seconds - (now - attempts[0])),
                     )
             if retry_after > 0:
-                return max(retry_after, 1)
-            for key in keys:
-                self._attempts[key].append(now)
+                return retry_after
+            for mark in marks:
+                self._attempts.setdefault(mark, deque()).append(now)
+                self._attempts.move_to_end(mark)
+            while len(self._attempts) > self._max_keys:
+                self._attempts.popitem(last=False)
             return None
 
     def reset(self) -> None:
         with self._lock:
             self._attempts.clear()
 
-    @staticmethod
-    def _prune(
-        attempts: deque[float],
-        *,
-        now: float,
-        window_seconds: int,
-    ) -> None:
-        while attempts and now - attempts[0] >= window_seconds:
-            attempts.popleft()
 
-    def _compact(self, *, now: float, window_seconds: int) -> None:
-        stale_keys: list[str] = []
-        for key, attempts in self._attempts.items():
-            self._prune(attempts, now=now, window_seconds=window_seconds)
-            if not attempts:
-                stale_keys.append(key)
-        for key in stale_keys:
-            self._attempts.pop(key, None)
+def _mark(key: str, window_seconds: int) -> bytes:
+    """A fixed-size stand-in for the key. Each window counts on its own."""
+
+    text = f"{window_seconds}:{key}".encode("utf-8", "surrogatepass")
+    return blake2b(text, digest_size=16).digest()

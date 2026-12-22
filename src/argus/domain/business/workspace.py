@@ -14,6 +14,7 @@ from pydantic_core import PydanticCustomError
 from argus.domain.business.phone import PhoneRefusal, PhoneRefused, display_phone
 from argus.domain.business.space_name import BusinessName
 from argus.domain.business.workspace_images import Appearance, DefaultAppearance
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 
 # The longest each detail may be. The app reads the same file.
 DETAIL_LIMITS: dict[str, int] = json.loads(
@@ -36,7 +37,7 @@ class BusinessDetails(BaseModel):
     address: str = Field(default="", max_length=DETAIL_LIMITS["address"])
     province: str = Field(default="", max_length=DETAIL_LIMITS["province"])
     municipality: str = Field(default="", max_length=DETAIL_LIMITS["municipality"])
-    email: str = Field(default="", max_length=DETAIL_LIMITS["email"])
+    email: str = Field(default="", max_length=MAX_EMAIL_LENGTH)
     phone: str = Field(default="", max_length=DETAIL_LIMITS["phone"])
     website: str = Field(default="", max_length=DETAIL_LIMITS["website"])
     description: str = Field(default="", max_length=DETAIL_LIMITS["description"])

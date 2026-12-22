@@ -1195,8 +1195,9 @@ another row.
 **Shared numbers have one file each.** `shared/cuadrao_shared/filer_tax_id.json`
 holds how many digits an RNC and a cédula have.
 `shared/cuadrao_shared/business_details_limits.json` holds the longest each
-detail may be. The server validates with them and the web sizes its fields
-with them.
+detail may be. `shared/cuadrao_shared/email_address.json` holds the longest an
+email address may be, on every form and request. The server validates with them
+and the web sizes its fields with them.
 
 **The cache.** Perfil and Acceso keep their answers in the
 [web data cache](#web-data-cache) (`useBusinessCache`). A tab opened before

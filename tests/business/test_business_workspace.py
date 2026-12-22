@@ -39,6 +39,8 @@ def test_the_app_and_the_server_read_each_limit_from_one_shared_file():
 
     shared = Path(cuadrao_shared.__file__).parent
     limits = json.loads((shared / "business_details_limits.json").read_text("utf-8"))
+    email = json.loads((shared / "email_address.json").read_text("utf-8"))
+    limits["email"] = email["max_length"]
     assert set(limits) == set(BusinessDetails.model_fields)
     for field, limit in limits.items():
         with pytest.raises(ValidationError):
@@ -50,6 +52,7 @@ def test_the_app_and_the_server_read_each_limit_from_one_shared_file():
     assert exports["./business-details-limits.json"].endswith(
         "business_details_limits.json"
     )
+    assert exports["./email-address.json"].endswith("email_address.json")
     assert exports["./filer-tax-id.json"].endswith("filer_tax_id.json")
 
 

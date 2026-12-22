@@ -3,10 +3,13 @@
 import { profileDetailLabelKey } from "@/components/business-app/business-settings-navigation";
 import {useEffect,useRef,useState,type FocusEvent,type ReactNode} from "react";
 import {useTranslation} from "react-i18next";
-import detailLimits from "@cuadrao/shared/business-details-limits.json";
+import businessDetailsLimits from "@cuadrao/shared/business-details-limits.json";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import {DossierPickRow,DossierRow,type RowEdit} from "@/components/business-app/dossier/DossierParts";
 import {refusedFields,type DetailsCheck,type LocationDirectory} from "@/lib/business-profile-api";
 import type {BusinessProvidedDetails,ProvidedDetailField} from "./businessProfilePreviewState";
+
+const detailLimits: Record<ProvidedDetailField,number> = {...businessDetailsLimits,email:emailAddress.max_length};
 
 /** Asks the server's save rules about one typed value. The rows hold no format rule of their own. */
 type DetailsChecker = (typed:Partial<BusinessProvidedDetails>,signal:AbortSignal)=>Promise<DetailsCheck>;

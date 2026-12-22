@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { LOCALES, type BusinessLocale } from "../site-routes.ts";
 
 export const LIMITS = {
   name: 120,
-  email: 254,
+  email: emailAddress.max_length,
   description: 1000,
   bodyBytes: 8 * 1024,
 } as const;
