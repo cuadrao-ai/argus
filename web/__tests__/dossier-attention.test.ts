@@ -23,7 +23,7 @@ function contractEnum(schema: string, field: string): string[] {
 
 async function setup(locale = "es-419") {
   const i18n = i18next.createInstance();
-  await i18n.init({ lng: locale, fallbackLng: false, resources: { "es-419": { translation: spanish }, en: { translation: english } } });
+  await i18n.init({ lng: locale, fallbackLng: false, resources: { "es-419": { translation: spanish }, en: { translation: english } }, interpolation: { escapeValue: false } });
   const fixtures = createDossierFixtures([{ id: "scoped-account", nickname: "Client cash", type: "cash", currency: "DOP" }]);
   const problems = (dossier: BusinessDossier) => dossierProblems(dossier, i18n.t.bind(i18n));
   return { fixtures, problems, t: i18n.t.bind(i18n) };
@@ -87,7 +87,8 @@ describe("why a record is not Listos", () => {
       const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
       const fallback = /necesita más revisión|needs further review/i;
       for (const reason of LISTO_GAPS) {
-        const [problem] = problems({ ...dossier, listo_gaps: [reason], review_flags: [], duplicate_candidates: [] });
+        const reasons = { [reason]: { field: null, words: "", party: { name: null, tax_id: "130000018" } } };
+        const [problem] = problems({ ...dossier, listo_gaps: [reason], reasons, review_flags: [], duplicate_candidates: [] });
         assert.equal(problem.reason, reason);
         for (const words of [problem.title, problem.text, problem.where]) {
           assert.ok(words.trim(), `${reason} says something`);
@@ -132,6 +133,42 @@ describe("why a record is not Listos", () => {
     assert.equal(at("check_details", { year_to_check: false }).row, null);
     assert.equal(at("unverified_sender").where, "General");
   });
+
+  const LONG = "Distribuidora de Productos Agropecuarios y Ferreteros del Cibao Central & Asociados, SRL";
+  const party = (name: string | null, tax_id: string) => ({ field: null, party: { name, tax_id } });
+  const type = { field: "document_type" };
+  const WHOSE: Record<string, [ListoGap, { field: string | null; party?: { name: string | null; tax_id: string } } | undefined, string, string][]> = {
+    "es-419": [
+      ["made_out_to_other", party("Panadería El Trigal, SRL", "130000018"), "No está a nombre de este negocio", "Está a nombre de Panadería El Trigal, SRL\n1-30-00001-8"],
+      ["made_out_to_other", party(LONG, "130000018"), "No está a nombre de este negocio", `Está a nombre de ${LONG}\n1-30-00001-8`],
+      ["made_out_to_other", party(null, "00100000015"), "No está a nombre de este negocio", "Está a nombre de 001-0000001-5"],
+      ["made_out_to_other", undefined, "No está a nombre de este negocio", ""],
+      ["issued_by_other", party("Constructora Bello, SRL", "130000034"), "No lo emitió este negocio", "Lo emitió Constructora Bello, SRL\n1-30-00003-4"],
+      ["issued_by_other", party(null, "130000034"), "No lo emitió este negocio", "Lo emitió 1-30-00003-4"],
+      ["looks_like_sale", type, "Parece una venta", "Lo emitió este negocio"],
+      ["looks_like_purchase", type, "Parece una compra", "Está a nombre de este negocio"],
+      ["purchase_only_number", type, "Parece una compra", "Este comprobante es para compras"],
+    ],
+    en: [
+      ["made_out_to_other", party("Panadería El Trigal, SRL", "130000018"), "Not made out to this business", "It's made out to Panadería El Trigal, SRL\n1-30-00001-8"],
+      ["issued_by_other", party(null, "130000034"), "Not issued by this business", "Issued by 1-30-00003-4"],
+      ["issued_by_other", undefined, "Not issued by this business", ""],
+      ["looks_like_sale", type, "Looks like a sale", "This business issued it"],
+      ["looks_like_purchase", type, "Looks like a purchase", "It's made out to this business"],
+      ["purchase_only_number", type, "Looks like a purchase", "This receipt type is for purchases"],
+    ],
+  };
+  for (const [locale, rows] of Object.entries(WHOSE)) for (const [reason, detail, title, where] of rows) {
+    test(`${reason} says "${where.replace("\n", " / ").slice(0, 60)}" in ${locale}`, async () => {
+      const { fixtures, problems } = await setup(locale);
+      const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+      const at = (document_type_editable: boolean) => problems({ ...dossier, document_type_editable, listo_gaps: [reason], reasons: detail ? { [reason]: { words: "", ...detail } } : {}, review_flags: [], duplicate_candidates: [] })[0];
+      const problem = at(true);
+      assert.deepEqual([problem.title, problem.where], [title, where]);
+      assert.deepEqual([problem.row, problem.listed], detail === type ? ["document_type", false] : [null, Boolean(detail)]);
+      assert.deepEqual([at(false).row, at(false).listed], [null, Boolean(detail)], "with no type to change, the list says why");
+    });
+  }
 
   test("Parece repetido says why the server thinks so and names the document to compare", async () => {
     const { fixtures, problems } = await setup();

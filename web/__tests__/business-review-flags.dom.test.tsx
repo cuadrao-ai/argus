@@ -304,6 +304,39 @@ test("a refusal updates the list and the next approval names the new gaps with a
   }
 });
 
+test("a refusal that names whose document it is shows the title alone, and an accept over it names it", async () => {
+  const dossier = await flagged([], []);
+  const gaps = ["made_out_to_other"] satisfies ListoGap[];
+  const approvals = serve(dossier, refusal("not_listo", { gaps, confirmable: gaps }));
+  const page = await render(dossier);
+  try {
+    await page.approve();
+    assert.deepEqual([...page.step()!.querySelectorAll('[role="option"]')].map((row) => row.textContent), ["No está a nombre de este negocio"]);
+    await page.approveAnyway();
+    assert.deepEqual(approvals.map((item) => item.body.accept_gaps), [undefined, gaps]);
+    assert.ok(page.recorded());
+  } finally {
+    await page.close();
+  }
+});
+
+test("a wrong type named by a refusal leads to Más", async () => {
+  const dossier = await flagged([], []);
+  const gaps = ["looks_like_sale"] satisfies ListoGap[];
+  serve(dossier, refusal("not_listo", { gaps, confirmable: gaps }));
+  const page = await render(dossier);
+  try {
+    await page.approve();
+    assert.deepEqual([...page.step()!.querySelectorAll('[role="option"]')].map((row) => row.textContent), ["Parece una ventaLo emitió este negocio"]);
+    Object.assign(dossier, { ...await flagged([], gaps), reasons: { looks_like_sale: { field: "document_type", words: "" } } });
+    await page.pickFirst();
+    assert.ok(page.step() === null);
+    assert.equal(page.host.querySelector('[data-testid="receipt-more"] button')?.getAttribute("aria-expanded"), "true");
+  } finally {
+    await page.close();
+  }
+});
+
 test("Selecting the date after a refusal points at its first gap even when the dossier showed Listo", async () => {
   const dossier = await flagged([], []);
   const current = await flagged(["ncf_malformed"], ["missing_date", "invalid_ncf"], ["invalid_ncf"]);

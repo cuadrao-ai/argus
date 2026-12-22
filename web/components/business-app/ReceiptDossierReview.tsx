@@ -53,7 +53,7 @@ import ReceiptSourcePreview from "./ReceiptSourcePreview";
 import { receiptFilePurpose } from "./useReceiptSource";
 import { ReceiptDuplicateCompare, useDuplicateCompare } from "./ReceiptDuplicateCompare";
 import ReceiptMessages from "./ReceiptMessages";
-import ReceiptRecordFacts, { type RowFlash } from "./ReceiptRecordFacts";
+import ReceiptRecordFacts, { kindWaits, type RowFlash } from "./ReceiptRecordFacts";
 import { useAmountsPreview } from "./useAmountsPreview";
 import ReceiptFactEditor from "./ReceiptFactEditor";
 import ReceiptOwnerChoices, { shownSuggestions, type ChoicePick, type ChoicesView, type ReportChoice } from "./ReceiptOwnerChoices";
@@ -65,10 +65,10 @@ import { dossierProblems, dossierRowLabel, type DossierProblem } from "./dossier
 import ReceiptReviewQuestions from "./ReceiptReviewQuestions";
 import ReceiptHistory from "./ReceiptHistory";
 import ReceiptDocumentType from "./ReceiptDocumentType";
-import { ReceiptMarksMenu } from "./ReceiptMarksCard";
+import { ReceiptMarksMenu, SALE_ROW } from "./ReceiptMarksCard";
 import ReceiptReviewFrame, { DossierLoading, useDossierTab, type DossierTabs } from "./ReceiptReviewFrame";
 import { DeleteDocumentMenuItem, RestoreDocumentButton } from "./DocumentDeleteControls";
-import ReceiptReviewFooter, { KEY_HINT_CLASS, MenuItem, ReceiptMoreMenu, usePrimaryKeys } from "./ReceiptReviewFooter";
+import ReceiptReviewFooter, { KEY_HINT_CLASS, MenuItem, ReceiptMoreMenu, usePrimaryKeys, type MoreMenuHandle } from "./ReceiptReviewFooter";
 import { formatMoney, UNKNOWN_VALUE } from "./business-format";
 import { recordsCurrencySchema } from "@/lib/business-reports-api";
 import { bandejaReceipts, handTitleFocus } from "./bandeja-order";
@@ -196,6 +196,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const [highlight, setHighlight] = useState<string[]>([]);
   const [approvalCheck, setApprovalCheck] = useState<ApprovalCheck | null>(null);
   const acceptButton = useRef<HTMLButtonElement>(null);
+  const more = useRef<MoreMenuHandle>(null);
   const restoreAcceptFocus = useRef(false);
   useEffect(() => {
     if (!approvalCheck && !checking && restoreAcceptFocus.current) {
@@ -566,10 +567,11 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const newPart = dossier.parts?.find(part => part.read_state !== "read");
   const canRequestApproval = canReviewApproval && !newPart && (approvable || Boolean(dossier.listo_gaps?.length));
   const problems = dossierProblems(dossier, t);
-  /** A problem's way to its fix: Parece repetido opens Comparar; any other switches to its tab and washes its row. */
+  /** A problem's way to its fix: Parece repetido opens Comparar; a wrong type opens Más on Venta where the form draws no Tipo row; any other switches to its tab and washes its row. */
   const goProblem = (problem: Pick<DossierProblem, "tab" | "row" | "compare">) => {
     // Comparar waits while the form holds an edit: the compare view could neither save nor drop it.
     if (problem.compare) { if (!(busy || holdsEdits || capturePending || captureOpen)) duplicateCompare.open(problem.compare); return; }
+    if (problem.row === "document_type" && !kindWaits(dossier)) { more.current?.open(SALE_ROW); return; }
     setTab(problem.tab);
     if (problem.row) setFlash((current) => ({ row: problem.row as ReviewRow, n: (current?.n ?? 0) + 1 }));
   };
@@ -788,7 +790,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
             }}
             onBlur={() => setHighlight([])}
           >
-            <ReceiptRecordFacts dossier={dossier} accounts={accounts} problems={problems} flash={flash} choices={choicesView ? <ReceiptOwnerChoices {...choicesView} pick={choicePick} note={choiceNote} onReload={() => setFieldsAttempt((value) => value + 1)} /> : undefined} typeRow={dossier.document_type ? <ReceiptDocumentType dossier={dossier} edit={rowEdit("document_type")} note={rowNote("document_type")} /> : undefined} review={{
+            <ReceiptRecordFacts dossier={dossier} accounts={accounts} problems={problems} flash={flash} choices={choicesView ? <ReceiptOwnerChoices {...choicesView} pick={choicePick} note={choiceNote} onReload={() => setFieldsAttempt((value) => value + 1)} /> : undefined} typeRow={dossier.document_type ? <ReceiptDocumentType dossier={dossier} edit={rowEdit("document_type")} note={rowNote("document_type")} flash={flash?.row === "document_type" ? flash.n : undefined} /> : undefined} review={{
               amountsPreview,
               restoreSubtotal: mayEdit("net_amount") && mutable ? () => void autosave.save("net_amount", { write: "montos", montos: { net_amount: { state: "unknown", value: null } } }) : undefined,
               edit: rowEdit,
@@ -844,7 +846,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
           : !canApprove ? line ? <p>{t("business.dossier.prepare_only", "Your permission allows preparing this record. A person with approval permission must approve it.")}</p> : null
           : reason ? <p id={reasonId} data-testid="approve-reason">{reason}</p>
           : null}
-        more={<ReceiptMoreMenu groups={[
+        more={<ReceiptMoreMenu ref={more} groups={[
             businessTypedNotesAvailable(records.workspace) && reviewing && canPrepare && mutable && !noteDirty && !Object.keys(rows.rows).length ? <MenuItem key="note" icon={StickyNote} label={t("business.capture.add_note", "Add note")} disabled={!scopeReady} onSelect={startNote} /> : null,
             dossier.add_part_available || dossier.separate_available ? <ReceiptPartActions key={`parts-${dossier.draft_id}`} dossier={dossier} actions={partActions} disabled={!scopeReady || busy || holdsEdits || fiscalBusy || deletion.busy || markBusy} /> : null,
             <ReceiptMarksMenu key="marks" dossier={dossier} actions={marks} disabled={!scopeReady || busy || holdsEdits || fiscalBusy || markBusy || deletion.busy} canRetype={mayEdit("document_type")} />,

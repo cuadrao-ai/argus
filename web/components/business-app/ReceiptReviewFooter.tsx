@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { ChevronDown, Ellipsis, Info, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
@@ -49,9 +49,13 @@ const CloseMenu = createContext<() => void>(() => undefined);
 /** Closes Más from one of its rows: a change that moves the whole form says so in a toast, with the menu out of the way. */
 export const useCloseMoreMenu = () => useContext(CloseMenu);
 
+/** Opens Más from elsewhere on the record, with focus on the row that has this test id. */
+export type MoreMenuHandle = { open: (row: string) => void };
+
+const usableRows = (menu: HTMLElement | null) => [...menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? []];
 /** Arrow keys, Home and End walk the rows that can be used; the walk wraps. */
 function walkRows(event: KeyboardEvent<HTMLDivElement>) {
-  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)')];
+  const rows = usableRows(event.currentTarget);
   const at = rows.indexOf(document.activeElement as HTMLElement);
   const moves: Record<string, number | undefined> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 };
   const next = moves[event.key];
@@ -69,9 +73,11 @@ function walkRows(event: KeyboardEvent<HTMLDivElement>) {
  * of hanging off the trigger past the screen's edge. Más sits at the footer's left, so
  * its panel opens from the trigger's left edge.
  */
-export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
+export function ReceiptMoreMenu({ groups, ref }: { groups: ReactNode[]; ref?: Ref<MoreMenuHandle> }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const first = useRef<string | null>(null);
+  useImperativeHandle(ref, () => ({ open: (row) => { first.current = row; setOpen(true); } }));
   const host = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -81,7 +87,9 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
   usePopover(host, open, (escape) => escape ? close() : setOpen(false));
   useEffect(() => {
     if (!open) return undefined;
-    panel.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();
+    const rows = usableRows(panel.current);
+    (rows.find((row) => row.dataset.testid === first.current) ?? rows[0])?.focus();
+    first.current = null;
   }, [open]);
   const shown = groups.filter(Boolean);
   return (

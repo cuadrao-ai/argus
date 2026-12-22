@@ -30,7 +30,7 @@
 .issue:hover { background:var(--d-hover); }
 .issueIcon { display:inline-flex; padding-top:2px; color:var(--d-warn); }
 .issueTitle { display:block; font-size:14px; font-weight:600; line-height:20px; color:var(--d-ink); }
-.issueWhere { display:block; font-size:12.5px; line-height:17px; color:var(--d-muted); }
+.issueWhere { display:block; font-size:12.5px; line-height:17px; color:var(--d-muted); white-space:pre-line; overflow-wrap:anywhere; }
 .controls { position:relative; display:flex; align-items:center; gap:8px; flex:none; }
 .navGroup { display:flex; align-items:center; height:36px; padding:0 2px 0 12px; border:1px solid var(--d-line); border-radius:var(--radius-item); background:var(--d-field); }
 .place { display:inline-flex; align-items:center; gap:6px; margin-right:2px; font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--d-soft); }

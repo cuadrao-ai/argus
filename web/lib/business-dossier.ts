@@ -200,7 +200,7 @@ export type AmountSideSuggestion = { value: "goods" | "services" | "mixed"; sour
 export type ShownSuggestions = Partial<Record<SuggestedField | SuggestedSaleField, DeclarationSuggestion>> & { amount_side?: AmountSideSuggestion };
 
 /** Reasons from the Listo rule, plus a read in progress. */
-export const LISTO_GAPS = ["not_read", "check_details", "several_purchases", "no_purchase_found", "duplicate", "credit_note", "missing_merchant", "missing_client", "missing_date", "missing_amount", "missing_currency", "sin_comprobante", "missing_rnc", "invalid_rnc", "missing_ncf", "invalid_ncf", "ecf_check_failed", "missing_itbis", "review_flag", "blocked", "unverified_sender", "reading"] as const;
+export const LISTO_GAPS = ["not_read", "check_details", "several_purchases", "no_purchase_found", "duplicate", "made_out_to_other", "issued_by_other", "looks_like_sale", "looks_like_purchase", "purchase_only_number", "credit_note", "missing_merchant", "missing_client", "missing_date", "missing_amount", "missing_currency", "sin_comprobante", "missing_rnc", "invalid_rnc", "missing_ncf", "invalid_ncf", "ecf_check_failed", "missing_itbis", "review_flag", "blocked", "unverified_sender", "reading"] as const;
 export type ListoGap = (typeof LISTO_GAPS)[number] | ReceiptAttention;
 /** What the DGII register says of the supplier RNC: its mapped status, or `not_found` when a loaded register does not list it. */
 export const RNC_REGISTRY_STATUSES = ["verificado", "suspendido", "dado_de_baja", "cese_temporal", "anulado", "rechazado", "desconocido", "not_found"] as const;
@@ -223,7 +223,8 @@ export type AmountsCheck = { state: "adds_up" | "unchecked"; difference?: null }
 
 export type RecordReadiness = {
   missing?: readonly string[];
-  reasons?: Readonly<Record<string, { field: string | null; words: string }>>;
+  /** `party` is who the document names instead of the Business, on the two reasons that say somebody else is there. */
+  reasons?: Readonly<Record<string, { field: string | null; words: string; party?: { name: string | null; tax_id: string } }>>;
 };
 
 export type RecordOrigin = Required<Pick<ReceiptSummary, "sent_by" | "received_at" | "filename">> & {

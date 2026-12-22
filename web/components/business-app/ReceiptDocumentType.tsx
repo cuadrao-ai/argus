@@ -12,11 +12,12 @@ import { DOCUMENT_TYPE_LABELS } from "./receipt-fact-rows";
  * While the record is open, a sale read from the business's RNC asks for the
  * client's RNC.
  */
-export default function ReceiptDocumentType({ dossier, edit, note }: {
+export default function ReceiptDocumentType({ dossier, edit, note, flash }: {
   dossier: BusinessDossier;
   edit?: RowEdit;
   /** The row's save state. */
   note?: ReactNode;
+  flash?: number;
 }) {
   const { t } = useTranslation();
   const current = dossier.document_type;
@@ -25,6 +26,6 @@ export default function ReceiptDocumentType({ dossier, edit, note }: {
     ? t("business.dossier.type_detected_venta", "We read it as a sale from your business's RNC. Add the client's RNC.")
     : null;
   return (
-    <DossierRow row="document_type" testId="receipt-document-type" data={{ "data-type": current, "data-detected": dossier.document_type_detected ? "true" : undefined }} label={t("business.dossier.type_label", "Type")} value={t(DOCUMENT_TYPE_LABELS[current])} edit={edit} below={detected || note ? <>{detected ? <p>{detected}</p> : null}{note}</> : undefined} />
+    <DossierRow row="document_type" testId="receipt-document-type" data={{ "data-type": current, "data-detected": dossier.document_type_detected ? "true" : undefined }} label={t("business.dossier.type_label", "Type")} value={t(DOCUMENT_TYPE_LABELS[current])} edit={edit} flash={flash} below={detected || note ? <>{detected ? <p>{detected}</p> : null}{note}</> : undefined} />
   );
 }
