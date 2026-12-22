@@ -37,6 +37,7 @@ from argus.domain.ingestion.documents.tabular import (
     XML_MEDIA_TYPES,
     document_currency,
     flat_text,
+    is_ecf,
 )
 
 
@@ -115,7 +116,8 @@ def _prepare(
         if count_only:
             return PreparedDocument(pages, ())
         currency = document_currency(content, media_type)
-        ecf = read_ecf(content) if media_type in XML_MEDIA_TYPES else None
+        is_invoice = media_type in XML_MEDIA_TYPES and is_ecf(content)
+        ecf = read_ecf(content) if is_invoice else None
         return PreparedDocument(pages, (), text, currency, ecf)
     if media_type in ("image/png", "image/jpeg"):
         if count_only:

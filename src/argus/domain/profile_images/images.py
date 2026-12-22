@@ -20,8 +20,10 @@ from argus.domain.profile_images.objects import ProfileImageStorageUnavailable
 SIZE = 256
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 25_000_000
+#: A HEIF picture is coded in whole blocks, a little larger than it is shown.
+MAX_CODED_PIXELS = MAX_PIXELS + MAX_PIXELS // 8
 #: A phone stores one HEIF picture as tiles, with a gain map and mattes beside it.
-MAX_DECODED_PIXELS = 6 * MAX_PIXELS
+MAX_DECODED_PIXELS = 14 * MAX_PIXELS
 #: Only the orientation is used. A JPEG keeps EXIF in segments of up to 64 KB,
 #: and Pillow reads them all while it opens the file.
 MAX_EXIF_BYTES = 1024 * 1024
@@ -115,6 +117,12 @@ def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Imag
     if content.count(b"Exif\0\0") * _JPEG_SEGMENT_BYTES > MAX_EXIF_BYTES:
         raise InvalidImage("undecodable")
     try:
+        # Pillow reads all the metadata of a HEIF file while it opens it.
+        heif = (
+            declared_pixels(content, MAX_DECODED_PIXELS)
+            if "HEIF" in formats and content[4:8] == b"ftyp"
+            else None
+        )
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(content), formats=formats) as source:
@@ -124,12 +132,15 @@ def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Imag
                     raise InvalidImage("too_small")
                 if getattr(source, "n_frames", 1) != 1:
                     raise InvalidImage("animated")
-                if source.format == "HEIF":
-                    largest, decoded = declared_pixels(content, MAX_DECODED_PIXELS)
-                    if largest > MAX_PIXELS or decoded > MAX_DECODED_PIXELS:
-                        raise InvalidImage("too_many_pixels")
+                if heif and (
+                    heif.largest > MAX_CODED_PIXELS or heif.total > MAX_DECODED_PIXELS
+                ):
+                    raise InvalidImage("too_many_pixels")
                 source.load()
-                if len(source.info.get("exif") or b"") > MAX_EXIF_BYTES:
+                # A PNG may hold its EXIF as text, two characters for each byte.
+                exif = len(source.info.get("exif") or b"")
+                exif_text = len(source.info.get("Raw profile type exif") or "")
+                if max(exif, exif_text // 2) > MAX_EXIF_BYTES:
                     raise InvalidImage("undecodable")
                 oriented = ImageOps.exif_transpose(source)
                 mode = "RGBA" if oriented.has_transparency_data else "RGB"
@@ -138,7 +149,7 @@ def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Imag
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise InvalidImage("too_many_pixels") from None
-    except (OSError, ValueError, SyntaxError, RuntimeError) as error:
+    except (OSError, ValueError, SyntaxError, RuntimeError, EOFError) as error:
         raise InvalidImage("undecodable") from error
 
 

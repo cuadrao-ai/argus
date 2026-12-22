@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import xlsxwriter
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.documents.preparation import prepare_document, validate_source
@@ -304,7 +305,15 @@ SPREADSHEET = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 @pytest.mark.parametrize(
     "content,code",
     [
-        pytest.param("<r>" + "<a/>" * 400_000 + "</r>", "document_row_limit", id="tags"),
+        pytest.param(
+            "<ECF>" + "<a/>" * 400_000 + "</ECF>", "document_row_limit", id="invoice-tags"
+        ),
+        pytest.param(
+            "<r>" + "".join(f"<{name}/>" for name in _distinct_names(200_000)) + "</r>",
+            "document_row_limit",
+            id="names",
+        ),
+        pytest.param("<a>" * 200_000, "document_row_limit", id="depth"),
         pytest.param(
             "<r " + " ".join(f'{name}=""' for name in _distinct_names(320_000)) + "/>",
             "document_row_limit",
@@ -341,9 +350,38 @@ def test_an_xml_source_is_refused_within_its_limits(content, code):
     assert peak_memory(read) < 4 * MEGABYTE
 
 
-def test_xml_elements_without_text_cost_no_path():
-    source = (f"<{LONG_NAME}>" + "<a/>" * 2_000 + f"</{LONG_NAME}>").encode()
-    assert peak_memory(lambda: validate_source(source, "text/xml")) < 4 * MEGABYTE
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(f"<{LONG_NAME}>" + "<a/>" * 2_000 + f"</{LONG_NAME}>", id="long-name"),
+        pytest.param("<r>" + "<a b='1'/>" * 200_000 + "</r>", id="tags"),
+        pytest.param(
+            f"<r xmlns='ñ{'n' * 300}'>"
+            + "".join(f"<{name}/>" for name in _distinct_names(4_000))
+            + "</r>",
+            id="names",
+        ),
+    ],
+)
+def test_xml_elements_without_text_are_read_and_not_kept(source):
+    source = source.encode()
+    assert peak_memory(lambda: validate_source(source, "text/xml")) < 6 * MEGABYTE
+
+
+@pytest.mark.parametrize(
+    "content,code",
+    [
+        # Past the text limit too, long before the last row.
+        ("<r>" + ("<line>" + "x" * 200 + "</line>") * 2_100 + "</r>", "document_row_limit"),
+        ("<r>" + ("<line>" + "x" * 200 + "</line>") * 1_900 + "</r>", "document_text_limit"),
+        ("<r>" + "<a>1</a>" * 2_100 + "</b>", "invalid_document"),
+        ("<a>" * 40 + "1" + "</a>" * 39, "invalid_document"),
+        ("<r><x:a>1</x:a></r>", "invalid_document"),
+    ],
+)
+def test_an_xml_source_keeps_its_answer_past_several_limits(content, code):
+    with pytest.raises(DocumentExtractionError, match=code):
+        validate_source(content.encode(), "text/xml")
 
 
 def test_a_long_electronic_invoice_is_read_whole():
@@ -400,15 +438,6 @@ def test_a_long_electronic_invoice_is_read_whole():
         ),
         pytest.param(
             "",
-            {
-                f"xl/worksheets/extra{n}.xml": "<r>" + "<a/>" * 200_000 + "</r>"
-                for n in range(3)
-            },
-            "document_row_limit",
-            id="tags-over-several-parts",
-        ),
-        pytest.param(
-            "",
             {f"part{n}": b"" for n in range(60_000)},
             "document_archive_limit",
             id="many-parts",
@@ -424,6 +453,107 @@ def test_a_workbook_is_refused_within_its_limits(sheet, extra, code):
 
     # One part of the largest size, its text and the elements kept from it.
     assert peak_memory(read) < 24 * MEGABYTE
+
+
+PIVOT = (
+    f'<pivotCacheRecords {SPREADSHEET} count="20000">'
+    + ("<r>" + '<x v="12"/>' * 7 + '<n v="1500.5"/></r>') * 20_000
+    + "</pivotCacheRecords>"
+)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param({"xl/pivotCache/pivotCacheRecords1.xml": PIVOT}, id="pivot-table"),
+        pytest.param(
+            {
+                f"xl/worksheets/extra{n}.xml": "<r>" + "<a/>" * 400_000 + "</r>"
+                for n in range(3)
+            },
+            id="unused-sheets",
+        ),
+    ],
+)
+def test_a_workbook_part_that_is_not_read_is_checked_and_not_kept(extra):
+    source = workbook(extra=extra, compression=zipfile.ZIP_STORED)
+    # The parts themselves and little more.
+    parts = sum(map(len, extra.values()))
+    assert peak_memory(lambda: validate_source(source, XLSX)) < parts + 8 * MEGABYTE
+
+
+@pytest.mark.parametrize("folder", ["xl/pivotCache", "xl/worksheets"])
+@pytest.mark.parametrize(
+    "part,code",
+    [
+        ("<r><a TargetMode='External'/></r>", "unsupported_spreadsheet_content"),
+        ("<r><a TargetMode='Ext&#101;rnal'/></r>", "unsupported_spreadsheet_content"),
+        ("<!DOCTYPE r><r/>", "unsupported_spreadsheet_content"),
+        ("<r><a></r>", "invalid_document"),
+        ("<r><x:a/></r>", "invalid_document"),
+        ("<r><a TargetMode='External'></r>", "invalid_document"),
+        (b"<r>\xff</r>", "invalid_document"),
+    ],
+)
+def test_a_workbook_part_that_is_not_read_is_still_checked(folder, part, code):
+    with pytest.raises(DocumentExtractionError, match=code):
+        validate_source(workbook(extra={f"{folder}/other.xml": part}), XLSX)
+
+
+def _written(rows, columns, value="Producto de prueba {} {}", formula=False, sheets=1):
+    """A workbook saved by a spreadsheet writer, with styles and shared texts."""
+
+    stream = io.BytesIO()
+    with xlsxwriter.Workbook(stream, {"in_memory": True}) as book:
+        money = book.add_format({"num_format": "#,##0.00", "border": 1, "bold": True})
+        day = book.add_format({"num_format": 14, "bg_color": "#FFEEAA"})
+        for _ in range(sheets):
+            sheet = book.add_worksheet()
+            sheet.set_column(0, columns, 14)
+            for row in range(rows):
+                for column in range(columns):
+                    if column % 4 == 1:
+                        sheet.write_number(row, column, row * 1.5, money)
+                    elif column % 4 == 2:
+                        sheet.write_number(row, column, 45_000 + row, day)
+                    else:
+                        sheet.write_string(row, column, value.format(row, column))
+            if formula:
+                sheet.write_formula(rows - 1, columns - 1, "=SUM(B1:B9)")
+    return stream.getvalue()
+
+
+def test_large_workbooks_from_a_spreadsheet_writer_are_read_whole():
+    prepared = prepare_document(_written(290, 8), XLSX)
+    assert prepared.text.count("Producto de prueba") == 290 * 4
+    assert "2023-03-15" in prepared.text
+    many = prepare_document(_written(30, 20, sheets=8), XLSX)
+    assert (many.pages, many.text.count("Producto de prueba")) == (8, 8 * 30 * 10)
+
+
+@pytest.mark.parametrize(
+    "source,code",
+    [
+        # Each is past the text limit as well, before its own reason is reached.
+        (lambda: _written(400, 20), "document_row_limit"),
+        (lambda: _written(1_000, 20), "document_row_limit"),
+        (lambda: _written(290, 24, formula=True), "spreadsheet_formula_unsupported"),
+        (lambda: _written(290, 24), "document_text_limit"),
+        (lambda: _written(1, 70, formula=True), "spreadsheet_formula_unsupported"),
+        (lambda: _written(20, 70), "document_cell_limit"),
+        (lambda: _written(2, 2, sheets=9), "document_page_limit"),
+    ],
+)
+def test_a_workbook_keeps_its_answer_past_several_limits(source, code):
+    with pytest.raises(DocumentExtractionError, match=code):
+        validate_source(source(), XLSX)
+
+
+def test_a_date_cell_without_a_number_is_refused():
+    styles = f'<styleSheet {SPREADSHEET}><cellXfs><xf numFmtId="14"/></cellXfs></styleSheet>'
+    source = workbook('<row><c s="0"><v>hoy</v></c></row>', {"xl/styles.xml": styles})
+    with pytest.raises(DocumentExtractionError, match="invalid_document"):
+        validate_source(source, XLSX)
 
 
 def test_a_workbook_part_longer_than_it_declares_is_refused():

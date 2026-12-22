@@ -5,18 +5,23 @@ part carries its error code and its siblings still capture."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from email.errors import MultipartInvariantViolationDefect
 from email.parser import BytesHeaderParser
+from functools import wraps
+from typing import TypeVar
 
 from argus.domain.ingestion.documents import preparation
 from argus.domain.ingestion.documents.email_source import (
+    FORWARDED,
     MAX_ATTACHMENTS,
     MAX_DEPTH,
     MAX_EMAIL_BYTES,
     MAX_PARSED_HEADER_BYTES,
     MAX_PARTS,
     MESSAGE_POLICY,
+    UNREADABLE,
     read_message,
 )
 from argus.domain.ingestion.documents.models import DocumentExtractionError
@@ -25,6 +30,7 @@ from argus.domain.ingestion.email_intake.alignment import from_address
 from argus.domain.ingestion.gmail.html_text import html_to_text
 
 MAX_BODY_BYTES = 64 * 1024
+T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -45,6 +51,18 @@ class Envelope:
     parts: tuple[EnvelopePart, ...]
 
 
+def _refuse_unreadable(read: Callable[[bytes], T]) -> Callable[[bytes], T]:
+    @wraps(read)
+    def refusing(content: bytes) -> T:
+        try:
+            return read(content)
+        except UNREADABLE:
+            raise DocumentExtractionError("invalid_document") from None
+
+    return refusing
+
+
+@_refuse_unreadable
 def validate_envelope(content: bytes) -> None:
     if not content or len(content) > MAX_EMAIL_BYTES:
         raise DocumentExtractionError("document_email_limit")
@@ -60,6 +78,7 @@ def validate_envelope(content: bytes) -> None:
         raise DocumentExtractionError("invalid_document")
 
 
+@_refuse_unreadable
 def parse_envelope(content: bytes) -> Envelope:
     validate_envelope(content)
     message = read_message(content)
@@ -74,7 +93,7 @@ def parse_envelope(content: bytes) -> Envelope:
         if count > MAX_PARTS or depth > MAX_DEPTH or len(parts) >= MAX_ATTACHMENTS:
             parts.append(EnvelopePart(key, filename, media, b"", "document_email_limit"))
             break
-        if media == "message/rfc822":
+        if media == FORWARDED:
             parts.append(
                 EnvelopePart(key, filename, media, b"", "unsupported_email_attachment")
             )

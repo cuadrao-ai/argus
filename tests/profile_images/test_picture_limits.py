@@ -6,11 +6,13 @@ import io
 import struct
 import zlib
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 from argus.domain.profile_images import images
 from argus.domain.profile_images.images import InvalidImage, decode_upload, square_webp
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from pillow_heif.heif import BaseImage
 
 from tests.peak_memory import peak_memory
@@ -87,6 +89,7 @@ def test_a_heif_picture_over_the_ceiling_is_refused_before_decoding(
     decoded = []
     monkeypatch.setattr(BaseImage, "load", lambda self: decoded.append(self))
     monkeypatch.setattr(images, "MAX_PIXELS", SMALL_LIMIT)
+    monkeypatch.setattr(images, "MAX_CODED_PIXELS", SMALL_LIMIT)
     monkeypatch.setattr(images, "MAX_DECODED_PIXELS", 6 * SMALL_LIMIT)
     assert _reason(content, "image/heic") == reason
     assert not decoded
@@ -112,6 +115,42 @@ def test_a_phone_picture_at_full_camera_size_is_accepted(size: tuple[int, int]) 
 
 def test_a_phone_picture_over_the_pixel_ceiling_keeps_its_reason() -> None:
     assert _reason(_phone_picture(8064, 6048), "image/heic") == "too_many_pixels"
+
+
+LOOP = (
+    Item(b"grid", b"", (declares(128, 128),), (4, 1)),
+    Item(b"grid", b"", (declares(128, 128),), (3,)),
+)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(
+            heif(grid(128, 128, 1, 1, (2,)), coded(128), *LOOP), id="items-of-each-other"
+        ),
+        pytest.param(heif(coded(128), replace(coded(128), reads=30)), id="shared-ranges"),
+        pytest.param(
+            heif(replace(coded(256), payload=coded(256).payload[:20])), id="cut-short"
+        ),
+        pytest.param(heif(coded(128))[:200], id="cut-in-its-boxes"),
+    ],
+)
+def test_a_heif_picture_with_damaged_items_is_refused(content: bytes) -> None:
+    assert _reason(content, "image/heic") == "undecodable"
+
+
+def test_a_heif_item_used_many_times_is_refused_before_it_is_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def opened(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("opened")
+
+    monkeypatch.setattr(images.Image, "open", opened)
+    tile = coded(512)
+    detailed = replace(tile, payload=tile.payload + bytes(2_000_000))
+    content = heif(grid(2048, 2048, 5, 5, (2,) * 25), detailed)
+    assert _reason(content, "image/heic") == "undecodable"
 
 
 def test_a_cropped_heif_picture_under_the_ceiling_is_accepted() -> None:
@@ -161,6 +200,16 @@ def _jpeg(exif: bytes) -> bytes:
     return content[:2] + segments + content[4 + jfif :]
 
 
+def _png_text(exif: bytes) -> bytes:
+    """EXIF as some picture programs store it, in a text chunk."""
+
+    info = PngInfo()
+    info.add_text("Raw profile type exif", f"\nexif\n{len(exif):8}\n{exif.hex()}\n")
+    output = io.BytesIO()
+    halves().save(output, format="PNG", pnginfo=info)
+    return output.getvalue()
+
+
 def _webp(exif: bytes) -> bytes:
     output = io.BytesIO()
     halves().save(output, format="WEBP", lossless=True, exif=b"Exif\0\0" + exif)
@@ -169,7 +218,12 @@ def _webp(exif: bytes) -> bytes:
 
 FORMATS = pytest.mark.parametrize(
     "build,media_type",
-    [(_png, "image/png"), (_jpeg, "image/jpeg"), (_webp, "image/webp")],
+    [
+        (_png, "image/png"),
+        (_png_text, "image/png"),
+        (_jpeg, "image/jpeg"),
+        (_webp, "image/webp"),
+    ],
 )
 
 

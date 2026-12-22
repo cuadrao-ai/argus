@@ -33,6 +33,8 @@ class Item:
     properties: tuple[bytes, ...]
     #: The items this one is made of, by their place in the file, from 1.
     parts: tuple[int, ...] = ()
+    #: How many times the item takes its bytes from the same place.
+    reads: int = 1
 
 
 def declares(width: int, height: int) -> bytes:
@@ -88,7 +90,8 @@ def heif(*items: Item) -> bytes:
     def meta(start: int) -> bytes:
         places = []
         for number, item in enumerate(items, 1):
-            places.append(struct.pack(">HHHII", number, 0, 1, start, len(item.payload)))
+            place = struct.pack(">II", start, len(item.payload))
+            places.append(struct.pack(">HHH", number, 0, item.reads) + place * item.reads)
             start += len(item.payload)
         return _full(
             b"meta",
