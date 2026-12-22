@@ -10,10 +10,12 @@ import pytest
 from argus.api import dependencies
 from argus.api import state as api_state
 from argus.api.app_setup import http_exception_handler
+from argus.api.browser_session import reset_refresh_refusals_for_tests
 from argus.api.routers.auth import router
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from loguru import logger
+from supabase_auth.errors import AuthApiError
 
 LOGOUT = "/api/v1/auth/logout"
 SESSION = "/api/v1/auth/session"
@@ -21,6 +23,7 @@ SESSION = "/api/v1/auth/session"
 
 @pytest.fixture
 def auth(monkeypatch: pytest.MonkeyPatch, signed_in):  # noqa: ANN001
+    reset_refresh_refusals_for_tests()
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
@@ -70,6 +73,7 @@ def auth(monkeypatch: pytest.MonkeyPatch, signed_in):  # noqa: ANN001
     app.add_exception_handler(HTTPException, http_exception_handler)
     with TestClient(app) as client:
         yield SimpleNamespace(client=client, gateway=gateway, tokens=tokens)
+    reset_refresh_refusals_for_tests()
 
 
 def _cookies(access: str | None = None, refresh: str | None = None) -> dict[str, str]:
@@ -247,3 +251,96 @@ def test_failed_refresh_still_revokes_access_cookie_session(auth) -> None:
     assert (
         auth.client.get(SESSION, headers=_cookies(refresh="refresh-a")).status_code == 401
     )
+
+
+@pytest.mark.parametrize("code", ["refresh_token_not_found", "refresh_token_already_used"])
+def test_renewal_and_logout_share_a_remembered_refusal(auth, code) -> None:
+    refresh = f"refused-{code}"
+    original_refresh = auth.gateway.refresh_browser_session.side_effect
+
+    def provider(value):
+        if value == refresh:
+            raise AuthApiError("refused", 400, code)
+        return original_refresh(value)
+
+    auth.gateway.refresh_browser_session.side_effect = provider
+    headers = _cookies(refresh=refresh)
+    for _ in range(50):
+        assert auth.client.get(SESSION, headers=headers).status_code == 401
+        _assert_cleanup(auth.client.post(LOGOUT, headers=headers))
+    auth.gateway.refresh_browser_session.assert_called_once_with(refresh)
+
+    # A good session on the same connection is not throttled by the refusals.
+    assert auth.client.get(SESSION, headers=_cookies(refresh="refresh-a")).status_code == 200
+    _assert_cleanup(auth.client.post(LOGOUT, headers=_cookies(refresh="refresh-b")))
+    assert auth.gateway.refresh_browser_session.call_count == 3
+
+
+@pytest.mark.parametrize("error", [
+    OSError("network unavailable"),
+    AuthApiError("try again", 429, "over_request_rate_limit"),
+    AuthApiError("try again", 503, "unexpected_failure"),
+    AuthApiError("not one of the refused refresh codes", 400, "session_not_found"),
+    AuthApiError("temporary failure", 429, "refresh_token_not_found"),
+    AuthApiError("temporary failure", 503, "refresh_token_already_used"),
+])
+def test_transient_refresh_failures_are_never_remembered(auth, error) -> None:
+    original = auth.gateway.refresh_browser_session.side_effect
+    auth.gateway.refresh_browser_session.side_effect = error
+    for _ in range(2):
+        assert auth.client.get(SESSION, headers=_cookies(refresh="transient")).status_code == 401
+        _assert_cleanup(auth.client.post(LOGOUT, headers=_cookies(refresh="transient")))
+    assert auth.gateway.refresh_browser_session.call_count == 4
+    auth.gateway.refresh_browser_session.side_effect = original
+    assert auth.client.get(SESSION, headers=_cookies(refresh="refresh-a")).status_code == 200
+    _assert_cleanup(auth.client.post(LOGOUT, headers=_cookies(refresh="refresh-b")))
+
+
+def test_refused_refresh_is_retried_after_ten_minutes(auth, monkeypatch):
+    now = 0.0
+    monkeypatch.setattr("argus.api.rate_limits.monotonic", lambda: now)
+    auth.gateway.refresh_browser_session.side_effect = AuthApiError(
+        "refused", 400, "refresh_token_not_found"
+    )
+    headers = _cookies(refresh="refused-expiry")
+    assert auth.client.get(SESSION, headers=headers).status_code == 401
+    now = 599.0
+    _assert_cleanup(auth.client.post(LOGOUT, headers=headers))
+    auth.gateway.refresh_browser_session.assert_called_once_with("refused-expiry")
+    now = 600.0
+    assert auth.client.get(SESSION, headers=headers).status_code == 401
+    assert auth.gateway.refresh_browser_session.call_count == 2
+
+
+def test_new_refusals_displace_the_oldest_in_bounded_memory(auth, monkeypatch):
+    from argus.api.rate_limits import RefusalMemory
+    monkeypatch.setattr("argus.api.browser_session._REFUSED_REFRESH",
+                        RefusalMemory(window_seconds=600, max_keys=2))
+    auth.gateway.refresh_browser_session.side_effect = AuthApiError(
+        "refused", 400, "refresh_token_not_found"
+    )
+
+    for refresh in ("first", "second", "third", "second", "first"):
+        assert auth.client.get(SESSION, headers=_cookies(refresh=refresh)).status_code == 401
+    assert [call.args[0] for call in auth.gateway.refresh_browser_session.call_args_list] == [
+        "first", "second", "third", "first"
+    ]
+
+
+def test_many_refused_tokens_do_not_limit_another_session_at_the_same_address(auth):
+    original = auth.gateway.refresh_browser_session.side_effect
+
+    def provider(value):
+        if value.startswith("other-"):
+            raise AuthApiError("refused", 400, "refresh_token_not_found")
+        return original(value)
+
+    auth.gateway.refresh_browser_session.side_effect = provider
+    for index in range(100):
+        headers = _cookies(refresh=f"other-{index}")
+        assert auth.client.get(SESSION, headers=headers).status_code == 401
+        _assert_cleanup(auth.client.post(LOGOUT, headers=headers))
+    assert auth.gateway.refresh_browser_session.call_count == 100
+    assert auth.client.get(SESSION, headers=_cookies(refresh="refresh-a")).status_code == 200
+    _assert_cleanup(auth.client.post(LOGOUT, headers=_cookies(refresh="refresh-b")))
+    assert auth.gateway.refresh_browser_session.call_count == 102

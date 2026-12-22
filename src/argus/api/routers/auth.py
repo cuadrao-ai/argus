@@ -10,6 +10,7 @@ from supabase_auth.errors import AuthApiError
 from argus.api import state as api_state
 from argus.api.account_access import permanent_account_access_allowed
 from argus.api.browser_cookies import delete_browser_cookie
+from argus.api.browser_session import refresh_session
 from argus.api.business_spaces import business_access
 from argus.api.client_ip import resolve_client_ip
 from argus.api.dependencies import (
@@ -318,7 +319,7 @@ def logout(request: Request) -> JSONResponse:
                 refresh = request.cookies.get("sb-refresh-token")
                 if refresh:
                     try:
-                        payload = gateway.refresh_browser_session(refresh)
+                        payload = refresh_session(gateway, refresh)
                         token = payload["session"]["access_token"]
                     except Exception:
                         logger.warning(

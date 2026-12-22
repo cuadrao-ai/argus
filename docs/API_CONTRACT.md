@@ -148,7 +148,10 @@ A cookie-authenticated request with no access cookie or an expired access token
 renews through Supabase using its refresh cookie. Both cookies are replaced;
 the refresh cookie receives a new 30-day lifetime. The renewed access token
 passes the live-session and account-access checks. Invalid, revoked or
-mismatched refresh credentials fail closed.
+mismatched refresh credentials fail closed. Renewal and logout share the
+same bounded, process-local memory of refused refresh credentials for ten
+minutes. Only the provider's definitive refresh refusals are remembered;
+temporary failure and rate limiting do not change later attempts.
 Bearer requests keep their existing behavior and never use browser refresh
 cookies. The API retains no per-user Supabase session between requests.
 

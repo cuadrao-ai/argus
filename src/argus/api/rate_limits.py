@@ -81,6 +81,42 @@ class SlidingWindowLimiter:
             self._attempts.clear()
 
 
+
+class RefusalMemory:
+    """Remember refused keys in bounded space, without retaining their text."""
+
+    def __init__(self, *, window_seconds: int, max_keys: int = 16_384) -> None:
+        self._until: OrderedDict[bytes, float] = OrderedDict()
+        self._lock = Lock()
+        self._window_seconds = window_seconds
+        self._max_keys = max_keys
+
+    def contains(self, key: str) -> bool:
+        with self._lock:
+            if not self._until:
+                return False
+            mark = _mark(key, self._window_seconds)
+            until = self._until.get(mark)
+            if until is None:
+                return False
+            if until <= monotonic():
+                del self._until[mark]
+                return False
+            return True
+
+    def remember(self, key: str) -> None:
+        mark = _mark(key, self._window_seconds)
+        with self._lock:
+            self._until[mark] = monotonic() + self._window_seconds
+            self._until.move_to_end(mark)
+            while len(self._until) > self._max_keys:
+                self._until.popitem(last=False)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._until.clear()
+
+
 def _mark(key: str, window_seconds: int) -> bytes:
     """A fixed-size stand-in for the key. Each window counts on its own."""
 
