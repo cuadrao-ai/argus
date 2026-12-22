@@ -116,3 +116,78 @@ describe("a document of the other type", () => {
     } finally { await page.close(); }
   });
 });
+
+describe("Más opened on a row that cannot be used yet", () => {
+  /** Más with three rows; the last one waits, as Venta does while the record loads. */
+  async function menu(waits: { first?: boolean; second?: boolean; last?: boolean } = { last: true }) {
+    const { act, createRef } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { I18nextProvider } = await import("react-i18next");
+    const i18next = (await import("i18next")).default;
+    const { MenuItem, ReceiptMoreMenu } = await import("@/components/business-app/ReceiptReviewFooter");
+    const { StickyNote } = await import("lucide-react");
+    const i18n = i18next.createInstance();
+    await i18n.init({ lng: "es-419", resources: {} });
+    const more = createRef<{ open: (row: string) => void }>();
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    const show = (disabled: typeof waits) => act(async () => root.render(<I18nextProvider i18n={i18n}>
+      <button data-testid="from">From</button>
+      <ReceiptMoreMenu ref={more} groups={["first", "second", "last"].map((row) => <MenuItem key={row} testId={row} icon={StickyNote} label={row} disabled={disabled[row as keyof typeof waits]} onSelect={() => undefined} />)} />
+    </I18nextProvider>));
+    const press = (key: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    await show(waits);
+    await act(async () => { host.querySelector<HTMLElement>('[data-testid="from"]')!.focus(); more.current!.open("last"); });
+    return { show, press, trigger: () => host.querySelector<HTMLButtonElement>('[data-testid="receipt-more"] button')!, act, close: async () => { await act(async () => root.unmount()); host.remove(); } };
+  }
+
+  test("the focus goes to it when it can be used, once", async () => {
+    const page = await menu();
+    try {
+      assert.ok(focused("first"));
+      await page.show({ last: true });
+      assert.ok(focused("first"), "a render that changes nothing keeps it waiting");
+      await page.show({});
+      assert.ok(focused("last"));
+      await page.press("Home");
+      await page.show({});
+      assert.ok(focused("first"), "it was asked for once");
+    } finally { await page.close(); }
+  });
+
+  test("a person who moves first keeps the focus", async () => {
+    const page = await menu();
+    try {
+      await page.press("ArrowDown");
+      assert.ok(focused("second"));
+      await page.show({});
+      assert.ok(focused("second"));
+      await page.press("ArrowUp");
+      await page.show({});
+      assert.ok(focused("first"));
+    } finally { await page.close(); }
+  });
+
+  test("closing Más forgets it", async () => {
+    const page = await menu();
+    try {
+      await page.press("Escape");
+      await page.show({});
+      assert.ok(document.activeElement === page.trigger());
+      await page.act(async () => page.trigger().click());
+      assert.ok(focused("first"));
+    } finally { await page.close(); }
+  });
+
+  test("with no row to use yet, the focus stays on what opened Más", async () => {
+    const page = await menu({ first: true, second: true, last: true });
+    try {
+      assert.equal(page.trigger().getAttribute("aria-expanded"), "true");
+      assert.ok(focused("from"));
+      await page.show({ last: true });
+      assert.ok(focused("from"));
+      await page.show({});
+      assert.ok(focused("last"));
+    } finally { await page.close(); }
+  });
+});

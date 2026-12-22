@@ -49,7 +49,7 @@ const CloseMenu = createContext<() => void>(() => undefined);
 /** Closes Más from one of its rows: a change that moves the whole form says so in a toast, with the menu out of the way. */
 export const useCloseMoreMenu = () => useContext(CloseMenu);
 
-/** Opens Más from elsewhere on the record, with focus on the row that has this test id. */
+/** Opens Más from elsewhere on the record, with focus on the row that has this test id, as soon as it can be used. */
 export type MoreMenuHandle = { open: (row: string) => void };
 
 const usableRows = (menu: HTMLElement | null) => [...menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? []];
@@ -76,8 +76,9 @@ function walkRows(event: KeyboardEvent<HTMLDivElement>) {
 export function ReceiptMoreMenu({ groups, ref }: { groups: ReactNode[]; ref?: Ref<MoreMenuHandle> }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const first = useRef<string | null>(null);
-  useImperativeHandle(ref, () => ({ open: (row) => { first.current = row; setOpen(true); } }));
+  /** The row Más was opened for, and where the focus waits for it. */
+  const wanted = useRef<{ row: string; from: Element | null } | null>(null);
+  useImperativeHandle(ref, () => ({ open: (row) => { wanted.current = { row, from: document.activeElement }; setOpen(true); } }));
   const host = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -87,10 +88,19 @@ export function ReceiptMoreMenu({ groups, ref }: { groups: ReactNode[]; ref?: Re
   usePopover(host, open, (escape) => escape ? close() : setOpen(false));
   useEffect(() => {
     if (!open) return undefined;
-    const rows = usableRows(panel.current);
-    (rows.find((row) => row.dataset.testid === first.current) ?? rows[0])?.focus();
-    first.current = null;
+    usableRows(panel.current)[0]?.focus();
+    if (wanted.current) wanted.current.from = document.activeElement;
+    return () => { wanted.current = null; };
   }, [open]);
+  // Every render: a row can be disabled until the record finishes loading. A person who moves the focus first keeps it.
+  useEffect(() => {
+    if (!open || !wanted.current) return;
+    const { row, from } = wanted.current;
+    const moved = document.activeElement !== from && document.activeElement !== document.body;
+    const target = usableRows(panel.current).find((item) => item.dataset.testid === row);
+    if (!moved) target?.focus();
+    if (moved || target) wanted.current = null;
+  });
   const shown = groups.filter(Boolean);
   return (
     <CloseMenu.Provider value={close}><div

@@ -217,6 +217,16 @@ def counterparty(
     return Counterparty("issuer", issuer.name)
 
 
+def _printed_as_us(printed: tuple[Party, Party], own: str | None) -> list[Party]:
+    """The printed parties that are the Business: the ones with its number, as
+    a read can give it, and its name again with no number."""
+
+    numbered = [p for p in printed if own and misread_of(p.tax_id, own)]
+    names = {p.name.casefold() for p in numbered if p.name}
+    named = [p for p in printed if p.name and p.name.casefold() in names]
+    return numbered + [p for p in named if not p.tax_id]
+
+
 def _seller(
     issuer: Party, buyer: Party, qr: DgiiQr | None, own: str | None
 ) -> Counterparty:
@@ -234,15 +244,8 @@ def _seller(
         for side, party in printed.items()
         if stated and normalized_taxpayer_id(party.tax_id) == stated
     ]
-    us = [p for p in printed.values() if own and misread_of(p.tax_id, own)]
-    our_names = {p.name.casefold() for p in us if p.name}
-    # The Business's name again, with no number, is still the Business.
-    others = [
-        side
-        for side, party in printed.items()
-        if party not in us
-        and (party.tax_id or (party.name or "").casefold() not in our_names)
-    ]
+    us = _printed_as_us((issuer, buyer), own)
+    others = [side for side, party in printed.items() if party not in us]
     side: Side = "unknown"
     if len(beside) == 1:
         [side] = beside
@@ -323,12 +326,12 @@ def side_problem(
             return None
         if own in buyers:
             return SideProblem("looks_like_purchase")
-        return _somebody_else("issued_by_other", issuer, issuers, own)
+        return _somebody_else("issued_by_other", issuer, issuers, printed, own)
     if own in buyers:
         return None
     if own in issuers:
         return SideProblem("looks_like_sale")
-    return _somebody_else("made_out_to_other", buyer, buyers, own)
+    return _somebody_else("made_out_to_other", buyer, buyers, printed, own)
 
 
 def _side_numbers(qr_number: str | None, printed: Party) -> tuple[str | None, str | None]:
@@ -345,20 +348,26 @@ def _other_number(numbers: tuple[str | None, str | None], own: str) -> str | Non
     stated, shown = numbers
     unlisted = UnknownRncRegistry()
     others = (stated, None if misread_of(shown, own) else shown)
-    return next(
-        (n for n in others if taxpayer_id_validity(n, unlisted) == "valid"), None
-    )
+    return next((n for n in others if taxpayer_id_validity(n, unlisted) == "valid"), None)
 
 
 def _somebody_else(
-    reason: SideReason, printed: Party, numbers: tuple[str | None, str | None], own: str
+    reason: SideReason,
+    party: Party,
+    numbers: tuple[str | None, str | None],
+    printed: tuple[Party, Party],
+    own: str,
 ) -> SideProblem | None:
+    """Who is on ``party``'s side in the Business's place. The name and the
+    number are one party's: a name printed beside another number, or that is
+    the Business's, is left out."""
+
     tax_id = _other_number(numbers, own)
     if tax_id is None:
         return None
-    # The name beside a misread of the Business's number is the Business's.
-    ours = numbers[1] != tax_id and misread_of(numbers[1], own)
-    return SideProblem(reason, Party(None if ours else printed.name, tax_id))
+    unnumbered = not party.tax_id and party not in _printed_as_us(printed, own)
+    named = numbers[1] == tax_id or unnumbered
+    return SideProblem(reason, Party(party.name if named else None, tax_id))
 
 
 def qr_counterparty_tax_id(qr: DgiiQr | None, side: Side) -> str | None:

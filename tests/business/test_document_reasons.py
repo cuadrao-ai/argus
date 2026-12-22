@@ -165,9 +165,7 @@ def test_a_misread_of_the_business_as_the_issuer_is_nobody_else(code, buyer, kin
     printed = (OWN[kind], OWN_MISREAD[kind])
     shown = buyer and NUMBERS[buyer][kind]
     assert (
-        _judged(
-            "recibo", _code(code), printed, (shown, shown), own=OWN[kind], qr=True
-        )
+        _judged("recibo", _code(code), printed, (shown, shown), own=OWN[kind], qr=True)
         is None
     )
 
@@ -186,7 +184,9 @@ def _slip(own, misread) -> tuple[str, str]:  # noqa: ANN001
 SLIPS = {
     "one_digit_wrong": _slip(
         business_rnc,
-        lambda own: (own[:at] + d + own[at + 1 :] for at in range(9) for d in "0123456789"),
+        lambda own: (
+            own[:at] + d + own[at + 1 :] for at in range(9) for d in "0123456789"
+        ),
     ),
     "cut_short": _slip(business_cedula, lambda own: (own[:9], own[2:])),
     "run_on_into_a_phone": _slip(business_rnc, lambda own: (own + "80", own + "82")),
@@ -230,7 +230,9 @@ def test_a_printed_misread_of_the_business_is_nobody_else(
         ("venta", "buyer", "issued_by_other"),
     ],
 )
-def test_a_misread_never_puts_the_business_on_a_side(document_type, misread, reason, slip):
+def test_a_misread_never_puts_the_business_on_a_side(
+    document_type, misread, reason, slip
+):
     own, shown = SLIPS[slip]
     other = {"issuer": "buyer", "buyer": "issuer"}[misread]
     sides = {misread: (None, shown), other: (None, OTHER["rnc"])}
@@ -263,26 +265,73 @@ def test_a_business_with_no_number_is_on_no_side(document_type, code, issuer, bu
     "document_type,named", [("recibo", "Comprador"), ("venta", "Emisor")]
 )
 @pytest.mark.parametrize(
-    "qr,printed,shown",
+    "qr,printed,shown,with_name",
     [
-        (OTHER, {}, OTHER),
-        ({}, OTHER, OTHER),
-        (OTHER, OTHER, OTHER),
-        (OTHER, THIRD, OTHER),
-        (MISREAD, THIRD, THIRD),
-        (OTHER, MISREAD, OTHER),
-        (MISREAD, MISREAD, None),
-        (MISREAD, {}, None),
-        ({}, MISREAD, None),
-        ({"rnc": "12345", "cedula": "0" * 11}, {}, None),
+        (OTHER, {}, OTHER, True),
+        ({}, OTHER, OTHER, True),
+        (OTHER, OTHER, OTHER, True),
+        (OTHER, THIRD, OTHER, False),
+        (MISREAD, THIRD, THIRD, True),
+        (OTHER, MISREAD, OTHER, False),
+        (MISREAD, MISREAD, None, False),
+        (MISREAD, {}, None, False),
+        ({}, MISREAD, None, False),
+        ({"rnc": "12345", "cedula": "0" * 11}, {}, None, False),
     ],
 )
 def test_the_other_party_is_the_first_valid_number_the_qrs_first(
-    qr, printed, shown, document_type, named, kind
+    qr, printed, shown, with_name, document_type, named, kind
 ):
+    """With the name printed beside that number, or beside no number at all."""
+
     side = (qr.get(kind), printed.get(kind))
     found = _judged(document_type, _code("E31"), side, side, own=OWN[kind], qr=True)
-    assert (found and found.party) == (shown and Party(named, shown[kind]))
+    name = named if with_name else None
+    assert (found and found.party) == (shown and Party(name, shown[kind]))
+
+
+@pytest.mark.parametrize(
+    "document_type,side,reason",
+    [("recibo", "buyer", "made_out_to_other"), ("venta", "issuer", "issued_by_other")],
+)
+@pytest.mark.parametrize(
+    "beside,across",
+    [
+        (OWN["rnc"][:8], None),
+        (OWN["rnc"][1:], None),
+        (OWN["rnc"] + "7", None),
+        ("7" + OWN["rnc"], None),
+        (None, OWN_MISREAD["rnc"]),
+        (None, OWN["rnc"][:8]),
+    ],
+    ids=[
+        "cut_end",
+        "cut_start",
+        "digit_after",
+        "digit_before",
+        "named_twice",
+        "named_twice_cut",
+    ],
+)
+def test_the_business_name_never_stands_beside_another_number(
+    beside, across, document_type, side, reason
+):
+    """The QR names somebody else where the print names the Business: beside its
+    number as a read cut it, or again with no number."""
+
+    sides = {
+        "issuer": (None, across),
+        "buyer": (None, across),
+        side: (OTHER["rnc"], beside),
+    }
+    names = ("Negocio SRL", "NEGOCIO SRL" if across else "Comprador")
+    if side == "buyer" and not across:
+        names = ("Emisor", "Negocio SRL")
+    found = _judged(
+        document_type, _code("B01"), **sides, own=OWN["rnc"], qr=True, names=names
+    )
+
+    assert found == SideProblem(reason, Party(None, OTHER["rnc"]))
 
 
 @pytest.mark.parametrize(
@@ -381,7 +430,9 @@ def test_a_name_on_a_buyer_issued_document_belongs_to_the_number_beside_it(
 )
 def test_only_a_reason_that_says_somebody_else_sends_the_party(side, sent):
     gaps = (side.reason, "missing_rnc")
-    reasons = DetailReadiness.from_codes((), gaps, side).model_dump(mode="json")["reasons"]
+    reasons = DetailReadiness.from_codes((), gaps, side).model_dump(mode="json")[
+        "reasons"
+    ]
 
     assert reasons[side.reason] == {
         **sent,
