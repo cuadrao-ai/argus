@@ -9572,7 +9572,6 @@ components:
       properties:
         display_name:
           type: string
-          maxLength: 200
           minLength: 1
       additionalProperties: false
       type: object
@@ -16896,6 +16895,7 @@ components:
         display_name:
           anyOf:
           - type: string
+            maxLength: 60
           - type: 'null'
         preferred_name:
           anyOf:

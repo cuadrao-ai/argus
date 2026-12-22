@@ -392,8 +392,11 @@ describe("a name is measured after it is normalized", () => {
     expect(schemas).toContain(
       `PREFERRED_NAME_MAX_LENGTH = ${PREFERRED_NAME_MAX_LENGTH}`,
     );
+    expect(schemas).toContain(
+      `DISPLAY_NAME_MAX_LENGTH = ${DISPLAY_NAME_MAX_LENGTH}`,
+    );
     // And the backend normalizes before it measures, or the two disagree on
     // exactly the padded case above.
-    expect(schemas).toContain("BeforeValidator(_blank_preferred_name_is_no_name)");
+    expect(schemas).toContain("BeforeValidator(_blank_name_is_no_name)");
   });
 });

@@ -1,12 +1,12 @@
 /**
  * One rule for both name fields: trim, then measure in code points.
- * `PreferredName` in `src/argus/api/schemas.py` states the same rule.
+ * `PreferredName` and `DisplayName` in `src/argus/api/schemas.py` state this rule.
  */
 
 /** Matches the backend's `PREFERRED_NAME_MAX_LENGTH`. */
 export const PREFERRED_NAME_MAX_LENGTH = 40;
 
-/** UI-only: the API does not bound `display_name`. */
+/** Matches the backend's `DISPLAY_NAME_MAX_LENGTH`. */
 export const DISPLAY_NAME_MAX_LENGTH = 60;
 
 /** What actually gets saved. */

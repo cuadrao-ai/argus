@@ -217,3 +217,17 @@ def test_signup_preserves_immediate_session_and_cookie_contract(gateway, sent):
     assert response.cookies["sb-auth-token"] == "issued-access"
     assert response.cookies["sb-refresh-token"] == "issued-refresh"
     assert sent == []
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("a" * 60, "a" * 60), ("a" * 61, "a" * 60),
+    ("  " + "a" * 60 + " ", "a" * 60), (" 	 ", None),
+    ("🙂" * 61, "🙂" * 60),
+    ("a" * 59 + " b", "a" * 59),
+])
+def test_signup_trims_and_cuts_the_display_name_without_refusing(gateway, sent, raw, expected):
+    email = fake.unique.email()
+    gateway.signup.return_value = _provider_user(email, existing=False)
+    response = _signup(email, display_name=raw)
+    assert response.status_code == 200
+    assert gateway.signup.call_args.kwargs["display_name"] == expected

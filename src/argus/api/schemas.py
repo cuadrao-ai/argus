@@ -55,9 +55,10 @@ class OnboardingState(BaseModel):
 
 
 PREFERRED_NAME_MAX_LENGTH = 40
+DISPLAY_NAME_MAX_LENGTH = 60
 
 
-def _blank_preferred_name_is_no_name(value: Any) -> Any:
+def _blank_name_is_no_name(value: Any) -> Any:
     """Whitespace is not a name, and clearing the field is the way to opt out."""
 
     if not isinstance(value, str):
@@ -69,8 +70,22 @@ def _blank_preferred_name_is_no_name(value: Any) -> Any:
 # value. One annotation serves the read model and the patch, so it cannot drift.
 PreferredName = Annotated[
     Annotated[str, Field(max_length=PREFERRED_NAME_MAX_LENGTH)] | None,
-    BeforeValidator(_blank_preferred_name_is_no_name),
+    BeforeValidator(_blank_name_is_no_name),
 ]
+
+
+DisplayName = Annotated[
+    Annotated[str, Field(max_length=DISPLAY_NAME_MAX_LENGTH)] | None,
+    BeforeValidator(_blank_name_is_no_name),
+]
+
+
+def shorten_display_name(value: object) -> str | None:
+    """New-account names are trimmed and shortened, never refused for length."""
+    normalized = _blank_name_is_no_name(value)
+    if not isinstance(normalized, str):
+        return None
+    return normalized[:DISPLAY_NAME_MAX_LENGTH].rstrip() or None
 
 
 TableDensity = Literal["compacto", "normal", "amplio"]
@@ -156,7 +171,7 @@ class UserResponse(BaseModel):
 
 
 class ProfilePatch(BaseModel):
-    display_name: str | None = None
+    display_name: DisplayName = None
     preferred_name: PreferredName = None
     language: Language | None = None
     locale: Locale | None = None
@@ -175,6 +190,11 @@ class SignupRequest(BaseModel):
     captcha_token: str = Field(min_length=1, max_length=4096)
     language: Language = "en"
     display_name: str | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def shorten_name(cls, value: str | None) -> str | None:
+        return shorten_display_name(value)
 
 
 class LoginRequest(BaseModel):

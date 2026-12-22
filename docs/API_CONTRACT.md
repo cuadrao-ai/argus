@@ -387,7 +387,7 @@ command also reads this projection before writing and retains its existing
 
 `POST /api/v1/me/apple-name` accepts only `{ "display_name": "María 李" }`.
 It trims surrounding whitespace, preserves Unicode and interior spelling, and
-rejects blank or more than 200 characters with 422. It returns the existing
+shortens a longer name to 60 characters. A blank name returns 422. It returns the existing
 canonical `UserResponse`, including the current owner-scoped `apple_identity`
 projection and when a retry preserves an existing name.
 The text is user-supplied account presentation, not verified legal identity.
@@ -702,6 +702,8 @@ Create account.
   or persists it.
 
 **Language persistence:**
+- The supplied display name is trimmed and shortened to 60 characters for new
+  profiles; blank names are empty. A longer saved name remains unchanged.
 - The private-alpha web client sends its selected `language` (`en` or `es-419`)
   in this request. The server validates it and derives `locale` (`en-US` or
   `es-419`); signup does not trust a separate client-supplied locale.
@@ -1005,6 +1007,9 @@ Update profile preferences. Partial update semantics are supported.
   only onboarding field the server still writes, and clients cannot send it.
   The Business web shows an account language only once it is confirmed; until
   then it shows Spanish, or the language this device last showed.
+- `display_name` is bounded at 60 characters after trimming. Longer values return
+  422; blank values clear the name. Longer names already saved still load, and
+  unrelated patches do not change them.
 - `preferred_name` is bounded at 40 characters; longer values return 422. An
   empty or whitespace-only value clears it rather than storing a blank name.
   Omitting it leaves it untouched, so editing another preference cannot wipe it.
