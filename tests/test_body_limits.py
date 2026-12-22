@@ -335,16 +335,22 @@ def test_nothing_runs_behind_a_size_refusal(
     assert ran == []
 
 
-@DECLARED
-def test_a_route_that_is_never_stored_says_so_when_it_refuses_a_size(
-    declared: bool,
+@pytest.mark.parametrize(
+    ("body", "declared", "status"),
+    [(OVER_DEFAULT, True, 413), (OVER_DEFAULT, False, 413), (b'"\xff"', True, 400)],
+    ids=["declared", "chunked", "unreadable"],
+)
+def test_a_route_that_is_never_stored_says_so_when_the_framework_refuses(
+    body: bytes, declared: bool, status: int
 ) -> None:
+    refuses_all = declared and status == 413
     stored = [
         (method, route.path)
         for method, route in _default_routes()
-        if isinstance(route, (ExportRoute, GuideRoute)) and (declared or route.body_field)
-        for answer in [_send(method, route.path, OVER_DEFAULT, JSON, declared=declared)]
-        if (answer.status, answer.all("cache-control")) != (413, ["no-store"])
+        if isinstance(route, (ExportRoute, GuideRoute))
+        and (refuses_all or route.body_field)
+        for answer in [_send(method, route.path, body, JSON, declared=declared)]
+        if (answer.status, answer.all("cache-control")) != (status, ["no-store"])
     ]
     assert stored == []
 
