@@ -374,11 +374,23 @@ def test_xml_elements_without_text_are_read_and_not_kept(source):
     "content,code",
     [
         # Past the text limit too, long before the last row.
-        ("<r>" + ("<line>" + "x" * 200 + "</line>") * 2_100 + "</r>", "document_row_limit"),
-        ("<r>" + ("<line>" + "x" * 200 + "</line>") * 1_900 + "</r>", "document_text_limit"),
-        ("<r>" + "<a>1</a>" * 2_100 + "</b>", "invalid_document"),
-        ("<a>" * 40 + "1" + "</a>" * 39, "invalid_document"),
-        ("<r><x:a>1</x:a></r>", "invalid_document"),
+        pytest.param(
+            "<r>" + ("<line>" + "x" * 200 + "</line>") * 2_100 + "</r>",
+            "document_row_limit",
+            id="long-rows",
+        ),
+        pytest.param(
+            "<r>" + ("<line>" + "x" * 200 + "</line>") * 1_900 + "</r>",
+            "document_text_limit",
+            id="long-text",
+        ),
+        pytest.param(
+            "<r>" + "<a>1</a>" * 2_100 + "</b>", "invalid_document", id="rows-not-closed"
+        ),
+        pytest.param(
+            "<a>" * 40 + "1" + "</a>" * 39, "invalid_document", id="depth-not-closed"
+        ),
+        pytest.param("<r><x:a>1</x:a></r>", "invalid_document", id="prefix-not-declared"),
     ],
 )
 def test_an_xml_source_keeps_its_answer_past_several_limits(content, code):
@@ -573,6 +585,17 @@ def test_a_workbook_part_longer_than_it_declares_is_refused():
             validate_source(bytes(source), XLSX)
 
     assert peak_memory(read) < 3 * MAX_ENTRY_BYTES
+
+
+@pytest.mark.parametrize("part", ["xl/worksheets/sheet1.xml", "xl/media/note.xml"])
+def test_a_workbook_part_with_damaged_data_is_refused(part):
+    source = bytearray(
+        workbook(extra={"xl/media/note.xml": b"<x>" + b"y" * 99 + b"</x>"})
+    )
+    # Compressed data starts right after the name; no kind of block starts like this.
+    source[source.index(part.encode()) + len(part)] = 0xFF
+    with pytest.raises(DocumentExtractionError, match="invalid_document"):
+        validate_source(bytes(source), XLSX)
 
 
 @pytest.mark.parametrize("inline", [True, False])

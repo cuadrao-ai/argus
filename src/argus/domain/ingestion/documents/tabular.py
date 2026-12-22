@@ -14,6 +14,7 @@ import posixpath
 import re
 import time
 import zipfile
+import zlib
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -205,6 +206,7 @@ def read_flat(content: bytes, media_type: str) -> FlatSource:
         KeyError,
         IndexError,
         ArithmeticError,
+        zlib.error,
     ):
         _fail()
 
