@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date
-from threading import Barrier
+from threading import Barrier, Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
@@ -17,10 +17,18 @@ from argus.api import (
     financial_accounts,
     profile_images,
 )
-from argus.api.business import BusinessContext, require_business_management
+from argus.api.business import (
+    BusinessContext,
+    BusinessPerson,
+    require_business_document_write,
+    require_business_management,
+    require_business_person,
+)
+from argus.api.documents import DocumentContext, require_document_context
 from argus.api.routers import business, business_logo
 from argus.api.routers import email_intake as email_routes
 from argus.domain.business.access import PostgresAccessStore
+from argus.domain.business.roles import BusinessRole
 from argus.domain.business.scope import BusinessScope
 from argus.domain.business.service import BusinessService
 from argus.domain.business.spaces import PostgresSpaceStore
@@ -31,12 +39,17 @@ from argus.domain.ingestion.email_intake.service import (
 from argus.domain.ingestion.email_intake.store import PostgresEmailStore
 from argus.domain.owner_scope import BusinessSpace
 from argus.domain.profile_images import ProfileImages
+from argus.domain.profile_images import business as logo_subject
 from argus.domain.profile_images.objects import InMemoryProfileImageObjects
 from argus.domain.profile_images.store import PostgresProfileImageStore
-from fastapi import HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
 from tests import test_business_actions_postgres as shared_actions
+from tests.business_cleanup import delete_spaces
+from tests.profile_images.pictures import png
+from tests.profile_images.test_service import HeldAtWrite, overlap
 
 actions = shared_actions.actions
 users = shared_actions.users
@@ -51,7 +64,8 @@ pytestmark = [
 @pytest.fixture
 def management(actions, monkeypatch, request):
     service, actor, grant = actions
-    with ConnectionPool(shared.DSN, min_size=2, max_size=2, timeout=0.5) as pool:
+    size = 1 if getattr(request, "param", True) == "single" else 2
+    with ConnectionPool(shared.DSN, min_size=size, max_size=size, timeout=0.5) as pool:
         scope = BusinessScope(
             person_id=actor.owner_id,
             owner=BusinessSpace(str(actor.actor.space_id)),
@@ -322,39 +336,137 @@ def test_concurrent_refund_dossiers_reuse_owner_transaction(
             assert result.refund_candidates == ()
 
 
-def test_async_logo_uploads_keep_distinct_borrowed_connections(management, monkeypatch):
+def test_async_logo_uploads_keep_distinct_borrowed_connections(management, users, monkeypatch):
     import asyncio
-    from io import BytesIO
 
-    from argus.api import profile_images
-    from PIL import Image
+    pool, request, context = management
+    other, _ = PostgresSpaceStore(pool).create(users["other"], "Synthetic second")
+    grant = next(
+        entry for entry in PostgresAccessStore(pool).spaces_for(users["other"])
+        if entry.space_id == other.id
+    )
+    second = replace(context, scope=BusinessScope(
+        person_id=users["other"], owner=BusinessSpace(other.id),
+        actor_id=users["other"], grant_id=grant.grant_id,
+    ))
+    ready = Barrier(2, timeout=3)
+    connections = []
+    payload = business_logo._payload
 
-    _, request, context = management
-    image = BytesIO()
-    Image.new("RGB", (64, 64), color="blue").save(image, format="PNG")
+    def read(request, space_id, connection):
+        connections.append(connection)
+        ready.wait()
+        return payload(request, space_id, connection)
+
+    monkeypatch.setattr(business_logo, "_payload", read)
 
     async def exercise():
-        ready, arrivals = asyncio.Event(), 0
-
-        async def read_upload(_request):
-            return "image/png", image.getvalue()
-
-        monkeypatch.setattr(profile_images, "read_image_upload", read_upload)
-
-        async def run():
-            nonlocal arrivals
-            upload = await profile_images.image_upload(request)
-            with contextmanager(require_business_management)(request, context) as guarded:
-                arrivals += 1
-                if arrivals == 2:
-                    ready.set()
-                await asyncio.wait_for(ready.wait(), timeout=2)
-                # FastAPI runs a plain handler on a worker thread; so does the test.
-                result = await asyncio.to_thread(business_logo.put_logo, request, upload, guarded)
-                assert result["id"] == context.scope.owner.space_id
-                return guarded.connection
-
-        connections = await asyncio.wait_for(asyncio.gather(run(), run()), timeout=4)
-        assert connections[0] is not connections[1]
+        upload = "image/png", png()
+        results = await asyncio.wait_for(asyncio.gather(
+            asyncio.to_thread(business_logo.put_logo, request, upload, context),
+            asyncio.to_thread(business_logo.put_logo, request, upload, second),
+        ), timeout=6)
+        assert [result["id"] for result in results] == [context.scope.owner.space_id, other.id]
+        assert all(result["logo_url"] for result in results)
 
     asyncio.run(exercise())
+    assert len(connections) == 2 and connections[0] is not connections[1]
+
+
+@pytest.mark.parametrize("management", ["single"], indirect=True)
+@pytest.mark.parametrize("action", ["read", "revoke"])
+def test_logo_conversion_leaves_a_single_connection_free_and_rechecks_manage(
+    management, users, monkeypatch, action,
+):
+    from argus.domain.profile_images import service
+
+    pool, request, context = management
+    with pool.connection() as db:
+        grant = db.execute(
+            "insert into public.business_client_grants"
+            "(space_id,grantee_id,issuer_id,business_role,capabilities)"
+            " values(%s,%s,%s,'admin',array['read','prepare','approve']) returning id",
+            (context.scope.owner.space_id, users["other"], context.scope.person_id),
+        ).fetchone()[0]
+    context = replace(context, scope=replace(
+        context.scope, actor_id=users["other"], grant_id=str(grant),
+        business_role=BusinessRole.ADMIN,
+    ))
+    images = profile_images.profile_images()
+    started, release = Event(), Event()
+    convert = service.square_webp
+
+    def blocked(*args, **kwargs):
+        started.set()
+        assert release.wait(4)
+        return convert(*args, **kwargs)
+
+    monkeypatch.setattr(service, "square_webp", blocked)
+    app = FastAPI()
+    app.state.financial_accounts_pool = pool
+
+    def selected(request: Request) -> BusinessContext:
+        request.state.request_id = "synthetic"
+        return context
+
+    app.dependency_overrides[require_document_context] = lambda: DocumentContext(
+        Mock(), users["other"]
+    )
+    app.dependency_overrides[require_business_document_write] = selected
+    app.dependency_overrides[require_business_person] = lambda: BusinessPerson(
+        users["other"], PostgresSpaceStore(pool)
+    )
+    app.include_router(business_logo.router, prefix="/business")
+    app.add_api_route("/business/space", business.get_space, methods=["GET"])
+    headers = {"content-type": "image/png", "X-Business-Grant": str(grant)}
+    with TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as executor:
+        saving = executor.submit(client.put, "/business/logo", content=png(), headers=headers)
+        try:
+            assert started.wait(3)
+            if action == "read":
+                read = client.get("/business/space", headers=headers)
+                assert read.status_code == 200, read.text
+                assert read.json()["logo_url"] is None
+            else:
+                with pool.connection() as db:
+                    db.execute(
+                        "update public.business_client_grants set revoked_at=clock_timestamp() where id=%s",
+                        (grant,),
+                    )
+        finally:
+            release.set()
+        saved = saving.result(timeout=5)
+        if action == "read":
+            assert saved.status_code == 200 and saved.json()["logo_url"]
+        else:
+            assert saved.status_code == 403, saved.text
+            assert saved.json()["detail"]["code"] == "business_permission_denied"
+            assert not images.objects.files(logo_subject(context.scope.owner.space_id).folder)
+            assert not images.url(logo_subject(context.scope.owner.space_id))
+
+
+def test_logo_upload_and_erasure_leave_neither_row_nor_object(management, monkeypatch):
+    pool, request, context = management
+    subject = logo_subject(context.scope.owner.space_id)
+    objects = HeldAtWrite()
+    images = ProfileImages(PostgresProfileImageStore(pool), objects)
+    monkeypatch.setattr(profile_images, "_images", images)
+
+    def erase_closed():
+        # Close waits for a write that already holds its management grant.
+        with pool.connection() as db:
+            db.execute(
+                "update public.spaces set closed_at=clock_timestamp() where id=%s",
+                (subject.id,),
+            )
+        images.erase(subject)
+        with pool.connection() as db:
+            delete_spaces(db, "id = %s", (subject.id,))
+
+    overlap(
+        objects,
+        lambda: business_logo.put_logo(request, ("image/png", png()), context),
+        erase_closed,
+    )
+    assert objects.objects == {}
+    assert PostgresProfileImageStore(pool).get_many("business", [subject.id]) == {}

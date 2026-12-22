@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from loguru import logger
@@ -23,11 +25,13 @@ from argus.api.profile_images import (
     IMAGE_BODY_BYTES,
     IMAGE_UPLOAD_BODY,
     IMAGE_UPLOAD_REFUSALS,
+    PICTURE_UPLOAD_BUSY,
     image_crop,
     image_dimension_description,
     image_max_mib,
     image_problem,
     image_upload,
+    picture_upload_slot,
     pictures,
     require_profile_images,
     storage_problem,
@@ -209,8 +213,17 @@ _PHOTO_RESPONSES = {
 }
 
 
+async def _photo_upload_slot(
+    request: Request, user: Annotated[User, Depends(current_user)],
+) -> AsyncIterator[None]:
+    with picture_upload_slot(request, user.id):
+        yield
+
+
 @router.put(
-    "/me/photo", response_model=UserResponse, responses=_PHOTO_RESPONSES,
+    "/me/photo", response_model=UserResponse,
+    responses={**_PHOTO_RESPONSES, 429: PICTURE_UPLOAD_BUSY},
+    dependencies=[Depends(_photo_upload_slot, scope="function")],
     openapi_extra=IMAGE_UPLOAD_BODY, max_body_size=IMAGE_BODY_BYTES,
     description=f"Replace the profile photo with raw picture bytes (at most {image_max_mib()}). "
     f"The server renders a {image_rules.SIZE} px WebP without metadata and returns the GET /me document.",
