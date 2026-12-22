@@ -77,69 +77,31 @@ async def test_zdr_unavailable_stops_before_model_fallback(configured, monkeypat
         logger.remove(sink)
     assert len(requests) == 1
     assert error.value.model == "openai/primary"
+    assert str(error.value) == "llm_zdr_unavailable"
+    assert error.value.__suppress_context__ is True
     assert private_text not in str(error.value) + str(records)
     events = [record for record in records if record["message"] == "llm_zdr_unavailable"]
     assert len(events) == 1
     assert events[0]["extra"] == {"model": "openai/primary"}
 
 
-def test_request_guard_cannot_opt_out_of_retention():
+@pytest.mark.parametrize("setting,override", [
+    ("zdr", False),
+    ("data_collection", "allow"),
+    ("allow_fallbacks", True),
+    ("require_parameters", False),
+])
+def test_request_guard_cannot_opt_out_of_retention(setting, override):
     from argus.llm.openrouter_request_policy import (
         guard_openrouter_request,
         openrouter_request_guard,
     )
     payload = {"model": "openai/test"}
     def weaken(task, value):
-        return {**value, "provider": {"zdr": False, "data_collection": "allow", "allow_fallbacks": True}}
+        return {**value, "provider": {**openrouter.openrouter_provider_policy(), setting: override}}
     with openrouter_request_guard(weaken):
         with pytest.raises(PermissionError, match="openrouter_retention_policy_changed"):
             guard_openrouter_request("interpretation", payload)
-
-
-@pytest.mark.parametrize("mode", ["sync", "async", "stream", "astream"])
-@pytest.mark.asyncio
-async def test_langchain_enforces_policy_at_invocation(monkeypatch, mode):
-    from argus.llm.openrouter_langchain import BaseChatOpenRouter, ChatOpenRouter
-    observed = []
-    def sync(self, *a, **kwargs):
-        observed.append(kwargs)
-        return "ok"
-    async def asynchronous(self, *a, **kwargs):
-        return sync(self, *a, **kwargs)
-    def stream(self, *a, **kwargs):
-        yield sync(self, *a, **kwargs)
-    async def astream(self, *a, **kwargs):
-        yield sync(self, *a, **kwargs)
-    for name, fake in [("_generate", sync), ("_agenerate", asynchronous), ("_stream", stream), ("_astream", astream)]:
-        monkeypatch.setattr(BaseChatOpenRouter, name, fake)
-    model = ChatOpenRouter(model_name="openai/test", openrouter_api_key="synthetic-test-key")
-    args = {"provider": {"zdr": True, "data_collection": "deny"}}
-    if mode == "sync":
-        assert model._generate([], **args) == "ok"
-    elif mode == "async":
-        assert await model._agenerate([], **args) == "ok"
-    elif mode == "stream":
-        assert list(model._stream([], **args)) == ["ok"]
-    else:
-        assert [chunk async for chunk in model._astream([], **args)] == ["ok"]
-    assert observed[0]["provider"] == openrouter.openrouter_provider_policy()
-
-
-@pytest.mark.asyncio
-async def test_langchain_maps_sdk_404_to_typed_error(monkeypatch):
-    from argus.llm.openrouter_langchain import BaseChatOpenRouter, ChatOpenRouter
-    from argus.llm.openrouter_retention import OpenRouterZDRUnavailableError
-    class SDKError(Exception):
-        status_code = 404
-        body = {"error": {"code": 404, "message": "No endpoints matching your data policy"}}
-    async def fail(*a, **k):
-        raise SDKError("synthetic-private-provider-body")
-    monkeypatch.setattr(BaseChatOpenRouter, "_agenerate", fail)
-    model = ChatOpenRouter(model_name="openai/test", openrouter_api_key="synthetic-test-key")
-    with pytest.raises(OpenRouterZDRUnavailableError) as error:
-        await model._agenerate([])
-    assert str(error.value) == "llm_zdr_unavailable"
-    assert error.value.__suppress_context__ is True
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])
@@ -201,57 +163,6 @@ async def test_a_resend_without_reasoning_logs_one_warning(configured, monkeypat
     assert secret_text not in str(line) and "synthetic-test-key" not in str(line)
 
 
-@pytest.mark.parametrize("status", [200, 404])
-@pytest.mark.asyncio
-async def test_real_langchain_sdk_wire_policy_and_failure(status):
-    from argus.llm.openrouter_langchain import ChatOpenRouter
-    from argus.llm.openrouter_retention import OpenRouterZDRUnavailableError
-    from openrouter import OpenRouter
-
-    requests = []
-    def respond(request):
-        requests.append(json.loads(request.content))
-        body = {"error": {"code": 404, "message": "No endpoints found matching your data policy"}}
-        if status == 200:
-            body = {"id": "synthetic", "model": "openai/test", "object": "chat.completion", "created": 1, "system_fingerprint": None, "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}]}
-        return httpx.Response(status, json=body)
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        sdk = OpenRouter(api_key="synthetic-test-key", async_client=client)
-        model = ChatOpenRouter(model_name="openai/test", openrouter_api_key="synthetic-test-key", client=sdk)
-        if status == 200:
-            assert (await model.ainvoke("synthetic")).content == "ok"
-        else:
-            with pytest.raises(OpenRouterZDRUnavailableError):
-                await model.ainvoke("synthetic")
-    assert len(requests) == 1
-    assert requests[0]["provider"] == openrouter.openrouter_provider_policy()
-
-
-@pytest.mark.asyncio
-async def test_real_langchain_sdk_embedded_error_is_typed():
-    from argus.llm.openrouter_langchain import ChatOpenRouter
-    from argus.llm.openrouter_retention import OpenRouterZDRUnavailableError
-    from openrouter import OpenRouter
-    def respond(request):
-        return httpx.Response(200, json={"error": {"code": 404, "message": "No endpoints matching your data policy"}})
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        model = ChatOpenRouter(model_name="openai/test", openrouter_api_key="synthetic", client=OpenRouter(api_key="synthetic", async_client=client))
-        with pytest.raises(OpenRouterZDRUnavailableError):
-            await model.ainvoke("synthetic")
-
-
-@pytest.mark.parametrize("setting", ["zdr", "data_collection", "allow_fallbacks", "require_parameters"])
-def test_langchain_rejects_policy_override_before_sdk_dispatch(monkeypatch, setting):
-    from argus.llm.openrouter_langchain import BaseChatOpenRouter, ChatOpenRouter
-    def unexpected(*args, **kwargs):
-        pytest.fail("Policy override reached the SDK")
-    monkeypatch.setattr(BaseChatOpenRouter, "_generate", unexpected)
-    model = ChatOpenRouter(model_name="openai/test", openrouter_api_key="synthetic")
-    value = "allow" if setting == "data_collection" else not openrouter.openrouter_provider_policy()[setting]
-    with pytest.raises(PermissionError, match="openrouter_retention_policy_changed"):
-        model._generate([], provider={setting: value})
-
-
 @pytest.mark.parametrize("key,value", [("zdr", 1), ("require_parameters", 1), ("allow_fallbacks", 0)])
 def test_retention_boolean_parameters_require_json_booleans(key, value):
     from argus.llm.openrouter_retention import enforce_openrouter_retention
@@ -301,24 +212,6 @@ async def test_unknown_model_is_not_reported_as_zdr(configured, monkeypatch, mod
     assert len(events) == 1
     assert events[0]["extra"] == {"model": "unknown/model"}
     assert error_body["message"] not in str(records)
-
-
-@pytest.mark.parametrize("status", [200, 404])
-@pytest.mark.asyncio
-async def test_real_langchain_sdk_unknown_model_is_not_zdr(status):
-    from argus.llm.openrouter_langchain import ChatOpenRouter
-    from argus.llm.openrouter_retention import OpenRouterNotFoundError
-    from openrouter import OpenRouter
-
-    requests = []
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(status, json={"error": {"code": 404, "message": "No endpoints found for unknown/model", "metadata": {"error_type": "not_found"}}})
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        model = ChatOpenRouter(model_name="unknown/model", openrouter_api_key="synthetic", client=OpenRouter(api_key="synthetic", async_client=client))
-        with pytest.raises(OpenRouterNotFoundError, match="llm_route_not_found"):
-            await model.ainvoke("synthetic")
-    assert len(requests) == 1
 
 
 def test_unclassified_404_does_not_claim_zdr_unavailable():

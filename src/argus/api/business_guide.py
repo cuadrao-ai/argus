@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from loguru import logger
-from psycopg import Error
+from psycopg import Error, sql
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
@@ -47,6 +47,12 @@ router = APIRouter(
 
 Person = Annotated[BusinessPerson, Depends(require_business_person)]
 
+_GUIDE_CARD_IDS = get_args(GuideCardId)
+_DISMISSED_GUIDES = sql.SQL(
+    "select card_id from public.business_guide_dismissals"
+    " where user_id = %s and card_id in ({})"
+).format(sql.SQL(", ").join(sql.Literal(card_id) for card_id in _GUIDE_CARD_IDS)).as_string()
+
 
 class BusinessGuideState(BaseModel):
     dismissed: bool
@@ -78,15 +84,12 @@ def dismissed_guide_cards(request: Request, user_id: str) -> list[GuideCardId] |
         return None
     try:
         with pool.connection() as connection:
-            rows = connection.execute(
-                "select card_id from public.business_guide_dismissals where user_id = %s",
-                (user_id,),
-            ).fetchall()
+            rows = connection.execute(_DISMISSED_GUIDES, (user_id,)).fetchall()
     except Error as error:
         _failed(request, error)
         return None
     dismissed = {card_id for (card_id,) in rows}
-    return [card_id for card_id in get_args(GuideCardId) if card_id in dismissed]
+    return [card_id for card_id in _GUIDE_CARD_IDS if card_id in dismissed]
 
 
 @router.post("/guide-cards/{card_id}/dismiss")

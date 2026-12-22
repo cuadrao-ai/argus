@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import contextmanager
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Connection
 
-from argus.api.business import BusinessContext, require_business_management
+from argus.api.business import (
+    BusinessContext,
+    manager_only,
+    require_business_document_write,
+    require_business_management,
+)
 from argus.api.business_schemas import BusinessSpaceInfo
 from argus.api.business_spaces import (
     business_access,
@@ -17,13 +23,15 @@ from argus.api.business_spaces import (
     space_payload,
 )
 from argus.api.dependencies import problem
-from argus.api.documents import NO_STORE
+from argus.api.documents import DOCUMENT_CONTEXT, NO_STORE, DocumentContext
 from argus.api.profile_images import (
     IMAGE_BODY_BYTES,
+    PICTURE_UPLOAD_BUSY,
     image_dimension_description,
     image_max_mib,
     image_problem,
     image_upload,
+    picture_upload_slot,
     require_profile_images,
     storage_problem,
 )
@@ -85,34 +93,48 @@ def _payload(
     return space_payload(space, connection=connection)
 
 
+async def _logo_upload_slot(
+    request: Request,
+    context: DocumentContext = DOCUMENT_CONTEXT,
+) -> AsyncIterator[None]:
+    with picture_upload_slot(request, context.user_id):
+        yield
+
+
 @router.put(
-    "/logo", response_model=BusinessSpaceInfo, responses=_RESPONSES,
+    "/logo", response_model=BusinessSpaceInfo,
+    responses={**_RESPONSES, 429: PICTURE_UPLOAD_BUSY},
+    dependencies=[Depends(_logo_upload_slot, scope="function")],
     max_body_size=IMAGE_BODY_BYTES,
     description=f"Replace the Business logo with raw JPEG, PNG, WebP or HEIF bytes (at most {image_max_mib()}). "
     "It is stored as a WebP square with its metadata dropped.",
 )
 def put_logo(
     request: Request,
-    # Dependencies resolve in declaration order: finish the bounded body read
-    # before the management guard acquires the shared connection and grant lock.
     upload: Annotated[tuple[str, bytes] | HTTPException, Depends(image_upload)],
-    context: Annotated[
-        BusinessContext, Depends(require_business_management, scope="function")
-    ],
+    context: Annotated[BusinessContext, Depends(require_business_document_write)],
 ) -> dict[str, Any]:
-    _require_manager(request, context)
-    images = require_profile_images(request, connection=context.connection)
+    # The scope was just proved by require_business_document_write, after the body.
+    manager_only(request, context)
+    images = require_profile_images(request)
     if isinstance(upload, HTTPException):
         raise upload
     media_type, content = upload
     space_id = context.scope.owner.space_id
     try:
-        images.replace(business(space_id), content, media_type)
+        stored = images.convert(content, media_type)
+        with contextmanager(require_business_management)(request, context) as guarded:
+            if guarded.connection is None:
+                _require_manager(request, guarded)
+            images = require_profile_images(request, connection=guarded.connection)
+            images.store_converted(
+                business(space_id), stored, after_commit=guarded.after_commit,
+            )
+            return _payload(request, space_id, guarded.connection)
     except InvalidImage as error:
         raise image_problem(request, error) from None
     except ProfileImageStorageUnavailable:
         raise storage_problem(request) from None
-    return _payload(request, space_id, context.connection)
 
 
 @router.delete("/logo", status_code=204, responses={k: _RESPONSES[k] for k in (403, 503)})

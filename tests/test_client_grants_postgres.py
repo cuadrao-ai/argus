@@ -86,12 +86,6 @@ CLIENT_RELATION_PRIVILEGES: dict[str, dict[str, frozenset[str]]] = {
 
 # Column grants that are not covered by a table-level grant above.
 CLIENT_COLUMN_PRIVILEGES: dict[str, dict[str, dict[str, frozenset[str]]]] = {
-    "public.business_consent_acceptances": {
-        "authenticated": {"INSERT": frozenset({"copy_version", "space_id", "user_id"})},
-    },
-    "public.business_guide_dismissals": {
-        "authenticated": {"INSERT": frozenset({"card_id", "user_id"})},
-    },
     "public.financial_source_connections": {
         "authenticated": {
             "SELECT": frozenset(
@@ -683,7 +677,7 @@ CONSENT_INSERT = (
 CONSENT_VERSION = "0123456789abcdef"
 
 
-def test_a_signed_in_person_writes_and_reads_only_their_own_consent(
+def test_a_signed_in_person_reads_only_their_own_consent(
     consent_people,
 ) -> None:
     connection, people = consent_people
@@ -691,8 +685,10 @@ def test_a_signed_in_person_writes_and_reads_only_their_own_consent(
     beto, beto_space = people["beto"]
     with connection.cursor() as cursor:
         with connection.transaction():
-            _act_as(cursor, "authenticated", user_id=ana)
+            cursor.execute("set local role service_role")
             cursor.execute(CONSENT_INSERT, (ana, ana_space, CONSENT_VERSION))
+            cursor.execute(CONSENT_INSERT, (beto, beto_space, CONSENT_VERSION))
+            _act_as(cursor, "authenticated", user_id=ana)
             cursor.execute(
                 "select user_id::text, space_id::text, copy_version,"
                 " accepted_at is not null from public.business_consent_acceptances"
@@ -701,6 +697,7 @@ def test_a_signed_in_person_writes_and_reads_only_their_own_consent(
             cursor.execute("reset role")
 
         refused = {
+            "their own acceptance": (CONSENT_INSERT, (ana, ana_space, "a" * 16)),
             "someone else's acceptance": (CONSENT_INSERT, (beto, beto_space, "f" * 16)),
             "a Business without a grant": (CONSENT_INSERT, (ana, beto_space, "e" * 16)),
             "a chosen time": (
@@ -730,8 +727,11 @@ def test_a_signed_in_person_writes_and_reads_only_their_own_consent(
 
         with connection.transaction():
             _act_as(cursor, "authenticated", user_id=beto)
-            cursor.execute("select count(*) from public.business_consent_acceptances")
-            assert cursor.fetchone() == (0,)
+            cursor.execute(
+                "select user_id::text, space_id::text, copy_version"
+                " from public.business_consent_acceptances"
+            )
+            assert cursor.fetchall() == [(beto, beto_space, CONSENT_VERSION)]
             cursor.execute("reset role")
         with (
             pytest.raises(psycopg.errors.InsufficientPrivilege),

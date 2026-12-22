@@ -9,7 +9,8 @@ Storage is away, and logs that.
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 
 from fastapi import HTTPException, Request
 from loguru import logger
@@ -20,6 +21,7 @@ from argus.api import state as api_state
 from argus.api.body_limits import body_limit, read_body
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
+from argus.api.rate_limits import InFlightGate
 from argus.domain.postgres_connection import BorrowedConnection
 from argus.domain.profile_images import (
     InvalidImage,
@@ -70,6 +72,30 @@ IMAGE_UPLOAD_REFUSALS = {
     413: {"description": f"`image_too_large`: the picture is over {image_max_mib()}."},
     415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
 }
+
+
+PICTURE_UPLOAD_BUSY = {
+    "description": "`too_many_requests`: one logo or photo upload at a time per person.",
+    "headers": {"Retry-After": {"schema": {"type": "integer"}}},
+}
+_picture_uploads = InFlightGate()
+
+
+@contextmanager
+def picture_upload_slot(request: Request, person_id: str) -> Iterator[None]:
+    if not _picture_uploads.take(person_id, limit=1):
+        raise problem(
+            request,
+            status_code=429,
+            code="too_many_requests",
+            title="Too Many Requests",
+            detail="too_many_requests",
+            headers={**NO_STORE, "Retry-After": "2"},
+        )
+    try:
+        yield
+    finally:
+        _picture_uploads.release(person_id)
 
 
 LEGACY_PHOTO_COPY_SECONDS = 15.0

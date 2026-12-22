@@ -222,7 +222,7 @@ class AccessStore(Protocol):
         space_id: str,
         actor_id: str,
         invite_id: str,
-        send: Callable[[Connection | None, int], DeliveryState],
+        prepare_send: Callable[[Connection | None, int], Callable[[], DeliveryState]],
         resend: bool = False,
     ) -> DeliveryState: ...
 
@@ -1178,7 +1178,7 @@ class InMemoryAccessStore:
         space_id: str,
         actor_id: str,
         invite_id: str,
-        send: Callable[[Connection | None, int], DeliveryState],
+        prepare_send: Callable[[Connection | None, int], Callable[[], DeliveryState]],
         resend: bool = False,
     ) -> DeliveryState:
         with self._lock:
@@ -1212,15 +1212,27 @@ class InMemoryAccessStore:
                 return "accepted"
             elif invite.get("delivery_state") in ("sending", "uncertain"):
                 return "uncertain"
-            self._sends.append(
-                {"invite_id": invite_id, "space_id": space_id, "resend": resend, "sent_at": now}
-            )
+            send = prepare_send(None, len(sent) + 1)
+            reservation = {
+                "invite_id": invite_id, "space_id": space_id, "resend": resend, "sent_at": now
+            }
+            self._sends.append(reservation)
             invite["delivery_state"] = "sending"
-            try:
-                invite["delivery_state"] = send(None, len(sent) + 1)
-            except Exception:
-                invite["delivery_state"] = "uncertain"
-            return invite["delivery_state"]
+        try:
+            status = send()
+        except Exception:
+            status = "uncertain"
+        with self._lock:
+            latest = next(
+                (s for s in reversed(self._sends) if s["invite_id"] == invite_id), None
+            )
+            if (
+                latest is reservation
+                and invite["accepted_at"] is None
+                and invite["revoked_at"] is None
+            ):
+                invite["delivery_state"] = status
+        return status
 
     def invitation_command(
         self, space_id: str, actor_id: str, command_key: str
