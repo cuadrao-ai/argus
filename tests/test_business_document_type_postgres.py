@@ -136,13 +136,15 @@ def _own_rnc(  # noqa: ANN201
     value: str | None = None,
     previous: str | None = None,
     headers: dict | None = None,
+    *,
+    clear: bool = False,
 ):
     saved = world.client.patch(
         f"{API}/business/fiscal-profile",
         json={
             "name": NAME,
             "previous_name": NAME,
-            "tax_id": {"type": "rnc", "value": value or business_rnc()},
+            "tax_id": None if clear else {"type": "rnc", "value": value or business_rnc()},
             "previous_tax_id": previous and {"type": "rnc", "value": previous},
         },
         headers=headers or _headers(world),
@@ -1042,10 +1044,18 @@ def test_first_business_rnc_keeps_buyer_issued_purchases_and_repicks_b11(web, co
     supplier = business_cedula()
     draft = _upload(web, OWN_RNC, ncf=code + "00000001", buyer_rnc=supplier, buyer_name="PRÁCTICA supplier")["draft_id"]
     assert _typed(_dossier(web, draft)) == ("recibo", True, True)
-    _own_rnc(web, OWN_RNC)
+
+    # The count is of drafts moved to Ventas, and this one stays a purchase.
+    assert _own_rnc(web, OWN_RNC)["retyped_drafts"] == 0
+
     dossier = _dossier(web, draft)
     assert _typed(dossier) == ("recibo", True, True)
     assert dossier["facts"]["fiscal"]["rnc"]["value"] == (supplier if code == "B11" else OWN_RNC)
+    assert dossier["history"][-1]["reason"] == ("business_rnc_set" if code == "B11" else None)
+    # The same number saved as the first one again finds nothing to change.
+    _own_rnc(web, previous=OWN_RNC, clear=True)
+    assert _own_rnc(web, OWN_RNC)["retyped_drafts"] == 0
+    assert _dossier(web, draft) == dossier
 
 
 def test_buyer_issued_minor_expense_is_on_the_606(web):  # noqa: ANN001

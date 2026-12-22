@@ -226,6 +226,7 @@ def land(
         # The record's type is the record's: the file names none of its own here.
         draft.model_copy(update={"document_type": None}),
         read_tax_id=lambda: mutations.business_tax_id(tx),
+        current=current,
     )
     facts = keep_person_set(mutations.first_read(read.facts, (source_id,)), current)
     require_type_kind(read.document_type, facts)
