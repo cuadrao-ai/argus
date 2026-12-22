@@ -3,6 +3,7 @@
 import { businessDay } from "@/lib/business-day";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Download, Mail, Link2, Plus } from "lucide-react";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
@@ -72,7 +73,7 @@ function Delivery({ invoice, onPrepare }: { invoice: InvoicePreview; onPrepare: 
   useEffect(() => { if (checks.attempt) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [checks.attempt]);
   return <form ref={form} noValidate className={styles.panelBody} onSubmit={event => { event.preventDefault(); if (checks.submit()) onPrepare({ channel, email: email.trim() }); }}>
     <SegmentedControl label={word("delivery")} value={channel} onChange={setChannel} fill segments={[{ key: "email", label: word("email"), icon: Mail }, { key: "link", label: word("link"), icon: Link2 }]} />
-    {channel === "email" ? <FormField id="invoice-recipient" label={word("recipient")} required type="email" maxLength={254} value={email} error={checks.errorOf("email")} reserveMessages={[word("error_email")]} onBlur={() => checks.blur("email")} onChange={event => setEmail(event.target.value)} /> : <div className={styles.notice}><Link2 size={22} /><p>{word("link_help")}</p></div>}
+    {channel === "email" ? <FormField id="invoice-recipient" label={word("recipient")} required type="email" maxLength={emailAddress.max_length} value={email} error={checks.errorOf("email")} reserveMessages={[word("error_email")]} onBlur={() => checks.blur("email")} onChange={event => setEmail(event.target.value)} /> : <div className={styles.notice}><Link2 size={22} /><p>{word("link_help")}</p></div>}
     <p>{word("delivery_preview", { name: invoice.customer.name, reference: invoice.reference })}</p><p className={styles.muted}>{word("delivery_local")}</p>
     <div className={styles.footer}><button className={`${primaryButtonClass} ${styles.formSubmit}`} type="submit">{word("save_delivery")}</button></div>
   </form>;

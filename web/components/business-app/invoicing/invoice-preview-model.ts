@@ -1,3 +1,4 @@
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { customerErrors } from "./customer-validation";
@@ -61,7 +62,7 @@ export function invoiceEmailDraft(invoice: InvoicePreview): InvoiceEmailDraft {
 }
 export function invoiceEmailErrors(email: InvoiceEmailDraft): Partial<Record<keyof InvoiceEmailDraft, string>> {
   const errors: Partial<Record<keyof InvoiceEmailDraft, string>> = {};
-  const valid = (value: string) => value.length <= 254 && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value.trim());
+  const valid = (value: string) => value.length <= emailAddress.max_length && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value.trim());
   if (!valid(email.to)) errors.to = "email";
   const cc = email.cc.trim() ? email.cc.split(/[,;]/).map(value => value.trim()) : [];
   if (cc.length > 5 || cc.some(value => !valid(value))) errors.cc = "email_cc";

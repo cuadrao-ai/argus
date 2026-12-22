@@ -8875,7 +8875,7 @@ components:
       properties:
         email:
           type: string
-          maxLength: 320
+          maxLength: 254
           minLength: 3
         language:
           type: string
@@ -15746,6 +15746,7 @@ components:
       properties:
         email:
           type: string
+          maxLength: 254
         password:
           type: string
         captcha_token:
@@ -20337,6 +20338,7 @@ components:
           - type: 'null'
         email:
           type: string
+          maxLength: 254
         password:
           type: string
         captcha_token:

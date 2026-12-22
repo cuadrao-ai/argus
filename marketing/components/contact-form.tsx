@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Check, LoaderCircle } from "lucide-react";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { businessPath } from "@/lib/site-routes";
 import { businessContent, type BusinessLocale } from "./content";
 import { newSubmissionId } from "./submission-id";
@@ -188,7 +189,7 @@ export function ContactForm({ locale }: { locale: BusinessLocale }) {
                   name={field}
                   type={field === "email" ? "email" : "text"}
                   autoComplete={field}
-                  maxLength={field === "email" ? 254 : 120}
+                  maxLength={field === "email" ? emailAddress.max_length : 120}
                   required
                   placeholder={copy[`${field}Placeholder`]}
                   value={values[field]}

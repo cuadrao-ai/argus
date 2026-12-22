@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from argus.api.age_confirmation import AgeConfirmation
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 from argus.domain.home_country import (
     AssignedCountryCode,
     CountryCode,
@@ -169,7 +170,7 @@ class ProfilePatch(BaseModel):
 
 class SignupRequest(BaseModel):
     age_confirmed_at: AgeConfirmation = None
-    email: str
+    email: str = Field(max_length=MAX_EMAIL_LENGTH)
     password: str
     captcha_token: str = Field(min_length=1, max_length=4096)
     language: Language = "en"
@@ -186,7 +187,7 @@ class SignupRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: str
+    email: str = Field(max_length=MAX_EMAIL_LENGTH)
     password: str
     captcha_token: str = Field(min_length=1, max_length=4096)
 
@@ -194,7 +195,7 @@ class LoginRequest(BaseModel):
 class AccessRequestCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    email: str = Field(min_length=3, max_length=320)
+    email: str = Field(min_length=3, max_length=MAX_EMAIL_LENGTH)
     language: Language
 
     @field_validator("email")
@@ -220,7 +221,7 @@ class AccessRequestAccepted(BaseModel):
 class RequestedSignupDenialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    email: str = Field(min_length=3, max_length=320)
+    email: str = Field(min_length=3, max_length=MAX_EMAIL_LENGTH)
 
     @field_validator("email")
     @classmethod
