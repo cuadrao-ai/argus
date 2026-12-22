@@ -1,3 +1,5 @@
+import emailAddress from "@cuadrao/shared/email-address.json";
+
 export const AUTH_LINK_FLOWS = ["recovery", "email_change", "invite"] as const;
 
 export type AuthLinkFlow = (typeof AUTH_LINK_FLOWS)[number];
@@ -136,7 +138,7 @@ function isFlow(value: string | null): value is AuthLinkFlow {
 function readableEmail(value: string | null | undefined): string | null {
   if (!value) return null;
   const email = value.trim();
-  if (email.length < 3 || email.length > 254) return null;
+  if (email.length < 3 || email.length > emailAddress.max_length) return null;
   if (/\s/.test(email) || email.includes("/") || email.includes("?") || email.includes("#") || email.includes("\\")) return null;
   const at = email.indexOf("@");
   if (at <= 0 || email.indexOf("@", at + 1) !== -1 || at === email.length - 1) return null;

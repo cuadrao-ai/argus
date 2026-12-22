@@ -7,6 +7,7 @@
     "./business-details-limits.json": "./cuadrao_shared/business_details_limits.json",
     "./business-name.json": "./cuadrao_shared/business_name.json",
     "./business-search-lists.json": "./cuadrao_shared/business_search_lists.json",
+    "./email-address.json": "./cuadrao_shared/email_address.json",
     "./filer-tax-id.json": "./cuadrao_shared/filer_tax_id.json",
     "./notice-topic.json": "./cuadrao_shared/notice_topic.json",
     "./registros-split-purchases.json": "./cuadrao_shared/registros_split_purchases.json",

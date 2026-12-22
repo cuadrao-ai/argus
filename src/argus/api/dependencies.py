@@ -97,6 +97,8 @@ def validation_problem_body(
                 {
                     str(key): _json_safe_validation_error(value)
                     for key, value in error.items()
+                    # `input` holds the submitted value, so the answer leaves it out.
+                    if key != "input"
                 }
                 for error in errors
             ]

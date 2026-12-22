@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronRight, HandHeart, LoaderCircle, Send, Users, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { useModalSurface } from "@/components/layout/useModalSurface";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import BottomSheet from "@/components/ui/BottomSheet";
@@ -101,7 +102,7 @@ export default function CuadraoInvitationPreview({ invitations, onSent, onClose,
         <div className={styles.copyAction} onClickCapture={() => setCopyFailed(false)}><CopyButton value={INVITATION_LINK} label={t("cuadrao_invitation.copy")} copiedLabel={t("cuadrao_invitation.copied")} failedLabel={t("cuadrao_invitation.copy_failed")} onFailed={() => { setCopyFailed(true); linkRef.current?.focus(); linkRef.current?.select(); }} className={`${primaryButtonClass} ${styles.action}`}>{t("cuadrao_invitation.copy")}</CopyButton></div>
       </div>
       <form noValidate aria-busy={sending} className={styles.fieldRow} onSubmit={(event) => { event.preventDefault(); send(); }}>
-        <FormField ref={emailRef} id={`${id}-email`} label={t("cuadrao_invitation.email_label")} type="email" autoComplete="off" inputMode="email" maxLength={254} placeholder={t("cuadrao_invitation.email_placeholder")} value={email} required readOnly={sending} error={checks.errorOf("email")} success={checks.isValid("email") ? t("cuadrao_invitation.email_valid") : undefined} reserveMessages={[t("cuadrao_invitation.email_invalid"), t("cuadrao_invitation.email_duplicate"), t("cuadrao_invitation.email_valid")]} onBlur={() => checks.blur("email")} onChange={(event) => setEmail(event.target.value)} />
+        <FormField ref={emailRef} id={`${id}-email`} label={t("cuadrao_invitation.email_label")} type="email" autoComplete="off" inputMode="email" maxLength={emailAddress.max_length} placeholder={t("cuadrao_invitation.email_placeholder")} value={email} required readOnly={sending} error={checks.errorOf("email")} success={checks.isValid("email") ? t("cuadrao_invitation.email_valid") : undefined} reserveMessages={[t("cuadrao_invitation.email_invalid"), t("cuadrao_invitation.email_duplicate"), t("cuadrao_invitation.email_valid")]} onBlur={() => checks.blur("email")} onChange={(event) => setEmail(event.target.value)} />
         <button type="submit" disabled={sending} className={`${primaryButtonClass} ${styles.action}`}>
           {sending ? <LoaderCircle size={16} className={styles.spinner} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}{t(sending ? "cuadrao_invitation.sending" : "cuadrao_invitation.send")}
         </button>

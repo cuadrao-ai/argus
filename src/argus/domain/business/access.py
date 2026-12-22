@@ -41,10 +41,10 @@ from argus.domain.business.roles import (
     legacy_capabilities,
     legacy_role,
 )
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 from argus.domain.request_reads import once
 
 INVITE_LIFETIME = timedelta(days=7)
-MAX_EMAIL_LENGTH = 254
 
 AccessAction = Literal[
     "owner_grant",

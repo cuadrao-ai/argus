@@ -1,3 +1,4 @@
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { customerErrors } from "./customer-validation";
@@ -59,12 +60,15 @@ export function invoiceAmounts(invoice: Pick<InvoicePreview, "items" | "payments
 export function invoiceEmailDraft(invoice: InvoicePreview): InvoiceEmailDraft {
   return invoice.emailDraft ?? { to: invoice.customer.email, cc: "", message: "" };
 }
+const CC_ADDRESSES = 5;
+/** The most addresses a copy line holds, with a separator between each. */
+export const CC_LINE_LENGTH = CC_ADDRESSES * (emailAddress.max_length + 1) - 1;
 export function invoiceEmailErrors(email: InvoiceEmailDraft): Partial<Record<keyof InvoiceEmailDraft, string>> {
   const errors: Partial<Record<keyof InvoiceEmailDraft, string>> = {};
-  const valid = (value: string) => value.length <= 254 && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value.trim());
+  const valid = (value: string) => value.length <= emailAddress.max_length && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value.trim());
   if (!valid(email.to)) errors.to = "email";
   const cc = email.cc.trim() ? email.cc.split(/[,;]/).map(value => value.trim()) : [];
-  if (cc.length > 5 || cc.some(value => !valid(value))) errors.cc = "email_cc";
+  if (cc.length > CC_ADDRESSES || cc.some(value => !valid(value))) errors.cc = "email_cc";
   if (email.message.length > 500) errors.message = "email_message";
   return errors;
 }

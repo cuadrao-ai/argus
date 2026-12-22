@@ -44,6 +44,7 @@ from argus.domain.business.roles import BusinessRole, Permission
 from argus.domain.business.search_index import IndexKind
 from argus.domain.business.sent_by import SentBy
 from argus.domain.business.space_name import BusinessName, GivenName
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 from argus.domain.financial_search import query_text
 from argus.domain.ingestion.receipt_review import ReceiptStatus
 from argus.domain.profile_images.appearance import AvatarTheme
@@ -261,7 +262,7 @@ class BusinessInvitationBatchResult(_Wire):
 class GiveBusinessAccess(_Wire):
     role: BusinessRole = BusinessRole.EDITOR
     email: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=MAX_EMAIL_LENGTH)
     ]
 
 

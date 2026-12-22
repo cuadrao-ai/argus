@@ -1,12 +1,13 @@
 import { renderAccountEmail, type EmailLayoutOptions } from "./account-layout.generated";
 import { z } from "zod";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { EMAIL_OTP_LENGTH, isEmailOtp } from "../../lib/email-otp-contract";
 import { renderResetPasswordEmail } from "./reset-password";
 import { emailExpiry } from "./expiry";
 import { DISABLED_SECURITY_NOTICES, renderSecurityMail, type SecurityMail } from "./security-notices";
 import { AUTH_TEMPLATE_ORIGIN, AUTH_TEMPLATE_OTP, authConfirmHref, confirmLinkNext } from "../../lib/auth-confirm";
 
-const address = z.email().max(254);
+const address = z.email().max(emailAddress.max_length);
 const tokenHash = z.string().regex(/^(?:pkce_)?[a-f0-9]{32,128}$/);
 const otp = z.string().refine(isEmailOtp, "Invalid email code");
 const payloadSchema = z.object({
@@ -19,7 +20,7 @@ const payloadSchema = z.object({
     token_hash_new: z.string().max(133).optional(),
     token: z.string().max(EMAIL_OTP_LENGTH).optional(),
     token_new: z.string().max(EMAIL_OTP_LENGTH).optional(),
-    old_email: z.string().max(254).optional(),
+    old_email: z.string().max(emailAddress.max_length).optional(),
   }),
 });
 
