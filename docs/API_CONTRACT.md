@@ -254,8 +254,9 @@ Errors follow RFC 9457 Problem Details.
 - **500 Server Error**: Unexpected failure
 - **503 Service Unavailable**: Temporary server capacity or required dependency unavailable
 
-A `422` `validation_error` names each refused field in `context.errors[].loc` and
-never repeats the value that was sent.
+A `422` `validation_error` lists each refused field in `context.errors[]`, with
+`loc`, `type`, `msg` and, when a rule has details, `ctx`. It leaves out `input`,
+the submitted value.
 
 An email address holds at most 254 characters on every request. A longer one
 returns `422` `validation_error`.

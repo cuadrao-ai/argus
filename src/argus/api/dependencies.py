@@ -97,7 +97,7 @@ def validation_problem_body(
                 {
                     str(key): _json_safe_validation_error(value)
                     for key, value in error.items()
-                    # The answer names the field and never repeats what was sent.
+                    # `input` holds the submitted value, so the answer leaves it out.
                     if key != "input"
                 }
                 for error in errors

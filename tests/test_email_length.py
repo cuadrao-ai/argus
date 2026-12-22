@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -19,6 +21,9 @@ from loguru import logger
 from pydantic import BaseModel, ValidationError
 
 client = TestClient(app)
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _address(length: int) -> str:
@@ -158,3 +163,17 @@ def test_a_validation_refusal_names_the_field_and_never_repeats_the_request(
     (error,) = answer.json()["context"]["errors"]
     assert (error["type"], error["loc"]) == ("missing", ["body", "captcha_token"])
     assert "correct horse" not in answer.text
+
+
+def test_no_file_types_the_email_length_again() -> None:
+    typed = re.compile(rf"[<>=({{\[,:?|&+*]\s*{MAX_EMAIL_LENGTH}\b(?![.,]?\d)")
+    files = [
+        *(ROOT / "src").rglob("*.py"),
+        *(ROOT / "shared" / "cuadrao_shared").glob("*.json"),
+    ]
+    holders = [
+        path.relative_to(ROOT).as_posix()
+        for path in files
+        if typed.search(path.read_text("utf-8"))
+    ]
+    assert holders == ["shared/cuadrao_shared/email_address.json"]
