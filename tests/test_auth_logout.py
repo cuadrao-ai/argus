@@ -66,7 +66,7 @@ def auth(monkeypatch: pytest.MonkeyPatch, signed_in):  # noqa: ANN001
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
     app = FastAPI()
     app.include_router(router)
-    app.middleware("http")(dependencies.request_id_middleware)
+    app.add_middleware(dependencies.RequestIdMiddleware)
     app.add_exception_handler(HTTPException, http_exception_handler)
     with TestClient(app) as client:
         yield SimpleNamespace(client=client, gateway=gateway, tokens=tokens)
