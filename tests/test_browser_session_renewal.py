@@ -25,7 +25,7 @@ def token(subject=USER_ID, expired=False):
 
 def app():
     instance = FastAPI()
-    instance.middleware("http")(deps.request_id_middleware)
+    instance.add_middleware(deps.RequestIdMiddleware)
 
     @instance.post("/login")
     def login(request: Request):
