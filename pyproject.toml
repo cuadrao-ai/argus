@@ -32,8 +32,6 @@ markdown-it-py = "4.0.0"
 supabase = "^2.10.0"
 pyjwt = {version = "^2.15.0", extras = ["crypto"]}
 psutil = "^7.2.2"
-langchain = "^1.2.15"
-langchain-openrouter = "^0.2.1"
 psycopg = {extras = ["binary", "pool"], version = "^3.3.4"}
 babel = "^2.17.0"
 tzdata = "2025.3"
@@ -91,7 +89,6 @@ addopts = "-v --cov=src --cov-report=term-missing --cov-report=html:temp/coverag
 filterwarnings = [
     "ignore::DeprecationWarning:postgrest.*",
     "ignore::DeprecationWarning:supabase.*",
-    "ignore:Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.:UserWarning:langchain_core.*",
 ]
 markers = [
     "slow: marks tests as slow (performance benchmarks requiring large datasets)",

@@ -23,7 +23,6 @@ from argus.llm.openrouter_key_policy import (
     local_reader_fixtures_enabled,
     resolve_openrouter_api_key,
 )
-from argus.llm.openrouter_langchain import ChatOpenRouter
 from argus.llm.openrouter_request_policy import (
     guard_openrouter_request as _guard_request,  # noqa: F401
 )
@@ -192,36 +191,6 @@ def _unique_nonempty(values: list[str]) -> list[str]:
         seen.add(value)
         unique.append(value)
     return unique
-
-
-def build_openrouter_model(
-    task: OpenRouterTask,
-    *,
-    model_name: str | None = None,
-) -> ChatOpenRouter | None:
-    """
-    Builds a ChatOpenRouter instance for the given task.
-    """
-    api_key = resolve_openrouter_api_key()
-    if not api_key:
-        logger.warning("OpenRouter unavailable; missing API key", llm_task=task)
-        return None
-
-    profile = openrouter_profile_for_task(task)
-    resolved_model = resolve_openrouter_model(model_name, task=task)
-    if not resolved_model:
-        logger.warning("OpenRouter unavailable; no model configured", llm_task=task)
-        return None
-
-    return ChatOpenRouter(
-        model_name=resolved_model,
-        **model_policy.model_sampling_parameters(resolved_model, profile.temperature),
-        max_tokens=profile.max_tokens,
-        timeout=profile.timeout_seconds,
-        max_retries=profile.max_retries,
-        openrouter_api_key=api_key,
-        openrouter_provider=openrouter_provider_policy(),
-    )
 
 
 def openrouter_task_timeout_seconds(task: OpenRouterTask) -> float:

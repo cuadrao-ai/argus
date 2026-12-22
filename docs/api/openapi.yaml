@@ -5334,6 +5334,12 @@ paths:
           description: '`image_invalid`: not one still picture of at least 64 pixels on each
             side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`,
             `animated`, `too_many_pixels`).'
+        '429':
+          description: '`too_many_requests`: one logo or photo upload at a time per person.'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':
@@ -8449,6 +8455,12 @@ paths:
           description: '`image_invalid`: not one still picture of at least 64 pixels on each
             side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`,
             `animated`, `too_many_pixels`, `invalid_crop`).'
+        '429':
+          description: '`too_many_requests`: one logo or photo upload at a time per person.'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':

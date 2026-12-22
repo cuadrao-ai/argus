@@ -80,7 +80,7 @@ def test_an_invite_dies_when_its_inviter_loses_the_role(business, users) -> None
         access.accept_invite(users["invitee"], space_id, invite.id)
     with pytest.raises(MembershipError, match="business_invite_not_available"):
         access.deliver_invitation(
-            space_id, users["owner"], invite.id, lambda db, number: "accepted"
+            space_id, users["owner"], invite.id, lambda db, number: lambda: "accepted"
         )
 
     created, relisted = access.give(
@@ -138,13 +138,13 @@ def test_reenviar_is_limited_by_cooldown_invite_cap_and_daily_cap(
     access, space_id, _ = business
     numbers: list[int] = []
 
-    def send(db, number: int) -> str:  # noqa: ANN001
+    def send(number: int) -> str:
         numbers.append(number)
         return "accepted"
 
     def deliver(invite_id: str, *, resend: bool) -> str:
         return access.deliver_invitation(
-            space_id, users["owner"], invite_id, send, resend
+            space_id, users["owner"], invite_id, lambda db, number: lambda: send(number), resend
         )
 
     _, listed = access.give(
@@ -240,14 +240,14 @@ def test_two_resends_at_once_with_one_send_left_send_once(
     invites = [i.id for i in access.list(space_id, users["owner"]).invites]
     for invite_id in invites:
         access.deliver_invitation(
-            space_id, users["owner"], invite_id, lambda db, number: "accepted"
+            space_id, users["owner"], invite_id, lambda db, number: lambda: "accepted"
         )
     age_sends(space_id, "2 minutes")
 
     def resend(invite_id: str) -> str:
         try:
             return access.deliver_invitation(
-                space_id, users["owner"], invite_id, lambda db, number: "accepted", True
+                space_id, users["owner"], invite_id, lambda db, number: lambda: "accepted", True
             )
         except InviteSendRefused as refused:
             return refused.code
@@ -269,7 +269,7 @@ def test_the_send_log_is_closed_to_signed_in_people(business, users) -> None:  #
         space_id, users["owner"], "uno@example.test", BusinessRole.VIEWER
     )
     access.deliver_invitation(
-        space_id, users["owner"], listed.invites[0].id, lambda db, number: "accepted"
+        space_id, users["owner"], listed.invites[0].id, lambda db, number: lambda: "accepted"
     )
     assert _sends(space_id) == [(False,)]
 
@@ -279,3 +279,70 @@ def test_the_send_log_is_closed_to_signed_in_people(business, users) -> None:  #
         )
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             cursor.execute("select 1 from argus_private.business_invite_sends")
+
+
+@pytest.mark.parametrize("action", ["resend", "revoke", "accept"])
+def test_waiting_invitation_does_not_hold_the_business(business, users, monkeypatch, action):
+    from smtplib import SMTPDataError
+    from threading import Event
+    from types import SimpleNamespace
+
+    from argus.api import business_invite_delivery
+
+    access, space_id, _ = business
+    owner = users["owner"]
+    _, listing = access.give(
+        space_id, owner, _email(users["invitee"]), BusinessRole.VIEWER, "waiting"
+    )
+    [invite] = listing.invites
+    monkeypatch.setattr(business_invite_delivery, "business_access", lambda: access)
+    monkeypatch.setattr(business_invite_delivery, "invitations_available", lambda: True)
+    waiting, release = Event(), Event()
+    sent = []
+
+    def send(**kwargs):
+        sent.append(kwargs["send_number"])
+        if kwargs["send_number"] == 1:
+            waiting.set()
+            assert release.wait(10)
+            raise SMTPDataError(550, b"synthetic")
+
+    monkeypatch.setattr(business_invite_delivery, "send_invite_email", send)
+
+    def deliver(resend=False):
+        return business_invite_delivery.deliver_invite(
+            SimpleNamespace(), listing, invite, space_id, owner, resend=resend
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(deliver)
+        try:
+            assert waiting.wait(5)
+            replay = executor.submit(deliver)
+            assert replay.result(timeout=2) == "uncertain"
+            if action == "resend":
+                age_sends(space_id, "61 seconds")
+                newer = executor.submit(deliver, True)
+                assert newer.result(timeout=2) == "accepted"
+            elif action == "revoke":
+                revoke = executor.submit(access.revoke_invite, space_id, owner, invite.id)
+                assert revoke.result(timeout=2)
+            else:
+                accepted = executor.submit(
+                    access.accept_invite, users["invitee"], space_id, invite.id
+                )
+                assert accepted.result(timeout=2)
+        finally:
+            release.set()
+        assert first.result(timeout=5) == "failed"
+    outcome = access.invitation_command(space_id, owner, "waiting")
+    if action == "resend":
+        assert outcome["delivery"] == "accepted"
+        assert sent == [1, 2]
+        assert _sends(space_id) == [(False,), (True,)]
+    else:
+        assert outcome["state"] == ("revoked" if action == "revoke" else "accepted")
+        assert outcome["delivery"] == "uncertain"
+        assert sent == [1]
+        with pytest.raises(MembershipError, match="business_invite_not_available"):
+            deliver()

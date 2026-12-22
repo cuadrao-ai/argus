@@ -554,7 +554,7 @@ class PostgresMembershipCommands:
         space_id: str,
         actor_id: str,
         invite_id: str,
-        send: Callable[[Connection | None, int], DeliveryState],
+        prepare_send: Callable[[Connection | None, int], Callable[[], DeliveryState]],
         resend: bool = False,
     ) -> DeliveryState:
         with self.pool.connection() as db, db.transaction():
@@ -589,31 +589,35 @@ class PostgresMembershipCommands:
                 return "accepted"
             elif row[1] in ("sending", "uncertain"):
                 return "uncertain"
-            db.execute(
-                "insert into argus_private.business_invite_sends(invite_id,space_id,resend) values(%s,%s,%s)",
+            send = prepare_send(db, sends + 1)
+            reservation = db.execute(
+                "insert into argus_private.business_invite_sends(invite_id,space_id,resend)"
+                " values(%s,%s,%s) returning id",
                 (invite_id, space_id, resend),
-            )
+            ).fetchone()[0]
             db.execute(
                 "update public.business_access_invites set delivery_state='sending' where id=%s",
                 (invite_id,),
             )
+        try:
+            status = send()
+        except Exception:
+            status = "uncertain"
         with self.pool.connection() as db, db.transaction():
-            require_manager(db, space_id, actor_id, BusinessRole(row[0]))
+            # Lock first, then read the latest send in a fresh statement snapshot.
             pending = db.execute(
-                f"select 1 from public.business_access_invites i where i.id=%s and {LIVE_INVITE} for update",
+                "select id from public.business_access_invites where id=%s"
+                " and accepted_at is null and revoked_at is null for update",
                 (invite_id,),
             ).fetchone()
-            if pending is None:
-                raise MembershipError("business_invite_not_available")
-            try:
-                status = send(db, sends + 1)
-            except Exception:
-                status = "uncertain"
-            db.execute(
-                "update public.business_access_invites set delivery_state=%s where id=%s",
-                (status, invite_id),
-            )
-            return status
+            if pending is not None:
+                db.execute(
+                    "update public.business_access_invites set delivery_state=%s where id=%s"
+                    " and %s=(select id from argus_private.business_invite_sends where invite_id=%s"
+                    " order by sent_at desc,id desc limit 1)",
+                    (status, invite_id, reservation, invite_id),
+                )
+        return status
 
     def invitation_command(
         self, space_id: str, actor_id: str, command_key: str

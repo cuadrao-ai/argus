@@ -1305,7 +1305,10 @@ The reply stays the `GET /me` document with the fresh `photo_url` and
 `undecodable`, `too_small`, `animated`, `too_many_pixels` or `invalid_crop`),
 or 503 `profile_images_unavailable` or `profile_image_storage_unavailable`.
 An API process converts at most two pictures at once; a picture that waits
-more than 2 s for a slot also answers 503 `profile_image_storage_unavailable`.
+more than 2 s for a conversion slot also answers 503 `profile_image_storage_unavailable`.
+Each person may have one logo or profile photo upload in flight at a time in
+the process; a concurrent upload answers 429 `too_many_requests` with
+`Retry-After: 2`.
 
 ## `DELETE /me/photo`
 
@@ -4411,9 +4414,14 @@ person starts their space, every route below except POST `/space` answers 404
     carries no token; the server still checks the recipient on acceptance.
     Known rejection can retry;
     timeout, crash or unknown send outcome cannot automatically retry. A durable
-    send claim precedes transport. This avoids automatic duplicates after an
-    uncertain result but may conservatively leave an unsent message uncertain;
-    it is not an exactly-once delivery guarantee. Reads never send email.
+    send claim precedes transport. A concurrent replay of a sending invite
+    returns uncertain without another send. Transport does not hold a database
+    connection; revocation can finish before transport does, and the revoked
+    invitation cannot be accepted. Only the latest send of a nonterminal invite
+    updates delivery state.
+    This avoids automatic duplicates after an uncertain result but may
+    conservatively leave an unsent message uncertain; it is not an exactly-once
+    delivery guarantee. Reads never send email.
   - PATCH `/api/v1/business/access/grants/{id}` takes `{role}`. For a live member,
     the command updates the grant's `business_role` immediately and returns the
     updated access list. It creates no invitation or bell notice. An Owner or
@@ -4558,8 +4566,10 @@ accept path recorded.
   transparency is kept) and answers `{id, name, logo_url}` for the Business in
   scope, `name` null while it keeps a default name; DELETE `/api/v1/business/logo` removes it (204, also when absent).
   Both take the grant header like every Business route and are allowed to the
-  owner and to a member whose live grant holds `prepare` (Editar); otherwise
-  403 `business_permission_denied`. Picture errors are those of `PUT /me/photo`.
+  owner and to a member whose live grant holds `manage`; otherwise
+  403 `business_permission_denied`. Picture errors are those of `PUT /me/photo`,
+  including the shared per-person upload slot. The logo conversion runs before
+  the write transaction, which checks the live management permission again.
 - POST `/api/v1/business/accounts` (`Idempotency-Key` required) takes
   `{nickname, type, currency}` and answers 201, or 200 with the same account on
   an exact replay.

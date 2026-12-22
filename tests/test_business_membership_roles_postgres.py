@@ -390,16 +390,30 @@ def test_delivery_claim_survives_crash_and_does_not_send_again(pool, users):
     class SyntheticCrash(BaseException):
         pass
 
-    def crash(_connection, _number):
+    def crash():
         calls.append(invite.id)
         raise SyntheticCrash()
 
     with pytest.raises(SyntheticCrash):
-        access.deliver_invitation(space.id, users["owner"], invite.id, crash)
+        access.deliver_invitation(space.id, users["owner"], invite.id, lambda _connection, _number: crash)
     assert (
-        access.deliver_invitation(space.id, users["owner"], invite.id, crash)
+        access.deliver_invitation(space.id, users["owner"], invite.id, lambda _connection, _number: crash)
         == "uncertain"
     )
+    assert calls == [invite.id]
+
+    from argus.domain.business.memberships import InviteSendRefused
+
+    from tests.test_business_access_invites_work_postgres import age_sends
+
+    with pytest.raises(InviteSendRefused, match="business_invite_resend_cooldown"):
+        access.deliver_invitation(
+            space.id, users["owner"], invite.id, lambda _db, _n: crash, True
+        )
+    age_sends(space.id, "61 seconds")
+    assert access.deliver_invitation(
+        space.id, users["owner"], invite.id, lambda _db, _n: lambda: "accepted", True
+    ) == "accepted"
     assert calls == [invite.id]
 
 
@@ -407,11 +421,11 @@ def test_concurrent_delivery_claims_converge_and_failed_send_retries(pool, users
     access, space, invite = invite_member(pool, users, BusinessRole.VIEWER)
     calls = []
     assert (
-        access.deliver_invitation(space.id, users["owner"], invite.id, lambda _connection, _number: "failed")
+        access.deliver_invitation(space.id, users["owner"], invite.id, lambda _connection, _number: lambda: "failed")
         == "failed"
     )
 
-    def send(_connection, _number):
+    def send():
         calls.append(invite.id)
         return "accepted"
 
@@ -419,7 +433,7 @@ def test_concurrent_delivery_claims_converge_and_failed_send_retries(pool, users
         results = list(
             executor.map(
                 lambda _: access.deliver_invitation(
-                    space.id, users["owner"], invite.id, send
+                    space.id, users["owner"], invite.id, lambda _connection, _number: send
                 ),
                 range(2),
             )

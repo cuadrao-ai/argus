@@ -1,3 +1,10 @@
+from smtplib import (
+    SMTPAuthenticationError,
+    SMTPDataError,
+    SMTPRecipientsRefused,
+    SMTPSenderRefused,
+    SMTPServerDisconnected,
+)
 from uuid import uuid4
 
 import pytest
@@ -94,8 +101,6 @@ def test_batch_partial_send_retries_only_unsent(alice, monkeypatch):
         email = kwargs["invite"].email
         sent.append(email)
         if email == "second@example.test" and sent.count(email) == 1:
-            from smtplib import SMTPDataError
-
             raise SMTPDataError(550, b"synthetic transport refusal")
         return "synthetic-id"
 
@@ -393,3 +398,165 @@ def test_default_business_bootstrap_rechecks_live_membership(alice, bob, state):
         assert replay.json()["id"] == space
         assert replay.json()["name"] == "Colmado"
         assert access.granted(alice.person, owner).business_role == state
+
+
+def test_waiting_invitation_email_replays_uncertain_and_can_be_revoked(alice, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    waiting, release = Event(), Event()
+    sent = []
+
+    def send(**kwargs):
+        sent.append(kwargs["invite"].id)
+        waiting.set()
+        assert release.wait(10)
+        return "synthetic-id"
+
+    monkeypatch.setattr("argus.api.business_invite_delivery.send_invite_email", send)
+    body = {
+        "recipients": [
+            {"email": "waiting@example.test", "role": "viewer", "command_key": "waiting"}
+        ]
+    }
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        first = threads.submit(alice.post, "/access/invitations", body)
+        try:
+            assert waiting.wait(5)
+            replay = threads.submit(alice.post, "/access/invitations", body)
+            answer = replay.result(timeout=2)
+            assert answer.status_code == 200
+            [result] = answer.json()["results"]
+            assert result["delivery"] == "uncertain"
+            revoked = threads.submit(
+                alice.client.delete,
+                f"/api/v1/business/access/invites/{result['invite_id']}",
+                headers=alice.auth,
+            )
+            assert revoked.result(timeout=2).status_code == 204
+        finally:
+            release.set()
+        assert first.result(timeout=5).status_code == 200
+    assert len(sent) == 1
+    assert alice.post("/access/invitations", body).json()["results"][0]["state"] == "revoked"
+
+
+def test_slow_invitation_outcome_does_not_replace_a_resend(alice, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timedelta, timezone
+    from threading import Event
+
+    waiting, release = Event(), Event()
+    sent = []
+    now = datetime.now(timezone.utc)
+    store = business_access()
+    monkeypatch.setattr(store, "_now", lambda: now)
+
+    def send(**kwargs):
+        sent.append(kwargs["send_number"])
+        if kwargs["send_number"] == 1:
+            waiting.set()
+            assert release.wait(10)
+            raise SMTPDataError(550, b"synthetic transport refusal")
+        return "synthetic-id"
+
+    monkeypatch.setattr("argus.api.business_invite_delivery.send_invite_email", send)
+    body = {
+        "recipients": [
+            {"email": "slow@example.test", "role": "viewer", "command_key": "slow"}
+        ]
+    }
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        first = threads.submit(alice.post, "/access/invitations", body)
+        try:
+            assert waiting.wait(5)
+            listing = threads.submit(alice.get, "/access").result(timeout=2)
+            [invite] = listing.json()["invites"]
+            now += timedelta(seconds=61)
+            resend = threads.submit(alice.post, f"/access/invites/{invite['id']}/resend")
+            assert resend.result(timeout=2).json()["invite_delivery"] == "accepted"
+        finally:
+            release.set()
+        assert first.result(timeout=5).status_code == 200
+    result = alice.post("/access/invitations", body).json()["results"][0]
+    assert result["delivery"] == "accepted"
+    assert sent == [1, 2]
+
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (SMTPAuthenticationError(535, b"synthetic"), "failed"),
+        (SMTPDataError(550, b"synthetic"), "failed"),
+        (SMTPRecipientsRefused({"recipient@example.test": (550, b"synthetic")}), "failed"),
+        (SMTPSenderRefused(550, b"synthetic", "sender@example.test"), "failed"),
+        (ValueError("synthetic"), "failed"),
+        (LookupError("synthetic"), "failed"),
+        (SMTPServerDisconnected("synthetic"), "uncertain"),
+        (TimeoutError("synthetic"), "uncertain"),
+    ],
+)
+def test_invitation_delivery_preserves_transport_outcomes(alice, monkeypatch, error, expected):
+    def send(**kwargs):
+        raise error
+
+    monkeypatch.setattr("argus.api.business_invite_delivery.send_invite_email", send)
+    response = alice.post("/access/invitations", {
+        "recipients": [
+            {"email": "outcome@example.test", "role": "viewer", "command_key": "outcome"}
+        ]
+    })
+    assert response.status_code == 200
+    assert response.json()["results"][0]["delivery"] == expected
+    state = business_access().invitation_command(alice.scope().owner.space_id, alice.person, "outcome")
+    assert state["delivery"] == expected
+
+
+@pytest.mark.parametrize("missing", ["owner", "business"])
+def test_missing_invitation_labels_save_failed_without_sending(alice, monkeypatch, missing):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from argus.api import business_invite_delivery
+
+    store = business_access()
+    space = alice.scope().owner.space_id
+    _, listing = store.give(space, alice.person, "missing@example.test", "viewer", "missing")
+    [invite] = listing.invites
+    if missing == "owner":
+        listing = replace(listing, grants=())
+    else:
+        monkeypatch.setattr(business_invite_delivery, "business_spaces", lambda: None)
+    send = Mock()
+    monkeypatch.setattr(business_invite_delivery, "send_invite_email", send)
+    assert business_invite_delivery.deliver_invite(
+        SimpleNamespace(), listing, invite, space, alice.person
+    ) == "failed"
+    assert store.invitation_command(space, alice.person, "missing")["delivery"] == "failed"
+    send.assert_not_called()
+
+
+def test_invitation_label_lookup_error_preserves_uncertain_claim(alice, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from argus.api import business_invite_delivery
+
+    store = business_access()
+    space = alice.scope().owner.space_id
+    _, listing = store.give(space, alice.person, "lookup@example.test", "viewer", "lookup")
+    [invite] = listing.invites
+
+    def unavailable():
+        raise RuntimeError("synthetic label read failure")
+
+    monkeypatch.setattr(business_invite_delivery, "business_spaces", unavailable)
+    send = Mock()
+    monkeypatch.setattr(business_invite_delivery, "send_invite_email", send)
+    assert business_invite_delivery.deliver_invite(
+        SimpleNamespace(), listing, invite, space, alice.person
+    ) == "uncertain"
+    assert store.invitation_command(space, alice.person, "lookup")["delivery"] == "uncertain"
+    send.assert_not_called()
