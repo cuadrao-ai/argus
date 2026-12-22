@@ -6,7 +6,7 @@ nothing of email while email receiving is off beyond where a file came from."""
 
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 
 import psycopg
 import pytest
@@ -14,6 +14,7 @@ from argus.api import app_setup
 from argus.api.main import app
 from argus.domain.business import authority, transactions
 from argus.domain.db_timing import TimedConnectionPool
+from argus.domain.request_reads import request_reads
 
 from tests import test_business_request_statements_postgres as statements
 from tests.business_list_mix import SCALING_KINDS, seed
@@ -76,7 +77,7 @@ def every_part_reads_for_itself():
             yield tx
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(app_setup, "request_reads", nullcontext)
+        patch.setattr(app_setup, "request_reads", lambda keep: request_reads(keep=False))
         patch.setattr(transactions, "shared_reading", alone)
         patch.setattr(authority, "_still_proven", lambda actor, grant_id: None)
         yield

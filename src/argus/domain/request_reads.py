@@ -33,15 +33,19 @@ class _RequestReads:
         self._facts = None
 
 
-#: Unset outside a request that only reads, so everything else reads each time.
+#: Unset outside a request, so workers read each time.
 _reads: ContextVar[_RequestReads | None] = ContextVar("business_request_reads", default=None)
 
 
 @contextmanager
-def request_reads() -> Iterator[None]:
-    """One request that only reads: ``once`` keeps each fact until it ends."""
+def request_reads(*, keep: bool = True) -> Iterator[None]:
+    """One request that only reads: ``once`` keeps each fact until it ends.
+    One that may write turns ``keep`` off, because the server can start it
+    inside the context of the read before it on the same connection."""
 
     reads = _RequestReads()
+    if not keep:
+        reads.end()
     token = _reads.set(reads)
     try:
         yield
