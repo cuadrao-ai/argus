@@ -75,6 +75,16 @@ def test_every_route_is_the_one_the_framework_resolves_in_the_same_order() -> No
     assert flat == nested
 
 
+def test_only_the_health_check_and_the_framework_pages_skip_the_helper() -> None:
+    skipped = [
+        getattr(route, "path", route)
+        for route in app.routes
+        if getattr(route, "max_body_size", None) is None
+    ]
+    pages = ["/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"]
+    assert skipped == [*pages, "/health"]
+
+
 def test_a_failure_is_logged_and_captured_under_the_full_route(
     monkeypatch: pytest.MonkeyPatch,
     watched: Watched,  # noqa: F811
