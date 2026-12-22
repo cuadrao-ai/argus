@@ -2,9 +2,13 @@
 `awaiting_approval` and `exported` are no stages. A saved view or an old tab
 that still names one keeps the stages that remain."""
 
+from unittest.mock import MagicMock
+
 import pytest
-from argus.domain.business.reporting_preferences import ReportInput
+from argus.domain.business.reporting_preferences import ReportInput, ReportRequestV2
 from argus.domain.business.reporting_query import ReportFilters, ReportRequest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
 
@@ -43,3 +47,37 @@ def test_a_stage_that_is_no_text_is_refused_beside_a_retired_one(
     }
     with pytest.raises(ValidationError):
         TypeAdapter(ReportInput).validate_python(body)
+
+
+@pytest.mark.parametrize(
+    ("body", "read_as"),
+    [
+        ({}, ReportRequest),
+        ({"filters": {"q": "pena"}, "page": 2}, ReportRequest),
+        ({"schema_version": 1}, ReportRequest),
+        ({"schema_version": 2, "sort": "amount_desc"}, ReportRequestV2),
+    ],
+)
+def test_the_report_route_reads_a_body_without_a_version_as_version_one(
+    monkeypatch, body, read_as
+):
+    from argus.api import business_reports
+    from argus.api.business import require_business_person, require_business_surface
+    from argus.api.main import app
+
+    received = []
+
+    def read_report(_authority, _actor, request):  # noqa: ANN001, ANN202
+        received.append(request)
+        raise HTTPException(418)
+
+    monkeypatch.setattr(business_reports, "read_report", read_report)
+    for dependency in (
+        business_reports.require_drafts,
+        require_business_person,
+        require_business_surface,
+    ):
+        monkeypatch.setitem(app.dependency_overrides, dependency, lambda: MagicMock())
+    answer = TestClient(app).post("/api/v1/business/reports/query", json=body)
+    assert answer.status_code == 418, answer.text
+    assert received == [read_as.model_validate(body)]

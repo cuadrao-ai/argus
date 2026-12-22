@@ -17,6 +17,7 @@ from psycopg import Connection
 from pydantic import ValidationError
 
 from argus.api import state as api_state
+from argus.api.body_limits import body_limit, read_body
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.domain.postgres_connection import BorrowedConnection
@@ -64,6 +65,7 @@ IMAGE_UPLOAD_BODY = {
         },
     }
 }
+IMAGE_BODY_BYTES = body_limit(image_rules.MAX_BYTES)
 IMAGE_UPLOAD_REFUSALS = {
     413: {"description": f"`image_too_large`: the picture is over {image_max_mib()}."},
     415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
@@ -210,19 +212,18 @@ async def read_image_upload(request: Request) -> tuple[str, bytes]:
             detail="Upload a JPEG, PNG, WebP or HEIF picture.",
             headers=NO_STORE,
         )
-    content = bytearray()
-    async for chunk in request.stream():
-        if len(content) + len(chunk) > image_rules.MAX_BYTES:
-            raise problem(
-                request,
-                status_code=413,
-                code="image_too_large",
-                title="Picture too large",
-                detail=f"Upload a picture of at most {image_max_mib()}.",
-                headers=NO_STORE,
-            )
-        content.extend(chunk)
-    return media_type, bytes(content)
+
+    def refusal() -> HTTPException:
+        return problem(
+            request,
+            status_code=413,
+            code="image_too_large",
+            title="Picture too large",
+            detail=f"Upload a picture of at most {image_max_mib()}.",
+            headers=NO_STORE,
+        )
+
+    return media_type, await read_body(request, image_rules.MAX_BYTES, refusal)
 
 
 async def image_upload(request: Request) -> tuple[str, bytes] | HTTPException:

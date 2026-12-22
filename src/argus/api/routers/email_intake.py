@@ -9,11 +9,12 @@ from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
+from argus.api.body_limits import body_limit, read_body
 from argus.api.business import (
     BusinessContext,
     manager_only,
@@ -111,7 +112,7 @@ def _problem(request: Request, status: int, code: str, detail: str, context=None
     )
 
 
-@webhook_router.post("", status_code=202)
+@webhook_router.post("", status_code=202, max_body_size=body_limit(MAX_WEBHOOK_BYTES))
 async def receive(
     request: Request,
     runtime: Annotated[EmailCapture, Depends(require_email_receiving)],
@@ -119,19 +120,18 @@ async def receive(
     """Signature checked over the raw bytes before parsing. 202 means the event
     is a durable row; the worker fetches the message later."""
 
-    body = bytearray()
-    async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body) > MAX_WEBHOOK_BYTES:
-            raise _problem(
-                request,
-                413,
-                "email_webhook_too_large",
-                "Webhook body is larger than allowed.",
-            )
+    def refusal() -> HTTPException:
+        return _problem(
+            request,
+            413,
+            "email_webhook_too_large",
+            "Webhook body is larger than allowed.",
+        )
+
+    body = await read_body(request, MAX_WEBHOOK_BYTES, refusal)
     try:
         verify_webhook(
-            bytes(body),
+            body,
             request.headers,
             EmailIntakeSettings().webhook_secret.get_secret_value(),
             time.time(),

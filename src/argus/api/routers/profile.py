@@ -20,6 +20,7 @@ from argus.api.dependencies import (
 )
 from argus.api.documents import NO_STORE
 from argus.api.profile_images import (
+    IMAGE_BODY_BYTES,
     IMAGE_UPLOAD_BODY,
     IMAGE_UPLOAD_REFUSALS,
     image_crop,
@@ -210,7 +211,7 @@ _PHOTO_RESPONSES = {
 
 @router.put(
     "/me/photo", response_model=UserResponse, responses=_PHOTO_RESPONSES,
-    openapi_extra=IMAGE_UPLOAD_BODY,
+    openapi_extra=IMAGE_UPLOAD_BODY, max_body_size=IMAGE_BODY_BYTES,
     description=f"Replace the profile photo with raw picture bytes (at most {image_max_mib()}). "
     f"The server renders a {image_rules.SIZE} px WebP without metadata and returns the GET /me document.",
 )

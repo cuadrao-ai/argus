@@ -11,6 +11,7 @@ from argus.api.business_spaces import business_access
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.profile_images import (
+    IMAGE_BODY_BYTES,
     IMAGE_UPLOAD_BODY,
     IMAGE_UPLOAD_REFUSALS,
     image_crop,
@@ -147,6 +148,7 @@ def profile_response(
         409: {"description": "`business_workspace_stale`: the revision has changed."},
     },
     openapi_extra=IMAGE_UPLOAD_BODY,
+    max_body_size=IMAGE_BODY_BYTES,
 )
 def upload_business_identity(
     request: Request,

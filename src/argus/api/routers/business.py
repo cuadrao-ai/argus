@@ -105,6 +105,7 @@ from argus.api.dependencies import (
     standing_account,
 )
 from argus.api.documents import (
+    DOCUMENT_BODY_BYTES,
     NO_STORE,
     dispatch_preparation,
     document_filename,
@@ -904,6 +905,7 @@ def create_account(
 @router.post(
     "/receipts",
     response_model=ReceiptSummary,
+    max_body_size=DOCUMENT_BODY_BYTES,
     openapi_extra={
         "requestBody": {
             "required": True,

@@ -125,6 +125,10 @@ def app(watched: Watched) -> FastAPI:
     async def raw(request: Request) -> int:
         return sum([len(chunk) async for chunk in request.stream()])
 
+    @app.post("/unread", max_body_size=10)
+    async def unread() -> int:
+        return 1
+
     def fail(request: Request) -> None:
         store_account_context(request, registered_account_context(USER_ID))
         raise ValueError("kaput")
@@ -302,6 +306,18 @@ def test_an_expected_answer_logs_one_line_and_captures_nothing(
     assert watched.access == [f"request method={method} route={route} status={status}"]
     assert len(watched.records) == 1
     assert watched.captured == []
+
+
+def test_the_frameworks_own_refusal_is_worded_by_the_app(
+    app: FastAPI, watched: Watched
+) -> None:
+    named = [("x-request-id", "r1"), ("content-length", "11")]
+    answer = answered(app, "POST", "/unread", named)
+
+    assert (answer.status, answer.all("x-request-id")) == (413, ["r1"])
+    problem = json.loads(answer.body)
+    assert (problem["code"], problem["detail"]) == ("http_error", "Content Too Large")
+    assert watched.access == ["request method=POST route=/unread status=413"]
 
 
 def test_refusals_keep_their_bodies_and_headers(app: FastAPI) -> None:

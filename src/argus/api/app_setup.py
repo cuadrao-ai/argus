@@ -11,12 +11,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic_core import ErrorType
+from starlette.exceptions import HTTPException as FrameworkHTTPException
 
 from argus.api import state as api_state
 from argus.api.age_confirmation import age_confirmation_response_code
 from argus.api.apple_sign_in import AppleCaptureFlagGateMiddleware
+from argus.api.body_limits import keep_answer, own_refusal
 from argus.api.dependencies import (
     RequestIdMiddleware,
+    http_error_body,
     validate_startup_configuration,
     validation_problem_body,
 )
@@ -94,25 +97,21 @@ async def lifespan(app: FastAPI):
             await stop_fiscal(app)
 
 
-async def http_exception_handler(request: Request, exc: HTTPException):  # type: ignore[no-untyped-def]
+async def http_exception_handler(request: Request, exc: FrameworkHTTPException):  # type: ignore[no-untyped-def]
+    exc = own_refusal(request, exc)
     if isinstance(exc.detail, dict) and "code" in exc.detail:
         body = exc.detail
     else:
-        body = {
-            "type": "https://api.argus.app/problems/http-error",
-            "title": "Request Failed",
-            "status": exc.status_code,
-            "detail": str(exc.detail),
-            "code": "http_error",
-            "request_id": request.state.request_id,
-        }
+        body = http_error_body(request, exc.status_code, exc.detail)
 
     origin = request.headers.get("origin")
     headers = dict(exc.headers or {})
     if origin in cors_allow_origins():
         headers["Access-Control-Allow-Origin"] = origin
         headers["Access-Control-Allow-Credentials"] = "true"
-    return JSONResponse(body, status_code=exc.status_code, headers=headers)
+    return keep_answer(
+        request, JSONResponse(body, status_code=exc.status_code, headers=headers)
+    )
 
 
 async def validation_exception_handler(  # type: ignore[no-untyped-def]
@@ -156,7 +155,7 @@ async def validation_exception_handler(  # type: ignore[no-untyped-def]
     if origin in cors_allow_origins():
         headers["Access-Control-Allow-Origin"] = origin
         headers["Access-Control-Allow-Credentials"] = "true"
-    return JSONResponse(body, status_code=422, headers=headers)
+    return keep_answer(request, JSONResponse(body, status_code=422, headers=headers))
 
 
 #: Requests that only read under a method that may write, by method and path.
@@ -210,6 +209,8 @@ def add_core_middleware_and_handlers(app: FastAPI) -> None:
         ],
     )
     app.add_exception_handler(HTTPException, http_exception_handler)
+    # The framework's own 413 is not a ``fastapi.HTTPException``.
+    app.add_exception_handler(413, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     # Last so this wraps every other middleware and sees the final status.
     app.add_middleware(RequestAccessLogMiddleware)

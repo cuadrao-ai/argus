@@ -1,11 +1,21 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Header, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
 from argus.api import documents
+from argus.api.body_limits import refuses_with
 from argus.api.business import BusinessContext, require_business_document_write
 from argus.api.business_drafts import action_problem
 from argus.api.dependencies import problem
@@ -151,9 +161,14 @@ async def separate_parts(
     )
 
 
-@router.post("/{draft_id}/parts", response_model=AddedPart, responses={
+def _too_large(request: Request) -> HTTPException:
+    return documents.document_problem(request, DocumentExtractionError("document_too_large"))
+
+
+@router.post("/{draft_id}/parts", response_model=AddedPart, max_body_size=documents.DOCUMENT_BODY_BYTES, responses={
     415: {"description": "`document_media_type_unsupported`: not one of the workspace receipt_limits.part_media_types."},
 })
+@refuses_with(_too_large)
 async def add_part(
     request: Request,
     response: Response,

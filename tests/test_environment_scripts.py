@@ -236,7 +236,7 @@ def test_only_the_postgres_mode_runs_the_document_worker() -> None:
     dev_script = _source(".github/dev.sh")
 
     assert "poetry run python -m workflows.document_worker &" in qa_script
-    assert qa_script.index("workflows.document_worker") < qa_script.index("fastapi dev")
+    assert qa_script.index("workflows.document_worker") < qa_script.index("uvicorn argus.api.main:app")
     assert "workflows.document_worker" not in dev_script
     assert "Receipt reads: None" in dev_script
 

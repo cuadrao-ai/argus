@@ -18,6 +18,7 @@ from argus.api.account_access import (
     registered_account_context,
     store_account_context,
 )
+from argus.api.body_limits import TOO_LARGE, is_framework_refusal
 from argus.api.browser_cookies import set_browser_cookie
 from argus.api.browser_session import REFRESH_COOKIE_MAX_AGE, renew_browser_token
 from argus.api.request_identity import (
@@ -108,9 +109,20 @@ def validation_problem_body(
     }
 
 
+def http_error_body(request: Request, status: int, detail: object) -> dict[str, Any]:
+    return {
+        "type": "https://api.argus.app/problems/http-error",
+        "title": "Request Failed",
+        "status": status,
+        "detail": str(detail),
+        "code": "http_error",
+        "request_id": request.state.request_id,
+    }
+
+
 class RequestIdMiddleware:
-    """Names each request, and answers an unhandled failure with a problem body.
-    Body parts and response messages pass straight through."""
+    """Names each request, answers an unhandled failure with a problem body, and
+    words the framework's own 413. Everything else passes straight through."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -126,11 +138,17 @@ class RequestIdMiddleware:
             or api_state.store.new_id()
         )
         request.state.request_id = request_id
-        started = False
+        started = replaced = False
 
         async def send_named(message: Message) -> None:
-            nonlocal started
+            nonlocal started, replaced
+            if replaced:
+                return
             if message["type"] == "http.response.start":
+                if is_framework_refusal(message):
+                    await _own_answer(request)(scope, receive, send_named)
+                    replaced = True
+                    return
                 started = True
                 headers = MutableHeaders(scope=message)
                 renewed = getattr(request.state, "renewed_browser_session", None)
@@ -150,6 +168,12 @@ class RequestIdMiddleware:
                 raise
             response = _internal_error(request, request_id, error)
             await response(scope, receive, send_named)
+
+
+def _own_answer(request: Request) -> Response:
+    return getattr(request.state, "answer", None) or JSONResponse(
+        http_error_body(request, 413, TOO_LARGE), status_code=413
+    )
 
 
 def _internal_error(request: Request, request_id: str, error: Exception) -> JSONResponse:

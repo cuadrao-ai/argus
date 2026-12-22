@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
+    Discriminator,
     Field,
     field_validator,
     model_validator,
@@ -273,8 +274,10 @@ RecipeInput = Annotated[
     Field(discriminator="schema_version"),
     BeforeValidator(legacy_version),
 ]
+# Not ``Field(discriminator=...)``: a request body would pick its model before
+# the version is filled in.
 ReportInput = Annotated[
     ReportRequest | ReportRequestV2,
-    Field(discriminator="schema_version"),
+    Discriminator("schema_version"),
     BeforeValidator(legacy_version),
 ]
