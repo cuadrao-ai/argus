@@ -996,8 +996,8 @@ def _retyped_parties(
     facts: BusinessFacts,
     document_type: DocumentType,
 ) -> BusinessFacts:
-    """A type change names the record's other party again by the read's rule,
-    from the draft's newest stored read: a Venta's client, a receipt's issuer.
+    """A type change or the first tax id names the record's other party again by
+    the read's rule, from the draft's newest stored read.
     A name or RNC a person gave stays, and so do the parties of a draft no
     read reaches."""
 

@@ -2,8 +2,9 @@
 
 A receipt is a purchase. A Venta is an invoice the business has already issued.
 A person may name the type when the file is saved. Otherwise the read sets it:
-a document the business itself issued is a Venta. The type stays editable while
-the draft is open. The type gives the printed parties, NCF and ITBIS their
+a document the business itself issued is a Venta, unless its number is of a type
+the buyer issues, which is a purchase. The type stays editable while the draft
+is open. The type gives the printed parties, NCF and ITBIS their
 meaning afterwards: the record's counterparty is the side that is not the
 Business, and ``counterparty`` is the one rule that picks it.
 
@@ -203,10 +204,14 @@ def _seller(
         for side, party in printed.items()
         if stated and normalized_taxpayer_id(party.tax_id) == stated
     ]
+    us = [p for p in printed.values() if own and misread_of(p.tax_id, own)]
+    our_names = {p.name.casefold() for p in us if p.name}
+    # The Business's name again, with no number, is still the Business.
     others = [
         side
         for side, party in printed.items()
-        if not (own and misread_of(party.tax_id, own))
+        if party not in us
+        and (party.tax_id or (party.name or "").casefold() not in our_names)
     ]
     side: Side = "unknown"
     if len(beside) == 1:

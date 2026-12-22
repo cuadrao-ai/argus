@@ -134,6 +134,8 @@ def test_with_no_business_number_the_pair_is_still_one_partys(sold_by, qr):
         ((WE, OWN), (THEY, RNC_SELLER), (OWN, OWN), (None, None)),
         ((WE, OWN), (WE, OWN), None, (None, None)),
         ((WE, OWN), (None, None), None, (None, None)),
+        ((WE, OWN), (WE.upper(), None), (OWN, RNC_SELLER), (None, RNC_SELLER)),
+        ((WE, None), (WE, OWN), None, (None, None)),
         ((THEY, RNC_SELLER), (None, None), None, (THEY, RNC_SELLER)),
     ],
     ids=[
@@ -146,6 +148,8 @@ def test_with_no_business_number_the_pair_is_still_one_partys(sold_by, qr):
         "the QR puts the Business on both sides",
         "no QR and the Business on both sides",
         "no QR and only the Business is printed",
+        "the print repeats the Business's name with no number",
+        "no QR and the print repeats the Business's name with no number",
         "no QR and only the seller is printed",
     ],
 )
