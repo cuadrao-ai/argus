@@ -1,13 +1,8 @@
-/**
- * One rule for both name fields: trim, then measure in code points.
- * `PreferredName` and `DisplayName` in `src/argus/api/schemas.py` state this rule.
- */
+import limits from "@cuadrao/shared/person-name.json";
 
-/** Matches the backend's `PREFERRED_NAME_MAX_LENGTH`. */
-export const PREFERRED_NAME_MAX_LENGTH = 40;
-
-/** Matches the backend's `DISPLAY_NAME_MAX_LENGTH`. */
-export const DISPLAY_NAME_MAX_LENGTH = 60;
+/** One rule for both name fields: trim, then measure in code points. */
+export const PREFERRED_NAME_MAX_LENGTH = limits.preferred_name;
+export const DISPLAY_NAME_MAX_LENGTH = limits.display_name;
 
 /** What actually gets saved. */
 export function normalizeProfileName(value: string): string {

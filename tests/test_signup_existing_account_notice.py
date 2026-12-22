@@ -231,3 +231,41 @@ def test_signup_trims_and_cuts_the_display_name_without_refusing(gateway, sent, 
     response = _signup(email, display_name=raw)
     assert response.status_code == 200
     assert gateway.signup.call_args.kwargs["display_name"] == expected
+
+
+def test_confirmation_send_refusal_logs_reason_without_changing_response(gateway, sent):
+    import json
+
+    from loguru import logger
+
+    email = fake.unique.email()
+    name = fake.name()
+    sensitive_text = f"provider refused for {email}: {name}"
+    gateway.signup.side_effect = [
+        _provider_user(email, existing=False),
+        AuthApiError(sensitive_text, 429, "over_email_send_rate_limit"),
+    ]
+    records = []
+    sink = logger.add(lambda message: records.append(message.record))
+    try:
+        normal = _signup(email, display_name=name)
+        refused = _signup(email, display_name=name)
+    finally:
+        logger.remove(sink)
+    assert refused.status_code == normal.status_code == 200
+    assert refused.content == normal.content
+    assert refused.headers == normal.headers
+    warnings = [record for record in records if record["level"].name == "WARNING" and
+                record["extra"].get("reason") == "over_email_send_rate_limit"]
+    assert len(warnings) == 1
+    assert warnings[0]["extra"] == {
+        "surface": "direct_signup",
+        "reason": "over_email_send_rate_limit",
+        "request_id": "signup-answer-test",
+    }
+    serialized = json.dumps(warnings, default=str)
+    assert email not in serialized
+    assert name not in serialized
+    assert sensitive_text not in serialized
+    assert warnings[0]["exception"] is None
+    assert sent == []

@@ -148,10 +148,11 @@ def test_a_patch_that_omits_it_leaves_it_alone() -> None:
     assert client.get("/api/v1/me").json()["user"]["preferred_name"] == "Alex"
 
 
-def test_an_over_long_name_is_rejected_by_the_api() -> None:
+@pytest.mark.parametrize("padding", ["", "  "])
+def test_an_over_long_name_is_rejected_by_the_api(padding: str) -> None:
     response = _client().patch(
         "/api/v1/me",
-        json={"preferred_name": "x" * (PREFERRED_NAME_MAX_LENGTH + 1)},
+        json={"preferred_name": padding + "x" * (PREFERRED_NAME_MAX_LENGTH + 1) + padding},
     )
 
     assert response.status_code == 422
@@ -239,3 +240,14 @@ def test_long_existing_display_name_does_not_block_read_or_language_change():
     assert saved.status_code == 200
     assert saved.json()["user"]["display_name"] == long_name
     assert saved.json()["user"]["language"] == "es-419"
+
+
+def test_name_limits_match_the_shared_file() -> None:
+    import json
+    from importlib.resources import files
+
+    from argus.api.schemas import DISPLAY_NAME_MAX_LENGTH
+
+    limits = json.loads(files("cuadrao_shared").joinpath("person_name.json").read_text("utf-8"))
+    assert DISPLAY_NAME_MAX_LENGTH == limits["display_name"]
+    assert PREFERRED_NAME_MAX_LENGTH == limits["preferred_name"]

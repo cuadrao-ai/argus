@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from importlib.resources import files
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -54,8 +56,11 @@ class OnboardingState(BaseModel):
     ) = None
 
 
-PREFERRED_NAME_MAX_LENGTH = 40
-DISPLAY_NAME_MAX_LENGTH = 60
+_PERSON_NAME_LIMITS = json.loads(
+    files("cuadrao_shared").joinpath("person_name.json").read_text("utf-8")
+)
+PREFERRED_NAME_MAX_LENGTH: int = _PERSON_NAME_LIMITS["preferred_name"]
+DISPLAY_NAME_MAX_LENGTH: int = _PERSON_NAME_LIMITS["display_name"]
 
 
 def _blank_name_is_no_name(value: Any) -> Any:

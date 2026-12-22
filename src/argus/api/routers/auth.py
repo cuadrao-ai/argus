@@ -201,6 +201,12 @@ def signup(
         return _signup_answer(request, result.get("session"))
     except AuthApiError as error:
         if error.code == "over_email_send_rate_limit":
+            logger.warning(
+                "Signup confirmation email refused: surface={surface} reason={reason} request_id={request_id}",
+                surface="direct_signup",
+                reason=error.code,
+                request_id=request.state.request_id,
+            )
             return _signup_answer(request)
         raise _signup_auth_problem(request, reason="signup_failed") from None
     except HTTPException:
