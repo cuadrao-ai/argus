@@ -162,7 +162,15 @@ describe("Más opened on a row that cannot be used yet", () => {
       assert.ok(focused("second"));
       await page.show({});
       assert.ok(focused("second"));
+    } finally { await page.close(); }
+  });
+
+  test("a person who moves and comes back keeps the focus too", async () => {
+    const page = await menu();
+    try {
+      await page.press("ArrowDown");
       await page.press("ArrowUp");
+      assert.ok(focused("first"));
       await page.show({});
       assert.ok(focused("first"));
     } finally { await page.close(); }

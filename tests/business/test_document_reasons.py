@@ -303,6 +303,8 @@ def test_the_other_party_is_the_first_valid_number_the_qrs_first(
         ("7" + OWN["rnc"], None),
         (None, OWN_MISREAD["rnc"]),
         (None, OWN["rnc"][:8]),
+        (None, THIRD["rnc"]),
+        (None, MISREAD["rnc"]),
     ],
     ids=[
         "cut_end",
@@ -311,27 +313,44 @@ def test_the_other_party_is_the_first_valid_number_the_qrs_first(
         "digit_before",
         "named_twice",
         "named_twice_cut",
+        "another_party_named_twice",
+        "another_party_named_twice_misread",
     ],
 )
 def test_the_business_name_never_stands_beside_another_number(
     beside, across, document_type, side, reason
 ):
-    """The QR names somebody else where the print names the Business: beside its
-    number as a read cut it, or again with no number."""
+    """The QR names one party where the print names another: beside its number
+    as a read gave it, or with no number and that number across the document."""
 
     sides = {
         "issuer": (None, across),
         "buyer": (None, across),
         side: (OTHER["rnc"], beside),
     }
-    names = ("Negocio SRL", "NEGOCIO SRL" if across else "Comprador")
+    names = ("Colmado José SRL", "COLMADO JOSE SRL" if across else "Comprador")
     if side == "buyer" and not across:
-        names = ("Emisor", "Negocio SRL")
+        names = ("Emisor", "Colmado José SRL")
     found = _judged(
         document_type, _code("B01"), **sides, own=OWN["rnc"], qr=True, names=names
     )
 
     assert found == SideProblem(reason, Party(None, OTHER["rnc"]))
+
+
+@pytest.mark.parametrize("across", [OTHER["rnc"], None])
+def test_a_name_printed_twice_stays_when_no_number_beside_it_is_another(across):
+    issuer, buyer = (None, across), (OTHER["rnc"], None)
+    found = _judged(
+        "recibo",
+        _code("B01"),
+        issuer,
+        buyer,
+        own=OWN["rnc"],
+        qr=True,
+        names=("COLMADO JOSE SRL", "Colmado José SRL"),
+    )
+    assert found.party == Party("Colmado José SRL", OTHER["rnc"])
 
 
 @pytest.mark.parametrize(

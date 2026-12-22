@@ -31,6 +31,7 @@ from argus.domain.business.fiscal_identity import (
     taxpayer_id_validity,
 )
 from argus.domain.business.rnc_registry import UnknownRncRegistry
+from argus.domain.financial_search import fold
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -217,16 +218,6 @@ def counterparty(
     return Counterparty("issuer", issuer.name)
 
 
-def _printed_as_us(printed: tuple[Party, Party], own: str | None) -> list[Party]:
-    """The printed parties that are the Business: the ones with its number, as
-    a read can give it, and its name again with no number."""
-
-    numbered = [p for p in printed if own and misread_of(p.tax_id, own)]
-    names = {p.name.casefold() for p in numbered if p.name}
-    named = [p for p in printed if p.name and p.name.casefold() in names]
-    return numbered + [p for p in named if not p.tax_id]
-
-
 def _seller(
     issuer: Party, buyer: Party, qr: DgiiQr | None, own: str | None
 ) -> Counterparty:
@@ -244,8 +235,15 @@ def _seller(
         for side, party in printed.items()
         if stated and normalized_taxpayer_id(party.tax_id) == stated
     ]
-    us = _printed_as_us((issuer, buyer), own)
-    others = [side for side, party in printed.items() if party not in us]
+    us = [p for p in printed.values() if own and misread_of(p.tax_id, own)]
+    our_names = {p.name.casefold() for p in us if p.name}
+    # The Business's name again, with no number, is still the Business.
+    others = [
+        side
+        for side, party in printed.items()
+        if party not in us
+        and (party.tax_id or (party.name or "").casefold() not in our_names)
+    ]
     side: Side = "unknown"
     if len(beside) == 1:
         [side] = beside
@@ -359,15 +357,18 @@ def _somebody_else(
     own: str,
 ) -> SideProblem | None:
     """Who is on ``party``'s side in the Business's place. The name and the
-    number are one party's: a name printed beside another number, or that is
-    the Business's, is left out."""
+    number are one party's: a name that the document prints beside another
+    number, on either side, is left out."""
 
     tax_id = _other_number(numbers, own)
     if tax_id is None:
         return None
-    unnumbered = not party.tax_id and party not in _printed_as_us(printed, own)
-    named = numbers[1] == tax_id or unnumbered
-    return SideProblem(reason, Party(party.name if named else None, tax_id))
+    name = party.name
+    if name and numbers[1] != tax_id:
+        beside = (p.tax_id for p in printed if p.name and fold(p.name) == fold(name))
+        if any(n and normalized_taxpayer_id(n) != tax_id for n in beside):
+            name = None
+    return SideProblem(reason, Party(name, tax_id))
 
 
 def qr_counterparty_tax_id(qr: DgiiQr | None, side: Side) -> str | None:
