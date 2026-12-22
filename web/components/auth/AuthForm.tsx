@@ -18,7 +18,7 @@ import {
   resendSignupEmail,
   type EmailResendAcceptance,
   normalizeEmailOtp,
-  verifyEmailOtp,
+  confirmSignupEmail,
 } from "@/lib/email-otp";
 import { blockingErrorBannerClass } from "@/lib/failure-treatment";
 import { InviteOnlyNotice } from "./InviteOnlyNotice";
@@ -46,7 +46,7 @@ type AuthFormProps = {
   onSubmit: (
     submission: AuthFormSubmission,
   ) => Promise<AuthFormSubmissionResult | void>;
-  onConfirmEmailCode?: (input: { email: string; code: string }) => Promise<void>;
+  onConfirmEmailCode?: (input: { email: string; code: string; password: string }) => Promise<void>;
   onEmailConfirmed?: (input: { signal: AbortSignal }) => void | Promise<void>;
   onResendEmailCode?: (input: { email: string }) => Promise<EmailResendAcceptance | void>;
 };
@@ -386,9 +386,9 @@ export default function AuthForm({
         const token = normalizeEmailOtp(confirmationCode);
         if (!token) throw new EmailOtpRejectedError();
         if (onConfirmEmailCode) {
-          await onConfirmEmailCode({ email: email.trim(), code: token });
+          await onConfirmEmailCode({ email: email.trim(), code: token, password });
         } else {
-          await verifyEmailOtp({ email: email.trim(), token, type: "signup" });
+          await confirmSignupEmail({ email: email.trim(), code: token, password }, { signal });
         }
         if (signal.aborted) return;
         setConfirmationStatus("verified");

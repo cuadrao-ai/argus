@@ -520,7 +520,8 @@ def test_a_refused_sign_in_hides_the_database_steps_too() -> None:
     assert server_timing_header(ran, 2.0, steps=False) == "auth;dur=2.0, app;dur=0.0"
 
 
-@pytest.mark.parametrize("path", ["/api/v1/auth/signup", "/api/v1/auth/login",
+@pytest.mark.parametrize("path", ["/api/v1/auth/signup", "/api/v1/auth/signup/confirm",
+                                   "/api/v1/auth/login",
                                    "/api/v1/auth/logout", "/api/v1/auth/access-requests"])
 def test_auth_entry_responses_omit_only_the_timing_header(monkeypatch, path):
     _patch_clock(monkeypatch, 1.0, 1.125)

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from typing import Literal
+import asyncio
+from typing import Any, Literal
 
+from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
@@ -24,20 +26,30 @@ from argus.api.schemas import (
     AccessRequestAccepted,
     AccessRequestCreate,
     LoginRequest,
+    SignupConfirmationRequest,
     SignupRequest,
     User,
 )
 from argus.domain.brand import BRAND_NAME
 from argus.domain.existing_account_email import send_existing_account_notice
 from argus.domain.login_browser_check import CaptchaVerificationError
+from argus.domain.signup_confirmation import (
+    CONFIRMATION_TIMEOUT_SECONDS,
+    SignupConfirmationError,
+    complete_signup_confirmation,
+    confirmation_unavailable,
+    refused_code,
+    work_deadline,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
 AUTH_LOGIN_ATTEMPT_LIMIT = 8
 AUTH_SIGNUP_ATTEMPT_LIMIT = 5
+AUTH_SIGNUP_CONFIRM_ATTEMPT_LIMIT = 8
 AUTH_ACCESS_REQUEST_ATTEMPT_LIMIT = 5
 _AUTH_ATTEMPT_WINDOW_SECONDS = 10 * 60
-_AuthAction = Literal["login", "signup", "access_request"]
+_AuthAction = Literal["login", "signup", "signup_confirm", "access_request"]
 _AUTH_ATTEMPT_LIMITER = SlidingWindowLimiter()
 
 
@@ -121,6 +133,7 @@ def _enforce_auth_attempt_limit(
     limits = {
         "login": AUTH_LOGIN_ATTEMPT_LIMIT,
         "signup": AUTH_SIGNUP_ATTEMPT_LIMIT,
+        "signup_confirm": AUTH_SIGNUP_CONFIRM_ATTEMPT_LIMIT,
         "access_request": AUTH_ACCESS_REQUEST_ATTEMPT_LIMIT,
     }
     limit = limits[action]
@@ -213,6 +226,62 @@ def signup(
         raise
     except Exception:
         raise _signup_auth_problem(request, reason="signup_failed") from None
+
+
+@router.post(
+    "/auth/signup/confirm",
+    openapi_extra={"security": []},
+    responses={
+        400: _openapi_error_response("Confirmation refused."),
+        429: _openapi_error_response("Too many authentication attempts."),
+        503: _openapi_error_response("Confirmation temporarily unavailable."),
+    },
+)
+async def confirm_signup(request: Request, body: SignupConfirmationRequest) -> JSONResponse:
+    _enforce_browser_auth_origin(request)
+    _enforce_auth_attempt_limit(request, action="signup_confirm", email=body.email)
+    gateway = api_state.supabase_gateway
+    deadline = asyncio.get_running_loop().time() + CONFIRMATION_TIMEOUT_SECONDS
+
+    async def confirm() -> dict[str, Any]:
+        if gateway is None:
+            raise confirmation_unavailable()
+        try:
+            async with asyncio.timeout_at(work_deadline(deadline)):
+                allowed = await to_thread.run_sync(
+                    lambda: permanent_account_access_allowed(
+                        gateway, body.email, business_access()
+                    ),
+                    abandon_on_cancel=True,
+                )
+        except Exception:
+            raise confirmation_unavailable() from None
+        if not allowed:
+            raise refused_code()
+        try:
+            return await complete_signup_confirmation(
+                gateway, email=body.email, code=body.code,
+                password=body.password, deadline=deadline,
+            )
+        except SignupConfirmationError:
+            raise
+        except Exception:
+            raise confirmation_unavailable() from None
+
+    try:
+        return auth_response(request, await confirm())
+    except SignupConfirmationError as error:
+        if error.status == 429:
+            raise problem(
+                request, status_code=429, code="too_many_requests",
+                title="Too Many Requests",
+                detail="Too many authentication attempts. Please wait before trying again.",
+                headers={"Retry-After": error.retry_after} if error.retry_after else None,
+            ) from None
+        raise problem(
+            request, status_code=error.status, code=error.code,
+            title="Signup Failed", detail="Signup failed. Please try again.",
+        ) from None
 
 
 @router.post(

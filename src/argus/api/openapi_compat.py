@@ -74,7 +74,7 @@ _AUTH_SESSION_UNAVAILABLE_COMPONENT = {
 _SERVER_TIMING_HEADER = {
     "description": (
         "On every response except `GET /health` and POST requests to `/auth/signup`, "
-        "`/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, "
+        "`/auth/signup/confirm`, `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, "
         f"nothing else: `{AUTH}` is the sign-in check, with "
         + ", ".join(f"`{step}`" for step in AUTH_STEPS)
         + f" for the steps that ran; `{APP}` is the time to the response "

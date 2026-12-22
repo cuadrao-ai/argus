@@ -31,15 +31,15 @@ const account = { id: "user-1", email: "ada@example.com", language: "es-419", lo
 
 mock.module("@/lib/supabase-client", () => ({
   getSupabaseClient: () => ({
-    auth: {
-      verifyOtp: async () => { await verifyGate.promise; return { data: { user: account, session: {} }, error: null }; },
-    },
+    auth: {},
+
   }),
 }));
 const realApi = await import("@/lib/argus-api");
 mock.module("@/lib/argus-api", () => ({
   ...realApi,
   signupWithEmail: async () => ({ response: { user: account, session: null }, needsEmailConfirmation: true }),
+  confirmSignupWithEmail: async () => { await verifyGate.promise; return { session: { access_token: "synthetic", refresh_token: "synthetic" } }; },
   patchMe: async () => { await patchGate.promise; return { user: account }; },
 }));
 

@@ -22,6 +22,7 @@ HEALTH_ROUTE = "/health"
 _TIMING_EXCLUDED_ROUTES = frozenset({
     HEALTH_ROUTE,
     "/api/v1/auth/signup",
+    "/api/v1/auth/signup/confirm",
     "/api/v1/auth/login",
     "/api/v1/auth/logout",
     "/api/v1/auth/access-requests",

@@ -253,3 +253,178 @@ def test_password_login_restores_session_and_profile(monkeypatch: pytest.MonkeyP
                 assert response.json()["user"]["email"] == email
     finally:
         gateway.delete_auth_user(user_id)
+
+
+@pytest.mark.parametrize("attempt", ["repeat", "same_password", "first"])
+def test_signup_confirmation_uses_the_password_from_the_current_attempt(
+    monkeypatch: pytest.MonkeyPatch, attempt: str
+) -> None:
+    auth_router.reset_auth_attempt_limiter_for_tests()
+    monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
+    monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
+    monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
+    gateway = _gateway()
+    email = f"signup-confirmation-{secrets.token_hex(6)}@example.test"
+    current_password = f"Current-{secrets.token_urlsafe(18)}"
+    previous_password = current_password if attempt == "same_password" else f"Previous-{secrets.token_urlsafe(18)}"
+    user_id: str | None = None
+    prior_sessions = []
+    try:
+        if attempt != "first":
+            created = gateway.client.auth.admin.create_user(
+                {"email": email, "password": previous_password, "email_confirm": False}
+            )
+            assert created.user is not None
+            user_id = str(created.user.id)
+            assert created.user.email_confirmed_at is None
+        link = gateway.client.auth.admin.generate_link(
+            {"type": "signup", "email": email, "password": current_password}
+        )
+        if user_id is not None:
+            assert str(link.user.id) == user_id
+        user_id = str(link.user.id)
+        code = link.properties.email_otp
+        assert code
+        if attempt == "repeat":
+            factory = gateway.signup_confirmation_factory
+            assert factory is not None
+
+            async def open_prior_session(response):
+                if response.request.url.path.endswith("/verify") and response.is_success:
+                    await response.aread()
+                    prior_sessions.append(response.json())
+                    async with httpx.AsyncClient(
+                        base_url=LOCAL_URL, headers={"apikey": LOCAL_ANON_KEY}, timeout=10
+                    ) as local:
+                        earlier = await local.post(
+                            "/auth/v1/token", params={"grant_type": "password"},
+                            json={"email": email, "password": previous_password},
+                        )
+                        assert earlier.status_code == 200
+                        prior_sessions.append(earlier.json())
+
+            def capture(privileged):
+                client = factory(privileged)
+                if not privileged:
+                    client.event_hooks["response"].append(open_prior_session)
+                return client
+
+            gateway.signup_confirmation_factory = capture
+        with (
+            patch.object(api_state, "supabase_gateway", gateway),
+            patch.object(api_state, "DATABASE_URL", LOCAL_DATABASE_URL),
+            TestClient(app, base_url="http://localhost:3000") as browser,
+            httpx.Client(base_url=LOCAL_URL, headers={"apikey": LOCAL_ANON_KEY}, timeout=10) as local,
+        ):
+            confirmed = browser.post(
+                "/api/v1/auth/signup/confirm",
+                json={"email": email, "code": code, "password": current_password},
+            )
+            assert confirmed.status_code == 200
+            assert confirmed.json()["user"]["id"] == user_id
+            assert browser.cookies["sb-auth-token"]
+            assert browser.cookies["sb-refresh-token"]
+            assert browser.get("/api/v1/auth/session").status_code == 200
+            current = local.post(
+                "/auth/v1/token", params={"grant_type": "password"},
+                json={"email": email, "password": current_password},
+            )
+            assert current.status_code == 200
+            if attempt == "repeat":
+                previous = local.post(
+                    "/auth/v1/token", params={"grant_type": "password"},
+                    json={"email": email, "password": previous_password},
+                )
+                assert (current.status_code, previous.status_code) == (200, 400)
+                assert len(prior_sessions) == 2
+                for session in prior_sessions:
+                    refresh = local.post(
+                        "/auth/v1/token", params={"grant_type": "refresh_token"},
+                        json={"refresh_token": session["refresh_token"]},
+                    )
+                    assert refresh.status_code == 400
+                    ended = browser.get(
+                        "/api/v1/auth/session",
+                        headers={"Authorization": f"Bearer {session['access_token']}"},
+                    )
+                    assert ended.status_code == 401
+            used = browser.post(
+                "/api/v1/auth/signup/confirm",
+                json={"email": email, "code": code, "password": previous_password},
+            )
+            assert used.status_code == 400
+            assert used.json()["code"] == "otp_expired"
+    finally:
+        if user_id is not None:
+            gateway.delete_auth_user(user_id)
+
+
+@pytest.mark.parametrize("kind", ["magiclink", "recovery", "wrong", "expired", "missing"])
+def test_other_or_invalid_codes_cannot_change_a_password(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    auth_router.reset_auth_attempt_limiter_for_tests()
+    monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
+    monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
+    monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
+    gateway = _gateway()
+    email = f"signup-other-code-{secrets.token_hex(6)}@example.test"
+    original = f"Original-{secrets.token_urlsafe(18)}"
+    replacement = f"Replacement-{secrets.token_urlsafe(18)}"
+    user_id = None
+    code = "00000000"
+    try:
+        if kind != "missing":
+            if kind in ("magiclink", "recovery"):
+                created = gateway.client.auth.admin.create_user(
+                    {"email": email, "password": original, "email_confirm": True}
+                )
+                assert created.user is not None
+                user_id = str(created.user.id)
+                link = gateway.client.auth.admin.generate_link({"type": kind, "email": email})
+            else:
+                link = gateway.client.auth.admin.generate_link(
+                    {"type": "signup", "email": email, "password": original}
+                )
+                user_id = str(link.user.id)
+            code = link.properties.email_otp
+            if kind == "wrong":
+                code = "0" * len(code) if code != "0" * len(code) else "1" * len(code)
+            if kind == "expired":
+                with psycopg.connect(LOCAL_DATABASE_URL) as db:
+                    db.execute(
+                        "update auth.users set confirmation_sent_at=now()-interval '61 seconds' where id=%s",
+                        (user_id,),
+                    )
+        with (
+            patch.object(api_state, "supabase_gateway", gateway),
+            patch.object(api_state, "DATABASE_URL", LOCAL_DATABASE_URL),
+            TestClient(app, base_url="http://localhost:3000") as browser,
+            httpx.Client(base_url=LOCAL_URL, headers={"apikey": LOCAL_ANON_KEY}, timeout=10) as local,
+        ):
+            refused = browser.post(
+                "/api/v1/auth/signup/confirm",
+                json={"email": email, "code": code, "password": replacement},
+            )
+            assert refused.status_code == 400
+            assert refused.json()["code"] == "otp_expired"
+            assert not refused.cookies
+            if kind in ("wrong", "expired"):
+                assert user_id is not None
+                confirmed = gateway.client.auth.admin.update_user_by_id(
+                    user_id, {"email_confirm": True}
+                )
+                assert confirmed.user is not None
+                assert confirmed.user.email_confirmed_at is not None
+            current = local.post(
+                "/auth/v1/token", params={"grant_type": "password"},
+                json={"email": email, "password": replacement},
+            )
+            assert current.status_code == 400
+            if kind != "missing":
+                previous = local.post(
+                    "/auth/v1/token", params={"grant_type": "password"},
+                    json={"email": email, "password": original},
+                )
+                assert previous.status_code == 200
+    finally:
+        if user_id is not None:
+            gateway.delete_auth_user(user_id)

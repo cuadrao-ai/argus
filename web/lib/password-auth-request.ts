@@ -16,10 +16,20 @@ export async function postPasswordAuth<T>(
   path: string,
   body: unknown,
   timeoutMs = PASSWORD_AUTH_REQUEST_TIMEOUT_MS,
+  callerSignal?: AbortSignal,
 ): Promise<T> {
+  callerSignal?.throwIfAborted();
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let abortFromCaller: (() => void) | undefined;
   const deadline = new Promise<never>((_, reject) => {
+    if (callerSignal) {
+      abortFromCaller = () => {
+        controller.abort(callerSignal.reason);
+        reject(controller.signal.reason);
+      };
+      callerSignal.addEventListener("abort", abortFromCaller, { once: true });
+    }
     timer = setTimeout(() => {
       controller.abort();
       reject(stalledBrowserCheck());
@@ -32,6 +42,7 @@ export async function postPasswordAuth<T>(
   }).then(
     (value) => value,
     (error: unknown) => {
+      callerSignal?.throwIfAborted();
       throw isStalledPasswordRequest(error) ? stalledBrowserCheck() : error;
     },
   );
@@ -41,5 +52,6 @@ export async function postPasswordAuth<T>(
     return await Promise.race([request, deadline]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    if (abortFromCaller) callerSignal?.removeEventListener("abort", abortFromCaller);
   }
 }
