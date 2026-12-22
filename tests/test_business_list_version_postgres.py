@@ -424,6 +424,14 @@ def _account_archived(db: Connection, space: str, users, faker) -> None:
     )
 
 
+def _numbered(db: Connection, space: str, users, faker) -> None:
+    db.execute(
+        "update public.spaces set business_rnc = %s, business_tax_id_type = 'rnc'"
+        " where id = %s",
+        (business_rnc(), space),
+    )
+
+
 @pytest.mark.parametrize(
     ("before", "write"),
     [
@@ -434,6 +442,7 @@ def _account_archived(db: Connection, space: str, users, faker) -> None:
         (_member, _email_changed),
         (None, _account),
         (_account, _account_archived),
+        (None, _numbered),
     ],
     ids=[
         "a member added",
@@ -443,6 +452,7 @@ def _account_archived(db: Connection, space: str, users, faker) -> None:
         "a member's email changed",
         "a Business account added",
         "a Business account archived",
+        "the Business's number set",
     ],
 )
 def test_who_and_what_the_rows_name_moves_the_version_at_one_instant(

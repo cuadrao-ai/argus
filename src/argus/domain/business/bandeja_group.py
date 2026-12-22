@@ -29,9 +29,15 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, get_args
 
-from argus.domain.business.document_type import SALE, DocumentType, direction
+from argus.domain.business.document_type import (
+    SALE,
+    DocumentType,
+    SideProblem,
+    SideReason,
+    direction,
+)
 from argus.domain.business.fiscal_identity import (
     FILER_TAX_ID_LENGTH,
     client_required,
@@ -68,6 +74,7 @@ ListoGap = Literal[
     "reading",
     "not_read",
     "duplicate",
+    SideReason,
     "credit_note",
     "missing_merchant",
     "missing_client",
@@ -126,7 +133,8 @@ READ_HELD: frozenset[Attention] = frozenset({"read_budget_day", "read_budget_mon
 class DraftStanding:
     """What the rule reads of one open draft. ``sender`` is the email standing,
     None for a receipt that did not come by email. ``upload_year`` is the
-    year its first source arrived."""
+    year its first source arrived. ``side`` is why the document is not this
+    Business's, or not of its saved type (``document_type.side_problem``)."""
 
     draft_id: str
     version: int
@@ -141,6 +149,7 @@ class DraftStanding:
     flags: tuple[ReviewFlag, ...]
     sender: str | None = None
     upload_year: int | None = None
+    side: SideProblem | None = None
 
 
 def _fiscal(draft: DraftStanding) -> FiscalFacts:
@@ -185,6 +194,10 @@ def _flagged(draft: DraftStanding, code: str) -> bool:
 #: one problem is one gap.
 _FLAGS_NAMED = frozenset({"rnc_check_digit", "ncf_malformed"})
 _BLOCKERS_NAMED = frozenset({"possible_duplicate"})
+
+
+def _side(reason: SideReason) -> Callable[[DraftStanding], bool]:
+    return lambda draft: draft.side is not None and draft.side.reason == reason
 
 
 def _other_flag(draft: DraftStanding) -> bool:
@@ -268,6 +281,8 @@ RULE: tuple[Gap, ...] = (
     Gap("duplicate", False, lambda draft: "possible_duplicate" in draft.blockers),
     Gap("duplicate", False, lambda draft: draft.repeated == "recorded"),
     Gap("duplicate", True, lambda draft: draft.repeated == "open"),
+    # At most one of these five finds a record.
+    *(Gap(reason, True, _side(reason)) for reason in get_args(SideReason)),
     Gap("credit_note", True, lambda draft: draft.credit_note),
     Gap("missing_merchant", True, lambda draft: not _sale(draft) and _lacks_party(draft)),
     Gap("missing_client", True, lambda draft: _sale(draft) and _lacks_party(draft)),

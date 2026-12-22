@@ -142,6 +142,8 @@ export function useReceiptMarksActions({ dossier, busy = false, onBusyChange, on
   return { disabled, run, problem, retry, togglePersonal: (next: boolean) => once(markPersonal, next), toggle606: (next: boolean) => once(decide606, next), toggleSale: (next: boolean) => once(markSale, next) };
 }
 
+/** The Venta row of Más, for a reason that says the type is wrong. */
+export const SALE_ROW = "receipt-mark-sale";
 type MarksActions = ReturnType<typeof useReceiptMarksActions>;
 
 function MarksProblemLine({ actions, bare }: { actions: MarksActions; bare?: boolean }) {
@@ -168,7 +170,7 @@ export function ReceiptMarksMenu({ dossier, actions, canRetype, disabled }: {
     {personal && dossier.fiscal_question_applies === true ? (
       <MenuCheckItem icon={ReceiptText} testId="receipt-606" label={sale ? t("business.marks.include_607") : t("business.marks.include_606", "Include in the 606")} checked={dossier.include_606 === true} disabled={disabled || !canPrepare || !dossier.fiscal_inclusion_available} onChange={actions.toggle606} />
     ) : null}
-    {canRetype ? <MenuCheckItem icon={ArrowRightLeft} testId="receipt-mark-sale" label={t("business.intake.type_venta")} hint={sale ? t("business.marks.sale_help_on") : t("business.marks.sale_help_off")} checked={sale} disabled={disabled} onChange={next => { closeMenu(); return actions.toggleSale(next); }} /> : null}
+    {canRetype ? <MenuCheckItem icon={ArrowRightLeft} testId={SALE_ROW} label={t("business.intake.type_venta")} hint={sale ? t("business.marks.sale_help_on") : t("business.marks.sale_help_off")} checked={sale} disabled={disabled} onChange={next => { closeMenu(); return actions.toggleSale(next); }} /> : null}
     <MarksProblemLine actions={actions} bare />
   </>;
 }

@@ -967,12 +967,15 @@ def test_the_first_business_rnc_leaves_a_named_type_as_named(web) -> None:  # no
     in_review = _upload(web, OWN_RNC)["draft_id"]
     named = _review(web, in_review, {"document_type": "recibo"})
     assert named.status_code == 200, named.text
-    before = [_dossier(web, draft) for draft in (at_upload, in_review)]
-    assert [_typed(view) for view in before] == [("recibo", False, True)] * 2
+    before = [_as_saved(_dossier(web, draft)) for draft in (at_upload, in_review)]
+    assert [saved[0] for saved in before] == [("recibo", False, True)] * 2
 
     _own_rnc(web, OWN_RNC)
 
-    assert [_dossier(web, draft) for draft in (at_upload, in_review)] == before
+    after = [_dossier(web, draft) for draft in (at_upload, in_review)]
+    assert [_as_saved(view) for view in after] == before
+    # The document still says who issued it, so each asks for a look.
+    assert all("looks_like_sale" in view["listo_gaps"] for view in after)
 
 
 def test_the_first_business_rnc_leaves_an_approved_record_as_it_is(web) -> None:  # noqa: ANN001
@@ -999,12 +1002,12 @@ def test_a_changed_business_rnc_types_no_open_draft_again(web) -> None:  # noqa:
     earlier = business_rnc()
     _own_rnc(web, earlier)
     draft = _upload(web, OWN_RNC)["draft_id"]
-    before = _dossier(web, draft)
-    assert _typed(before) == ("recibo", True, True)
+    before = _as_saved(_dossier(web, draft))
+    assert before[0] == ("recibo", True, True)
 
     _own_rnc(web, OWN_RNC, previous=earlier)
 
-    assert _dossier(web, draft) == before
+    assert _as_saved(_dossier(web, draft)) == before
 
 
 def test_a_draft_the_recheck_cannot_move_does_not_block_the_business_rnc(
@@ -1015,7 +1018,7 @@ def test_a_draft_the_recheck_cannot_move_does_not_block_the_business_rnc(
     from argus.domain.business.authority import ActionError
 
     draft = _upload(web, OWN_RNC)["draft_id"]
-    before = _dossier(web, draft)
+    before = _as_saved(_dossier(web, draft))
 
     def refuse(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
         raise ActionError("invalid_input", "activity_kind_unsupported")
@@ -1025,7 +1028,7 @@ def test_a_draft_the_recheck_cannot_move_does_not_block_the_business_rnc(
 
     profile = web.client.get(f"{API}/business/fiscal-profile", headers=web.alice.headers)
     assert profile.json()["tax_id"] == {"type": "rnc", "value": OWN_RNC}
-    assert _dossier(web, draft) == before
+    assert _as_saved(_dossier(web, draft)) == before
 
 @pytest.mark.parametrize("code", ["B11", "B13"])
 def test_buyer_issued_unnamed_document_is_a_purchase_in_the_dossier(web, code):  # noqa: ANN001

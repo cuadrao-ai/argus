@@ -56,6 +56,9 @@ class ActionContext:
     business_role: BusinessRole = BusinessRole.OWNER
     #: The Business's country, as its spaces row says.
     country: str = DEFAULT_COUNTRY
+    #: The Business's RNC or cédula when its access was proved. A transaction
+    #: that then writes the number reads it with ``mutations.business_tax_id``.
+    business_tax_id: str | None = None
 
     @property
     def is_current_owner(self) -> bool:
@@ -229,6 +232,7 @@ def _authorization(actor: TrustedActor, grant_id: UUID | None, row: dict) -> Aut
         row["current_owner_id"],
         BusinessRole(row["business_role"]),
         row["country"],
+        row["business_rnc"],
     )
     permissions = context.permissions
     proof = Authorization(

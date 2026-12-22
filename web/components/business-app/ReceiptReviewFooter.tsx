@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { ChevronDown, Ellipsis, Info, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
@@ -49,9 +49,13 @@ const CloseMenu = createContext<() => void>(() => undefined);
 /** Closes Más from one of its rows: a change that moves the whole form says so in a toast, with the menu out of the way. */
 export const useCloseMoreMenu = () => useContext(CloseMenu);
 
+/** Opens Más from elsewhere on the record, with focus on the row that has this test id, as soon as it can be used. */
+export type MoreMenuHandle = { open: (row: string) => void };
+
+const usableRows = (menu: HTMLElement | null) => [...menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? []];
 /** Arrow keys, Home and End walk the rows that can be used; the walk wraps. */
 function walkRows(event: KeyboardEvent<HTMLDivElement>) {
-  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)')];
+  const rows = usableRows(event.currentTarget);
   const at = rows.indexOf(document.activeElement as HTMLElement);
   const moves: Record<string, number | undefined> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 };
   const next = moves[event.key];
@@ -69,9 +73,12 @@ function walkRows(event: KeyboardEvent<HTMLDivElement>) {
  * of hanging off the trigger past the screen's edge. Más sits at the footer's left, so
  * its panel opens from the trigger's left edge.
  */
-export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
+export function ReceiptMoreMenu({ groups, ref }: { groups: ReactNode[]; ref?: Ref<MoreMenuHandle> }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  /** The row Más was opened for, and where the focus waits for it. */
+  const wanted = useRef<{ row: string; from: Element | null } | null>(null);
+  useImperativeHandle(ref, () => ({ open: (row) => { wanted.current = { row, from: document.activeElement }; setOpen(true); } }));
   const host = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -81,9 +88,21 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
   usePopover(host, open, (escape) => escape ? close() : setOpen(false));
   useEffect(() => {
     if (!open) return undefined;
-    panel.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();
+    usableRows(panel.current)[0]?.focus();
+    if (wanted.current) wanted.current.from = document.activeElement;
+    return () => { wanted.current = null; };
   }, [open]);
-  const shown = groups.filter(Boolean);
+  // Every render: a row can be disabled until the record finishes loading. A person who moves the focus first keeps it.
+  useEffect(() => {
+    if (!open || !wanted.current) return;
+    const { row, from } = wanted.current;
+    const moved = document.activeElement !== from && document.activeElement !== document.body;
+    const target = usableRows(panel.current).find((item) => item.dataset.testid === row);
+    if (!moved) target?.focus();
+    if (moved || target) wanted.current = null;
+  });
+  // Each group keeps its own key: one that joins above the others must not rebuild their rows, which hold the focus.
+  const shown = Children.toArray(groups);
   return (
     <CloseMenu.Provider value={close}><div
       ref={host}
@@ -95,8 +114,8 @@ export function ReceiptMoreMenu({ groups }: { groups: ReactNode[] }) {
         <Ellipsis className="h-5 w-5 tablet:hidden" aria-hidden="true" />
         <ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none max-tablet:hidden ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
-      <div ref={panel} popover="manual" data-floating-layer="" id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={walkRows} className="w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
-        {shown.map((group, index) => <Fragment key={index}>{index ? <div role="separator" className="my-1.5 h-px bg-[#DCE0DA] dark:bg-white/10" /> : null}{group}</Fragment>)}
+      <div ref={panel} popover="manual" data-floating-layer="" id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={(event) => { wanted.current = null; walkRows(event); }} className="w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
+        {shown.map((group, index) => <Fragment key={isValidElement(group) ? group.key : index}>{index ? <div role="separator" className="my-1.5 h-px bg-[#DCE0DA] dark:bg-white/10" /> : null}{group}</Fragment>)}
       </div>
     </div></CloseMenu.Provider>
   );

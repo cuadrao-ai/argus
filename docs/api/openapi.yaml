@@ -9644,6 +9644,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -9700,6 +9705,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -9769,6 +9779,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -9900,6 +9915,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -9990,6 +10010,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -10898,6 +10923,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -10937,6 +10967,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -13007,6 +13042,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -13046,6 +13086,11 @@ components:
             - other
             - reading
             - not_read
+            - made_out_to_other
+            - issued_by_other
+            - looks_like_sale
+            - looks_like_purchase
+            - purchase_only_number
             - credit_note
             - missing_merchant
             - missing_client
@@ -17339,11 +17384,28 @@ components:
           - type: 'null'
         words:
           type: string
+        party:
+          anyOf:
+          - $ref: '#/components/schemas/ReasonParty'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
       - field
       - words
+    ReasonParty:
+      properties:
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+        tax_id:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - tax_id
     ReceiptActivity:
       properties:
         state:
