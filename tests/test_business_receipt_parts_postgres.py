@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from tests import test_business_listos_postgres as inbox
+from tests.tax_id_support import business_cedula, business_rnc
 
 people = inbox.people
 rig = inbox.rig
@@ -201,6 +202,32 @@ def test_no_value_of_an_earlier_reading_stays_and_a_typed_one_does(rig):
     got = _dossier(rig, kept)
     assert got["facts"]["counterparty"]["value"] == "Nombre humano sintético"
     assert (_fiscal(got, "rnc"), _fiscal(got, "ncf")) == (None, None)
+
+
+def test_the_reading_of_both_files_goes_by_the_number_a_person_corrected(rig):
+    """The reader took a comprobante the Business issued for an ordinary one.
+    A person corrected its number, so the joined read is a purchase from the
+    seller and not a sale."""
+
+    own, seller = business_rnc(), business_cedula()
+    sides = {"rnc": own, "buyer_rnc": seller, "buyer_name": "Vendedora sintética"}
+    first, second = inbox._read(rig, sides), inbox._read(rig)
+    kept, other = (inbox._named_draft(rig, receipt) for receipt in (first, second))
+    inbox._fiscal(rig, inbox._named(rig, first), ncf="B1100000001")
+    with inbox.Connection.connect(inbox.shared.DSN) as db:
+        db.execute(
+            "update public.spaces set business_rnc=%s, business_tax_id_type='rnc'"
+            " where id=%s",
+            (own, rig.alice.space_id),
+        )
+    inbox._set_read(rig, 80, sides)
+
+    assert _join(rig, [kept, other]).status_code == 200
+
+    got = _dossier(rig, kept)
+    assert (got["document_type"], _fiscal(got, "ncf")) == ("recibo", "B1100000001")
+    assert _fiscal(got, "rnc") == seller
+    assert got["facts"]["counterparty"]["value"] == "Vendedora sintética"
 
 
 def test_the_record_a_person_edited_is_the_one_kept(rig):
