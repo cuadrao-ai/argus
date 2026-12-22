@@ -3,14 +3,19 @@ resolves through the nested routers it was declared on."""
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 from argus.api.body_limits import JSON_BODY_BYTES
+from argus.api.business import require_business_surface
 from argus.api.flat_routes import add_routes
 from argus.api.main import API_ROUTERS, app
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from starlette.routing import Route
+
+from tests.test_request_id_middleware import Watched, answered, watched  # noqa: F401
 
 RESOLVED = (
     "path",
@@ -68,6 +73,22 @@ def test_every_route_is_the_one_the_framework_resolves_in_the_same_order() -> No
     ]
     assert len(flat) > 100
     assert flat == nested
+
+
+def test_a_failure_is_logged_and_captured_under_the_full_route(
+    monkeypatch: pytest.MonkeyPatch,
+    watched: Watched,  # noqa: F811
+) -> None:
+    def fail() -> None:
+        raise RuntimeError("kaput")
+
+    monkeypatch.setitem(app.dependency_overrides, require_business_surface, fail)
+    path = "/api/v1/business/drafts/{draft_id}/current-note"
+    answer = answered(app, "PUT", path.replace("{draft_id}", str(uuid4())))
+    assert answer.status == 500
+    assert watched.access == [f"request method=PUT route={path} status=500"]
+    [(error, named)] = watched.captured
+    assert (error, named["route"]) == ("RuntimeError", path)
 
 
 def test_no_router_sets_form_limits_that_only_a_nested_match_would_apply() -> None:
