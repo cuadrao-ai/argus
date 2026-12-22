@@ -10186,6 +10186,7 @@ components:
         file:
           type: string
           format: binary
+          contentMediaType: application/octet-stream
       type: object
       required:
       - file
@@ -10194,6 +10195,7 @@ components:
         statement:
           type: string
           format: binary
+          contentMediaType: application/octet-stream
         account_id:
           type: string
           format: uuid

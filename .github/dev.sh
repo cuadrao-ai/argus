@@ -28,4 +28,4 @@ echo ""
 echo "Starting FastAPI backend on http://127.0.0.1:8000"
 echo ""
 
-poetry run fastapi dev src/argus/api/main.py
+poetry run uvicorn argus.api.main:app --reload

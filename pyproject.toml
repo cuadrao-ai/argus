@@ -19,11 +19,11 @@ python-dotenv = "^1.2.2"
 # Logging
 loguru = "^0.7.3"
 # API Server
-fastapi = {version = "0.124.4", extras = ["standard"]}
-# Python 3.14-ready line; defer Starlette 1.x TestClient transport changes.
-starlette = ">=0.48.0,<1.0.0"
+# Exact: argus.api.flat_routes reads a framework name with no stability promise.
+fastapi = "0.168.4"
+starlette = ">=1.11.2,<2.0.0"
 uvicorn = {version = "^0.32.0", extras = ["standard"]}
-python-multipart = ">=0.0.31,<0.1.0"
+python-multipart = ">=0.0.36,<0.1.0"
 # Decode bounded receipt photos and strip metadata before provider submission.
 pillow = "^13.0.0"
 # CommonMark link destinations in public receipt privacy checks.
