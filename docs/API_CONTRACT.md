@@ -263,8 +263,10 @@ returns `422` `validation_error`.
 
 A request body holds at most 1 MiB, unless its endpoint names its own size. A
 larger one returns `413` `http_error`. An endpoint with its own size returns the
-code its section names. Send a JSON body with `Content-Type: application/json`;
-without a content type it returns `422` `validation_error`.
+code its section names. An endpoint that takes no body refuses a larger declared
+length before it acts, and ignores a body sent without one. Send a JSON body with
+`Content-Type: application/json`; without a content type it returns `422`
+`validation_error`.
 
 ## Display Date Conventions
 

@@ -5,6 +5,8 @@ from copy import copy
 from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 
+from argus.api.body_limits import refuse_declared
+
 
 def add_routes(app: FastAPI, router: APIRouter, *, max_body_size: int) -> None:
     """Include ``router``, with each of its routes straight on the app.
@@ -22,4 +24,7 @@ def add_routes(app: FastAPI, router: APIRouter, *, max_body_size: int) -> None:
         route = copy(original)
         for name, own in vars(original).items():
             setattr(route, name, getattr(context, name, own))
+        # A route that names its own size reads the body itself, after its own checks.
+        if route.body_field is None and route.max_body_size == max_body_size:
+            route.app = refuse_declared(route.app, max_body_size)
         app.router.routes.append(route)

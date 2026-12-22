@@ -4,6 +4,7 @@ takes a file or a delivery and on the ones that take JSON."""
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from argus.api import (
+    apple_sign_in,
     body_limits,
     business_invite_landing,
     business_workspace,
@@ -19,6 +21,7 @@ from argus.api import (
     profile_images,
 )
 from argus.api.app_setup import cors_allow_origins
+from argus.api.business_guide import GuideRoute
 from argus.api.main import app
 from argus.api.rate_limits import SlidingWindowLimiter
 from argus.api.routers import (
@@ -30,9 +33,11 @@ from argus.api.routers import (
     profile,
     whatsapp,
 )
+from argus.api.routers.business_export import ExportRoute
 from argus.domain.ingestion.documents.config import SOURCE_MAX_BYTES
 from argus.domain.ingestion.documents.preparation import validate_source
 from argus.domain.profile_images.images import MAX_BYTES as IMAGE_MAX_BYTES
+from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
 from tests.test_request_id_middleware import (  # noqa: F401
@@ -150,6 +155,16 @@ UPLOADS = [
 EACH_UPLOAD = pytest.mark.parametrize("upload", UPLOADS, ids=lambda upload: upload.path)
 DECLARED = pytest.mark.parametrize("declared", [True, False], ids=["declared", "chunked"])
 JUST_OVER, FAR_OVER = 1, 3 * CHUNK
+OVER_DEFAULT = b" " * (body_limits.JSON_BODY_BYTES + 1)
+JSON = [("content-type", "application/json")]
+TOO_LARGE = {
+    "type": "https://api.argus.app/problems/http-error",
+    "title": "Request Failed",
+    "status": 413,
+    "detail": "Content Too Large",
+    "code": "http_error",
+    "request_id": "r1",
+}
 
 
 def _calls(dependant: Any) -> Iterator[Any]:
@@ -201,7 +216,7 @@ def _send(
     *,
     declared: bool,
 ) -> Answer:
-    path = template.replace("{draft_id}", ITEM).replace("{space_id}", ITEM)
+    path = re.sub(r"{\w+}", ITEM, template)
     chunks = [body[at : at + CHUNK] for at in range(0, len(body), CHUNK)] or [b""]
     named = [("x-request-id", "r1"), ("origin", ORIGIN), *headers]
     if declared:
@@ -272,35 +287,74 @@ def test_json_over_the_default_limit_is_refused(
     path: str,
     declared: bool,
 ) -> None:
-    body = b" " * (body_limits.JSON_BODY_BYTES + 1)
-    headers = [("content-type", "application/json")]
-    answer = _send("POST", path, body, headers, declared=declared)
-    assert answer.status == 413
-    assert json.loads(answer.body) == {
-        "type": "https://api.argus.app/problems/http-error",
-        "title": "Request Failed",
-        "status": 413,
-        "detail": "Content Too Large",
-        "code": "http_error",
-        "request_id": "r1",
-    }
+    answer = _send("POST", path, OVER_DEFAULT, JSON, declared=declared)
+    assert (answer.status, json.loads(answer.body)) == (413, TOO_LARGE)
     _signed_off(answer, watched, "POST", path)
 
 
 @DECLARED
 def test_json_at_the_default_limit_is_read(declared: bool) -> None:
     body = b"{}".ljust(body_limits.JSON_BODY_BYTES)
-    headers = [("content-type", "application/json")]
-    answer = _send("POST", LOGIN, body, headers, declared=declared)
+    answer = _send("POST", LOGIN, body, JSON, declared=declared)
     assert (answer.status, json.loads(answer.body)["code"]) == (422, "validation_error")
 
 
-def test_a_route_that_reads_no_body_words_the_refusal_too(watched: Watched) -> None:  # noqa: F811
+def _default_routes() -> list[tuple[str, APIRoute]]:
+    return [
+        (method, route)
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        and route.max_body_size == body_limits.JSON_BODY_BYTES
+        for method in route.methods
+    ]
+
+
+def test_nothing_runs_behind_a_size_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    watched: Watched,  # noqa: F811
+) -> None:
+    monkeypatch.setattr(apple_sign_in, "capture_enabled", lambda: True)
+    ran = []
+
+    def run(**_: Any) -> None:
+        ran.append(route.path)
+        raise HTTPException(418)
+
+    asked = _default_routes()
+    assert len(asked) > 150
+    for _, route in asked:
+        monkeypatch.setattr(route.dependant, "call", run)
+        for call in _calls(route.dependant):
+            monkeypatch.setitem(app.dependency_overrides, call, lambda: run())
+    for method, route in asked:
+        watched.records.clear()
+        answer = _send(method, route.path, OVER_DEFAULT, JSON, declared=True)
+        if not ran or ran[-1] != route.path:
+            assert (answer.status, json.loads(answer.body)) == (413, TOO_LARGE)
+            _signed_off(answer, watched, method, route.path)
+    assert ran == []
+
+
+@DECLARED
+def test_a_route_that_is_never_stored_says_so_when_it_refuses_a_size(
+    declared: bool,
+) -> None:
+    stored = [
+        (method, route.path)
+        for method, route in _default_routes()
+        if isinstance(route, (ExportRoute, GuideRoute)) and (declared or route.body_field)
+        for answer in [_send(method, route.path, OVER_DEFAULT, JSON, declared=declared)]
+        if (answer.status, answer.all("cache-control")) != (413, ["no-store"])
+    ]
+    assert stored == []
+
+
+def test_a_route_that_takes_no_body_ignores_one_of_no_declared_length() -> None:
     path = f"{API}/auth/logout"
-    body = b" " * (body_limits.JSON_BODY_BYTES + 1)
-    answer = _send("POST", path, body, [], declared=True)
-    assert (answer.status, json.loads(answer.body)["code"]) == (413, "http_error")
-    _signed_off(answer, watched, "POST", path)
+    empty = _send("POST", path, b"", [], declared=False)
+    large = _send("POST", path, OVER_DEFAULT, [], declared=False)
+    assert empty.status == 200
+    assert (large.status, large.body) == (empty.status, empty.body)
 
 
 @DECLARED

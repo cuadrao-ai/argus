@@ -18,7 +18,7 @@ from argus.api.account_access import (
     registered_account_context,
     store_account_context,
 )
-from argus.api.body_limits import is_framework_refusal
+from argus.api.body_limits import TOO_LARGE, is_framework_refusal
 from argus.api.browser_cookies import set_browser_cookie
 from argus.api.browser_session import REFRESH_COOKIE_MAX_AGE, renew_browser_token
 from argus.api.request_identity import (
@@ -172,7 +172,7 @@ class RequestIdMiddleware:
 
 def _own_answer(request: Request) -> Response:
     return getattr(request.state, "answer", None) or JSONResponse(
-        http_error_body(request, 413, "Content Too Large"), status_code=413
+        http_error_body(request, 413, TOO_LARGE), status_code=413
     )
 
 

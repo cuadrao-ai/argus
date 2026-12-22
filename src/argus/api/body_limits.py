@@ -13,7 +13,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as FrameworkHTTPException
-from starlette.types import Message
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 Endpoint = TypeVar("Endpoint", bound=Callable)
 
@@ -21,6 +21,7 @@ Endpoint = TypeVar("Endpoint", bound=Callable)
 JSON_BODY_BYTES = 1024 * 1024
 #: What travels beside a file: part headers, boundaries and form fields.
 BODY_ALLOWANCE_BYTES = 64 * 1024
+TOO_LARGE = "Content Too Large"
 
 
 def body_limit(owner_bytes: int) -> int:
@@ -45,6 +46,24 @@ async def read_body(
     except FrameworkHTTPException:
         pass
     raise refusal()
+
+
+def refuse_declared(app: ASGIApp, limit: int) -> ASGIApp:
+    """Refuse a declared length over ``limit`` before ``app`` runs. The framework
+    refuses when the body is read, and a route that takes none would act first."""
+
+    async def refusing(scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            declared = int(Headers(scope=scope).get("content-length", "0"))
+        except ValueError:
+            declared = 0
+        if declared > limit:
+            raise FrameworkHTTPException(
+                413, TOO_LARGE, headers={"Cache-Control": "no-store"}
+            )
+        await app(scope, receive, send)
+
+    return refusing
 
 
 def refuses_with(

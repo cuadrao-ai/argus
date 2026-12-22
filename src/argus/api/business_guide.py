@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any, get_args
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from loguru import logger
 from psycopg import Error
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException
 
 from argus.api.business import BusinessPerson, MembershipRoute, require_business_person
 from argus.api.dependencies import problem
