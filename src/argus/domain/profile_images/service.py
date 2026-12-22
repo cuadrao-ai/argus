@@ -166,7 +166,21 @@ class ProfileImages:
     ) -> None:
         """Store ``content`` as the subject's picture. Raises ``InvalidImage``."""
 
-        stored = square_webp(content, media_type, crop)
+        self.store_converted(subject, self.convert(content, media_type, crop))
+
+    def convert(
+        self, content: bytes, media_type: str, crop: Crop = CENTERED_FILL
+    ) -> bytes:
+        return square_webp(content, media_type, crop)
+
+    def store_converted(
+        self,
+        subject: Subject,
+        stored: bytes,
+        *,
+        after_commit: Callable[[Callable[[], None]], None] | None = None,
+    ) -> None:
+        """Store the converted bytes, sweeping only after the row commits."""
         sha256 = _sha256(stored)
         # The object, then the row, then what the row stopped naming. A
         # failure in between leaves an object nobody is told about, never a
@@ -174,7 +188,10 @@ class ProfileImages:
         with self._store.locked(subject.kind, subject.id) as rows:
             self._objects.put(subject.address(sha256), stored, OUTPUT_MEDIA_TYPE)
             rows.save(subject.kind, subject.id, sha256)
-        self._sweep(subject, self._store)
+        if after_commit is None:
+            self._sweep(subject, self._store)
+        else:
+            after_commit(lambda: self._sweep(subject, self._committed))
 
     def remove(
         self,

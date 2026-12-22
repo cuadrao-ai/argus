@@ -196,6 +196,7 @@ def admitted(monkeypatch: pytest.MonkeyPatch) -> None:
     for module in (profile, business_logo, business_workspace_images):
         monkeypatch.setattr(module, "require_profile_images", MagicMock())
     monkeypatch.setattr(business_logo, "_require_manager", MagicMock())
+    monkeypatch.setattr(business_logo, "manager_only", MagicMock())
     monkeypatch.setattr(business_workspace, "_selected", MagicMock())
     monkeypatch.setattr(business_parts, "_grants", MagicMock())
     scope = SimpleNamespace(actor_id=ITEM, person_id=ITEM)
