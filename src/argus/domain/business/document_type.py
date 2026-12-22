@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 
 from loguru import logger
 
-from argus.domain.business.fiscal_identity import normalized_taxpayer_id
+from argus.domain.business.fiscal_identity import ncf_kind, normalized_taxpayer_id
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -79,6 +79,7 @@ def resolved_document_type(
     business_tax_id: str | None,
     *,
     buyer_tax_id: str | None,
+    number: str | None = None,
 ) -> tuple[DocumentType, bool]:
     """The type a new draft takes, and whether the read chose it. A named type
     wins. With no Business number nothing tells a sale from a purchase: a
@@ -90,6 +91,9 @@ def resolved_document_type(
 
     if named is not None:
         return named, False
+    allows = ncf_kind(number)
+    if allows is not None and allows.buyer_issued:
+        return "recibo", True
     own = normalized_taxpayer_id(business_tax_id)
     if own is None:
         return "recibo", True
@@ -114,7 +118,7 @@ def buyer_tax_id(qr: DgiiQr | None, read_rnc: str | None) -> str | None:
     return (qr.rnc_comprador if qr else None) or read_rnc
 
 
-Side = Literal["issuer", "buyer"]
+Side = Literal["issuer", "buyer", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -133,6 +137,7 @@ class Counterparty:
 
     side: Side
     name: str | None
+    qr_side: Side | None = None
 
 
 def counterparty(
@@ -141,6 +146,9 @@ def counterparty(
     issuer: Party,
     buyer: Party,
     business_tax_id: str | None,
+    number: str | None = None,
+    printed: tuple[Party, Party] | None = None,
+    qr: DgiiQr | None = None,
 ) -> Counterparty:
     """The one rule that picks a record's other party: the side that is not
     the Business. A receipt names its issuer. A Venta names its buyer, and
@@ -149,9 +157,25 @@ def counterparty(
     issuer nowhere and prints no other buyer names its issuer, as a Venta did
     before the read knew a buyer."""
 
-    if document_type != "venta":
-        return Counterparty("issuer", issuer.name)
     own = normalized_taxpayer_id(business_tax_id)
+    if document_type != "venta":
+        allows = ncf_kind(number)
+        if own is not None and allows is not None and allows.buyer_issued and not allows.filer_is_supplier:
+            pi, pb = printed if printed is not None else (issuer, buyer)
+            pi_own = normalized_taxpayer_id(pi.tax_id) == own
+            pb_own = normalized_taxpayer_id(pb.tax_id) == own
+            qi_own = qr is not None and normalized_taxpayer_id(qr.rnc_emisor) == own
+            if pi_own and pb_own:
+                return Counterparty("unknown", None)
+            if qi_own and qr is not None and normalized_taxpayer_id(qr.rnc_comprador) == own:
+                return Counterparty("unknown", None)
+            if qi_own and pi.tax_id is not None and not pi_own:
+                return Counterparty("issuer", pi.name, "buyer")
+            if pi_own or qi_own:
+                if pb_own or normalized_taxpayer_id(buyer.tax_id) == own or buyer == Party():
+                    return Counterparty("unknown", None)
+                return Counterparty("buyer", pb.name)
+        return Counterparty("issuer", issuer.name)
     issuer_is_own = own is not None and normalized_taxpayer_id(issuer.tax_id) == own
     buyer_is_own = own is not None and normalized_taxpayer_id(buyer.tax_id) == own
     if buyer != Party() and not buyer_is_own:
@@ -171,7 +195,7 @@ def counterparty(
 def qr_counterparty_tax_id(qr: DgiiQr | None, side: Side) -> str | None:
     """The RNC the QR states for the side the record names."""
 
-    if qr is None:
+    if qr is None or side == "unknown":
         return None
     return qr.rnc_comprador if side == "buyer" else qr.rnc_emisor
 

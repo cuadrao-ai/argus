@@ -66,7 +66,7 @@ def capture(
                         # A typed note prints no issuer RNC: the read's rule
                         # names the type.
                         document_type, detected = resolved_document_type(
-                            None, None, mutations.business_tax_id(tx), buyer_tax_id=None
+                            None, None, mutations.business_tax_id(tx), buyer_tax_id=None, number=None
                         )
                         typed = {
                             "document_type": document_type,

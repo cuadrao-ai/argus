@@ -38,7 +38,7 @@ from tests.business_accept_support import accept
 from tests.business_cleanup import delete_spaces
 from tests.business_reading_support import ROUTE
 from tests.local_supabase_support import local_supabase_gateway
-from tests.tax_id_support import business_rnc
+from tests.tax_id_support import business_cedula, business_rnc
 from tests.test_business_reading_setting_postgres import _reading
 from tests.test_business_scope_switch_routes_postgres import (
     API,
@@ -159,6 +159,9 @@ def _upload(
     occurred_on: str | None = None,
     total: str = "1180.00",
     unsure: bool = False,
+    ncf: str = "B0100000001",
+    buyer_rnc: str | None = None,
+    buyer_name: str | None = None,
 ) -> dict:
     """One read receipt: the stub prints ``rnc`` as the RNC the read found.
     ``unsure`` reads it without knowing whether money went out or came in."""
@@ -180,7 +183,9 @@ def _upload(
         "tax": None,
         "items": [],
         "rnc": rnc,
-        "ncf": "B0100000001",
+        "ncf": ncf,
+        "buyer_rnc": buyer_rnc,
+        "buyer_name": buyer_name,
     }
     world.uploads += 1
     headers = {
@@ -1019,3 +1024,40 @@ def test_a_draft_the_recheck_cannot_move_does_not_block_the_business_rnc(
     profile = web.client.get(f"{API}/business/fiscal-profile", headers=web.alice.headers)
     assert profile.json()["tax_id"] == {"type": "rnc", "value": OWN_RNC}
     assert _dossier(web, draft) == before
+
+@pytest.mark.parametrize("code", ["B11", "B13"])
+def test_buyer_issued_unnamed_document_is_a_purchase_in_the_dossier(web, code):  # noqa: ANN001
+    _own_rnc(web, OWN_RNC)
+    supplier = business_cedula()
+    draft = _upload(web, OWN_RNC, ncf=code + "00000001", buyer_rnc=supplier, buyer_name="PRÁCTICA supplier")["draft_id"]
+    dossier = _dossier(web, draft)
+    assert _typed(dossier) == ("recibo", True, True)
+    assert dossier["facts"]["fiscal"]["rnc"]["value"] == (supplier if code == "B11" else OWN_RNC)
+    if code == "B11":
+        assert dossier["facts"]["counterparty"]["value"] == "PRÁCTICA supplier"
+
+
+@pytest.mark.parametrize("code", ["B11", "B13"])
+def test_first_business_rnc_keeps_buyer_issued_purchases_and_repicks_b11(web, code):  # noqa: ANN001
+    supplier = business_cedula()
+    draft = _upload(web, OWN_RNC, ncf=code + "00000001", buyer_rnc=supplier, buyer_name="PRÁCTICA supplier")["draft_id"]
+    assert _typed(_dossier(web, draft)) == ("recibo", True, True)
+    _own_rnc(web, OWN_RNC)
+    dossier = _dossier(web, draft)
+    assert _typed(dossier) == ("recibo", True, True)
+    assert dossier["facts"]["fiscal"]["rnc"]["value"] == (supplier if code == "B11" else OWN_RNC)
+
+
+def test_buyer_issued_minor_expense_is_on_the_606(web):  # noqa: ANN001
+    _own_rnc(web, OWN_RNC)
+    account = _account(web)
+    draft = _upload(web, OWN_RNC, ncf="B1300000001", total="1000.00", occurred_on="2026-09-16")["draft_id"]
+    fiscal = {
+        **PURCHASE_606,
+        "fiscal": {"rnc": OWN_RNC, "ncf": "B1300000001", "itbis": ZERO},
+        "declaration": {**PURCHASE_606["declaration"], "paid_on": "2026-09-16"},
+    }
+    reviewed = _review(web, draft, {"facts": _facts("expense", "1000.00", "2026-09-16", account), "dgii": fiscal})
+    assert reviewed.status_code == 200, reviewed.text
+    _approve(web, draft, "record_expense")
+    assert _dgii(web) == ({draft: ("expense", "606")}, 1, 0)

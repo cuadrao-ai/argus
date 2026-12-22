@@ -18,6 +18,7 @@ from argus.domain.business.document_type import (
     issuer_tax_id,
     resolved_document_type,
 )
+from argus.domain.business.fiscal_identity import ncf_kind, normalized_taxpayer_id
 from argus.domain.business.transactions import ActionTransaction
 
 
@@ -36,7 +37,7 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
         if saved is None:
             continue
         resolution = BusinessResolution.model_validate(saved)
-        if not resolution.document_type_detected or resolution.document_type == "venta":
+        if resolution.document_type == "venta":
             continue
         fiscal = resolution.facts.fiscal
         read_rnc = (
@@ -44,13 +45,23 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
             if fiscal is not None and isinstance(fiscal.rnc, Known)
             else None
         )
+        number = mutations.saved_number(resolution.facts)
+        allows = ncf_kind(number)
+        repick = (
+            allows is not None and allows.buyer_issued and not allows.filer_is_supplier
+            and normalized_taxpayer_id(own) is not None
+            and normalized_taxpayer_id(read_rnc) == normalized_taxpayer_id(own)
+        )
+        if not resolution.document_type_detected and not repick:
+            continue
         document_type, detected = resolved_document_type(
             None,
             issuer_tax_id(resolution.dgii_qr, read_rnc),
             own,
             buyer_tax_id=buyer_tax_id(resolution.dgii_qr, None),
+            number=number,
         )
-        if document_type != "venta":
+        if document_type != "venta" and not repick:
             continue
         source_ids = tuple(
             row["source_id"]
@@ -69,7 +80,7 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
                     source_ids,
                     actor,
                     document_type=document_type,
-                    document_type_detected=detected,
+                    document_type_detected=resolution.document_type_detected if repick else detected,
                     reason="business_rnc_set",
                 )
         except ActionError as error:

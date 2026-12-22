@@ -63,6 +63,7 @@ from argus.domain.business.contracts.facts import (
     MontosReview,
     ReadPurchase,
     Unknown,
+    fiscal_value,
     read_fills,
 )
 from argus.domain.business.contracts.parts import PartChange
@@ -380,7 +381,7 @@ def revise(
     retyped = document_type is not None and document_type != previous_type
     current_type = document_type or previous_type
     base = before
-    if retyped and before is not None:
+    if (retyped or reason == "business_rnc_set") and before is not None:
         base = _retyped_parties(tx, event, before, current_type)
     if document_type is not None and base is not None:
         base = typed_facts(base, document_type, source_ids, origin, business_tax_id(tx))
@@ -779,12 +780,14 @@ def project_read(
         )
     uncertain = set(candidate.uncertain)
     _fill_unknown_currency(values, uncertain, batch)
-    issuer, buyer = _parties(batch)
+    printed = printed_parties(batch)
+    issuer, buyer = _parties(batch, printed=printed)
     own = read_tax_id()
     document_type, detected = _read_document_type(event, draft, batch, issuer, buyer, own)
     receipt = batch.receipt
     other = counterparty(
-        document_type, issuer=issuer, buyer=buyer, business_tax_id=own
+        document_type, issuer=issuer, buyer=buyer, business_tax_id=own,
+        number=_read_number(batch, before), printed=printed, qr=batch.dgii_qr,
     )
     values["counterparty"] = other.name
     uncertain.discard("counterparty")
@@ -822,7 +825,7 @@ def project_read(
         batch.dgii_qr,
         source_id,
         fill_amount=amount_is_total,
-        rnc_side=other.side,
+        rnc_side=other.qr_side or other.side,
     )
     read_facts = BusinessFacts.model_validate(facts)
     facts = read_facts.model_dump(mode="json")
@@ -870,7 +873,7 @@ def project_read(
         after, document_type, detected, read_purchases, read_total,
         record_qr_checks(
             batch.ecf_checks, batch.dgii_qr, after, read_total,
-            amount_is_total=amount_is_total, rnc_side=other.side,
+            amount_is_total=amount_is_total, rnc_side=other.qr_side or other.side,
         ),
         _due_notice_mark(batch, bill=read.bill, booked_from_bill=read.booked_from_bill),
     )
@@ -895,7 +898,8 @@ def _read_document_type(
             "document_type_detected", False
         )
     document_type, detected = resolved_document_type(
-        draft.document_type, issuer.tax_id, own, buyer_tax_id=buyer.tax_id
+        draft.document_type, issuer.tax_id, own, buyer_tax_id=buyer.tax_id,
+        number=_read_number(batch, None),
     )
     if detected:
         logger.info(
@@ -917,22 +921,46 @@ def _printed(value: str | None) -> str | None:
 _READ_ORIGINS = (None, "extracted", "qr_decoded")
 
 
-def _parties(batch: ExtractionBatch) -> tuple[Party, Party]:
+def saved_number(facts: BusinessFacts | None) -> str | None:
+    field = fiscal_value(facts) if facts is not None else None
+    return getattr(facts.fiscal, field).value if field is not None else None
+
+
+def _read_number(batch: ExtractionBatch, before: BusinessFacts | None) -> str | None:
+    if batch.dgii_qr is not None:
+        return batch.dgii_qr.encf
+    field = fiscal_value(before) if before is not None else None
+    if field is not None:
+        saved = getattr(before.fiscal, field)
+        if saved.origin not in _READ_ORIGINS:
+            return saved.value
+    receipt = batch.receipt
+    number = (receipt.ecf or receipt.ncf) if receipt is not None else None
+    return printed_ncf(number) if number else None
+
+
+def printed_parties(batch: ExtractionBatch) -> tuple[Party, Party]:
+    receipt = batch.receipt
+    return (
+        Party(_issuer_name(batch), printed_tax_id(receipt.rnc) if receipt else None),
+        Party(_printed(receipt.buyer_name) if receipt else None,
+              printed_tax_id(receipt.buyer_rnc) if receipt else None),
+    )
+
+
+def _parties(
+    batch: ExtractionBatch, *, printed: tuple[Party, Party] | None = None
+) -> tuple[Party, Party]:
     """The document's issuer and buyer as one stored read gives them, the one
     source for a first read and for a type change. The issuer's name is the
     purchase row's, else the receipt's; each side's RNC is the QR's when it
     states one, else the one printed, as the record saves it."""
 
-    receipt, qr = batch.receipt, batch.dgii_qr
+    issuer, buyer = printed if printed is not None else printed_parties(batch)
+    qr = batch.dgii_qr
     return (
-        Party(
-            _issuer_name(batch),
-            issuer_tax_id(qr, printed_tax_id(receipt.rnc) if receipt else None),
-        ),
-        Party(
-            _printed(receipt.buyer_name) if receipt else None,
-            buyer_tax_id(qr, printed_tax_id(receipt.buyer_rnc) if receipt else None),
-        ),
+        Party(issuer.name, issuer_tax_id(qr, issuer.tax_id)),
+        Party(buyer.name, buyer_tax_id(qr, buyer.tax_id)),
     )
 
 
@@ -954,7 +982,7 @@ def _side_read(receipt: ReceiptDetails | None, side: Side) -> ReceiptDetails | N
 
     if receipt is None or side == "issuer":
         return receipt
-    return receipt.model_copy(update={"rnc": receipt.buyer_rnc})
+    return receipt.model_copy(update={"rnc": receipt.buyer_rnc if side == "buyer" else None})
 
 
 def _retyped_parties(
@@ -975,9 +1003,11 @@ def _retyped_parties(
         return facts
     source_id, batch = stored[0], ExtractionBatch.model_validate(stored[1])
     receipt, qr = batch.receipt, batch.dgii_qr
-    issuer, buyer = _parties(batch)
+    printed = printed_parties(batch)
+    issuer, buyer = _parties(batch, printed=printed)
     other = counterparty(
-        document_type, issuer=issuer, buyer=buyer, business_tax_id=business_tax_id(tx)
+        document_type, issuer=issuer, buyer=buyer, business_tax_id=business_tax_id(tx),
+        number=saved_number(facts), printed=printed, qr=qr,
     )
     read = BusinessFacts().model_dump(mode="json")
     read["counterparty"] = {
@@ -990,7 +1020,7 @@ def _retyped_parties(
     read["fiscal"] = fiscal_facts_from_receipt(
         _side_read(receipt, other.side), source_id=source_id
     ).model_dump(mode="json")
-    read = fill_from_qr(read, qr, source_id, fill_amount=False, rnc_side=other.side)
+    read = fill_from_qr(read, qr, source_id, fill_amount=False, rnc_side=other.qr_side or other.side)
     data = facts.model_dump(mode="json")
     if data["counterparty"].get("origin") in _READ_ORIGINS:
         data["counterparty"] = read["counterparty"]
