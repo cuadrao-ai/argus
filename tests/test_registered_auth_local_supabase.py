@@ -253,3 +253,45 @@ def test_password_login_restores_session_and_profile(monkeypatch: pytest.MonkeyP
                 assert response.json()["user"]["email"] == email
     finally:
         gateway.delete_auth_user(user_id)
+
+
+def test_signup_confirmation_uses_the_password_from_the_current_attempt() -> None:
+    gateway = _gateway()
+    email = f"signup-confirmation-{secrets.token_hex(6)}@example.test"
+    previous_password = f"Previous-{secrets.token_urlsafe(18)}"
+    current_password = f"Current-{secrets.token_urlsafe(18)}"
+    created = gateway.client.auth.admin.create_user(
+        {"email": email, "password": previous_password, "email_confirm": False}
+    )
+    assert created.user is not None
+    user_id = str(created.user.id)
+    try:
+        assert created.user.email_confirmed_at is None
+        link = gateway.client.auth.admin.generate_link(
+            {"type": "signup", "email": email, "password": current_password}
+        )
+        assert str(link.user.id) == user_id
+        code = link.properties.email_otp
+        assert code
+        with httpx.Client(
+            base_url=LOCAL_URL, headers={"apikey": LOCAL_ANON_KEY}, timeout=10
+        ) as browser:
+            confirmed = browser.post(
+                "/auth/v1/verify",
+                json={"email": email, "token": code, "type": "signup"},
+            )
+            assert confirmed.status_code == 200
+            assert confirmed.json()["user"]["id"] == user_id
+            current = browser.post(
+                "/auth/v1/token",
+                params={"grant_type": "password"},
+                json={"email": email, "password": current_password},
+            )
+            previous = browser.post(
+                "/auth/v1/token",
+                params={"grant_type": "password"},
+                json={"email": email, "password": previous_password},
+            )
+            assert (current.status_code, previous.status_code) == (200, 400)
+    finally:
+        gateway.delete_auth_user(user_id)
