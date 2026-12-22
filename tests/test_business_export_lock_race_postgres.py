@@ -1,9 +1,7 @@
-"""Over HTTP on the real app and Postgres: the handover download builds its
-records sheet under the Business's one owner lock, so a 606 write that runs at
-the same time either lands before the build, and the sheet carries it, or
-waits for the build, lands after it, and the next download carries it. Each
-interleaving is forced with a pause at a seam, the same pause a slow export or
-a slow write gives. All values are made up."""
+"""Over HTTP on the real app and Postgres: the handover snapshot holds the
+Business's owner lock only while reading the canonical records and declarations.
+A write before that snapshot is in the package; a write during archive creation
+appears in the next package. Each interleaving uses synthetic values."""
 
 from __future__ import annotations
 
@@ -281,8 +279,8 @@ def test_a_write_holding_the_owner_lock_lands_before_the_build(world):  # noqa: 
 
 def test_a_write_arriving_during_the_build_lands_after_it(world):  # noqa: ANN001, F811
     """The export is building its archive when a person saves Forma de Pago 03.
-    The write waits for the export and lands: the sheet ships 01, the record
-    holds 03, and the next download ships 03."""
+    The write lands without waiting for archive creation. The sheet ships 01,
+    the record holds 03, and the next download ships 03."""
 
     draft, version = recorded(world, "B0100001003")
     reached, resume = threading.Event(), threading.Event()
@@ -295,10 +293,13 @@ def test_a_write_arriving_during_the_build_lands_after_it(world):  # noqa: ANN00
         exporter = in_thread(outcome, "export", lambda: download(world))
         assert reached.wait(20)
         writer = in_thread(outcome, "write", lambda: write(world, draft, version))
-        writer.join(5)
-        resume.set()
-        exporter.join(30)
-        writer.join(30)
+        try:
+            writer.join(5)
+            assert not writer.is_alive()
+        finally:
+            resume.set()
+            exporter.join(30)
+            writer.join(30)
     assert outcome["write"].status_code == 200, outcome["write"].text
     assert shipped_payment_form(outcome["export"]) == "01"
     view = dossier(world, draft)
