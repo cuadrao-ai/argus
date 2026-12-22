@@ -199,6 +199,7 @@ export async function loginWithEmail(
     "/auth/login",
     { ...payload, captcha_token: captchaToken },
     options?.requestTimeoutMs,
+    options?.signal,
   );
   options?.signal?.throwIfAborted();
   requireBrowserAuthGeneration(generation);

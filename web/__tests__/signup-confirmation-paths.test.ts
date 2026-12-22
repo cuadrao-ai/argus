@@ -20,6 +20,10 @@ test.each(["success", "timeout", "leave"] as const)("signup confirmation without
   spawn("default-verify.ts", scenario);
 });
 
+test.each(["fallback-leave", "login-leave", "pre-aborted", "login-success", "login-timeout", "login-caller-success"] as const)("password login without AbortSignal.any: %s", (scenario) => {
+  spawn("fallback-login.ts", scenario);
+});
+
 test("a signup confirmation link installs the session and other email hashes do not", () => {
   spawn("signup-link.ts");
 });
