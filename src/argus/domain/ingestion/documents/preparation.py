@@ -103,11 +103,7 @@ def _prepare(
         raise DocumentExtractionError("empty_document")
     if len(content) > settings.max_bytes:
         raise DocumentExtractionError("document_too_large")
-    if crop is not None and media_type not in (
-        "image/png",
-        "image/jpeg",
-        "application/pdf",
-    ):
+    if crop is not None and media_type not in ("image/png", "image/jpeg", "application/pdf"):
         raise DocumentExtractionError("unsupported_media_type")
     if media_type == "message/rfc822":
         return _email(content, settings, count_only=count_only)
@@ -196,10 +192,8 @@ def crop_image(page: bytes, area: ReceiptArea) -> bytes:
     with Image.open(BytesIO(page)) as source:
         width, height = source.size
         box = (
-            ceil(area.left * width),
-            ceil(area.top * height),
-            floor(area.right * width),
-            floor(area.bottom * height),
+            ceil(area.left * width), ceil(area.top * height),
+            floor(area.right * width), floor(area.bottom * height),
         )
         if box[0] >= box[2] or box[1] >= box[3]:
             raise DocumentExtractionError("invalid_document")
