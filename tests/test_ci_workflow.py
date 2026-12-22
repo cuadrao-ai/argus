@@ -6,12 +6,8 @@ import re
 import shlex
 import subprocess
 import tempfile
+import tomllib
 from pathlib import Path
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    import tomli as tomllib
 
 import yaml
 from faker import Faker

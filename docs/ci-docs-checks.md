@@ -108,6 +108,6 @@ unselected job may skip. Failure and cancellation never pass.
 the actual workflow Bash with temporary commands and dependency results.
 [Link fixtures](../tests/test_docs_links.py) execute the production checker in
 small Git repositories. Hosted backend CI runs these tests under Ubuntu Bash
-and Python 3.10. A normal code PR's docs-checks job still skips; a successful
+and the `.python-version` Python. A normal code PR's docs-checks job still skips; a successful
 backend fixture run is executable docs-path proof, not a claim that the hosted
 docs-checks job ran on that PR.

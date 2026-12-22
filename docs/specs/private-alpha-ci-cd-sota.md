@@ -38,7 +38,7 @@ approval, tester invitation, or tester exposure.
 
 Local runtime proof doctrine:
 
-- Python is pinned by `.python-version` (`3.10.x`; currently `3.10.20`), and
+- Python is pinned by `.python-version` (`3.12.x`; currently `3.12.16`), and
   `.github/setup.sh` enforces that runtime. A green run on Python 3.14 is not
   evidence for the deployed runtime.
 - Create worktrees as siblings of the repo, never nested inside another Argus

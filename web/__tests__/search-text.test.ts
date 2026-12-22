@@ -10,8 +10,8 @@ import {
 } from "../lib/search-text";
 
 describe("frontend search normalization", () => {
-  test("is pinned to the Python 3.10 Unicode casefold contract", () => {
-    expect(PYTHON_CASEFOLD_UNICODE_VERSION).toBe("13.0.0");
+  test("is pinned to the Python 3.12 Unicode casefold contract", () => {
+    expect(PYTHON_CASEFOLD_UNICODE_VERSION).toBe("15.0.0");
     expect(
       [
         "Straße",
@@ -26,7 +26,7 @@ describe("frontend search normalization", () => {
         "ὖ",
         "ẞ",
         "Σςσ",
-        "A𞊐B",
+        "A𐗀B",
       ].map(normalizeSearchText),
     ).toEqual([
       "strasse",

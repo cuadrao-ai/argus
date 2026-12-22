@@ -48,7 +48,7 @@ packages with no personal app, `supabase/migrations/`,
 
 ## Setup and run
 
-- Python is pinned by `.python-version` (3.10.20); run it through `poetry run`. Frontend
+- Python is pinned by `.python-version` (3.12.16); run it through `poetry run`. Frontend
   packages use bun, not npm. Docs-only work skips setup and every env write.
 - Run `.github/setup.sh` once per runtime worktree. Fast dev needs no secrets.
   Select an external private store with `CUADRAO_LOCAL_ENV_STORE=/absolute/path/local.env`

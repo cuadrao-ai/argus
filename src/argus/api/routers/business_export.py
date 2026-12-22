@@ -22,6 +22,7 @@ from argus.domain.business.reporting_file import (
     file_locale,
     package_filename,
 )
+from argus.domain.calendar_date import calendar_date
 from argus.domain.ingestion.documents.service import DocumentsService
 
 
@@ -58,16 +59,7 @@ router = APIRouter(
 )
 
 
-def _calendar_date(value):
-    if not isinstance(value, str) or len(value) != 10:
-        raise ValueError("Use YYYY-MM-DD")
-    parsed = date.fromisoformat(value)
-    if parsed.isoformat() != value:
-        raise ValueError("Use YYYY-MM-DD")
-    return parsed
-
-
-CalendarDate = Annotated[date, BeforeValidator(_calendar_date)]
+CalendarDate = Annotated[date, BeforeValidator(calendar_date)]
 Language = Annotated[
     str | None,
     Header(
