@@ -4356,6 +4356,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: Another export is in flight for this person or the process is busy.
+          headers:
+            Retry-After:
+              schema:
+                type: string
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':
