@@ -1715,6 +1715,22 @@
         }
       },
       "gap": {
+        "issued_by_other": {
+          "title": "No lo emitió este negocio",
+          "text": "Lo emitió {{name}}"
+        },
+        "looks_like_purchase": {
+          "title": "Parece una compra",
+          "text": "Está a nombre de este negocio"
+        },
+        "looks_like_sale": {
+          "title": "Parece una venta",
+          "text": "Lo emitió este negocio"
+        },
+        "made_out_to_other": {
+          "title": "No está a nombre de este negocio",
+          "text": "Está a nombre de {{name}}"
+        },
         "missing_amount": {
           "title": "Falta el total",
           "text": "Escribe el total del documento."
@@ -1726,6 +1742,10 @@
         "missing_rnc": {
           "title": "Falta el RNC",
           "text": "Escríbelo como aparece en el documento."
+        },
+        "purchase_only_number": {
+          "title": "Parece una compra",
+          "text": "Este comprobante es para compras"
         }
       },
       "nav": {

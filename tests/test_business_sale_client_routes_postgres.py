@@ -231,6 +231,6 @@ def test_a_persons_name_and_rnc_survive_the_recheck(web) -> None:  # noqa: ANN00
     _person_numbers(web, numbered, OTHER_CLIENT_RNC)
     documents._own_rnc(web, BUSINESS_RNC)
     assert _party(web, named) == ("venta", typed, CLIENT_RNC)
-    # The RNC a person gave a receipt is its issuer's: not the Business, so
-    # the recheck leaves it a receipt.
-    assert _party(web, numbered) == ("recibo", own, OTHER_CLIENT_RNC)
+    # The document prints the Business as its issuer, whatever RNC a person
+    # wrote over it: a sale, and the person's RNC is its client's.
+    assert _party(web, numbered) == ("venta", client, OTHER_CLIENT_RNC)

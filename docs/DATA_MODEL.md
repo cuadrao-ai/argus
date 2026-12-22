@@ -2624,6 +2624,20 @@ Migration `20261023005500_business_duplicate_resolution.sql` adds only
 `resolve_duplicate` to the existing unplanned-command allowlist, preserving all
 older commands, tables, grants and row-level security.
 
+`financial_import_events.resolution.printed_parties` holds the issuer and the
+buyer the draft's read printed, `{issuer: {name, tax_id}, buyer: {name, tax_id}}`
+with nulls for what it did not print. It sits beside `business` because
+`BusinessResolution` refuses a field older code does not know. The numbers of a
+QR stay in `business.dgii_qr` alone. A read that prints either party replaces
+the pair whole, a read that prints neither keeps the saved one, and the reading
+of two joined files never keeps a party of an earlier read. A document created
+from a scan holds the pair of its own part. A person's edit never changes it. A
+typed note and a record entered by hand have none. A draft read before the pair
+was kept has none until its next read or its next change of type; nothing is
+backfilled. `document_type.side_problem` judges the pair, the QR, the type and
+the Business's number on every read of an open draft, and its answer is never
+saved.
+
 `financial_import_events.resolution.read_group` stores `listo` or `attention`
 after the read's duplicate checks and completed attachment status are saved.
 The completion hook uses the existing `draft_standings` and the single

@@ -22,7 +22,7 @@ from argus.domain.business.contracts.actions import (
     ExistingDraft,
 )
 from argus.domain.business.contracts.parts import AddedPart, AddPartCommand, PartChange
-from argus.domain.business.document_type import require_type_kind
+from argus.domain.business.document_type import PRINTED_PARTIES, require_type_kind
 from argus.domain.business.receipt_documents import child_read
 from argus.domain.business.receipt_parts import keep_person_set, person_set
 from argus.domain.business.record_origin import UploadIntake
@@ -188,9 +188,10 @@ def current_target(
     )
 
 
-#: What a reading leaves on a record besides its facts. The reading of both
-#: files brings its own, or none.
+#: What a reading leaves on a record besides its facts, on ``business`` and
+#: beside it. The reading of both files brings its own, or none.
 _READ_LEFT = ("read_purchases", "read_total", "ecf_checks", "dgii_qr", "bill_mark")
+_READ_LEFT_BESIDE = ("read_group", PRINTED_PARTIES)
 
 
 def land(
@@ -234,7 +235,7 @@ def land(
         version=event.version + 1,
         updated_at=datetime.now(timezone.utc),
         resolution={
-            **{k: v for k, v in event.resolution.items() if k != "read_group"},
+            **{k: v for k, v in event.resolution.items() if k not in _READ_LEFT_BESIDE},
             "business": {k: v for k, v in business.items() if k not in _READ_LEFT},
         },
     )
@@ -242,6 +243,7 @@ def land(
         tx, event, current, facts, (source_id,), binding.actor, None, read.purchases,
         read.total, read.checks, batch.dgii_qr, read.bill_mark,
         document_type=read.document_type, document_type_detected=read.detected,
+        printed=read.printed,
     )
     # From here the reading is the record's: its views stop asking the file.
     tx.rows(

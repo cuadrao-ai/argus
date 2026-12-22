@@ -18,6 +18,7 @@ from argus.domain.business.actions.dossier import (
     workflow_blockers,
 )
 from argus.domain.business.actions.fiscal import repeat, repeated_comprobantes
+from argus.domain.business.actions.mutations import saved_number
 from argus.domain.business.actions.refunds import refund_shaped
 from argus.domain.business.annotations import OWN_SOURCE_SQL
 from argus.domain.business.bandeja_group import (
@@ -31,6 +32,7 @@ from argus.domain.business.bandeja_group import (
 from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessResolution, fiscal_value
+from argus.domain.business.document_type import saved_parties, side_problem
 from argus.domain.business.fiscal_identity import identity_digits, taxpayer_id_validity
 from argus.domain.business.receipt_documents import DOCUMENT_PARENT_COUNT_SQL
 from argus.domain.business.receipts import failure_attention, read_attention
@@ -193,6 +195,7 @@ def draft_standing(
         read=read,
         repeated=repeated,
         uploaded=uploaded,
+        business_tax_id=tx.context.business_tax_id,
         document_parent=document_parent,
     )
     return _with_senders(tx, {event.id: standing}, every_gap)[event.id]
@@ -207,6 +210,7 @@ def _standing(
     read: ReadState,
     repeated: Repeat | None,
     uploaded: int | None,
+    business_tax_id: str | None,
     document_parent: bool = False,
 ) -> DraftStanding:
     return DraftStanding(
@@ -230,6 +234,13 @@ def _standing(
         ),
         flags=flags,
         upload_year=uploaded,
+        side=side_problem(
+            resolution.document_type,
+            number=saved_number(resolution.facts),
+            printed=saved_parties(event.resolution),
+            qr=resolution.dgii_qr,
+            business_tax_id=business_tax_id,
+        ),
     )
 
 
@@ -323,6 +334,7 @@ def draft_standings(
             read=read.state,
             repeated=repeat(repeated.get(draft_id, ())),
             uploaded=uploaded.get(draft_id),
+            business_tax_id=tx.context.business_tax_id,
             document_parent=read.document_parent,
         )
     return _with_senders(tx, found, every_gap)

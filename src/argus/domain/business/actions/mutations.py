@@ -68,6 +68,7 @@ from argus.domain.business.contracts.facts import (
 )
 from argus.domain.business.contracts.parts import PartChange
 from argus.domain.business.document_type import (
+    PRINTED_PARTIES,
     TYPE_OF_KIND,
     DocumentType,
     Party,
@@ -81,6 +82,7 @@ from argus.domain.business.document_type import (
     require_type_kind,
     resolved_document_type,
     typed_facts,
+    with_parties,
 )
 from argus.domain.business.fiscal_identity import (
     normalized_ncf,
@@ -184,12 +186,17 @@ def save_revision(
     unchanged_version: int | None = None,
     part_change: PartChange | None = None,
     source_proof: sources.AttachmentProof | None = None,
+    printed: tuple[Party, Party] | None = None,
 ) -> Applied:
     if before is None:
         after = first_read(after, source_ids)
     if accepted_accounts is None:
         validate_facts(tx, after)
-    resolution = dict(event.resolution)
+    resolution = (
+        dict(event.resolution)
+        if printed is None
+        else with_parties(event.resolution, printed)
+    )
     previous = resolution.get("business") or {}
     if read_purchases is None:
         # A later revision keeps the evidence the read left on the draft.
@@ -380,9 +387,9 @@ def revise(
         document_type = stated_type
     retyped = document_type is not None and document_type != previous_type
     current_type = document_type or previous_type
-    base = before
+    base, printed = before, None
     if (retyped or reason == "business_rnc_set") and before is not None:
-        base = _retyped_parties(tx, event, before, current_type)
+        base, printed = _retyped_parties(tx, event, before, current_type)
     if document_type is not None and base is not None:
         base = typed_facts(base, document_type, source_ids, origin, business_tax_id(tx))
     uploaded = None
@@ -519,6 +526,7 @@ def revise(
         reason=reason,
         accepted_accounts=web_accounts if event.state == "accepted" else None,
         unchanged_version=ref.version if ref is not None and web_accounts is not None else None,
+        printed=None if PRINTED_PARTIES in event.resolution else printed,
     )
 
 
@@ -697,6 +705,7 @@ def prepare_attachment(
         tx, event, before, read.facts, (source_id,), actor, None, read.purchases,
         read.total, read.checks, batch.dgii_qr, read.bill_mark,
         document_type=read.document_type, document_type_detected=read.detected,
+        printed=read.printed,
     )
 
 
@@ -709,6 +718,8 @@ class AttachmentProjection:
     total: str | None
     checks: EcfVerification | None
     bill_mark: str | None
+    #: The issuer and the buyer the read printed, before the QR's numbers.
+    printed: tuple[Party, Party]
 
 
 def receipt_source(tx: ActionTransaction, draft: DocumentDraft) -> UUID:
@@ -876,6 +887,7 @@ def project_read(
             amount_is_total=amount_is_total, rnc_side=other.qr_side or other.side,
         ),
         _due_notice_mark(batch, bill=read.bill, booked_from_bill=read.booked_from_bill),
+        printed,
     )
 
 
@@ -990,17 +1002,17 @@ def _retyped_parties(
     event: ImportEvent,
     facts: BusinessFacts,
     document_type: DocumentType,
-) -> BusinessFacts:
+) -> tuple[BusinessFacts, tuple[Party, Party] | None]:
     """A type change names the record's other party again by the read's rule,
     from the draft's newest stored read: a Venta's client, a receipt's issuer.
     A name or RNC a person gave stays, and so do the parties of a draft no
-    read reaches."""
+    read reaches. Beside the facts, the two parties that read printed."""
 
     from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
 
     stored = dossier.newest_read(tx, event.id, with_receipt=False)
     if stored is None:
-        return facts
+        return facts, None
     source_id, batch = stored[0], ExtractionBatch.model_validate(stored[1])
     receipt, qr = batch.receipt, batch.dgii_qr
     printed = printed_parties(batch)
@@ -1033,7 +1045,7 @@ def _retyped_parties(
         document_type,
         other.side,
     )
-    return BusinessFacts.model_validate(data)
+    return BusinessFacts.model_validate(data), printed
 
 
 def business_tax_id(tx: ActionTransaction) -> str | None:

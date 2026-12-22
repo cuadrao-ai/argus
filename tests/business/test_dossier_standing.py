@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import get_args
 from uuid import uuid4
 
 import pytest
@@ -27,6 +28,7 @@ from argus.domain.business.contracts.facts import (
     ReadPurchase,
     Unknown,
 )
+from argus.domain.business.document_type import SideProblem, SideReason
 from argus.domain.business.receipts import draft_row, read_attention
 from argus.domain.ingestion.receipt_review import duplicate_warning
 
@@ -46,6 +48,9 @@ GAPS: dict[str, DraftStanding] = {
     "several_purchases": replace(LISTO, read_attention="several_purchases"),
     "no_purchase_found": replace(LISTO, read_attention="no_purchase_found"),
     "duplicate": replace(LISTO, repeated="open"),
+    **{
+        reason: replace(LISTO, side=SideProblem(reason)) for reason in get_args(SideReason)
+    },
     "credit_note": replace(LISTO, credit_note=True),
     "missing_merchant": with_facts(counterparty=Unknown()),
     "missing_client": replace(
@@ -209,7 +214,9 @@ def _read_standing(draft: DraftStanding, **more: object) -> DraftStanding:
     tx = SimpleNamespace(
         connection=None,
         read_only=False,
-        context=SimpleNamespace(actor=SimpleNamespace(space_id=uuid4())),
+        context=SimpleNamespace(
+            actor=SimpleNamespace(space_id=uuid4()), business_tax_id=None
+        ),
     )
     return listos.draft_standings(tx, [event], pending={}, **more)[event.id]
 

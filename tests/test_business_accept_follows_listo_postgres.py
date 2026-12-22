@@ -24,6 +24,7 @@ from tests.test_business_approve_unpaid_postgres import _declaration
 from tests.test_business_fiscal_routes_postgres import _known
 from tests.test_business_listos_postgres import (
     BAD_CHECK_DIGIT,
+    CEDULA,
     ECF,
     SUPPLIER,
     _approve_many,
@@ -37,6 +38,7 @@ from tests.test_business_listos_postgres import (
     _review,
     _state,
 )
+from tests.test_business_receipt_uploader_routes_postgres import _set_whatsapp_tax_id
 from tests.test_business_scope_switch_routes_postgres import API, _note
 
 pytestmark = [scope.pytestmark, pytest.mark.usefixtures("typed_notes_on")]
@@ -153,6 +155,19 @@ def _sale_with_no_client(rig, monkeypatch) -> dict:  # noqa: ANN001
     return {"draft_id": item["draft_id"], "version": retyped["version"]}
 
 
+def _named_side(document_type: str, read: Callable[[str], dict]) -> Callable:
+    """A read about the Business's own number, on the type a person names."""
+
+    def build(rig, monkeypatch) -> dict:  # noqa: ANN001
+        item = _named(rig, _read(rig, read(_set_whatsapp_tax_id(rig))))
+        named = _review(rig, item, {"document_type": document_type})
+        return {"draft_id": item["draft_id"], "version": named["version"]}
+
+    return build
+
+
+SOMEBODY = {"buyer_name": "Cliente Ejemplo", "buyer_rnc": CEDULA}
+
 #: One open draft per reason of the rule, built the way a person meets it.
 BUILD: dict[str, Callable] = {
     "not_read": _typed,
@@ -160,6 +175,13 @@ BUILD: dict[str, Callable] = {
     "several_purchases": _several,
     "no_purchase_found": _no_amount("340.00"),
     "duplicate": _same_comprobante,
+    "made_out_to_other": _named_side("recibo", lambda own: SOMEBODY),
+    "issued_by_other": _named_side("venta", lambda own: SOMEBODY),
+    "looks_like_sale": _named_side("recibo", lambda own: {"rnc": own, **SOMEBODY}),
+    "looks_like_purchase": _named_side("venta", lambda own: {"buyer_rnc": own}),
+    "purchase_only_number": _named_side(
+        "venta", lambda own: {"rnc": own, "ncf": "B1300000001", **SOMEBODY}
+    ),
     "credit_note": _reads({"ncf": "B0400000002"}),
     "missing_merchant": _reads({"merchant": None}),
     "missing_client": _sale_with_no_client,
