@@ -20419,10 +20419,6 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-        username:
-          anyOf:
-          - type: string
-          - type: 'null'
       type: object
       required:
       - email
@@ -21502,7 +21498,8 @@ components:
       - height
   headers:
     Server-Timing:
-      description: 'On every response except `GET /health`. Durations in milliseconds, nothing
+      description: 'On every response except `GET /health` and POST requests to `/auth/signup`,
+        `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing
         else: `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db` for
         the steps that ran; `app` is the time to the response headers minus `auth`. `db-connect`
         is the time the request waited while the connection it received was opening; `db-wait`

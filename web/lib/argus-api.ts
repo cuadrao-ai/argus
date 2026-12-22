@@ -139,7 +139,6 @@ export async function signupWithEmail(payload: {
   password: string;
   language: ApiLanguage;
   display_name?: string | null;
-  username?: string | null;
 }) {
   const generation = browserAuthGeneration();
   const captchaToken = await acquirePasswordAuthCaptchaToken();

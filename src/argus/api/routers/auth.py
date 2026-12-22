@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
+from supabase_auth.errors import AuthApiError
 
 from argus.api import state as api_state
 from argus.api.account_access import permanent_account_access_allowed
@@ -28,7 +29,6 @@ from argus.api.schemas import (
 from argus.domain.brand import BRAND_NAME
 from argus.domain.existing_account_email import send_existing_account_notice
 from argus.domain.login_browser_check import CaptchaVerificationError
-from argus.domain.username_signup import serialized_username_signup
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
@@ -87,10 +87,14 @@ _LOGIN_UNIFORM_FAILURE_OPENAPI = _openapi_error_response(
 )
 
 
+def _signup_answer(request: Request, session: object = None) -> JSONResponse:
+    return auth_response(request, {"user": None, "session": session})
+
+
 def _signup_auth_problem(
     request: Request,
     *,
-    reason: Literal["access_denied", "username_unavailable", "signup_failed"],
+    reason: Literal["access_denied", "signup_failed"],
 ) -> HTTPException:
     logger.warning(
         "Signup rejected: surface={surface} reason={reason} request_id={request_id}",
@@ -167,47 +171,37 @@ def signup(
     ):
         raise _signup_auth_problem(request, reason="access_denied")
     try:
-        with serialized_username_signup(
-            api_state.DATABASE_URL,
-            body.email,
-            body.username,
-        ) as prevalidation:
-            if (
-                body.username is not None
-                and not prevalidation.auth_user_exists
-                and not prevalidation.username_available
-            ):
-                raise _signup_auth_problem(request, reason="username_unavailable")
-            result = api_state.supabase_gateway.signup(
-                email=body.email,
-                password=body.password,
-                captcha_token=body.captcha_token,
-                display_name=body.display_name,
-                username=body.username,
-                language=body.language,
-                age_confirmed_at=body.age_confirmed_at,
+        result = api_state.supabase_gateway.signup(
+            email=body.email,
+            password=body.password,
+            captcha_token=body.captcha_token,
+            display_name=body.display_name,
+            language=body.language,
+            age_confirmed_at=body.age_confirmed_at,
+        )
+        auth_user = result.get("user")
+        if not isinstance(auth_user, dict):
+            raise RuntimeError("Provider signup did not return an Auth user.")
+        identities = auth_user.get("identities")
+        if identities != []:
+            profile = api_state.supabase_gateway.get_or_create_profile_for_auth_user(
+                auth_user
             )
-            auth_user = result.get("user")
-            if not isinstance(auth_user, dict):
-                raise RuntimeError("Provider signup did not return an Auth user.")
-            identities = auth_user.get("identities")
-            # Supabase uses an empty identity list for its obfuscated existing-user
-            # response. Persisting that fake user would reveal the account exists.
-            if identities != []:
-                profile = api_state.supabase_gateway.get_or_create_profile_for_auth_user(
-                    auth_user
+            if body.age_confirmed_at is not None:
+                api_state.supabase_gateway.record_age_confirmation(
+                    profile.id, body.age_confirmed_at
                 )
-                if body.age_confirmed_at is not None:
-                    api_state.supabase_gateway.record_age_confirmation(
-                        profile.id, body.age_confirmed_at
-                    )
-            else:
-                background_tasks.add_task(
-                    send_existing_account_notice,
-                    recipient=body.email,
-                    language=body.language,
-                )
-            return auth_response(request, result)
+        else:
+            background_tasks.add_task(
+                send_existing_account_notice,
+                recipient=body.email,
+                language=body.language,
+            )
+        return _signup_answer(request, result.get("session"))
+    except AuthApiError as error:
+        if error.code == "over_email_send_rate_limit":
+            return _signup_answer(request)
+        raise _signup_auth_problem(request, reason="signup_failed") from None
     except HTTPException:
         raise
     except Exception:

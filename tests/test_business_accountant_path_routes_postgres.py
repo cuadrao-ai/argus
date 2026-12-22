@@ -290,7 +290,7 @@ def test_an_invited_accountant_is_admitted_by_the_invite_and_works_from_the_firs
     assert _code(_login(world, stranger)) == (401, "unauthorized")
     signed_up = _signup(world, accountant)
     assert signed_up.status_code == 200, signed_up.text
-    accountant.id = str(signed_up.json()["user"]["id"])
+    accountant.id = str(signed_up.json()["session"]["user"]["id"])
     world.created.append(accountant.id)
     assert _invite_state(accountant.email) == [False]
     assert _grants_and_accepts(world.space_id, accountant.id) == (0, 0)
@@ -457,7 +457,7 @@ def test_invite_only_admin_can_receive_ownership_and_cannot_start_a_business(
     _invite(world, invitee.email)
     signed_up = _signup(world, invitee)
     assert signed_up.status_code == 200, signed_up.text
-    invitee.id = str(signed_up.json()["user"]["id"])
+    invitee.id = str(signed_up.json()["session"]["user"]["id"])
     world.created.append(invitee.id)
     _signed_in(world, invitee)
 

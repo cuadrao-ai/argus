@@ -207,7 +207,7 @@ def test_an_invite_only_owner_closes_its_only_business_then_signs_in_and_reopens
         walk._invite(world, account.email)
         signed_up = walk._signup(world, account)
         assert signed_up.status_code == 200, signed_up.text
-        account.id = str(signed_up.json()["user"]["id"])
+        account.id = str(signed_up.json()["session"]["user"]["id"])
         world.created.append(account.id)
         walk._signed_in(world, account)
         invitation = walk._waiting(world, account)

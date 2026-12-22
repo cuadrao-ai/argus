@@ -126,7 +126,8 @@ Timezone: UTC server-side
 
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
-- `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
+- `Server-Timing`: On every response except `GET /health` and POST requests to `/auth/signup`,
+  `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing else:
   `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
   ran; `app` is the time to the response headers minus `auth`.
   `db-connect` is the time the request waited while the connection it received was opening.
@@ -687,7 +688,6 @@ Create account.
   "captcha_token": "bounded-turnstile-token",
   "age_confirmed_at": "2026-10-17T12:00:00Z",
   "display_name": "Alex",
-  "username": "alex",
   "language": "es-419"
 }
 ```
@@ -712,12 +712,12 @@ Create account.
 **Response:**
 ```json
 {
-  "user": {},
+  "user": null,
   "session": null
 }
 ```
 
-`session` is an auth-session object when signup immediately establishes a
+`user` is always null for signup. `session` is an auth-session object when signup immediately establishes a
 session. It is `null` when email confirmation is required; the client must show
 the existing localized check-your-email state and must not redirect into the app.
 
@@ -728,18 +728,13 @@ not be able to tell a denied email from a listed email that failed provider
 signup. Denial means an explicitly disabled row while the public gate is open,
 and an unlisted email as well when it is closed.
 
-When an optional username is supplied, the server trims and case-folds it and
-serializes same-email and same-username signup attempts before checking profile
-availability and creating the Auth user. A pre-provider username conflict uses
-the same generic `400 auth_signup_failed` response, so it cannot distinguish
-allowlisted emails from unlisted, requested, or disabled ones. The Auth provider
-and profile write are not called for that conflict. If the Auth email already
-exists, Argus preserves Supabase's public duplicate-signup response instead of
-letting the username check reveal that account. An obfuscated response with an
-empty identity list never creates a profile. After that response is sent, the
-server emails the existing address at most once per clock hour, in the request
-`language`, with a link to sign in. The response body, status and headers do
-not change, and a failed send is logged without the address.
+A legacy signup request's username is ignored. The profile's saved username is
+unchanged. When signup needs email confirmation, the response is always
+`{"user": null, "session": null}`, including an email cooldown. An existing
+account's empty identity list never creates a profile. After that response is
+sent, the server emails the existing address at most once per clock hour, in
+the request language, with a link to sign in. A failed send is logged without
+the address.
 
 ```json
 {
