@@ -610,14 +610,15 @@ class _ActivityRevised(Exception):
 def export_package(authority, context, period: ExportPeriod, objects) -> ExportPackage:
     from argus.domain.business.authority import ActionError
 
+    originals: dict[UUID, _Prepared] = {}
     try:
-        return _export_snapshot(authority, context, period, objects)
+        return _export_snapshot(authority, context, period, objects, originals)
     except _ActivityRevised:
         pass
 
     # Re-select the period, money rows and evidence together after a correction.
     try:
-        return _export_snapshot(authority, context, period, objects)
+        return _export_snapshot(authority, context, period, objects, originals)
     except _ActivityRevised:
         raise ActionError("stale_version", "stale_version") from None
 
@@ -722,10 +723,28 @@ class _Originals:
         store: PostgresDocumentStore,
         objects: SourceObjects,
         rows: dict[UUID, dict[str, Any] | None],
+        prepared: dict[UUID, _Prepared],
     ) -> None:
         self.authority, self.context = authority, context
         self.store, self.objects, self.rows = store, objects, rows
-        self.prepared: dict[UUID, _Prepared] = {}
+        self.prepared = prepared
+
+    def reuse(self, sources: Sequence[ExportSource]) -> None:
+        if not self.prepared:
+            return
+        selected = {source.source_id: source for source in sources if source.text is None}
+        for identifier in tuple(self.prepared):
+            item = self.prepared[identifier]
+            source = selected.get(identifier)
+            try:
+                live = (
+                    _pointer(source, self.rows.get(identifier), self.context.owner_id)
+                    if source is not None else None
+                )
+            except OriginalUnavailable:
+                live = None
+            if live is None or live != item.pointer or item.content is None:
+                del self.prepared[identifier]
 
     def _rebuilt(self, source: ExportSource) -> dict[str, Any] | None:
         from psycopg.rows import dict_row
@@ -859,9 +878,8 @@ class _Originals:
         self, sources: Sequence[ExportSource], rows: Mapping[UUID, dict[str, Any]]
     ) -> None:
         wanted = {source.source_id for source in sources}
-        self.prepared = {
-            key: value for key, value in self.prepared.items() if key in wanted
-        }
+        for key in self.prepared.keys() - wanted:
+            del self.prepared[key]
         for source in sources:
             if source.text is not None:
                 continue
@@ -920,7 +938,7 @@ def _fiscal_registry(cursor: Cursor[dict], snapshot: ExportSnapshot) -> RncRegis
 
 
 def _export_snapshot(
-    authority, context, period: ExportPeriod, objects
+    authority, context, period: ExportPeriod, objects, prepared_bytes: dict[UUID, _Prepared]
 ) -> ExportPackage:
     from psycopg.rows import dict_row
 
@@ -1008,6 +1026,8 @@ def _export_snapshot(
                 ),
             )
             source_rows = cursor.fetchall()
+            if len(source_rows) > MAX_SOURCES:
+                raise ExportLimit("export_source_limit")
             sources = tuple(
                 ExportSource(
                     source_id=row["id"],
@@ -1048,7 +1068,8 @@ def _export_snapshot(
         if chosen.activity_ids.intersection(source.activity_ids)
         or pending.intersection(source.draft_ids)
     ]
-    prepared = _Originals(authority, context, store, objects, originals)
+    prepared = _Originals(authority, context, store, objects, originals, prepared_bytes)
+    prepared.reuse(selected)
 
     while True:
         downloads = prepared.download(selected)
@@ -1076,18 +1097,26 @@ def _export_snapshot(
                         raise _ActivityRevised
                     removed_ids = activity_ids - {row["id"] for row in live}
                 edited_drafts = {
-                    d["id"]: d["resolution"].get("accepted_edit_version")
+                    d["id"]: d["resolution"]
                     for d in drafts if d["state"] == "accepted"
                 }
                 if edited_drafts:
                     cursor.execute(
-                        "select id, resolution->'accepted_edit_version' as version"
+                        "select id, resolution"
                         " from public.financial_import_events where owner_space_id=%s"
                         " and id=any(%s::uuid[]) and state='accepted'",
                         (context.actor.space_id, list(edited_drafts)),
                     )
-                    if any(row["version"] != edited_drafts[row["id"]] for row in cursor.fetchall()):
-                        raise _ActivityRevised
+                    for row in cursor.fetchall():
+                        previous = edited_drafts[row["id"]]
+                        live_resolution = row["resolution"]
+                        if live_resolution.get("accepted_edit_version") != previous.get(
+                            "accepted_edit_version"
+                        ) or (
+                            live_resolution != previous
+                            and _marks([row]) != _marks([{"resolution": previous}])
+                        ):
+                            raise _ActivityRevised
                 if removed_ids:
                     activities, downloads = _without_removed_activities(
                         activities, downloads, removed_ids
@@ -1110,9 +1139,7 @@ def _export_snapshot(
                     ),
                 )
                 live_sources = _original_rows(cursor, context, downloads, locked=True)
-                for source in downloads:
-                    if source.text is None:
-                        authorize(connection, context.actor, context.grant_id).require("export")
+                authorize(connection, context.actor, context.grant_id).require("export")
                 prepared.recheck(downloads, live_sources)
                 registry = _fiscal_registry(cursor, snapshot)
 

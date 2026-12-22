@@ -871,3 +871,78 @@ def test_a_source_lost_during_preparation_leaves_room_for_skipped_source(actions
     assert entries[removed]["availability"] == "unavailable"
     assert entries[skipped]["availability"] == entries[small]["availability"] == "included"
     assert len(reads) == 3
+
+
+@pytest.mark.owner_acts
+@pytest.mark.parametrize("change", ["personal", "include_606"])
+def test_accepted_marks_changed_by_a_person_during_a_download(
+    actions, users, attachment, monkeypatch, change
+):
+    from argus.domain.business.contracts.actions import (
+        DecideFiscalInclusion,
+        MarkPersonal,
+    )
+    from argus.domain.business.contracts.authority import TrustedActor
+
+    from tests.test_business_dgii_postgres import approve, cash_account, reviewed
+
+    service, context, _ = actions
+    objects, source, content = attachment
+    purchase = reviewed(service, context, cash_account(service, context))
+    draft = purchase[0]
+    approved = approve(service, context, purchase)
+    assert approved.outcome == "applied", approved
+
+    def mark_personal():
+        result = service.mark_personal(
+            context, draft,
+            MarkPersonal(version=service.dossier(context, draft).version, personal=True),
+            str(uuid4()),
+        )
+        assert result.outcome == "applied", result
+
+    def include(answer):
+        result = service.decide_606(
+            accountant, draft,
+            DecideFiscalInclusion(version=service.dossier(context, draft).version, include=answer),
+            str(uuid4()),
+        )
+        assert result.outcome == "applied", result
+
+    if change == "include_606":
+        with service.authority.pool.connection() as db:
+            grant = db.execute(
+                "insert into public.business_client_grants"
+                " (space_id,grantee_id,issuer_id,business_role)"
+                " values(%s,%s,%s,'editor') returning id",
+                (context.actor.space_id, users["other"], context.owner_id),
+            ).fetchone()[0]
+        accountant = service.resolve_actor(
+            TrustedActor(actor_id=users["other"], actor_kind="member", space_id=context.actor.space_id),
+            grant_id=grant,
+        )
+        mark_personal()
+        include(True)
+
+    original = objects.get
+    reads = []
+
+    def changed(path):
+        reads.append(path)
+        value = original(path)
+        if len(reads) == 1:
+            mark_personal() if change == "personal" else include(False)
+        return value
+
+    monkeypatch.setattr(objects, "get", changed)
+    period = ExportPeriod(date(2026, 9, 1), date(2026, 9, 30))
+    files = unpack(export_package(service.authority, context, period, objects).content)
+    manifest = json.loads(files["manifest.json"])
+    [row] = manifest["records"]
+    [fiscal] = manifest["dgii"]["reconciliation"]
+    assert row["personal"] == "yes"
+    assert row["include_606"] == ("no" if change == "include_606" else "")
+    assert (fiscal["disposition"], fiscal["reason"]) == ("excluded", "personal")
+    assert len(sheet(files)) == 1
+    assert files[f"originals/{source}.pdf"] == content
+    assert len(reads) == 1
