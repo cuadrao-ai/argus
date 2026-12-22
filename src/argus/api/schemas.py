@@ -202,6 +202,25 @@ class SignupRequest(BaseModel):
         return shorten_display_name(value)
 
 
+class SignupConfirmationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(max_length=MAX_EMAIL_LENGTH)
+    code: str
+    password: str = Field(min_length=1)
+
+    @field_validator("password")
+    @classmethod
+    def limit_password_bytes(cls, password: str) -> str:
+        try:
+            size = len(password.encode("utf-8"))
+        except UnicodeError:
+            raise ValueError("Invalid password encoding.") from None
+        if size > 72:
+            raise ValueError("Password exceeds 72 UTF-8 bytes.")
+        return password
+
+
 class LoginRequest(BaseModel):
     email: str = Field(max_length=MAX_EMAIL_LENGTH)
     password: str

@@ -27,7 +27,7 @@ async function setNativeValue(element: HTMLInputElement, value: string) {
 }
 
 async function renderSpanishSignup(props: {
-  onConfirmEmailCode?: (input: { email: string; code: string }) => Promise<void>;
+  onConfirmEmailCode?: (input: { email: string; code: string; password: string }) => Promise<void>;
   onEmailConfirmed?: (input: { signal: AbortSignal }) => void | Promise<void>;
   onResendEmailCode?: (input: { email: string }) => Promise<void>;
   onModeChange?: (mode: "signup" | "login") => void;
@@ -72,7 +72,7 @@ async function renderSpanishSignup(props: {
 
 describe("signup confirmation code", () => {
   test.each(["12345678", "01234567"])("Spanish signup accepts code %s and names the address", async (enteredCode) => {
-    const confirmed: Array<{ email: string; code: string }> = [];
+    const confirmed: Array<{ email: string; code: string; password: string }> = [];
     let finished = 0;
     const page = await renderSpanishSignup({
       onConfirmEmailCode: async (input) => {
@@ -109,7 +109,7 @@ describe("signup confirmation code", () => {
       confirmForm?.requestSubmit(confirmForm.querySelector("button[type='submit']") as HTMLButtonElement);
     });
 
-    expect(confirmed).toEqual([{ email: "ada@example.com", code: enteredCode }]);
+    expect(confirmed).toEqual([{ email: "ada@example.com", code: enteredCode, password: "correct-horse" }]);
     expect(finished).toBe(1);
     expect(code?.readOnly).toBe(true);
     expect(state?.querySelector("[data-otp-status]")?.getAttribute("data-otp-status")).toBe("verified");
@@ -201,7 +201,7 @@ describe("confirmation integration safety", () => {
   const whitespaceCodes = ["0123 4567", "01234567 ", "01234567\n", " 01234567", "0123\t4567", "0123\u00a04567"];
   for (const method of ["typed", "pasted"] as const) {
     test.each(whitespaceCodes)(`${method} whitespace code %j submits all eight digits with the leading zero`, async (value) => {
-      const confirmed: Array<{ email: string; code: string }> = [];
+      const confirmed: Array<{ email: string; code: string; password: string }> = [];
       const page = await renderSpanishSignup({ onConfirmEmailCode: async input => { confirmed.push(input); } });
       try {
         const code = page.host.querySelector("[data-testid='auth-confirmation-code']") as HTMLInputElement;
@@ -214,7 +214,7 @@ describe("confirmation integration safety", () => {
         }
         expect(code.value).toBe("01234567");
         await act(async () => { code.closest("form")?.requestSubmit(); });
-        expect(confirmed).toEqual([{ email: "ada@example.com", code: "01234567" }]);
+        expect(confirmed).toEqual([{ email: "ada@example.com", code: "01234567", password: "correct-horse" }]);
       } finally {
         await act(async () => { page.root.unmount(); });
       }

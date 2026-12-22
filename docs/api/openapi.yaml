@@ -376,6 +376,47 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       security: []
+  /api/v1/auth/signup/confirm:
+    post:
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupConfirmationRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '400':
+          description: Confirmation refused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many authentication attempts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Confirmation temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security: []
   /api/v1/business/access:
     get:
       tags:
@@ -20389,6 +20430,22 @@ components:
       type: object
       required:
       - status
+    SignupConfirmationRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 254
+        code:
+          type: string
+        password:
+          type: string
+          minLength: 1
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - code
+      - password
     SignupRequest:
       properties:
         age_confirmed_at:
@@ -21495,7 +21552,7 @@ components:
   headers:
     Server-Timing:
       description: 'On every response except `GET /health` and POST requests to `/auth/signup`,
-        `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing
+        `/auth/signup/confirm`, `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing
         else: `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db` for
         the steps that ran; `app` is the time to the response headers minus `auth`. `db-connect`
         is the time the request waited while the connection it received was opening; `db-wait`

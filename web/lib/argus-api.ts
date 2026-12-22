@@ -10,7 +10,7 @@ import {
 import type { PersonAppearanceKind } from "./account-types";
 import type { AvatarTheme } from "./avatar-theme";
 import { acquirePasswordAuthCaptchaToken } from "./auth-captcha";
-import { postPasswordAuth } from "./password-auth-request";
+import { PASSWORD_AUTH_REQUEST_TIMEOUT_MS, postPasswordAuth } from "./password-auth-request";
 import { attributionBody } from "./landing-intent";
 import {
   apiFetch,
@@ -155,20 +155,43 @@ export async function signupWithEmail(payload: {
   return { response, needsEmailConfirmation: !response.session };
 }
 
+export async function confirmSignupWithEmail(
+  payload: { email: string; code: string; password: string },
+  options?: { signal?: AbortSignal; requestTimeoutMs?: number },
+) {
+  const generation = browserAuthGeneration();
+  const timeout = AbortSignal.timeout(options?.requestTimeoutMs ?? PASSWORD_AUTH_REQUEST_TIMEOUT_MS);
+  const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  signal.throwIfAborted();
+  const response = await unauthenticatedApiFetch<AuthResponsePayload>("/auth/signup/confirm", {
+    method: "POST", body: JSON.stringify(payload), signal,
+  });
+  signal.throwIfAborted();
+  requireBrowserAuthGeneration(generation);
+  if (!response.session?.access_token || !response.session.refresh_token) {
+    throw new Error("Confirmation did not return a session");
+  }
+  await persistBrowserSession(response);
+  return response;
+}
+
 export async function loginWithEmail(
   payload: {
     email: string;
     password: string;
   },
-  options?: { requestTimeoutMs?: number },
+  options?: { requestTimeoutMs?: number; signal?: AbortSignal },
 ) {
   const generation = browserAuthGeneration();
+  options?.signal?.throwIfAborted();
   const captchaToken = await acquirePasswordAuthCaptchaToken();
+  options?.signal?.throwIfAborted();
   const response = await postPasswordAuth<AuthResponsePayload>(
     "/auth/login",
     { ...payload, captcha_token: captchaToken },
     options?.requestTimeoutMs,
   );
+  options?.signal?.throwIfAborted();
   requireBrowserAuthGeneration(generation);
   await persistBrowserSession(response);
   return response;

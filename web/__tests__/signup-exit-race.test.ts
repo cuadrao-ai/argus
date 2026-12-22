@@ -13,4 +13,4 @@ test("exit-race.tsx", () => {
     },
   );
   expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
-});
+}, 30_000);

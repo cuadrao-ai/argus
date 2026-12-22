@@ -25,7 +25,7 @@ try {
     await page.clock.install();
     const errors: string[] = [];
     const blocked: string[] = [];
-    let signups = 0, verifies = 0, resends = 0;
+    let signups = 0, verifies = 0, resends = 0, fallbackLogins = 0;
     let acceptResend: (() => Promise<void>) | undefined;
     page.on("pageerror", error => errors.push(error.message));
     await installBreakpointFixture(page, { language, theme, emptyChat: true });
@@ -39,10 +39,16 @@ try {
         signups++;
         return route.fulfill({ json: { user: { id: "pending", email: "synthetic@example.test" }, session: null } });
       }
-      if (url.pathname === "/auth/v1/verify") {
+      if (url.pathname.endsWith("/auth/signup/confirm")) {
         verifies++;
-        assert.equal(request.postDataJSON().token, "01234567");
-        return route.fulfill({ status: verifies === 1 ? 503 : 403, json: { code: verifies === 1 ? "unexpected_failure" : "otp_expired", msg: "synthetic rejection" } });
+        assert.deepEqual(request.postDataJSON(), { email: "synthetic@example.test", code: "01234567", password: "synthetic long password 47" });
+        return route.fulfill({ status: verifies === 1 ? 503 : 400, json: { code: verifies === 1 ? "otp_transient" : "otp_expired" } });
+      }
+      if (url.pathname.endsWith("/auth/login")) {
+        fallbackLogins++;
+        assert.equal(request.postDataJSON().email, "synthetic@example.test");
+        assert.equal(request.postDataJSON().password, "synthetic long password 47");
+        return route.fulfill({ status: 401, json: { code: "unauthorized" } });
       }
       if (url.pathname === "/auth/v1/resend") {
         resends++;
@@ -153,11 +159,13 @@ try {
       await confirm.click();
       await expect(page.locator("#auth-confirmation-code-note")).toHaveText(copy.auth.signup.confirmation_temporary_error);
       await expect(code).toHaveValue("01234567");
+      assert.equal(fallbackLogins, 1);
       await stable();
       await capture("transient");
       await confirm.click();
       await expect(page.locator("#auth-confirmation-code-note")).toHaveText(copy.auth.signup.confirmation_code_rejected);
       await expect(code).toHaveValue("");
+      assert.equal(fallbackLogins, 1);
       await expect(code).toBeFocused();
       await stable();
       await capture("rejected");

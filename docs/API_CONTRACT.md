@@ -127,7 +127,7 @@ Timezone: UTC server-side
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
 - `Server-Timing`: On every response except `GET /health` and POST requests to `/auth/signup`,
-  `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing else:
+  `/auth/signup/confirm`, `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing else:
   `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
   ran; `app` is the time to the response headers minus `auth`.
   `db-connect` is the time the request waited while the connection it received was opening.
@@ -460,6 +460,15 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   other Admin, and those invitations die with the Admin's role. With the switch off, no account is
   admitted only by a Business, and these routes add no check.
 - `POST /auth/signup` must apply that gate before calling Supabase Auth signup, so denied emails do not create auth users or profiles.
+- `POST /auth/signup/confirm` accepts email, code and password, checks the same
+  admission gate and browser origin, and has its own eight-attempt limit per
+  email and address in ten minutes. An empty password or more than 72 UTF-8
+  bytes returns 422 without consuming the code. A successful signup code
+  confirmation saves the submitted password and returns a fresh session with
+  the login cookies. Refused codes and admission return 400 `otp_expired`;
+  rate limits return 429 `too_many_requests`; temporarily unavailable
+  confirmation returns 503 `otp_transient`. The signup, resend and link flows
+  otherwise stay unchanged.
 - `POST /auth/login` must also apply it before creating a browser session, so denied emails cannot enter the app.
 - Authenticated API requests must also reject users the gate denies, so an existing session cannot keep using access the gate would no longer grant.
 - `POST /api/v1/auth/access-requests` is public and sessionless. It accepts

@@ -12,7 +12,7 @@ function spawn(fixture: string) {
   expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
 }
 
-test("verifyOtp receives every email OTP type when the browser client is used", () => {
+test("the signup confirmation route receives the typed password and installs the session", () => {
   spawn("default-verify.ts");
 });
 
@@ -27,7 +27,7 @@ test("signup finishes from the code step with the chosen language", () => {
   expect(page).toContain("onEmailConfirmed={finishConfirmedSignup}");
   expect(page).toContain("saveProfileLanguage");
   expect(form).toContain('data-testid="auth-confirmation-code"');
-  expect(form).toContain('type: "signup"');
+  expect(form).toContain('confirmSignupEmail({ email: email.trim(), code: token, password }, { signal })');
 
   const finishStart = page.indexOf("const finishConfirmedSignup");
   const finish = page.slice(finishStart, page.indexOf("if (isCheckingSession)", finishStart));

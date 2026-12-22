@@ -151,6 +151,7 @@ class SupabaseGateway(
     mock_user_email: str | None = os.getenv("MOCK_USER_EMAIL")
     mock_user_password: str | None = os.getenv("MOCK_USER_PASSWORD")
     _cached_mock_user: User | None = None
+    signup_confirmation_factory: Callable[[bool], httpx.AsyncClient] | None = None
     check_usage_limits = _check_usage_limits
 
     @classmethod
@@ -178,6 +179,14 @@ class SupabaseGateway(
             auth_client_factory=_auth_client_factory(url, auth_key),
             token_verifier=token_verifier,
             identity_pool=identity_pool,
+            signup_confirmation_factory=lambda privileged: httpx.AsyncClient(
+                base_url=f"{_auth_url(url)}/",
+                headers={
+                    "apikey": key if privileged else auth_key,
+                    "Authorization": f"Bearer {key if privileged else auth_key}",
+                },
+                timeout=8.0,
+            ),
         )
 
     def new_id(self) -> str:
@@ -187,6 +196,11 @@ class SupabaseGateway(
         if self.auth_client_factory is None:
             raise RuntimeError("Supabase Auth is not configured.")
         return self.auth_client_factory()
+
+    def signup_confirmation_client(self, *, privileged: bool) -> httpx.AsyncClient:
+        if self.signup_confirmation_factory is None:
+            raise RuntimeError("Signup confirmation is not configured.")
+        return self.signup_confirmation_factory(privileged)
 
     def reset_dev_data(self) -> None:
         user = self.get_or_create_mock_user()
