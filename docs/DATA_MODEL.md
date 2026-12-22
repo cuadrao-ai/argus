@@ -2633,8 +2633,8 @@ the pair whole, a read that prints neither keeps the saved one, and the reading
 of two joined files never keeps a party of an earlier read. A document created
 from a scan holds the pair of its own part. A person's edit never changes it. A
 typed note and a record entered by hand have none. A draft read before the pair
-was kept has none until its next read or its next change of type; nothing is
-backfilled. `document_type.side_problem` judges the pair, the QR, the type and
+was kept has none until its next read, or the next revision that names its
+parties again from that read; nothing is backfilled. `document_type.side_problem` judges the pair, the QR, the type and
 the Business's number on every read of an open draft, and its answer is never
 saved.
 
@@ -2652,13 +2652,19 @@ migration; unstamped records emit an explicit `null` in approval analytics.
 The resolution's `document_type` (`recibo` or `venta`) is the draft's current
 document type, and `document_type_detected` is true while the read's choice
 stands: the read compared the issuer RNC or the buyer RNC with the Business's
-own, or found no Business RNC to compare with and read a `recibo` the person
+own, found a comprobante its buyer issues (B11, B13, B17, E41, E43 or E47),
+which is a `recibo`, or found no Business RNC to compare with and read a
+`recibo` the person
 may switch. The facts' `counterparty` and `fiscal.rnc` are the side that is
-not the Business: the issuer on a `recibo`, the buyer on a `venta`. A
+not the Business: the issuer on a `recibo`, the buyer on a `venta`, and the
+seller on a B11 or E41. The name and the RNC are always one party's: a name
+nothing ties to the RNC stays unknown. A
 `recibo` the server fell back to with no issuer is a default and is not
 detected. The Business RNC is read when the draft is typed. The first RNC a
 Business saves types its open drafts once more: a `recibo` the read chose whose
-issuer is that RNC becomes a detected `venta` in one revision by the read.
+issuer is that RNC becomes a detected `venta` in one revision by the read, and
+an open B11 or E41 whose read put that RNC as its supplier names its seller in
+one. A draft whose parties would not change gets no revision.
 Any type change takes `counterparty` and `fiscal.rnc` from the draft's newest
 stored read (`financial_document_extractions.batch`) by the same rule; a value
 a person gave stays. A
@@ -2669,7 +2675,7 @@ server names (today only `business_rnc_set`). It owns why a revision that no
 person and no read made exists: the recheck writes it on each revision it makes,
 every other revision keeps null, and the dossier's `history[].reason` reads it.
 The save's `business_action_receipts` row (`set_business_rnc`) keeps the number
-of revisions that save wrote as `retyped_drafts` in its `applied` outcome, so a
+of drafts that save moved to `venta` as `retyped_drafts` in its `applied` outcome, so a
 replayed key answers the same `retyped_drafts`. No existing row is changed.
 The type is the one owner of purchase or sale:
 Registros' family, the Bandeja's 606 and 607 editors, month close's invoice or
@@ -3080,8 +3086,9 @@ Preparation status is `saved|queued|preparing|review_ready|needs_attention`.
 Approval state remains in reconciliation events. The immutable batch retains receipt
 `payment_status` and separate final `tax` and `estimated_tax` values. A new
 read can also retain `buyer_rnc`, `buyer_name` and `issue_date_printed` on the
-receipt. A Business read types the draft from the issuer and buyer RNCs and
-saves a sale's client from `buyer_name` and `buyer_rnc`; no code reads the
+receipt. A Business read types the draft from its fiscal number and the issuer
+and buyer RNCs, and saves a sale's client, or the seller on a B11 or E41, from
+`buyer_name` and `buyer_rnc`; no code reads the
 printed issue date. A new read can also retain `payment_form` and
 `expense_type` on the receipt: the DGII Forma de pago (`01` to `07`) and Tipo
 de gasto (`01` to `11`) codes, each null when the reader read none. The

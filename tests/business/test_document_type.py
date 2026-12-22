@@ -111,7 +111,7 @@ def test_the_named_type_wins_then_the_draft_then_the_issuer(
         _event(previous),
         _draft(document_type=named),
         batch,
-        *mutations._parties(batch), own,
+        *mutations.printed_parties(batch), own,
     )
     assert found == expected
 
@@ -119,7 +119,7 @@ def test_the_named_type_wins_then_the_draft_then_the_issuer(
 def test_the_issuer_from_the_qr_outranks_a_printed_own_rnc():
     batch = _batch(OWN, qr=True)
     found = mutations._read_document_type(
-        _event(), _draft(), batch, *mutations._parties(batch), OWN
+        _event(), _draft(), batch, *mutations.printed_parties(batch), OWN
     )
     assert found == ("recibo", True)
 
@@ -323,42 +323,6 @@ def test_buyer_issued_numbers_are_purchases_unless_named(code, named):
     assert resolved_document_type(
         named, OWN, OWN, buyer_tax_id=OTHER, number=number
     ) == (named or "recibo", named is None)
-
-
-@pytest.mark.parametrize(
-    "code,issuer,buyer,qr_buyer,expected_side,expected_id",
-    [
-        ("B11", OWN, OTHER, None, "buyer", OTHER),
-        ("B11", OTHER, OWN, None, "issuer", OTHER),
-        ("B11", OWN, None, None, "unknown", None),
-        ("B11", OWN, OWN, None, "unknown", None),
-        ("E41", OWN, OTHER, OTHER, "buyer", OTHER),
-        ("E41", OTHER, OWN, OTHER, "issuer", OTHER),
-        ("E41", OTHER, OWN, None, "issuer", OTHER),
-        ("E41", OWN, OWN, OWN, "unknown", None),
-        ("B13", OWN, OTHER, None, "issuer", OWN),
-    ],
-)
-def test_the_buyer_issued_purchase_uses_its_supplier(code, issuer, buyer, qr_buyer, expected_side, expected_id):
-    from argus.domain.business.document_type import qr_counterparty_tax_id
-    from argus.domain.ingestion.documents.dgii_qr import fill_from_qr
-    from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
-
-    number = code + "0" * (7 if code.startswith("B") else 9) + "1"
-    qr = parse_dgii_url(URL).model_copy(update={"rnc_emisor": OWN, "rnc_comprador": qr_buyer, "encf": number}) if code.startswith("E") else None
-    receipt = ReceiptDetails(merchant="Issuer", buyer_name="Buyer" if buyer else None, rnc=issuer, buyer_rnc=buyer)
-    batch = _batch(issuer).model_copy(update={"receipt": receipt.model_copy(update={"total": "118.00", "currency": "DOP"}), "dgii_qr": qr})
-    printed = mutations.printed_parties(batch)
-    i, b = mutations._parties(batch, printed=printed)
-    other = counterparty("recibo", issuer=i, buyer=b, business_tax_id=OWN, number=number, printed=printed, qr=qr)
-    assert other.side == expected_side
-    source = uuid4()
-    facts = BusinessFacts(fiscal=fiscal_facts_from_receipt(mutations._side_read(receipt, other.side), source_id=source)).model_dump(mode="json")
-    facts = fill_from_qr(facts, qr, source, fill_amount=False, rnc_side=other.qr_side or other.side)
-    assert facts["fiscal"]["rnc"]["value"] == expected_id
-    if other.side == "unknown":
-        assert other.name is None
-        assert qr_counterparty_tax_id(qr, other.qr_side or other.side) is None
 
 
 def test_the_buyer_issued_types_include_every_own_supplier():

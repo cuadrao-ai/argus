@@ -120,6 +120,16 @@ def normalized_taxpayer_id(value: str | None) -> str | None:
     return digits
 
 
+def misread_of(value: str | None, tax_id: str) -> bool:
+    """Whether a printed number is ``tax_id`` as a read can give it: whole, with
+    one digit wrong, cut short, or run on into other digits."""
+
+    printed = re.sub(r"\D", "", value or "")
+    if len(printed) == len(tax_id):
+        return sum(a != b for a, b in zip(printed, tax_id, strict=True)) <= 1
+    return tax_id in printed or (printed in tax_id and 2 * len(printed) > len(tax_id))
+
+
 def sale_buyer_identity(value: str | None, filer: str | None) -> str | None:
     """The filer's own tax identity cannot be the buyer on its sale."""
     own = normalized_taxpayer_id(filer)
@@ -294,6 +304,13 @@ def ncf_kind(value: str | None) -> NcfType | None:
     code DGII does not define."""
 
     return NCF_TYPES.get(ncf_code(value) or "")
+
+
+def self_billed(value: str | None) -> bool:
+    """A purchase comprobante the filer issues for what someone else sold it."""
+
+    kind = ncf_kind(value)
+    return kind is not None and kind.buyer_issued and not kind.filer_is_supplier
 
 
 def _type_digits(value: str | None) -> str | None:

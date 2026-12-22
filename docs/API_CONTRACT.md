@@ -1704,7 +1704,7 @@ Santo Domingo day while intake is ready. `CUADRAO_WHATSAPP_HELD_READS_PER_DAY`
 defaults to 100. W8 adds no held-file endpoint or webhook caller.
 
 The reader saves the printed buyer's RNC and name. Business uses them to type
-the draft and name a sale's client. The printed issue date is retained as
+the draft and name a sale's client, or the seller on a B11 or E41. The printed issue date is retained as
 evidence. The dossier offers printed Forma de pago, Tipo de gasto
 and the reader's purchase kind through `declaration_suggestions`, as described
 in the Business receipt contract.
@@ -2220,7 +2220,7 @@ A receipt is `listo` only when the server confirms all of these, in this order:
 | The read finished | `reading` while a read runs or will run; `not_read` for a saved receipt nobody read; `attention`'s own word (such as `unreadable` or `ai_unavailable`) for a failed read; `check_details` for a read that left an issue, a receipt on several drafts, or a draft with several attachments |
 | One purchase | `several_purchases`, `no_purchase_found` |
 | No duplicate | `duplicate`, for a possible repeat no person settled, or another open, accepting or accepted purchase with the same supplier RNC and comprobante |
-| This Business is on its side of the document (`document_type.side_problem`): the buyer of a `recibo`, the issuer of a `venta`, and the issuer of a `recibo` on a code the buyer issues (B11, B13, B17, E41, E43, E47) | At most one of five. `made_out_to_other`: a `recibo` that names another buyer. `issued_by_other`: a `venta`, or a `recibo` on one of those codes, that names another issuer. `looks_like_sale`: a `recibo` this Business issued. `looks_like_purchase`: a `venta` that names this Business as the buyer. `purchase_only_number`: a `venta` on one of those codes. The QR or the printed text is enough to place this Business on a side. No reason when that side is missing or its number fails its check digit, when the Business has no number, or when the draft kept no printed parties; `purchase_only_number` needs none of them |
+| This Business is on its side of the document (`document_type.side_problem`): the buyer of a `recibo`, the issuer of a `venta`, and the issuer of a `recibo` on a code the buyer issues (B11, B13, B17, E41, E43, E47) | At most one of five. `made_out_to_other`: a `recibo` that names another buyer. `issued_by_other`: a `venta`, or a `recibo` on one of those codes, that names another issuer. `looks_like_sale`: a `recibo` this Business issued. `looks_like_purchase`: a `venta` that names this Business as the buyer. `purchase_only_number`: a `venta` on one of those codes. The QR or the printed text is enough to place this Business on a side. No reason when that side is missing, when its number fails its check digit or is a misread of the Business's own printed number (`fiscal_identity.misread_of`; never a number from the QR), when the Business has no number, or when the draft kept no printed parties; `purchase_only_number` needs none of them |
 | Not a credit note | `credit_note` for a refund or a B04 or E34 number |
 | The other party, date, total and currency | `missing_merchant` for a purchase with no supplier, `missing_client` for a sale with no client, `missing_date`, `missing_amount`, `missing_currency`. A sale on a consumer-final comprobante (B02 or E32, `fiscal_identity.consumer_final`) under the DGII limit names no client and is not held for one; from the limit up it is held like any other sale, by the rule the 607 export applies (`fiscal_identity.client_required`) |
 | An issue date whose year is likely | `check_details`, for a year to check: the reader wrote the date (origin `extracted`) and its year is not the upload year |
@@ -3784,12 +3784,16 @@ the saved profile and does not write again. The first tax id a Business saves
 (none stored before) types its open drafts once more by the read's rule: a `recibo`
 the read chose whose issuer RNC is that tax id becomes a `venta` with
 `document_type_detected` true, in one revision that names its client as a type
-change in review does. A type a person named, an approved
-record and a draft with another issuer stay as they are. The issuer is the one the
-draft's read printed, whatever RNC a person wrote since. The answer is the profile plus
+change in review does. A comprobante its buyer issues (B11, B13, B17, E41, E43 or E47)
+stays a `recibo`, and a B11 or E41 whose read put that tax id as its supplier names its
+seller in one revision. A type or a value a person gave, an approved
+record and a draft with another issuer stay as they are, and a draft whose parties would
+not change gets no revision. The issuer is the one the draft's read printed, whatever RNC
+a person wrote since. The answer is the profile plus
 `retyped_drafts`, the number of drafts that save moved to `venta`: zero for every save
-but that first one, and the same number when the key is replayed. Each moved draft's
-`history` entry carries `reason: "business_rnc_set"`; every other entry carries
+but that first one, and the same number when the key is replayed. A B11 or E41 that names
+its seller is not counted. The `history` entry of each revision that save wrote carries
+`reason: "business_rnc_set"`; every other entry carries
 `reason: null`. The server stores the reason on the revision and the count on the
 save's action receipt, so the web shows the note and the count and never infers
 them from the actor or the facts. A change from one tax id to another types no existing draft
@@ -4565,12 +4569,20 @@ accept path recorded.
   `422` `document_type_invalid`. Absent, the read sets the type: `venta` when
   the issuer RNC (the DGII QR's `RncEmisor` when the document carries one, else
   the RNC the read found) equals the Business's own tax id from the fiscal
-  profile after both are reduced to digits, else `recibo`. The buyer RNC (the
+  profile after both are reduced to digits, else `recibo`. A fiscal number of
+  a type its buyer issues (B11, B13, B17, E41, E43 or E47) is a `recibo` the
+  read chose, whichever side the Business is on. That number is the QR's e-NCF,
+  else the one a person set on the record, else the one the read found. The buyer RNC (the
   DGII QR's `RncComprador` when it carries one, else the buyer RNC the read
   found) equal to the Business's own tax id is a `recibo` the read chose, with
   or without an issuer RNC. The record's counterparty is the side that is not
   the Business: on a `recibo` the issuer's printed name and RNC, on a `venta`
-  the buyer's printed name and RNC. A `venta` never takes the Business's own
+  the buyer's printed name and RNC. The Business issues a B11 or an E41, so
+  there it is the seller, on whichever side the read found it: the RNC the QR
+  states for the seller, with the name printed beside that RNC, else the name
+  on the one printed side that is not the Business, else no name. With no such
+  RNC in a QR, both come from that printed side, or from the issuer when the
+  print shows the Business on neither side. A `venta` never takes the Business's own
   name or RNC as its client: with no buyer printed, or a buyer that carries
   the Business's own tax id, `counterparty` and `fiscal.rnc` are unknown, and
   a buyer RNC with no printed name leaves `counterparty` unknown. The draft records
@@ -4973,7 +4985,7 @@ accept path recorded.
   capped at 2048 characters and each query value at 64. Two rows join
   `ecf_checks.checks`: `qr_present` (verified when a DGII QR
   was decoded, else `not_checked` `no_qr`) and `qr_matches_read` (issuer RNC,
-  or on a Venta the buyer RNC,
+  or the buyer RNC on a Venta and on a B11 or E41 the Business issued,
   e-NCF, total and issue date from the QR against what the record holds after
   the merge below, field by field and only where both exist; a fact the QR
   itself gave is not compared; for a read with several purchases the total is
@@ -4985,7 +4997,8 @@ accept path recorded.
   with a QR and no XML gets a verification of its own with those rows and
   `dgii_accepted` `network_not_in_tier_a`. In the typed merge step after decode
   and read the QR wins over the reader: its e-NCF, its issue date, its issuer
-  RNC (on a Venta its buyer RNC, the client's) and its total (only for a
+  RNC (on a Venta its buyer RNC, the client's, and on a B11 or E41 the Business
+  issued its buyer RNC, the seller's) and its total (only for a
   read with at most one purchase) replace a value the reader found or left
   unknown, with origin `qr_decoded` and the attachment as source. A reader's
   value that agrees stays `extracted`. A value with any other origin is never
