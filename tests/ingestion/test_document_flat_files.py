@@ -15,8 +15,7 @@ from argus.domain.ingestion.documents.tabular import (
     MAX_ENTRY_BYTES,
     MAX_ROWS,
     MAX_XML_LEAVES,
-    document_currency,
-    xml_text,
+    read_flat,
 )
 
 from tests.peak_memory import peak_memory
@@ -237,7 +236,7 @@ def test_time_only_excel_style_does_not_invent_a_calendar_date():
 
 
 def test_an_ecf_says_its_dop_total_first_and_its_other_currency_as_informational():
-    text = xml_text(ECF.read_bytes())
+    text = read_flat(ECF.read_bytes(), "text/xml").text
     lines = text.splitlines()
     assert lines[0] == "Page 1 (XML elements, path: value):"
     assert lines[1] == "DGII e-CF electronic invoice. Invoice currency: DOP."
@@ -255,29 +254,32 @@ def test_an_ecf_says_its_dop_total_first_and_its_other_currency_as_informational
     assert lines.index("ECF/DetallesItems/Item/NombreItem: Room Charge") < lines.index(
         "ECF/DetallesItems/Item/NombreItem: Minibar"
     )
-    assert document_currency(ECF.read_bytes(), "text/xml") == "DOP"
+    assert read_flat(ECF.read_bytes(), "text/xml").currency == "DOP"
 
 
 def test_a_plain_xml_names_no_currency_and_keeps_only_its_elements():
     content = b"<recibo><comercio>Colmado</comercio><total>150</total></recibo>"
-    assert document_currency(content, "application/xml") is None
-    assert document_currency(content, "text/plain") is None
-    assert xml_text(content).splitlines() == [
+    assert read_flat(content, "application/xml").currency is None
+    assert read_flat(content, "text/plain").currency is None
+    assert read_flat(content, "text/xml").text.splitlines() == [
         "Page 1 (XML elements, path: value):",
         "recibo/comercio: Colmado",
         "recibo/total: 150",
     ]
     # An e-CF root without a MontoTotal names nothing either.
-    assert document_currency(b"<ECF><Encabezado/></ECF>", "text/xml") is None
+    assert read_flat(b"<ECF><Encabezado/></ECF>", "text/xml").currency is None
 
 
 def test_xml_nesting_is_capped_before_its_paths_grow_quadratic():
     from argus.domain.ingestion.documents.tabular import MAX_XML_DEPTH
 
     nested = b"<a>" * MAX_XML_DEPTH + b"x" + b"</a>" * MAX_XML_DEPTH
-    assert xml_text(nested).splitlines()[-1].endswith(": x")
+    assert read_flat(nested, "text/xml").text.splitlines()[-1].endswith(": x")
     with pytest.raises(DocumentExtractionError, match="document_row_limit"):
-        xml_text(b"<a>" * (MAX_XML_DEPTH + 1) + b"x" + b"</a>" * (MAX_XML_DEPTH + 1))
+        read_flat(
+            b"<a>" * (MAX_XML_DEPTH + 1) + b"x" + b"</a>" * (MAX_XML_DEPTH + 1),
+            "text/xml",
+        )
 
 
 def test_the_ecf_summary_takes_the_invoice_level_other_currency():
@@ -286,7 +288,7 @@ def test_the_ecf_summary_takes_the_invoice_level_other_currency():
         b"<OtraMoneda><TipoMoneda>USD</TipoMoneda><MontoTotalOtraMoneda>1.70</MontoTotalOtraMoneda></OtraMoneda>"
         b"</Encabezado><DetallesItems><Item><TipoMoneda>EUR</TipoMoneda></Item></DetallesItems></ECF>"
     )
-    lines = xml_text(content).splitlines()
+    lines = read_flat(content, "text/xml").text.splitlines()
     assert lines[3] == (
         "Total in another currency, informational only (USD, MontoTotalOtraMoneda): 1.70"
     )

@@ -18,6 +18,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import PurePosixPath
+from typing import NamedTuple
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
@@ -32,6 +33,7 @@ MAX_XML_DEPTH = 32
 # above any known schema.
 MAX_XML_NAMES = 8192
 MAX_XML_NAMESPACE_BYTES = 512
+# A workbook part whose names could take more than this has them counted first.
 MAX_XML_NAME_BYTES = 32 * 1024 * 1024
 MAX_XML_ATTRIBUTES = 4096
 # Tags and attributes of an e-CF, whose checks read it again as a tree.
@@ -162,12 +164,22 @@ def _row(values: list[str]) -> str:
     return json.dumps(values, ensure_ascii=False)
 
 
-def flat_text(content: bytes, media_type: str) -> tuple[int, str]:
-    """Pages and page-labelled text for a TXT, CSV, XLSX or XML source."""
+class FlatSource(NamedTuple):
+    pages: int
+    #: Labelled with its pages.
+    text: str
+    #: The currency the source names for itself: DOP for a DGII e-CF with a
+    #: MontoTotal; None when the document does not say.
+    currency: str | None = None
+    is_ecf: bool = False
+
+
+def read_flat(content: bytes, media_type: str) -> FlatSource:
+    """The text of a TXT, CSV, XLSX or XML source, and what it says of itself."""
     if media_type == "text/plain":
-        return 1, _text(content)
+        return FlatSource(1, _text(content))
     if media_type in XML_MEDIA_TYPES:
-        return 1, _bounded(xml_text(content))
+        return _read_xml(content)
     if media_type == "text/csv":
         try:
             rows = []
@@ -175,13 +187,14 @@ def flat_text(content: bytes, media_type: str) -> tuple[int, str]:
                 if len(rows) >= MAX_ROWS:
                     _fail("document_row_limit")
                 rows.append(_row(row))
-            return 1, _bounded("Page 1 (CSV rows, including header):\n" + "\n".join(rows))
+            text = "Page 1 (CSV rows, including header):\n" + "\n".join(rows)
+            return FlatSource(1, _bounded(text))
         except csv.Error:
             _fail()
     if media_type != XLSX:
         _fail("unsupported_media_type")
     try:
-        return _workbook(content)
+        return FlatSource(*_workbook(content))
     except DocumentExtractionError:
         raise
     except (
@@ -307,50 +320,22 @@ def _ecf_summary(root: str, leaves: list[tuple[str, str]]) -> list[str]:
     return lines
 
 
-def xml_text(content: bytes) -> str:
+def _read_xml(content: bytes) -> FlatSource:
     """One page of `path: value` lines for an XML source, read inertly."""
 
     source = _XmlSource(content).checked()
-    header = [
+    lines = [
         "Page 1 (XML elements, path: value):",
         *_ecf_summary(source.root, source.leaves),
+        *(f"{path}: {text}" for path, text in source.leaves),
     ]
-    return "\n".join([*header, *(f"{path}: {text}" for path, text in source.leaves)])
-
-
-class _RootRead(Exception):
-    pass
-
-
-def is_ecf(content: bytes) -> bool:
-    """Whether an XML source is a DGII e-CF, from its first tag alone."""
-
-    names = []
-
-    def started(tag: str, _attributes: dict[str, str]) -> None:
-        names.append(_local(tag))
-        raise _RootRead
-
-    parser = expat.ParserCreate("utf-8", "}")
-    parser.StartElementHandler = started
-    try:
-        parser.Parse(content.removeprefix(codecs.BOM_UTF8), True)
-    except (_RootRead, expat.ExpatError):
-        pass
-    return names == ["ECF"]
-
-
-def document_currency(content: bytes, media_type: str) -> str | None:
-    """The currency a source names for itself: DOP for a DGII e-CF with a
-    MontoTotal; None when the document does not say."""
-
-    if media_type not in XML_MEDIA_TYPES:
-        return None
-    try:
-        source = _XmlSource(content)
-    except DocumentExtractionError:
-        return None
-    return "DOP" if source.root == "ECF" and source.names_total else None
+    is_ecf = source.root == "ECF"
+    return FlatSource(
+        1,
+        _bounded("\n".join(lines)),
+        "DOP" if is_ecf and source.names_total else None,
+        is_ecf,
+    )
 
 
 def _bounded(text: str) -> str:
