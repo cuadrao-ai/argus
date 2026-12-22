@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import io
-import re
 import threading
 import warnings
 from collections.abc import Callable
@@ -15,21 +14,11 @@ from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 from pydantic import BaseModel, ConfigDict, Field
 
-from argus.domain.profile_images.heif import declared_pixels
 from argus.domain.profile_images.objects import ProfileImageStorageUnavailable
 
 SIZE = 256
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 25_000_000
-#: A HEIF picture is coded in whole blocks, a little larger than it is shown.
-MAX_CODED_PIXELS = MAX_PIXELS + MAX_PIXELS // 8
-#: A phone stores one HEIF picture as tiles, with a gain map and mattes beside it.
-MAX_DECODED_PIXELS = 14 * MAX_PIXELS
-#: Coded bytes take their part of it: four times the largest upload is all of it.
-CODED_BYTE_PIXELS = MAX_DECODED_PIXELS // (4 * MAX_BYTES)
-#: A JPEG has its EXIF in segments of up to 64 KB, all read while it is opened.
-MAX_EXIF_BYTES = 1024 * 1024
-_JPEG_SEGMENT_BYTES = 65_533
 MIN_SIDE = 64
 MAX_ZOOM = 4
 MEDIA_TYPES = {
@@ -116,13 +105,7 @@ def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Imag
         formats = [MEDIA_TYPES[media_type]]
     else:
         raise InvalidImage("media_type")
-    jpeg = content if content[:2] == b"\xff\xd8" else b""
-    if len(re.findall(rb"Exif\0\0", jpeg)) * _JPEG_SEGMENT_BYTES > MAX_EXIF_BYTES:
-        raise InvalidImage("undecodable")
     try:
-        # Pillow reads all the metadata of a HEIF file while it opens it.
-        heif = content[4:8] == b"ftyp"
-        largest, total = declared_pixels(content, CODED_BYTE_PIXELS) if heif else (0, 0)
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(content), formats=formats) as source:
@@ -132,22 +115,15 @@ def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Imag
                     raise InvalidImage("too_small")
                 if getattr(source, "n_frames", 1) != 1:
                     raise InvalidImage("animated")
-                if largest > MAX_CODED_PIXELS or total > MAX_DECODED_PIXELS:
-                    raise InvalidImage("too_many_pixels")
                 source.load()
-                # A PNG may hold its EXIF as text, two characters for each byte.
-                exif = len(source.info.get("exif") or b"")
-                exif_text = len(source.info.get("Raw profile type exif") or "")
-                if max(exif, exif_text // 2) > MAX_EXIF_BYTES:
-                    raise InvalidImage("undecodable")
                 oriented = ImageOps.exif_transpose(source)
                 mode = "RGBA" if oriented.has_transparency_data else "RGB"
-                return oriented if oriented.mode == mode else oriented.convert(mode)
+                return oriented.convert(mode)
     except InvalidImage:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise InvalidImage("too_many_pixels") from None
-    except Exception as error:
+    except (OSError, ValueError, SyntaxError, RuntimeError) as error:
         raise InvalidImage("undecodable") from error
 
 
