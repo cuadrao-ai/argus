@@ -5297,6 +5297,9 @@ accept path recorded.
   defaulting to `["purchase"]`, and normalizes old empty or both-type selections
   to that screen default. Its selected type scopes the table, all six cards,
   expanded Total and export. Malformed or unknown values are rejected.
+  `record_families`, `review_stages` and `expense_types` pick from closed sets.
+  A repeated value counts once, in the order it came, in requests and in stored
+  views, so each list holds no more values than its set has.
   The nullable `ready` filter accepts false (missing data) or null (all).
   Old requests, stored tabs and saved views with `ready: true` read as null.
   It reads each row's `ready` verdict from `readiness` in
@@ -5651,7 +5654,11 @@ accept path recorded.
   order. Fecha Comprobante and Fecha de Retención each use one AAAAMMDD
   text cell. Codes and fiscal identities are text; money cells are numeric.
   A cell that starts with `=`, `+`, `-` or `@` is text in both formats
-  (a quote prefix in Excel, a leading `'` in CSV). The grant is checked again
+  (a quote prefix in Excel, a leading `'` in CSV). In a CSV the same `'` goes
+  after a `;`, a tab or a `|` that one of the four follows, and after a line
+  break that `=` or `@` follows. `spreadsheet_cell` in
+  `src/argus/domain/business/export.py` owns the rule for this file and for the
+  handover package. The grant is checked again
   after the file is built and before it is released.
 
 - GET/POST `/api/v1/business/report-views` and PATCH/DELETE
@@ -5668,6 +5675,9 @@ accept path recorded.
   (#2918). Open by submitting the returned recipe with the period on screen to the
   query endpoint: current results at page 1. Deleting an actor removes preferences
   and retry metadata only, without changing financial data or custody.
+  One person keeps up to 50 views in one Business (`MAX_VIEWS` in
+  `reporting_views.py`). One more is 422 `business_report_too_large` and stores
+  nothing. Views stored before the limit still list, open, change and delete.
 
 - Registros version 2 is additive. Omitted `schema_version` still selects strict
   version 1. Version 2 accepts `date_asc`, `date_desc`, `name_asc`, `name_desc`,

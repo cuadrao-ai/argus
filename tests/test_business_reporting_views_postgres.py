@@ -196,3 +196,103 @@ def test_saved_v2_layout_drops_removed_columns_and_keeps_review_stages(actions):
         ReportRequestV2.model_validate(view.recipe.model_dump()),
     )
     assert answer.presentation == view.recipe.presentation
+
+
+def _keep(service, context, count):
+    with service.authority.pool.connection() as db:
+        db.execute(
+            "insert into argus_private.business_saved_report_views (space_id,actor_id,name,recipe)"
+            " select %s,%s,'Vista '||n,%s from generate_series(1,%s) n",
+            (
+                context.actor.space_id,
+                context.actor.actor_id,
+                Jsonb({"schema_version": 1}),
+                count,
+            ),
+        )
+
+
+def _commands(service, context):
+    with service.authority.pool.connection() as db:
+        return db.execute(
+            "select count(*) from argus_private.business_report_view_commands"
+            " where space_id=%s and actor_id=%s",
+            (context.actor.space_id, context.actor.actor_id),
+        ).fetchone()[0]
+
+
+def test_a_person_keeps_fifty_views_in_one_business(actions, users):
+    service, context, _ = actions
+    _keep(service, context, 49)
+    last, key = CreateView(name="Cincuenta"), str(uuid4())
+    fiftieth = save_view(service.authority, context, last, key)
+    one_more, later = CreateView(name="Otra"), str(uuid4())
+    with pytest.raises(ActionError) as refused:
+        save_view(service.authority, context, one_more, later)
+    assert (refused.value.result.outcome, refused.value.result.code) == (
+        "invalid_input",
+        "business_report_too_large",
+    )
+    assert _commands(service, context) == 1
+    assert len(list_views(service.authority, context)) == 50
+
+    assert save_view(service.authority, context, last, key) == fiftieth
+    renamed = save_view(
+        service.authority,
+        context,
+        UpdateView(name="Renombrada", expected_version=1),
+        str(uuid4()),
+        fiftieth.id,
+    )
+    assert renamed.name == "Renombrada"
+    viewer = viewer_context(service, context, users["other"])
+    assert save_view(service.authority, viewer, one_more, str(uuid4())).name == "Otra"
+
+    delete_view(service.authority, context, fiftieth.id, 2, str(uuid4()))
+    assert save_view(service.authority, context, one_more, later).name == "Otra"
+
+
+def test_two_views_saved_at_once_do_not_pass_the_limit(actions):
+    service, context, _ = actions
+    _keep(service, context, 49)
+
+    def save(name):
+        try:
+            return save_view(
+                service.authority, context, CreateView(name=name), str(uuid4())
+            ).name
+        except ActionError as error:
+            return error.result.code
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = list(workers.map(save, ["Una", "Dos"]))
+    assert results.count("business_report_too_large") == 1
+    assert len(list_views(service.authority, context)) == 50
+
+
+def test_views_stored_before_the_limit_still_load(actions):
+    service, context, _ = actions
+    _keep(service, context, 60)
+    repeated = {
+        "filters": {
+            "record_families": ["sale"] * 500,
+            "review_stages": ["exported", "needs_review"] * 500,
+            "expense_types": ["missing", "02"] * 500,
+        }
+    }
+    with service.authority.pool.connection() as db:
+        db.execute(
+            "insert into argus_private.business_saved_report_views (space_id,actor_id,name,recipe) values (%s,%s,%s,%s)",
+            (
+                context.actor.space_id,
+                context.actor.actor_id,
+                "Repetida",
+                Jsonb(repeated),
+            ),
+        )
+    views = list_views(service.authority, context)
+    assert len(views) == 61
+    filters = views[-1].recipe.filters
+    assert filters.record_families == ("sale",)
+    assert filters.review_stages == ("needs_review",)
+    assert filters.expense_types == ("missing", "02")

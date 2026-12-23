@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from loguru import logger
 from pydantic import (
@@ -37,6 +37,8 @@ Stage = Literal["needs_review", "needs_fiscal_data", "ready_for_export"]
 RETIRED_STAGES = frozenset({"awaiting_approval", "exported"})
 FiscalData = Literal["complete", "missing"]
 DocumentKind = Literal["invoice", "receipt", "credit_note", "unknown"]
+#: 606 tipo de gasto codes, or `missing` for a purchase that still needs one.
+ExpenseTypeFilter = ExpenseType | Literal["missing"]
 
 
 class Contract(BaseModel):
@@ -64,12 +66,19 @@ class Period(Contract):
         return self
 
 
+def _choices(closed_set: Any) -> Any:
+    """A filter that holds each value of its closed set at most once."""
+
+    values = get_args(Literal[get_args(closed_set)])
+    return Field(default=(), max_length=len(values), fail_fast=True)
+
+
 class ReportFilters(Contract):
     q: str = Field(default="", max_length=MAX_QUERY_LENGTH)
     period: Period = Period()
-    record_families: tuple[Family, ...] = ()
+    record_families: tuple[Family, ...] = _choices(Family)
     ready: Literal[False] | None = None
-    review_stages: tuple[Stage, ...] = ()
+    review_stages: tuple[Stage, ...] = _choices(Stage)
     fiscal_data: FiscalData | None = None
     has_document: bool | None = None
     currencies: tuple[str, ...] = Field(default=(), max_length=200)
@@ -77,8 +86,7 @@ class ReportFilters(Contract):
     amount_max: str | None = None
     counterparties: tuple[str, ...] = Field(default=(), max_length=200)
     categories: tuple[str, ...] = Field(default=(), max_length=200)
-    #: 606 tipo de gasto codes, or `missing` for a purchase that still needs one.
-    expense_types: tuple[ExpenseType | Literal["missing"], ...] = ()
+    expense_types: tuple[ExpenseTypeFilter, ...] = _choices(ExpenseTypeFilter)
 
     @model_validator(mode="before")
     @classmethod
@@ -108,6 +116,18 @@ class ReportFilters(Contract):
                 if not (isinstance(stage, str) and stage in RETIRED_STAGES)
             ]
         return value
+
+    @field_validator("record_families", "review_stages", "expense_types", mode="before")
+    @classmethod
+    def drop_repeats(cls, value: Any) -> Any:
+        """A stored view or an open tab that repeats a value still loads."""
+
+        if not isinstance(value, (list, tuple)):
+            return value
+        try:
+            return list(dict.fromkeys(value))
+        except TypeError:
+            return value
 
     @model_validator(mode="after")
     def amounts(self) -> ReportFilters:

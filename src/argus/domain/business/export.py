@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -205,17 +206,30 @@ def select_window(
 def _text(value: Any) -> str:
     if value is None:
         return ""
-    if isinstance(value, (datetime, date)):
+    if isinstance(value, date):
         return value.isoformat()
     return str(value)
 
 
+#: A program that does not split on commas can start a cell after one of these.
+#: After a line break only `=` and `@` count: a list starts its lines with `-`.
+_PADDING = r'(?:"|[^\S\t\r\n])*+'
+_SPLIT_FORMULA = re.compile(
+    rf"[;\t|\r\n](?={_PADDING}[=@]|(?<![\r\n]){_PADDING}[+\-])"
+)
+
+
 def spreadsheet_cell(value: Any) -> str:
+    """The value as text that no spreadsheet reads as a formula."""
+
     text = _text(value)
-    if text.lstrip().startswith(("=", "+", "-", "@")) or text.startswith(
-        ("\t", "\r", "\n")
+    body = text.lstrip()
+    if body.startswith(("=", "+", "-", "@")) or (
+        body != text and text.startswith(("\t", "\r", "\n"))
     ):
-        return "'" + text
+        text = "'" + text
+    if ";" in text or "|" in text or "\t" in text or "\n" in text or "\r" in text:
+        return _SPLIT_FORMULA.sub(r"\g<0>'", text)
     return text
 
 
