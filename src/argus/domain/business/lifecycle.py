@@ -51,21 +51,24 @@ def export_windows(
     drafts: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
     """Consecutive periods the existing export accepts that, downloaded in
-    order, cover every recorded day through today; none without a record.
-    Each carries the count of records its download lists, chosen by the
-    export's own selection."""
+    order, cover every recorded day through today; none without a record. An
+    open draft counts only with a date the app accepts. Each carries the count
+    of records its download lists, chosen by the export's own selection."""
+    from argus.domain.business.accepted_dates import reader_date_reason
     from argus.domain.business.contracts.facts import BusinessResolution, Known
     from argus.domain.business.export import ExportPeriod, select_window
     from argus.domain.business.ledger import occurred_on, today
 
     days = {occurred_on(activity) for activity in activities}
+    drafted = set()
     for draft in drafts:
         if draft["activity_id"] or draft["state"] not in {"open", "accepting"}:
             continue
         typed = (draft["resolution"] or {}).get("business")
         facts = BusinessResolution.model_validate(typed).facts if typed else None
         if facts is not None and isinstance(facts.occurred_on, Known):
-            days.add(facts.occurred_on.value)
+            drafted.add(facts.occurred_on.value)
+    days.update(day for day in drafted if reader_date_reason(day) is None)
     if not days:
         return []
     start, last, windows = min(days), max(max(days), today()), []

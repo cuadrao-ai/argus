@@ -17,6 +17,7 @@ from argus.domain.business.contracts.actions import (
     ApproveExpense,
     DecideFiscalInclusion,
     MarkPersonal,
+    ReviewDraft,
 )
 from argus.domain.business.contracts.authority import PersonName, TrustedActor
 from argus.domain.business.contracts.facts import (
@@ -286,6 +287,37 @@ def test_a_read_only_grantee_is_refused_and_leaves_no_mark(actions, users, reade
     view = service.dossier(owner, draft)
     assert view.version == version and not is_personal(view.facts)
     assert _ledger(service, accountant.actor.space_id, "mark_personal") == []
+
+
+def test_a_read_only_grantees_command_is_refused_and_not_stored(actions, users, reader):  # noqa: ANN001
+    service, accountant, _ = actions
+    draft = ready(service, accountant)
+    version = service.dossier(accountant, draft).version
+    review = ReviewDraft.model_validate(
+        {
+            "version": version,
+            "facts": {"counterparty": {"state": "known", "value": "Ferretería"}},
+        }
+    )
+    personal = MarkPersonal(version=version, personal=True)
+    include = DecideFiscalInclusion(version=version, include=True)
+    for refused in (
+        service.review(reader, draft, review, "read-review"),
+        service.mark_personal(reader, draft, personal, "read-personal"),
+        service.decide_606(reader, draft, include, "read-606"),
+    ):
+        assert (refused.outcome, refused.code) == (
+            "permission_denied",
+            "business_permission_denied",
+        )
+    with service.authority.pool.connection() as db:
+        stored = db.execute(
+            "select command->>'action' from public.business_action_receipts"
+            " where actor_id=%s",
+            (reader.actor.actor_id,),
+        ).fetchall()
+    assert stored == []
+    assert service.review(accountant, draft, review, "review").outcome == "applied"
 
 
 def test_a_personal_receipt_is_left_out_of_the_totals_but_kept_with_its_mark(
