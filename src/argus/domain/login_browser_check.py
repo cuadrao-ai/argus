@@ -8,6 +8,7 @@ import httpx
 
 LOGIN_PROVIDER_TIMEOUT_SECONDS = 30.0
 _CAPTCHA_FAILED = "captcha_failed"
+_LONGEST_PASSWORD = 4096
 
 
 class CaptchaVerificationError(Exception):
@@ -16,6 +17,12 @@ class CaptchaVerificationError(Exception):
 
 class BrowserCheckRefused(CaptchaVerificationError):
     """The provider refused the browser check, so it never read the password."""
+
+
+def password_is_read(password: str) -> bool:
+    """False when no password check can happen: the client never sends an empty
+    password, and the provider answers a body over its limit unread."""
+    return 0 < len(password) <= _LONGEST_PASSWORD
 
 
 def _provider_verification_failed(exc: BaseException) -> bool:

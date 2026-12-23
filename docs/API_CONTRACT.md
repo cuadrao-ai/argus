@@ -782,6 +782,9 @@ acquires a fresh token for each password-login submission; Argus forwards it to
 Supabase Auth without logging or persistence. Login ignores any legacy guest
 handoff cookies and returns the registered user's own session.
 
+A `password` that is not valid text returns `422 validation_error`. An empty one,
+or one over 4,096 characters, gets the uniform login failure below.
+
 **Response:**
 ```json
 {
