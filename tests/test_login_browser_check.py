@@ -1,4 +1,8 @@
+import json
 import time
+from collections import Counter
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from typing import Any
 from unittest.mock import MagicMock
@@ -10,7 +14,9 @@ from argus.api.main import app
 from argus.api.routers import auth as auth_router
 from argus.domain.login_browser_check import CaptchaVerificationError
 from argus.domain.supabase_gateway import SupabaseGateway, _auth_client_factory
+from faker import Faker
 from fastapi.testclient import TestClient
+from supabase_auth.errors import AuthApiError
 
 client = TestClient(app)
 
@@ -393,3 +399,219 @@ def test_login_route_maps_real_gateway_browser_failures_to_admission_denial(
     finally:
         release.set()
         assert finished.wait(5), "The provider did not finish after cleanup."
+
+
+_REFUSED_TOKEN = "refused-token"
+_RIGHT_PASSWORD = "the-right-password"
+
+
+class _Provider:
+    """The sign-in service: it answers a refused browser check before it reads
+    the password."""
+
+    def __init__(self, wrong_password: Exception | None = None) -> None:
+        self.wrong_password = wrong_password or AuthApiError(
+            "Invalid login credentials", 400, "invalid_credentials"
+        )
+        self.checked: list[str] = []
+
+    def sign_in_with_password(self, payload: dict[str, Any]) -> _Session:
+        time.sleep(0.01)
+        if payload["options"]["captcha_token"] == _REFUSED_TOKEN:
+            raise AuthApiError("request disallowed", 400, "captcha_failed")
+        self.checked.append(payload["password"])
+        if payload["password"] != _RIGHT_PASSWORD:
+            raise self.wrong_password
+        return _Session()
+
+
+def _signs_in_through(monkeypatch: pytest.MonkeyPatch, provider: _Provider) -> None:
+    _configure_login_route(monkeypatch)
+    gateway = _gateway(provider)
+    monkeypatch.setattr(
+        gateway, "private_alpha_entry", lambda _email: AllowlistEntry("user", disabled=False)
+    )
+    monkeypatch.setattr("argus.api.state.supabase_gateway", gateway)
+
+
+def _ask(address: str, **changes: str) -> httpx.Response:
+    return client.post(
+        "/api/v1/auth/login",
+        content=json.dumps({**_LOGIN_PAYLOAD, **changes}),
+        headers={"CF-Connecting-IP": address, "Content-Type": "application/json"},
+    )
+
+
+def _try(address: str, **changes: str) -> int:
+    return _ask(address, **changes).status_code
+
+
+def _addresses(count: int) -> list[str]:
+    fake = Faker()
+    return [fake.unique.ipv4_public() for _ in range(count)]
+
+
+def test_tries_the_browser_check_refuses_leave_the_email_its_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _Provider()
+    _signs_in_through(monkeypatch, provider)
+    *others, owner = _addresses(21)
+
+    assert [_try(address, captcha_token=_REFUSED_TOKEN) for address in others] == [401] * 20
+    assert provider.checked == []
+    assert _try(owner, password=_RIGHT_PASSWORD) == 200
+
+
+def test_a_try_the_browser_check_refuses_still_counts_for_its_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _signs_in_through(monkeypatch, _Provider())
+    [address] = _addresses(1)
+
+    assert [_try(address, captcha_token=_REFUSED_TOKEN) for _ in range(9)] == [401] * 8 + [429]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        httpx.ReadTimeout("timed out"),
+        AuthApiError("captcha verification process failed", 500, "unexpected_failure"),
+        AuthApiError("captcha_failed", 400, None),
+        ValueError("not an answer"),
+    ],
+    ids=["wrong-password", "timeout", "other-code", "no-code", "unknown"],
+)
+def test_any_other_failed_try_keeps_its_place_in_the_email_count(
+    monkeypatch: pytest.MonkeyPatch, answer: Exception | None
+) -> None:
+    provider = _Provider(answer)
+    _signs_in_through(monkeypatch, provider)
+    *others, owner = _addresses(9)
+
+    assert [_try(address) for address in others] == [401] * 8
+    assert _try(owner, password=_RIGHT_PASSWORD) == 429
+    assert len(provider.checked) == 8
+
+
+def test_tries_at_the_same_time_never_check_more_passwords_than_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _Provider()
+    _signs_in_through(monkeypatch, provider)
+    addresses = _addresses(50)
+    tokens = [_REFUSED_TOKEN, "solved"] * 20
+
+    with ThreadPoolExecutor(20) as people:
+        together = Counter(
+            people.map(
+                lambda address, token: _try(address, captcha_token=token), addresses, tokens
+            )
+        )
+    assert set(together) <= {401, 429}
+    assert len(provider.checked) <= 8
+
+    for address in addresses[40:]:
+        _try(address)
+    assert len(provider.checked) == 8
+
+
+_PROVIDER_BODY_BYTES = 1024 * 1024
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """The passwords the sign-in service read, behind the real client. It
+    answers a body it will not read, and a refused browser check, before that."""
+    read: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if len(request.content) > _PROVIDER_BODY_BYTES:
+            return httpx.Response(413, json={"error_code": "request_entity_too_large"})
+        body = json.loads(request.content)
+        if body["gotrue_meta_security"]["captcha_token"] == _REFUSED_TOKEN:
+            return httpx.Response(400, json={"error_code": "captcha_failed"})
+        read.append(body["password"])
+        if body["password"] != _RIGHT_PASSWORD:
+            return httpx.Response(400, json={"error_code": "invalid_credentials"})
+        person = {
+            "id": Faker().uuid4(), "aud": "authenticated", "email": body["email"],
+            "app_metadata": {}, "user_metadata": {}, "created_at": "2026-01-01T00:00:00Z",
+        }
+        return httpx.Response(200, json={
+            "access_token": "issued", "refresh_token": "issued-refresh",
+            "token_type": "bearer", "expires_in": 3600, "user": person,
+        })
+
+    _configure_login_route(monkeypatch)
+    real_client = httpx.Client
+    with real_client(transport=httpx.MockTransport(answer)) as http_client:
+        monkeypatch.setattr(
+            "argus.domain.supabase_gateway.httpx.Client", lambda **_kwargs: http_client
+        )
+        gateway = SupabaseGateway(
+            client=MagicMock(),
+            auth_client_factory=_auth_client_factory("https://auth.example.test", "placeholder"),
+        )
+        monkeypatch.setattr(
+            gateway, "private_alpha_entry", lambda _email: AllowlistEntry("user", disabled=False)
+        )
+        monkeypatch.setattr("argus.api.state.supabase_gateway", gateway)
+        yield read
+
+
+def _longest_password() -> str:
+    around = json.dumps({**_LOGIN_PAYLOAD, "password": ""})
+    return "x" * (_PROVIDER_BODY_BYTES - len(around))
+
+
+@pytest.mark.parametrize(
+    ("changes", "status"),
+    [
+        ({"password": "a\ud800"}, 422),
+        ({"captcha_token": "a\ud800"}, 422),
+        ({"email": "mama@example.com\ud800"}, 422),
+        ({"password": ""}, 401),
+        ({"password": _longest_password()}, 401),
+        ({"captcha_token": _REFUSED_TOKEN}, 401),
+        ({"captcha_token": " " * 4096 + "x"}, 422),
+    ],
+    ids=["password", "browser-check", "email", "empty", "longest", "refused", "check-too-long"],
+)
+def test_tries_whose_password_nobody_reads_leave_the_email_its_sign_in(
+    sent: list[str], changes: dict[str, str], status: int
+) -> None:
+    *others, owner = _addresses(9)
+
+    assert [_try(address, **changes) for address in others] == [status] * 8
+    assert sent == []
+    assert _try(owner, password=_RIGHT_PASSWORD) == 200
+
+
+@pytest.mark.parametrize(
+    "password",
+    [" ", "contraseña segura", "\U0001f511" * 3, "x" * 73, "x" * 4096],
+    ids=["space", "accented", "emoji", "over-72", "long"],
+)
+def test_every_password_a_person_can_type_is_read_and_counted(
+    sent: list[str], password: str
+) -> None:
+    *others, owner = _addresses(9)
+
+    assert [_try(address, password=password) for address in others] == [401] * 8
+    assert sent == [password] * 8
+    assert _try(owner, password=_RIGHT_PASSWORD) == 429
+
+
+@pytest.mark.parametrize("password", ["", _longest_password()], ids=["empty", "longest"])
+def test_a_password_nobody_reads_counts_for_its_address_and_reads_like_a_wrong_one(
+    sent: list[str], password: str
+) -> None:
+    [address, other] = _addresses(2)
+
+    unread, wrong = _ask(address, password=password), _ask(other, password="wrong")
+    assert unread.status_code == wrong.status_code == 401
+    assert _public_problem_body(unread.json()) == _public_problem_body(wrong.json())
+    assert _public_headers(unread) == _public_headers(wrong)
+    assert [_try(address, password=password) for _ in range(8)] == [401] * 7 + [429]

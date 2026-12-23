@@ -1578,7 +1578,7 @@ These are "fair use" guardrails, not monetization tiers. The engine, chat and ba
 
 ### Layer 2: Rate Limits
 Short-window protection against abuse or runaway UI loops.
-- **Feedback**: Max 5 submissions per hour (`FEEDBACK_ALLOWANCE` in `src/argus/api/routers/feedback.py`).
+- **Feedback**: Max 5 submissions per hour (`FEEDBACK_ALLOWANCE` in `src/argus/api/routers/feedback.py`). One minute carries at most that number, checked in the API process before `usage_counters` is read.
 - **Unauthenticated auth attempts**: Login max 8 attempts and signup max 5 attempts per 10 minutes, keyed by endpoint plus client IP/email. This is an alpha abuse guard before provider calls, not a replacement for Supabase Auth protections.
 - **Mechanism**: Enforced via standard `Retry-After` headers.
 
