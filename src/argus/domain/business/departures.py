@@ -55,10 +55,11 @@ class PostgresBusinessDepartures:
             )
             for table in READ_STATES:
                 db.execute(
-                    sql.SQL("delete from public.{} where person_id=%s").format(
-                        sql.Identifier(table)
-                    ),
-                    (user_id,),
+                    sql.SQL(
+                        "delete from public.{} t using public.spaces s where t.person_id=%s"
+                        " and s.id=t.space_id and s.created_by<>%s"
+                    ).format(sql.Identifier(table)),
+                    (user_id, user_id),
                 )
             _, named = businesses_naming(db, user_id)
             spaces = db.execute(

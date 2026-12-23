@@ -266,6 +266,10 @@ def _rows(db, tables=frozenset({*FAMILIES, *PERSON_COLUMNS})):
     ]
 
 
+def _marks(db, person):
+    return [row for _, row in _rows(db, READ_MARKS) if row["person_id"] == person]
+
+
 def _businesses_with(db, person):
     """The reference: every row of every Business, searched for the person's id."""
 
@@ -362,20 +366,24 @@ def test_the_seed_fills_every_declared_column(world):
     assert not empty
 
 
-@pytest.mark.parametrize("name", [*NAMED, "nobody"])
+@pytest.mark.parametrize("name", [*NAMED, "creator", "nobody"])
 def test_departure_leaves_the_same_rows_as_a_pass_over_every_business(
     world, name, monkeypatch
 ):
     person = world["people"][name]
     with psycopg.connect(shared.DSN) as db:
-        before = _rows(db)
+        before, marks = _rows(db), _marks(db, person)
+        created = {
+            space
+            for (space,) in db.execute(
+                "select id::text from public.spaces where created_by=%s", (person,)
+            )
+        }
         with _departed(db, person) as run:
             scoped = _comparable(db, run)
             kept = [json.dumps(row, sort_keys=True) for _, row in _rows(db)]
             held = retained_dependencies(db, person)
-            marks = [
-                row for _, row in _rows(db, READ_MARKS) if row["person_id"] == person
-            ]
+            left = _marks(db, person)
             naming = {table for table, row in _rows(db) if person in json.dumps(row)}
         everywhere = [r[0] for r in db.execute("select id::text from public.spaces")]
         monkeypatch.setattr(
@@ -384,7 +392,7 @@ def test_departure_leaves_the_same_rows_as_a_pass_over_every_business(
         with _departed(db, person) as run:
             assert scoped == _comparable(db, run)
     assert set(held) == naming
-    assert not marks
+    assert left == [mark for mark in marks if mark["space_id"] in created]
     untouched = {
         json.dumps(row, sort_keys=True)
         for table, row in before
