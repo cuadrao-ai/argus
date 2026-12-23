@@ -2130,7 +2130,8 @@ relations. `argus_private.business_saved_report_views` stores UUID `id`,
 ordered columns and sort; no period since #2918, and a stored one is read as
 absent), monotonic `version`, and
 created/updated timestamps. It stores no financial rows or cached report result.
-The `(actor_id, space_id, id)` index serves the private list.
+The `(actor_id, space_id, id)` index serves the private list. The insert keeps
+one person to 50 views in one Business; it deletes none stored before.
 
 `argus_private.business_report_view_commands` stores the exact mutation and its
 response under `(space_id, actor_id, command_key)` for atomic retries. Expected
@@ -2491,7 +2492,7 @@ change to the photo row and profile choice shares one database transaction.
 
 ### Business receipt reading consent and attention
 
-`20261014130000_business_receipt_reading_activity.sql` adds server-only `business_receipt_reading_consents`. Each generation records the Business, consenting member, scope version, displayed disclosure, disclosed configured route and accepted time. Revocation ends that generation. `20261103040226_business_receipt_reading_scope_2.sql` widens the scope check from 1 to 1 or 2 and changes no row. `20261109070949_business_receipt_reading_scope_3.sql` widens it to 1, 2 or 3 and changes no row; scope 3 names invoices, receipts and PDFs. `SCOPE_VERSION` in `src/argus/domain/business/receipt_consent.py` names the current scope. The stored scope version, route and disclosure record what the member accepted. Reading stays enabled across model, gateway, scope version and disclosure changes until that generation is revoked. An accepted transfer revokes the existing generation. A member with `approve` can enable reading again. The generation also ends if the consenting member loses approval authority. The stored `owner_id` identifies the consenting person. `business_receipt_consent_commands` records every scoped enable, no-op and disable key/hash under the owner lock. Replays cannot override later choices. Existing channel-specific consent does not backfill it. DocumentDraft JSON captures `business_reading_consent_id` at capture or explicit backlog/recovery queue. Dispatch and result use validate the same active generation and original grant through the shared Business consent store. Completion holds the consent row lock through its transaction and rechecks before commit; current model, gateway and scope do not invalidate the recorded permission.
+`20261014130000_business_receipt_reading_activity.sql` adds server-only `business_receipt_reading_consents`. Each generation records the Business, consenting member, scope version, displayed disclosure, disclosed configured route and accepted time. Revocation ends that generation. `20261103040226_business_receipt_reading_scope_2.sql` widens the scope check from 1 to 1 or 2 and changes no row. `20261109070949_business_receipt_reading_scope_3.sql` widens it to 1, 2 or 3 and changes no row; scope 3 names invoices, receipts and PDFs. `SCOPE_VERSION` in `src/argus/domain/business/receipt_consent.py` names the current scope. The stored scope version, route and disclosure record what the member accepted. Reading stays enabled across model, gateway, scope version and disclosure changes until that generation is revoked. An accepted transfer revokes the existing generation. A member with `approve` can enable reading again. The generation also ends if the consenting member loses approval authority. The stored `owner_id` identifies the consenting person. `business_receipt_consent_commands` records every scoped enable, no-op and disable key/hash under the owner lock. The disable that turns reading off stores the consent's `revoked_at` as its own `created_at`; Actividad names that person by the shared time. Every other command keeps its own time. Replays cannot override later choices. Existing channel-specific consent does not backfill it. DocumentDraft JSON captures `business_reading_consent_id` at capture or explicit backlog/recovery queue. Dispatch and result use validate the same active generation and original grant through the shared Business consent store. Completion holds the consent row lock through its transaction and rechecks before commit; current model, gateway and scope do not invalidate the recorded permission.
 
 This table is the only Business reading consent. Two earlier migrations stay in the repo because staging already applied them, so a fresh database and staging run the same files in order and end identical. `20261014090000_business_email_receipt_reading_consent.sql` created a per-address `business_email_ai_consents` table and a unique index `business_email_routes_consent_key` on `business_email_routes(id, space_id, principal_id)`. `20261014120000_business_ai_consents.sql` drops that table, its trigger function and that index, and adds `business_ai_consents`, a per-Business owner setting (service role only, RLS with no policies). No code reads or writes `business_ai_consents`. It is empty, superseded by `business_receipt_reading_consents`, and must not gain a reader.
 
@@ -3210,8 +3211,10 @@ Owner-specific AI consent ends on loss of the Owner role. New membership never c
 `20261127074336_business_invite_sends.sql`) owns "which invitation emails a
 Business sent": one row per send with `invite_id`, `space_id`, `resend` (true for
 Reenviar, false for the first send) and `sent_at`. The Reenviar cooldown, the
-per-invitation send total and the per-Business daily resend total are counted
-from it and from nowhere else. A reservation and the invite's sending state
+per-invitation send total, the daily sends to one address (read from the
+invitation, so removing it keeps the count) and the per-Business daily sends and
+resends are counted from it and from nowhere else. A send that a limit held back
+has no row. A reservation and the invite's sending state
 commit together before transport. Only the latest reservation of a nonterminal
 invitation can settle the delivery state. RLS is enabled with no policy and
 browser roles have no table access; the service role selects and inserts.
@@ -3286,6 +3289,10 @@ model checklist covers every new column. `id`, `transfer_id`, `variant`,
 `first_attempt_at` and `payload` reserve the first send before provider work.
 `sent_at`, `provider_receipt`, `suppressed_at` and `uncertain_at` record its
 outcome. A unique transfer/variant/recipient key prevents duplicate journal rows.
+A row is suppressed when `sent_at` shows that this Business already sent that
+person the same variant in the last 24 hours: 5 times for `requested`, once for
+the others. Deliveries for one Business count and send one at a time, under an
+advisory lock that nothing else takes.
 The transfer FK cascades deletion. Independent actor columns allow dependency
 checks even after canonical transfer history becomes anonymous.
 
@@ -3416,6 +3423,8 @@ It is separate from retained Business history.
 Model checklist for the new table and all columns. `id` is the provider
 idempotency identity. `space_id` cascades on Business purge. `closed_at` identifies
 the closure generation and combines with `recipient_id` in the unique event key.
+A row is suppressed when `sent_at` shows that this Business already sent that
+person the same kind in the last 24 hours.
 `owner_id`, `recipient_id`, `recipient_email` and `context` contain personal
 notification data and are removed during departure or scoped custody detachment.
 The recipient Auth FK cascades as a final privacy safeguard. `created_at` orders

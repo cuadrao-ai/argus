@@ -307,7 +307,7 @@ def _land(
         return
     connection, draft = staged
     target = connection.id
-    if held is None or not _copy(scoped, owner, held):
+    if held is None or not _copy(scoped, db, owner, target, held):
         if _kept(scoped, owner, draft):
             scoped._update(
                 owner,
@@ -346,20 +346,30 @@ def _land(
         )
 
 
-def _copy(scoped: DocumentsService, owner: str, held: HeldSource) -> bool:
+def _copy(
+    scoped: DocumentsService, db: Any, owner: str, target: str, held: HeldSource
+) -> bool:
     """Put the file's bytes under the Business owner inside the bucket.
-    False: they are gone, from the held copy and from the owner's path."""
+    False: the original is gone, from the held copy and from the owner's path.
+    A rebuilt copy that is not there, because it is being written or was lost,
+    leaves the Business file as one never rebuilt, and is built when needed."""
     objects, sha256 = scoped.store.objects, held.draft.sha256
-    wanted = [(held.source_path, "sealed")]
-    if held.rebuilt_path:
-        wanted.append((held.rebuilt_path, "rebuilt"))
-    for path, kind in wanted:
+
+    def moved(path: str | None, kind: str) -> bool:
         destination = source_path(user_id=owner, sha256=sha256, kind=kind)
         if path is None or path == destination:
-            if not objects.exists(destination):
-                return False
-        elif objects.copy(path, destination) == "missing":
-            return False
+            return objects.exists(destination)
+        return objects.copy(path, destination) != "missing"
+
+    if not moved(held.source_path, "sealed"):
+        return False
+    if held.rebuilt_path and not moved(held.rebuilt_path, "rebuilt"):
+        db.execute(
+            "update public.financial_document_extractions set rebuilt_bucket=null,"
+            "rebuilt_path=null,rebuilt_media_type=null,rebuilt_size_bytes=null,"
+            "rebuilt_sha256=null where user_id=%s and connection_id=%s",
+            (owner, target),
+        )
     return True
 
 

@@ -129,13 +129,25 @@ def test_preview_only_while_held_by_sender_and_never_dispatches_a_read(
     assert sender.extractor.calls == 1 and adopt.counts(sender) == (1, int(at_limit))
 
 
-def test_unread_photo_previews_without_writing_a_rebuilt_copy(sender, recovery):
+@pytest.mark.parametrize("readable", [True, False])
+def test_unread_photo_is_rebuilt_once_for_its_previews(
+    sender, recovery, monkeypatch, readable
+):
+    from argus.domain.ingestion.documents import rebuilt
+
+    produce, started = rebuilt.rebuild_image, []
+
+    def counted(content, media_type):
+        started.append(media_type)
+        return produce(content, media_type)
+
+    monkeypatch.setattr(rebuilt, "rebuild_image", counted)
     client, _ = recovery
     result = asyncio.run(
         sender.service.upload(
             user_id=sender.owner,
             scope=PERSONAL,
-            content=RECEIPT_PNG,
+            content=RECEIPT_PNG if readable else RECEIPT_PNG[: len(RECEIPT_PNG) // 2],
             filename="held.png",
             media_type="image/png",
             consent=False,
@@ -153,11 +165,25 @@ def test_unread_photo_previews_without_writing_a_rebuilt_copy(sender, recovery):
     assert sender.service.store.rebuilt(**key) is None
     [file] = client.get(LIST).json()["files"]
     assert file["media_type"] == "image/png"
-    preview = client.get(file["preview_url"])
-    assert preview.status_code == 200 and preview.headers["content-type"] == "image/jpeg"
-    assert preview.content.startswith(bytes.fromhex("ffd8ff"))
-    assert sender.service.store.rebuilt(**key) is None
-    assert sender.service.store.draft(**key) == draft
+    previews = [client.get(file["preview_url"]) for _ in range(3)]
+    assert started == ["image/png"]
+    kept = sender.service.store.draft(**key)
+    if readable:
+        assert [preview.status_code for preview in previews] == [200] * 3
+        assert {preview.headers["content-type"] for preview in previews} == {"image/jpeg"}
+        assert {("image/jpeg", preview.content) for preview in previews} == {
+            sender.service.store.rebuilt(**key)
+        }
+        assert previews[0].content.startswith(bytes.fromhex("ffd8ff"))
+        assert kept == draft
+    else:
+        assert [(p.status_code, p.json()["code"]) for p in previews] == [
+            (422, "invalid_document")
+        ] * 3
+        assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
+        assert [(item["id"], item["reason"]) for item in client.get(LIST).json()["files"]] == [
+            (file["id"], "read_failed")
+        ]
     assert sender.extractor.calls == 0 and adopt.counts(sender) == (0, 0)
 
 

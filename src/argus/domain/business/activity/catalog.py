@@ -141,6 +141,7 @@ DERIVED: Mapping[str, ActionSpec] = MappingProxyType(
     {
         "ownership_transferred": ActionSpec("business", "access", "manager"),
         "receipt_reading_enabled": ActionSpec("business", "settings", "manager"),
+        "receipt_reading_disabled": ActionSpec("business", "settings", "manager"),
         "expire_document": ActionSpec("documents", "files"),
     }
 )

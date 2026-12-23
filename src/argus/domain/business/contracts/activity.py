@@ -68,6 +68,7 @@ ActivityAction = Literal[
     "change_role",
     "ownership_transferred",
     "receipt_reading_enabled",
+    "receipt_reading_disabled",
     "expire_document",
     "other",
 ]

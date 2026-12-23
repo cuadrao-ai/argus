@@ -4,6 +4,7 @@ link carries the exact invite."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -12,6 +13,11 @@ from argus.api.account_access import AllowlistEntry
 from argus.api.business_spaces import business_access
 from argus.domain.business.access import AccessInvite
 from argus.domain.business.invite_email import invite_path, render_invite_email
+from argus.domain.business.invite_sends import (
+    InviteSendCounts,
+    InviteSendLimits,
+    send_refusal,
+)
 from argus.domain.business.roles import BusinessRole
 from faker import Faker
 from fastapi.testclient import TestClient
@@ -22,6 +28,7 @@ from tests.business.test_business_api import Owner
 
 fake = Faker()
 CONSENT_VERSION = "0123456789abcdef"
+NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
 
 @pytest.fixture
@@ -263,6 +270,163 @@ def test_reenviar_past_the_daily_cap_of_the_business_is_refused(
     assert refreshed.status_code == 200, refreshed.text
     assert all(i["resend_refusal"] is None for i in refreshed.json()["invites"])
     assert _resend(alice, third).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "resend,sent,refusal",
+    [
+        (True, {}, None),
+        (True, {"business_resends_today": 20}, "business_invite_daily_cap_reached"),
+        (False, {"business_resends_today": 20}, None),
+        (True, {"last_sent_at": NOW}, "business_invite_resend_cooldown"),
+        (False, {"last_sent_at": NOW}, None),
+        (False, {"address_sends_today": 5}, "business_invite_send_cap_reached"),
+        (False, {"business_sends_today": 100}, "business_invite_daily_cap_reached"),
+        (
+            False,
+            {"address_sends_today": 5, "business_sends_today": 100},
+            "business_invite_daily_cap_reached",
+        ),
+        (
+            True,
+            {"address_sends_today": 5, "business_resends_today": 20},
+            "business_invite_daily_cap_reached",
+        ),
+        (
+            True,
+            {"invite_sends": 5, "business_sends_today": 100},
+            "business_invite_send_cap_reached",
+        ),
+    ],
+)
+def test_which_limit_answers_for_a_first_send_and_for_reenviar(
+    resend, sent, refusal
+) -> None:  # noqa: ANN001
+    quiet = InviteSendCounts(
+        invite_sends=1,
+        last_sent_at=NOW - timedelta(hours=2),
+        address_sends_today=1,
+        business_sends_today=1,
+        business_resends_today=0,
+        now=NOW,
+    )
+
+    refused = send_refusal(replace(quiet, **sent), InviteSendLimits(), resend=resend)
+
+    assert (refused and refused[0]) == refusal
+
+
+def _remove(owner: Owner, invite_id: str) -> None:
+    response = owner.client.delete(
+        f"/api/v1/business/access/invites/{invite_id}", headers=owner.auth
+    )
+    assert response.status_code == 204, response.text
+
+
+def _refusals(owner: Owner) -> dict[str, str | None]:
+    return {i["email"]: i["resend_refusal"] for i in owner.get("/access").json()["invites"]}
+
+
+def test_inviting_again_right_after_removing_a_wrong_role_still_sends(
+    people, invites_on
+) -> None:  # noqa: ANN001
+    alice, _ = people
+    email = fake.email().lower()
+    wrong = _invite(alice, email, "viewer")
+    _remove(alice, wrong["invite_id"])
+
+    right = _invite(alice, email, "editor")
+
+    assert (right["state"], right["delivery"]) == ("pending", "accepted")
+    assert [mail["recipient"] for mail in invites_on] == [email, email]
+    assert f"/biz?invite={right['invite_id']}" in invites_on[1]["plain_text"]
+
+
+def test_one_address_gets_five_invitation_emails_a_day_across_invitations(
+    people, identities, invites_on
+) -> None:  # noqa: ANN001
+    alice, bob = people
+    email = identities[BOB]["email"].lower()
+    for _ in range(5):
+        sent = _invite(alice, email, "viewer")
+        assert sent["delivery"] == "accepted"
+        _remove(alice, sent["invite_id"])
+
+    waiting = _invite(alice, email, "viewer")
+
+    assert (waiting["state"], waiting["delivery"]) == ("pending", "failed")
+    assert len(invites_on) == 5
+    assert _refusals(alice) == {email: "business_invite_send_cap_reached"}
+    refused = _resend(alice, waiting["invite_id"])
+    assert (refused.status_code, refused.json()["code"]) == (
+        429,
+        "business_invite_send_cap_reached",
+    )
+    other = _invite(alice, fake.unique.email(), "viewer")
+    assert other["delivery"] == "accepted"
+    accepted = bob.post(
+        f"/invitations/{waiting['invite_id']}/accept",
+        {"space_id": alice.scope().owner.space_id},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+
+def test_a_day_later_the_same_address_gets_its_email(
+    people, invites_on, monkeypatch
+) -> None:  # noqa: ANN001
+    alice, _ = people
+    email = fake.email().lower()
+    for _ in range(5):
+        _remove(alice, _invite(alice, email, "viewer")["invite_id"])
+    _later(monkeypatch, hours=23)
+    # Tries that send nothing do not push the day forward.
+    waiting = _invite(alice, email, "viewer")
+    single = alice.post("/access", {"email": email, "role": "viewer"})
+    assert single.status_code == 200, single.text
+    assert (waiting["delivery"], single.json()["invite_delivery"]) == ("failed", "failed")
+    assert len(invites_on) == 5
+    _later(monkeypatch, hours=2)
+
+    assert _refusals(alice) == {email: None}
+    again = _resend(alice, waiting["invite_id"])
+
+    assert (again.status_code, again.json()["invite_delivery"]) == (200, "accepted")
+    assert f"/biz?invite={waiting['invite_id']}" in invites_on[5]["plain_text"]
+
+
+def test_a_business_sends_a_hundred_invitation_emails_a_day(
+    people, invites_on, monkeypatch
+) -> None:  # noqa: ANN001
+    alice, _ = people
+
+    def batch(count: int) -> list[dict]:
+        recipients = [
+            {"email": fake.unique.email(), "role": "viewer", "command_key": str(uuid4())}
+            for _ in range(count)
+        ]
+        response = alice.post("/access/invitations", {"recipients": recipients})
+        assert response.status_code == 200, response.text
+        return response.json()["results"]
+
+    office = [*batch(50), *batch(49)]
+    _later(monkeypatch, minutes=2)
+    assert set(_refusals(alice).values()) == {None}
+    office += batch(1)
+    assert {(r["state"], r["delivery"]) for r in office} == {("pending", "accepted")}
+
+    [late] = batch(1)
+
+    assert (late["state"], late["delivery"]) == ("pending", "failed")
+    assert len(invites_on) == 100
+    assert set(_refusals(alice).values()) == {"business_invite_daily_cap_reached"}
+    refused = _resend(alice, office[0]["invite_id"])
+    assert (refused.status_code, refused.json()["code"]) == (
+        429,
+        "business_invite_daily_cap_reached",
+    )
+    _later(monkeypatch, days=1)
+    assert set(_refusals(alice).values()) == {None}
+    assert _resend(alice, late["invite_id"]).json()["invite_delivery"] == "accepted"
 
 
 def test_each_send_writes_one_log_line_without_the_address(
