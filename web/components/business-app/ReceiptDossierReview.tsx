@@ -544,7 +544,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     </section></DossierBare>{captureDialog}{leavingDialog}</>
   );
   if (!dossier) return <><DossierLoading recordId={draftId} back={recordWayBack(origin)} picked={picked} onTab={setTab}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
-  if (finished) return <DossierBare><ReceiptReviewDone onBack={() => openPanel(recordWayBack(origin).target)} /></DossierBare>;
+  if (finished) return <DossierBare><ReceiptReviewDone onBack={() => openPanel({ kind: "inbox" })} /></DossierBare>;
 
   const accounts = dossier.accounts;
   const approval = dossier.approval_result?.status === "recorded" ? dossier.approval_result : null;
