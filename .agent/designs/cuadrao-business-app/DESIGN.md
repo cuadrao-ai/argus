@@ -2200,13 +2200,27 @@ full timestamp and, when the server names one, who did it.
 - The arrival is one line that names the channel, with the file name under it.
 - The revision that creates the record is one line and never a list of its
   values. It is "Leído", by Cuadrao, when Cuadrao read a document or a message.
-- A later change is one event for each changed field: the field name, then the
+- A later save is one event, grouped by the saved revision and never by person
+  or time. When it changed one field, the event shows the field name, then the
   old value struck in red, an arrow, and the new value in green. A field that
   had no value shows only the new value.
+- When it changed two or more fields, the event has no heading. It shows one
+  icon, one person and one time, and one line for each field: the name in muted
+  ink, then the same change. Every field shows. A screen reader gets one full
+  sentence for each field.
+- On a phone, that event shows the name and time on one line ("María Peña · 23
+  Dic 2026, 9:40 a.m."), with the fields below at full width. The list's own
+  width decides, below 520px. A long name wraps and never narrows the fields.
+- A cleared field shows the old value struck and "Sin dato" in neutral gray:
+  `#56635e` on `#ECEAE3`, and white/70 on white/10 in dark. It is never green.
+  This also holds inside "Datos del 606 guardados".
 - A save in Datos fiscales is one event, "Datos del 606 guardados", that lists
   the changed fields the same way. It shows two changes, and the rest wait
   behind a button.
-- A change of Compra or Venta is one event named Tipo.
+- A change of Compra or Venta is one event named Tipo. The 606 answer, "RNC
+  verificado", a note and a supporting file are each their own event too, even
+  when the same save changed other fields.
+- A long value wraps inside its event at every width.
 - "Aceptado", with "Pasó a Registros" under it, is the one place an accepted
   record says so.
 
