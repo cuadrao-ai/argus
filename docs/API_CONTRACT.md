@@ -5657,9 +5657,11 @@ accept path recorded.
   A cell that starts with `=`, `+`, `-` or `@` is text in both formats
   (a quote prefix in Excel, a leading `'` in CSV). In a CSV the same `'` goes
   after a `;`, a tab or a `|` that one of the four follows, and after a line
-  break that `=` or `@` follows. `spreadsheet_cell` in
-  `src/argus/domain/business/export.py` owns the rule for this file and for the
-  handover package. The grant is checked again
+  break that `=` or `@` follows. A plain signed number or phone, and a line that
+  starts with `-` or `+`, stay as typed. `src/argus/domain/business/export.py`
+  owns both rules, for this file and for the handover package:
+  `spreadsheet_text` for the start of a cell and `spreadsheet_cell` for a CSV.
+  The grant is checked again
   after the file is built and before it is released.
 
 - GET/POST `/api/v1/business/report-views` and PATCH/DELETE

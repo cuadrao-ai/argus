@@ -211,25 +211,44 @@ def _text(value: Any) -> str:
     return str(value)
 
 
-#: A program that does not split on commas can start a cell after one of these.
-#: After a line break only `=` and `@` count: a list starts its lines with `-`.
-_PADDING = r'(?:"|[^\S\t\r\n])*+'
+def _formula_start(space: str, digit: str, end: str) -> str:
+    """`=`, `@`, or a sign that starts anything but a plain number."""
+
+    number = rf"(?:{digit}|\({digit}*+\))*+"
+    return rf'(?=(?:"|{space})*+(?:[=@]|[+\-](?!{number}(?:[{end}]|\Z))))'
+
+
+#: Where a program that splits a CSV on `;`, a tab or `|` can start a formula. A sign
+#: that starts a line is a list. After `;` or `|` a tab is a space inside the cell.
 _SPLIT_FORMULA = re.compile(
-    rf"[;\t|\r\n](?={_PADDING}[=@]|(?<![\r\n]){_PADDING}[+\-])"
+    r"([\r\n][^\S\r\n]*+[+\-])"
+    r'|[\r\n](?=(?:"|[^\S\t\r\n])*+[=@])'
+    r"|[;|]" + _formula_start(r"[^\S\r\n]", r"[\d.,%$ \t\xa0\-]", r";|\r\n")
+    + r"|\t" + _formula_start(r"[^\S\t\r\n]", r"[\d.,%$ \xa0\-]", r";\t|\r\n")
 )
 
 
-def spreadsheet_cell(value: Any) -> str:
-    """The value as text that no spreadsheet reads as a formula."""
+def spreadsheet_text(value: Any) -> str:
+    """The value as text, marked when it starts as a formula does."""
 
     text = _text(value)
     body = text.lstrip()
     if body.startswith(("=", "+", "-", "@")) or (
         body != text and text.startswith(("\t", "\r", "\n"))
     ):
-        text = "'" + text
-    if ";" in text or "|" in text or "\t" in text or "\n" in text or "\r" in text:
-        return _SPLIT_FORMULA.sub(r"\g<0>'", text)
+        return "'" + text
+    return text
+
+
+def spreadsheet_cell(value: Any) -> str:
+    """The text for a CSV, also marked where another separator starts a formula."""
+
+    text = spreadsheet_text(value)
+    # Tabs and line breaks are not printable, so most cells stop here.
+    if ";" in text or "|" in text or not text.isprintable():
+        return _SPLIT_FORMULA.sub(
+            lambda found: found[0] if found[1] else found[0] + "'", text
+        )
     return text
 
 
@@ -429,7 +448,7 @@ def _xlsx(
                 sheet.write_string(0, col, label, heading)
             for index, row in enumerate(values, 1):
                 for col, label in enumerate(columns):
-                    value = spreadsheet_cell(row.get(label))
+                    value = spreadsheet_text(row.get(label))
                     if len(value) > 32767:
                         raise ExportLimit("export_cell_limit")
                     sheet.write_string(index, col, value)
