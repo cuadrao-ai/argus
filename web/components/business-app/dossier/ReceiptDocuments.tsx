@@ -12,6 +12,7 @@ import { formatDay, formatMoney } from "../business-format";
 import { primaryButtonClass } from "../business-ui";
 import { useBusiness } from "../BusinessWorkspace";
 import ReceiptReviewFrame, { type ReceiptJump, type ReceiptPlace } from "../ReceiptReviewFrame";
+import { recordWayBack } from "../record-tray";
 import { useShownRecord } from "../useShownRecord";
 import { RECORD_SAVED, useWorkspaceChanged } from "../workspace-changes";
 import DossierDocument, { type DossierFile } from "./DossierDocument";
@@ -127,7 +128,7 @@ export default function ReceiptDocuments({ dossier, list, file, place, jump, onD
     </ul>
   </DossierCard>;
   const reason = dossier.bandeja_group?.reason;
-  return <ReceiptReviewFrame recordId={recordId} back="inbox" title={name}
+  return <ReceiptReviewFrame recordId={recordId} back={recordWayBack(from)} title={name}
     status={list.converted ? null : <DossierStatus label={dossier.bandeja_group?.label}>
       {reason ? <span className="text-[13px] text-[#56635e] dark:text-white/70">{t(`business.attention_short.${reason}`)}</span> : null}
     </DossierStatus>}

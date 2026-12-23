@@ -36,7 +36,7 @@ import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { receiptTarget, useHeldRows } from "./dossier/held-rows";
 import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions } from "@/lib/business-api";
 import { randomId } from "@/lib/random-id";
-import { useRecordTray } from "./record-tray";
+import { recordWayBack, useRecordTray } from "./record-tray";
 import { useDossierAnnotations } from "./dossier/useDossierAnnotations";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
 import { useBusinessCache } from "./read-cache-context";
@@ -217,7 +217,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     changed(DOCUMENT_REMOVED);
     if (!close) return;
     releaseGuard.current?.();
-    openPanel({ kind: origin?.list ?? "inbox" });
+    openPanel({ kind: recordWayBack(origin).list });
   };
   const gone = (answer: Parameters<typeof showGone>[2]) => {
     const current = shown(draftId);
@@ -514,7 +514,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
       const approved = await approveRecord(request);
       if (approved?.approval_result?.status !== "recorded" || !pageOpen.current) return;
       if (records.inbox && !bandejaReceipts(records.inbox).some((item) => item.id !== receipt.id)) setFinished(true);
-      else openPanel({ kind: "inbox" });
+      else openPanel(recordWayBack(origin).target);
     } finally {
       setAdvancing(false);
     }
@@ -543,8 +543,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
       {!problem?.permanent ? <button type="button" disabled={checking !== null} onClick={() => void refresh()} className={`${secondaryButtonClass} mt-4`}>{t("common.retry", "Retry")}</button> : null}
     </section></DossierBare>{captureDialog}{leavingDialog}</>
   );
-  if (!dossier) return <><DossierLoading recordId={draftId} back={origin?.list ?? "inbox"} picked={picked} onTab={setTab}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
-  if (finished) return <DossierBare><ReceiptReviewDone onBack={() => openPanel({ kind: "inbox" })} /></DossierBare>;
+  if (!dossier) return <><DossierLoading recordId={draftId} back={recordWayBack(origin)} picked={picked} onTab={setTab}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
+  if (finished) return <DossierBare><ReceiptReviewDone onBack={() => openPanel(recordWayBack(origin).target)} /></DossierBare>;
 
   const accounts = dossier.accounts;
   const approval = dossier.approval_result?.status === "recorded" ? dossier.approval_result : null;
@@ -693,7 +693,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const choiceNote = (choice: ReportChoice) => <ReceiptRowSave save={failedSave(choice)} onRetry={() => void autosave.retry(choice)} onCancel={() => autosave.clear(choice)} />;
   const head = {
     recordId: receipt?.id ?? draftId,
-    back: recorded ? "transactions" as const : "inbox" as const,
+    back: recordWayBack(origin, recorded),
     title,
     // The server's Bandeja label and its reasons: the list and its dossier say the same thing. An accepted record has no pill.
     status: <DossierStatus

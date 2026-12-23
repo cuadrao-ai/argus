@@ -13,7 +13,7 @@ import DossierReadFields, { DOSSIER_TITLE_BAR } from "./dossier/DossierReadField
 import styles from "./dossier/dossier.module.css";
 import { FOCUS_RING } from "./foundation/presentation";
 import { ReportToastPageFooter } from "./foundation/ToastViewport";
-import { TrayFooter, TraySlot, useRecordTray } from "./record-tray";
+import { TrayFooter, TraySlot, useRecordTray, type RecordWayBack } from "./record-tray";
 
 /** The receipt's place in the list it was opened from, with the moves the list allows now. */
 export type ReceiptPlace = DossierPlace;
@@ -43,7 +43,7 @@ export type DossierTabView = { key: Exclude<DossierTab, "documento">; count?: nu
  */
 export default function ReceiptReviewFrame({ recordId, back, title, status, place, jump, tabs, tab, onTab, notices, document, documentBelow, footer }: {
   recordId: string;
-  back: "inbox" | "transactions";
+  back: RecordWayBack;
   /** Null while the record loads. */
   title: string | null;
   /** Line two of the header; absent on an accepted record. */
@@ -63,7 +63,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
   footer?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { openPanel, panel } = useBusiness();
+  const { openPanel } = useBusiness();
   const tray = useRecordTray();
   const reportToastPageFooter = useContext(ReportToastPageFooter);
   const ids = useId();
@@ -81,9 +81,10 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
     (heading.current ?? window.document.getElementById("receipt-review-title"))?.focus();
   }, [recordId, known]);
   const settleList = tray?.settleList;
+  const list = back.list;
   useEffect(() => {
-    if (known) settleList?.(back);
-  }, [settleList, back, known]);
+    if (known) settleList?.(list);
+  }, [settleList, list, known]);
 
   const narrow = tray ? tray.narrow === true : true;
   const views: { key: DossierTab; count?: number; content: ReactNode }[] = narrow && !documentBelow && document !== undefined
@@ -136,9 +137,9 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
       {/* Opaque, and its shadow fills the see-through app bar above it, so the form never shows through either while it scrolls under. */}
       <header className="sticky top-0 z-20 -mx-4 border-b border-[#DCE0DA] bg-[#F7F5EE] px-4 pb-3 pt-2 shadow-[0_-6rem_0_0_#F7F5EE] tablet:-mx-8 tablet:px-8 dark:border-white/10 dark:bg-[#141517] dark:shadow-[0_-6rem_0_0_#141517]">
         <div className="flex items-center justify-between gap-2">
-          <button type="button" onClick={() => openPanel(back === "transactions" && (panel.kind === "receipt" || panel.kind === "draft" || panel.kind === "expense") ? { kind: back, cameFrom: panel } : { kind: back })} className={`flex min-h-11 items-center gap-2 rounded-full pr-3 text-[15px] text-[#56635e] ${FOCUS_RING} dark:text-white/70`}>
+          <button type="button" onClick={() => openPanel(back.target)} className={`flex min-h-11 items-center gap-2 rounded-full pr-3 text-[15px] text-[#56635e] ${FOCUS_RING} dark:text-white/70`}>
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-            {back === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox")}
+            {t(back.word)}
           </button>
           {nav}
         </div>
@@ -180,7 +181,7 @@ export function useDossierTab(detailsCard?: DossierDetailsCard): DossierTabs {
  * cards of label and value bars, and the document pane; no status, no footer. A fast load shows nothing.
  * It shows General until the person picks a tab, and its caller keeps that pick for the record that arrives.
  */
-export function DossierLoading({ recordId, back, picked, onTab, children }: { recordId: string; back: "inbox" | "transactions"; picked: DossierTab | null; onTab: (tab: DossierTab) => void; children?: ReactNode }) {
+export function DossierLoading({ recordId, back, picked, onTab, children }: { recordId: string; back: RecordWayBack; picked: DossierTab | null; onTab: (tab: DossierTab) => void; children?: ReactNode }) {
   const shown = useDelayedPending(true);
   if (!shown) return null;
   return <ReceiptReviewFrame

@@ -22,6 +22,7 @@ const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
   while (unmounts.length) await unmounts.pop()!();
   document.body.innerHTML = "";
+  window.history.replaceState(null, "", "/biz");
 });
 
 async function mount({ width = 1280 }: { width?: number } = {}) {
@@ -324,6 +325,82 @@ describe("a record in the desktop tray", () => {
     assert.deepEqual(page.panel(), { kind: "receipt", receiptId: "rcpt-confirmed", list: "transactions" });
     assert.equal(page.recordTitle(), "Nube Hosting");
     assert.deepEqual(lists, ["transacciones"]);
+  });
+});
+
+describe("the way back from a record on a phone", () => {
+  const REVIEW = '[data-testid="business-record-review"]';
+  const back = (page: Page) => page.host.querySelector<HTMLElement>(`${REVIEW}[data-presentation="page"] header button`);
+  const loaded = (page: Page, title: string) => page.settle(() => page.host.querySelector("#receipt-review-title")?.textContent === title, `${title} on its page`);
+  const ready = async () => (await import("@/components/business-app/dossier-fixtures")).dossierFixtureIds.ready;
+
+  for (const [list, word] of [["inbox", "Bandeja"], ["transactions", "Registros"]] as const) {
+    test(`opened from ${word}, an accepted and an open record both say ${word} and return there`, async () => {
+      const page = await mount({ width: 390 });
+      for (const [target, title] of [
+        [{ kind: "receipt", receiptId: "rcpt-confirmed" }, "Nube Hosting"],
+        [{ kind: "receipt", receiptId: "rcpt-papeleria" }, "Papelería Central"],
+      ] as const) {
+        await page.open({ ...target, list });
+        await loaded(page, title);
+        assert.equal(back(page)?.textContent, word, title);
+        await page.click(back(page));
+        assert.equal(page.panel().kind, list, title);
+      }
+    });
+  }
+
+  test("a tap on an accepted Bandeja row says Bandeja and returns there", async () => {
+    const page = await mount({ width: 390 });
+    await openInbox(page);
+    await page.settle(() => page.row("Nube Hosting") !== null, "the accepted row");
+    await page.click(page.action("Nube Hosting"));
+    await loaded(page, "Nube Hosting");
+    assert.equal(back(page)?.textContent, "Bandeja");
+    await page.click(back(page));
+    assert.deepEqual(page.panel(), { kind: "inbox" });
+  });
+
+  test("a record opened without a list says the list its own state puts it on", async () => {
+    const page = await mount({ width: 390 });
+    for (const [receiptId, title, word, kind] of [
+      ["rcpt-confirmed", "Nube Hosting", "Registros", "transactions"],
+      ["rcpt-papeleria", "Papelería Central", "Bandeja", "inbox"],
+    ] as const) {
+      await page.open({ kind: "receipt", receiptId });
+      await loaded(page, title);
+      assert.equal(back(page)?.textContent, word);
+      await page.click(back(page));
+      assert.equal(page.panel().kind, kind);
+    }
+  });
+
+  test("opened from Eliminados, an open and an accepted record both say Eliminados and return there", async () => {
+    const page = await mount({ width: 390 });
+    await page.open({ kind: "inbox", view: "eliminados" });
+    const tab = () => page.host.querySelector("#reception-tab-eliminados")?.getAttribute("aria-selected");
+    await page.settle(() => tab() === "true", "the Eliminados tab");
+    for (const [receiptId, title] of [["rcpt-papeleria", "Papelería Central"], ["rcpt-confirmed", "Nube Hosting"]] as const) {
+      await page.open({ kind: "receipt", receiptId, list: "inbox" });
+      await loaded(page, title);
+      assert.equal(back(page)?.textContent, "Eliminados", title);
+      await page.click(back(page));
+      assert.deepEqual(page.panel(), { kind: "inbox", view: "eliminados" });
+      await page.settle(() => tab() === "true", "the Eliminados tab again");
+    }
+  });
+
+  test("a record accepted while open from the Bandeja still says Bandeja", async () => {
+    const page = await mount({ width: 390 });
+    await page.open({ kind: "draft", draftId: await ready(), list: "inbox" });
+    const accept = () => [...page.host.querySelectorAll<HTMLButtonElement>(`${REVIEW} button`)].find((button) => button.textContent === "Aceptar") ?? null;
+    await page.settle(() => accept()?.disabled === false, "Aceptar");
+    assert.equal(back(page)?.textContent, "Bandeja");
+    await page.click(accept());
+    await page.settle(() => accept() === null, "the record to be accepted");
+    assert.equal(back(page)?.textContent, "Bandeja");
+    await page.click(back(page));
+    assert.deepEqual(page.panel(), { kind: "inbox" });
   });
 });
 
