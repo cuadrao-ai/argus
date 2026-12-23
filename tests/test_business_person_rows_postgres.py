@@ -17,11 +17,13 @@ from argus.domain.business import departures
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.custody_graph import (
     _READ_COLUMNS,
-    ACTOR_KEYS,
-    CUSTODY_KEYS,
+    AUTHORED_SOURCES,
     FAMILIES,
     PERSON_COLUMNS,
+    PERSON_KEYS,
+    Heir,
     PostgresBusinessCustodyGraph,
+    _identity,
     businesses_naming,
     retained_dependencies,
 )
@@ -81,11 +83,11 @@ def _transfer(db, space, owner, target, status):
     ).fetchone()[0]
 
 
-def _web_source(db, space, person):
+def _web_source(db, space, person, authored="web"):
     db.execute(
         "insert into public.business_sources(space_id,kind,channel,source_key,text_content,received_at)"
         " values(%s,'web_action','web',%s,'Recibo sintético',now())",
-        (space, f"web:{person}:{uuid4()}"),
+        (space, f"{authored}:{person}:{uuid4()}"),
     )
 
 
@@ -211,6 +213,7 @@ def _seed_with_team(db, people):
     )
     _web_source(db, space, people["removed_member"])
     _web_source(db, space, people["web_author"])
+    _web_source(db, space, people["web_author"], "capture")
     _web_source(db, space, owner)
     for recipient, former_issuer, revoked in (
         (people["invited"], None, False),
@@ -355,9 +358,23 @@ def test_the_lookup_finds_every_business_that_names_the_person(world):
             assert set(retained_dependencies(db, person)) == naming, name
 
 
-def test_the_seed_fills_every_declared_column(world):
+def test_the_seed_fills_every_declared_place(world):
+    """So a new one is seeded here, and the departures below must rewrite it."""
+
     with psycopg.connect(shared.DSN) as db:
         people = list(world["people"].values())
+        unmet = {
+            f"{table}: {text}"
+            for table, named in PERSON_COLUMNS.items()
+            for text in named.texts
+            if not any(
+                db.execute(
+                    f"select 1 from public.{table} t where {text} limit 1",
+                    {"person": person},
+                ).fetchone()
+                for person in people
+            )
+        }
         empty = {
             f"{table}.{column}"
             for table, named in PERSON_COLUMNS.items()
@@ -367,7 +384,7 @@ def test_the_seed_fills_every_declared_column(world):
                 (people,),
             ).fetchone()
         }
-    assert not empty
+    assert not empty | unmet
 
 
 @pytest.mark.parametrize("name", [*NAMED, "creator", "nobody"])
@@ -389,7 +406,7 @@ def test_departure_leaves_the_same_rows_as_a_pass_over_every_business(
             held = retained_dependencies(db, person)
             left = _marks(db, person)
             naming = {table for table, row in _rows(db) if person in json.dumps(row)}
-        assert created or not {t for t in naming if t.startswith("business_")}
+        assert created or not naming
         everywhere = [r[0] for r in db.execute("select id::text from public.spaces")]
         monkeypatch.setattr(
             departures, "businesses_naming", lambda *_: (set(), everywhere)
@@ -406,6 +423,20 @@ def test_departure_leaves_the_same_rows_as_a_pass_over_every_business(
     assert untouched <= set(kept)
 
 
+def test_access_given_by_the_departed_person_passes_to_the_current_owner(world):
+    people, space = world["people"], world["handed_over"]
+    with psycopg.connect(shared.DSN) as db, _departed(db, people["former_owner"]) as run:
+        given = db.execute(
+            "select g.issuer_id::text,g.historical_issuer_id=a.actor_id"
+            " from public.business_client_grants g"
+            " join argus_private.business_departure_aliases a"
+            "  on a.space_id=g.space_id and a.deletion_run_id=%s"
+            " where g.space_id=%s and g.grantee_id=%s",
+            (run, space, people["successor"]),
+        ).fetchall()
+    assert given == [(people["successor"], True)]
+
+
 def test_departure_locks_only_rows_that_name_the_person(world):
     person = world["people"]["removed_member"]
     named = (world["worked_in"], world["team"])
@@ -415,12 +446,15 @@ def test_departure_locks_only_rows_that_name_the_person(world):
                 other.execute(
                     "select 1 from public.spaces where id=%s for update nowait", (space,)
                 )
-            for table, predicate in FAMILIES.items():
-                if predicate == "space_id=%(s)s":
+            for space in (*named, world["neighbor"], world["handed_over"]):
+                scope = PostgresBusinessCustodyGraph._scope(
+                    other, space, person, lock=False
+                )
+                for table, predicate in FAMILIES.items():
                     other.execute(
-                        f"select 1 from public.{table} t where space_id=any(%s::uuid[])"
-                        " and strpos(to_jsonb(t)::text,%s)=0 for update nowait",
-                        ([*named, world["neighbor"], world["handed_over"]], person),
+                        f"select 1 from public.{table} t where ({predicate})"
+                        " and strpos(to_jsonb(t)::text,%(person)s)=0 for update nowait",
+                        {**scope, "person": person},
                     )
             for space in named:
                 with pytest.raises(LockNotAvailable), other.transaction():
@@ -428,6 +462,47 @@ def test_departure_locks_only_rows_that_name_the_person(world):
                         "select 1 from public.spaces where id=%s for update nowait",
                         (space,),
                     )
+
+
+def _empty_proofs():
+    """An emptied proof table looks cheap to scan, until a move fills it."""
+
+    with psycopg.connect(shared.DSN, autocommit=True) as db:
+        db.execute("vacuum argus_private.business_custody_changes")
+
+
+def _proof_reads(db):
+    """How often this transaction scanned the proofs, looked one up and saved one."""
+
+    return db.execute(
+        "select seq_scan,idx_scan,n_tup_ins from pg_stat_xact_user_tables"
+        " where relid='argus_private.business_custody_changes'::regclass"
+    ).fetchone()
+
+
+def test_a_departure_looks_up_each_proof_without_reading_the_others(world):
+    _empty_proofs()
+    person = world["people"]["accountant"]
+    with psycopg.connect(shared.DSN) as db, _departed(db, person):
+        scans, lookups, proofs = _proof_reads(db)
+        [businesses] = db.execute(
+            "select count(*) from argus_private.business_departure_aliases"
+            " where departing_user_id=%s",
+            (person,),
+        ).fetchone()
+    assert lookups >= proofs > businesses
+    # Each Business's proofs are cleared together, before the commit.
+    assert scans == businesses
+
+
+def test_a_custody_move_looks_up_each_proof_without_reading_the_others(custody):
+    move = graph._closed_args(custody)
+    _empty_proofs()
+    with psycopg.connect(shared.DSN) as db, db.transaction(force_rollback=True):
+        PostgresBusinessCustodyGraph(OneConnection(db)).detach(**move)
+        scans, lookups, proofs = _proof_reads(db)
+    assert proofs > 1
+    assert (scans, lookups > 1) == (1, True)
 
 
 _SEEN = (
@@ -439,20 +514,25 @@ _SEEN = (
 )
 #: Work in flight in a Business as its member leaves: the lock it holds there,
 #: as the app takes it, and then the row it writes about them.
+_BUSINESS = "select 1 from public.spaces where id=%(space)s for "
+_RECORD = (
+    " from public.financial_import_events where owner_space_id=%(space)s"
+    " and resolution#>>'{approval_receipt,actor_id}'=%(person)s"
+)
 IN_FLIGHT = {
-    "a mark seen again": ("accountant", "worked_in", "share", _SEEN),
-    "a first mark": ("uploader", "worked_in", "share", _SEEN),
+    "a mark seen again": ("accountant", "worked_in", _BUSINESS + "share", _SEEN),
+    "a first mark": ("uploader", "worked_in", _BUSINESS + "share", _SEEN),
     "a close notice": (
         "removed_member",
         "team",
-        "update",
+        _BUSINESS + "update",
         "update public.business_close_mail_outbox set suppressed_at=clock_timestamp()"
         " where space_id=%(space)s and recipient_id=%(person)s",
     ),
     "a transfer notice": (
         "pending_target",
         "team",
-        "update",
+        _BUSINESS + "update",
         "insert into public.business_transfer_mail_outbox"
         "(transfer_id,variant,recipient_id,owner_id,target_id,recipient_email,context)"
         " select id,'requested',target_id,owner_id,target_id,'persona@example.test','{}'"
@@ -463,11 +543,11 @@ IN_FLIGHT = {
 
 
 def _write_once_waited_for(held, lock, write, params):
-    """Hold the Business until another session waits for it, then write and commit."""
+    """Hold the lock until another session waits for it, then write and commit."""
 
     with psycopg.connect(shared.DSN) as db:
         db.execute("set local lock_timeout='4s'")
-        db.execute(f"select 1 from public.spaces where id=%(space)s for {lock}", params)
+        assert db.execute(lock, params).rowcount == 1
         held.set()
         deadline = time.monotonic() + 4
         while not db.execute(
@@ -494,13 +574,38 @@ def test_departure_waits_for_work_in_flight_and_leaves_none_of_it(world, work):
     assert not [table for table, row in left if person in json.dumps(row)]
 
 
+def test_departure_keeps_what_a_colleague_writes_meanwhile(world):
+    """The colleague holds only the record that the member approved."""
+
+    person = world["people"]["accountant"]
+    params = {"space": world["worked_in"], "person": person}
+    held = Event()
+    with ThreadPoolExecutor(1) as executor, psycopg.connect(shared.DSN) as db:
+        other = executor.submit(
+            _write_once_waited_for,
+            held,
+            "select 1" + _RECORD + " for update",
+            "update public.financial_import_events"
+            " set resolution=resolution||'{\"corrected\":true}'"
+            " where id=(select id" + _RECORD + ")",
+            params,
+        )
+        assert held.wait(5)
+        with _departed(db, person):
+            other.result(5)
+            records = [row for _, row in _rows(db, ("financial_import_events",))]
+    assert person not in json.dumps(records)
+    assert [row["resolution"] for row in records if "corrected" in row["resolution"]]
+
+
 @pytest.mark.parametrize("name", ["member", "removed_member"])
 def test_the_final_check_still_reads_a_business_the_person_was_taken_out_of(world, name):
-    """An approval keeps the approver's id inside the receipt's own document. Only a
-    grant names the first person there, and the second one's work is rewritten."""
+    """A name that arrives late inside a document. The departure leaves no other
+    trace of the first person there than its alias."""
 
     person = world["people"][name]
-    with psycopg.connect(shared.DSN) as db, db.transaction(force_rollback=True):
+    with psycopg.connect(shared.DSN) as db, _departed(db, person):
+        assert retained_dependencies(db, person) == ()
         db.execute(
             "update public.financial_import_events set resolution=resolution||%s"
             " where owner_space_id=%s",
@@ -509,8 +614,7 @@ def test_the_final_check_still_reads_a_business_the_person_was_taken_out_of(worl
                 world["worked_in"],
             ),
         )
-        with _departed(db, person):
-            assert retained_dependencies(db, person) == ("financial_import_events",)
+        assert retained_dependencies(db, person) == ("financial_import_events",)
 
 
 class Rows(list):
@@ -688,7 +792,7 @@ def test_a_new_person_column_is_reported():
 
 
 def test_the_final_check_reads_every_field_that_can_name_a_person():
-    keys = ACTOR_KEYS | CUSTODY_KEYS | {"recorded_by", "source_path", "rebuilt_path"}
+    keys = {*PERSON_KEYS, "recorded_by", "source_path", "rebuilt_path"}
     with psycopg.connect(shared.DSN) as db:
         for table, read in _READ_COLUMNS.items():
             columns = db.execute(
@@ -702,3 +806,44 @@ def test_the_final_check_reads_every_field_that_can_name_a_person():
                 if name in keys or kind in {"uuid", "json", "jsonb"}
             } <= set(read)
             assert not {name for name, kind in columns if kind == "bytea"} & set(read)
+
+
+def test_the_database_rewrites_the_same_fields_as_the_departure():
+    """The guards compute each allowed row themselves, from their own two lists."""
+
+    person, alias, custodian = (str(uuid4()) for _ in range(3))
+    fields = {
+        **dict.fromkeys([*PERSON_KEYS, "draft_id"], person),
+        "display_name": "Ana",
+        "issuer_display_name": "Ana",
+    }
+    documents = {
+        "a field, at any depth": fields | {"nested": [fields, person]},
+        "a key": {person: {"actor_id": person}, "actor_id": {person: "Ana"}},
+        "inside a longer text": {"actor_id": f"web:{person}:key", "note": person + " "},
+        "another letter case": {"actor_id": person.upper(), "list": [person.upper()]},
+        "absent": {"actor_id": alias, "display_name": "Ana", "empty": [{}, [], None]},
+    }
+    with psycopg.connect(shared.DSN) as db:
+        allowed = {
+            shape: db.execute(
+                "select argus_private.business_custody_identity_json(%s,%s,%s,%s)",
+                (Jsonb(document), person, custodian, alias),
+            ).fetchone()[0]
+            for shape, document in documents.items()
+        }
+        authored = db.execute(
+            "select kind from unnest(%s::text[]) kind"
+            " where argus_private.business_source_author(kind||':'||%s||':key')=%s",
+            ([*AUTHORED_SOURCES, "supporting", "attachment"], person, person),
+        ).fetchall()
+    heirs = {Heir.ALIAS: alias, Heir.CUSTODIAN: custodian}
+    assert allowed == {
+        shape: _identity(document, person, heirs) for shape, document in documents.items()
+    }
+    assert {shape for shape in documents if allowed[shape] != documents[shape]} == {
+        "a field, at any depth",
+        "a key",
+    }
+    assert allowed["a field, at any depth"]["nested"][0]["actor_id"] == alias
+    assert {kind for (kind,) in authored} == set(AUTHORED_SOURCES)
