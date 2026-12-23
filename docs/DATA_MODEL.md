@@ -439,18 +439,17 @@ and login; it should not be exposed as a frontend product surface.
 
 ## 6.1 argus_private.access_request_mail
 
-One private row per newly requested address while personal invitations are
-enabled. The normalized recipient email is a primary key and references
+One private row per waiting address requesting access while personal invitations
+are enabled. The normalized recipient email is a primary key and references
 `private_alpha_allowlist.email` with ON DELETE CASCADE; the unique
 `request_id` is a random UUID, never a credential. Account erasure deletes
 the entire row with its allowlist entry. No address is in the notice link.
 
-`notice_decided` records that the one support-notice opportunity was
-evaluated, including when the daily budget was exhausted. Approval mail has
-a stable `approval_key` and its `approval_key_at`; the fenced
-`approval_claim_id` and `approval_claim_until` reserve a send. The
-`approval_outcome` is null before a result, or accepted, failed (certain
-refusal), or uncertain. An expired/uncertain claim reuses its key, bounded
+Both support notices and approval mail have a stable send key
+(`notice_key` or `approval_key`) and its corresponding timestamp; the
+fenced claim id and claim expiry reserve a send. The outcome is null before
+a result, or accepted, failed (certain refusal), or uncertain. A repeat
+request can reserve another notice while waiting, unless one was accepted. An expired/uncertain claim reuses its key, bounded
 by the 24-hour idempotency window minus its two-minute lease. No retry with
 an uncertain outcome uses a new key; after that window an operator must
 settle it without blindly sending again. A definitive refusal without any
@@ -458,8 +457,8 @@ unsettled earlier attempt permits another reservation. A successful
 completion is fenced to the current claim. No lock is held during mail.
 
 `request_private_alpha_access` owns the insert and optional opaque row;
-`reserve_access_request_notice`, `read_access_approval`,
-`reserve_access_approval`, and `complete_access_approval` are the only
+`reserve_access_request_notice`, `complete_access_request_notice`,
+`read_access_approval`, `reserve_access_approval`, and `complete_access_approval` are the only
 service-role RPCs. RLS is on, no policies and no table grants to client or
 service API roles.
 

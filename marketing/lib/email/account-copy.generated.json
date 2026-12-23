@@ -59,7 +59,7 @@
       "paragraphs": [
         "Hola,",
         "Aprobamos tu solicitud de acceso a Cuadrao.",
-        "Crea tu cuenta con este correo: {{correo}}."
+        "Crea tu cuenta con este correo: {{email}}."
       ],
       "subject": "Ya tienes acceso a Cuadrao"
     }

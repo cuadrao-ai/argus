@@ -189,6 +189,10 @@ paths:
     post:
       tags:
       - auth
+      description: >-
+        Records an access request. With personal invitations enabled, a still-waiting
+        address may trigger a support notice after the response until one is accepted,
+        subject to the daily attempt limit. The response never reveals account state.
       requestBody:
         content:
           application/json:

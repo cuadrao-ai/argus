@@ -222,11 +222,12 @@ non-product operations:
 
 - `GET /health`
 - `GET /internal/readiness`
-- With `CUADRAO_PERSONAL_INVITATIONS_ENABLED=true`, a newly inserted
-  request gets a private opaque id. The public 202 body is unchanged.
-  After the response, a support notice is reserved once per new address,
-  up to `CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT` per UTC day (default
-  50). Over the limit the request is still recorded. No notice when off.
+- With `CUADRAO_PERSONAL_INVITATIONS_ENABLED=true`, a waiting request
+  gets a private opaque id. The public 202 body is unchanged.
+  After the response, a support notice may be reserved until one is accepted,
+  up to `CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT` attempts per UTC day
+  (default 50). A waiting address can ask again after a refusal or exhaustion
+  of the daily limit. No notice when off.
 - `GET /api/v1/auth/access-requests/{request_id}` is read-only, no-store,
   signed-in admin/developer only, and returns `{email,state}`. State is
   `waiting`, `already_approved`, or `mail_failed`. Missing/disabled rows

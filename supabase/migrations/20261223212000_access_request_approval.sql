@@ -19,7 +19,16 @@ drop table public.private_alpha_access_welcome_deliveries;
 create table argus_private.access_request_mail (
     recipient_email text primary key references public.private_alpha_allowlist(email) on delete cascade,
     request_id uuid not null unique default gen_random_uuid(),
-    notice_decided boolean not null default false,
+    notice_key uuid,
+    notice_key_at timestamptz,
+    notice_claim_id uuid,
+    notice_claim_until timestamptz,
+    notice_outcome text check (notice_outcome in ('accepted', 'failed', 'uncertain')),
+    check ((notice_key is null) = (notice_key_at is null)),
+    check ((notice_claim_id is null) = (notice_claim_until is null)),
+    check (notice_key is not null or (
+        notice_claim_id is null and notice_outcome is null
+    )),
     approval_key uuid,
     approval_key_at timestamptz,
     approval_claim_id uuid,
@@ -55,42 +64,118 @@ begin
     values (lower(btrim(p_email)), 'requested', p_language)
     on conflict (email) do nothing
     returning email into v_email;
-    if found and p_notice then
-        insert into argus_private.access_request_mail(recipient_email)
-        values (v_email)
-        returning request_id into v_id;
+    if not p_notice then return null; end if;
+    if v_email is null then
+        select email into v_email from public.private_alpha_allowlist
+        where email = lower(btrim(p_email)) and role = 'requested' and disabled_at is null
+        for update;
+        if not found then return null; end if;
+    end if;
+    insert into argus_private.access_request_mail(recipient_email)
+    values (v_email)
+    on conflict (recipient_email) do nothing
+    returning request_id into v_id;
+    if v_id is null then
+        select request_id into v_id from argus_private.access_request_mail
+        where recipient_email = v_email and notice_outcome is distinct from 'accepted';
     end if;
     return v_id;
 end;
 $$;
 
+-- Both mails share the recovery window and lease.
+create function argus_private.access_mail_claim_end(
+    p_key_at timestamptz, p_claim_until timestamptz, p_outcome text, p_now timestamptz
+)
+returns timestamptz
+language sql immutable
+set search_path = ''
+as $$
+    select case
+        when p_outcome = 'accepted' or p_claim_until > p_now then null
+        when p_key_at is not null and p_outcome is distinct from 'failed'
+            and p_key_at <= p_now - interval '23 hours 58 minutes' then null
+        else p_now + interval '2 minutes'
+    end;
+$$;
+revoke all on function argus_private.access_mail_claim_end(timestamptz, timestamptz, text, timestamptz)
+    from public, anon, authenticated, service_role;
+
 create function public.reserve_access_request_notice(p_request_id uuid, p_limit integer)
-returns text
+returns jsonb
 language plpgsql security definer
 set search_path = ''
 as $$
 declare
     v_email text;
+    v_mail argus_private.access_request_mail%rowtype;
+    v_now timestamptz;
+    v_until timestamptz;
 begin
+    if coalesce(p_limit, 0) < 1 then return null; end if;
     select a.email into v_email
     from public.private_alpha_allowlist a
     join argus_private.access_request_mail m on m.recipient_email = a.email
     where m.request_id = p_request_id and a.role = 'requested' and a.disabled_at is null
     for update of a;
     if not found then return null; end if;
+    select * into v_mail from argus_private.access_request_mail
+    where request_id = p_request_id for update;
+    if not found then return null; end if;
 
-    update argus_private.access_request_mail
-    set notice_decided = true
-    where request_id = p_request_id and not notice_decided;
-    if not found or coalesce(p_limit, 0) < 1 then return null; end if;
+    v_now := clock_timestamp();
+    v_until := argus_private.access_mail_claim_end(
+        v_mail.notice_key_at, v_mail.notice_claim_until, v_mail.notice_outcome, v_now
+    );
+    if v_until is null then return null; end if;
 
     insert into argus_private.access_request_notice_days(day, reservations)
-    values ((now() at time zone 'UTC')::date, 1)
+    values ((v_now at time zone 'UTC')::date, 1)
     on conflict (day) do update
         set reservations = access_request_notice_days.reservations + 1
         where access_request_notice_days.reservations < p_limit;
     if not found then return null; end if;
-    return v_email;
+
+    if v_mail.notice_key is null or v_mail.notice_outcome = 'failed' then
+        v_mail.notice_key := gen_random_uuid();
+        v_mail.notice_key_at := v_now;
+        v_mail.notice_outcome := null;
+    else
+        v_mail.notice_outcome := 'uncertain';
+    end if;
+    update argus_private.access_request_mail set
+        notice_key = v_mail.notice_key,
+        notice_key_at = v_mail.notice_key_at,
+        notice_outcome = v_mail.notice_outcome,
+        notice_claim_id = gen_random_uuid(),
+        notice_claim_until = v_until
+    where request_id = p_request_id
+    returning * into v_mail;
+
+    return jsonb_build_object('email', v_email,
+        'claim_id', v_mail.notice_claim_id, 'send_key', v_mail.notice_key);
+end;
+$$;
+
+create function public.complete_access_request_notice(p_request_id uuid, p_claim_id uuid, p_outcome text)
+returns boolean
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+    if p_outcome is null or p_outcome not in ('accepted', 'failed', 'uncertain') then
+        raise exception 'invalid_access_notice_outcome';
+    end if;
+    update argus_private.access_request_mail
+        set notice_outcome = case
+                when notice_outcome = 'uncertain' and p_outcome <> 'accepted'
+                    then 'uncertain'
+                else p_outcome
+            end,
+            notice_claim_id = null,
+            notice_claim_until = null
+    where request_id = p_request_id and notice_claim_id = p_claim_id;
+    return found;
 end;
 $$;
 
@@ -122,6 +207,7 @@ declare
     v_account public.private_alpha_allowlist%rowtype;
     v_mail argus_private.access_request_mail%rowtype;
     v_now timestamptz;
+    v_until timestamptz;
 begin
     -- Lock the allowlist first, as account erasure does.
     select a.* into v_account
@@ -144,20 +230,16 @@ begin
     elsif v_account.role <> 'user' or v_mail.approval_key is null then
         return public.read_access_approval(p_request_id);
     end if;
-    if v_mail.approval_outcome = 'accepted' or v_mail.approval_claim_until > v_now then
-        return public.read_access_approval(p_request_id);
-    end if;
+    v_until := argus_private.access_mail_claim_end(
+        v_mail.approval_key_at, v_mail.approval_claim_until, v_mail.approval_outcome, v_now
+    );
+    if v_until is null then return public.read_access_approval(p_request_id); end if;
 
     if v_mail.approval_key is null or v_mail.approval_outcome = 'failed' then
         v_mail.approval_key := gen_random_uuid();
         v_mail.approval_key_at := v_now;
         v_mail.approval_outcome := null;
     else
-        -- An unrecorded result could be accepted. Never renew its send identity
-        -- outside the bounded idempotency window, including the send lease.
-        if v_mail.approval_key_at <= v_now - interval '23 hours 58 minutes' then
-            return public.read_access_approval(p_request_id);
-        end if;
         v_mail.approval_outcome := 'uncertain';
     end if;
 
@@ -166,7 +248,7 @@ begin
         approval_key_at = v_mail.approval_key_at,
         approval_outcome = v_mail.approval_outcome,
         approval_claim_id = gen_random_uuid(),
-        approval_claim_until = v_now + interval '2 minutes'
+        approval_claim_until = v_until
     where request_id = p_request_id
     returning * into v_mail;
 
@@ -199,12 +281,14 @@ $$;
 
 revoke all on function public.request_private_alpha_access(text, text, boolean),
     public.reserve_access_request_notice(uuid, integer),
+    public.complete_access_request_notice(uuid, uuid, text),
     public.read_access_approval(uuid),
     public.reserve_access_approval(uuid),
     public.complete_access_approval(uuid, uuid, text)
     from public, anon, authenticated, service_role;
 grant execute on function public.request_private_alpha_access(text, text, boolean),
     public.reserve_access_request_notice(uuid, integer),
+    public.complete_access_request_notice(uuid, uuid, text),
     public.read_access_approval(uuid),
     public.reserve_access_approval(uuid),
     public.complete_access_approval(uuid, uuid, text)

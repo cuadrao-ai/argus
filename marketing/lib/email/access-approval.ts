@@ -5,7 +5,7 @@ export function renderAccessApprovalEmail({ email, actionUrl }: {
   email: string; actionUrl: string;
 }, options: EmailLayoutOptions = {}) {
   const copy = accountCopy[options.locale ?? "es-419"].access_request_approval;
-  const insert = (value: string) => value.replace(/\{\{(?:correo|email)\}\}/g, () => email);
+  const insert = (value: string) => value.replace(/\{\{email\}\}/g, () => email);
   return {
     subject: copy.subject,
     ...renderAccountEmail({

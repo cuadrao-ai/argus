@@ -66,18 +66,46 @@ def _mail(
     )
 
 
+def _deliver_mail(
+    variant: MailVariant, email: str, language: Language, request_id: str, key: str
+) -> Literal["accepted", "failed", "uncertain"]:
+    try:
+        _mail(variant, email, language, request_id, key)
+    except (
+        resend_email.MailNotAccepted,
+        SMTPAuthenticationError,
+        SMTPDataError,
+        SMTPRecipientsRefused,
+        SMTPSenderRefused,
+        ValueError,
+    ) as exc:
+        logger.warning("Access {} mail failed id={} reason={}", variant, request_id, type(exc).__name__)
+        return "failed"
+    except Exception as exc:
+        logger.warning("Access {} mail unsettled id={} reason={}", variant, request_id, type(exc).__name__)
+        return "uncertain"
+    return "accepted"
+
+
 def send_access_request_notice(gateway: SupabaseGateway, request_id: str) -> None:
     settings = personal_invitations_settings()
     if not settings.enabled:
         return
     try:
-        address = gateway.client.rpc(
+        result = gateway.client.rpc(
             "reserve_access_request_notice",
             {"p_request_id": request_id, "p_limit": settings.notice_daily_limit},
         ).execute().data
-        if not isinstance(address, str):
+        if not isinstance(result, dict):
             return
-        _mail("notice", address, "es-419", request_id, f"access-request:{request_id}")
+        outcome = _deliver_mail(
+            "notice", result["email"], "es-419", request_id,
+            f"access-request:{result['send_key']}",
+        )
+        gateway.client.rpc(
+            "complete_access_request_notice",
+            {"p_request_id": request_id, "p_claim_id": result["claim_id"], "p_outcome": outcome},
+        ).execute()
     except Exception as exc:
         logger.warning("Access request notice failed id={} reason={}", request_id, type(exc).__name__)
 
@@ -102,16 +130,10 @@ def approve(gateway: SupabaseGateway, request_id: str) -> AccessApprovalView:
     if not isinstance(result, dict) or "claim_id" not in result:
         return _view(result)
 
-    outcome = "accepted"
-    try:
-        _mail("approval", result["email"], result["language"], request_id,
-              f"access-approval:{result['send_key']}")
-    except (SMTPAuthenticationError, SMTPDataError, SMTPRecipientsRefused, SMTPSenderRefused, ValueError) as exc:
-        outcome = "failed"
-        logger.warning("Access approval mail failed id={} reason={}", request_id, type(exc).__name__)
-    except Exception as exc:
-        outcome = "uncertain"
-        logger.warning("Access approval mail unsettled id={} reason={}", request_id, type(exc).__name__)
+    outcome = _deliver_mail(
+        "approval", result["email"], result["language"], request_id,
+        f"access-approval:{result['send_key']}",
+    )
     finished = gateway.client.rpc(
         "complete_access_approval",
         {"p_request_id": request_id, "p_claim_id": result["claim_id"], "p_outcome": outcome},

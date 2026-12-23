@@ -89,7 +89,7 @@ def test_switch_off_keeps_the_old_public_request_without_a_mail_row(address):
     ("requested", False), ("user", False), ("admin", False),
     ("developer", False), ("requested", True), ("user", True),
 ])
-def test_existing_rows_never_create_a_notice_or_change(role, disabled, address):
+def test_existing_rows_never_change_and_only_waiting_can_notify(role, disabled, address):
     email = address()
     with psycopg.connect(DSN) as connection:
         connection.execute(
@@ -98,7 +98,8 @@ def test_existing_rows_never_create_a_notice_or_change(role, disabled, address):
             (email, role, disabled),
         )
     before = _role(email)
-    assert _request(email, "es-419") is None
+    request_id = _request(email, "es-419")
+    assert (request_id is not None) == (role == "requested" and not disabled)
     assert _role(email) == before
 
 
@@ -112,7 +113,7 @@ def test_concurrent_requests_create_one_mail_identity(address):
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         ids = list(pool.map(request, range(4)))
-    assert len([i for i in ids if i is not None]) == 1
+    assert ids[0] is not None and len(set(ids)) == 1
     assert _role(email) == ("requested", "es-419", None)
 
 
@@ -134,14 +135,14 @@ def test_notice_limit_is_atomic_across_addresses_and_never_loses_request(address
     with ThreadPoolExecutor(max_workers=2) as pool:
         sent = list(pool.map(reserve, ids))
     assert sent.count(None) == 1
-    assert next(email for email in sent if email) in (first, second)
+    assert next(result["email"] for result in sent if result) in (first, second)
     assert _role(first)[0] == _role(second)[0] == "requested"
     for request_id in ids:
         assert _rpc("reserve_access_request_notice", request_id, limit) is None
     with psycopg.connect(DSN) as connection:
         connection.execute(
             "delete from public.private_alpha_allowlist where email = %s",
-            (next(email for email in sent if email),),
+            (next(result["email"] for result in sent if result),),
         )
     assert _rpc("reserve_access_request_notice", _request(address()), limit) is None
 
@@ -201,6 +202,8 @@ def test_browser_cannot_read_or_write_request_mail(role, address):
             ("select * from argus_private.access_request_mail", ()),
             ("select public.read_access_approval(%s)", (request_id,)),
             ("select public.reserve_access_approval(%s)", (request_id,)),
+            ("select public.reserve_access_request_notice(%s,50)", (request_id,)),
+            ("select public.complete_access_request_notice(%s,%s,'accepted')", (request_id, uuid4())),
             ("select public.request_private_alpha_access(%s,'en',true)", (address(),)),
         ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -269,7 +272,8 @@ def test_browser_cannot_insert_an_access_row_directly(address, role):
             )
 
 
-def test_full_admin_approval_path_with_real_postgres_and_mail_retry(world, monkeypatch):
+@pytest.mark.parametrize("notice_fails", [False, True])
+def test_full_admin_approval_path_with_real_postgres_and_mail_retry(world, monkeypatch, notice_fails):
     from smtplib import SMTPRecipientsRefused
 
     import psycopg
@@ -301,13 +305,15 @@ def test_full_admin_approval_path_with_real_postgres_and_mail_retry(world, monke
 
     def send(**message):
         messages.append(message)
+        if notice_fails and len(messages) == 1:
+            raise SMTPRecipientsRefused({})
         if message["recipient"] == world.address:
             with psycopg.connect(dsn) as connection:
                 assert connection.execute(
                     "select role from public.private_alpha_allowlist where email=%s",
                     (world.address,),
                 ).fetchone() == ("user",)
-            if len(messages) == 2:
+            if len(messages) == (3 if notice_fails else 2):
                 raise SMTPRecipientsRefused({})
         return "accepted"
 
@@ -317,6 +323,10 @@ def test_full_admin_approval_path_with_real_postgres_and_mail_retry(world, monke
             "accepted": True,
         }
         assert len(messages) == 1
+        if notice_fails:
+            assert client.post(PATH, json={"email": world.address, "language": "es-419"}).json() == {"accepted": True}
+            assert len(messages) == 2
+            assert messages[0]["idempotency_key"] != messages[1]["idempotency_key"]
         assert messages[0]["recipient"] == resend_email.SUPPORT_EMAIL_ADDRESS
         assert messages[0]["subject"] == f"Nueva solicitud de acceso: {world.address}"
         with psycopg.connect(dsn) as connection:
@@ -326,19 +336,105 @@ def test_full_admin_approval_path_with_real_postgres_and_mail_retry(world, monke
             ).fetchone()[0]
         path = f"{PATH}/{request_id}"
         assert client.get(path, headers=world.admin).json()["state"] == "waiting"
-        assert len(messages) == 1
+        assert len(messages) == (2 if notice_fails else 1)
         assert client.post(f"{path}/approve", headers=world.admin).json()["state"] == "mail_failed"
         assert client.get(path, headers=world.admin).json()["state"] == "mail_failed"
         assert client.post(f"{path}/approve", headers=world.admin).json()["state"] == "approved"
         assert messages[-1]["recipient"] == world.address
         assert messages[-1]["subject"] == "Ya tienes acceso a Cuadrao"
         assert client.post(f"{path}/approve", headers=world.admin).json()["state"] == "already_approved"
-        assert len(messages) == 3
-        assert calls == [
-            "request_private_alpha_access", "reserve_access_request_notice", "read_access_approval",
+        assert len(messages) == (4 if notice_fails else 3)
+        notice_calls = ["request_private_alpha_access", "reserve_access_request_notice", "complete_access_request_notice"]
+        assert calls == notice_calls * (2 if notice_fails else 1) + [
+            "read_access_approval",
             "reserve_access_approval", "complete_access_approval", "read_access_approval",
             "reserve_access_approval", "complete_access_approval", "reserve_access_approval",
         ]
     finally:
         with psycopg.connect(dsn) as connection:
             connection.execute("delete from public.private_alpha_allowlist where email=%s", (world.address,))
+
+
+def _notice_reserve(request_id, limit=10000):
+    return _rpc("reserve_access_request_notice", request_id, limit)
+
+
+def _notice_complete(request_id, claim, outcome):
+    return _rpc("complete_access_request_notice", request_id, claim, outcome)
+
+
+def test_waiting_request_recovers_a_failed_notice_and_stops_after_acceptance(address):
+    email = address()
+    request_id = _request(email)
+    first = _notice_reserve(request_id)
+    assert _request(email) == request_id
+    assert _notice_reserve(request_id) is None
+    assert _notice_complete(request_id, first["claim_id"], "failed")
+    assert _request(email) == request_id
+    retry = _notice_reserve(request_id)
+    assert retry["email"] == email
+    assert retry["send_key"] != first["send_key"]
+    assert _notice_complete(request_id, retry["claim_id"], "accepted")
+    assert _request(email) is None
+    assert _notice_reserve(request_id) is None
+
+
+def test_waiting_request_saved_switch_off_can_notify_after_switch_on(address):
+    email = address()
+    assert _request(email, enabled=False) is None
+    request_id = _request(email)
+    assert request_id is not None
+    assert _notice_reserve(request_id)["email"] == email
+
+
+def test_waiting_request_recovers_after_daily_limit(address):
+    email = address()
+    request_id = _request(email)
+    assert _notice_reserve(_request(address())) is not None
+    with psycopg.connect(DSN) as connection:
+        today, count = connection.execute(
+            "select day, reservations from argus_private.access_request_notice_days "
+            "where day=(now() at time zone 'UTC')::date"
+        ).fetchone()
+        old_day = connection.execute(
+            "select min(day)-1 from argus_private.access_request_notice_days"
+        ).fetchone()[0]
+    assert _notice_reserve(request_id, count) is None
+    # Shift the existing count to an earlier UTC day to model a rollover.
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            "update argus_private.access_request_notice_days set day=%s where day=%s",
+            (old_day, today),
+        )
+    try:
+        assert _request(email) == request_id
+        assert _notice_reserve(request_id, 1)["email"] == email
+        with psycopg.connect(DSN) as connection:
+            assert connection.execute(
+                "select reservations from argus_private.access_request_notice_days where day=%s",
+                (old_day,),
+            ).fetchone() == (count,)
+    finally:
+        with psycopg.connect(DSN) as connection:
+            connection.execute(
+                "update argus_private.access_request_notice_days set reservations=reservations+%s where day=%s",
+                (count, today),
+            )
+            connection.execute(
+                "delete from argus_private.access_request_notice_days where day=%s", (old_day,),
+            )
+
+
+def test_two_waiting_repeats_can_reserve_only_one_notice(address):
+    email = address()
+    request_id = _request(email)
+    barrier = Barrier(2)
+
+    def repeat(_):
+        barrier.wait(timeout=10)
+        assert _request(email) == request_id
+        return _notice_reserve(request_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(repeat, range(2)))
+    assert sum(result is not None for result in results) == 1

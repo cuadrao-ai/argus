@@ -92,9 +92,9 @@ test("admin approval has only the approved Spanish and English page states", () 
   const es = JSON.parse(readFileSync(join(webRoot, "public/locales/es-419/common.json"), "utf-8"));
   const en = JSON.parse(readFileSync(join(webRoot, "public/locales/en/common.json"), "utf-8"));
   expect(es.auth.access_approval).toEqual({
-    waiting: "¿Aprobar el acceso de {{correo}}?",
+    waiting: "¿Aprobar el acceso de {{email}}?",
     approve: "Aprobar acceso",
-    approved: "Acceso aprobado. Le enviamos un correo a {{correo}}.",
+    approved: "Acceso aprobado. Le enviamos un correo a {{email}}.",
     already_approved: "Este acceso ya está aprobado.",
     mail_failed: "El acceso está aprobado, pero no pudimos enviar el correo. Inténtalo de nuevo.",
     forbidden: "No tienes acceso a esta página.",

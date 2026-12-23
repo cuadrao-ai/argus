@@ -293,7 +293,7 @@ test("access approval reads the request first and only the button sends mail", a
   expect(posts).toBe(0);
   await page.getByRole("button", { name: "Aprobar acceso" }).click();
   await expect(page.getByRole("heading", { name: "El acceso está aprobado, pero no pudimos enviar el correo. Inténtalo de nuevo." })).toBeVisible();
-  await page.getByRole("button", { name: "Aprobar acceso" }).click();
+  await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.getByRole("heading", { name: `Acceso aprobado. Le enviamos un correo a ${approvalEmail}.` })).toBeVisible();
   await expect(page.getByRole("button", { name: "Aprobar acceso" })).toHaveCount(0);
   expect(posts).toBe(2);

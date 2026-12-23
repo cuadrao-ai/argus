@@ -65,7 +65,9 @@ def test_new_requests_schedule_notice_only_after_the_public_reply(world, monkeyp
     observed_client = TestClient(observed)
     monkeypatch.setattr(resend_email, "send_resend_email", send)
     monkeypatch.setenv("CUADRAO_APP_ORIGIN", "https://app.example.test")
-    world.gateway.client.rpc.return_value.execute.return_value.data = world.address
+    world.gateway.client.rpc.return_value.execute.return_value.data = {
+        "email": world.address, "claim_id": str(uuid4()), "send_key": str(uuid4()),
+    }
     first = observed_client.post(PATH, json={"email": world.address, "language": "en"})
     world.gateway.request_private_alpha_access.return_value = None
     again = client.post(PATH, json={"email": world.address, "language": "en"})
@@ -123,3 +125,40 @@ def test_unknown_request_never_returns_an_email(world):
     world.gateway.client.rpc.return_value.execute.return_value.data = None
     assert client.get(world.path, headers=world.admin).status_code == 404
     assert client.post(f"{world.path}/approve", headers=world.admin).status_code == 404
+
+
+@pytest.mark.parametrize("refusal", ["configuration", "mail", "rcpt", "data", "authentication", "disconnect"])
+def test_real_sender_distinguishes_refusal_from_unknown_acceptance(world, monkeypatch, refusal):
+    from smtplib import SMTPAuthenticationError, SMTPServerDisconnected
+
+    from argus.domain import resend_email
+
+    smtp = MagicMock()
+    smtp.mail.return_value = (250, b"ok")
+    smtp.rcpt.return_value = (250, b"ok")
+    smtp.data.return_value = (250, b"receipt")
+    if refusal in {"mail", "rcpt", "data"}:
+        getattr(smtp, refusal).return_value = (550, b"not accepted")
+    elif refusal == "authentication":
+        smtp.login.side_effect = SMTPAuthenticationError(535, b"refused")
+    elif refusal == "disconnect":
+        smtp.data.side_effect = SMTPServerDisconnected("unknown result")
+    monkeypatch.setenv(resend_email.SMTP_PASSWORD_ENV, "" if refusal == "configuration" else "synthetic")
+    monkeypatch.setenv("CUADRAO_APP_ORIGIN", "https://app.example.test")
+    connection = MagicMock()
+    connection.return_value.__enter__.return_value = smtp
+    monkeypatch.setattr(resend_email.smtplib, "SMTP_SSL", connection)
+
+    claim = str(uuid4())
+    world.gateway.client.rpc.return_value.execute.side_effect = [
+        SimpleNamespace(data={"email": world.address, "language": "en", "claim_id": claim, "send_key": str(uuid4())}),
+        SimpleNamespace(data=True),
+    ]
+    response = client.post(f"{world.path}/approve", headers=world.admin)
+    assert response.json()["state"] == "mail_failed"
+    assert world.gateway.client.rpc.call_args.args == (
+        "complete_access_approval",
+        {"p_request_id": world.request_id, "p_claim_id": claim,
+         "p_outcome": "uncertain" if refusal == "disconnect" else "failed"},
+    )
+    assert connection.call_count == (0 if refusal == "configuration" else 1)

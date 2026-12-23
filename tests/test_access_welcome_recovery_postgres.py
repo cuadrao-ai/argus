@@ -11,6 +11,8 @@ pytestmark = pytest.mark.skipif(not DSN, reason="Disposable Postgres required")
 psycopg = pytest.importorskip("psycopg")
 
 from test_access_request_postgres import (  # noqa: E402
+    _notice_complete,
+    _notice_reserve,
     _record,
     _request,
     _reserve,
@@ -58,6 +60,7 @@ def test_definitively_failed_mail_can_retry_without_approving_again(address):
     request_id = _request(email)
     initial = _reserve(request_id)
     assert _record(request_id, initial["claim_id"], "failed") is True
+    _expire_claim(request_id, past_idempotency_window=True)
     assert _snapshot(request_id)["state"] == "mail_failed"
     retry = _reserve(request_id)
     assert retry["send_key"] != initial["send_key"]
@@ -84,3 +87,37 @@ def test_definite_refusal_after_uncertain_attempt_does_not_clear_uncertainty(add
     assert _record(request_id, retry["claim_id"], "failed") is True
     _expire_claim(request_id, past_idempotency_window=True)
     assert "claim_id" not in _reserve(request_id)
+
+
+
+def test_interrupted_notice_reuses_key_and_fences_completion(address):
+    email = address()
+    request_id = _request(email)
+    initial = _notice_reserve(request_id)
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            "update argus_private.access_request_mail set notice_claim_until=now()-interval '1 second' "
+            "where request_id=%s", (request_id,),
+        )
+    assert _request(email) == request_id
+    retry = _notice_reserve(request_id)
+    assert retry["send_key"] == initial["send_key"]
+    assert retry["claim_id"] != initial["claim_id"]
+    assert not _notice_complete(request_id, initial["claim_id"], "accepted")
+    assert _notice_complete(request_id, retry["claim_id"], "accepted")
+    assert _request(email) is None
+
+
+def test_notice_with_unknown_acceptance_cannot_change_key_after_expiry(address):
+    request_id = _request(address())
+    initial = _notice_reserve(request_id)
+    assert _notice_complete(request_id, initial["claim_id"], "uncertain")
+    retry = _notice_reserve(request_id)
+    assert retry["send_key"] == initial["send_key"]
+    assert _notice_complete(request_id, retry["claim_id"], "failed")
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            "update argus_private.access_request_mail set notice_key_at=now()-interval '25 hours' "
+            "where request_id=%s", (request_id,),
+        )
+    assert _notice_reserve(request_id) is None

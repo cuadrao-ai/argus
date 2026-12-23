@@ -384,10 +384,10 @@
     "access_approval": {
       "already_approved": "Este acceso ya está aprobado.",
       "approve": "Aprobar acceso",
-      "approved": "Acceso aprobado. Le enviamos un correo a {{correo}}.",
+      "approved": "Acceso aprobado. Le enviamos un correo a {{email}}.",
       "forbidden": "No tienes acceso a esta página.",
       "mail_failed": "El acceso está aprobado, pero no pudimos enviar el correo. Inténtalo de nuevo.",
-      "waiting": "¿Aprobar el acceso de {{correo}}?"
+      "waiting": "¿Aprobar el acceso de {{email}}?"
     },
     "access_request": {
       "title": "Solicita acceso a Cuadrao",
@@ -557,7 +557,7 @@
       "paragraphs": [
         "Hola,",
         "Aprobamos tu solicitud de acceso a Cuadrao.",
-        "Crea tu cuenta con este correo: {{correo}}."
+        "Crea tu cuenta con este correo: {{email}}."
       ],
       "subject": "Ya tienes acceso a Cuadrao"
     },

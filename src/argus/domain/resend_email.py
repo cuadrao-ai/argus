@@ -77,9 +77,13 @@ def prints_as_plain_text(name: str) -> bool:
     )
 
 
+class MailNotAccepted(RuntimeError):
+    """A definite refusal, rather than an unknown delivery result."""
+
+
 def _require_accepted(code: int) -> None:
     if code not in {250, 251}:
-        raise RuntimeError("Resend SMTP delivery was not accepted.")
+        raise MailNotAccepted("Resend SMTP delivery was not accepted.")
 
 
 def send_resend_email(
@@ -94,7 +98,7 @@ def send_resend_email(
 
     password = (os.getenv(SMTP_PASSWORD_ENV) or "").strip()
     if not password:
-        raise RuntimeError("Resend SMTP configuration is unavailable.")
+        raise MailNotAccepted("Resend SMTP configuration is unavailable.")
 
     message = MIMEMultipart("alternative")
     message["From"] = _SENDER_HEADER

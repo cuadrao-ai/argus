@@ -85,13 +85,13 @@ export function AccessApproval({ requestId }: { requestId: string }) {
       <div className={styles.center}>
         {stage === "approved" || stage === "already_approved" ? <CircleCheck className={styles.statusIcon} aria-hidden="true" /> : null}
         <h1 ref={heading} tabIndex={-1} className={styles.title} aria-live="polite">
-          {t(`auth.access_approval.${stage}`, { correo: answer?.email, email: answer?.email })}
+          {t(`auth.access_approval.${stage}`, { email: answer?.email })}
         </h1>
         {canAct ? (
           <button type="button" aria-busy={busy} disabled={busy} onClick={() => void act(true)}
             className={`${styles.primary} ${styles.form} auth-primary`}>
             {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
-            {t("auth.access_approval.approve")}
+            {t(stage === "mail_failed" ? "common.retry" : "auth.access_approval.approve")}
           </button>
         ) : null}
       </div>
