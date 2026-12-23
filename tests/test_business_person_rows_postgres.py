@@ -1,0 +1,704 @@
+"""Account deletion finds and locks only the Business rows that name the person."""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from hashlib import sha256
+from threading import Event
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from argus.domain.business import departures
+from argus.domain.business.contracts.authority import TrustedActor
+from argus.domain.business.custody_graph import (
+    _READ_COLUMNS,
+    ACTOR_KEYS,
+    CUSTODY_KEYS,
+    FAMILIES,
+    PERSON_COLUMNS,
+    PostgresBusinessCustodyGraph,
+    businesses_naming,
+    retained_dependencies,
+)
+from psycopg.errors import LockNotAvailable
+from psycopg.types.json import Jsonb
+
+from tests import test_business_actions_postgres as actions_fixture
+from tests import test_business_custody_graph_postgres as graph
+from tests import test_financial_accounts_postgres as shared
+from tests.account_deletion_census import sweep
+from tests.test_business_spaces_migration_postgres import connection, owned_space
+
+users = graph.users
+actions = graph.actions
+prepared = graph.prepared
+custody = graph.custody
+pytestmark = [graph.pytestmark, pytest.mark.owner_acts]
+
+#: Each one is named by the Businesses in its own way (``_seed``).
+NAMED = (
+    "founder",
+    "successor",
+    "former_owner",
+    "member",
+    "accountant",
+    "removed_member",
+    "web_author",
+    "uploader",
+    "past_issuer",
+    "issuer",
+    "invited",
+    "pending_target",
+    "past_target",
+)
+PEOPLE = (*NAMED, "neighbor", "nobody")
+READ_MARKS = ("business_receipt_read_states", "business_receipt_document_read_states")
+MAIL = ("business_close_mail_outbox", "business_transfer_mail_outbox")
+
+
+def _grant(db, space, person, issuer, role, **extra):
+    columns = {"space_id": space, "grantee_id": person, "issuer_id": issuer}
+    columns |= {"business_role": role, **extra}
+    db.execute(
+        f"insert into public.business_client_grants({','.join(columns)})"
+        f" values({','.join(['%s'] * len(columns))})",
+        tuple(columns.values()),
+    )
+
+
+def _transfer(db, space, owner, target, status):
+    return db.execute(
+        "insert into public.business_ownership_transfers"
+        "(space_id,owner_id,target_id,target_grant_id,idempotency_key,confirmation,status,resolved_at)"
+        " values(%s,%s,%s,%s,%s,'Colmado',%s,case when %s='pending' then null else now() end)"
+        " returning id",
+        (space, owner, target, uuid4(), str(uuid4()), status, status),
+    ).fetchone()[0]
+
+
+def _web_source(db, space, person):
+    db.execute(
+        "insert into public.business_sources(space_id,kind,channel,source_key,text_content,received_at)"
+        " values(%s,'web_action','web',%s,'Recibo sintético',now())",
+        (space, f"web:{person}:{uuid4()}"),
+    )
+
+
+def _seed_worked_in(db, custody, people):
+    """The fixture's Business: its creator, and an accountant who captured,
+    accepted and corrected there."""
+
+    space, owner, accountant = custody["space"], custody["old"], people["accountant"]
+    _work(db, custody, accountant)
+    db.execute(
+        "update public.financial_import_events set resolution=resolution||%s"
+        " where id=(select min(id::text)::uuid from public.financial_import_events where owner_space_id=%s)",
+        (Jsonb({"approval_receipt": {"actor_id": accountant, "key": "accept"}}), space),
+    )
+    _grant(db, space, people["member"], owner, "viewer")
+    # The last one holds a mark in a Business that names them nowhere else.
+    graph.seed_draft_seen_marks(
+        db, space, accountant, people["member"], people["past_target"]
+    )
+    db.execute(
+        "update public.business_ai_consents set revoked_at=now(),revoked_by=%s where space_id=%s",
+        (owner, space),
+    )
+    record, activity = db.execute(
+        "select m.record_id,m.activity_id::text from public.financial_activity_memberships m"
+        " where m.user_id=%s order by m.record_id limit 1",
+        (owner,),
+    ).fetchone()
+    db.execute(
+        "insert into public.financial_record_revisions"
+        "(record_id,user_id,revision,amount_minor,as_of,as_of_zone,recorded_by,details)"
+        " values(%s,%s,2,25050,now(),'America/Santo_Domingo',%s,%s)",
+        (
+            record,
+            owner,
+            accountant,
+            Jsonb({"reversal_of_activity_id": activity, "reversal_of_revision": 1}),
+        ),
+    )
+
+
+def _seed_unread_upload(db, custody, people):
+    """An upload that waits for its read. Its binding is the one trace of the
+    person who issued the uploader's grant before the Business changed hands."""
+
+    space, owner, uploader = custody["space"], custody["old"], people["uploader"]
+    _grant(db, space, uploader, people["past_issuer"], "editor")
+    upload = connection(db, owner, space)
+    db.execute(
+        "insert into public.financial_document_extractions(connection_id,user_id,draft,source_bytes)"
+        " select %s,user_id,draft,%s from public.financial_document_extractions where connection_id=%s",
+        (upload, b"synthetic original", custody["cid"]),
+    )
+    db.commit()
+    custody["service"].capture_attachment_preparation(
+        _acting(custody, uploader), UUID(upload), target=None
+    )
+    db.execute(
+        "update public.business_client_grants set issuer_id=%s where space_id=%s and grantee_id=%s",
+        (owner, space, uploader),
+    )
+
+
+def _seed_removed_member(db, custody, people):
+    """Someone who worked in the Business and was then removed."""
+
+    space, removed = custody["space"], people["removed_member"]
+    _work(db, custody, removed)
+    db.execute(
+        "update public.business_client_grants set revoked_at=now() where space_id=%s and grantee_id=%s",
+        (space, removed),
+    )
+
+
+def _work(db, custody, person):
+    """A member saves one receipt through the app's own command."""
+
+    _grant(db, custody["space"], person, custody["old"], "editor")
+    db.commit()
+    actions_fixture.create(custody["service"], _acting(custody, person))
+
+
+def _acting(custody, person):
+    return custody["service"].resolve_actor(
+        TrustedActor(actor_id=person, actor_kind="member", space_id=custody["space"])
+    )
+
+
+def _seed_handed_over(db, people):
+    """Created by one person, owned by a second, handed over to a third."""
+
+    space = owned_space(db, people["founder"])
+    former, successor = people["former_owner"], people["successor"]
+    _grant(db, space, successor, former, "owner", historical_issuer_id=former)
+    db.execute(
+        "update public.spaces set current_owner_id=%s where id=%s", (successor, space)
+    )
+    _transfer(db, space, former, people["past_target"], "declined")
+    accepted = _transfer(db, space, former, successor, "accepted")
+    db.execute(
+        "insert into public.business_transfer_mail_outbox"
+        "(transfer_id,variant,recipient_id,owner_id,target_id,recipient_email,context)"
+        " values(%s,'acceptedTarget',%s,%s,%s,'persona@example.test','{}')",
+        (accepted, successor, former, successor),
+    )
+    db.execute(
+        "insert into public.business_lifecycle_commands(space_id,owner_id,idempotency_key,action,result_name)"
+        " values(%s,%s,'reopen','reopen','Colmado')",
+        (space, former),
+    )
+    return space
+
+
+def _seed_with_team(db, people):
+    """An open Business with a removed member, an invitation and a pending transfer."""
+
+    owner = people["successor"]
+    space = owned_space(db, owner)
+    _grant(db, space, people["removed_member"], people["issuer"], "editor")
+    db.execute(
+        "update public.business_client_grants set revoked_at=now() where space_id=%s and grantee_id=%s",
+        (space, people["removed_member"]),
+    )
+    _web_source(db, space, people["removed_member"])
+    _web_source(db, space, people["web_author"])
+    _web_source(db, space, owner)
+    for recipient, former_issuer, revoked in (
+        (people["invited"], None, False),
+        (None, people["issuer"], True),
+    ):
+        db.execute(
+            "insert into public.business_access_invites"
+            "(space_id,issuer_id,historical_issuer_id,email,recipient_id,revoked_at)"
+            " values(%s,%s,%s,'persona@example.test',%s,case when %s then now() end)",
+            (space, owner, former_issuer, recipient, revoked),
+        )
+    _grant(db, space, people["pending_target"], owner, "admin")
+    _transfer(db, space, owner, people["pending_target"], "pending")
+    db.execute(
+        "insert into public.business_close_mail_outbox"
+        "(kind,space_id,closed_at,owner_id,recipient_id,recipient_email,context)"
+        " values('member_closed',%s,now(),%s,%s,'persona@example.test','{}')",
+        (space, owner, people["removed_member"]),
+    )
+    return space
+
+
+@pytest.fixture
+def world(custody):
+    with psycopg.connect(shared.DSN) as db:
+        people = shared._create_users(db, *((name, False) for name in PEOPLE))
+        try:
+            _seed_worked_in(db, custody, people)
+            handed_over = _seed_handed_over(db, people)
+            team = _seed_with_team(db, people)
+            neighbor = owned_space(db, people["neighbor"])
+            _web_source(db, neighbor, people["neighbor"])
+            _seed_unread_upload(db, custody, people)
+            _seed_removed_member(db, custody, people)
+            db.commit()
+            yield {
+                "people": {**people, "creator": custody["old"]},
+                "worked_in": custody["space"],
+                "handed_over": handed_over,
+                "team": team,
+                "neighbor": neighbor,
+            }
+        finally:
+            db.rollback()
+            shared._delete_users(db, people)
+
+
+def _rows(db, tables=frozenset({*FAMILIES, *PERSON_COLUMNS})):
+    """Every row that can name a person, whichever Business holds it."""
+
+    return [
+        (table, row)
+        for table in sorted(tables)
+        for (row,) in db.execute(
+            f"select to_jsonb(t)-'source_bytes' from public.{table} t"
+        ).fetchall()
+    ]
+
+
+def _marks(db, person):
+    return [row for _, row in _rows(db, READ_MARKS) if row["person_id"] == person]
+
+
+def _businesses_with(db, person):
+    """The reference: every row of every Business, searched for the person's id."""
+
+    found = set()
+    for (space,) in db.execute("select id::text from public.spaces").fetchall():
+        scope = PostgresBusinessCustodyGraph._scope(db, space, person, lock=False)
+        for table, predicate in {**FAMILIES, "spaces": "id=%(s)s"}.items():
+            for (row,) in db.execute(
+                f"select to_jsonb(t)-'source_bytes' from public.{table} t where {predicate}",
+                scope,
+            ).fetchall():
+                if person in json.dumps(row):
+                    found.add(space)
+    return found
+
+
+class OneConnection:
+    """Runs the departure step inside the test's own transaction."""
+
+    def __init__(self, db):
+        self.db = db
+
+    @contextmanager
+    def connection(self):
+        yield self.db
+
+
+@contextmanager
+def _departed(db, person):
+    """The rows as they stand after the person's departure, which is undone."""
+
+    run, token = str(uuid4()), str(uuid4())
+    with db.transaction(force_rollback=True):
+        db.execute(
+            "insert into argus_private.account_deletion_runs"
+            "(id,subject_hash,user_id,analytics_distinct_id,status,claim_id,claimed_until)"
+            " values(%s,%s,%s,'synthetic','started',%s,now()+interval '15 minutes')",
+            (run, sha256(run.encode()).hexdigest(), person, token),
+        )
+        departures.PostgresBusinessDepartures(OneConnection(db)).detach(
+            user_id=person, run_id=run, claim_id=token
+        )
+        yield run
+
+
+def _comparable(db, run):
+    """The rows with each new random alias and clock reading named instead."""
+
+    aliases = db.execute(
+        "select space_id::text,actor_id::text from argus_private.business_departure_aliases"
+        " where deletion_run_id=%s",
+        (run,),
+    ).fetchall()
+    rows = []
+    for table, row in _rows(db) + _rows(db, READ_MARKS):
+        for key in ("revoked_at", "resolved_at"):
+            if key in row:
+                row[key] = row[key] is not None
+        if any(alias in json.dumps(row.get("command")) for _, alias in aliases):
+            row["input_hash"] = "of the rewritten command"
+        text = json.dumps(row, sort_keys=True)
+        for space, alias in aliases:
+            text = text.replace(alias, f"alias in {space}")
+            text = text.replace(
+                sha256(alias.encode()).hexdigest(), f"alias sender in {space}"
+            )
+        rows.append((table, text))
+    return sorted(rows)
+
+
+def test_the_lookup_finds_every_business_that_names_the_person(world):
+    with psycopg.connect(shared.DSN) as db:
+        for name, person in world["people"].items():
+            tables, spaces = businesses_naming(db, person)
+            assert set(spaces) == _businesses_with(db, person), name
+            assert bool(spaces) == (name != "nobody"), name
+            naming = {table for table, row in _rows(db) if person in json.dumps(row)}
+            assert tables <= naming, name
+            assert set(retained_dependencies(db, person)) == naming, name
+
+
+def test_the_seed_fills_every_declared_column(world):
+    with psycopg.connect(shared.DSN) as db:
+        people = list(world["people"].values())
+        empty = {
+            f"{table}.{column}"
+            for table, named in PERSON_COLUMNS.items()
+            for column in named.columns
+            if not db.execute(
+                f"select 1 from public.{table} where {column}=any(%s::uuid[]) limit 1",
+                (people,),
+            ).fetchone()
+        }
+    assert not empty
+
+
+@pytest.mark.parametrize("name", [*NAMED, "creator", "nobody"])
+def test_departure_leaves_the_same_rows_as_a_pass_over_every_business(
+    world, name, monkeypatch
+):
+    person = world["people"][name]
+    with psycopg.connect(shared.DSN) as db:
+        before, marks = _rows(db), _marks(db, person)
+        created = {
+            space
+            for (space,) in db.execute(
+                "select id::text from public.spaces where created_by=%s", (person,)
+            )
+        }
+        with _departed(db, person) as run:
+            scoped = _comparable(db, run)
+            kept = [json.dumps(row, sort_keys=True) for _, row in _rows(db)]
+            held = retained_dependencies(db, person)
+            left = _marks(db, person)
+            naming = {table for table, row in _rows(db) if person in json.dumps(row)}
+        assert created or not {t for t in naming if t.startswith("business_")}
+        everywhere = [r[0] for r in db.execute("select id::text from public.spaces")]
+        monkeypatch.setattr(
+            departures, "businesses_naming", lambda *_: (set(), everywhere)
+        )
+        with _departed(db, person) as run:
+            assert scoped == _comparable(db, run)
+    assert set(held) == naming
+    assert left == [mark for mark in marks if mark["space_id"] in created]
+    untouched = {
+        json.dumps(row, sort_keys=True)
+        for table, row in before
+        if person not in json.dumps(row) and table != "spaces"
+    }
+    assert untouched <= set(kept)
+
+
+def test_departure_locks_only_rows_that_name_the_person(world):
+    person = world["people"]["removed_member"]
+    named = (world["worked_in"], world["team"])
+    with psycopg.connect(shared.DSN) as db, _departed(db, person):
+        with psycopg.connect(shared.DSN) as other:
+            for space in (world["neighbor"], world["handed_over"]):
+                other.execute(
+                    "select 1 from public.spaces where id=%s for update nowait", (space,)
+                )
+            for table, predicate in FAMILIES.items():
+                if predicate == "space_id=%(s)s":
+                    other.execute(
+                        f"select 1 from public.{table} t where space_id=any(%s::uuid[])"
+                        " and strpos(to_jsonb(t)::text,%s)=0 for update nowait",
+                        ([*named, world["neighbor"], world["handed_over"]], person),
+                    )
+            for space in named:
+                with pytest.raises(LockNotAvailable), other.transaction():
+                    other.execute(
+                        "select 1 from public.spaces where id=%s for update nowait",
+                        (space,),
+                    )
+
+
+_SEEN = (
+    "insert into public.business_receipt_document_read_states"
+    "(space_id,person_id,draft_id,completion_cursor)"
+    " select owner_space_id,%(person)s,id,repeat('b',64) from public.financial_import_events"
+    " where owner_space_id=%(space)s order by id limit 1"
+    " on conflict (space_id,person_id,draft_id) do update set seen_at=clock_timestamp()"
+)
+#: Work in flight in a Business as its member leaves: the lock it holds there,
+#: as the app takes it, and then the row it writes about them.
+IN_FLIGHT = {
+    "a mark seen again": ("accountant", "worked_in", "share", _SEEN),
+    "a first mark": ("uploader", "worked_in", "share", _SEEN),
+    "a close notice": (
+        "removed_member",
+        "team",
+        "update",
+        "update public.business_close_mail_outbox set suppressed_at=clock_timestamp()"
+        " where space_id=%(space)s and recipient_id=%(person)s",
+    ),
+    "a transfer notice": (
+        "pending_target",
+        "team",
+        "update",
+        "insert into public.business_transfer_mail_outbox"
+        "(transfer_id,variant,recipient_id,owner_id,target_id,recipient_email,context)"
+        " select id,'requested',target_id,owner_id,target_id,'persona@example.test','{}'"
+        " from public.business_ownership_transfers"
+        " where space_id=%(space)s and target_id=%(person)s",
+    ),
+}
+
+
+def _write_once_waited_for(held, lock, write, params):
+    """Hold the Business until another session waits for it, then write and commit."""
+
+    with psycopg.connect(shared.DSN) as db:
+        db.execute("set local lock_timeout='4s'")
+        db.execute(f"select 1 from public.spaces where id=%(space)s for {lock}", params)
+        held.set()
+        deadline = time.monotonic() + 4
+        while not db.execute(
+            "select exists(select 1 from pg_locks where not granted"
+            " and pg_backend_pid()=any(pg_blocking_pids(pid)))"
+        ).fetchone()[0]:
+            assert time.monotonic() < deadline, "the departure never waited"
+            time.sleep(0.02)
+        assert db.execute(write, params).rowcount == 1
+
+
+@pytest.mark.parametrize("work", IN_FLIGHT)
+def test_departure_waits_for_work_in_flight_and_leaves_none_of_it(world, work):
+    name, business, lock, write = IN_FLIGHT[work]
+    person = world["people"][name]
+    params = {"space": world[business], "person": person}
+    held = Event()
+    with ThreadPoolExecutor(1) as executor, psycopg.connect(shared.DSN) as db:
+        other = executor.submit(_write_once_waited_for, held, lock, write, params)
+        assert held.wait(5)
+        with _departed(db, person):
+            other.result(5)
+            left = _rows(db, (*READ_MARKS, *MAIL))
+    assert not [table for table, row in left if person in json.dumps(row)]
+
+
+@pytest.mark.parametrize("name", ["member", "removed_member"])
+def test_the_final_check_still_reads_a_business_the_person_was_taken_out_of(world, name):
+    """An approval keeps the approver's id inside the receipt's own document. Only a
+    grant names the first person there, and the second one's work is rewritten."""
+
+    person = world["people"][name]
+    with psycopg.connect(shared.DSN) as db, db.transaction(force_rollback=True):
+        db.execute(
+            "update public.financial_import_events set resolution=resolution||%s"
+            " where owner_space_id=%s",
+            (
+                Jsonb({"approval_receipt": {"actor_id": person, "key": "accept"}}),
+                world["worked_in"],
+            ),
+        )
+        with _departed(db, person):
+            assert retained_dependencies(db, person) == ("financial_import_events",)
+
+
+class Rows(list):
+    def fetchall(self):
+        return self
+
+
+class Watched:
+    """A connection that keeps what each statement returned."""
+
+    def __init__(self, db):
+        self.db, self.reads = db, []
+
+    def execute(self, query, params=None):
+        self.reads.append(Rows(self.db.execute(query, params).fetchall()))
+        return self.reads[-1]
+
+
+@pytest.mark.parametrize("custody", ["inline"], indirect=True)
+def test_the_final_check_reads_only_rows_that_name_the_person(world):
+    with psycopg.connect(shared.DSN) as db:
+        nobody = Watched(db)
+        assert retained_dependencies(nobody, world["people"]["nobody"]) == ()
+        assert nobody.reads == [[]]
+        for name in ("creator", "accountant", "removed_member"):
+            person, watched = world["people"][name], Watched(db)
+            assert retained_dependencies(watched, person)
+            documents = [
+                row[0]
+                for read in watched.reads
+                for row in read
+                if isinstance(row[0], dict)
+            ]
+            assert documents
+            assert all(person in json.dumps(row) for row in documents)
+            assert not any("source_bytes" in row for row in documents)
+
+
+# A column that names a person in a Business table, by its name or its key.
+PERSON_NAME = re.compile(
+    r"(^|_)(user|owner|actor|person|principal|grantee|issuer|recipient|target|custodian)_id$"
+    r"|(^|_)by$"
+)
+
+#: Person columns the Auth delete settles through their own key: the row goes,
+#: or it stays with the column empty.
+SETTLED_BY_AUTH = {
+    "argus_private.business_invitation_commands.actor_id",
+    "argus_private.business_report_view_commands.actor_id",
+    "argus_private.business_saved_report_views.actor_id",
+    "argus_private.business_workspace_commands.actor_id",
+    "public.business_bank_imports.imported_by",
+    "public.business_bank_line_outcomes.created_by",
+    "public.business_bank_line_outcomes.ended_by",
+    "public.business_bank_suggestions.decided_by",
+    "public.business_consent_acceptances.user_id",
+    "public.business_dgii_export_lines.actor_id",
+    "public.business_document_settlement_revisions.actor_id",
+    "public.business_email_address_events.actor_id",
+    "public.business_email_deliveries.principal_id",
+    "public.business_email_routes.granted_by",
+    "public.business_guide_dismissals.user_id",
+    "public.business_notifications.recipient_user_id",
+    "public.business_search_opens.user_id",
+    "public.business_search_recents.user_id",
+    "public.spaces.business_legal_name_confirmed_by",
+    "public.whatsapp_inbound_messages.destination_owner_id",
+}
+
+SETTLED_ELSEWHERE = SETTLED_BY_AUTH | {
+    # The run's own map, blanked once Auth no longer holds the person.
+    "argus_private.business_custody_moves.departing_user_id",
+    "argus_private.business_custody_reservations.custodian_id",
+    "argus_private.business_custody_reservations.deleted_actor_id",
+    "argus_private.business_departure_aliases.actor_id",
+    "argus_private.business_departure_aliases.departing_user_id",
+    # The departure step deletes the person's own marks by their id.
+    "public.business_receipt_document_read_states.person_id",
+    "public.business_receipt_read_states.person_id",
+    # Phone consents go with the person's own link.
+    "public.business_whatsapp_ai_consents.consenting_actor_id",
+    "public.business_whatsapp_ai_consents.issuer_id",
+    "public.business_whatsapp_ai_consents.owner_id",
+    "public.business_whatsapp_ai_consents.revoked_by",
+    # A record, not a person.
+    "public.business_bank_line_outcomes.target_id",
+}
+
+
+def _person_columns(db):
+    """Every column that names a person in a table a Business holds."""
+
+    columns = db.execute(
+        "select n.nspname||'.'||c.relname,a.attname::text from pg_attribute a"
+        " join pg_class c on c.oid=a.attrelid and c.relkind in ('r','p')"
+        " join pg_namespace n on n.oid=c.relnamespace and n.nspname in ('public','argus_private')"
+        " where a.attnum>0 and not a.attisdropped and a.atttypid='uuid'::regtype"
+    ).fetchall()
+    held = {
+        table
+        for table, column in columns
+        if column in {"space_id", "owner_space_id", "business_id", "destination_space_id"}
+        or table.split(".")[1].startswith("business_")
+        or table.split(".")[1] in {*FAMILIES, *PERSON_COLUMNS}
+    }
+    to_person = {
+        (key.table, column)
+        for key in sweep(db)
+        if key.referenced in {"auth.users", "public.profiles"}
+        for column in key.columns
+    }
+    return {
+        (table, column)
+        for table, column in columns
+        if table in held and (PERSON_NAME.search(column) or (table, column) in to_person)
+    }
+
+
+def _covered(db):
+    """The declared columns and every column a foreign key ties to one of them."""
+
+    covered = {
+        (f"public.{table}", column)
+        for table, named in PERSON_COLUMNS.items()
+        for column in named.columns
+    }
+    pairs = [
+        ((key.table, column), (key.referenced, target))
+        for key in sweep(db)
+        for column, target in zip(key.columns, key.referenced_columns, strict=True)
+    ]
+    while more := {column for column, target in pairs if target in covered} - covered:
+        covered |= more
+    return covered
+
+
+def _undeclared(db):
+    names = {f"{t}.{c}" for t, c in _person_columns(db) - _covered(db)}
+    return names - SETTLED_ELSEWHERE
+
+
+def test_every_person_column_leads_to_its_business():
+    with psycopg.connect(shared.DSN) as db:
+        assert not _undeclared(db), (
+            "Declare each column in PERSON_COLUMNS (custody_graph.py), or list here"
+            " what settles it when the person's account is deleted."
+        )
+        catalog = _person_columns(db)
+        assert {
+            (f"public.{table}", column)
+            for table, named in PERSON_COLUMNS.items()
+            for column in named.columns
+        } <= catalog
+        assert SETTLED_ELSEWHERE <= {f"{table}.{column}" for table, column in catalog}
+        settled = {
+            f"{key.table}.{column}"
+            for key in sweep(db)
+            if key.referenced == "auth.users" and key.on_delete in {"CASCADE", "SET NULL"}
+            for column in key.columns
+        }
+        assert SETTLED_BY_AUTH <= settled
+
+
+def test_a_new_person_column_is_reported():
+    with psycopg.connect(shared.DSN) as db, db.transaction(force_rollback=True):
+        db.execute(
+            "create table public.business_example"
+            "(space_id uuid,reviewer uuid references auth.users(id),reviewer_name text)"
+        )
+        db.execute("alter table public.business_turns add column approved_by uuid")
+        assert _undeclared(db) == {
+            "public.business_example.reviewer",
+            "public.business_turns.approved_by",
+        }
+
+
+def test_the_final_check_reads_every_field_that_can_name_a_person():
+    keys = ACTOR_KEYS | CUSTODY_KEYS | {"recorded_by", "source_path", "rebuilt_path"}
+    with psycopg.connect(shared.DSN) as db:
+        for table, read in _READ_COLUMNS.items():
+            columns = db.execute(
+                "select column_name,data_type from information_schema.columns"
+                " where table_schema='public' and table_name=%s",
+                (table,),
+            ).fetchall()
+            assert {
+                name
+                for name, kind in columns
+                if name in keys or kind in {"uuid", "json", "jsonb"}
+            } <= set(read)
+            assert not {name for name, kind in columns if kind == "bytea"} & set(read)

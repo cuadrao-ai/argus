@@ -10,10 +10,11 @@ from psycopg import sql
 
 from argus.domain.business.custody_graph import (
     FAMILIES,
+    READ_STATES,
     PostgresBusinessCustodyGraph,
     _hash,
     _identity,
-    clear_receipt_read_states,
+    businesses_naming,
 )
 
 
@@ -44,6 +45,12 @@ class PostgresBusinessDepartures:
         with self.connections.connection() as db, db.transaction():
             db.execute("set local lock_timeout='5s'; set local statement_timeout='60s'")
             PostgresBusinessCustodyGraph._claim(db, user_id, run_id, claim_id)
+            _, named = businesses_naming(db, user_id)
+            spaces = db.execute(
+                "select id::text,created_by::text,current_owner_id::text from public.spaces where id=any(%s::uuid[]) and created_by<>%s order by id for update",
+                (named, user_id),
+            ).fetchall()
+            # Seen writes and notices take the Business first, then these rows.
             db.execute(
                 "delete from public.business_transfer_mail_outbox where recipient_id=%s or owner_id=%s or target_id=%s",
                 (user_id, user_id, user_id),
@@ -52,10 +59,14 @@ class PostgresBusinessDepartures:
                 "delete from public.business_close_mail_outbox where recipient_id=%s or owner_id=%s",
                 (user_id, user_id),
             )
-            spaces = db.execute(
-                "select id::text,created_by::text,current_owner_id::text from public.spaces where kind='business' and created_by<>%s order by id for update",
-                (user_id,),
-            ).fetchall()
+            for table in READ_STATES:
+                db.execute(
+                    sql.SQL(
+                        "delete from public.{} t using public.spaces s where t.person_id=%s"
+                        " and s.id=t.space_id and s.created_by<>%s"
+                    ).format(sql.Identifier(table)),
+                    (user_id, user_id),
+                )
             for space, custodian, owner in spaces:
                 if owner == user_id:
                     db.execute(
@@ -67,11 +78,10 @@ class PostgresBusinessDepartures:
                     "update public.business_access_invites set revoked_at=clock_timestamp() where space_id=%s and (recipient_id=%s or issuer_id=%s) and accepted_at is null and revoked_at is null",
                     (space, user_id, user_id),
                 )
-                db.execute(
+                access = db.execute(
                     "delete from public.business_client_grants where space_id=%s and grantee_id=%s",
                     (space, user_id),
-                )
-                clear_receipt_read_states(db, space, user_id)
+                ).rowcount
                 db.execute(
                     "update public.business_ownership_transfers set status='cancelled',resolved_at=clock_timestamp() where space_id=%s and status='pending' and (owner_id=%s or target_id=%s)",
                     (space, user_id, user_id),
@@ -83,9 +93,9 @@ class PostgresBusinessDepartures:
                         continue
                     rows = db.execute(
                         sql.SQL(
-                            "select ctid::text,to_jsonb(t) from public.{} t where space_id=%s order by ctid for update"
+                            "select ctid::text,to_jsonb(t) from public.{} t where space_id=%s and strpos(to_jsonb(t)::text,%s)>0 order by ctid for update"
                         ).format(sql.Identifier(table)),
-                        (space,),
+                        (space, user_id),
                     ).fetchall()
                     for tid, old in rows:
                         new = anonymous_history(
@@ -93,7 +103,8 @@ class PostgresBusinessDepartures:
                         )
                         if new != old:
                             changes.append((table, tid, old, new))
-                if not changes:
+                # The alias keeps the Business in the final check once their grant is gone.
+                if not changes and not access:
                     continue
                 db.execute(
                     "insert into argus_private.business_departure_aliases(space_id,actor_id,departing_user_id,deletion_run_id,claim_id) values(%s,%s,%s,%s,%s)",
