@@ -22,7 +22,11 @@ from argus.domain.ingestion.sink import SubmitResult
 from argus.domain.ingestion.whatsapp.ai_consent import LINK_DISCLOSURES
 from argus.domain.ingestion.whatsapp.held import held_files
 from argus.domain.ingestion.whatsapp.senders import SenderBusinesses
-from argus.domain.ingestion.whatsapp.store import InMemoryWhatsAppStore
+from argus.domain.ingestion.whatsapp.store import (
+    CaptureSource,
+    InMemoryWhatsAppStore,
+    Settlement,
+)
 from faker import Faker
 
 from tests.business_reading_support import reading_setting, turn_reading
@@ -151,6 +155,50 @@ async def test_same_bytes_resent_in_a_new_message_keep_one_file() -> None:
     assert world.record("wamid.READ-RESENT").connection_id == connection_id
     assert world.transport.read_ids() == ["wamid.READ-FIRST"]
     assert len(world.transport.bodies()) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_business_file_outlives_the_access_of_a_sender_who_resent_it(
+    faker: Faker,
+) -> None:
+    """The resend settles as the sender's own copy; the Business file is not theirs to remove."""
+    world, _, _ = await _world(on=True)
+    business = world.business(world.alice)
+    saved = await world.documents.upload(
+        user_id=world.alice,
+        content=RECEIPT_PNG,
+        filename="negocio.png",
+        media_type="image/png",
+        scope=business,
+        defer_capture=True,
+    )
+    held_by_the_business = {
+        "user_id": world.alice, "connection_id": saved.connection_id, "scope": business,
+    }
+    before = world.documents.get(**held_by_the_business)
+    assert not before.source_available
+
+    settled = world.intake.destination.prepare(
+        None,
+        Settlement(
+            "captured",
+            world.bob,
+            saved.connection_id,
+            duplicate=True,
+            previous_business_copy=True,
+            original=CaptureSource(RECEIPT_PNG, "reenvio.png", "image/png", None),
+            sender_link_id=faker.uuid4(),
+            storage_user_id=world.alice,
+            space_id=business.space_id,
+        ),
+        faker.binary(32),
+    )
+
+    assert (settled.storage_user_id, settled.space_id) == (world.bob, None)
+    assert world.documents.store.source(
+        user_id=world.bob, connection_id=settled.connection_id
+    ) == RECEIPT_PNG
+    assert world.documents.get(**held_by_the_business) == before
 
 
 @pytest.mark.asyncio
