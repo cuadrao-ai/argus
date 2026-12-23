@@ -12,7 +12,9 @@ RULE = "WORKING_LINK"
 LINK_READ = re.compile(r"\b(?:from|join)\s+(?:public\.)?whatsapp_sender_links\b", re.IGNORECASE)
 
 OWED = "a reply already owed for an accepted file"
-NO_ACCESS = "tells who sent a file or that a link changed, and lets no file in"
+REFUSAL = "tells an ended link from a closed account, then asks for the eligible Businesses"
+REVISIT = "decides when to look at a waiting file again, with the account rule beside it"
+HISTORY = "tells who sent a file, and lets no file in"
 WHATSAPP = "src/argus/domain/ingestion/whatsapp"
 WITHOUT_THE_RULE = {
     (f"{WHATSAPP}/reply_groups_postgres.py", "PostgresReplyGroups._enroll"): OWED,
@@ -21,8 +23,9 @@ WITHOUT_THE_RULE = {
     (f"{WHATSAPP}/reply_groups_postgres.py", "PostgresReplyGroups._finish_on"): OWED,
     (f"{WHATSAPP}/reactions.py", "PostgresReactions.claim"): OWED,
     (f"{WHATSAPP}/reactions.py", "PostgresReactions.expire"): OWED,
-    (f"{WHATSAPP}/held.py", "PostgresHeldFiles.recheck_versions"): NO_ACCESS,
-    ("src/argus/domain/business/sent_by.py", "receipt_senders"): NO_ACCESS,
+    (f"{WHATSAPP}/store_postgres.py", "PostgresWhatsAppStore.held_read_refusal"): REFUSAL,
+    (f"{WHATSAPP}/held.py", "PostgresHeldFiles.recheck_versions"): REVISIT,
+    ("src/argus/domain/business/sent_by.py", "receipt_senders"): HISTORY,
 }
 
 

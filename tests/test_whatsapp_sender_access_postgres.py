@@ -12,7 +12,7 @@ from argus.domain.ingestion.documents.models import ExtractionBatch
 from argus.domain.ingestion.whatsapp.held import held_files
 from argus.domain.owner_scope import PERSONAL, BusinessSpace
 
-from tests.account_closure_support import CLOSURES, closed_account
+from tests.account_closure_support import CLOSURES, close_account, closed_account
 from tests.ingestion.whatsapp_cases import ALICE_PHONE, image
 from tests.ingestion.whatsapp_link_support import NOTICE
 from tests.ingestion.whatsapp_support import BOB_PHONE, RECEIPT_PNG, encode, fixture
@@ -43,6 +43,24 @@ def no_allowlist_entry_outlives_the_test(webhook: Webhook) -> Iterator[None]:
 
 def _record(webhook: Webhook, message_id: str):  # noqa: ANN202
     return webhook.store.inbound(whatsapp_runtime().intake.keys.message(message_id))
+
+
+def _code_of_a_new_editor(webhook: Webhook, editor: str) -> str:
+    """Give ``editor`` the webhook's Business, and issue their link code."""
+    with webhook.pool.connection() as db:
+        db.execute(
+            "insert into public.business_client_grants"
+            " (space_id, grantee_id, issuer_id, business_role) values (%s, %s, %s, 'editor')",
+            (webhook.space, editor, webhook.owner),
+        )
+    return whatsapp_runtime().intake.issue_code(
+        destination_owner_id=editor, reply_language="es-419", disclosure=NOTICE
+    ).code
+
+
+async def _text(webhook: Webhook, message_id: str, sender: str, code: str) -> None:
+    body = fixture("text_link_code.json", id=message_id, sender=sender, text=f"CUADRAO {code}")
+    assert (await webhook.post(encode(body, webhook.clock.now))).status_code == 200
 
 
 async def _send(webhook: Webhook, message_id: str, sender: str = ALICE_PHONE) -> None:
@@ -95,7 +113,7 @@ def test_no_read_names_a_closed_accounts_link_or_businesses(
             webhook.store.held_read_refusal(
                 owner_id=webhook.owner, sender_link_id=linked[0].id
             )
-            == "read_failed"
+            == "no_eligible_business"
         )
     assert answers() == linked
 
@@ -148,8 +166,7 @@ async def test_an_account_closed_before_a_new_file_settles_keeps_no_copy(
 
     async def upload_then_close(**kwargs):  # noqa: ANN003, ANN202
         staged.append(await upload(**kwargs))
-        with webhook.pool.connection() as db:
-            db.execute(CLOSURES["banned"][0], {"person": webhook.owner})
+        close_account(webhook.owner, "banned")
         return staged[-1]
 
     monkeypatch.setattr(webhook.documents, "upload", upload_then_close)
@@ -217,17 +234,29 @@ async def test_a_closed_accounts_code_links_no_phone(webhook: Webhook) -> None:
     issued = intake.issue_code(
         destination_owner_id=webhook.owner, reply_language="es-419", disclosure=NOTICE
     )
-    text = fixture(
-        "text_link_code.json",
-        id="wamid.CODE",
-        sender=BOB_PHONE,
-        text=f"CUADRAO {issued.code}",
-    )
     with closed_account(webhook.owner, "banned"):
-        assert (await webhook.post(encode(text, webhook.clock.now))).status_code == 200
+        await _text(webhook, "wamid.CODE", BOB_PHONE, issued.code)
     assert _record(webhook, "wamid.CODE").error_code == "whatsapp_link_code_invalid"
     assert webhook.store.sender_link(sender_hash=intake.keys.sender(BOB_PHONE)) is None
     assert webhook.store.sender_link(sender_hash=intake.keys.sender(ALICE_PHONE)) is not None
+
+
+@pytest.mark.asyncio
+async def test_another_person_can_link_the_phone_of_a_closed_account(
+    webhook: Webhook, users: dict[str, str]
+) -> None:
+    other, phone = users["other"], whatsapp_runtime().intake.keys.sender(ALICE_PHONE)
+    code = _code_of_a_new_editor(webhook, other)
+    with closed_account(webhook.owner, "banned"):
+        await _text(webhook, "wamid.RELINK", ALICE_PHONE, code)
+
+    assert _record(webhook, "wamid.RELINK").status == "linked"
+    assert webhook.store.sender_link(sender_hash=phone).destination_owner_id == other
+    # The account is open again here, and its phone now belongs to someone else.
+    assert webhook.store.destination_link(destination_owner_id=webhook.owner) is None
+    await _send(webhook, "wamid.NEXT")
+    landed = _record(webhook, "wamid.NEXT")
+    assert (landed.status, landed.destination_owner_id) == ("captured", other)
 
 
 ENDINGS = {
@@ -275,21 +304,7 @@ async def test_a_business_file_outlives_the_access_of_a_sender_who_resent_it(
             " where connection_id = %s",
             (ExtractionBatch(candidates=()).model_dump_json(), saved.connection_id),
         )
-        db.execute(
-            "insert into public.business_client_grants"
-            " (space_id, grantee_id, issuer_id, business_role) values (%s, %s, %s, 'editor')",
-            (webhook.space, editor, webhook.owner),
-        )
-    intake = whatsapp_runtime().intake
-    issued = intake.issue_code(
-        destination_owner_id=editor, reply_language="es-419", disclosure=NOTICE
-    )
-    assert webhook.store.redeem_code(
-        code_digest=intake.keys.code(issued.code),
-        sender_hash=intake.keys.sender(BOB_PHONE),
-        last4=BOB_PHONE[-4:],
-        now=webhook.clock.now,
-    )
+    await _text(webhook, "wamid.LINK", BOB_PHONE, _code_of_a_new_editor(webhook, editor))
 
     def business_file() -> tuple:
         with webhook.pool.connection() as db:

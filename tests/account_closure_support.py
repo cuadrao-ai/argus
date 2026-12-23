@@ -44,14 +44,24 @@ CLOSURES = {
 }
 
 
+def _run(statement: str, person: str) -> None:
+    digest = hashlib.sha256(person.encode()).hexdigest()
+    with psycopg.connect(DSN) as db:
+        db.execute(statement, {"person": person, "digest": digest})
+
+
+def close_account(person: str, fact: str) -> None:
+    _run(CLOSURES[fact][0], person)
+
+
+def open_account(person: str, fact: str) -> None:
+    _run(CLOSURES[fact][1], person)
+
+
 @contextmanager
 def closed_account(person: str, fact: str) -> Iterator[None]:
-    closes, opens = CLOSURES[fact]
-    params = {"person": person, "digest": hashlib.sha256(person.encode()).hexdigest()}
-    with psycopg.connect(DSN) as db:
-        db.execute(closes, params)
+    close_account(person, fact)
     try:
         yield
     finally:
-        with psycopg.connect(DSN) as db:
-            db.execute(opens, params)
+        open_account(person, fact)

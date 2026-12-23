@@ -56,11 +56,14 @@ A person can send while their account is open. An account is closed while it is
 banned, deleted, being deleted, anonymous or a placeholder, or while its
 allowlist entry is disabled. A missing allowlist entry is not a closed account.
 `src/argus/domain/account_facts.py` owns these facts, and the web session reads
-the same ones. When the account opens again, its link works again.
+the same ones. When the account opens again, its link works again and its
+waiting files are checked again. The exception is a number that another person
+linked in the meantime: that number now sends for the other person.
 
 A Business is eligible for a person when all of these are true
 (`SenderBusinesses` in `src/argus/domain/ingestion/whatsapp/senders.py`):
 
+- The person's account is open.
 - The person holds a grant there whose role has the `prepare` permission. In
   `src/argus/domain/business/roles.py` those roles are `owner`, `admin` and
   `editor`. A `viewer` cannot send.

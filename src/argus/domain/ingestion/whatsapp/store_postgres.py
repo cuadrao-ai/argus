@@ -45,7 +45,6 @@ from argus.domain.ingestion.whatsapp.store import (
     unlinked_reply_key,
 )
 from argus.domain.owner_scope import scope_of
-from argus.domain.postgres_connection import BorrowedConnection
 
 _INBOUND_COLUMNS = (
     "provider_message_key, sender_hash, status, destination_owner_id::text, "
@@ -538,8 +537,12 @@ class PostgresWhatsAppStore:
         self, *, owner_id: str, sender_link_id: str
     ) -> Literal["no_eligible_business", "read_failed"] | None:
         with self._pool.connection() as db:
-            store = PostgresWhatsAppStore(BorrowedConnection(db))
-            if store.active_capture_link(owner_id) != sender_link_id:
+            linked = db.execute(
+                "select 1 from public.whatsapp_sender_links where id=%s"
+                " and destination_owner_id=%s and status='active' for share",
+                (sender_link_id, owner_id),
+            ).fetchone()
+            if linked is None:
                 return "read_failed"
             if not postgres_senders(db).eligible_businesses(owner_id):
                 return "no_eligible_business"

@@ -24,6 +24,7 @@ from argus.domain.owner_scope import PERSONAL
 from faker import Faker
 from loguru import logger
 
+from tests.account_closure_support import close_account, open_account
 from tests.business_reading_support import turn_reading
 from tests.document_reads_support import read_receipt
 from tests.ingestion import whatsapp_cases as cases
@@ -341,6 +342,42 @@ async def test_a_file_that_waited_unread_is_read_once_a_business_can_take_it(
     assert waiting.state == "pending" and waiting.reason is None
     assert held_read_pending(draft, lease_until=None, now=sender.world.documents.hub.clock())
     assert await sender.read(message) == "prepared"
+    assert sender.place(message) == sender.first
+    assert sender.extractor.calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("already_read", [True, False])
+async def test_a_waiting_file_moves_by_itself_when_its_senders_account_opens(
+    sender: Sender, monkeypatch, already_read: bool  # noqa: ANN001
+) -> None:
+    from workflows.held_recheck import HeldRecheck
+
+    message = await sender.send(buyer_rnc=sender.rnc(sender.first))
+    extract = sender.extractor.extract
+
+    async def close_during_the_read(**kwargs):  # noqa: ANN003, ANN202
+        close_account(sender.person, "banned")
+        return await extract(**kwargs)
+
+    if already_read:
+        monkeypatch.setattr(sender.extractor, "extract", close_during_the_read)
+        assert await sender.read(message) == "prepared"
+    else:
+        close_account(sender.person, "banned")
+        assert await sender.read(message) == "document_reading_not_allowed"
+    assert sender.place(message) == "no_eligible_business"
+    assert sender.extractor.calls == int(already_read)
+
+    worker, still = HeldRecheck(sender.world.documents), dict(placed=0, reasons=0, reads=0)
+    assert worker.run() == dict(still, senders=1)
+    assert worker.run() == dict(still, senders=0)
+    open_account(sender.person, "banned")
+    if already_read:
+        assert worker.run() == dict(still, senders=1, placed=1)
+    else:
+        assert worker.run() == dict(still, senders=1, reads=1)
+        assert await sender.read(message) == "prepared"
     assert sender.place(message) == sender.first
     assert sender.extractor.calls == 1
 
