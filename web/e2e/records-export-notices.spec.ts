@@ -204,6 +204,34 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  test(`Ver en Bandeja survives a reload and Back returns to Registros at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const { bandeja } = await open606(page);
+    const dialog = page.getByTestId("records-export-panel");
+    const records = page.getByTestId("transacciones-records");
+    const heading = page.getByRole("heading", { name: "Bandeja", exact: true }).first();
+    await bandeja.getByRole("button", { name: "Ver en Bandeja", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(heading).toBeVisible();
+    await expect(page).toHaveURL(/[?&]view=inbox(&|$)/);
+
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await expect(records).toHaveCount(0);
+    await expect(page).toHaveURL(/[?&]view=inbox(&|$)/);
+
+    await page.goBack();
+    await expect(records).toBeVisible();
+    await expect(page).toHaveURL(/[?&]view=transactions(&|$)/);
+    await expect(dialog).toHaveCount(0);
+
+    await page.goForward();
+    await expect(heading).toBeVisible();
+    await expect(page).toHaveURL(/[?&]view=inbox(&|$)/);
+  });
+}
+
 async function openReadinessRecords(page: Page, language: Language = "es-419", theme: Theme = "light") {
   const fixture = createBusinessReportHttpFixture();
   const purchases = fixture.records.filter((row) => row.family === "purchase");

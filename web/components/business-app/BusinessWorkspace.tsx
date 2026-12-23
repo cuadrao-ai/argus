@@ -36,7 +36,7 @@ import {
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
-import { replaceUrlFromOverlay } from "@/lib/overlay-history";
+import { isProgrammaticPop, openOverlayEntries, replaceUrlFromOverlay } from "@/lib/overlay-history";
 import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { BUSINESSES, createReadCache } from "@/lib/read-cache";
@@ -203,7 +203,7 @@ export type BusinessContextValue = Readonly<{
   setPeriod: (next: PeriodKey | Period) => void;
   panel: BusinessPanelState;
   panelNow: () => BusinessPanelState;
-  openPanel: (panel: BusinessPanelState) => void;
+  openPanel: (panel: BusinessPanelState, jump?: PanelJump) => void;
   openReceiptPart?: (draftId: string) => void;
   savedPart?: AddedReceiptPart;
   finishPartFollow?: (draftId: string, receiptId: string, version: number) => void;
@@ -220,6 +220,9 @@ export type BusinessContextValue = Readonly<{
   /** Asks again for only the lists named; the rest stay as they are. */
   retrySources: (sources: readonly BandejaSource[]) => void;
 }>;
+
+/** A step out of an open dialog that keeps the screen behind the dialog one Back away. `query` and `kind` start the list it opens on a search. */
+export type PanelJump = Readonly<{ keepsBack: true; query?: string; kind?: RecordSearchKind }>;
 
 /** Decides whether the open panel may change; `proceed` makes the change. */
 export type PanelGuard = (next: BusinessPanelState, proceed: () => void) => void;
@@ -293,7 +296,20 @@ function onBandeja(panel: BusinessPanelState): boolean | undefined {
   return recordList(panel) === "inbox";
 }
 
-function writePanelToUrl(panel: BusinessPanelState, fromSearch = false) {
+/** The part of the address that names a screen: two panels with the same part are the same screen. */
+function panelParams(panel: BusinessPanelState): URLSearchParams {
+  switch (panel.kind) {
+    case "overview": return new URLSearchParams();
+    case "receipt": return new URLSearchParams({ receipt: panel.receiptId });
+    case "draft": return new URLSearchParams({ draft: panel.draftId });
+    case "expense": return new URLSearchParams({ expense: panel.expenseId });
+    case "email": return new URLSearchParams({ email: panel.emailId });
+    case "business": return new URLSearchParams({ ...(panel.tab && { tab: panel.tab }), view: "business" });
+    default: return new URLSearchParams({ view: panel.kind });
+  }
+}
+
+function writePanelToUrl(panel: BusinessPanelState, keepsBack = false) {
   try {
     const url = new URL(window.location.href);
     url.searchParams.delete("conversation");
@@ -311,15 +327,10 @@ function writePanelToUrl(panel: BusinessPanelState, fromSearch = false) {
       url.searchParams.delete("report_scope");
     }
     if (onBandeja(panel) === false) url.searchParams.delete(RECEPTION_VIEW_PARAM);
-    if (panel.kind === "business" && panel.tab) url.searchParams.set("tab", panel.tab);
-    if (panel.kind === "receipt") url.searchParams.set("receipt", panel.receiptId);
-    else if (panel.kind === "draft") url.searchParams.set("draft", panel.draftId);
-    else if (panel.kind === "expense") url.searchParams.set("expense", panel.expenseId);
-    else if (panel.kind === "email") url.searchParams.set("email", panel.emailId);
-    else if (panel.kind !== "overview") url.searchParams.set("view", panel.kind);
+    panelParams(panel).forEach((value, key) => url.searchParams.set(key, value));
     const next = `${url.pathname}${url.search}`;
     if (next !== `${window.location.pathname}${window.location.search}`) {
-      if (fromSearch) replaceUrlFromOverlay(next);
+      if (keepsBack) replaceUrlFromOverlay(next);
       else window.history.replaceState(null, "", next);
     }
   } catch {
@@ -770,11 +781,11 @@ function BusinessWorkspaceContent({
   const panelNow = useCallback(() => panelOnScreen.current, []);
 
   const openPanel = useCallback(
-    (next: BusinessPanelState, search?: { query?: string; kind?: RecordSearchKind }) => {
+    (next: BusinessPanelState, jump?: PanelJump) => {
       const go = () => {
         clearPendingListSearch();
-        if (search?.query !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, search.query, search.kind);
-        if (search) writePanelToUrl(next, true);
+        if (jump?.query !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, jump.query, jump.kind);
+        if (jump) writePanelToUrl(next, true);
         clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : next.kind === "draft" ? next.draftId : undefined);
         setPanel(next);
         bridge?.showWorkspace();
@@ -784,6 +795,20 @@ function BusinessWorkspaceContent({
     },
     [bridge],
   );
+  // After a history step the address and the screen agree: the person's own Back or Forward moves the screen, a dialog's step never does.
+  // Capture runs before the dialogs' own listeners, while a dialog that takes this press still holds its entry.
+  useEffect(() => {
+    const agree = (event: PopStateEvent) => {
+      const shown = panelOnScreen.current;
+      const named = panelFromSearch(new URLSearchParams(window.location.search));
+      if (panelParams(named).toString() === panelParams(shown).toString()) return;
+      const dialogStep = isProgrammaticPop(event) || openOverlayEntries().length > 0;
+      if (dialogStep || panelGuard.current) writePanelToUrl(shown);
+      if (!dialogStep) openPanel(named);
+    };
+    window.addEventListener("popstate", agree, true);
+    return () => window.removeEventListener("popstate", agree, true);
+  }, [openPanel]);
   const followReceiptList = useCallback((receiptIds: readonly string[]) => {
     setPanel((current) => {
       if ((current.kind !== "receipt" && current.kind !== "draft") || current.reviewList?.scope !== "inbox") return current;
@@ -867,8 +892,8 @@ function BusinessWorkspaceContent({
   // Actividad has no query to lend, so its scope has nothing to filter the screen by.
   const scopedList = useScopedList(screen);
   const listScope = useMemo(() => (scopedList ? { list: scopedList, apply: SEARCHABLE_LISTS[scopedList].ownQuery === false ? undefined : (query: string) => applyListSearch(scopedList, query) } : null), [scopedList]);
-  const openSearchResult = useCallback((target: BusinessPanelState) => openPanel(target, {}), [openPanel]);
-  const filterSearchList = useCallback((list: SearchResultList, query: string, kind?: RecordSearchKind) => openPanel({ kind: list }, { query, kind }), [openPanel]);
+  const openSearchResult = useCallback((target: BusinessPanelState) => openPanel(target, { keepsBack: true }), [openPanel]);
+  const filterSearchList = useCallback((list: SearchResultList, query: string, kind?: RecordSearchKind) => openPanel({ kind: list }, { keepsBack: true, query, kind }), [openPanel]);
   const businessSearch = useBusinessSearch({
     source,
     filterList: filterSearchList,
