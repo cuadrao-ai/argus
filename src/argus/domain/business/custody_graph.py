@@ -198,6 +198,7 @@ _READ_COLUMNS = {
         "user_id",
         "draft",
         "batch",
+        "pair_read",
         "preparation_job",
         "preparation_binding",
         "source_path",

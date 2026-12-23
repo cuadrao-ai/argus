@@ -23,7 +23,7 @@ prepared = rows.prepared
 custody = rows.custody
 world = rows.world
 pytestmark = rows.pytestmark
-EVERYONE = [*rows.NAMED, "accountant", "nobody"]
+EVERYONE = [*rows.NAMED, "nobody"]
 
 
 def _use(monkeypatch, module):

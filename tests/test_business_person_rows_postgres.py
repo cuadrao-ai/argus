@@ -35,7 +35,7 @@ users = graph.users
 actions = graph.actions
 prepared = graph.prepared
 custody = graph.custody
-pytestmark = graph.pytestmark
+pytestmark = [graph.pytestmark, pytest.mark.owner_acts]
 
 #: Each one is named by the Businesses in its own way (``_seed``).
 NAMED = (
@@ -43,6 +43,7 @@ NAMED = (
     "successor",
     "former_owner",
     "member",
+    "accountant",
     "removed_member",
     "web_author",
     "uploader",
@@ -86,9 +87,15 @@ def _web_source(db, space, person):
 
 def _seed_worked_in(db, custody, people):
     """The fixture's Business: its creator, and an accountant who captured,
-    corrected and revoked there."""
+    accepted, corrected and revoked there."""
 
-    space, owner, accountant = custody["space"], custody["old"], custody["users"]["other"]
+    space, owner, accountant = custody["space"], custody["old"], people["accountant"]
+    _work(db, custody, accountant)
+    db.execute(
+        "update public.financial_import_events set resolution=resolution||%s"
+        " where id=(select min(id::text)::uuid from public.financial_import_events where owner_space_id=%s)",
+        (Jsonb({"approval_receipt": {"actor_id": accountant, "key": "accept"}}), space),
+    )
     _grant(db, space, people["member"], owner, "viewer")
     # The last one holds a mark in a Business that names them nowhere else.
     graph.seed_draft_seen_marks(
@@ -142,13 +149,19 @@ def _seed_removed_member(db, custody, people):
     """Someone who worked in the Business and was then removed."""
 
     space, removed = custody["space"], people["removed_member"]
-    _grant(db, space, removed, custody["old"], "editor")
-    db.commit()
-    actions_fixture.create(custody["service"], _acting(custody, removed))
+    _work(db, custody, removed)
     db.execute(
         "update public.business_client_grants set revoked_at=now() where space_id=%s and grantee_id=%s",
         (space, removed),
     )
+
+
+def _work(db, custody, person):
+    """A member saves one receipt through the app's own command."""
+
+    _grant(db, custody["space"], person, custody["old"], "editor")
+    db.commit()
+    actions_fixture.create(custody["service"], _acting(custody, person))
 
 
 def _acting(custody, person):
@@ -230,11 +243,7 @@ def world(custody):
             _seed_removed_member(db, custody, people)
             db.commit()
             yield {
-                "people": {
-                    **people,
-                    "creator": custody["old"],
-                    "accountant": custody["users"]["other"],
-                },
+                "people": {**people, "creator": custody["old"]},
                 "worked_in": custody["space"],
                 "handed_over": handed_over,
                 "team": team,
@@ -353,7 +362,7 @@ def test_the_seed_fills_every_declared_column(world):
     assert not empty
 
 
-@pytest.mark.parametrize("name", [*NAMED, "accountant", "nobody"])
+@pytest.mark.parametrize("name", [*NAMED, "nobody"])
 def test_departure_leaves_the_same_rows_as_a_pass_over_every_business(
     world, name, monkeypatch
 ):
@@ -467,10 +476,12 @@ SETTLED_BY_AUTH = {
     "public.business_email_address_events.actor_id",
     "public.business_email_deliveries.principal_id",
     "public.business_email_routes.granted_by",
+    "public.business_guide_dismissals.user_id",
     "public.business_notifications.recipient_user_id",
     "public.business_search_opens.user_id",
     "public.business_search_recents.user_id",
     "public.spaces.business_legal_name_confirmed_by",
+    "public.whatsapp_inbound_messages.destination_owner_id",
 }
 
 SETTLED_ELSEWHERE = SETTLED_BY_AUTH | {
