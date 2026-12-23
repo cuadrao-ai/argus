@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { customerActivity, customerErrors, customerReducer, customerSnapshot, matchesCustomer, seedCustomers, type BusinessCustomer } from "../components/business-app/invoicing/customer-preview-model";
+import { customerActivity, customerReducer, customerSnapshot, matchesCustomer, seedCustomers, type BusinessCustomer } from "../components/business-app/invoicing/customer-preview-model";
+import { customerErrors } from "../components/business-app/invoicing/customer-validation";
+import { customerInputLimits } from "../lib/business-invoices-api";
 import { invoiceDraftErrors, invoicePreviewSeed, invoiceReducer } from "../components/business-app/invoicing/invoice-preview-model";
 
-const customer = (): BusinessCustomer => ({ id: "customer-one", name: "Café Brisa", email: "brisa@example.test", taxId: "123456789", address: "Calle de muestra 4", status: "active" });
+const customer = (): BusinessCustomer => ({ id: "customer-one", name: "Café Brisa", email: "brisa@example.test", phone: "", taxId: "123456789", address: "Calle de muestra 4", status: "active" });
 
 test("customers exist without invoices, validate fields and retain identity through edit, archive and restore", () => {
   let state = customerReducer([], { type: "save", customer: customer() });
@@ -58,7 +60,8 @@ test("invoice customer validation covers saved snapshots, formatted IDs and opti
   assert.equal(validate({ taxId: "1-23-45678-9" }).taxId, undefined);
   assert.equal(validate({ taxId: "000000000" }).taxId, "tax_id");
   assert.equal(validate({ email: `${"x".repeat(250)}@example.test` }).email, "email");
-  assert.equal(validate({ address: "x".repeat(241) }).address, "address_length");
+  assert.equal(validate({ address: "x".repeat(customerInputLimits.address) }).address, undefined);
+  assert.equal(validate({ address: "x".repeat(customerInputLimits.address + 1) }).address, "address_length");
   assert.equal(validate({ taxId: "FR-AB12345" }).taxId, undefined);
   assert.equal(invoiceDraftErrors({ ...invoice, documentType: "E31", customer: { ...customer(), taxId: "FR-AB12345" } }).taxId, "tax_id");
 });

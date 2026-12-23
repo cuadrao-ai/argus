@@ -1,6 +1,7 @@
 import emailAddress from "@cuadrao/shared/email-address.json";
 import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
+import { emailAddressValid } from "@/lib/email-address";
 import { customerErrors } from "./customer-validation";
 
 export type InvoiceCurrency = "DOP" | "USD" | "EUR";
@@ -65,10 +66,9 @@ const CC_ADDRESSES = 5;
 export const CC_LINE_LENGTH = CC_ADDRESSES * (emailAddress.max_length + 1) - 1;
 export function invoiceEmailErrors(email: InvoiceEmailDraft): Partial<Record<keyof InvoiceEmailDraft, string>> {
   const errors: Partial<Record<keyof InvoiceEmailDraft, string>> = {};
-  const valid = (value: string) => value.length <= emailAddress.max_length && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value.trim());
-  if (!valid(email.to)) errors.to = "email";
+  if (!emailAddressValid(email.to)) errors.to = "email";
   const cc = email.cc.trim() ? email.cc.split(/[,;]/).map(value => value.trim()) : [];
-  if (cc.length > CC_ADDRESSES || cc.some(value => !valid(value))) errors.cc = "email_cc";
+  if (cc.length > CC_ADDRESSES || cc.some(value => !emailAddressValid(value))) errors.cc = "email_cc";
   if (email.message.length > 500) errors.message = "email_message";
   return errors;
 }
@@ -159,7 +159,7 @@ export function invoiceReducer(invoices: InvoicePreview[], action: InvoiceComman
   return invoices.map(invoice => {
     if (invoice.id !== action.id) return invoice;
     if (action.type === "issue") return invoice.issuance === "draft" && validDraft(invoice) ? { ...invoice, issuance: "issued", fiscal: { status: "processing" } } : invoice;
-    if (action.type === "prepare") return invoice.issuance === "issued" && (action.preparation.channel === "link" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(action.preparation.email)) ? { ...invoice, delivery: "prepared", deliveryPreparation: action.preparation } : invoice;
+    if (action.type === "prepare") return invoice.issuance === "issued" && (action.preparation.channel === "link" || emailAddressValid(action.preparation.email)) ? { ...invoice, delivery: "prepared", deliveryPreparation: action.preparation } : invoice;
     if (action.type === "correct") {
       if (!action.correction.id.trim() || invoice.corrections.some(item => item.id === action.correction.id || correctionStatus(item) === "pending")
         || Object.keys(correctionErrors(invoice, action.correction)).length) return invoice;

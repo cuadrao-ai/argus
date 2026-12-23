@@ -8,8 +8,8 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import CustomerPicker from "./CustomerPicker";
-import CustomerForm from "./CustomerForm";
-import { customerSnapshot, type BusinessCustomer } from "./customer-preview-model";
+import CustomerForm, { CustomerSubmit } from "./CustomerForm";
+import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./customer-preview-model";
 import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceDateField from "./InvoiceDateField";
 import { hundredths, invoiceAmounts, validDraft, type InvoicePreview } from "./invoice-preview-model";
@@ -44,10 +44,10 @@ export default function ScheduleDossier({ initial, isNew, customers, invoices, o
   return <AdaptivePanel title={word(addingCustomer ? "customers_add" : isNew ? "schedules_create" : "schedules_edit")} summary={isNew ? undefined : initial.name} snaps={["full"]} initialSnap="full" closeLabel={t("common.close")} onClose={close}>
     <div className={styles.panelBody} data-testid="schedule-dossier">
       {leaving ? <div className={styles.notice}><p>{word(leaving === "customer" ? "customers_discard_help" : "schedules_discard_help")}</p><div className={styles.actions}><button className={quietButtonClass} onClick={() => setLeaving(null)}>{word("customers_keep_editing")}</button><button className={quietButtonClass} onClick={() => { if (leaving === "customer") { setAddingCustomer(null); setCustomerDirty(false); setLeaving(null); } else onClose(); }}>{word("discard")}</button></div></div> : null}
-      {addingCustomer ? <><button className={quietButtonClass} onClick={backFromCustomer}><ChevronLeft size={17} />{word("schedules_back")}</button><CustomerForm initial={addingCustomer} onDirty={setCustomerDirty} onSave={customer => { onAddCustomer(customer); chooseCustomer(customer); setAddingCustomer(null); setCustomerDirty(false); setLeaving(null); }} /></> : <form ref={form} className={styles.formCard} noValidate onSubmit={event => { event.preventDefault(); if (checks.submit()) onSave(draft); }}>
+      {addingCustomer ? <><button className={quietButtonClass} onClick={backFromCustomer}><ChevronLeft size={17} />{word("schedules_back")}</button><div className={styles.formCard}><CustomerForm id="schedule-customer" initial={addingCustomer} onDirty={setCustomerDirty} onSave={customer => { onAddCustomer(customer); chooseCustomer(customer); setAddingCustomer(null); setCustomerDirty(false); setLeaving(null); }} /><footer className={styles.footer}><p className={styles.muted}>{word("customers_local")}</p><CustomerSubmit form="schedule-customer" /></footer></div></> : <form ref={form} className={styles.formCard} noValidate onSubmit={event => { event.preventDefault(); if (checks.submit()) onSave(draft); }}>
         {!sources.length && !validDraft(draft.template) ? <div className={styles.notice}><p>{word("schedules_need_template")}</p><button type="button" className={quietButtonClass} onClick={close}>{word("schedules_return")}</button></div> : null}
         <FormField id="schedule-name" label={word("schedules_name")} placeholder={word("schedules_name_placeholder")} value={draft.name} maxLength={120} required error={checks.errorOf("name")} onBlur={() => checks.blur("name")} onChange={event => setDraft(current => ({ ...current, name: event.target.value }))} />
-        <div className={styles.sectionHeading}><h3>{word("customer")}</h3><CustomerPicker customers={customers} selectedId={draft.customerId} onChoose={chooseCustomer} onAdd={() => setAddingCustomer({ id: crypto.randomUUID(), name: "", email: "", address: "", taxId: "", status: "active" })} /></div>
+        <div className={styles.sectionHeading}><h3>{word("customer")}</h3><CustomerPicker customers={customers} selectedId={draft.customerId} onChoose={chooseCustomer} onAdd={() => setAddingCustomer(blankCustomer(crypto.randomUUID()))} /></div>
         <p>{selected?.name || word("choose_customer")}</p>
         {selected?.status === "archived" ? <p className={styles.notice}>{word("schedules_archived_customer")}</p> : null}
         {checks.errorOf("customer") ? <p tabIndex={-1} data-field-error className={styles.error} role="alert">{checks.errorOf("customer")}</p> : null}

@@ -4,6 +4,7 @@ import { businessDay } from "@/lib/business-day";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Download, Mail, Link2, Plus } from "lucide-react";
 import emailAddress from "@cuadrao/shared/email-address.json";
+import { emailAddressValid } from "@/lib/email-address";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
@@ -69,7 +70,7 @@ function Delivery({ invoice, onPrepare }: { invoice: InvoicePreview; onPrepare: 
   const [channel, setChannel] = useState<"email" | "link">(invoice.deliveryPreparation?.channel ?? "email");
   const [email, setEmail] = useState(invoice.deliveryPreparation?.email ?? invoice.customer.email);
   const form = useRef<HTMLFormElement>(null);
-  const checks = useFieldChecks({ email: () => channel === "link" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? null : word("error_email") }, { email });
+  const checks = useFieldChecks({ email: () => channel === "link" || emailAddressValid(email) ? null : word("error_email") }, { email });
   useEffect(() => { if (checks.attempt) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [checks.attempt]);
   return <form ref={form} noValidate className={styles.panelBody} onSubmit={event => { event.preventDefault(); if (checks.submit()) onPrepare({ channel, email: email.trim() }); }}>
     <SegmentedControl label={word("delivery")} value={channel} onChange={setChannel} fill segments={[{ key: "email", label: word("email"), icon: Mail }, { key: "link", label: word("link"), icon: Link2 }]} />

@@ -5,7 +5,7 @@
 .search { display:flex; align-items:center; gap:8px; min-height:44px; flex:1 1 180px; max-width:280px; padding:0 12px; border:1px solid #7d8a84; border-radius:999px; background:var(--cuadrao-menu-surface); }
 .search input { background:transparent; width:100%; min-width:0; outline:none; font-size:14px; }
 .search:focus-within { outline:2px solid var(--cuadrao-green); outline-offset:2px; }
-.create { margin-left:auto; }
+.listSettings { display:flex; margin-left:auto; }
 .option { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:44px; padding:8px 12px; border-radius:8px; text-align:left; font-size:15px; }
 .option:hover { background:color-mix(in srgb,var(--fg) 6%,transparent); }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
@@ -33,6 +33,9 @@
 .editorHeading > span { margin-left:auto; font-size:13px; opacity:.65; }
 .editorGrid { display:grid; grid-template-columns:minmax(0,1fr); gap:34px; align-items:start; }
 .formCard { display:flex; flex-direction:column; gap:16px; padding:0; }
+.customerDialog { padding:4px 24px 12px; }
+.customerDialog .formCard { gap:4px; }
+.customerFooter { display:flex; align-items:center; gap:8px; }
 .formCard h2 { font-family:var(--font-display); font-size:24px; }
 .formCard h3,.panelBody h3,.document h3 { font-weight:500; }
 .sectionHeading { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; }
@@ -242,7 +245,7 @@
 @container(max-width:700px) {
   .customerPhone,.schedulePhone { display:block; }
   .workspaceSwitch { max-width:100%; overflow-x:auto; }
-  .customerToolbar .create { margin-left:0; }
+  .customerAdd { margin-left:auto; }
 }
 
 .editorStepHeader { display: grid; gap: 8px; }
