@@ -10,6 +10,7 @@ from psycopg import Connection, sql
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
+from argus.domain.account_facts import ACCOUNT_CLOSED_BY, account_open_sql
 from argus.domain.business.contracts.actions import Refused
 from argus.domain.business.contracts.authority import (
     ActorProvenance,
@@ -153,7 +154,7 @@ def _still_proven(actor: TrustedActor, grant_id: UUID | None) -> Authorization |
     return None if live is None or live.expires else live
 
 
-_LIVE_AUTHORITY = """select g.id, g.issuer_id, g.capabilities, g.business_role,
+_LIVE_AUTHORITY = f"""select g.id, g.issuer_id, g.capabilities, g.business_role,
                 g.expires_at is not null as expires,
                 s.created_by::text as owner_id, s.current_owner_id::text, s.name, s.country, g.space_id,
                 s.business_tax_id_type, s.business_rnc
@@ -164,7 +165,7 @@ _LIVE_AUTHORITY = """select g.id, g.issuer_id, g.capabilities, g.business_role,
                 and (g.expires_at is null or g.expires_at > clock_timestamp())
                 and 'read'=any(g.capabilities)
                 and s.kind='business' and s.closed_at is null
-                and coalesce(u.is_anonymous,false)=false"""
+                and {ACCOUNT_CLOSED_BY["anonymous"]}=false"""
 _GRANT_ORDER = "order by cardinality(g.capabilities) desc, g.created_at, g.id"
 
 
@@ -205,10 +206,11 @@ def member_authorizations(
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             _LIVE_AUTHORITY
+            + f" and {account_open_sql('%s')}"
             + " order by (s.current_owner_id=%s::uuid and s.business_legacy_default) desc,"
               " s.name, g.space_id, cardinality(g.capabilities) desc, g.created_at, g.id"
               " for share of g,s",
-            (person_id, person_id),
+            (person_id, person_id, person_id),
         )
         found = {}
         for row in cursor:

@@ -485,6 +485,62 @@ test("the X keeps the draft for the next time the dialog opens",async()=>{
  try{expect(again.emails()[0]!.value).toBe("borrador@example.test");}finally{await again.unmount();}
 });
 
+function trackHistory(){
+ const {pushState,back}=window.history;
+ let depth=0;
+ const press=()=>{depth-=1;window.dispatchEvent(new PopStateEvent("popstate"));};
+ window.history.pushState=()=>{depth+=1;};
+ window.history.back=press;
+ return {depth:()=>depth,back:()=>act(async()=>press()),restore:()=>{window.history.pushState=pushState;window.history.back=back;}};
+}
+
+async function mountSending(respond:(recipients:Recipient[])=>Response){
+ let release=()=>{};
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ serve();
+ const instant=globalThis.fetch;
+ globalThis.fetch=(async(url:string,init?:RequestInit)=>{
+  if(init?.method!=="POST")return instant(url,init);
+  await held;
+  return respond((JSON.parse(String(init.body)) as {recipients:Recipient[]}).recipients);
+ }) as unknown as typeof fetch;
+ const page=await mountForm();
+ await page.typeEmail(0,"espera@example.test");await page.submit();
+ const sending=()=>document.querySelector("form")?.getAttribute("aria-busy")==="true";
+ expect(sending()).toBe(true);
+ return {...page,finish:async()=>{release();await page.settle(()=>!sending());}};
+}
+
+const endings=[["succeeds",sendAll],["fails",()=>Response.json({code:"unavailable"},{status:503})]] as const;
+test.each(endings)("Back while an invitation sends keeps the dialog, and one Back closes it once the send %s",async(_ending,respond)=>{
+ const history=trackHistory();
+ const page=await mountSending(respond);
+ try{
+  expect(history.depth()).toBe(1);
+  await history.back();await history.back();
+  expect(page.closed()).toBe(0);
+  expect(history.depth()).toBe(1);
+  await page.finish();
+  await history.back();
+  expect(page.closed()).toBe(1);
+  expect(history.depth()).toBe(0);
+ }finally{await page.finish();await page.unmount();history.restore();}
+});
+
+test("Escape, the X and an outside click wait for the send, then close the dialog",async()=>{
+ const page=await mountSending(sendAll);
+ const closers=()=>[...document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${english.common.close}"]`)];
+ const escape=()=>act(async()=>document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true})));
+ try{
+  expect(closers()).toHaveLength(2);
+  await escape();for(const closer of closers())await page.click(closer);
+  expect(page.closed()).toBe(0);
+  await page.finish();
+  await escape();for(const closer of closers())await page.click(closer);
+  expect(page.closed()).toBe(3);
+ }finally{await page.finish();await page.unmount();}
+});
+
 test("dismissing send results refreshes the open Acceso list, whichever door opened the form",async()=>{
  let invites:Record<string,unknown>[]=[];
  serve({access:()=>({grants:[grant("miembro@example.test")],invites}),send:recipients=>{invites=[invite(recipients[0]!.email,"pending")];return sendAll(recipients);}});

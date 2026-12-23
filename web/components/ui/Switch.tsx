@@ -138,11 +138,11 @@ export function Switch({ checked, onChange, label, stateLabels, disabled = false
       <span
         aria-hidden="true"
         style={{ width: RAIL_W, height: RAIL_H, borderRadius: RAIL_H / 2 }}
-        className={`relative block overflow-hidden transition-[background-color,box-shadow] duration-[250ms] ease-out group-focus-visible:shadow-[0_0_0_2px_#FFFEFA,0_0_0_4px_#2f5a49] motion-reduce:transition-none ${on ? "bg-[#2f5a49] dark:bg-[#8fcbb0]" : "bg-[#c9cec9] dark:bg-white/20"}`}
+        className={`relative block overflow-hidden transition-[background-color,box-shadow] duration-[250ms] ease-out group-focus-visible:shadow-[0_0_0_2px_#FFFEFA,0_0_0_4px_#2f5a49] motion-reduce:transition-none ${on ? "bg-[#2f5a49] dark:bg-[#8fcbb0]" : "bg-[#6b7872]"}`}
       >
         {words ? <>
           <span className={`absolute inset-y-0 left-0 flex items-center pl-2 text-[11px] font-medium text-[#FFFEFA] transition-opacity duration-[250ms] ease-out dark:text-[#172b26] ${on ? "opacity-100" : "opacity-0"}`}>{words.on}</span>
-          <span className={`absolute inset-y-0 right-0 flex items-center pr-2 text-[11px] font-medium text-[#56635e] dark:text-white/80 transition-opacity duration-[250ms] ease-out ${on ? "opacity-0" : "opacity-100"}`}>{words.off}</span>
+          <span className={`absolute inset-y-0 right-0 flex items-center pr-2 text-[11px] font-medium text-white transition-opacity duration-[250ms] ease-out ${on ? "opacity-0" : "opacity-100"}`}>{words.off}</span>
         </> : null}
         <span
           ref={knob}

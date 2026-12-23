@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from loguru import logger
 from pydantic import (
@@ -12,11 +13,13 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
+    StringConstraints,
     field_validator,
     model_validator,
 )
 
 from argus.domain.business.contracts.dgii import ExpenseType
+from argus.domain.business.contracts.facts import MAX_AMOUNT_LENGTH
 from argus.domain.business.reporting_columns import (
     HIDDEN_COLUMNS,
     RETIRED_COLUMNS,
@@ -37,6 +40,24 @@ Stage = Literal["needs_review", "needs_fiscal_data", "ready_for_export"]
 RETIRED_STAGES = frozenset({"awaiting_approval", "exported"})
 FiscalData = Literal["complete", "missing"]
 DocumentKind = Literal["invoice", "receipt", "credit_note", "unknown"]
+#: 606 tipo de gasto codes, or `missing` for a purchase that still needs one.
+ExpenseTypeFilter = ExpenseType | Literal["missing"]
+
+
+def _plain_amount(value: Any) -> Any:
+    """Without the spaces around it and the zeros before it, so an amount a view
+    already stores passes the length limit."""
+
+    if not isinstance(value, str):
+        return value
+    return re.sub(r"^(-?)0+(?=\d)", r"\1", value.strip())
+
+
+AmountBound = Annotated[
+    str,
+    StringConstraints(max_length=MAX_AMOUNT_LENGTH),
+    BeforeValidator(_plain_amount),
+]
 
 
 class Contract(BaseModel):
@@ -64,21 +85,27 @@ class Period(Contract):
         return self
 
 
+def _choices(closed_set: Any) -> Any:
+    """A filter that holds each value of its closed set at most once."""
+
+    values = get_args(Literal[get_args(closed_set)])
+    return Field(default=(), max_length=len(values), fail_fast=True)
+
+
 class ReportFilters(Contract):
     q: str = Field(default="", max_length=MAX_QUERY_LENGTH)
     period: Period = Period()
-    record_families: tuple[Family, ...] = ()
+    record_families: tuple[Family, ...] = _choices(Family)
     ready: Literal[False] | None = None
-    review_stages: tuple[Stage, ...] = ()
+    review_stages: tuple[Stage, ...] = _choices(Stage)
     fiscal_data: FiscalData | None = None
     has_document: bool | None = None
-    currencies: tuple[str, ...] = Field(default=(), max_length=200)
-    amount_min: str | None = None
-    amount_max: str | None = None
-    counterparties: tuple[str, ...] = Field(default=(), max_length=200)
-    categories: tuple[str, ...] = Field(default=(), max_length=200)
-    #: 606 tipo de gasto codes, or `missing` for a purchase that still needs one.
-    expense_types: tuple[ExpenseType | Literal["missing"], ...] = ()
+    currencies: tuple[str, ...] = Field(default=(), max_length=200, fail_fast=True)
+    amount_min: AmountBound | None = None
+    amount_max: AmountBound | None = None
+    counterparties: tuple[str, ...] = Field(default=(), max_length=200, fail_fast=True)
+    categories: tuple[str, ...] = Field(default=(), max_length=200, fail_fast=True)
+    expense_types: tuple[ExpenseTypeFilter, ...] = _choices(ExpenseTypeFilter)
 
     @model_validator(mode="before")
     @classmethod
@@ -108,6 +135,18 @@ class ReportFilters(Contract):
                 if not (isinstance(stage, str) and stage in RETIRED_STAGES)
             ]
         return value
+
+    @field_validator("record_families", "review_stages", "expense_types", mode="before")
+    @classmethod
+    def drop_repeats(cls, value: Any) -> Any:
+        """A stored view or an open tab that repeats a value still loads."""
+
+        if not isinstance(value, (list, tuple)):
+            return value
+        try:
+            return list(dict.fromkeys(value))
+        except TypeError:
+            return value
 
     @model_validator(mode="after")
     def amounts(self) -> ReportFilters:
@@ -217,8 +256,16 @@ def _current_columns(value: Any) -> Any:
 
 
 class Presentation(Contract):
-    order: tuple[TableColumn, ...] = Field(default_factory=lambda: TABLE_COLUMNS)
-    hidden: tuple[TableColumn, ...] = Field(default_factory=lambda: HIDDEN_COLUMNS)
+    order: tuple[TableColumn, ...] = Field(
+        default_factory=lambda: TABLE_COLUMNS,
+        max_length=len(TABLE_COLUMNS),
+        fail_fast=True,
+    )
+    hidden: tuple[TableColumn, ...] = Field(
+        default_factory=lambda: HIDDEN_COLUMNS,
+        max_length=len(TABLE_COLUMNS),
+        fail_fast=True,
+    )
     density: Literal[40, 48, 56] = 48
 
     @model_validator(mode="before")

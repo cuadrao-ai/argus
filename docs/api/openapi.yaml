@@ -3304,6 +3304,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: '`document_rate_limited`: this person''s upload limits, shared with receipts.'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':
@@ -7917,6 +7923,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: '`too_many_requests`: one logo or photo upload at a time per person.'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':
@@ -9267,6 +9279,7 @@ components:
           - change_role
           - ownership_transferred
           - receipt_reading_enabled
+          - receipt_reading_disabled
           - expire_document
           - other
         object:
@@ -16884,6 +16897,7 @@ components:
             - attachment
             - payment_form
           type: array
+          maxItems: 12
         hidden:
           items:
             type: string
@@ -16901,6 +16915,7 @@ components:
             - attachment
             - payment_form
           type: array
+          maxItems: 12
         density:
           type: integer
           enum:
@@ -18977,6 +18992,7 @@ components:
             - sale
             - purchase
           type: array
+          maxItems: 2
           default: []
         ready:
           anyOf:
@@ -18991,6 +19007,7 @@ components:
             - needs_fiscal_data
             - ready_for_export
           type: array
+          maxItems: 3
           default: []
         fiscal_data:
           anyOf:
@@ -19012,10 +19029,12 @@ components:
         amount_min:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         amount_max:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         counterparties:
           items:
@@ -19048,6 +19067,7 @@ components:
             - type: string
               const: missing
           type: array
+          maxItems: 12
           default: []
       additionalProperties: false
       type: object
@@ -19069,6 +19089,7 @@ components:
             - sale
             - purchase
           type: array
+          maxItems: 2
           default: []
         ready:
           anyOf:
@@ -19083,6 +19104,7 @@ components:
             - needs_fiscal_data
             - ready_for_export
           type: array
+          maxItems: 3
           default: []
         fiscal_data:
           anyOf:
@@ -19104,10 +19126,12 @@ components:
         amount_min:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         amount_max:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         counterparties:
           items:
@@ -19140,6 +19164,7 @@ components:
             - type: string
               const: missing
           type: array
+          maxItems: 12
           default: []
       additionalProperties: false
       type: object
@@ -21243,6 +21268,7 @@ components:
             - sale
             - purchase
           type: array
+          maxItems: 2
           default: []
         ready:
           anyOf:
@@ -21257,6 +21283,7 @@ components:
             - needs_fiscal_data
             - ready_for_export
           type: array
+          maxItems: 3
           default: []
         fiscal_data:
           anyOf:
@@ -21278,10 +21305,12 @@ components:
         amount_min:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         amount_max:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         counterparties:
           items:
@@ -21314,6 +21343,7 @@ components:
             - type: string
               const: missing
           type: array
+          maxItems: 12
           default: []
       additionalProperties: false
       type: object
@@ -21333,6 +21363,7 @@ components:
             - sale
             - purchase
           type: array
+          maxItems: 2
           default: []
         ready:
           anyOf:
@@ -21347,6 +21378,7 @@ components:
             - needs_fiscal_data
             - ready_for_export
           type: array
+          maxItems: 3
           default: []
         fiscal_data:
           anyOf:
@@ -21368,10 +21400,12 @@ components:
         amount_min:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         amount_max:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         counterparties:
           items:
@@ -21404,6 +21438,7 @@ components:
             - type: string
               const: missing
           type: array
+          maxItems: 12
           default: []
       additionalProperties: false
       type: object

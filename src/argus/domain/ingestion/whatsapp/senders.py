@@ -6,6 +6,7 @@ from typing import TypeVar
 
 from psycopg import Connection
 
+from argus.domain.account_facts import account_open_sql
 from argus.domain.business.access import AccessStore, GrantedSpace
 from argus.domain.business.authority import (
     ActionError,
@@ -19,6 +20,9 @@ from argus.domain.business.receipt_consent import (
 )
 from argus.domain.business.transactions import whatsapp_uploader
 from argus.domain.postgres_connection import BorrowedConnection
+
+#: A sender link ``l`` that may bring a file in: active, and its person's account is open.
+WORKING_LINK = f"l.status='active' and {account_open_sql('l.destination_owner_id')}"
 
 
 def preparing_businesses(access: AccessStore, person_id: str) -> tuple[GrantedSpace, ...]:

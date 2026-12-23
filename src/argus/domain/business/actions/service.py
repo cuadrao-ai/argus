@@ -369,14 +369,13 @@ class BusinessActions:
     ) -> ActionOutcome:
         command = ReviewCommand(draft_id=draft_id, request=request)
         try:
-            with transaction(self.authority, context) as tx:
+            with transaction(self.authority, context, "prepare") as tx:
                 saved = plans.receipt(tx, key, command)
                 if saved is not None:
                     return plans.replay(saved)
                 plans.start_receipt(tx, key, command)
                 try:
                     with tx.connection.transaction():
-                        tx.authorization.require("prepare")
                         if context.actor.actor_kind != "member":
                             raise ActionError(
                                 "permission_denied", "business_human_command_required"
@@ -598,14 +597,13 @@ class BusinessActions:
         )
 
         try:
-            with transaction(self.authority, context) as tx:
+            with transaction(self.authority, context, "prepare") as tx:
                 saved = plans.receipt(tx, key, command)
                 if saved is not None:
                     return plans.replay(saved)
                 plans.start_receipt(tx, key, command)
                 try:
                     with tx.connection.transaction():
-                        tx.authorization.require("prepare")
                         if context.actor.actor_kind != "member":
                             raise ActionError(
                                 "permission_denied", "business_human_command_required"

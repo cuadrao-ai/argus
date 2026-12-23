@@ -707,9 +707,7 @@ def test_source_returns_only_rebuilt_bytes_to_the_owner(alice: Owner, bob: Owner
     from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 
     with patch.object(
-        documents_service().store,
-        "download_source",
-        side_effect=SourceStorageUnavailable("unavailable"),
+        store.objects, "get", side_effect=SourceStorageUnavailable("unavailable")
     ):
         unavailable = alice.get(f"/receipts/{receipt_id}/source")
     assert unavailable.status_code == 503
@@ -918,13 +916,14 @@ def test_source_rechecks_connection_after_image_conversion(
     real = rebuilt.ensure_rebuilt_image
 
     def changing(**kwargs):
-        real(**kwargs)
+        copy = real(**kwargs)
         if change == "disconnect":
             service.hub.connections.disconnect(
                 user_id=owner, connection_id=receipt_id, now=datetime.now(timezone.utc)
             )
         else:
             service.store.forget(user_id=owner, connection_id=receipt_id)
+        return copy
 
     monkeypatch.setattr(rebuilt, "ensure_rebuilt_image", changing)
     response = alice.get(f"/receipts/{receipt_id}/source")

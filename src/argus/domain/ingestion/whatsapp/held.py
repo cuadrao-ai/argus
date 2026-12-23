@@ -20,6 +20,7 @@ from psycopg import Cursor
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from argus.domain.account_facts import account_open_sql
 from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.read_budget import (
     InMemoryHeldReadBudget,
@@ -356,7 +357,8 @@ class PostgresHeldFiles:
                     " array(select row(c.id,c.xmin)::text from public.business_receipt_reading_consents c"
                     " where c.space_id=s.id order by c.id))::text,',' order by g.id)"
                     " from public.business_client_grants g join public.spaces s on s.id=g.space_id"
-                    " where g.grantee_id=w.user_id),'')) from waiting w" + due,
+                    " where g.grantee_id=w.user_id),'')"
+                    f" || ({account_open_sql('w.user_id')})::text) from waiting w" + due,
                     args,
                 ).fetchall()
             )

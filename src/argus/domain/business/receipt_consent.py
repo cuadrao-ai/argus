@@ -290,6 +290,7 @@ class BusinessReceiptConsentStore:
                 return _view(_row(db, space_id), space_id, owner_id, route, language)
             self._validate_enable(enabled, shown, disclosure_token)
             current = _view(_row(db, space_id), space_id, owner_id, route, language)
+            turned_off_at = None
             if enabled and not current["enabled"]:
                 db.execute(
                     "update public.business_receipt_reading_consents set revoked_at=clock_timestamp() where space_id=%s and revoked_at is null",
@@ -308,13 +309,16 @@ class BusinessReceiptConsentStore:
                     ),
                 )
             elif not enabled:
-                db.execute(
-                    "update public.business_receipt_reading_consents set revoked_at=clock_timestamp() where space_id=%s and revoked_at is null",
+                revoked = db.execute(
+                    "update public.business_receipt_reading_consents set revoked_at=clock_timestamp() where space_id=%s and revoked_at is null returning revoked_at",
                     (space_id,),
-                )
+                ).fetchone()
+                # Actividad names who turned reading off by this shared time.
+                if revoked and current["enabled"]:
+                    turned_off_at = revoked[0]
             db.execute(
-                "insert into public.business_receipt_consent_commands(space_id,owner_id,idempotency_key,request_hash) values(%s,%s,%s,%s)",
-                (space_id, acting_person, key, digest),
+                "insert into public.business_receipt_consent_commands(space_id,owner_id,idempotency_key,request_hash,created_at) values(%s,%s,%s,%s,coalesce(%s,clock_timestamp()))",
+                (space_id, acting_person, key, digest, turned_off_at),
             )
             return _view(_row(db, space_id), space_id, owner_id, route, language)
 
