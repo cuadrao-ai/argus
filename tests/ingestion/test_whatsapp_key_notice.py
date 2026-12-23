@@ -200,7 +200,7 @@ def test_a_rejected_key_is_mailed(provider: MailProvider, answer: Answer) -> Non
         refused(429, 4),
         refused(400, 4),
         refused(403, 17),
-        refused(400, 100),
+        refused(500, 100),
         lambda _: httpx.Response(200, text="<html></html>"),
         lambda _: httpx.Response(302, headers={"location": "https://example.test"}),
         graph(200, []),
@@ -216,6 +216,28 @@ def test_an_unclear_answer_is_one_warning_and_no_mail(
     assert check(provider, answer, ENDS_AT - HOUR, "earlier") == "earlier"
     assert provider.attempts == 0
     assert [level for level, _ in log] == ["WARNING"]
+
+
+@pytest.mark.parametrize("code", [2, 4, 17])
+def test_a_limit_is_named_in_the_log(
+    provider: MailProvider, log: list[tuple[str, str]], code: int
+) -> None:
+    check(provider, refused(400, code), ENDS_AT)
+    [(_, line)] = log
+    assert f"got no answer: status 400, code {code}\n" in line
+
+
+@pytest.mark.parametrize("status", [400, 403])
+def test_a_refused_question_has_its_own_warning_and_no_mail(
+    provider: MailProvider, log: list[tuple[str, str]], status: int
+) -> None:
+    due = ENDS_AT - timedelta(days=1)
+    assert check(provider, refused(status, 100), due, "earlier") == "earlier"
+    assert provider.attempts == 0
+    [(level, line)] = log
+    assert level == "WARNING"
+    assert "WhatsApp key check refused: the key may not ask about itself" in line
+    assert "got no answer" not in line
 
 
 def test_a_key_without_an_end_date_is_never_mailed(

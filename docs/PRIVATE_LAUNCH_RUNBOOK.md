@@ -1020,10 +1020,14 @@ To renew the key:
 Read the API log to see what the check last found:
 
 - `WhatsApp key check: ends <date>`, `no end date` or `rejected`: Meta answered.
+- `WhatsApp key check refused: the key may not ask about itself`: Meta refused
+  the question, not the key. No early email will come while this line repeats.
+  The check needs another caller, such as an app token, and that is a code change.
 - `WhatsApp key check got no answer: <reason>`: a timeout, a server error, a
   limit or an unknown answer. It sends no email, and the next hour asks again.
-- `WhatsApp key notice failed: <error type>`: usually the email did not go out.
-  The next hour tries again.
+- `WhatsApp key notice failed: <error type>`: the email did not go out, or it
+  went out before a restart and the mail provider refused the repeat. Look in the
+  support inbox first. The next hour tries again.
 - `WhatsApp key notice did not start; missing: <name>`: set that value.
 
 ## Operator-Run Maintenance

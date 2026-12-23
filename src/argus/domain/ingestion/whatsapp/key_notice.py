@@ -1,9 +1,10 @@
 """When the WhatsApp key ends, as Meta reports it, and the mail that says so.
 
-A key may inspect any key of its own app, so it asks about itself. Once it has
-ended it can no longer ask, and Meta answers with an access token error.
+The key asks about itself. The reference names an app token or a developer's
+user token as the caller, and the debugging guide takes any valid token of the
+same app. Neither names a system user key, so staging has to prove this call.
 https://developers.facebook.com/docs/graph-api/reference/debug_token/
-https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/manage-accounts
+https://developers.facebook.com/docs/facebook-login/guides/%20access-tokens/debugging
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from loguru import logger
 from argus.domain.ingestion.whatsapp.config import WhatsAppSettings
 from argus.domain.ingestion.whatsapp.media import (
     GRAPH_HOST,
+    KEY_REJECTED_CODES,
     graph_error,
     safe_graph_log_value,
 )
@@ -28,9 +30,7 @@ from argus.domain.resend_email import SUPPORT_EMAIL_ADDRESS, send_resend_email
 # remembers an idempotency key for 24 hours, so a restart cannot repeat a mail.
 # https://resend.com/docs/dashboard/emails/idempotency-keys
 _NOTICE_DAYS = frozenset({14, 7, 3, 2, 1})
-# https://developers.facebook.com/docs/graph-api/guides/error-handling
-# https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
-_REJECTED_CODES = frozenset({"0", "102", "190"})
+_QUESTION_REFUSED_CODE = "100"
 _TIMEOUT = httpx.Timeout(10.0)
 
 
@@ -51,6 +51,11 @@ class Rejected:
 
 
 @dataclass(frozen=True)
+class QuestionRefused:
+    """Meta does not let this key ask, which says nothing about the key."""
+
+
+@dataclass(frozen=True)
 class Unread:
     reason: str
 
@@ -64,7 +69,7 @@ class KeyNotice:
 
 def inspect_key(
     client: httpx.Client, *, access_token: str, graph_api_version: str
-) -> Accepted | Rejected | Unread:
+) -> Accepted | Rejected | QuestionRefused | Unread:
     try:
         response = client.get(
             f"https://{GRAPH_HOST}/{graph_api_version}/debug_token",
@@ -76,8 +81,11 @@ def inspect_key(
     except httpx.HTTPError as exc:
         return Unread(type(exc).__name__)
     code = graph_error(response).get("code")
-    if response.status_code < 500 and code in _REJECTED_CODES:
-        return Rejected()
+    if response.status_code < 500:
+        if code in KEY_REJECTED_CODES:
+            return Rejected()
+        if code == _QUESTION_REFUSED_CODE:
+            return QuestionRefused()
     if response.status_code != 200:
         return Unread(
             f"status {response.status_code},"
@@ -99,7 +107,7 @@ def inspect_key(
 def due_notice(
     answer: Accepted | Rejected, *, environment: str, now: datetime
 ) -> KeyNotice | None:
-    """The mail this answer calls for now. Equal keys carry equal mails."""
+    """The mail this answer calls for now. Equal keys carry equal words."""
 
     if isinstance(answer, Rejected):
         return _notice(
@@ -158,6 +166,9 @@ def check_key(
         access_token=settings.access_token.get_secret_value(),
         graph_api_version=settings.graph_api_version,
     )
+    if isinstance(answer, QuestionRefused):
+        logger.warning("WhatsApp key check refused: the key may not ask about itself")
+        return last_sent
     if isinstance(answer, Unread):
         logger.warning(f"WhatsApp key check got no answer: {answer.reason}")
         return last_sent
