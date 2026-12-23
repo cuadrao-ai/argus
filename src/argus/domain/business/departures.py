@@ -10,6 +10,7 @@ from psycopg import sql
 
 from argus.domain.business.custody_graph import (
     FAMILIES,
+    READ_STATES,
     PostgresBusinessCustodyGraph,
     _hash,
     _identity,
@@ -52,10 +53,7 @@ class PostgresBusinessDepartures:
                 "delete from public.business_close_mail_outbox where recipient_id=%s or owner_id=%s",
                 (user_id, user_id),
             )
-            for table in (
-                "business_receipt_read_states",
-                "business_receipt_document_read_states",
-            ):
+            for table in READ_STATES:
                 db.execute(
                     sql.SQL("delete from public.{} where person_id=%s").format(
                         sql.Identifier(table)

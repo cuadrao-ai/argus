@@ -231,16 +231,21 @@ def _hash(command: dict[str, Any]) -> str:
     return canonical_input_hash(TypeAdapter(Command).validate_python(command))
 
 
+#: What a person has seen in a Business. It leaves with them.
+READ_STATES = (
+    "business_receipt_read_states",
+    "business_receipt_document_read_states",
+)
+
+
 def clear_receipt_read_states(db: Any, space_id: str, person_id: str) -> None:
-    db.execute(
-        "delete from public.business_receipt_read_states where space_id=%s and person_id=%s",
-        (space_id, person_id),
-    )
-    db.execute(
-        "delete from public.business_receipt_document_read_states"
-        " where space_id=%s and person_id=%s",
-        (space_id, person_id),
-    )
+    for table in READ_STATES:
+        db.execute(
+            sql.SQL("delete from public.{} where space_id=%s and person_id=%s").format(
+                sql.Identifier(table)
+            ),
+            (space_id, person_id),
+        )
 
 
 def businesses_naming(connection: Any, person_id: str) -> tuple[set[str], list[str]]:

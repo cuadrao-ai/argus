@@ -87,7 +87,7 @@ def _web_source(db, space, person):
 
 def _seed_worked_in(db, custody, people):
     """The fixture's Business: its creator, and an accountant who captured,
-    accepted, corrected and revoked there."""
+    accepted and corrected there."""
 
     space, owner, accountant = custody["space"], custody["old"], people["accountant"]
     _work(db, custody, accountant)
@@ -103,7 +103,7 @@ def _seed_worked_in(db, custody, people):
     )
     db.execute(
         "update public.business_ai_consents set revoked_at=now(),revoked_by=%s where space_id=%s",
-        (accountant, space),
+        (owner, space),
     )
     record, activity = db.execute(
         "select m.record_id,m.activity_id::text from public.financial_activity_memberships m"
@@ -497,6 +497,7 @@ SETTLED_ELSEWHERE = SETTLED_BY_AUTH | {
     # Phone consents go with the person's own link.
     "public.business_whatsapp_ai_consents.consenting_actor_id",
     "public.business_whatsapp_ai_consents.issuer_id",
+    "public.business_whatsapp_ai_consents.owner_id",
     "public.business_whatsapp_ai_consents.revoked_by",
     # A record, not a person.
     "public.business_bank_line_outcomes.target_id",
