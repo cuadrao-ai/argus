@@ -98,19 +98,15 @@ class PersonColumns:
     columns: tuple[str, ...]
     business: str = "t.space_id"
     parent: str = ""
-    #: Text columns that open with ``web:<person>:``.
-    keys: tuple[str, ...] = ()
+    #: Conditions for an id held in text or inside a document.
+    texts: tuple[str, ...] = ()
 
     def names_person(self) -> str:
-        return " or ".join(
-            [f"t.{column}=%(person)s::uuid" for column in self.columns]
-            + [
-                f"starts_with(t.{key},'web:'||%(person)s::uuid::text||':')"
-                for key in self.keys
-            ]
-        )
+        columns = (f"t.{column}=%(person)s::uuid" for column in self.columns)
+        return " or ".join((*columns, *self.texts))
 
 
+_PERSON_TEXT = "%(person)s::uuid::text"
 _ACCOUNT = "join public.financial_accounts p on p.id=t.account_id"
 _CONVERSATION = "join public.conversations p on p.id=t.conversation_id"
 _RECORD = (
@@ -131,7 +127,9 @@ PERSON_COLUMNS = {
     ),
     "business_turns": PersonColumns(("actor_id",)),
     "business_action_receipts": PersonColumns(("actor_id",)),
-    "business_sources": PersonColumns((), keys=("source_key",)),
+    "business_sources": PersonColumns(
+        (), texts=(f"starts_with(t.source_key,'web:'||{_PERSON_TEXT}||':')",)
+    ),
     "business_receipt_reading_consents": PersonColumns(("owner_id",)),
     "business_receipt_consent_commands": PersonColumns(("owner_id",)),
     "business_ai_consents": PersonColumns(
@@ -149,6 +147,11 @@ PERSON_COLUMNS = {
         ("user_id",),
         "p.owner_space_id",
         "join public.financial_source_connections p on p.id=t.connection_id",
+        # An upload nobody read yet has no receipt, so only its binding names them.
+        (
+            f"t.preparation_binding->'actor'->>'actor_id'={_PERSON_TEXT}",
+            f"t.preparation_binding->'actor'->>'issuer_id'={_PERSON_TEXT}",
+        ),
     ),
     "financial_account_idempotency": PersonColumns(
         ("user_id",), "p.owner_space_id", _ACCOUNT

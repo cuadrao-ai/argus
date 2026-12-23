@@ -6,7 +6,7 @@ import json
 import re
 from contextlib import contextmanager
 from hashlib import sha256
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -29,7 +29,7 @@ from tests import test_business_actions_postgres as actions_fixture
 from tests import test_business_custody_graph_postgres as graph
 from tests import test_financial_accounts_postgres as shared
 from tests.account_deletion_census import sweep
-from tests.test_business_spaces_migration_postgres import owned_space
+from tests.test_business_spaces_migration_postgres import connection, owned_space
 
 users = graph.users
 actions = graph.actions
@@ -44,7 +44,9 @@ NAMED = (
     "former_owner",
     "member",
     "removed_member",
+    "web_author",
     "uploader",
+    "past_issuer",
     "issuer",
     "invited",
     "pending_target",
@@ -114,6 +116,47 @@ def _seed_worked_in(db, custody, people):
     )
 
 
+def _seed_unread_upload(db, custody, people):
+    """An upload that waits for its read. Its binding is the one trace of the
+    person who issued the uploader's grant before the Business changed hands."""
+
+    space, owner, uploader = custody["space"], custody["old"], people["uploader"]
+    _grant(db, space, uploader, people["past_issuer"], "editor")
+    upload = connection(db, owner, space)
+    db.execute(
+        "insert into public.financial_document_extractions(connection_id,user_id,draft,source_bytes)"
+        " select %s,user_id,draft,%s from public.financial_document_extractions where connection_id=%s",
+        (upload, b"synthetic original", custody["cid"]),
+    )
+    db.commit()
+    custody["service"].capture_attachment_preparation(
+        _acting(custody, uploader), UUID(upload), target=None
+    )
+    db.execute(
+        "update public.business_client_grants set issuer_id=%s where space_id=%s and grantee_id=%s",
+        (owner, space, uploader),
+    )
+
+
+def _seed_removed_member(db, custody, people):
+    """Someone who worked in the Business and was then removed."""
+
+    space, removed = custody["space"], people["removed_member"]
+    _grant(db, space, removed, custody["old"], "editor")
+    db.commit()
+    actions_fixture.create(custody["service"], _acting(custody, removed))
+    db.execute(
+        "update public.business_client_grants set revoked_at=now() where space_id=%s and grantee_id=%s",
+        (space, removed),
+    )
+
+
+def _acting(custody, person):
+    return custody["service"].resolve_actor(
+        TrustedActor(actor_id=person, actor_kind="member", space_id=custody["space"])
+    )
+
+
 def _seed_handed_over(db, people):
     """Created by one person, owned by a second, handed over to a third."""
 
@@ -150,7 +193,7 @@ def _seed_with_team(db, people):
         (space, people["removed_member"]),
     )
     _web_source(db, space, people["removed_member"])
-    _web_source(db, space, people["uploader"])
+    _web_source(db, space, people["web_author"])
     _web_source(db, space, owner)
     for recipient, former_issuer, revoked in (
         (people["invited"], None, False),
@@ -175,7 +218,6 @@ def _seed_with_team(db, people):
 
 @pytest.fixture
 def world(custody):
-    service = custody["service"]
     with psycopg.connect(shared.DSN) as db:
         people = shared._create_users(db, *((name, False) for name in PEOPLE))
         try:
@@ -184,26 +226,8 @@ def world(custody):
             team = _seed_with_team(db, people)
             neighbor = owned_space(db, people["neighbor"])
             _web_source(db, neighbor, people["neighbor"])
-            db.commit()
-            # A removed member who also worked in the second Business.
-            _grant(
-                db, custody["space"], people["removed_member"], custody["old"], "editor"
-            )
-            db.commit()
-            actions_fixture.create(
-                service,
-                service.resolve_actor(
-                    TrustedActor(
-                        actor_id=people["removed_member"],
-                        actor_kind="member",
-                        space_id=custody["space"],
-                    )
-                ),
-            )
-            db.execute(
-                "update public.business_client_grants set revoked_at=now() where space_id=%s and grantee_id=%s",
-                (custody["space"], people["removed_member"]),
-            )
+            _seed_unread_upload(db, custody, people)
+            _seed_removed_member(db, custody, people)
             db.commit()
             yield {
                 "people": {
