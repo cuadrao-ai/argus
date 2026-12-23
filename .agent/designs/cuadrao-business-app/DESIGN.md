@@ -2728,6 +2728,8 @@ Leaving typed work asks first, by any way out. The sample and the connected
 screen draw the same list, dialog and tray; each names the columns it can fill,
 and a column with no source is neither shown nor offered. The settings button is
 the round one Registros uses, at the right end of the toolbar.
+A list shows its create button once: in the message when nothing exists yet, and
+at the right of the toolbar in every other state.
 
 Programadas opens the existing dossier/sheet. Reuse the customer picker and a
 saved draft as the template, with a separate schedule copy. Default to creating
