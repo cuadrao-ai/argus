@@ -14,6 +14,7 @@ export type CustomerConnection = { busy: boolean; blocked: boolean; status: Reac
 
 const KEYS = ["name", "email", "phone", "taxId", "address"] as const;
 type FieldKey = typeof KEYS[number];
+const serverField = (key: FieldKey) => key === "taxId" ? "tax_id" as const : key;
 /** The messages each field keeps room for, so an error never moves the fields under it. */
 const RESERVED: Record<FieldKey, readonly string[]> = { name: ["required"], email: ["email"], phone: ["phone_length", "phone_format", "phone_region"], taxId: ["tax_id"], address: [] };
 
@@ -25,7 +26,7 @@ export default function CustomerForm({ id, initial, nameRef, onSave, onDirty, co
   // A value nobody touched goes back as it came: the server keeps an older one that today's rule would refuse.
   const valueOf = (key: FieldKey) => draft[key] === initial[key] ? initial[key] : draft[key].trim();
   const serverErrorOf = (key: FieldKey) => {
-    const field = key === "taxId" ? "tax_id" : key;
+    const field = serverField(key);
     const code = connection?.fieldErrors[field];
     return code && connection?.refused?.[field] === valueOf(key) ? invoicingErrorText(t, code) : null;
   };
@@ -38,8 +39,12 @@ export default function CustomerForm({ id, initial, nameRef, onSave, onDirty, co
   const dirty = KEYS.some(key => draft[key] !== initial[key]);
   useLayoutEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty, onDirty]);
   useEffect(() => { if (checks.attempt) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [checks.attempt]);
+  // The refused save is new each time; the fields are open again by the time this runs.
+  useEffect(() => { if (connection?.refused) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [connection?.refused]);
+  const refusedFields = connection?.refused ? Object.keys(connection.fieldErrors) : [];
+  const saidAtFields = refusedFields.length > 0 && refusedFields.every(field => KEYS.some(key => serverField(key) === field));
   return <form ref={form} id={id} className={styles.formCard} noValidate onSubmit={event => { event.preventDefault(); if (checks.submit()) onSave({ ...draft, ...Object.fromEntries(KEYS.map(key => [key, valueOf(key)])) }); }}>
-    {connection?.status}
+    {saidAtFields ? null : connection?.status}
     <fieldset className="contents" disabled={connection?.busy || connection?.blocked}>
       {KEYS.map(key => <FormField key={key} ref={key === "name" ? nameRef : undefined} id={`customer-${key}`} label={word(key === "email" ? "customer_email_optional" : `customer_${key}`)} value={draft[key]} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} inputMode={key === "taxId" ? "numeric" : undefined} required={key === "name"} maxLength={customerInputLimits[key]} autoComplete="off" placeholder={key === "phone" ? t("business.settings.profile_placeholder_phone") : word(`placeholder_${key}`)} error={serverErrorOf(key) ?? checks.errorOf(key)} reserveMessages={RESERVED[key].map(code => invoicingErrorText(t, code))} onBlur={() => checks.blur(key)} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} />)}
     </fieldset>

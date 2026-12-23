@@ -3,8 +3,9 @@ import type { CustomerWrite, ListedCustomer } from "../../lib/business-invoices-
 import { installReceiptBusiness } from "./business-receipt-fixture";
 
 const blank = { email: "", phone: "", tax_id: "", address: "", notes: "" };
-// The invoice client reads ids strictly, and the shared fixture's Business id is a plain name.
+// The invoice client reads ids strictly, and the shared fixture's are plain names.
 const BUSINESS_ID = "60000000-0000-4000-8000-000000000001";
+const GRANT_ID = "70000000-0000-4000-8000-000000000001";
 const PEOPLE = [
   { ...blank, name: "Colmado Aurora", email: "aurora@example.test", phone: "809 555 0100", tax_id: "131793891" },
   { ...blank, name: "Distribuidora de Productos Agropecuarios y Ferreteros del Cibao Central y Asociados, S. R. L.", email: "administracion.y.contabilidad@cibao.example.test" },
@@ -19,7 +20,7 @@ export async function openCustomers(page: Page, { theme = "light", empty = false
   await installReceiptBusiness(page, (parts, route: Route, source) => {
     const request = route.request();
     if (parts.join("/") === "workspace") return source.workspace().then(workspace => ({ ...workspace, invoicing_available: true }));
-    if (parts[0] === "spaces") return source.spaces().then(([business]) => ({ spaces: [{ ...business, space_id: BUSINESS_ID }] }));
+    if (parts[0] === "spaces") return source.spaces().then(([business]) => ({ spaces: [{ ...business, space_id: BUSINESS_ID, grant_id: GRANT_ID }] }));
     if (parts[0] === "invoices" && request.method() === "GET") return Promise.resolve({ items: [], total: 0, page: 1, page_size: 25, stage_counts: {}, summaries: [], query_version: "v1", issuance_available: false });
     if (parts[0] !== "customers") return;
     return (async () => {

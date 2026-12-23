@@ -166,6 +166,25 @@ for (const entry of customerLayers) {
   });
 }
 
+test("a refused customer keeps the dialog open on the phone field, and a saved one opens beside the list", async ({ page }) => {
+  const theme = test.info().project.name === "dark" ? "dark" : "light";
+  const save = async () => {
+    await page.getByRole("button", { name: "Agregar cliente", exact: true }).click();
+    await page.getByRole("textbox", { name: "Nombre del cliente" }).fill("Ana Peña");
+    await page.getByRole("textbox", { name: /^Teléfono/ }).fill("809 555");
+    await page.getByRole("button", { name: "Guardar cliente", exact: true }).click();
+  };
+  await openCustomers(page, { theme, refuse: { phone: "phone_length" } });
+  await save();
+  await expect(page.getByText("Escribe los 10 dígitos del número, incluido el código de área.").filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /^Teléfono/ })).toHaveAttribute("aria-invalid", "true");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await openCustomers(page, { theme });
+  await save();
+  await expect(page.getByRole("dialog", { name: "Agregar cliente" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Editar cliente", exact: true })).toBeVisible();
+});
+
 test("the question over a typed customer takes the pointer, from the dialog and from the tray", async ({ page }) => {
   await openCustomers(page, { theme: test.info().project.name === "dark" ? "dark" : "light" });
   const question = page.getByRole("alertdialog", { name: "¿Descartar los cambios?" });

@@ -208,6 +208,7 @@ test("the connected list offers only the columns the server fills, read with the
   assert.ok(page.rows()[0].textContent?.includes("E320000000044")); assert.ok(page.rows()[0].textContent?.includes("2026"));
   assert.equal(page.rows()[1].querySelector("td:last-child")?.textContent, "-");
   assert.deepEqual(page.server.reads, ["customers"]);
+  assert.equal(document.querySelector('[data-testid="records-count"]')?.textContent, "1–2 de 2 elementos");
   await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="transacciones-view-options"]')!.click());
   assert.deepEqual([...document.querySelectorAll<HTMLElement>("[data-column-setting]")].map(node => node.dataset.columnSetting), ["customer", "last_invoice", "created"]);
 });
@@ -229,7 +230,8 @@ for (const [code, words] of [
   const page = await mount("connected");
   page.server.refuse = invalid({ phone: code });
   await page.click("Agregar cliente"); await page.type("name", "Ana"); await page.type("phone", "809 555"); await page.click("Guardar cliente");
-  assert.equal(page.errorOf("phone"), words); assert.equal(page.field("phone")?.getAttribute("aria-invalid"), "true");
+  assert.equal(page.errorOf("phone"), words); assert.equal(document.activeElement?.id, "customer-phone");
+  assert.equal(document.querySelector('[data-testid="customer-dialog"]')?.textContent?.includes("Revisa los datos señalados"), false, "said once, at the field"); assert.equal(page.field("phone")?.getAttribute("aria-invalid"), "true");
   await page.click("Guardar cliente"); assert.equal(page.server.writes.length, 1, "the same refused value is not sent again");
   page.server.refuse = null;
   await page.type("phone", "809 555 0100"); await page.click("Guardar cliente");
@@ -263,7 +265,7 @@ test("an edit whose answer was lost comes back as the same edit, never a new cus
 
 test("one customer's refusal does not follow to the next one", async () => {
   const page = await mount("connected");
-  page.server.refuse = invalid({ email: "email" });
+  page.server.refuse = () => new InvoiceProblem(409, "customer_version_conflict");
   await page.openRow(0); await page.click("Editar cliente"); await page.type("email", "a@b.do"); await page.click("Guardar cliente");
   assert.ok(page.tray()?.querySelector('[role="alert"]'));
   await page.openRow(1); await page.click("Descartar cambios");
