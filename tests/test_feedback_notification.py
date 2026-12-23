@@ -16,6 +16,7 @@ from argus.api.feedback_notification import (
     notify_feedback_submitted,
 )
 from argus.api.main import app
+from argus.api.routers import feedback as feedback_router
 from argus.api.schemas import OnboardingState, User
 from argus.domain.resend_email import SUPPORT_EMAIL_ADDRESS
 from argus.domain.store import utcnow
@@ -73,6 +74,11 @@ SIDEBAR_PAYLOAD = {
     "message": "La bandeja tarda en abrir.",
     "context": {"surface": "sidebar", "tags": []},
 }
+
+
+@pytest.fixture(autouse=True)
+def nothing_sent_yet() -> None:
+    feedback_router._minute.reset()
 
 
 def _profile(email: str | None) -> User:

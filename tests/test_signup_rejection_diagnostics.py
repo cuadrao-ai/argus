@@ -70,6 +70,31 @@ def test_closed_admission_reports_internal_reason_without_provider_call(signup_c
     assert body.captcha_token not in serialized
 
 
+def test_the_rejection_line_names_only_the_id_the_answer_carries(signup_context, monkeypatch):
+    from argus.api.main import app
+    from fastapi.testclient import TestClient
+
+    _, body, _ = signup_context
+    monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
+    messages = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]))
+    try:
+        response = TestClient(app).post(
+            "/api/v1/auth/signup",
+            json=body.model_dump(mode="json"),
+            headers={"X-Request-Id": f"r1 reason=other email={fake.email()}"},
+        )
+    finally:
+        logger.remove(sink)
+
+    assert response.status_code == 400
+    assert [line for line in messages if line.startswith("Signup rejected:")] == [
+        "Signup rejected: surface=direct_signup reason=access_denied"
+        f" request_id={response.headers['X-Request-Id']}"
+    ]
+    assert "=" not in response.headers["X-Request-Id"]
+
+
 def test_known_rejection_stage_preserves_public_error_and_redacts_input(
     signup_context
 ):

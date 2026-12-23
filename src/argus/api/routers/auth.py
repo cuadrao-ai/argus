@@ -21,7 +21,7 @@ from argus.api.dependencies import (
     problem,
     request_access_token,
 )
-from argus.api.rate_limits import SlidingWindowLimiter
+from argus.api.rate_limits import Attempt, SlidingWindowLimiter
 from argus.api.schemas import (
     AccessRequestAccepted,
     AccessRequestCreate,
@@ -32,7 +32,7 @@ from argus.api.schemas import (
 )
 from argus.domain.brand import BRAND_NAME
 from argus.domain.existing_account_email import send_existing_account_notice
-from argus.domain.login_browser_check import CaptchaVerificationError
+from argus.domain.login_browser_check import BrowserCheckRefused, password_is_read
 from argus.domain.signup_confirmation import (
     CONFIRMATION_TIMEOUT_SECONDS,
     SignupConfirmationError,
@@ -124,12 +124,17 @@ def _signup_auth_problem(
     )
 
 
+def _email_key(action: _AuthAction, email: str) -> str:
+    return f"{action}:email:{email.strip().casefold()}"
+
+
 def _enforce_auth_attempt_limit(
     request: Request,
     *,
     action: _AuthAction,
-    email: str,
-) -> None:
+    email: str | None,
+) -> Attempt:
+    """``None`` counts the try for the address alone."""
     limits = {
         "login": AUTH_LOGIN_ATTEMPT_LIMIT,
         "signup": AUTH_SIGNUP_ATTEMPT_LIMIT,
@@ -137,23 +142,21 @@ def _enforce_auth_attempt_limit(
         "access_request": AUTH_ACCESS_REQUEST_ATTEMPT_LIMIT,
     }
     limit = limits[action]
-    retry_after = _AUTH_ATTEMPT_LIMITER.record_or_retry_after(
-        keys=(
-            f"{action}:ip:{resolve_client_ip(request)}",
-            f"{action}:email:{email.strip().casefold()}",
-        ),
+    address = f"{action}:ip:{resolve_client_ip(request)}"
+    counted = _AUTH_ATTEMPT_LIMITER.record(
+        keys=(address,) if email is None else (address, _email_key(action, email)),
         limit=limit,
         window_seconds=_AUTH_ATTEMPT_WINDOW_SECONDS,
     )
-    if retry_after is None:
-        return
+    if isinstance(counted, Attempt):
+        return counted
     raise problem(
         request,
         status_code=429,
         code="too_many_requests",
         title="Too Many Requests",
         detail=("Too many authentication attempts. Please wait before trying again."),
-        headers={"Retry-After": str(retry_after)},
+        headers={"Retry-After": str(counted)},
     )
 
 
@@ -339,7 +342,12 @@ def login(request: Request, body: LoginRequest) -> JSONResponse:
             title="Internal Error",
             detail="Supabase persistence is required for authentication.",
         )
-    _enforce_auth_attempt_limit(request, action="login", email=body.email)
+    is_read = password_is_read(body.password)
+    attempt = _enforce_auth_attempt_limit(
+        request, action="login", email=body.email if is_read else None
+    )
+    if not is_read:
+        raise _login_auth_problem(request)
     allowed = permanent_account_access_allowed(
         api_state.supabase_gateway, body.email, business_access()
     )
@@ -349,7 +357,8 @@ def login(request: Request, body: LoginRequest) -> JSONResponse:
             password=body.password,
             captcha_token=body.captcha_token,
         )
-    except CaptchaVerificationError:
+    except BrowserCheckRefused:
+        _AUTH_ATTEMPT_LIMITER.give_back(attempt, _email_key("login", body.email))
         raise _login_auth_problem(request) from None
     except Exception:
         raise _login_auth_problem(request) from None
