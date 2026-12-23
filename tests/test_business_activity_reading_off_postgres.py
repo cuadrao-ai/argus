@@ -280,9 +280,9 @@ def _nodes(plan: dict) -> list[dict]:
     return [plan] + [node for child in plan.get("Plans", ()) for node in _nodes(child)]
 
 
-def test_a_long_history_costs_the_turn_offs_nothing(people, business, switch):
-    """The turn-offs read only this Business's few consents and commands, each
-    once, however long its ledger is."""
+def test_a_long_history_adds_no_work_to_the_turn_offs(people, business, switch):
+    """The turn-offs read only this Business's few consents and commands,
+    however long its ledger is, and the ledger is still read once."""
 
     for _ in range(3):
         switch("owner", True)
