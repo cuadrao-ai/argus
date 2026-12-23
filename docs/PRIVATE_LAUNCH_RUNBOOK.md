@@ -996,6 +996,36 @@ profiles.
 Set `CUADRAO_OPS_TOKEN` manually in Render for `cuadrao-api`; it is intentionally
 `sync: false`. Keep `CUADRAO_OPS_TOKEN` out of frontend environment variables.
 
+### WhatsApp key
+
+Staging and production share one WhatsApp key (`CUADRAO_WHATSAPP_ACCESS_TOKEN`).
+It lasts 60 days. Meta is the only owner of the end date, so no setting, file or
+table repeats it.
+
+Each API process asks Meta about the key when it starts and then every hour. It
+does this only while WhatsApp intake is on and the API holds its WhatsApp
+credentials and `CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`. The support address gets
+one email per environment when 14, 7, 3, 2 and 1 days are left, and one each UTC
+day while Meta rejects the key. A day on which the API is off sends nothing, and
+the next listed day still does. A key without an end date sends nothing.
+
+To renew the key:
+
+1. Create a new 60-day key in Meta.
+2. Replace `CUADRAO_WHATSAPP_ACCESS_TOKEN` in the API and the worker of staging
+   and production.
+3. Redeploy all four services. Each API logs `WhatsApp key check: ends` with the
+   new date.
+
+Read the API log to see what the check last found:
+
+- `WhatsApp key check: ends <date>`, `no end date` or `rejected`: Meta answered.
+- `WhatsApp key check got no answer: <reason>`: a timeout, a server error, a
+  limit or an unknown answer. It sends no email, and the next hour asks again.
+- `WhatsApp key notice failed: <error type>`: usually the email did not go out.
+  The next hour tries again.
+- `WhatsApp key notice did not start; missing: <name>`: set that value.
+
 ## Operator-Run Maintenance
 
 Account deletion and search repair are operator-run one-off jobs on the existing API build.

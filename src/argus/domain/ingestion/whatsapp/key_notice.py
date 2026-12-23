@@ -1,0 +1,176 @@
+"""When the WhatsApp key ends, as Meta reports it, and the mail that says so.
+
+A key may inspect any key of its own app, so it asks about itself. Once it has
+ended it can no longer ask, and Meta answers with an access token error.
+https://developers.facebook.com/docs/graph-api/reference/debug_token/
+https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/manage-accounts
+"""
+
+from __future__ import annotations
+
+import html
+import math
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+import httpx
+from loguru import logger
+
+from argus.domain.ingestion.whatsapp.config import WhatsAppSettings
+from argus.domain.ingestion.whatsapp.media import (
+    GRAPH_HOST,
+    graph_error,
+    safe_graph_log_value,
+)
+from argus.domain.resend_email import SUPPORT_EMAIL_ADDRESS, send_resend_email
+
+# Each day here is mailed only while that many days are left. The mail provider
+# remembers an idempotency key for 24 hours, so a restart cannot repeat a mail.
+# https://resend.com/docs/dashboard/emails/idempotency-keys
+_NOTICE_DAYS = frozenset({14, 7, 3, 2, 1})
+# https://developers.facebook.com/docs/graph-api/guides/error-handling
+# https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
+_REJECTED_CODES = frozenset({"0", "102", "190"})
+_TIMEOUT = httpx.Timeout(10.0)
+
+
+@dataclass(frozen=True)
+class Accepted:
+    ends_at: datetime | None
+
+    def __str__(self) -> str:
+        return (
+            f"ends {self.ends_at:%Y-%m-%d %H:%M} UTC" if self.ends_at else "no end date"
+        )
+
+
+@dataclass(frozen=True)
+class Rejected:
+    def __str__(self) -> str:
+        return "rejected"
+
+
+@dataclass(frozen=True)
+class Unread:
+    reason: str
+
+
+@dataclass(frozen=True)
+class KeyNotice:
+    idempotency_key: str
+    subject: str
+    plain_text: str
+
+
+def inspect_key(
+    client: httpx.Client, *, access_token: str, graph_api_version: str
+) -> Accepted | Rejected | Unread:
+    try:
+        response = client.get(
+            f"https://{GRAPH_HOST}/{graph_api_version}/debug_token",
+            params={"input_token": access_token},
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=_TIMEOUT,
+            follow_redirects=False,
+        )
+    except httpx.HTTPError as exc:
+        return Unread(type(exc).__name__)
+    code = graph_error(response).get("code")
+    if response.status_code < 500 and code in _REJECTED_CODES:
+        return Rejected()
+    if response.status_code != 200:
+        return Unread(
+            f"status {response.status_code},"
+            f" code {safe_graph_log_value('graph_code', code)}"
+        )
+    try:
+        data = response.json()["data"]
+        if data["is_valid"] is False:
+            return Rejected()
+        ends_at = data["expires_at"]
+        # Zero is a key without an end date.
+        if ends_at == 0:
+            return Accepted(None)
+        return Accepted(datetime.fromtimestamp(ends_at, timezone.utc))
+    except (ValueError, KeyError, TypeError, OverflowError, OSError):
+        return Unread("payload")
+
+
+def due_notice(
+    answer: Accepted | Rejected, *, environment: str, now: datetime
+) -> KeyNotice | None:
+    """The mail this answer calls for now. Equal keys carry equal mails."""
+
+    if isinstance(answer, Rejected):
+        return _notice(
+            f"rejected/{now:%Y-%m-%d}",
+            environment,
+            "Meta rejects the key",
+            "Meta rejects the WhatsApp key.",
+        )
+    if answer.ends_at is not None:
+        days = math.ceil((answer.ends_at - now) / timedelta(days=1))
+        if days in _NOTICE_DAYS:
+            left = f"{days} {'day' if days == 1 else 'days'}"
+            return _notice(
+                f"{answer.ends_at:%Y%m%dT%H%M%S}/{days}",
+                environment,
+                f"{left} left",
+                f"The WhatsApp key ends within {left},"
+                f" on {answer.ends_at:%Y-%m-%d at %H:%M} UTC.",
+            )
+    return None
+
+
+def _notice(occasion: str, environment: str, summary: str, lead: str) -> KeyNotice:
+    return KeyNotice(
+        idempotency_key=f"whatsapp-key/{environment}/{occasion}",
+        subject=f"WhatsApp key: {summary} ({environment})",
+        plain_text="\n".join(
+            (
+                lead,
+                "",
+                f"Environment: {environment}",
+                "Staging and production share one key, so this affects both.",
+                "",
+                "What to do:",
+                "1. Create a new 60-day key in Meta.",
+                "2. Replace CUADRAO_WHATSAPP_ACCESS_TOKEN in the API and the worker"
+                " of both environments.",
+                "3. Redeploy all four services.",
+            )
+        ),
+    )
+
+
+def check_key(
+    client: httpx.Client,
+    settings: WhatsAppSettings,
+    *,
+    environment: str,
+    now: datetime,
+    last_sent: str | None,
+) -> str | None:
+    """Ask once, mail what is due, and return the last notice that was sent."""
+
+    answer = inspect_key(
+        client,
+        access_token=settings.access_token.get_secret_value(),
+        graph_api_version=settings.graph_api_version,
+    )
+    if isinstance(answer, Unread):
+        logger.warning(f"WhatsApp key check got no answer: {answer.reason}")
+        return last_sent
+    logger.info(f"WhatsApp key check: {answer}")
+    notice = due_notice(answer, environment=environment, now=now)
+    if notice is None or notice.idempotency_key == last_sent:
+        return last_sent
+    send_resend_email(
+        recipient=SUPPORT_EMAIL_ADDRESS,
+        subject=notice.subject,
+        plain_text=notice.plain_text,
+        html=f"<pre>{html.escape(notice.plain_text)}</pre>",
+        idempotency_key=notice.idempotency_key,
+    )
+    logger.info(f"WhatsApp key notice sent: {notice.subject}")
+    return notice.idempotency_key
