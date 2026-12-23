@@ -207,7 +207,7 @@ def test_producer_child_has_resource_limits_and_no_provider_key(monkeypatch):
         "_IMAGE_REBUILD",
         """
 import os, resource, sys
-assert resource.getrlimit(resource.RLIMIT_CPU) == (20, 20)
+assert resource.getrlimit(resource.RLIMIT_CPU)[0] == 8
 assert resource.getrlimit(resource.RLIMIT_FSIZE) == (10485760, 10485760)
 if sys.platform == "linux":
     assert resource.getrlimit(resource.RLIMIT_AS) == (536870912, 536870912)

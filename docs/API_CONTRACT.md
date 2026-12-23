@@ -5189,8 +5189,9 @@ accept path recorded.
   at most six stored files at once for one person across this route, `/preview`
   and the held-file preview; the next one waits its turn without an error. An
   unread image that cannot be rebuilt keeps that answer as a failed read does
-  (`needs_attention` and its `error_code`) and is not tried again; a server
-  fault or a timeout is not kept.
+  (`needs_attention` and its `error_code`) and is not tried again. An image that
+  uses all the CPU time a rebuild gets is such an image (`invalid_document`). A
+  server fault or a rebuild that ran out of elapsed time is not kept.
   These rules also apply to previews and export attachments.
   Responses use attachment, `no-store` and `nosniff` headers after existing
   authorization checks. Missing or unreadable image copies return 422

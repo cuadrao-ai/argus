@@ -118,13 +118,9 @@ async def test_image_extraction_reuses_one_copy_and_preserves_original_identity(
     assert decode.call_count == 1
 
 
-@pytest.mark.asyncio
-async def test_a_photo_whose_read_a_server_fault_stopped_is_read_on_the_next_take(
-    rig, monkeypatch  # noqa: F811
-):
-    from argus.domain.ingestion.documents.jobs import PreparationJobs, run_attempt
+async def queued_photo(service, extractor):
+    from argus.domain.ingestion.documents.jobs import PreparationJobs
 
-    service, _, extractor, _ = rig
     extractor.prepare.side_effect = lambda content, media_type, **kwargs: PreparedDocument(
         1, (kwargs["rebuilt_image"],)
     )
@@ -139,17 +135,46 @@ async def test_a_photo_whose_read_a_server_fault_stopped_is_read_on_the_next_tak
     key = dict(user_id="owner", connection_id=saved.connection_id)
     jobs = PreparationJobs(service)
     jobs.start(**key)
+    return jobs, key
+
+
+async def take(service, key):
+    from argus.domain.ingestion.documents.jobs import run_attempt
+
+    attempt = service.store.job(**key).attempt_id
+    return await run_attempt(service, key["connection_id"], attempt)
+
+
+@pytest.mark.asyncio
+async def test_a_photo_whose_read_a_server_fault_stopped_is_read_on_the_next_take(
+    rig, monkeypatch  # noqa: F811
+):
+    service, _, extractor, _ = rig
+    jobs, key = await queued_photo(service, extractor)
     with monkeypatch.context() as patch:
         patch.setattr(rebuilt, "_IMAGE_REBUILD", "import sys; sys.exit(14)")
-        await run_attempt(
-            service, saved.connection_id, service.store.job(**key).attempt_id
-        )
-    assert jobs.sweep().redispatched == [saved.connection_id]
-    outcome = await run_attempt(
-        service, saved.connection_id, service.store.job(**key).attempt_id
-    )
-    assert outcome == "prepared"
+        await take(service, key)
+    assert jobs.sweep().redispatched == [key["connection_id"]]
+    assert await take(service, key) == "prepared"
     assert service.store.draft(**key).status == "review_ready"
+
+
+@pytest.mark.asyncio
+async def test_a_photo_that_used_all_its_cpu_time_is_not_read_again(
+    rig, monkeypatch  # noqa: F811
+):
+    service, _, extractor, _ = rig
+    jobs, key = await queued_photo(service, extractor)
+    monkeypatch.setattr(
+        rebuilt,
+        "_IMAGE_REBUILD",
+        "import os, signal; os.kill(os.getpid(), signal.SIGXCPU)",
+    )
+    assert await take(service, key) == "invalid_document"
+    assert jobs.sweep().redispatched == []
+    kept = service.store.draft(**key)
+    assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
+    extractor.extract.assert_not_awaited()
 
 
 @pytest.mark.asyncio

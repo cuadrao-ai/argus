@@ -241,12 +241,22 @@ async def test_a_resent_image_previews_the_first_files_copy(rig, previews):
 
 
 @pytest.mark.asyncio
-async def test_a_held_image_that_cannot_be_rebuilt_is_judged_once(rig, previews):
+@pytest.mark.parametrize("cause", ["cut-short", "cpu-time"])
+async def test_a_held_image_that_cannot_be_rebuilt_is_judged_once(
+    rig, previews, monkeypatch, cause
+):
+    from argus.domain.ingestion.documents import rebuilt
+
     from tests.ingestion.whatsapp_support import RECEIPT_PNG
 
     service, _, _ = rig
     hold, preview, started = previews
-    row = await hold(RECEIPT_PNG[: len(RECEIPT_PNG) // 2])
+    if cause == "cut-short":
+        row = await hold(RECEIPT_PNG[: len(RECEIPT_PNG) // 2])
+    else:
+        row = await hold(RECEIPT_PNG)
+        used_up = "import os, signal; os.kill(os.getpid(), signal.SIGXCPU)"
+        monkeypatch.setattr(rebuilt, "_IMAGE_REBUILD", used_up)
     refused = [preview(row) for _ in range(3)]
     assert [answer.status_code for answer in refused] == [422] * 3
     assert {answer.json()["detail"]["code"] for answer in refused} == {"invalid_document"}
@@ -273,6 +283,25 @@ async def test_a_resent_image_that_cannot_be_rebuilt_says_so_too(rig, previews):
         assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
     waiting = held_files(service.store).waiting_for_user("owner")
     assert {item.held.reason for item in waiting} == {"read_failed"}
+
+
+@pytest.mark.asyncio
+async def test_a_refused_held_preview_never_takes_a_turn(rig, previews, monkeypatch):
+    from argus.api.routers import whatsapp
+
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+
+    hold, preview, _ = previews
+    row = await hold(RECEIPT_PNG)
+    # The surface is off: the check the route already had refuses first.
+    del preview.app.dependency_overrides[whatsapp.require_whatsapp_sender]
+    monkeypatch.setattr(
+        whatsapp,
+        "opening_turn",
+        lambda person: pytest.fail("a refused request took a turn"),
+        raising=False,
+    )
+    assert preview(row).status_code == 404
 
 
 @pytest.mark.asyncio

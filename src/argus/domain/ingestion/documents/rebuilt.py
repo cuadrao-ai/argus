@@ -14,6 +14,7 @@ import time
 from concurrent.futures import Future
 from datetime import datetime, timezone
 from pathlib import Path
+from signal import SIGXCPU
 from typing import TYPE_CHECKING
 
 import psutil
@@ -36,6 +37,14 @@ MEMORY_LIMIT_BYTES = 536_870_912
 # Linux holds the child to its address limit, so the parent's reading judges
 # nothing there: around the child's start it can be the parent's own memory.
 ADDRESS_LIMIT_HOLDS = sys.platform == "linux"
+# CPU time is the file's own cost. A good photo needs far less, so reaching the
+# limit judges the file.
+IMAGE_CPU_SECONDS = 8
+# Elapsed time is this server's load, so it judges nothing. Two rebuilds that
+# share half a CPU still reach the CPU limit first.
+IMAGE_WALL_SECONDS = 5 * IMAGE_CPU_SECONDS
+# A document tool's limit, on CPU time and on elapsed time.
+TOOL_SECONDS = 20
 # Images this process rebuilds at once. The next one waits its turn.
 REBUILDS_AT_ONCE = 2
 _rebuilds = threading.BoundedSemaphore(REBUILDS_AT_ONCE)
@@ -52,9 +61,12 @@ if sys.platform == "linux":
             score.write("1000")
     except OSError:
         pass
-resource.setrlimit(resource.RLIMIT_CPU, (20, 20))
+# With equal limits Linux sends a plain kill, never the CPU signal.
+cpu = int(sys.argv[1])
+resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 resource.setrlimit(resource.RLIMIT_FSIZE, (10485760, 10485760))
-os.execvp(sys.argv[1], sys.argv[1:])
+os.execvp(sys.argv[2], sys.argv[2:])
 """
 
 
@@ -112,6 +124,7 @@ except Exception:
 """
 # The child's verdicts on a file. It ended on any other code without one.
 _IMAGE_EXIT_CODES = {
+    -SIGXCPU: ("invalid_document", "cpu"),
     10: ("invalid_document", "pixels"),
     11: ("invalid_document", "format"),
     12: ("unsupported_image_frames", "frames"),
@@ -296,16 +309,19 @@ def _interrupted(reason: str) -> DocumentExtractionError:
 def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     if not shutil.which(args[0]):
         raise DocumentExtractionError("document_tools_unavailable")
+    cpu_seconds, wall_seconds = (
+        (IMAGE_CPU_SECONDS, IMAGE_WALL_SECONDS) if image else (TOOL_SECONDS, TOOL_SECONDS)
+    )
     try:
         with subprocess.Popen(
-            [sys.executable, "-c", _RESOURCE_WRAPPER, *args],
+            [sys.executable, "-c", _RESOURCE_WRAPPER, str(cpu_seconds), *args],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env={"PATH": os.environ.get("PATH", ""), "LC_ALL": "C"},
         ) as process:
             assert process.stdout is not None
             monitored = psutil.Process(process.pid)
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + wall_seconds
             size = 0
             rss_bytes = None
             rejection_path = "parent_check"
@@ -335,21 +351,20 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
                         target.write(chunk)
                 returncode = process.wait(timeout=max(0.01, deadline - time.monotonic()))
                 rejection_path = "child_exit_code"
-                if returncode < 0 or (image and returncode not in (0, *_IMAGE_EXIT_CODES)):
-                    # Killed by the kernel or the host, or stopped by the system,
-                    # so the file was never judged: the read can try again.
-                    error = _interrupted("killed" if returncode < 0 else "system")
+                if returncode:
+                    if image:
+                        verdict = _IMAGE_EXIT_CODES.get(returncode)
+                    else:
+                        verdict = ("invalid_document", "format") if returncode > 0 else None
+                    if verdict is None:
+                        # Killed by the kernel or the host, or stopped by the system,
+                        # so the file was never judged: the read can try again.
+                        error = _interrupted("killed" if returncode < 0 else "system")
+                    else:
+                        error = DocumentExtractionError(verdict[0])
+                        error.metadata["reason"] = verdict[1]
                     if returncode < 0:
                         error.metadata["signal"] = -returncode
-                    raise error
-                if returncode:
-                    code, reason = (
-                        _IMAGE_EXIT_CODES[returncode]
-                        if image
-                        else ("invalid_document", "format")
-                    )
-                    error = DocumentExtractionError(code)
-                    error.metadata["reason"] = reason
                     raise error
             except DocumentExtractionError as error:
                 # Capture the check, before cleanup can kill a still-running child.

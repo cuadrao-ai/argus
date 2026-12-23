@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
@@ -17,11 +15,9 @@ from argus.api.dependencies import problem
 from argus.api.documents import (
     DOCUMENT_BODY_BYTES,
     SOURCE_MEDIA_TYPES,
-    IngestionContext,
     document_filename,
+    document_limits,
     read_document_upload,
-    require_document_context,
-    require_ingestion_context,
     require_saved_documents,
 )
 from argus.domain.business.annotations import EditCurrentNote, NoteResult, edit_note
@@ -96,17 +92,6 @@ def _preparer(context: DraftContext, draft_id: UUID) -> ActionContext:
     return actor
 
 
-async def _upload_slot(
-    request: Request,
-    documents: Annotated[DocumentsService, Depends(require_saved_documents)],
-    context: Annotated[IngestionContext, Depends(require_ingestion_context)],
-) -> AsyncIterator[DocumentsService]:
-    """The upload limits of ``DOCUMENT_CONTEXT``, without its reading switch."""
-
-    async with asynccontextmanager(require_document_context)(request, documents, context):
-        yield documents
-
-
 @router.post(
     "/drafts/{draft_id}/supporting-files",
     response_model=SupportingResponse,
@@ -134,41 +119,42 @@ async def upload_supporting_file(
     context: Context,
     key: Key,
     version: Version,
-    documents: Annotated[DocumentsService, Depends(_upload_slot, scope="function")],
+    documents: Annotated[DocumentsService, Depends(require_saved_documents)],
     filename: Annotated[str | None, Header(alias="X-Document-Filename")] = None,
 ) -> SupportingResponse:
-    actor = await asyncio.to_thread(
-        _run, request, response, lambda: _preparer(context, draft_id)
-    )
-    media_type, content = await read_document_upload(request)
-
-    def append() -> SupportingResult:
-        return append_file(
-            context.service.authority,
-            documents,
-            actor,
-            draft_id,
-            version,
-            document_filename(filename),
-            media_type,
-            content,
-            key,
+    with document_limits(request, str(context.actor_id)):
+        actor = await asyncio.to_thread(
+            _run, request, response, lambda: _preparer(context, draft_id)
         )
+        media_type, content = await read_document_upload(request)
 
-    try:
-        result = await documents.capture(lambda: _run(request, response, append))
-    except (DocumentServiceError, DocumentExtractionError) as error:
-        raise problem(
-            request,
-            status_code=503 if getattr(error, "retryable", False) else 422,
-            code=error.code,
-            title="Supporting file unavailable",
-            detail=error.code,
-            headers={"Cache-Control": "no-store"},
-        ) from None
-    dossier = await asyncio.to_thread(
-        _run, request, response, lambda: _dossier(context, actor, draft_id)
-    )
+        def append() -> SupportingResult:
+            return append_file(
+                context.service.authority,
+                documents,
+                actor,
+                draft_id,
+                version,
+                document_filename(filename),
+                media_type,
+                content,
+                key,
+            )
+
+        try:
+            result = await documents.capture(lambda: _run(request, response, append))
+        except (DocumentServiceError, DocumentExtractionError) as error:
+            raise problem(
+                request,
+                status_code=503 if getattr(error, "retryable", False) else 422,
+                code=error.code,
+                title="Supporting file unavailable",
+                detail=error.code,
+                headers={"Cache-Control": "no-store"},
+            ) from None
+        dossier = await asyncio.to_thread(
+            _run, request, response, lambda: _dossier(context, actor, draft_id)
+        )
     return SupportingResponse(result=result, dossier=dossier)
 
 

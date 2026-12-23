@@ -1,4 +1,5 @@
 import io
+import signal
 import struct
 import sys
 import threading
@@ -23,6 +24,16 @@ def png(width=24, height=16, *, frames=1):
         options = {"save_all": True, "append_images": [Image.new("RGB", image.size)]}
     image.save(output, format="PNG", **options)
     return output.getvalue()
+
+
+def repeated_scans(repeats, side=1600):
+    """A small progressive JPEG that repeats its last scan, so that reading it
+    takes as long as ``repeats`` says."""
+    output = io.BytesIO()
+    Image.new("L", (side, side), 128).save(output, format="JPEG", progressive=True)
+    content = output.getvalue()
+    last = content[content.rindex(b"\xff\xda") : -2]
+    return content[:-2] + last * repeats + content[-2:]
 
 
 def oversized_png(width, height):
@@ -124,7 +135,9 @@ def test_child_has_cpu_memory_file_limits_and_no_provider_environment(monkeypatc
         "_IMAGE_REBUILD",
         """
 import os, resource, sys
-assert resource.getrlimit(resource.RLIMIT_CPU) == (20, 20)
+soft, hard = resource.getrlimit(resource.RLIMIT_CPU)
+assert soft == 8 and hard > soft
+assert resource.getrlimit(resource.RLIMIT_CORE) == (0, 0)
 assert resource.getrlimit(resource.RLIMIT_FSIZE) == (10485760, 10485760)
 if sys.platform == "linux":
     assert resource.getrlimit(resource.RLIMIT_AS) == (536870912, 536870912)
@@ -133,6 +146,41 @@ sys.stdout.write("1")
 """,
     )
     assert rebuilt.image_pixels(png(), "image/png") == 1
+
+
+def test_the_document_tools_keep_their_own_cpu_limit(tmp_path):
+    output = tmp_path / "limit"
+    limit = "import resource; print(resource.getrlimit(resource.RLIMIT_CPU)[0])"
+    rebuilt.run_capped([sys.executable, "-c", limit], output)
+    assert output.read_text() == "20\n"
+
+
+def test_an_image_that_uses_all_its_cpu_time_is_judged(monkeypatch):
+    """The CPU limit is the file's own cost, so it is a verdict. The kernel's
+    signal must arrive as itself on every platform, not as a plain kill."""
+    monkeypatch.setattr(rebuilt, "IMAGE_CPU_SECONDS", 1, raising=False)
+    with pytest.raises(DocumentExtractionError) as failure:
+        rebuilt.rebuild_image(repeated_scans(4000), "image/jpeg")
+    assert failure.value.code == "invalid_document"
+    assert failure.value.retryable is False
+    assert failure.value.metadata["signal"] == signal.SIGXCPU
+    assert rebuilt.judged_the_file(failure.value)
+
+
+def test_a_file_reaches_its_cpu_limit_before_a_busy_server_gives_up():
+    # Two rebuilds share the half CPU of the smallest service.
+    shares = rebuilt.REBUILDS_AT_ONCE / 0.5
+    assert rebuilt.IMAGE_WALL_SECONDS > rebuilt.IMAGE_CPU_SECONDS * shares
+
+
+def test_an_ordinary_progressive_photo_is_rebuilt():
+    photo = io.BytesIO()
+    Image.linear_gradient("L").resize((4032, 3024)).convert("RGB").save(
+        photo, format="JPEG", progressive=True, quality=92
+    )
+    copy = rebuilt.rebuild_image(photo.getvalue(), "image/jpeg")
+    with Image.open(io.BytesIO(copy)) as image:
+        assert image.size == (1600, 1200)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux OOM killer only")
@@ -300,7 +348,7 @@ def test_resource_failure_kills_child_and_emits_alert(monkeypatch, reason):
             ),
         )
     else:
-        clock = iter([0.0, 21.0])
+        clock = iter([0.0, 41.0])
         monkeypatch.setattr(
             rebuilt, "time", SimpleNamespace(monotonic=lambda: next(clock))
         )

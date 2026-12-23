@@ -1,7 +1,6 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -12,7 +11,6 @@ from argus.api.business_drafts import DraftContext, require_drafts
 from argus.api.documents import (
     _in_flight,
     _minute,
-    require_ingestion_context,
     require_saved_documents,
 )
 from argus.domain.business.annotations import NoteResult
@@ -236,9 +234,6 @@ def _upload_app(owner: UUID, view: BusinessDossier, *, captures: int) -> FastAPI
     app = _app(owner, view.space_id, view)
     documents = DocumentsService(Mock(), Mock(), Mock(), captures_at_once=captures)
     app.dependency_overrides[require_saved_documents] = lambda: documents
-    app.dependency_overrides[require_ingestion_context] = lambda: SimpleNamespace(
-        user_id=str(owner)
-    )
     return app
 
 
@@ -275,6 +270,29 @@ def test_supporting_files_share_the_upload_limits_of_receipts(appends) -> None:
         assert extra.json()["detail"]["code"] == "document_rate_limited"
         assert extra.headers["Retry-After"] == "1"
         assert client.post(path, content=b"%PDF-", headers=UPLOAD).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("missing", "status"),
+    [("Idempotency-Key", 422), ("X-Draft-Version", 422), ("documents", 404)],
+)
+def test_a_refused_supporting_file_request_takes_no_upload_slot(
+    appends, monkeypatch, missing, status
+) -> None:
+    owner, view = uuid4(), _view(uuid4())
+    monkeypatch.setattr(
+        _in_flight, "take", lambda *_, **__: pytest.fail("a refused request took a slot")
+    )
+    app = _upload_app(owner, view, captures=1)
+    if missing == "documents":
+        del app.dependency_overrides[require_saved_documents]
+        monkeypatch.setattr("argus.api.documents.documents_service", lambda: None)
+    headers = {name: value for name, value in UPLOAD.items() if name != missing}
+    with TestClient(app) as client:
+        answer = client.post(
+            f"/drafts/{view.draft_id}/supporting-files", content=b"%PDF-", headers=headers
+        )
+    assert answer.status_code == status, answer.text
 
 
 def test_a_supporting_file_waits_for_a_capture_slot_without_an_error(appends) -> None:

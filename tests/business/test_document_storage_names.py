@@ -524,6 +524,54 @@ def test_an_image_that_cannot_be_rebuilt_keeps_the_verdict_of_a_read(
     assert connection.lease_until is None
 
 
+def test_an_image_that_uses_all_its_cpu_time_is_judged_once(
+    storage_rig, rebuilds, monkeypatch
+):
+    from argus.domain.ingestion.documents import rebuilt
+    from argus.domain.ingestion.documents.models import DocumentExtractionError
+
+    store, _, owner, capture, _ = storage_rig
+    draft = capture(content=receipt_png())
+    key = dict(user_id=owner, connection_id=draft.connection_id)
+    # What the kernel sends a child at its CPU limit.
+    monkeypatch.setattr(
+        rebuilt,
+        "_IMAGE_REBUILD",
+        "import os, signal; os.kill(os.getpid(), signal.SIGXCPU)",
+    )
+    for _ in range(2):
+        with pytest.raises(DocumentExtractionError, match="invalid_document"):
+            rebuilt.ensure_rebuilt_image(store=store, **key)
+    assert len(rebuilds) == 1
+    kept = store.draft(**key)
+    assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
+
+
+@pytest.mark.parametrize(
+    "code", ["document_preparation_interrupted", "document_preparation_timeout"]
+)
+def test_a_file_whose_read_failed_for_now_is_judged_once(storage_rig, rebuilds, code):
+    from argus.domain.ingestion.documents import rebuilt
+    from argus.domain.ingestion.documents.models import DocumentExtractionError
+
+    store, _, owner, capture, _ = storage_rig
+    draft = capture(content=b"not an image")
+    key = dict(user_id=owner, connection_id=draft.connection_id)
+    failed = draft.model_copy(
+        update={
+            "status": "needs_attention",
+            "error_code": code,
+            "version": draft.version + 1,
+        }
+    )
+    assert store.update(user_id=owner, draft=failed, expected_version=draft.version)
+    for _ in range(2):
+        with pytest.raises(DocumentExtractionError, match="invalid_document"):
+            rebuilt.ensure_rebuilt_image(store=store, **key)
+    assert len(rebuilds) == 1
+    assert store.draft(**key).error_code == "invalid_document"
+
+
 def test_the_verdict_on_a_file_a_read_holds_is_that_reads(storage_rig):
     from datetime import datetime, timezone
 
@@ -565,11 +613,8 @@ def test_a_server_fault_is_never_kept_as_the_images_verdict(storage_rig, monkeyp
             "import os, signal; os.kill(os.getpid(), signal.SIGKILL)",
             "document_preparation_interrupted",
         ),
-        (
-            "rebuild_image",
-            DocumentExtractionError("document_preparation_timeout", True),
-            "document_preparation_timeout",
-        ),
+        # This server ran out of time: it says nothing about the file.
+        ("IMAGE_WALL_SECONDS", 0, "document_preparation_timeout"),
     ]
     for name, fault, code in faults:
         with monkeypatch.context() as patch:
@@ -586,9 +631,7 @@ def test_a_server_fault_is_never_kept_as_the_images_verdict(storage_rig, monkeyp
     assert rebuilt.ensure_rebuilt_image(store=store, **key)[0] == "image/jpeg"
 
 
-@pytest.mark.parametrize(
-    "status", ["queued", "preparing", "review_ready", "needs_attention", "dismissed"]
-)
+@pytest.mark.parametrize("status", ["queued", "preparing", "review_ready", "dismissed"])
 def test_a_failed_preview_leaves_the_state_of_a_read_alone(storage_rig, status):
     from argus.domain.ingestion.documents import rebuilt
     from argus.domain.ingestion.documents.models import DocumentExtractionError
@@ -601,6 +644,37 @@ def test_a_failed_preview_leaves_the_state_of_a_read_alone(storage_rig, status):
     with pytest.raises(DocumentExtractionError, match="invalid_document"):
         rebuilt.ensure_rebuilt_image(store=store, **key)
     assert store.draft(**key) == settled
+
+
+def test_a_failed_preview_leaves_what_a_finished_read_found(storage_rig):
+    from datetime import datetime, timezone
+
+    from argus.domain.ingestion.documents import rebuilt
+    from argus.domain.ingestion.documents.models import (
+        DocumentExtractionError,
+        ExtractionBatch,
+    )
+
+    store, _, owner, capture, _ = storage_rig
+    draft = capture(content=b"not an image")
+    key = dict(user_id=owner, connection_id=draft.connection_id)
+    held = dict(
+        connection_id=draft.connection_id, holder="reader", now=datetime.now(timezone.utc)
+    )
+    assert connections(store).lease(**held)
+    assert store.save(user_id=owner, **held, batch=ExtractionBatch(candidates=()))
+    connections(store).release(connection_id=draft.connection_id, holder="reader")
+    found = draft.model_copy(
+        update={
+            "status": "needs_attention",
+            "error_code": "unreadable_document",
+            "version": draft.version + 1,
+        }
+    )
+    assert store.update(user_id=owner, draft=found, expected_version=draft.version)
+    with pytest.raises(DocumentExtractionError, match="invalid_document"):
+        rebuilt.ensure_rebuilt_image(store=store, **key)
+    assert store.draft(**key) == found
 
 
 def test_a_stored_copy_is_served_whatever_the_read_said(storage_rig, rebuilds):

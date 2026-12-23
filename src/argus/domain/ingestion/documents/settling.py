@@ -92,8 +92,9 @@ def settle_failed_read(
 def settle_unread_file(
     store: DocumentStore, *, user_id: str, draft: DocumentDraft, code: str, now: datetime
 ) -> None:
-    """Settle a saved file as a read that ended on ``code`` does. One a read
-    holds, or already settled, stays as that read or the person left it."""
+    """Settle a file nothing has read as a read that ended on ``code`` does. One
+    a read holds or waits for, or already finished, stays as that read or the
+    person left it."""
     files = held_files(store)
     connections = (
         store.connections
@@ -107,8 +108,13 @@ def settle_unread_file(
         current = store.draft(user_id=user_id, connection_id=connection_id)
         if (
             current is not None
-            and current.status == "saved"
             and current.sha256 == draft.sha256
+            and (
+                current.status == "saved"
+                # Its last read failed for now, before it had an answer.
+                or current.status == "needs_attention"
+                and store.get(user_id=user_id, connection_id=connection_id) is None
+            )
         ):
             settle_failed_read(
                 store,

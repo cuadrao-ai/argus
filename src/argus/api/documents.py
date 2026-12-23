@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Collection
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Collection, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from typing import NoReturn
 from urllib.parse import unquote
@@ -200,6 +200,28 @@ def _wait_problem(request: Request, retry_after: int) -> HTTPException:
     )
 
 
+@contextmanager
+def document_limits(request: Request, person_id: str) -> Iterator[None]:
+    """A person's limits on this request. Its in-flight slot is held until the
+    block ends."""
+
+    scope = _minute_scope(request.url.path)
+    settings = load_document_extraction_settings()
+    key = f"{person_id}:{scope}"
+    gated = scope == "upload"
+    if gated and not _in_flight.take(key, limit=settings.uploads_in_flight):
+        raise _wait_problem(request, 1)
+    try:
+        limit = settings.uploads_per_minute if gated else _PREPARE_PER_MINUTE
+        retry = _minute.record_or_retry_after(keys=(key,), limit=limit, window_seconds=60)
+        if retry is not None:
+            raise _wait_problem(request, retry)
+        yield
+    finally:
+        if gated:
+            _in_flight.release(key)
+
+
 async def require_document_context(
     request: Request,
     service: DocumentsService = Depends(require_document_surface),  # noqa: B008
@@ -211,21 +233,8 @@ async def require_document_context(
     if request.method != "POST":
         yield DocumentContext(service, context.user_id)
         return
-    scope = _minute_scope(request.url.path)
-    settings = load_document_extraction_settings()
-    key = f"{context.user_id}:{scope}"
-    gated = scope == "upload"
-    if gated and not _in_flight.take(key, limit=settings.uploads_in_flight):
-        raise _wait_problem(request, 1)
-    try:
-        limit = settings.uploads_per_minute if gated else _PREPARE_PER_MINUTE
-        retry = _minute.record_or_retry_after(keys=(key,), limit=limit, window_seconds=60)
-        if retry is not None:
-            raise _wait_problem(request, retry)
+    with document_limits(request, context.user_id):
         yield DocumentContext(service, context.user_id)
-    finally:
-        if gated:
-            _in_flight.release(key)
 
 
 # The slot guards the handler's own work. FastAPI's default dependency scope
@@ -238,22 +247,11 @@ DOCUMENT_CONTEXT = Depends(require_document_context, scope="function")
 @asynccontextmanager
 async def opening_turn(person_id: str) -> AsyncIterator[None]:
     """One of a person's turns to open a stored file. The rest wait on the event
-    loop, so however many they open, other requests keep their threads."""
+    loop, so however many they open, other requests keep their threads. The
+    caller has passed the route's own checks."""
 
     async with _openings.setdefault(person_id, asyncio.Semaphore(OPENINGS_AT_ONCE)):
         yield
-
-
-async def _receipt_turn(
-    context: IngestionContext = Depends(require_ingestion_context),  # noqa: B008
-) -> AsyncIterator[None]:
-    async with opening_turn(context.user_id):
-        yield
-
-
-# The function scope ends a turn when the handler returns, not when a slow
-# connection has the bytes.
-RECEIPT_TURN = Depends(_receipt_turn, scope="function")
 
 
 def require_upload_media_type(

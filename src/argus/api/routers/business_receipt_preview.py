@@ -5,14 +5,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 
 from argus.api.business import (
+    BusinessContext,
     MembershipRoute,
     grant_not_live_problem,
     require_business,
     require_business_surface,
 )
-from argus.api.documents import RECEIPT_TURN, require_saved_documents
+from argus.api.documents import require_saved_documents
 from argus.api.ingestion import IngestionContext, require_ingestion_context
-from argus.api.routers.business import _problem
+from argus.api.routers.business import RECEIPT_TURN, _problem
 from argus.domain.business.receipt_preview import RECEIPT_PREVIEW_TYPES
 from argus.domain.ingestion.documents.service import DocumentsService
 
@@ -48,8 +49,8 @@ def preview_receipt(
     receipt_id: str,
     documents: Annotated[DocumentsService, Depends(require_saved_documents)],
     actor: Annotated[IngestionContext, Depends(require_ingestion_context)],
+    context: Annotated[BusinessContext, Depends(require_business)],
 ) -> Response:
-    context = require_business(request, None, documents, actor)
     try:
         media_type, content = context.service.source(
             context.scope, receipt_id, preview=True
