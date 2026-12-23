@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-23-guide-consent-writes",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "658e878b6d9fde934b72c28b25555cc160a0a6bf",
+  "versions_sha256": "cc2d05a4e3ed61ec7e07f3b60c54e03468f483741b7530a436a4fb701547ef74",
+  "issued_at": "2026-12-23T07:37:00Z",
+  "expires_at": "2026-12-24T07:37:00Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-23 in chat (\"if promotion to prod is clean, let's move forward\") the production release of 658e878b6, which needs 20261222162553 (business_guide_consent_api_writes, #3030) for #3022 applied to production lgdhvepyrzbnscqssgqq before the production deploy. Guide and consent rows are written only through the API; existing rows, reads and service permissions do not change. The API production runs now (30a475f25) works on the migrated schema. Applied to staging first (record #3038, 2026-12-22) and walked there at 658e878b6 on 2026-12-23. Check-only first, then a real apply."
+}
