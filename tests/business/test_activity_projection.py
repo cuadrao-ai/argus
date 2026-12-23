@@ -75,6 +75,7 @@ ACCESS_CHANGES = {
 MANAGER_ONLY = ACCESS_CHANGES | {
     "ownership_transferred",
     "receipt_reading_enabled",
+    "receipt_reading_disabled",
     "set_business_legal_name",
     "set_business_rnc",
 }

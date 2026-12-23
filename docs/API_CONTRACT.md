@@ -3518,13 +3518,16 @@ person appearance.
 `receipt_confirm`, `set_business_rnc`, `set_business_legal_name`,
 `business_propose_activity`, `business_attach_source`,
 `business_propose_allocation`, `business_ask`, `owner_grant`, `grant_access`, `invite_access`, `accept_invite`,
-`revoke_grant`, `revoke_invite`, `change_role`), two events read from other
+`revoke_grant`, `revoke_invite`, `change_role`), three events read from other
 tables (`ownership_transferred`: an accepted ownership transfer, the new owner
 as actor at its acceptance; `receipt_reading_enabled`: the consenting member turning
-Business receipt reading on, at its consent), plus `other`, which only a reader
+Business receipt reading on, at its consent; `receipt_reading_disabled`: the
+member who turned it off, at that moment), plus `other`, which only a reader
 whose live grant allows `manage` sees, for an action the feed does not know
-yet; the server never echoes the stored command. Turning receipt reading off
-does not list yet: the consent table records when, not who.
+yet; the server never echoes the stored command. Reading that ends without a
+person's turn-off (a transfer, a role change, a departure) lists no
+`receipt_reading_disabled`, and neither does a turn-off stored before the
+command carried the consent's `revoked_at`, because the person is not provable.
 
 `area` places the action for the Area filter and is server-owned: `documents`
 (`receipt_upload`, `prepare_attachment`, `rebind_attachment`,
@@ -3535,7 +3538,7 @@ does not list yet: the consent table records when, not who.
 `receipt_confirm`, `business_propose_activity`, `business_propose_allocation`,
 `business_ask`), `business` (`set_business_rnc`, `set_business_legal_name`,
 the access changes,
-`ownership_transferred`, `receipt_reading_enabled`); `invoicing` is reserved
+`ownership_transferred`, `receipt_reading_enabled`, `receipt_reading_disabled`); `invoicing` is reserved
 and empty until invoice events carry an actor. `group` is the server catalog's
 value for the `action_group` filter below. Both fields are `null` on `other`.
 `restricted` is `true` for access changes, Business settings changes and
@@ -3585,7 +3588,7 @@ approvals, `receipt_confirm`, `decide_606`; `edits` for `capture_note`,
 `restore_supporting_file`, `business_attach_source`;
 `invoices`, reserved and empty; `access` for the access changes and
 `ownership_transferred`; `settings` for `set_business_rnc`,
-`set_business_legal_name` and `receipt_reading_enabled`). Values of one filter are OR'ed and the filters are
+`set_business_legal_name`, `receipt_reading_enabled` and `receipt_reading_disabled`). Values of one filter are OR'ed and the filters are
 AND'ed. An unknown value is 422 `validation_error`. An `area` or
 `action_group` filter matches catalog actions only, so `other` never matches
 a filter, for any reader.
@@ -3622,7 +3625,8 @@ never reaches a member, so a new ledger action stays hidden from members until
 the feed names it. The access changes (`owner_grant`, `grant_access`,
 `invite_access`, `accept_invite`, `revoke_grant`, `revoke_invite`,
 `change_role`), `ownership_transferred`, the Business settings changes
-(`set_business_rnc`, `set_business_legal_name`, `receipt_reading_enabled`) and
+(`set_business_rnc`, `set_business_legal_name`, `receipt_reading_enabled`,
+`receipt_reading_disabled`) and
 `other` list only for a reader whose live grant allows `manage`, the same rule
 as `GET /business/access`, in rows, in `actors` and under every filter. The
 page is scoped to one Business; a cursor from another Business positions
