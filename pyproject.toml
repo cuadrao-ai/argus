@@ -50,7 +50,8 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.group.dev.dependencies]
 jsonschema = "4.23.0"
-pytest = ">=9.0.3,<10.0"
+# 9.2 deletes a patched `app.state` value on undo instead of restoring it.
+pytest = ">=9.0.3,<9.2"
 pytest-mock = ">=3.15.1,<4.0.0"
 pytest-cov = ">=4.0.0"
 pytest-asyncio = "^1.4.0"
