@@ -6,6 +6,7 @@ from email import message_from_string
 
 import pytest
 from argus.domain import resend_email
+from argus.domain.business.invite_sends import ADDRESS_SENDS_PER_DAY
 from argus.domain.business.lifecycle import BusinessLifecycleError
 from argus.domain.business.transfer import PostgresBusinessTransfer
 from argus.domain.business.transfer_mail import deliver_transfer_mail
@@ -372,7 +373,7 @@ def test_racing_terminal_commands_mail_only_the_winning_resolution(
     assert len(provider.messages) == len(provider.attempts) == len(expected)
 
 
-def test_offering_and_withdrawing_all_day_tells_the_person_once(world, provider):
+def test_a_day_of_offers_keeps_the_way_to_answer_and_withdraws_once(world, provider):
     from collections import Counter
 
     pool, space, people, _, _ = world
@@ -396,19 +397,25 @@ def test_offering_and_withdrawing_all_day_tells_the_person_once(world, provider)
                 )
             )
 
+    provider.lose_response = True
+    offer_and_withdraw("lost")
+    assert not told()
+    provider.lose_response = False
     for name in range(3):
         offer_and_withdraw(name)
-    assert told() == {"requested": 1, "withdrawn": 1}
-    assert len(provider.messages) == 2
+    assert told() == {"requested": 3, "withdrawn": 1}
+    for name in range(3, 7):
+        offer_and_withdraw(name)
+    assert told() == {"requested": ADDRESS_SENDS_PER_DAY, "withdrawn": 1}
 
     with pool.connection() as db:
         db.execute(
             "update public.business_transfer_mail_outbox"
-            " set created_at=created_at-interval '1 day' where recipient_id=%s",
+            " set sent_at=sent_at-interval '1 day' where recipient_id=%s",
             (people["other"],),
         )
     offer_and_withdraw("next-day")
-    assert told() == {"requested": 2, "withdrawn": 2}
+    assert told() == {"requested": ADDRESS_SENDS_PER_DAY + 1, "withdrawn": 2}
 
 
 def test_the_mail_names_each_person_by_name_else_email(world, provider):

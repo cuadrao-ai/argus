@@ -3288,8 +3288,9 @@ model checklist covers every new column. `id`, `transfer_id`, `variant`,
 `first_attempt_at` and `payload` reserve the first send before provider work.
 `sent_at`, `provider_receipt`, `suppressed_at` and `uncertain_at` record its
 outcome. A unique transfer/variant/recipient key prevents duplicate journal rows.
-A transfer step adds no row for a person this Business told the same in the last
-24 hours, unless that notice was suppressed unsent.
+A row is suppressed when `sent_at` shows that this Business already sent that
+person the same variant in the last 24 hours: 5 times for `requested`, once for
+the others.
 The transfer FK cascades deletion. Independent actor columns allow dependency
 checks even after canonical transfer history becomes anonymous.
 
@@ -3420,8 +3421,8 @@ It is separate from retained Business history.
 Model checklist for the new table and all columns. `id` is the provider
 idempotency identity. `space_id` cascades on Business purge. `closed_at` identifies
 the closure generation and combines with `recipient_id` in the unique event key.
-Closing or reopening adds no row for a person this Business told the same in the
-last 24 hours, unless that notice was suppressed unsent.
+A row is suppressed when `sent_at` shows that this Business already sent that
+person the same kind in the last 24 hours.
 `owner_id`, `recipient_id`, `recipient_email` and `context` contain personal
 notification data and are removed during departure or scoped custody detachment.
 The recipient Auth FK cascades as a final privacy safeguard. `created_at` orders

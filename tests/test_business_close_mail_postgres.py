@@ -598,6 +598,11 @@ def test_closing_and_reopening_all_day_tells_each_person_once(world, provider): 
             ("member_reopened", people["other"]): 1,
         }
     )
+    provider.lose_response = True
+    toggle("lost")
+    assert not told()
+    provider.lose_response = False
+    provider.messages.clear()
     for name in range(3):
         toggle(name)
     assert told() == once
@@ -613,7 +618,7 @@ def test_closing_and_reopening_all_day_tells_each_person_once(world, provider): 
     with pool.connection() as db:
         db.execute(
             "update public.business_close_mail_outbox"
-            " set created_at=created_at-interval '1 day' where space_id=%s",
+            " set sent_at=sent_at-interval '1 day' where space_id=%s",
             (space.id,),
         )
     toggle("next-day")

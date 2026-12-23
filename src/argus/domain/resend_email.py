@@ -31,6 +31,13 @@ _DOTTED_WORD = re.compile(
 )
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
 _EMOJI_JOINER = "\u200d"
+#: "Dra.De la Cruz" and "Pérez Hnos.SRL" end like a domain. After one of these
+#: abbreviations, one of these endings continues a name.
+_ABBREVIATIONS = frozenset(
+    "arq cia cía colm dist dr dra farm fco ferr hna hno hnos ing inv lic licda licdo ma ntra"
+    " prof profa rep rest sr sra srta sta sto vda".split()
+)
+_NAME_ENDINGS = frozenset({"de", "la", "ltda", "sa", "sas", "srl"})
 
 
 @cache
@@ -41,11 +48,14 @@ def _domain_endings() -> frozenset[str]:
 
 
 def _is_domain(owners: str, ending: str, path: str) -> bool:
-    # "J.R.De León" ends like a domain, but initials are not a site's name.
-    if not path and all(len(owner) == 1 for owner in owners[:-1].split(".")):
+    ending = ending.lower()
+    shortened = _ABBREVIATIONS if ending in _NAME_ENDINGS else ()
+    if not path and all(
+        len(owner) == 1 or owner in shortened for owner in owners.lower()[:-1].split(".")
+    ):
         return False
     try:
-        return ending.lower().encode("idna").decode() in _domain_endings()
+        return ending.encode("idna").decode() in _domain_endings()
     except UnicodeError:
         return False
 

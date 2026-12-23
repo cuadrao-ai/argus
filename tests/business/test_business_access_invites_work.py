@@ -4,6 +4,7 @@ link carries the exact invite."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -12,6 +13,11 @@ from argus.api.account_access import AllowlistEntry
 from argus.api.business_spaces import business_access
 from argus.domain.business.access import AccessInvite
 from argus.domain.business.invite_email import invite_path, render_invite_email
+from argus.domain.business.invite_sends import (
+    InviteSendCounts,
+    InviteSendLimits,
+    send_refusal,
+)
 from argus.domain.business.roles import BusinessRole
 from faker import Faker
 from fastapi.testclient import TestClient
@@ -22,6 +28,7 @@ from tests.business.test_business_api import Owner
 
 fake = Faker()
 CONSENT_VERSION = "0123456789abcdef"
+NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
 
 @pytest.fixture
@@ -263,6 +270,50 @@ def test_reenviar_past_the_daily_cap_of_the_business_is_refused(
     assert refreshed.status_code == 200, refreshed.text
     assert all(i["resend_refusal"] is None for i in refreshed.json()["invites"])
     assert _resend(alice, third).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "resend,sent,refusal",
+    [
+        (True, {}, None),
+        (True, {"business_resends_today": 20}, "business_invite_daily_cap_reached"),
+        (False, {"business_resends_today": 20}, None),
+        (True, {"last_sent_at": NOW}, "business_invite_resend_cooldown"),
+        (False, {"last_sent_at": NOW}, None),
+        (False, {"address_sends_today": 5}, "business_invite_send_cap_reached"),
+        (False, {"business_sends_today": 100}, "business_invite_daily_cap_reached"),
+        (
+            False,
+            {"address_sends_today": 5, "business_sends_today": 100},
+            "business_invite_daily_cap_reached",
+        ),
+        (
+            True,
+            {"address_sends_today": 5, "business_resends_today": 20},
+            "business_invite_daily_cap_reached",
+        ),
+        (
+            True,
+            {"invite_sends": 5, "business_sends_today": 100},
+            "business_invite_send_cap_reached",
+        ),
+    ],
+)
+def test_which_limit_answers_for_a_first_send_and_for_reenviar(
+    resend, sent, refusal
+) -> None:  # noqa: ANN001
+    quiet = InviteSendCounts(
+        invite_sends=1,
+        last_sent_at=NOW - timedelta(hours=2),
+        address_sends_today=1,
+        business_sends_today=1,
+        business_resends_today=0,
+        now=NOW,
+    )
+
+    refused = send_refusal(replace(quiet, **sent), InviteSendLimits(), resend=resend)
+
+    assert (refused and refused[0]) == refusal
 
 
 def _remove(owner: Owner, invite_id: str) -> None:

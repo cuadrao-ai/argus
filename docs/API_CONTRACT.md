@@ -6155,9 +6155,10 @@ layout owns HTML and plain text. A command replay reuses the queue. Delivery
 uses the existing Cuadrao Resend sender, a frozen payload and a stable provider
 key. Automatic retry stops after 23 hours of provider uncertainty. Reopening
 suppresses unsent notices for that close instant. Close, reopen and transfer
-commands are never refused over mail: each kind of notice goes from one Business
-to one person at most once in 24 hours, and the app shows the current state.
-Person departure removes their
+commands are never refused over mail. In 24 hours, one Business sends one person
+each kind of notice once, and an ownership request up to 5 times, because the
+link in that email is the only way to answer the request. Only a sent notice
+counts, so a failed one never holds back the next. Person departure removes their
 personal notification transport. Business custody detachment removes the scoped
 close transport, and Business purge cascades the queue. No real email was sent
 for this delivery.

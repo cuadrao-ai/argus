@@ -24,7 +24,7 @@ from argus.domain import resend_email
 from argus.domain.business.lifecycle import REOPEN_WINDOW
 from argus.domain.business.people import mail_name
 from argus.domain.business.space_name import spanish_name
-from argus.domain.business.transfer_mail import TOLD_TODAY, _origin
+from argus.domain.business.transfer_mail import _origin, told_enough
 from argus.settings_names import setting_value
 
 MailKind = Literal["member_closed", "owner_closed", "purge_reminder", "member_reopened"]
@@ -51,13 +51,18 @@ _MEMBERS = (
 _OWNER = " from auth.users u where u.id=%(owner)s and" + _REACHABLE
 # A queued event still holds while the Business is at that close instant (or
 # open again, for a reopen notice), an owner notice still reaches the current
-# owner, and the recipient can still receive personal mail.
+# owner, the recipient can still receive personal mail, and this Business has not
+# told them the same today.
 _STILL_DUE = (
     " case when o.kind='member_reopened' then s.closed_at is null else s.closed_at=o.closed_at end"
     " and (o.kind not in ('owner_closed','purge_reminder') or s.current_owner_id=o.recipient_id)"
     " and exists(select 1 from auth.users u where u.id=o.recipient_id and u.email=o.recipient_email and"
     + _REACHABLE
-    + ")"
+    + ") and not "
+    + told_enough(
+        "from public.business_close_mail_outbox told where told.space_id=o.space_id"
+        " and told.recipient_id=o.recipient_id and told.kind=o.kind"
+    )
 )
 
 
@@ -180,15 +185,12 @@ def _context(db, space_id: str, owner_id: str, name: str, closed_at: datetime) -
 
 
 def _queue(db, kind: MailKind, recipients: str, **event) -> None:
-    """One row per recipient for this close instant and kind, once, unless this
-    Business told them the same today."""
+    """One row per recipient for this close instant and kind, once."""
     db.execute(
         "insert into public.business_close_mail_outbox(kind,space_id,closed_at,owner_id,recipient_id,recipient_email,context)"
         " select distinct %(kind)s::text,%(space)s::uuid,%(closed)s,%(owner)s::uuid,u.id,u.email,%(context)s"
         + recipients
-        + " and not exists(select 1 from public.business_close_mail_outbox told"
-        " where told.space_id=%(space)s and told.recipient_id=u.id and told.kind=%(kind)s"
-        f" and {TOLD_TODAY}) on conflict do nothing",
+        + " on conflict do nothing",
         {"kind": kind, **event},
     )
 
