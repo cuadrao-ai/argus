@@ -56,9 +56,9 @@ def verdicts(monkeypatch):
     return kept
 
 
-def ensure(store):
+def ensure(store, **kwargs):
     return rebuilt.ensure_rebuilt_image(
-        store=store, user_id="owner", connection_id="receipt"
+        store=store, user_id="owner", connection_id="receipt", **kwargs
     )
 
 
@@ -117,31 +117,62 @@ def test_missing_source_is_noop(missing):
     store.save_rebuilt.assert_not_called()
 
 
-def test_deletion_during_build_cannot_restore_source(monkeypatch):
+@pytest.mark.parametrize("reuse", [False, True])
+def test_deletion_during_build_cannot_restore_source(reuse):
     store = source_store()
+    content = store.source.return_value
     store.draft.side_effect = [store.draft.return_value, None]
-    assert ensure(store) is None
+    assert ensure(store, **({"source_content": content} if reuse else {})) is None
     store.save_rebuilt.assert_not_called()
 
 
-def test_source_identity_change_during_build_is_rejected():
+@pytest.mark.parametrize("reuse", [False, True])
+def test_source_identity_change_during_build_is_rejected(reuse):
     store = source_store()
+    content = store.source.return_value
     store.draft.side_effect = [
         store.draft.return_value,
         SimpleNamespace(sha256="changed", media_type="image/png"),
     ]
     with pytest.raises(SourceStorageUnavailable):
-        ensure(store)
+        ensure(store, **({"source_content": content} if reuse else {}))
     store.save_rebuilt.assert_not_called()
 
 
-def test_original_integrity_failure_does_not_build(monkeypatch):
+@pytest.mark.parametrize("reuse", [False, True])
+def test_original_integrity_failure_does_not_build(monkeypatch, reuse):
     store = source_store()
     store.source.return_value = b"changed source"
     decode = Mock()
     monkeypatch.setattr(rebuilt, "rebuild_image", decode)
     with pytest.raises(SourceStorageUnavailable):
-        ensure(store)
+        ensure(store, **({"source_content": b"changed source"} if reuse else {}))
+    decode.assert_not_called()
+    store.save_rebuilt.assert_not_called()
+
+
+@pytest.mark.parametrize("reason", ["size", "verdict", "unavailable"])
+def test_supplied_original_keeps_the_rebuild_refusals(monkeypatch, reason):
+    store = source_store()
+    content = store.source.return_value
+    decode = Mock()
+    monkeypatch.setattr(rebuilt, "rebuild_image", decode)
+    if reason == "size":
+        monkeypatch.setattr(rebuilt, "SOURCE_MAX_BYTES", len(content) - 1)
+        with pytest.raises(DocumentExtractionError, match="document_too_large"):
+            ensure(store, source_content=content)
+    elif reason == "verdict":
+        store.draft.return_value = store.draft.return_value.model_copy(
+            update={"error_code": "invalid_document"}
+        )
+        with pytest.raises(DocumentExtractionError, match="invalid_document"):
+            ensure(store, source_content=content)
+    else:
+        store.draft.return_value = store.draft.return_value.model_copy(
+            update={"source_available": False}
+        )
+        assert ensure(store, source_content=content) is None
+    store.source.assert_not_called()
     decode.assert_not_called()
     store.save_rebuilt.assert_not_called()
 
