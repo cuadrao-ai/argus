@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Annotated, Any, Literal, get_args
 
@@ -41,8 +42,21 @@ FiscalData = Literal["complete", "missing"]
 DocumentKind = Literal["invoice", "receipt", "credit_note", "unknown"]
 #: 606 tipo de gasto codes, or `missing` for a purchase that still needs one.
 ExpenseTypeFilter = ExpenseType | Literal["missing"]
+
+
+def _plain_amount(value: Any) -> Any:
+    """Without the spaces around it and the zeros before it, so an amount a view
+    already stores passes the length limit."""
+
+    if not isinstance(value, str):
+        return value
+    return re.sub(r"^(-?)0+(?=\d)", r"\1", value.strip())
+
+
 AmountBound = Annotated[
-    str, StringConstraints(strip_whitespace=True, max_length=MAX_AMOUNT_LENGTH)
+    str,
+    StringConstraints(max_length=MAX_AMOUNT_LENGTH),
+    BeforeValidator(_plain_amount),
 ]
 
 

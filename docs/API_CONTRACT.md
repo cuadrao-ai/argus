@@ -5382,8 +5382,8 @@ accept path recorded.
   `all` has no time cap. A snapshot over 10,000 source rows refuses explicitly
   with `business_report_too_large`; it never clips. `amount_min`/`amount_max`
   require exactly one selected currency and exact nonnegative decimal strings,
-  inclusive in that currency's precision. Spaces around an amount are removed,
-  and the rest holds up to 40 characters. They compare original gross magnitude,
+  inclusive in that currency's precision. Spaces around an amount and zeros
+  before it are removed, and the rest holds up to 40 characters. They compare original gross magnitude,
   including a credit note's positive gross, not a smaller Business allocation.
 
   Workflow stages use the existing dossier fact/account blockers, unresolved

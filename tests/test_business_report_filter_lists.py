@@ -11,13 +11,53 @@ from argus.domain.business.contracts.dgii import ExpenseType
 from argus.domain.business.reporting_columns import TABLE_COLUMNS, Family
 from argus.domain.business.reporting_file import RecordsExport
 from argus.domain.business.reporting_preferences import ReportInput, Stage
-from argus.domain.business.reporting_views import CreateView, SavedView, UpdateView
+from argus.domain.business.reporting_views import (
+    CreateView,
+    SavedView,
+    UpdateView,
+    ViewRecipeInput,
+)
 from pydantic import TypeAdapter, ValidationError
 
 CHOICES = {
     "record_families": get_args(Family),
     "review_stages": get_args(Stage),
     "expense_types": (*get_args(ExpenseType), "missing"),
+}
+
+OLD_COLUMNS = [
+    *("missing", "funding", "family", "currency", "missing", "currency"),
+    *(key for key in TABLE_COLUMNS if key not in ("payment_form", "net_amount")),
+]
+#: Recipes the schema took before its lists and amounts had these limits.
+STORED_BEFORE = {
+    "amounts": {
+        "schema_version": 1,
+        "filters": {
+            "currencies": ["DOP"],
+            "amount_min": "0" * 40 + "1",
+            "amount_max": " " * 60 + "0" * 4000 + "900000.50",
+        },
+    },
+    "amounts in version two": {
+        "schema_version": 2,
+        "filters": {"currencies": ["DOP"], "amount_min": "0" * 60 + "1.50"},
+    },
+    "repeated choices": {
+        "schema_version": 2,
+        "filters": {
+            "record_families": ["purchase"] * 500,
+            "review_stages": ["exported", *CHOICES["review_stages"]] * 500,
+            "expense_types": ["missing", "02"] * 500,
+        },
+    },
+    "old columns": {
+        "schema_version": 2,
+        "presentation": {
+            "order": OLD_COLUMNS,
+            "hidden": ["currency", "family", "missing", "attachment"],
+        },
+    },
 }
 
 
@@ -111,14 +151,17 @@ def test_a_long_list_of_unknown_columns_gets_a_short_refusal(field):
 @pytest.mark.parametrize(
     ("typed", "kept"),
     [
-        *((text, text) for text in ("10", "010", "00", "0", "-0", "10.5", "10.50")),
-        ("0" * 39 + "1", "0" * 39 + "1"),
+        *((text, text) for text in ("10", "0", "-0", "0.5", "10.5", "10.50")),
+        *(("010", "10"), ("00", "0"), ("-00", "-0"), ("00.50", "0.50")),
+        ("0" * 40 + "1", "1"),
+        ("0" * 4000 + "10.50", "10.50"),
+        ("\x1c" * 50 + "1", "1"),
         (" 10 ", "10"),
         ("\n10.50\t", "10.50"),
         (" " * 500 + "1", "1"),
     ],
 )
-def test_an_amount_keeps_its_text_without_the_spaces_around_it(
+def test_an_amount_drops_the_spaces_and_zeros_that_do_not_count(
     read, version, bound, typed, kept
 ):
     filters = {"currencies": ["DOP"], bound: typed}
@@ -130,7 +173,7 @@ def test_an_amount_keeps_its_text_without_the_spaces_around_it(
 @pytest.mark.parametrize("bound", ["amount_min", "amount_max"])
 @pytest.mark.parametrize(
     "typed",
-    ["", " ", "1.", ".5", "-1", "+1", "1,000", "0" * 40 + "1", "1" + " " * 40 + "1"],
+    ["", " ", "1.", ".5", "-1", "+1", "1,000", "9" * 41, "1" + " " * 40 + "1"],
 )
 def test_an_amount_that_is_no_amount_or_too_long_is_refused(read, version, bound, typed):
     filters = {"currencies": ["DOP"], bound: typed}
@@ -146,13 +189,20 @@ def test_an_amount_that_is_no_amount_or_too_long_is_refused(read, version, bound
         {"currencies": ["9" * 10_000]},
         {"counterparties": ["9" * 10_000]},
         {"categories": ["9" * 10_000]},
-        {"currencies": ["DOP"], "amount_min": "0" * 10_000},
-        {"currencies": ["DOP"], "amount_max": "0" * 10_000},
+        {"currencies": ["DOP"], "amount_min": "9" * 10_000},
+        {"currencies": ["DOP"], "amount_max": "9" * 10_000},
     ],
 )
 def test_no_text_of_a_recipe_is_without_a_limit(version, filters):
     with pytest.raises(ValidationError):
         _created({"schema_version": version, "filters": filters})
+
+
+@pytest.mark.parametrize("stored", STORED_BEFORE.values(), ids=STORED_BEFORE)
+def test_a_recipe_stored_before_the_limits_loads_and_stays_the_same(stored):
+    loaded = TypeAdapter(ViewRecipeInput).validate_python(stored)
+    again = TypeAdapter(ViewRecipeInput).validate_python(loaded.model_dump(mode="json"))
+    assert loaded == again
 
 
 def test_a_stored_stage_list_drops_retired_stages_before_it_counts():

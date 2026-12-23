@@ -11,8 +11,10 @@ from argus.domain.business.reporting_views import (
     save_view,
 )
 from psycopg.types.json import Jsonb
+from pydantic import TypeAdapter
 
 from tests import test_business_actions_postgres as shared
+from tests.test_business_report_filter_lists import STORED_BEFORE
 from tests.test_business_reporting_postgres import viewer_context
 
 users = shared.users
@@ -270,29 +272,32 @@ def test_two_views_saved_at_once_do_not_pass_the_limit(actions):
     assert len(list_views(service.authority, context)) == 50
 
 
-def test_views_stored_before_the_limit_still_load(actions):
+def test_views_stored_before_the_limit_still_list(actions):
     service, context, _ = actions
     _keep(service, context, 60)
-    repeated = {
-        "filters": {
-            "record_families": ["sale"] * 500,
-            "review_stages": ["exported", "needs_review"] * 500,
-            "expense_types": ["missing", "02"] * 500,
-        }
-    }
+    assert len(list_views(service.authority, context)) == 60
+
+
+def test_recipes_stored_before_the_limits_list_open_change_and_delete(actions):
+    from argus.domain.business.reporting_preferences import ReportInput
+    from argus.domain.business.reporting_store import read_report
+
+    service, context, _ = actions
     with service.authority.pool.connection() as db:
-        db.execute(
-            "insert into argus_private.business_saved_report_views (space_id,actor_id,name,recipe) values (%s,%s,%s,%s)",
-            (
-                context.actor.space_id,
-                context.actor.actor_id,
-                "Repetida",
-                Jsonb(repeated),
-            ),
-        )
+        for name, recipe in STORED_BEFORE.items():
+            db.execute(
+                "insert into argus_private.business_saved_report_views (space_id,actor_id,name,recipe) values (%s,%s,%s,%s)",
+                (context.actor.space_id, context.actor.actor_id, name, Jsonb(recipe)),
+            )
     views = list_views(service.authority, context)
-    assert len(views) == 61
-    filters = views[-1].recipe.filters
-    assert filters.record_families == ("sale",)
-    assert filters.review_stages == ("needs_review",)
-    assert filters.expense_types == ("missing", "02")
+    assert [view.name for view in views] == list(STORED_BEFORE)
+    for view in views:
+        recipe = view.recipe.model_dump(mode="json")
+        opened = TypeAdapter(ReportInput).validate_python(recipe)
+        assert read_report(service.authority, context, opened).items == ()
+        change = UpdateView(name="Otra", recipe=recipe, expected_version=1)
+        changed = save_view(service.authority, context, change, str(uuid4()), view.id)
+        assert (changed.name, changed.recipe) == ("Otra", view.recipe)
+        assert changed in list_views(service.authority, context)
+        assert delete_view(service.authority, context, view.id, 2, str(uuid4())) is None
+    assert list_views(service.authority, context) == ()
