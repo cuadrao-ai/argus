@@ -104,9 +104,9 @@ def _seed(db) -> tuple:  # noqa: ANN001
                 spaces.append(made)
         db.execute(
             "insert into public.whatsapp_sender_links"
-            " (destination_owner_id, destination_space_id, wa_id_hash, last4, reply_language, status, linked_at)"
-            " values (%s, %s, sha256(%s::text::bytea), '0123', 'es-419', 'active', now())",
-            (someone, made, someone),
+            " (destination_owner_id, wa_id_hash, last4, reply_language, status, linked_at)"
+            " values (%s, sha256(%s::text::bytea), '0123', 'es-419', 'active', now())",
+            (someone, someone),
         )
     session = db.execute(
         "insert into auth.sessions (id, user_id) values (gen_random_uuid(), %s) returning id",
