@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 from hashlib import sha256
 
 import pytest
@@ -140,6 +141,29 @@ async def test_an_account_closed_before_the_download_saves_nothing(webhook: Webh
 
 
 @pytest.mark.asyncio
+async def test_an_account_closed_before_a_new_file_settles_keeps_no_copy(
+    webhook: Webhook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload, staged = webhook.documents.upload, []
+
+    async def upload_then_close(**kwargs):  # noqa: ANN003, ANN202
+        staged.append(await upload(**kwargs))
+        with webhook.pool.connection() as db:
+            db.execute(CLOSURES["banned"][0], {"person": webhook.owner})
+        return staged[-1]
+
+    monkeypatch.setattr(webhook.documents, "upload", upload_then_close)
+    await _send(webhook, "wamid.STAGED")
+
+    ended = _record(webhook, "wamid.STAGED")
+    assert len(staged) == 1
+    assert (ended.status, ended.connection_id, ended.error_code) == (
+        "rejected", None, "sender_link_revoked",
+    )
+    assert webhook.drafts() == []
+
+
+@pytest.mark.asyncio
 async def test_a_file_already_waiting_outlives_the_closed_account(webhook: Webhook) -> None:
     await _send(webhook, "wamid.WAITING")
     files = held_files(webhook.documents.store)
@@ -153,6 +177,38 @@ async def test_a_file_already_waiting_outlives_the_closed_account(webhook: Webho
             )
             == RECEIPT_PNG
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("downloaded", [True, False])
+async def test_a_reply_or_reaction_owed_to_a_closed_account_ends(
+    webhook: Webhook, downloaded: bool
+) -> None:
+    raw = webhook.signed_receipt(RECEIPT_PNG)
+    assert (await webhook.post(raw)).status_code == 200
+    if downloaded:
+        assert await _download() == 1
+    groups, later = webhook.store.reply_groups, webhook.clock.now + timedelta(minutes=4)
+
+    def owed(table: str, condition: str = "true") -> int:
+        with webhook.pool.connection() as db:
+            return db.execute(
+                f"select count(*) from public.{table} where {condition}"
+                " and sender_hash = %s",
+                (whatsapp_runtime().intake.keys.sender(ALICE_PHONE),),
+            ).fetchone()[0]
+
+    assert owed("whatsapp_reply_groups") == 1
+    with closed_account(webhook.owner, "banned"):
+        await _download()
+        while (claim := groups.claim(now=later, limit=10)) is not None:
+            if isinstance(claim, datetime):
+                break
+            if claim is not True:
+                groups.finish(claim, now=later, outcome="sent")
+        assert owed("whatsapp_reply_groups") == owed("whatsapp_reply_attempts") == 0
+        webhook.store.reactions.expire(now=webhook.clock.now + timedelta(hours=25))
+        assert owed("whatsapp_inbound_messages", "reaction_envelope is not null") == 0
 
 
 @pytest.mark.asyncio
