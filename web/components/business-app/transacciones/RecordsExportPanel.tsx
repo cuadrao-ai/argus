@@ -184,10 +184,11 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
   const noticeItems = preview ? [
     formNotices && dgii.rnc_warning_count > 0 ? <li key="rnc" data-testid="records-export-rnc-notice" className={noticeClass}>
       <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
+      <div className="@container min-w-0 flex-1">
         <p>{t("business.transactions.reporting.export.rnc_notice_title", { count: dgii.rnc_supplier_count })}</p>
         <p>{t("business.transactions.reporting.export.rnc_notice_body")}</p>
-        <ul id={suppliersId} data-testid="records-export-rnc-suppliers" hidden={!suppliersExpanded} tabIndex={0} aria-label={t("business.transactions.reporting.export.rnc_view_suppliers")} className="mt-2 max-h-[132px] space-y-2 overflow-y-auto rounded-mark border border-black/15 p-2 dark:border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)]">{supplierLines}</ul>
+        {/* Labels stop 18px inside the border, clear of an overlay scrollbar. One with its own width takes that space instead of adding to it. */}
+        <ul id={suppliersId} data-testid="records-export-rnc-suppliers" hidden={!suppliersExpanded} tabIndex={0} aria-label={t("business.transactions.reporting.export.rnc_view_suppliers")} className="mt-2 grid max-h-[132px] grid-cols-[minmax(0,calc(100cqw-28px))] space-y-2 overflow-y-auto rounded-mark border border-black/15 p-2 dark:border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)]">{supplierLines}</ul>
       </div>
       <NoticeAction><button type="button" data-testid="records-export-rnc-toggle" className={noticeLinkClass} aria-expanded={suppliersExpanded} aria-controls={suppliersId} onClick={() => setSuppliersExpanded((expanded) => !expanded)}>{t(suppliersExpanded ? "business.transactions.reporting.export.rnc_hide_suppliers" : "business.transactions.reporting.export.rnc_view_suppliers")}</button></NoticeAction>
     </li> : null,
