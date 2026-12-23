@@ -2,39 +2,19 @@
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 from uuid import uuid4
 
 from psycopg import sql
 
 from argus.domain.business.custody_graph import (
-    FAMILIES,
     READ_STATES,
+    Heir,
     PostgresBusinessCustodyGraph,
-    _hash,
-    _identity,
     businesses_naming,
+    rewritten,
+    rows_holding,
 )
-
-
-def anonymous_history(table: str, old: dict, user: str, alias: str, issuer: str) -> dict:
-    new = _identity(old, user, user, alias)
-    for key in ("owner_id", "target_id", "historical_issuer_id"):
-        if old.get(key) == user:
-            new[key] = alias
-    if table in ("business_client_grants", "business_access_invites"):
-        if old.get("issuer_id") == user:
-            new.update(issuer_id=issuer, historical_issuer_id=alias)
-    if table == "business_turns" and old.get("actor_id") == user:
-        new["sender_hash"] = hashlib.sha256(alias.encode()).hexdigest()
-    if table == "business_sources" and old.get("source_key", "").startswith(
-        f"web:{user}:"
-    ):
-        new["source_key"] = f"web:{alias}:" + old["source_key"].split(":", 2)[2]
-    if table == "business_action_receipts" and new["command"] != old["command"]:
-        new["input_hash"] = _hash(new["command"])
-    return new
 
 
 class PostgresBusinessDepartures:
@@ -86,28 +66,27 @@ class PostgresBusinessDepartures:
                     "update public.business_ownership_transfers set status='cancelled',resolved_at=clock_timestamp() where space_id=%s and status='pending' and (owner_id=%s or target_id=%s)",
                     (space, user_id, user_id),
                 )
-                alias = str(uuid4())
-                changes = []
-                for table, predicate in FAMILIES.items():
-                    if not table.startswith("business_") or "space_id=%(s)s" != predicate:
-                        continue
-                    rows = db.execute(
-                        sql.SQL(
-                            "select ctid::text,to_jsonb(t) from public.{} t where space_id=%s and strpos(to_jsonb(t)::text,%s)>0 order by ctid for update"
-                        ).format(sql.Identifier(table)),
-                        (space, user_id),
-                    ).fetchall()
-                    for tid, old in rows:
-                        new = anonymous_history(
-                            table, old, user_id, alias, owner or custodian
-                        )
-                        if new != old:
-                            changes.append((table, tid, old, new))
+                # The rows of an attempt that stopped half way already hold its alias.
+                saved = db.execute(
+                    "select actor_id::text from argus_private.business_departure_aliases where space_id=%s and deletion_run_id=%s order by started_at limit 1",
+                    (space, run_id),
+                ).fetchone()
+                alias = saved[0] if saved else str(uuid4())
+                heirs = {
+                    Heir.ALIAS: alias,
+                    Heir.ISSUER: owner or custodian,
+                    Heir.NOBODY: None,
+                }
+                changes: dict[str, list[tuple[str, dict, dict]]] = {}
+                for table, tid, old in rows_holding(db, space, user_id, lock=True):
+                    new = rewritten(table, old, user_id, heirs)
+                    if new != old:
+                        changes.setdefault(table, []).append((tid, old, new))
                 # The alias keeps the Business in the final check once their grant is gone.
                 if not changes and not access:
                     continue
                 db.execute(
-                    "insert into argus_private.business_departure_aliases(space_id,actor_id,departing_user_id,deletion_run_id,claim_id) values(%s,%s,%s,%s,%s)",
+                    "insert into argus_private.business_departure_aliases(space_id,actor_id,departing_user_id,deletion_run_id,claim_id) values(%s,%s,%s,%s,%s) on conflict(actor_id) do update set claim_id=excluded.claim_id",
                     (space, alias, user_id, run_id, claim_id),
                 )
                 db.execute(
@@ -117,8 +96,15 @@ class PostgresBusinessDepartures:
                 db.execute(
                     "set constraints business_action_receipts_turn_key_space_id_actor_id_fkey deferred"
                 )
-                for table, tid, old, new in changes:
-                    PostgresBusinessCustodyGraph._update(db, table, tid, old, new, space)
+                for table, rows in changes.items():
+                    PostgresBusinessCustodyGraph._write(
+                        db,
+                        space,
+                        table,
+                        rows,
+                        # No guard asks for a proof of a departure's financial rows.
+                        proven=not table.startswith("financial_"),
+                    )
                 db.execute("set constraints all immediate")
                 db.execute(
                     "delete from argus_private.business_custody_changes where space_id=%s",

@@ -3309,6 +3309,54 @@ survives until its Business is purged. The existing custody graph guard and
 transfer-outbox Auth deletion guard stay composed. No service or client role
 can write the alias table or invoke the privileged identity writer.
 
+`PERSON_COLUMNS` and `PERSON_KEYS` in `argus.domain.business.custody_graph` are
+the one list of places where a Business row names a person, and each entry says
+what takes the name's place. A member's departure, the custody move of a creator,
+the search for the Businesses to visit and the final check before the Auth delete
+all read it, so the check cannot name a place that the rewrite does not know. The
+one place outside the list is a stored file's path, which holds the creator's id and
+which only the custody move replaces. A member's departure leaves these values:
+
+| Place | Value once the member is gone |
+|---|---|
+| `financial_import_events.resolution`: `approval_receipt.actor_id`, `deleted.actor.actor_id` | alias |
+| `financial_document_extractions.preparation_binding`: `actor.actor_id`, `actor.issuer_id` | alias |
+| `financial_document_extractions.draft`: `resolution.deleted.actor.actor_id` | alias |
+| `financial_record_revisions.recorded_by` | null, because it references an Auth account |
+| `business_sources.source_key` as `web:<person>:<key>` or `capture:<person>:<key>` | the same key with the alias |
+| Actor columns and documents of the other `business_*` rows | alias |
+| `business_client_grants.issuer_id`, `business_access_invites.issuer_id` | the current owner or the creator, with the alias in `historical_issuer_id` |
+| The member's own grant, mail notices and read marks | the row is removed |
+
+An attempt that follows a stopped one reuses the alias saved for that Business and
+run, so a record's approval pointer and its action receipt keep the same name.
+
+Forward migration `20261223205500_business_departure_document_names.sql` lets that
+rewrite pass the two guards that refused it. `business_document_binding_guard`
+accepts an upload whose only change is the member's id replaced by the alias, inside
+the member's own live claimed run and in the alias's own Business. The guard of
+`business_sources` accepts the `capture:` key as it accepted `web:`.
+`argus_private.business_source_author(text)` reads the author out of a source key and
+is closed to every client and service role.
+
+A departure and a custody move read and lock the rows to rewrite first, then write them
+in statements of at most `ROWS_PER_STATEMENT` rows. A row that moved in between stops
+the move, except in the `CASCADED` tables, which a foreign key rewrites. All of it is
+one transaction that holds the Business, and requests to that Business wait until it
+commits. The same migration keeps that time in step with the number of rows:
+
+- `business_custody_changes_old_row_idx` serves one query, the guards' search for the
+  proof of the row they check, and `argus_private.business_custody_identity_change`,
+  which every guard asks, never plans a scan. Only these two moves write
+  `argus_private.business_custody_changes`, and each clears its proofs before it commits.
+- `argus_private.business_custody_identity_json` returns a part of a document unchanged
+  when the person's id is not in it.
+- `argus_private.business_search_on_source` skips an update that changes nothing the
+  search projection reads from a source: its Business, its upload, its kind, and whether
+  its key marks the upload as a supporting file or as an attached document.
+
+The migration adds no table, column, policy or grant, and changes no row.
+
 Forward migration `20261021150000_business_closed_purge.sql` adds private
 `business_purge_runs` and `business_purge_objects`. `id,space_id,closed_at`
 identify one purge and its original deadline. `status,claim_id,claimed_until`

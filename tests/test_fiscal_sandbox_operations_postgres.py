@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.authority import TrustedActor
-from argus.domain.business.custody_graph import FAMILIES, _identity
+from argus.domain.business.custody_graph import FAMILIES, Heir, _identity
 from psycopg.errors import CheckViolation, InsufficientPrivilege
 
 from tests import test_financial_accounts_postgres as shared
@@ -221,8 +221,7 @@ async def test_immutable_intent_direct_rls_and_cascade(lane):
             }
         },
         str(lane.owner.actor_id),
-        str(uuid4()),
-        str(uuid4()),
+        {Heir.ALIAS: str(uuid4())},
     )
     assert rewritten["prepared_actor"]["actor_id"] != str(lane.owner.actor_id)
     assert rewritten["prepared_actor"]["display_name"] == "Exmiembro"

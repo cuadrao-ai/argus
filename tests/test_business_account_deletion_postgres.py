@@ -166,6 +166,10 @@ def test_claimed_account_deletion_preserves_graph_and_erases_real_identity(
     else:
         deadline = close(w).closed_at
     with w["pool"].connection() as db:
+        db.execute(
+            "update public.business_client_grants set issuer_id=%s where space_id=%s",
+            (w["old"], w["space"]),
+        )
         source = db.execute(
             "select source_sha256,rebuilt_sha256,batch from public.financial_document_extractions where connection_id=%s",
             (w["cid"],),
@@ -179,6 +183,14 @@ def test_claimed_account_deletion_preserves_graph_and_erases_real_identity(
     assert not Auth().user_exists(w["old"])
     with w["pool"].connection() as db:
         assert retained_dependencies(db, w["old"]) == ()
+        given = db.execute(
+            "select g.issuer_id::text,g.historical_issuer_id=r.deleted_actor_id"
+            " from public.business_client_grants g"
+            " join argus_private.business_custody_reservations r on r.space_id=g.space_id"
+            " where g.space_id=%s",
+            (w["space"],),
+        ).fetchall()
+        assert given == ([(w["users"]["other"], True)] if transferred else [])
         saved = db.execute(
             "select created_by::text,current_owner_id::text,closed_at from public.spaces where id=%s",
             (w["space"],),
