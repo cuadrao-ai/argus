@@ -32,7 +32,10 @@ const B: GrantedSpace = { ...A, space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438"
 const line = spanish.business.lifecycle.errors.business_unavailable;
 const shell = { currentView: "workspace", memberId: "actor", isBelowTablet: false, showWorkspace() {}, newChat() {}, prepareQuestion() {} } as unknown as ChatShellBridge;
 
-async function mount(start = "/biz?view=inbox") {
+const setWidth = (width: number) => (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
+
+async function mount(start = "/biz?view=inbox", width = 1440, refused: { matches: string; answer: () => Response | Promise<Response> } | null = null) {
+  setWidth(width);
   window.history.replaceState(null, "", start);
   const { act, useEffect } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -50,6 +53,7 @@ async function mount(start = "/biz?view=inbox") {
   const [receipts, workspace, notes, emails] = await Promise.all([
     fixture.receiptPage!("inbox"), fixture.workspace(), fixture.captures(), fixture.emailDeliveries(),
   ]);
+  const landed = new URLSearchParams(start.split("?")[1]).get("receipt");
   const noneReading = receipts.activity && { ...receipts.activity, reading_count: 0 };
   let spaces = [A, B];
   let directoryRefused = false;
@@ -64,11 +68,11 @@ async function mount(start = "/biz?view=inbox") {
     receiptPage: liveBusinessDataSource.receiptPage, receiptChanges: liveBusinessDataSource.receiptChanges,
     captures: liveBusinessDataSource.captures, emailDeliveries: liveBusinessDataSource.emailDeliveries,
     search: liveBusinessDataSource.search,
-    dossier: liveBusinessDataSource.dossier, receipt: liveBusinessDataSource.receipt,
+    dossier: liveBusinessDataSource.dossier, receipt: liveBusinessDataSource.receipt, receiptSource: liveBusinessDataSource.receiptSource,
     expense: liveBusinessDataSource.expense,
   };
   const requests: string[] = [];
-  let pending: { matches: string; answer: () => Response | Promise<Response> } | null = null;
+  let pending = refused;
   globalThis.fetch = (async (url, options) => {
     const endpoint = new URL(String(url));
     const path = endpoint.pathname.split("/business/")[1] ?? "";
@@ -92,6 +96,10 @@ async function mount(start = "/biz?view=inbox") {
     });
     if (path === "workspace") return Response.json({ ...workspace, settlement_available: true });
     if (path === "captures") return Response.json(notes);
+    if (landed && path === `receipts/${landed}`) return Response.json(await fixture.receipt(landed));
+    if (landed && path.startsWith(`receipts/${landed}/`)) return new Response(await fixture.receiptSource(landed));
+    const draft = landed && /^drafts\/([^/]+)\/dossier$/.exec(path)?.[1];
+    if (draft) return Response.json(await fixture.dossier(draft));
     if (path === "email/deliveries") return Response.json({ items: emails });
     return Response.json({});
   }) as typeof fetch;
@@ -113,7 +121,7 @@ async function mount(start = "/biz?view=inbox") {
     for (let i = 0; i < 50 && !done(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
     assert.ok(done(), host.textContent?.slice(0, 240));
   };
-  await settle(() => !!context?.records.inbox?.length);
+  await settle(() => landed ? !!document.querySelector('[data-testid="business-record-review"]') : !!context?.records.inbox?.length);
   return {
     host, act, settle, context: () => context, requests,
     search: () => search!.find("recibo"),
@@ -305,4 +313,108 @@ test("losing access releases the selected Business appearance", async () => {
   await page.act(async () => find(page));
   assert.equal(page.context(), null);
   assert.equal(businessAppearanceSnapshot(A.space_id), null);
+});
+
+const LINKED = "rcpt-ferreteria";
+const linkedRecord = `/biz?receipt=${LINKED}`;
+const record = () => document.querySelector('[data-testid="business-record-review"]');
+const preview = () => document.querySelector('[data-testid="receipt-viewer"] img');
+const fullScreen = () => document.querySelector('[role="dialog"]');
+
+async function openLinkedRecord(width: number) {
+  const page = await mount(linkedRecord, width);
+  await page.settle(() => !!preview());
+  return page;
+}
+
+async function openFullScreen(page: Page) {
+  const button = document.querySelector<HTMLButtonElement>('[data-viewer-focus="fullscreen"]');
+  await page.act(async () => button?.click());
+  await page.settle(() => !!fullScreen());
+}
+
+const refusals = {
+  "removed": { status: 403, code: "business_grant_not_live", screen: '[data-testid="removed-member-screen"]' },
+  "unavailable": { status: 404, code: "business_unavailable", screen: '[data-testid="removed-member-screen"]' },
+  "closed": { status: 403, code: "business_closed", screen: '[data-testid="business-closed"]' },
+};
+
+for (const width of [390, 1440]) {
+  for (const [state, { status, code, screen }] of Object.entries(refusals)) {
+    test(`a record opened by its link at ${width}px leaves with its preview and full screen view once the Business is ${state}`, async () => {
+      const page = await openLinkedRecord(width);
+      await openFullScreen(page);
+      if (state === "closed") page.closeA(); else page.removeA();
+      page.respond("receipts/inbox", () => Response.json({ code }, { status }));
+      await page.act(async () => { focus(); });
+      await page.settle(() => !!page.host.querySelector(screen));
+      assert.ok(record() === null);
+      assert.ok(preview() === null);
+      assert.ok(fullScreen() === null);
+      assert.equal(document.body.textContent?.includes("Ferretería La Esquina"), false);
+    });
+  }
+}
+
+test("a phone left on a linked record asks again by itself, and a refusal takes the record away", async () => {
+  const { RECEIPT_DISCOVERY_MS } = await import("@/components/business-app/useReceiptInboxRefresh");
+  const { setTimeout: realTimeout } = globalThis;
+  let scheduled: (() => void) | undefined;
+  globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === RECEIPT_DISCOVERY_MS) scheduled = run;
+    return realTimeout(run, ms, ...rest);
+  }) as typeof setTimeout;
+  try {
+    const page = await openLinkedRecord(390);
+    page.removeA();
+    page.respond("receipts/inbox", () => Response.json({ code: "business_grant_not_live" }, { status: 403 }));
+    assert.ok(scheduled, "the change check is scheduled while the record is open");
+    await page.act(async () => scheduled!());
+    await page.settle(() => !!page.host.querySelector('[data-testid="removed-member-screen"]'));
+    assert.deepEqual(page.requests, [A.grant_id], "one check found it");
+    assert.ok(record() === null);
+  } finally {
+    globalThis.setTimeout = realTimeout;
+  }
+});
+
+test("a person removed while on a linked record goes on to the Business they still have", async () => {
+  const page = await openLinkedRecord(390);
+  page.removeA();
+  page.respond("receipts/inbox", () => Response.json({ code: "business_grant_not_live" }, { status: 403 }));
+  await page.act(async () => { focus(); });
+  await page.settle(() => !!page.host.querySelector('[data-testid="removed-member-screen"]'));
+  page.respond("unused", () => Response.json({}));
+  const button = [...page.host.querySelectorAll("button")].find(node => node.textContent === spanish.auth.screen.go_to_businesses);
+  assert.ok(button);
+  await page.act(async () => button.click());
+  await page.settle(() => page.context()?.records.inbox?.[0]?.title === B.name);
+  assert.equal(page.context()?.chosen?.grant_id, B.grant_id);
+  assert.ok(record() === null, "the old link does not open again");
+});
+
+const passingFailures: Record<string, () => Response | Promise<Response>> = {
+  "a lost connection": () => Promise.reject(new TypeError("Failed to fetch")),
+  "a server error": () => Response.json({ code: "internal_error" }, { status: 500 }),
+};
+for (const [failure, answer] of Object.entries(passingFailures)) {
+  test(`${failure} on the change check keeps a linked record on a phone`, async () => {
+    const page = await openLinkedRecord(390);
+    page.respond("receipts/inbox", answer);
+    await page.act(async () => { focus(); });
+    await page.settle(() => page.requests.length > 0);
+    await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    assert.ok(record());
+    assert.ok(preview());
+    assert.equal(page.host.textContent?.includes(line), false);
+  });
+}
+
+test("a refusal of one file keeps the rest of a linked record on a phone", async () => {
+  const page = await mount(linkedRecord, 390, { matches: `receipts/${LINKED}/preview`, answer: () => Response.json({ code: "business_permission_denied" }, { status: 403 }) });
+  await page.settle(() => page.requests.length > 0);
+  await page.act(async () => { focus(); await new Promise(resolve => setTimeout(resolve, 20)); });
+  assert.ok(record());
+  assert.ok(preview() === null);
+  assert.equal(page.host.textContent?.includes(line), false);
 });

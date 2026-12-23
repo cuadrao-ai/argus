@@ -86,9 +86,16 @@ async def lifespan(app: FastAPI):
         from argus.api.apple_sign_in import start_apple_sign_in, stop_apple_sign_in
 
         start_apple_sign_in(app)
+        from argus.api.whatsapp_key_notice import (
+            start_whatsapp_key_notice,
+            stop_whatsapp_key_notice,
+        )
+
+        start_whatsapp_key_notice(app)
         try:
             yield
         finally:
+            await stop_whatsapp_key_notice(app)
             stop_apple_sign_in(app)
             await stop_email_intake(app)
             stop_ingestion(app)

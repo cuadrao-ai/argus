@@ -226,6 +226,16 @@ class LoginRequest(BaseModel):
     password: str
     captcha_token: str = Field(min_length=1, max_length=4096)
 
+    @field_validator("password")
+    @classmethod
+    def refuse_text_that_cannot_be_sent(cls, password: str) -> str:
+        # The length limits on the other two fields already refuse it.
+        try:
+            password.encode("utf-8")
+        except UnicodeError:
+            raise ValueError("Invalid password encoding.") from None
+        return password
+
 
 class AccessRequestCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
