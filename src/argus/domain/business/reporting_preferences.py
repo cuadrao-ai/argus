@@ -12,11 +12,13 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
+    StringConstraints,
     field_validator,
     model_validator,
 )
 
 from argus.domain.business.contracts.dgii import ExpenseType
+from argus.domain.business.contracts.facts import MAX_AMOUNT_LENGTH
 from argus.domain.business.reporting_columns import (
     HIDDEN_COLUMNS,
     RETIRED_COLUMNS,
@@ -39,6 +41,9 @@ FiscalData = Literal["complete", "missing"]
 DocumentKind = Literal["invoice", "receipt", "credit_note", "unknown"]
 #: 606 tipo de gasto codes, or `missing` for a purchase that still needs one.
 ExpenseTypeFilter = ExpenseType | Literal["missing"]
+AmountBound = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=MAX_AMOUNT_LENGTH)
+]
 
 
 class Contract(BaseModel):
@@ -81,11 +86,11 @@ class ReportFilters(Contract):
     review_stages: tuple[Stage, ...] = _choices(Stage)
     fiscal_data: FiscalData | None = None
     has_document: bool | None = None
-    currencies: tuple[str, ...] = Field(default=(), max_length=200)
-    amount_min: str | None = None
-    amount_max: str | None = None
-    counterparties: tuple[str, ...] = Field(default=(), max_length=200)
-    categories: tuple[str, ...] = Field(default=(), max_length=200)
+    currencies: tuple[str, ...] = Field(default=(), max_length=200, fail_fast=True)
+    amount_min: AmountBound | None = None
+    amount_max: AmountBound | None = None
+    counterparties: tuple[str, ...] = Field(default=(), max_length=200, fail_fast=True)
+    categories: tuple[str, ...] = Field(default=(), max_length=200, fail_fast=True)
     expense_types: tuple[ExpenseTypeFilter, ...] = _choices(ExpenseTypeFilter)
 
     @model_validator(mode="before")
@@ -237,8 +242,16 @@ def _current_columns(value: Any) -> Any:
 
 
 class Presentation(Contract):
-    order: tuple[TableColumn, ...] = Field(default_factory=lambda: TABLE_COLUMNS)
-    hidden: tuple[TableColumn, ...] = Field(default_factory=lambda: HIDDEN_COLUMNS)
+    order: tuple[TableColumn, ...] = Field(
+        default_factory=lambda: TABLE_COLUMNS,
+        max_length=len(TABLE_COLUMNS),
+        fail_fast=True,
+    )
+    hidden: tuple[TableColumn, ...] = Field(
+        default_factory=lambda: HIDDEN_COLUMNS,
+        max_length=len(TABLE_COLUMNS),
+        fail_fast=True,
+    )
     density: Literal[40, 48, 56] = 48
 
     @model_validator(mode="before")

@@ -1,5 +1,5 @@
-"""The filters that pick from a closed set hold each choice once, in a report,
-in a file and in a saved view."""
+"""Every list and text of a report recipe has a limit, in a report, in a file and
+in a saved view. A filter that picks from a closed set holds each choice once."""
 
 from datetime import datetime, timezone
 from typing import get_args
@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from argus.api.main import app
 from argus.domain.business.contracts.dgii import ExpenseType
-from argus.domain.business.reporting_columns import Family
+from argus.domain.business.reporting_columns import TABLE_COLUMNS, Family
 from argus.domain.business.reporting_file import RecordsExport
 from argus.domain.business.reporting_preferences import ReportInput, Stage
 from argus.domain.business.reporting_views import CreateView, SavedView, UpdateView
@@ -90,6 +90,71 @@ def test_a_long_list_of_unknown_choices_gets_a_short_refusal(read, version, fiel
     assert refused.value.error_count() < 50
 
 
+@every_reader
+@pytest.mark.parametrize("field", ["currencies", "counterparties", "categories"])
+def test_a_long_list_of_wrong_values_gets_a_short_refusal(read, field):
+    with pytest.raises(ValidationError) as refused:
+        read({"schema_version": 2, "filters": {field: [1] * 5000}})
+    assert refused.value.error_count() < 50
+
+
+@pytest.mark.parametrize("field", ["order", "hidden"])
+def test_a_long_list_of_unknown_columns_gets_a_short_refusal(field):
+    with pytest.raises(ValidationError) as refused:
+        _created({"schema_version": 2, "presentation": {field: ["otro"] * 5000}})
+    assert refused.value.error_count() < 50
+
+
+@every_reader
+@every_version
+@pytest.mark.parametrize("bound", ["amount_min", "amount_max"])
+@pytest.mark.parametrize(
+    ("typed", "kept"),
+    [
+        *((text, text) for text in ("10", "010", "00", "0", "-0", "10.5", "10.50")),
+        ("0" * 39 + "1", "0" * 39 + "1"),
+        (" 10 ", "10"),
+        ("\n10.50\t", "10.50"),
+        (" " * 500 + "1", "1"),
+    ],
+)
+def test_an_amount_keeps_its_text_without_the_spaces_around_it(
+    read, version, bound, typed, kept
+):
+    filters = {"currencies": ["DOP"], bound: typed}
+    assert getattr(read({"schema_version": version, "filters": filters}), bound) == kept
+
+
+@every_reader
+@every_version
+@pytest.mark.parametrize("bound", ["amount_min", "amount_max"])
+@pytest.mark.parametrize(
+    "typed",
+    ["", " ", "1.", ".5", "-1", "+1", "1,000", "0" * 40 + "1", "1" + " " * 40 + "1"],
+)
+def test_an_amount_that_is_no_amount_or_too_long_is_refused(read, version, bound, typed):
+    filters = {"currencies": ["DOP"], bound: typed}
+    with pytest.raises(ValidationError):
+        read({"schema_version": version, "filters": filters})
+
+
+@every_version
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"q": "9" * 10_000},
+        {"currencies": ["9" * 10_000]},
+        {"counterparties": ["9" * 10_000]},
+        {"categories": ["9" * 10_000]},
+        {"currencies": ["DOP"], "amount_min": "0" * 10_000},
+        {"currencies": ["DOP"], "amount_max": "0" * 10_000},
+    ],
+)
+def test_no_text_of_a_recipe_is_without_a_limit(version, filters):
+    with pytest.raises(ValidationError):
+        _created({"schema_version": version, "filters": filters})
+
+
 def test_a_stored_stage_list_drops_retired_stages_before_it_counts():
     stored = ["exported", "awaiting_approval", *CHOICES["review_stages"]] * 300
     assert (
@@ -98,14 +163,19 @@ def test_a_stored_stage_list_drops_retired_stages_before_it_counts():
     )
 
 
-def test_the_published_filters_name_a_limit_for_every_list():
+def test_the_published_recipe_names_a_limit_for_every_list():
     schemas = app.openapi()["components"]["schemas"]
-    for name in ("ReportFilters", "ReportFiltersV2", "ViewFilters", "ViewFiltersV2"):
-        lists = {
-            field: schema["maxItems"]
-            for field, schema in schemas[name]["properties"].items()
-            if schema.get("type") == "array"
-        }
-        assert {field: lists[field] for field in CHOICES} == {
-            field: len(choices) for field, choices in CHOICES.items()
-        }
+    lists = {
+        (name, field): schema.get("maxItems")
+        for name in (
+            *("ReportFilters", "ReportFiltersV2", "ViewFilters", "ViewFiltersV2"),
+            *("Presentation", "ViewRecipe", "ViewRecipeV2", "ReportRequest"),
+            *("ReportRequestV2", "CreateView", "UpdateView"),
+        )
+        for field, schema in schemas[name]["properties"].items()
+        if schema.get("type") == "array"
+    }
+    assert None not in lists.values()
+    closed = CHOICES | {"order": TABLE_COLUMNS, "hidden": TABLE_COLUMNS}
+    for (_, field), limit in lists.items():
+        assert limit == (len(closed[field]) if field in closed else 200)

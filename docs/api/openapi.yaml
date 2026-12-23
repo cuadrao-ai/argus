@@ -16884,6 +16884,7 @@ components:
             - attachment
             - payment_form
           type: array
+          maxItems: 12
         hidden:
           items:
             type: string
@@ -16901,6 +16902,7 @@ components:
             - attachment
             - payment_form
           type: array
+          maxItems: 12
         density:
           type: integer
           enum:
@@ -19014,10 +19016,12 @@ components:
         amount_min:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         amount_max:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         counterparties:
           items:
@@ -19109,10 +19113,12 @@ components:
         amount_min:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         amount_max:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         counterparties:
           items:
@@ -21286,10 +21292,12 @@ components:
         amount_min:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         amount_max:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         counterparties:
           items:
@@ -21379,10 +21387,12 @@ components:
         amount_min:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         amount_max:
           anyOf:
           - type: string
+            maxLength: 40
           - type: 'null'
         counterparties:
           items:
