@@ -52,6 +52,12 @@ It works whatever the switches say. A typed phone number proves nothing.
 
 ## Who can send, and to which Businesses
 
+A person can send while their account is open. An account is closed while it is
+banned, deleted, being deleted, anonymous or a placeholder, or while its
+allowlist entry is disabled. A missing allowlist entry is not a closed account.
+`src/argus/domain/account_facts.py` owns these facts, and the web session reads
+the same ones. When the account opens again, its link works again.
+
 A Business is eligible for a person when all of these are true
 (`SenderBusinesses` in `src/argus/domain/ingestion/whatsapp/senders.py`):
 
@@ -90,7 +96,7 @@ failures without another webhook delivery.
 
 | The message | What Cuadrao does |
 | --- | --- |
-| Any message from a number with no active link | Settles it with no download, no read and no file. A code-shaped text tries to link (above). |
+| Any message from a number with no active link, or whose person has a closed account | Settles it with no download, no read and no file. A code-shaped text tries to link (above). |
 | Text, or a type other than image and document, from a linked number | Settles it as `rejected`. The sender gets the guidance reply (below). |
 | An image or document from a linked number that is not JPEG, PNG or PDF | Settles it as `rejected` with `whatsapp_media_unsupported`, with no download. |
 | A JPEG, PNG or PDF from a linked number | Saves download work and wakes the documents worker. The worker rechecks the link, downloads and saves the file, then places it as described below. An over-limit or expired file is not saved and is reported as not received. |

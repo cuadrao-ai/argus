@@ -31,6 +31,7 @@ from argus.api.request_identity import (
     read_one_row,
     resolve_identity,
 )
+from argus.domain.account_facts import ACCOUNT_CLOSED_BY, account_open_sql
 from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.spaces import PostgresSpaceStore
 from faker import Faker
@@ -40,6 +41,7 @@ from psycopg._pipeline_base import BasePipeline
 from psycopg.pq import PipelineStatus
 
 from tests.access_token_support import ISSUER, KeySetServer, SigningKey, verifier_for
+from tests.account_closure_support import CLOSURES, closed_account
 from tests.test_account_access import (
     ADMITTED_WITHOUT_BUSINESS,
     CLOSED,
@@ -499,6 +501,57 @@ def test_a_deletion_in_flight_locks_every_route_but_the_deletion_door(
     assert resolve(person, session, Door.ACCOUNT_DELETION) == DeletionRequester(
         UserId(person)
     )
+
+
+def _account_is_open(person: UUID) -> bool:
+    with psycopg.connect(DSN) as db:
+        return db.execute(f"select {account_open_sql('%s')}", (person,)).fetchone()[0]
+
+
+def test_every_fact_that_closes_an_account_has_a_case() -> None:
+    assert set(CLOSURES) == set(ACCOUNT_CLOSED_BY)
+
+
+@pytest.mark.parametrize(
+    ("fact", "reason"),
+    [
+        ("placeholder", "placeholder"),
+        ("deletion_in_flight", "deletion_in_flight"),
+        ("soft_deleted", "soft_deleted"),
+        ("banned", "banned"),
+        ("anonymous", "anonymous"),
+        ("disabled", "not_admitted"),
+    ],
+)
+def test_the_web_and_a_channel_without_a_session_close_the_same_accounts(
+    world: _World, resolve: Resolve, fact: str, reason: str
+) -> None:
+    person = world.person()
+    session = world.session(person)
+
+    with closed_account(str(person), fact):
+        assert resolve(person, session, policy=OPEN) == Refused(reason)
+        assert not _account_is_open(person)
+
+    assert isinstance(resolve(person, session, policy=OPEN), Admitted)
+    assert _account_is_open(person)
+
+
+@pytest.mark.parametrize("entry", list(ENTRIES))
+def test_only_a_disabled_entry_closes_an_account(
+    world: _World, faker: Faker, entry: str
+) -> None:
+    email = faker.email(domain="example.test")
+    person = world.person(email=f"  {email.upper()}", allowlist=None)
+    row = ENTRIES[entry]
+    if row is not None:
+        world.list(email.lower(), row.role, disabled=row.disabled)
+
+    assert _account_is_open(person) is not bool(row and row.disabled)
+
+
+def test_an_unknown_person_has_no_open_account() -> None:
+    assert not _account_is_open(uuid4())
 
 
 @pytest.fixture

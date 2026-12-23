@@ -28,7 +28,7 @@ from argus.domain.ingestion.whatsapp.downloads import (
 from argus.domain.ingestion.whatsapp.reactions import PostgresReactions, saved
 from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
-from argus.domain.ingestion.whatsapp.senders import postgres_senders
+from argus.domain.ingestion.whatsapp.senders import WORKING_LINK, postgres_senders
 from argus.domain.ingestion.whatsapp.store import (
     BUSINESS_CAPTURE,
     UNLINKED_REPLY_RESERVED,
@@ -91,8 +91,9 @@ def _active_senders(db: Connection, senders: list[bytes]) -> dict[bytes, SenderL
     return {
         bytes(sender): SenderLink(*row)
         for sender, *row in db.execute(
-            "select wa_id_hash,destination_owner_id::text,last4,linked_at,reply_language,id::text"
-            " from public.whatsapp_sender_links where wa_id_hash=any(%s) and status='active'",
+            "select l.wa_id_hash,l.destination_owner_id::text,l.last4,l.linked_at,l.reply_language,"
+            "l.id::text from public.whatsapp_sender_links l"
+            f" where l.wa_id_hash=any(%s) and {WORKING_LINK}",
             (senders,),
         )
     }
@@ -512,9 +513,10 @@ class PostgresWhatsAppStore:
     def _active(connection: Connection, column: str, value: object) -> SenderLink | None:
         row = connection.execute(
             sql.SQL(
-                "select destination_owner_id::text, last4, linked_at, reply_language, id::text "
-                "from public.whatsapp_sender_links where {} = %s and status = 'active' for share"
-            ).format(sql.Identifier(column)),
+                "select l.destination_owner_id::text, l.last4, l.linked_at, l.reply_language, "
+                "l.id::text from public.whatsapp_sender_links l "
+                f"where {{}} = %s and {WORKING_LINK} for share"
+            ).format(sql.Identifier("l", column)),
             (value,),
         ).fetchone()
         return SenderLink(*row) if row else None
