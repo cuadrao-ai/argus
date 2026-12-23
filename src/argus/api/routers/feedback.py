@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from loguru import logger
 
 from argus.api import state as api_state
@@ -17,6 +17,7 @@ from argus.api.feedback_context import (
     SearchFeedback,
 )
 from argus.api.feedback_notification import notify_feedback_submitted
+from argus.api.rate_limits import SlidingWindowLimiter
 from argus.api.schemas import SuccessResponse, User
 from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import QuotaExceededError
@@ -36,6 +37,31 @@ ACCOUNT_DELETION_ALLOWANCE = Allowance(
     "account_deletion_requests", (("day", 50), ("hour", 20))
 )
 
+_MINUTE_SECONDS = 60
+_minute = SlidingWindowLimiter()
+
+
+def _quota_problem(request: Request, detail: str) -> HTTPException:
+    return problem(
+        request,
+        status_code=429,
+        code="too_many_requests",
+        title="Quota Exceeded",
+        detail=detail,
+        headers={"Retry-After": str(_MINUTE_SECONDS)},
+    )
+
+
+def _check_this_minute(request: Request, user_id: str, allowance: Allowance) -> None:
+    """One minute carries at most the hour's allowance. This asks no store."""
+    retry_after = _minute.record_or_retry_after(
+        keys=(f"{allowance.resource}:{user_id}",),
+        limit=dict(allowance.limits)["hour"],
+        window_seconds=_MINUTE_SECONDS,
+    )
+    if retry_after is not None:
+        raise _quota_problem(request, f"Quota exceeded for {allowance.resource} (hour)")
+
 
 def _require_member(request: Request, user_id: str, business_id: UUID) -> None:
     access = business_access()
@@ -52,14 +78,16 @@ def feedback(
     user: User = Depends(current_user),  # noqa: B008
 ) -> SuccessResponse:
     account = account_context(request)
+    asks_deletion = isinstance(payload, AccountDeletionFeedback)
+    allowance = ACCOUNT_DELETION_ALLOWANCE if asks_deletion else FEEDBACK_ALLOWANCE
+    if api_state.supabase_gateway is not None:
+        _check_this_minute(request, user.id, allowance)
     if isinstance(payload, SearchFeedback):
         _require_member(request, user.id, payload.context.business_id)
     context = payload.context.model_dump(mode="json", exclude_none=True)
-    allowance = FEEDBACK_ALLOWANCE
-    if isinstance(payload, AccountDeletionFeedback):
+    if asks_deletion:
         # The web sends this when POST /account/delete answers 404
         # (CUADRAO_ACCOUNT_DELETION_ENABLED is off).
-        allowance = ACCOUNT_DELETION_ALLOWANCE
         context.update(
             {
                 "source": context.get("source") or "profile_modal",
@@ -78,14 +106,7 @@ def feedback(
                 limits=list(allowance.limits),
             )
         except QuotaExceededError as exc:
-            raise problem(
-                request,
-                status_code=429,
-                code="too_many_requests",
-                title="Quota Exceeded",
-                detail=str(exc),
-                headers={"Retry-After": "60"},
-            ) from exc
+            raise _quota_problem(request, str(exc)) from exc
         api_state.supabase_gateway.create_feedback(
             user_id=user.id,
             feedback_type=payload.type,
