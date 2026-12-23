@@ -26,6 +26,7 @@ from loguru import logger
 
 from tests.account_closure_support import close_account, open_account
 from tests.business_reading_support import turn_reading
+from tests.document_extractor_support import start_request
 from tests.document_reads_support import read_receipt
 from tests.ingestion import whatsapp_cases as cases
 from tests.ingestion.whatsapp_support import ALICE_PHONE, RECEIPT_PNG
@@ -356,12 +357,13 @@ async def test_a_waiting_file_moves_by_itself_when_its_senders_account_opens(
     message = await sender.send(buyer_rnc=sender.rnc(sender.first))
     extract = sender.extractor.extract
 
-    async def close_during_the_read(**kwargs):  # noqa: ANN003, ANN202
+    async def close_once_admitted(**kwargs):  # noqa: ANN003, ANN202
+        await start_request(kwargs)
         close_account(sender.person, "banned")
         return await extract(**kwargs)
 
     if already_read:
-        monkeypatch.setattr(sender.extractor, "extract", close_during_the_read)
+        monkeypatch.setattr(sender.extractor, "extract", close_once_admitted)
         assert await sender.read(message) == "prepared"
     else:
         close_account(sender.person, "banned")
