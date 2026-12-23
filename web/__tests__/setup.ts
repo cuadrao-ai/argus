@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { afterEach, beforeEach, mock } from "bun:test";
 import { plugin } from "bun";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Element as DomElement } from "happy-dom";
 import { pinTestClock } from "./test-clock";
 
 // Pin the clock before the first import, because sample modules date their
@@ -13,6 +14,10 @@ beforeEach(pinTestClock);
 // Every `bun test` here runs under a memory ceiling: a failure that prints
 // without end stops the run, not the machine.
 new Worker(new URL("./memory-ceiling-worker.ts", import.meta.url).href).unref();
+
+// Motion ends on real timers and its cancel throws between tests, so a test
+// that needs motion supplies its own `animate`.
+delete (DomElement.prototype as { animate?: unknown }).animate;
 
 // Bun's test runner does not compile CSS modules, so an import would be {}.
 plugin({
