@@ -1002,12 +1002,16 @@ Staging and production share one WhatsApp key (`CUADRAO_WHATSAPP_ACCESS_TOKEN`).
 It lasts 60 days. Meta is the only owner of the end date, so no setting, file or
 table repeats it.
 
-Each API process asks Meta about the key when it starts and then every hour. It
-does this only while WhatsApp intake is on and the API holds its WhatsApp
-credentials and `CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`. The support address gets
-one email per environment when 14, 7, 3, 2 and 1 days are left, and one each UTC
-day while Meta rejects the key. A day on which the API is off sends nothing, and
-the next listed day still does. A key without an end date sends nothing.
+Each API process asks Meta about the key when it starts and then once a day. If
+Meta does not answer or the email fails, it tries again after an hour. It asks
+only while WhatsApp intake is on and the API holds its WhatsApp credentials and
+`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`.
+
+The support address gets one email per environment when 14, 7, 3, 2 and 1 days
+are left, and one each UTC day while Meta rejects the key. If someone revokes the
+key early, the email can come up to a day later. A day on which the API is off
+sends nothing, and the next listed day still does. A key without an end date
+sends nothing.
 
 To renew the key:
 
@@ -1024,10 +1028,11 @@ Read the API log to see what the check last found:
   the question, not the key. No early email will come while this line repeats.
   The check needs another caller, such as an app token, and that is a code change.
 - `WhatsApp key check got no answer: <reason>`: a timeout, a server error, a
-  limit or an unknown answer. It sends no email, and the next hour asks again.
+  limit or an unknown answer. It sends no email, and the check tries again after
+  an hour.
 - `WhatsApp key notice failed: <error type>`: the email did not go out, or it
   went out before a restart and the mail provider refused the repeat. Look in the
-  support inbox first. The next hour tries again.
+  support inbox first. The check tries again after an hour.
 - `WhatsApp key notice did not start; missing: <name>`: set that value.
 
 ## Operator-Run Maintenance

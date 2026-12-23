@@ -30,6 +30,8 @@ from argus.domain.resend_email import SUPPORT_EMAIL_ADDRESS, send_resend_email
 # remembers an idempotency key for 24 hours, so a restart cannot repeat a mail.
 # https://resend.com/docs/dashboard/emails/idempotency-keys
 _NOTICE_DAYS = frozenset({14, 7, 3, 2, 1})
+RETRY_AFTER = timedelta(hours=1)
+_DAY = timedelta(days=1)
 _QUESTION_REFUSED_CODE = "100"
 _TIMEOUT = httpx.Timeout(10.0)
 
@@ -117,7 +119,7 @@ def due_notice(
             "Meta rejects the WhatsApp key.",
         )
     if answer.ends_at is not None:
-        days = math.ceil((answer.ends_at - now) / timedelta(days=1))
+        days = math.ceil((answer.ends_at - now) / _DAY)
         if days in _NOTICE_DAYS:
             left = f"{days} {'day' if days == 1 else 'days'}"
             return _notice(
@@ -151,6 +153,14 @@ def _notice(occasion: str, environment: str, summary: str, lead: str) -> KeyNoti
     )
 
 
+def _until_next_day(ends_at: datetime | None, now: datetime) -> timedelta:
+    """The wait until a minute into the next day. Days count back from the end of
+    the key, or start at midnight UTC, so no notice day passes between checks."""
+
+    day_start = ends_at or now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return (day_start - now) % _DAY + timedelta(minutes=1)
+
+
 def check_key(
     client: httpx.Client,
     settings: WhatsAppSettings,
@@ -158,24 +168,27 @@ def check_key(
     environment: str,
     now: datetime,
     last_sent: str | None,
-) -> str | None:
-    """Ask once, mail what is due, and return the last notice that was sent."""
+) -> tuple[str | None, timedelta]:
+    """Ask once and mail what is due. Return the last notice that was sent and the
+    wait until the next check."""
 
     answer = inspect_key(
         client,
         access_token=settings.access_token.get_secret_value(),
         graph_api_version=settings.graph_api_version,
     )
-    if isinstance(answer, QuestionRefused):
-        logger.warning("WhatsApp key check refused: the key may not ask about itself")
-        return last_sent
     if isinstance(answer, Unread):
         logger.warning(f"WhatsApp key check got no answer: {answer.reason}")
-        return last_sent
+        return last_sent, RETRY_AFTER
+    ends_at = answer.ends_at if isinstance(answer, Accepted) else None
+    wait = _until_next_day(ends_at, now)
+    if isinstance(answer, QuestionRefused):
+        logger.warning("WhatsApp key check refused: the key may not ask about itself")
+        return last_sent, wait
     logger.info(f"WhatsApp key check: {answer}")
     notice = due_notice(answer, environment=environment, now=now)
     if notice is None or notice.idempotency_key == last_sent:
-        return last_sent
+        return last_sent, wait
     send_resend_email(
         recipient=SUPPORT_EMAIL_ADDRESS,
         subject=notice.subject,
@@ -184,4 +197,4 @@ def check_key(
         idempotency_key=notice.idempotency_key,
     )
     logger.info(f"WhatsApp key notice sent: {notice.subject}")
-    return notice.idempotency_key
+    return notice.idempotency_key, wait
