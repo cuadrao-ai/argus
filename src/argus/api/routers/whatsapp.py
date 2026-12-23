@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from typing import Annotated
 from urllib.parse import quote
@@ -20,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from argus.api import state as api_state
 from argus.api.body_limits import body_limit, read_body
 from argus.api.dependencies import current_user, problem
-from argus.api.documents import document_problem, documents_service
+from argus.api.documents import document_problem, documents_service, opening_turn
 from argus.api.rate_limits import SlidingWindowLimiter
 from argus.api.schemas import User
 from argus.api.whatsapp import (
@@ -39,10 +40,7 @@ from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.domain.ingestion.documents.models import DocumentExtractionError
-from argus.domain.ingestion.documents.objects import (
-    IMAGE_MEDIA_TYPES,
-    SourceStorageUnavailable,
-)
+from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.whatsapp.ai_consent import (
     ConsentError,
@@ -285,6 +283,11 @@ _PRIVATE = {"Cache-Control": "private, no-store"}
 _Sender = Annotated[WhatsAppSenderContext, Depends(require_whatsapp_sender)]
 
 
+async def _preview_turn(context: _Sender) -> AsyncIterator[None]:
+    async with opening_turn(context.person_id):
+        yield
+
+
 def _held_problem(request: Request, code: str, status: int) -> HTTPException:
     return problem(
         request,
@@ -341,6 +344,7 @@ def list_held_files(
             "description": "Receiving unavailable, or no pending file for this sender."
         },
     },
+    dependencies=[Depends(_preview_turn, scope="function")],
 )
 def preview_held_file(request: Request, held_id: UUID, context: _Sender) -> Response:
     documents = documents_service()
@@ -351,11 +355,8 @@ def preview_held_file(request: Request, held_id: UUID, context: _Sender) -> Resp
     if not pending:
         raise _held_problem(request, "held_file_unavailable", 404)
     draft = pending[0].draft
-    key = {"user_id": owner, "connection_id": draft.connection_id}
     try:
-        download = documents.store.download_source(**key)
-        if download is None and draft.media_type in IMAGE_MEDIA_TYPES:
-            download = documents._rebuilt_copy(owner, draft, ensure=True)
+        download = documents.readable_copy(owner, draft)
     except (
         ConnectionNotFound,
         SourceStorageUnavailable,

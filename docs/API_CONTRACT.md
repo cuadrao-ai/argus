@@ -1910,7 +1910,8 @@ Santo Domingo day. Other unlinked text is silent.
   and preview use `Cache-Control: private, no-store`. Preview starts no read
   and spends no read budget. An image is rebuilt on its first preview by the
   rules of `GET /business/receipts/{id}/source`; one that cannot be rebuilt
-  answers 422 with the read's own code, such as `invalid_document`, and stays held.
+  answers 422 with the read's own code, such as `invalid_document`, and stays
+  held with the reason `read_failed`.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 once the file is
   assigned: it has left the held list and the selected Business shows it as
@@ -5184,10 +5185,12 @@ accept path recorded.
   for PDF, text, CSV, XLSX, XML and EML, and rebuilt JPEGs for PNG/JPEG images.
   A missing image copy is built on its first download and then reused; no bulk
   rebuild occurs and originals remain retained. Requests for the same image
-  share one rebuild. One process rebuilds at most two images at once and the
-  next one waits its turn without an error. An unread image that cannot be
-  rebuilt keeps that answer as a failed read does (`needs_attention` and its
-  `error_code`) and is not tried again; a server fault or a timeout is not kept.
+  share one rebuild. One process rebuilds at most two images at once, and opens
+  at most six stored files at once for one person across this route, `/preview`
+  and the held-file preview; the next one waits its turn without an error. An
+  unread image that cannot be rebuilt keeps that answer as a failed read does
+  (`needs_attention` and its `error_code`) and is not tried again; a server
+  fault or a timeout is not kept.
   These rules also apply to previews and export attachments.
   Responses use attachment, `no-store` and `nosniff` headers after existing
   authorization checks. Missing or unreadable image copies return 422

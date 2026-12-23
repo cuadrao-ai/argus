@@ -79,6 +79,9 @@ async def test_image_extraction_reuses_one_copy_and_preserves_original_identity(
     )
     decode = Mock(wraps=rebuilt.rebuild_image)
     monkeypatch.setattr(rebuilt, "rebuild_image", decode)
+    objects = service.store.objects
+    fetch = Mock(wraps=objects.get)
+    monkeypatch.setattr(objects, "get", fetch)
     if download_first:
         service.source_bytes(
             user_id="owner", connection_id=saved.connection_id, scope=PERSONAL
@@ -87,6 +90,8 @@ async def test_image_extraction_reuses_one_copy_and_preserves_original_identity(
         user_id="owner", connection_id=saved.connection_id, scope=PERSONAL
     )
     assert decode.call_count == 1
+    copies = [call for call in fetch.call_args_list if call.args[0].startswith("rebuilt/")]
+    assert len(copies) == int(download_first)
     arguments = extractor.extract.call_args.kwargs
     assert arguments["content"] == original
     assert arguments["media_type"] == "image/png"
@@ -111,6 +116,40 @@ async def test_image_extraction_reuses_one_copy_and_preserves_original_identity(
         == stored[1]
     )
     assert decode.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_photo_whose_read_a_server_fault_stopped_is_read_on_the_next_take(
+    rig, monkeypatch  # noqa: F811
+):
+    from argus.domain.ingestion.documents.jobs import PreparationJobs, run_attempt
+
+    service, _, extractor, _ = rig
+    extractor.prepare.side_effect = lambda content, media_type, **kwargs: PreparedDocument(
+        1, (kwargs["rebuilt_image"],)
+    )
+    saved = await service.upload(
+        user_id="owner",
+        content=image_bytes(),
+        filename="photo.png",
+        media_type="image/png",
+        consent=True,
+        scope=PERSONAL,
+    )
+    key = dict(user_id="owner", connection_id=saved.connection_id)
+    jobs = PreparationJobs(service)
+    jobs.start(**key)
+    with monkeypatch.context() as patch:
+        patch.setattr(rebuilt, "_IMAGE_REBUILD", "import sys; sys.exit(14)")
+        await run_attempt(
+            service, saved.connection_id, service.store.job(**key).attempt_id
+        )
+    assert jobs.sweep().redispatched == [saved.connection_id]
+    outcome = await run_attempt(
+        service, saved.connection_id, service.store.job(**key).attempt_id
+    )
+    assert outcome == "prepared"
+    assert service.store.draft(**key).status == "review_ready"
 
 
 @pytest.mark.asyncio

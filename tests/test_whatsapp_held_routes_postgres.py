@@ -181,7 +181,9 @@ def test_unread_photo_is_rebuilt_once_for_its_previews(
             (422, "invalid_document")
         ] * 3
         assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
-        assert [item["id"] for item in client.get(LIST).json()["files"]] == [file["id"]]
+        assert [(item["id"], item["reason"]) for item in client.get(LIST).json()["files"]] == [
+            (file["id"], "read_failed")
+        ]
     assert sender.extractor.calls == 0 and adopt.counts(sender) == (0, 0)
 
 

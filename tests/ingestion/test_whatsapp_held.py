@@ -157,7 +157,7 @@ def previews(rig, monkeypatch):
         person_id="owner"
     )
 
-    async def hold(content, *, origin=None):
+    async def hold(content, *, origin=None, reason="no_match"):
         outcome = await service.upload(
             user_id="owner",
             content=content,
@@ -172,7 +172,7 @@ def previews(rig, monkeypatch):
             sender_link_id=str(uuid4()),
             provider_message_key=uuid4().bytes * 2,
             connection_id=outcome.connection_id,
-            reason="no_match",
+            reason=reason,
             now=clock(),
         )
         if origin is not None:
@@ -188,7 +188,16 @@ def previews(rig, monkeypatch):
         return row
 
     client = TestClient(app)
-    return hold, lambda row: client.get(f"/whatsapp/held-files/{row.id}/preview"), started
+
+    def preview(row):
+        return client.get(preview_path(row))
+
+    preview.app = app
+    return hold, preview, started
+
+
+def preview_path(row):
+    return f"/whatsapp/held-files/{row.id}/preview"
 
 
 def drafted(service, row):
@@ -245,7 +254,66 @@ async def test_a_held_image_that_cannot_be_rebuilt_is_judged_once(rig, previews)
     kept = drafted(service, row)
     assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
     [waiting] = held_files(service.store).waiting_for_user("owner")
-    assert waiting.held.id == row.id
+    assert (waiting.held.id, waiting.held.reason) == (row.id, "read_failed")
+
+
+@pytest.mark.asyncio
+async def test_a_resent_image_that_cannot_be_rebuilt_says_so_too(rig, previews):
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+
+    service, _, _ = rig
+    hold, preview, started = previews
+    cut_short = RECEIPT_PNG[: len(RECEIPT_PNG) // 2]
+    first = await hold(cut_short, reason="held_read_cap")
+    resent = await hold(cut_short, origin=first, reason="held_read_cap")
+    assert [preview(resent).status_code for _ in range(2)] == [422, 422]
+    assert started == ["image/png"]
+    for row in (first, resent):
+        kept = drafted(service, row)
+        assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
+    waiting = held_files(service.store).waiting_for_user("owner")
+    assert {item.held.reason for item in waiting} == {"read_failed"}
+
+
+@pytest.mark.asyncio
+async def test_previewing_many_held_images_leaves_other_requests_their_threads(
+    rig, previews, monkeypatch
+):
+    import asyncio
+
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+    from tests.opening_turns_support import open_many_beside
+
+    hold, preview, _ = previews
+    row = await hold(RECEIPT_PNG)
+    preview.app.get("/unrelated")(lambda: "answered")
+    beside, opened = await asyncio.to_thread(
+        open_many_beside, preview.app, monkeypatch, [preview_path(row)], "/unrelated"
+    )
+    assert beside.status_code == 200, beside.text
+    assert {answer.status_code for answer in opened} == {200}
+
+
+@pytest.mark.asyncio
+async def test_a_held_images_first_preview_never_downloads_what_it_just_built(
+    rig, previews, monkeypatch
+):
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+
+    service, _, _ = rig
+    hold, preview, _ = previews
+    row = await hold(RECEIPT_PNG)
+    objects = service.store.objects
+    get, asked = objects.get, []
+
+    def counted(path):
+        asked.append(path.split("/")[0])
+        return get(path)
+
+    monkeypatch.setattr(objects, "get", counted)
+    first, again = preview(row), preview(row)
+    assert first.content == again.content and first.status_code == 200
+    assert asked == ["sealed", "rebuilt"]
 
 
 @pytest.mark.asyncio

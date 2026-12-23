@@ -5,6 +5,7 @@ import threading
 import time
 import zlib
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -202,13 +203,82 @@ with open(sys.argv[2], "wb") as output:
         output.write(b"x" * 1048576)
 """,
     )
-    with pytest.raises(DocumentExtractionError, match="invalid_document"):
+    with pytest.raises(DocumentExtractionError, match="document_preparation_interrupted"):
         rebuilt.rebuild_image(png(), "image/png")
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("mode", ["pixels", "rebuild"])
+def test_a_large_api_process_never_refuses_a_good_photo(monkeypatch, mode):
+    """The parent can read its own memory as a new child's. Where the address
+    limit holds the child, that reading refuses nothing."""
+
+    monkeypatch.setattr(rebuilt, "ADDRESS_LIMIT_HOLDS", True, raising=False)
+    monkeypatch.setattr(
+        rebuilt.psutil,
+        "Process",
+        lambda pid: SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=810_766_336)),
+    )
+    if mode == "pixels":
+        assert rebuilt.image_pixels(png(), "image/png") == 24 * 16
+    else:
+        assert rebuilt.rebuild_image(png(), "image/png").startswith(b"\xff\xd8")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux address limit only")
+def test_the_address_limit_stops_a_child_that_takes_too_much(monkeypatch):
+    monkeypatch.setattr(
+        rebuilt,
+        "_IMAGE_REBUILD",
+        rebuilt._IMAGE_REBUILD.replace("source.load()", "bytearray(600 << 20)"),
+    )
+    with pytest.raises(DocumentExtractionError, match="document_memory_limit") as failure:
+        rebuilt.rebuild_image(png(), "image/png")
+    assert failure.value.metadata["exit_code"] == 13
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        # The disk refuses the bytes: a file past its size limit fails the same way.
+        "__import__('resource').setrlimit(__import__('resource').RLIMIT_FSIZE, (64, 64))",
+        "__import__('os').chmod(__import__('os').path.dirname(target_path), 0o500)",
+    ],
+    ids=["no-room-for-the-copy", "folder-not-writable"],
+)
+def test_a_copy_that_cannot_be_written_is_a_retryable_server_failure(monkeypatch, broken):
+    monkeypatch.setattr(
+        rebuilt,
+        "_IMAGE_REBUILD",
+        rebuilt._IMAGE_REBUILD.replace("source.load()", f"source.load(); {broken}"),
+    )
+    with pytest.raises(DocumentExtractionError) as failure:
+        rebuilt.rebuild_image(png(400, 300), "image/png")
+    assert failure.value.code == "document_preparation_interrupted"
+    assert failure.value.retryable is True
+
+
+@pytest.mark.parametrize(
+    ("name", "fault"),
+    [
+        ("subprocess.Popen", OSError(12, "no process")),
+        ("_RESOURCE_WRAPPER", "raise SystemExit(1)"),
+    ],
+    ids=["no-process", "child-never-ran"],
+)
+def test_a_child_that_never_ran_is_a_retryable_server_failure(monkeypatch, name, fault):
+    if isinstance(fault, Exception):
+        fault = Mock(side_effect=fault)
+    monkeypatch.setattr(f"{rebuilt.__name__}.{name}", fault)
+    with pytest.raises(DocumentExtractionError) as failure:
+        rebuilt.rebuild_image(png(), "image/png")
+    assert failure.value.code == "document_preparation_interrupted"
+    assert failure.value.retryable is True
+
+
 @pytest.mark.parametrize("reason", ["memory", "timeout"])
 def test_resource_failure_kills_child_and_emits_alert(monkeypatch, reason):
+    monkeypatch.setattr(rebuilt, "ADDRESS_LIMIT_HOLDS", False, raising=False)
     monkeypatch.setattr(rebuilt, "_IMAGE_REBUILD", "import time; time.sleep(60)")
     records = []
     processes = []

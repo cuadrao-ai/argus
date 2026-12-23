@@ -1,8 +1,8 @@
-import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -27,6 +27,7 @@ from argus.domain.business.supporting_files import (
     SupportingResult,
 )
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
+from argus.domain.ingestion.documents.service import DocumentsService
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -233,7 +234,7 @@ def appends(monkeypatch) -> Appends:
 
 def _upload_app(owner: UUID, view: BusinessDossier, *, captures: int) -> FastAPI:
     app = _app(owner, view.space_id, view)
-    documents = SimpleNamespace(_capture_slot=asyncio.Semaphore(captures))
+    documents = DocumentsService(Mock(), Mock(), Mock(), captures_at_once=captures)
     app.dependency_overrides[require_saved_documents] = lambda: documents
     app.dependency_overrides[require_ingestion_context] = lambda: SimpleNamespace(
         user_id=str(owner)
@@ -295,6 +296,33 @@ def test_a_supporting_file_waits_for_a_capture_slot_without_an_error(appends) ->
             appends.release.set()
         assert [item.result(10).status_code for item in sent] == [200, 200]
         assert not second_started
+
+
+def test_the_capture_slot_covers_only_the_save(appends, monkeypatch) -> None:
+    owner, view = uuid4(), _view(uuid4())
+    showing, shown = threading.Event(), threading.Event()
+    read = business_annotations._dossier
+
+    def slow(*args):
+        showing.set()
+        assert shown.wait(10)
+        return read(*args)
+
+    monkeypatch.setattr(business_annotations, "_dossier", slow)
+    path = f"/drafts/{view.draft_id}/supporting-files"
+    with (
+        TestClient(_upload_app(owner, view, captures=1)) as client,
+        ThreadPoolExecutor(2) as people,
+    ):
+        first = people.submit(client.post, path, content=b"%PDF-", headers=UPLOAD)
+        try:
+            assert appends.started.acquire(timeout=10) and showing.wait(10)
+            second = people.submit(client.post, path, content=b"%PDF-", headers=UPLOAD)
+            saved_beside_the_answer = appends.started.acquire(timeout=5)
+        finally:
+            shown.set()
+        assert [item.result(10).status_code for item in (first, second)] == [200, 200]
+        assert saved_beside_the_answer
 
 
 @pytest.mark.parametrize(

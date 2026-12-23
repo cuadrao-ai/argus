@@ -107,6 +107,7 @@ from argus.api.dependencies import (
 from argus.api.documents import (
     DOCUMENT_BODY_BYTES,
     NO_STORE,
+    RECEIPT_TURN,
     dispatch_preparation,
     document_filename,
     document_problem,
@@ -1148,7 +1149,7 @@ def get_receipt(
         raise _problem(request, error) from None
 
 
-@router.get("/receipts/{receipt_id}/source")
+@router.get("/receipts/{receipt_id}/source", dependencies=[RECEIPT_TURN])
 def get_receipt_source(
     request: Request,
     receipt_id: str,

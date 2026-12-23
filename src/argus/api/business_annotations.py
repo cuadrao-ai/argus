@@ -142,8 +142,8 @@ async def upload_supporting_file(
     )
     media_type, content = await read_document_upload(request)
 
-    def command() -> SupportingResponse:
-        result = append_file(
+    def append() -> SupportingResult:
+        return append_file(
             context.service.authority,
             documents,
             actor,
@@ -154,13 +154,9 @@ async def upload_supporting_file(
             content,
             key,
         )
-        return SupportingResponse(
-            result=result, dossier=_dossier(context, actor, draft_id)
-        )
 
     try:
-        async with documents._capture_slot:
-            return await asyncio.to_thread(_run, request, response, command)
+        result = await documents.capture(lambda: _run(request, response, append))
     except (DocumentServiceError, DocumentExtractionError) as error:
         raise problem(
             request,
@@ -170,6 +166,10 @@ async def upload_supporting_file(
             detail=error.code,
             headers={"Cache-Control": "no-store"},
         ) from None
+    dossier = await asyncio.to_thread(
+        _run, request, response, lambda: _dossier(context, actor, draft_id)
+    )
+    return SupportingResponse(result=result, dossier=dossier)
 
 
 def _change_link(

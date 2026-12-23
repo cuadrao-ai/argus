@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 MAX_PIXELS = 20_000_000
 MAX_TEXT_BYTES = 200_000
 MEMORY_LIMIT_BYTES = 536_870_912
+# Linux holds the child to its address limit, so the parent's reading judges
+# nothing there: around the child's start it can be the parent's own memory.
+ADDRESS_LIMIT_HOLDS = sys.platform == "linux"
 # Images this process rebuilds at once. The next one waits its turn.
 REBUILDS_AT_ONCE = 2
 _rebuilds = threading.BoundedSemaphore(REBUILDS_AT_ONCE)
@@ -57,7 +60,7 @@ os.execvp(sys.argv[1], sys.argv[1:])
 
 # Standalone child code avoids importing the application before resource limits apply.
 _IMAGE_REBUILD = """
-import sys, warnings
+import io, sys, warnings
 from PIL import Image, ImageOps
 
 source_path, target_path, media_type, maximum, mode = sys.argv[1:]
@@ -92,14 +95,22 @@ try:
                 image = source if source.mode == "RGB" else source.convert("RGB")
                 image.info = {}
             image.thumbnail((1600, 1600))
-            image.save(target_path, format="JPEG", quality=90)
+            # Given a real file, the library reports no error for a short write.
+            encoded = io.BytesIO()
+            image.save(encoded, format="JPEG", quality=90)
+            with open(target_path, "wb") as target:
+                target.write(encoded.getvalue())
 except (Image.DecompressionBombError, Image.DecompressionBombWarning):
     sys.exit(10)
 except MemoryError:
     sys.exit(13)
+except OSError as error:
+    # Only the system sets errno: the imaging library's own errors carry none.
+    sys.exit(14 if error.errno else 11)
 except Exception:
     sys.exit(11)
 """
+# The child's verdicts on a file. It ended on any other code without one.
 _IMAGE_EXIT_CODES = {
     10: ("invalid_document", "pixels"),
     11: ("invalid_document", "format"),
@@ -166,8 +177,8 @@ def _ensure(
     try:
         rebuilt = rebuild_image(content, draft.media_type)
     except DocumentExtractionError as error:
-        if _judged_the_file(error):
-            _keep_verdict(store, user_id, draft, error.code)
+        if judged_the_file(error):
+            keep_verdict(store, user_id, draft, error.code)
         raise
     current = store.draft(user_id=user_id, connection_id=connection_id)
     if current is None:
@@ -181,33 +192,23 @@ def _ensure(
     return copy if saved else None
 
 
-def _judged_the_file(error: DocumentExtractionError) -> bool:
-    """A child that could not start, crashed or ran out of time judged nothing."""
+def judged_the_file(error: DocumentExtractionError) -> bool:
+    """Whether the image itself is why it has no copy, not this server."""
 
     return (
-        error.metadata.get("exit_code") in _IMAGE_EXIT_CODES
-        or error.metadata.get("rejection_path") == "parent_memory_check"
+        error.code in UNREADABLE_FILE
+        and error.metadata.get("rejection_path") != "parent_memory_check"
     )
 
 
-def _keep_verdict(
+def keep_verdict(
     store: DocumentStore, user_id: str, draft: DocumentDraft, code: str
 ) -> None:
-    """Settle an unread file as a read that ended on ``code`` does. Any other
-    state belongs to a read or to the person, and stays."""
+    from argus.domain.ingestion.documents.settling import settle_unread_file
 
-    current = store.draft(user_id=user_id, connection_id=draft.connection_id)
-    if current is None or current.status != "saved" or current.sha256 != draft.sha256:
-        return
-    settled = current.model_copy(
-        update={
-            "status": "needs_attention",
-            "error_code": code,
-            "version": current.version + 1,
-            "updated_at": datetime.now(timezone.utc),
-        }
+    settle_unread_file(
+        store, user_id=user_id, draft=draft, code=code, now=datetime.now(timezone.utc)
     )
-    store.update(user_id=user_id, draft=settled, expected_version=current.version)
 
 
 def _image_process(content: bytes, media_type: str, mode: str) -> bytes:
@@ -286,6 +287,12 @@ def _image_process(content: bytes, media_type: str, mode: str) -> bytes:
         raise
 
 
+def _interrupted(reason: str) -> DocumentExtractionError:
+    error = DocumentExtractionError("document_preparation_interrupted", True)
+    error.metadata["reason"] = reason
+    return error
+
+
 def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     if not shutil.which(args[0]):
         raise DocumentExtractionError("document_tools_unavailable")
@@ -308,7 +315,7 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
                     while True:
                         try:
                             rss_bytes = monitored.memory_info().rss
-                            if rss_bytes > MEMORY_LIMIT_BYTES:
+                            if rss_bytes > MEMORY_LIMIT_BYTES and not ADDRESS_LIMIT_HOLDS:
                                 rejection_path = "parent_memory_check"
                                 raise DocumentExtractionError("document_memory_limit")
                         except psutil.NoSuchProcess:
@@ -328,18 +335,16 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
                         target.write(chunk)
                 returncode = process.wait(timeout=max(0.01, deadline - time.monotonic()))
                 rejection_path = "child_exit_code"
-                if returncode < 0:
-                    # Killed by the kernel or the host, so the file was never
-                    # judged: a server failure the read can try again.
-                    error = DocumentExtractionError(
-                        "document_preparation_interrupted", True
-                    )
-                    error.metadata["reason"] = "killed"
-                    error.metadata["signal"] = -returncode
+                if returncode < 0 or (image and returncode not in (0, *_IMAGE_EXIT_CODES)):
+                    # Killed by the kernel or the host, or stopped by the system,
+                    # so the file was never judged: the read can try again.
+                    error = _interrupted("killed" if returncode < 0 else "system")
+                    if returncode < 0:
+                        error.metadata["signal"] = -returncode
                     raise error
                 if returncode:
                     code, reason = (
-                        _IMAGE_EXIT_CODES.get(returncode, ("invalid_document", "format"))
+                        _IMAGE_EXIT_CODES[returncode]
                         if image
                         else ("invalid_document", "format")
                     )
@@ -363,4 +368,4 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     except subprocess.TimeoutExpired:
         raise DocumentExtractionError("document_preparation_timeout", True) from None
     except OSError:
-        raise DocumentExtractionError("invalid_document") from None
+        raise _interrupted("system") from None

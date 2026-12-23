@@ -10,7 +10,7 @@ from argus.api.business import (
     require_business,
     require_business_surface,
 )
-from argus.api.documents import require_saved_documents
+from argus.api.documents import RECEIPT_TURN, require_saved_documents
 from argus.api.ingestion import IngestionContext, require_ingestion_context
 from argus.api.routers.business import _problem
 from argus.domain.business.receipt_preview import RECEIPT_PREVIEW_TYPES
@@ -41,6 +41,7 @@ router = APIRouter(
         404: {"description": "Receipt unavailable in the selected Business."},
         422: {"description": "Unsupported preview format or unavailable source."},
     },
+    dependencies=[RECEIPT_TURN],
 )
 def preview_receipt(
     request: Request,

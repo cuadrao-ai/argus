@@ -48,6 +48,14 @@ def source_store(content=None, media_type="image/png"):
     )
 
 
+@pytest.fixture
+def verdicts(monkeypatch):
+    """The verdicts kept, whose settling ``test_document_storage_names`` proves."""
+    kept = Mock()
+    monkeypatch.setattr(rebuilt, "keep_verdict", kept)
+    return kept
+
+
 def ensure(store):
     return rebuilt.ensure_rebuilt_image(
         store=store, user_id="owner", connection_id="receipt"
@@ -161,16 +169,17 @@ def test_store_deletion_fence_or_failure_is_preserved(failure):
         (b"invalid", "image/png", "invalid_document"),
     ],
 )
-def test_invalid_image_never_saves_a_copy(content, media_type, code):
+def test_invalid_image_never_saves_a_copy(verdicts, content, media_type, code):
     store = source_store(content, media_type)
     with pytest.raises(DocumentExtractionError, match=code):
         ensure(store)
     store.save_rebuilt.assert_not_called()
+    verdicts.assert_called_once_with(store, "owner", store.draft(), code)
 
 
 @pytest.mark.parametrize("width,height", [(6000, 5000), (20000, 20000)])
 def test_pixel_limit_rejects_in_child_before_parent_allocation(
-    monkeypatch, width, height
+    monkeypatch, verdicts, width, height
 ):
     import struct
     import zlib
@@ -296,6 +305,7 @@ def test_memory_rejection_logs_diagnostics_without_changing_failure(
     monkeypatch, tmp_path, rejection_path, rss, exit_code, pixel_count
 ):
     content = image_bytes()
+    monkeypatch.setattr(rebuilt, "ADDRESS_LIMIT_HOLDS", False)
     monkeypatch.setattr(rebuilt.tempfile, "tempdir", str(tmp_path))
     # Keep the real header read and force the failure at the decode boundary.
     replacement = (

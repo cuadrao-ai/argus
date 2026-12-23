@@ -454,6 +454,15 @@ def receipt_png() -> bytes:
     return (fixtures / "receipt-dop.png").read_bytes()
 
 
+def connections(store):
+    from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
+    from argus.domain.ingestion.documents.store import InMemoryDocumentStore
+
+    if isinstance(store, InMemoryDocumentStore):
+        return store.connections
+    return PostgresConnectionRepository(store._pool)
+
+
 def test_concurrent_first_image_downloads_share_one_rebuild(
     storage_rig, rebuilds, monkeypatch
 ):
@@ -496,6 +505,7 @@ def test_an_image_that_cannot_be_rebuilt_keeps_the_verdict_of_a_read(
 ):
     from argus.domain.ingestion.documents import rebuilt
     from argus.domain.ingestion.documents.models import DocumentExtractionError
+    from argus.domain.owner_scope import PERSONAL
 
     store, objects, owner, capture, _ = storage_rig
     draft = capture(content=b"not an image")
@@ -509,6 +519,27 @@ def test_an_image_that_cannot_be_rebuilt_keeps_the_verdict_of_a_read(
     assert kept.version == draft.version + 1
     assert store.source(**key) == b"not an image"
     assert len(objects.objects) == 1
+    connection = connections(store).get(**key, scope=PERSONAL)
+    assert (connection.status, connection.last_error_code) == ("error", "invalid_document")
+    assert connection.lease_until is None
+
+
+def test_the_verdict_on_a_file_a_read_holds_is_that_reads(storage_rig):
+    from datetime import datetime, timezone
+
+    from argus.domain.ingestion.documents import rebuilt
+    from argus.domain.ingestion.documents.models import DocumentExtractionError
+    from argus.domain.owner_scope import PERSONAL
+
+    store, _, owner, capture, _ = storage_rig
+    draft = capture(content=b"not an image")
+    key = dict(user_id=owner, connection_id=draft.connection_id)
+    held = dict(connection_id=draft.connection_id, holder="reader")
+    assert connections(store).lease(**held, now=datetime.now(timezone.utc))
+    with pytest.raises(DocumentExtractionError, match="invalid_document"):
+        rebuilt.ensure_rebuilt_image(store=store, **key)
+    assert store.draft(**key) == draft
+    assert connections(store).get(**key, scope=PERSONAL).lease_holder == "reader"
 
 
 def test_a_server_fault_is_never_kept_as_the_images_verdict(storage_rig, monkeypatch):
@@ -518,9 +549,17 @@ def test_a_server_fault_is_never_kept_as_the_images_verdict(storage_rig, monkeyp
     store, _, owner, capture, _ = storage_rig
     draft = capture(content=receipt_png())
     key = dict(user_id=owner, connection_id=draft.connection_id)
+    read_by_the_parent = DocumentExtractionError("document_memory_limit")
+    read_by_the_parent.metadata["rejection_path"] = "parent_memory_check"
     faults = [
-        ("subprocess.Popen", OSError("no process"), "invalid_document"),
-        ("_RESOURCE_WRAPPER", "raise SystemExit(1)", "invalid_document"),
+        ("subprocess.Popen", OSError(12, "no process"), "document_preparation_interrupted"),
+        ("_RESOURCE_WRAPPER", "raise SystemExit(1)", "document_preparation_interrupted"),
+        (
+            "_IMAGE_REBUILD",
+            "import sys; sys.exit(14)",
+            "document_preparation_interrupted",
+        ),
+        ("rebuild_image", read_by_the_parent, "document_memory_limit"),
         (
             "_RESOURCE_WRAPPER",
             "import os, signal; os.kill(os.getpid(), signal.SIGKILL)",

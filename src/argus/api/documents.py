@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Collection
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import NoReturn
 from urllib.parse import unquote
+from weakref import WeakValueDictionary
 
 from fastapi import Depends, HTTPException, Request
 from loguru import logger
@@ -51,6 +53,9 @@ _service: DocumentsService | None = None
 _minute = SlidingWindowLimiter()
 _in_flight = InFlightGate()
 _PREPARE_PER_MINUTE = 5
+OPENINGS_AT_ONCE = 6
+# A person's turns live only while one of their requests holds or awaits one.
+_openings: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
 
 
 def documents_service() -> DocumentsService | None:
@@ -228,6 +233,27 @@ async def require_document_context(
 # being read would hold the three slots; the function scope releases when the
 # handler returns. Every caller takes the dependency from here.
 DOCUMENT_CONTEXT = Depends(require_document_context, scope="function")
+
+
+@asynccontextmanager
+async def opening_turn(person_id: str) -> AsyncIterator[None]:
+    """One of a person's turns to open a stored file. The rest wait on the event
+    loop, so however many they open, other requests keep their threads."""
+
+    async with _openings.setdefault(person_id, asyncio.Semaphore(OPENINGS_AT_ONCE)):
+        yield
+
+
+async def _receipt_turn(
+    context: IngestionContext = Depends(require_ingestion_context),  # noqa: B008
+) -> AsyncIterator[None]:
+    async with opening_turn(context.user_id):
+        yield
+
+
+# The function scope ends a turn when the handler returns, not when a slow
+# connection has the bytes.
+RECEIPT_TURN = Depends(_receipt_turn, scope="function")
 
 
 def require_upload_media_type(
