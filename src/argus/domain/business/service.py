@@ -315,14 +315,11 @@ class BusinessService:
         from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
 
         try:
-            ensure_rebuilt_image(
-                store=self.documents.store,
-                user_id=scope.person_id,
-                connection_id=receipt_id,
-            )
-            download = self.documents.store.download_source(
-                user_id=scope.person_id, connection_id=receipt_id
-            )
+            store = self.documents.store
+            key = {"user_id": scope.person_id, "connection_id": receipt_id}
+            download = ensure_rebuilt_image(store=store, **key)
+            if download is None:
+                download = store.download_source(**key)
         except SourceStorageUnavailable:
             raise DocumentServiceError(
                 "document_storage_unavailable", retryable=True

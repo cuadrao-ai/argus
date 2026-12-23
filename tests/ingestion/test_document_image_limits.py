@@ -1,10 +1,12 @@
 import io
+import signal
 import struct
 import sys
 import threading
 import time
 import zlib
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -22,6 +24,16 @@ def png(width=24, height=16, *, frames=1):
         options = {"save_all": True, "append_images": [Image.new("RGB", image.size)]}
     image.save(output, format="PNG", **options)
     return output.getvalue()
+
+
+def repeated_scans(repeats, side=1600):
+    """A small progressive JPEG that repeats its last scan, so that reading it
+    takes as long as ``repeats`` says."""
+    output = io.BytesIO()
+    Image.new("L", (side, side), 128).save(output, format="JPEG", progressive=True)
+    content = output.getvalue()
+    last = content[content.rindex(b"\xff\xda") : -2]
+    return content[:-2] + last * repeats + content[-2:]
 
 
 def oversized_png(width, height):
@@ -123,7 +135,9 @@ def test_child_has_cpu_memory_file_limits_and_no_provider_environment(monkeypatc
         "_IMAGE_REBUILD",
         """
 import os, resource, sys
-assert resource.getrlimit(resource.RLIMIT_CPU) == (20, 20)
+soft, hard = resource.getrlimit(resource.RLIMIT_CPU)
+assert soft == 8 and hard > soft
+assert resource.getrlimit(resource.RLIMIT_CORE) == (0, 0)
 assert resource.getrlimit(resource.RLIMIT_FSIZE) == (10485760, 10485760)
 if sys.platform == "linux":
     assert resource.getrlimit(resource.RLIMIT_AS) == (536870912, 536870912)
@@ -132,6 +146,41 @@ sys.stdout.write("1")
 """,
     )
     assert rebuilt.image_pixels(png(), "image/png") == 1
+
+
+def test_the_document_tools_keep_their_own_cpu_limit(tmp_path):
+    output = tmp_path / "limit"
+    limit = "import resource; print(resource.getrlimit(resource.RLIMIT_CPU)[0])"
+    rebuilt.run_capped([sys.executable, "-c", limit], output)
+    assert output.read_text() == "20\n"
+
+
+def test_an_image_that_uses_all_its_cpu_time_is_judged(monkeypatch):
+    """The CPU limit is the file's own cost, so it is a verdict. The kernel's
+    signal must arrive as itself on every platform, not as a plain kill."""
+    monkeypatch.setattr(rebuilt, "IMAGE_CPU_SECONDS", 1, raising=False)
+    with pytest.raises(DocumentExtractionError) as failure:
+        rebuilt.rebuild_image(repeated_scans(4000), "image/jpeg")
+    assert failure.value.code == "invalid_document"
+    assert failure.value.retryable is False
+    assert failure.value.metadata["signal"] == signal.SIGXCPU
+    assert rebuilt.judged_the_file(failure.value)
+
+
+def test_a_file_reaches_its_cpu_limit_before_a_busy_server_gives_up():
+    # Two rebuilds share the half CPU of the smallest service.
+    shares = rebuilt.REBUILDS_AT_ONCE / 0.5
+    assert rebuilt.IMAGE_WALL_SECONDS > rebuilt.IMAGE_CPU_SECONDS * shares
+
+
+def test_an_ordinary_progressive_photo_is_rebuilt():
+    photo = io.BytesIO()
+    Image.linear_gradient("L").resize((4032, 3024)).convert("RGB").save(
+        photo, format="JPEG", progressive=True, quality=92
+    )
+    copy = rebuilt.rebuild_image(photo.getvalue(), "image/jpeg")
+    with Image.open(io.BytesIO(copy)) as image:
+        assert image.size == (1600, 1200)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux OOM killer only")
@@ -202,13 +251,82 @@ with open(sys.argv[2], "wb") as output:
         output.write(b"x" * 1048576)
 """,
     )
-    with pytest.raises(DocumentExtractionError, match="invalid_document"):
+    with pytest.raises(DocumentExtractionError, match="document_preparation_interrupted"):
         rebuilt.rebuild_image(png(), "image/png")
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("mode", ["pixels", "rebuild"])
+def test_a_large_api_process_never_refuses_a_good_photo(monkeypatch, mode):
+    """The parent can read its own memory as a new child's. Where the address
+    limit holds the child, that reading refuses nothing."""
+
+    monkeypatch.setattr(rebuilt, "ADDRESS_LIMIT_HOLDS", True, raising=False)
+    monkeypatch.setattr(
+        rebuilt.psutil,
+        "Process",
+        lambda pid: SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=810_766_336)),
+    )
+    if mode == "pixels":
+        assert rebuilt.image_pixels(png(), "image/png") == 24 * 16
+    else:
+        assert rebuilt.rebuild_image(png(), "image/png").startswith(b"\xff\xd8")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux address limit only")
+def test_the_address_limit_stops_a_child_that_takes_too_much(monkeypatch):
+    monkeypatch.setattr(
+        rebuilt,
+        "_IMAGE_REBUILD",
+        rebuilt._IMAGE_REBUILD.replace("source.load()", "bytearray(600 << 20)"),
+    )
+    with pytest.raises(DocumentExtractionError, match="document_memory_limit") as failure:
+        rebuilt.rebuild_image(png(), "image/png")
+    assert failure.value.metadata["exit_code"] == 13
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        # The disk refuses the bytes: a file past its size limit fails the same way.
+        "__import__('resource').setrlimit(__import__('resource').RLIMIT_FSIZE, (64, 64))",
+        "__import__('os').chmod(__import__('os').path.dirname(target_path), 0o500)",
+    ],
+    ids=["no-room-for-the-copy", "folder-not-writable"],
+)
+def test_a_copy_that_cannot_be_written_is_a_retryable_server_failure(monkeypatch, broken):
+    monkeypatch.setattr(
+        rebuilt,
+        "_IMAGE_REBUILD",
+        rebuilt._IMAGE_REBUILD.replace("source.load()", f"source.load(); {broken}"),
+    )
+    with pytest.raises(DocumentExtractionError) as failure:
+        rebuilt.rebuild_image(png(400, 300), "image/png")
+    assert failure.value.code == "document_preparation_interrupted"
+    assert failure.value.retryable is True
+
+
+@pytest.mark.parametrize(
+    ("name", "fault"),
+    [
+        ("subprocess.Popen", OSError(12, "no process")),
+        ("_RESOURCE_WRAPPER", "raise SystemExit(1)"),
+    ],
+    ids=["no-process", "child-never-ran"],
+)
+def test_a_child_that_never_ran_is_a_retryable_server_failure(monkeypatch, name, fault):
+    if isinstance(fault, Exception):
+        fault = Mock(side_effect=fault)
+    monkeypatch.setattr(f"{rebuilt.__name__}.{name}", fault)
+    with pytest.raises(DocumentExtractionError) as failure:
+        rebuilt.rebuild_image(png(), "image/png")
+    assert failure.value.code == "document_preparation_interrupted"
+    assert failure.value.retryable is True
+
+
 @pytest.mark.parametrize("reason", ["memory", "timeout"])
 def test_resource_failure_kills_child_and_emits_alert(monkeypatch, reason):
+    monkeypatch.setattr(rebuilt, "ADDRESS_LIMIT_HOLDS", False, raising=False)
     monkeypatch.setattr(rebuilt, "_IMAGE_REBUILD", "import time; time.sleep(60)")
     records = []
     processes = []
@@ -230,7 +348,7 @@ def test_resource_failure_kills_child_and_emits_alert(monkeypatch, reason):
             ),
         )
     else:
-        clock = iter([0.0, 21.0])
+        clock = iter([0.0, 41.0])
         monkeypatch.setattr(
             rebuilt, "time", SimpleNamespace(monotonic=lambda: next(clock))
         )

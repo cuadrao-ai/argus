@@ -130,6 +130,28 @@ async def test_a_slow_picture_decode_leaves_another_request_free(
     assert waited < DECODE_SECONDS / 2
 
 
+@pytest.mark.parametrize("second", ["identity", "logo", "photo"])
+def test_a_person_uploads_one_picture_at_a_time_whichever_it_is(
+    alice: Owner, monkeypatch: pytest.MonkeyPatch, second: str  # noqa: F811
+) -> None:
+    first, other = _save(alice, "identity"), _save(alice, second)
+    release = threading.Event()
+    decode = SlowDecode(monkeypatch, lambda: release.wait(10))
+    with ThreadPoolExecutor(1) as people:
+        saving = people.submit(alice.client.request, **first)
+        try:
+            assert decode.started.wait(10)
+            refused = alice.client.request(**other)
+        finally:
+            release.set()
+        assert saving.result(10).status_code == 200
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["code"] == "too_many_requests"
+    assert refused.headers["Retry-After"] == "2"
+    assert decode.finished == 1
+    assert alice.client.request(**other).status_code == 200
+
+
 def test_picture_conversions_never_exceed_the_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
