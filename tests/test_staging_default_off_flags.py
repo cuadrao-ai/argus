@@ -37,6 +37,9 @@ _EMAIL_OFF_IN_PRODUCTION = (
 APPROVED_STAGING_OVERRIDES: dict[str, str] = {
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
+    "CUADRAO_PERSONAL_INVITATIONS_ENABLED": (
+        "Founder approved access-request approval for staging only (#1733, 2026-12-23)."
+    ),
     "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
         "Lucas turned Transferir and Cerrar on in the staging dashboard to walk "
         "them (#2734). Prod stays false."

@@ -80,8 +80,8 @@ Alpha MVP requires these primary entities:
 
 ```text
 private_alpha_allowlist
-private_alpha_access_welcome_claims
-private_alpha_access_welcome_deliveries
+argus_private.access_request_mail
+argus_private.access_request_notice_days
 profiles
 feedback
 usage_counters
@@ -197,8 +197,8 @@ Optional or later:
 auth.users
    └── profiles
 private_alpha_allowlist
-   ├── private_alpha_access_welcome_claims      # logical email identity, no FK
-   └── private_alpha_access_welcome_deliveries  # logical email identity, no FK
+   └── argus_private.access_request_mail       # recipient email, cascade on deletion
+argus_private.access_request_notice_days      # anonymous daily count
 profiles
    ├── conversations
    │      ├── messages
@@ -408,14 +408,9 @@ and login; it should not be exposed as a frontend product surface.
 - `requested` and unknown roles never grant an elevated role. While public
   account access is open they do not block signup either, because denial needs
   `disabled_at`; when it is closed, neither role admits the email.
-- No welcome email exists since #2612, and no code calls
-  `claim_private_alpha_access_welcome` or
-  `complete_private_alpha_access_welcome`.
-- An operator approves a request with a direct update of `role` from
-  `requested` to `user`. No welcome-delivery row is needed: the before-update
-  guard that asked for one was dropped by
-  `20261213061937_drop_retired_chat_tables.sql` (#2815), because the welcome
-  mail code is gone and nothing writes that row.
+- The admin approval route conditionally moves an active `requested`
+  entry to `user`. The private mail record owns delivery only; it never
+  grants access. Direct operator approval remains supported without mail.
 - There is no invite dashboard, referral system, public invite-code flow,
   pre-created Auth user, or password-setup flow.
 - Add a new private-alpha user with only an `email`; set `role` only for
@@ -442,82 +437,43 @@ and login; it should not be exposed as a frontend product surface.
   allowlist must not create auth users by itself.
 ---
 
-## 6.1 private_alpha_access_welcome_deliveries
+## 6.1 argus_private.access_request_mail
 
-Private evidence that Argus's access-welcome message for the recipient's
-latest grant was accepted by the transactional email provider. This is
-operational support truth, not a browser-facing notification or
-marketing-email ledger.
+One private row per newly requested address while personal invitations are
+enabled. The normalized recipient email is a primary key and references
+`private_alpha_allowlist.email` with ON DELETE CASCADE; the unique
+`request_id` is a random UUID, never a credential. Account erasure deletes
+the entire row with its allowlist entry. No address is in the notice link.
 
-### Fields
-- `recipient_email`: `text` (Primary Key, normalized with
-  `lower(btrim(recipient_email))`)
-- `language`: `text` (`en` or `es-419`)
-- `content_version`: `text` (Fixed to
-  `private-alpha-access-welcome/v1`)
-- `subject`: `text` (1 to 200 characters)
-- `provider_receipt`: `text` (1 to 256 characters)
-- `sent_at`: `timestamptz` (Provider acceptance time, default database time)
-- `created_at`: `timestamptz`
+`notice_decided` records that the one support-notice opportunity was
+evaluated, including when the daily budget was exhausted. Approval mail has
+a stable `approval_key` and its `approval_key_at`; the fenced
+`approval_claim_id` and `approval_claim_until` reserve a send. The
+`approval_outcome` is null before a result, or accepted, failed (certain
+refusal), or uncertain. An expired/uncertain claim reuses its key, bounded
+by the 24-hour idempotency window minus its two-minute lease. No retry with
+an uncertain outcome uses a new key; after that window an operator must
+settle it without blindly sending again. A definitive refusal without any
+unsettled earlier attempt permits another reservation. A successful
+completion is fenced to the current claim. No lock is held during mail.
 
-### Invariants and access
-- `recipient_email` permits at most one access-welcome delivery record. It
-  records the latest grant: a fresh approval of a re-requested email replaces
-  the stored language, subject, provider receipt, and `sent_at` in the same
-  completion that sends the new welcome.
-- Writes belong to the RPCs. RLS is enabled with no policies. `PUBLIC`,
-  `anon`, and `authenticated` have no table privileges; `service_role`
-  receives only `SELECT` plus execute on the security-definer RPCs below.
-- `complete_private_alpha_access_welcome(email, language, content_version,
-  subject, provider_receipt, claim_token)` is the service-role-only,
-  security-definer completion boundary with an empty search path. A completion
-  with a claim token validates the matching claim, upserts the delivery,
-  deletes the claim, and promotes only an active `requested` row in the same
-  transaction. A replay with a null token returns success only for an active
-  `user` with no open claim and a matching delivery row; conflicting language,
-  content version, or subject is rejected.
-- The `require_private_alpha_access_welcome_delivery` trigger on
-  `private_alpha_allowlist` and its function were dropped by
-  `20261213061937_drop_retired_chat_tables.sql` (#2815). Approving a request
-  no longer needs a delivery record.
-- `delete_private_alpha_access_welcome_artifacts(email)` was dropped by
-  `20261110160100_drop_unowned_objects.sql` (#1890); no code called it.
+`request_private_alpha_access` owns the insert and optional opaque row;
+`reserve_access_request_notice`, `read_access_approval`,
+`reserve_access_approval`, and `complete_access_approval` are the only
+service-role RPCs. RLS is on, no policies and no table grants to client or
+service API roles.
 
-## 6.2 private_alpha_access_welcome_claims
+## 6.2 argus_private.access_request_notice_days
 
-Private pre-send state for the single access-welcome operation. It closes the
-crash window between SMTP acceptance and immutable delivery evidence without a
-queue, scheduler, or general mail system.
+One anonymous row per UTC day: `day` primary key and positive
+`reservations`. Its conditional upsert alone owns the total notice limit,
+in the same transaction as the address reservation. Erasing an address
+does not restore a daily slot. RLS is on with no policies or client/service
+table grants. No scheduled process is needed.
 
-### Fields
-- `recipient_email`: `text` (Primary Key, normalized)
-- `language`: `text` (`en` or `es-419`)
-- `content_version`: `text` (Fixed to
-  `private-alpha-access-welcome/v1`)
-- `subject`: `text` (1 to 200 characters)
-- `claim_token`: `uuid` (Unique opaque send identity)
-- `claimed_at`: `timestamptz`
-
-### Invariants and access
-- A claim exists only between claim and completion; completion deletes it, so
-  the email's primary key is free for a later grant.
-- The claim RPC row-locks the allowlist row and accepts only the exact active
-  `requested` language and fixed content contract. A compatible retry before
-  24 hours reuses the same token. At or after 24 hours, an open claim cannot
-  authorize SMTP again; the approval returns 409 until the claim is released.
-- `release_expired_private_alpha_access_welcome_claims()` is the
-  service-role-executable release: it deletes claims older than 48 hours (a
-  full provider idempotency window plus one scheduled-maintenance day of
-  margin). Nothing runs it on a schedule; an operator calls it directly to
-  unstick an approval. A release
-  can produce one duplicate welcome if the original send succeeded and only
-  its completion was lost; that trade replaces a permanent lockout.
-- Completion revalidates role, language, and disabled state under the row
-  lock, so an allowlist row edited while a claim is open makes that claim fail
-  closed at completion instead of freezing the row.
-- RLS is enabled with no policies. All table privileges are revoked from
-  browser and service API roles. `service_role` can reach claim state only
-  through the tightly granted security-definer RPCs.
+The retired welcome claim and delivery tables and their three functions
+were dropped in the access-approval migration; it refuses to discard
+nonempty legacy tables.
 
 ---
 
@@ -974,9 +930,9 @@ These stay, because account deletion, Business custody or a live trigger still
 reads them: `conversations`, `messages`, `chat_turn_lifecycles`,
 `conversation_read_states`, the `checkpoint*` tables, `argus_memory_vectors`,
 `guest_workspaces`, `guest_workspace_handoffs`, `visitor_usage_counters`,
-`guest_funnel_milestones`, and the two `private_alpha_access_welcome_*` tables
-with their three functions. `argus_search_symbol_casefold(text)` also stays:
-Business search uses it. `usage_counters_resource_check` still lists
+`guest_funnel_milestones`. The old access-welcome tables and three functions
+are gone; the access-request mail row cascades from the allowlist.
+`argus_search_symbol_casefold(text)` also stays: Business search uses it. `usage_counters_resource_check` still lists
 `backtest_runs` and `backtest_jobs` as resource names.
 
 ---
@@ -1522,8 +1478,8 @@ them. Their row security stays in force until their drop migration.
   revocation, and fails when a new client-readable table has no classification.
 
 ### Tables Requiring RLS
-- `private_alpha_allowlist`, `private_alpha_access_welcome_claims`,
-  `private_alpha_access_welcome_deliveries`,
+- `private_alpha_allowlist`, `argus_private.access_request_mail`,
+  `argus_private.access_request_notice_days`,
   `profiles`, `conversations`, `messages`,
   `chat_turn_lifecycles`, `conversation_read_states`, `feedback`,
   `usage_counters`, `guest_workspaces`,

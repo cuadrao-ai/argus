@@ -87,3 +87,24 @@ describe("public alpha access request client", () => {
     });
   });
 });
+
+test("admin approval has only the approved Spanish and English page states", () => {
+  const es = JSON.parse(readFileSync(join(webRoot, "public/locales/es-419/common.json"), "utf-8"));
+  const en = JSON.parse(readFileSync(join(webRoot, "public/locales/en/common.json"), "utf-8"));
+  expect(es.auth.access_approval).toEqual({
+    waiting: "¿Aprobar el acceso de {{correo}}?",
+    approve: "Aprobar acceso",
+    approved: "Acceso aprobado. Le enviamos un correo a {{correo}}.",
+    already_approved: "Este acceso ya está aprobado.",
+    mail_failed: "El acceso está aprobado, pero no pudimos enviar el correo. Inténtalo de nuevo.",
+    forbidden: "No tienes acceso a esta página.",
+  });
+  expect(en.auth.access_approval).toEqual({
+    waiting: "Approve access for {{email}}?",
+    approve: "Approve access",
+    approved: "Access approved. We sent an email to {{email}}.",
+    already_approved: "This access is already approved.",
+    mail_failed: "Access is approved, but we couldn't send the email. Try again.",
+    forbidden: "You don't have access to this page.",
+  });
+});

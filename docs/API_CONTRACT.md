@@ -222,6 +222,26 @@ non-product operations:
 
 - `GET /health`
 - `GET /internal/readiness`
+- With `CUADRAO_PERSONAL_INVITATIONS_ENABLED=true`, a newly inserted
+  request gets a private opaque id. The public 202 body is unchanged.
+  After the response, a support notice is reserved once per new address,
+  up to `CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT` per UTC day (default
+  50). Over the limit the request is still recorded. No notice when off.
+- `GET /api/v1/auth/access-requests/{request_id}` is read-only, no-store,
+  signed-in admin/developer only, and returns `{email,state}`. State is
+  `waiting`, `already_approved`, or `mail_failed`. Missing/disabled rows
+  and switched-off routes answer 404; a signed-out caller receives 401,
+  a non-admin 403. The id is opaque, not authorization.
+- `POST /api/v1/auth/access-requests/{request_id}/approve` requires the
+  same session and the existing browser-origin check. One conditional
+  update promotes only an active `requested` row to `user`; other roles
+  and disabled rows are untouched. Mail reservation commits before mail
+  leaves. The response adds `approved` when the approval message was
+  accepted, or `mail_failed` when it was not confirmed. A repeat never
+  sends again after acceptance; a safe retry sends only the mail.
+  An unconfirmed attempt reuses its send identity within the bounded
+  idempotency window. No address appears in the link, and no invitation
+  grants Business access or admits a person automatically.
 - `POST /internal/canary/requested-signup-denial`
 - `POST /api/v1/dev/reset`
 

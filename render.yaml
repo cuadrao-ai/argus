@@ -37,6 +37,10 @@ services:
         value: "false"
       - key: CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED
         value: "true"
+      - key: CUADRAO_PERSONAL_INVITATIONS_ENABLED
+        value: "false"
+      - key: CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT
+        value: "50"
       - key: CUADRAO_APPLE_REVOCATION_CAPTURE_ENABLED
         value: "false"
       - key: CUADRAO_OPS_TOKEN

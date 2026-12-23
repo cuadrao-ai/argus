@@ -55,3 +55,12 @@ test("lifecycle action preserves its Business through sign-in without a side eff
   const params = new URLSearchParams("lifecycle=close&business=39d12d09-bebe-4992-b6dc-cb1a84d52438");
   expect(returnPathFor("/biz", params)).toBe("/biz?lifecycle=close&business=39d12d09-bebe-4992-b6dc-cb1a84d52438");
 });
+
+test("the approval email returns a signed-out admin to the same read-only page", () => {
+  const path = "/auth/access-requests/4100626b-f480-4249-97bd-04bdc03f1a15";
+  const login = authLoginPathFromSearch("?approve=true&email=drop", path);
+  expect(readReturnPath(login.slice(login.indexOf("?")))).toBe(path);
+  expect(login).not.toContain("approve%3D");
+  expect(login).not.toContain("email");
+  expect(returnPathFor("/auth/access-requests/invalid", new URLSearchParams())).toBeUndefined();
+});

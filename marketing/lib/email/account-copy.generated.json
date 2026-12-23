@@ -52,6 +52,16 @@
       "preheader": "Entra con tu contraseña o cámbiala si no la recuerdas.",
       "subject": "Ya tienes una cuenta en Cuadrao",
       "title": "Ya tienes una cuenta"
+    },
+    "access_request_approval": {
+      "after_action": "Si no solicitaste acceso, ignora este correo.",
+      "cta": "Crear cuenta",
+      "paragraphs": [
+        "Hola,",
+        "Aprobamos tu solicitud de acceso a Cuadrao.",
+        "Crea tu cuenta con este correo: {{correo}}."
+      ],
+      "subject": "Ya tienes acceso a Cuadrao"
     }
   },
   "en": {
@@ -107,6 +117,16 @@
       "preheader": "Sign in with your password, or reset it if you forgot it.",
       "subject": "You already have a Cuadrao account",
       "title": "You already have an account"
+    },
+    "access_request_approval": {
+      "after_action": "If you didn't request access, ignore this email.",
+      "cta": "Create account",
+      "paragraphs": [
+        "Hi,",
+        "We approved your request to access Cuadrao.",
+        "Create your account with this email: {{email}}."
+      ],
+      "subject": "You now have access to Cuadrao"
     }
   }
 }
