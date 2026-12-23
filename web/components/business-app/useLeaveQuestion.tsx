@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBusiness } from "./BusinessWorkspace";
@@ -13,7 +13,10 @@ import { useBusiness } from "./BusinessWorkspace";
 export function useLeaveQuestion(onDiscard: () => void) {
   const { t } = useTranslation();
   const { guardPanel, panel } = useBusiness();
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setGuarded] = useState(false);
+  // Read when somebody leaves: the state above is drawn later than the last key.
+  const unsaved = useRef(false);
+  const setDirty = useCallback((next: boolean) => { unsaved.current = next; setGuarded(next); }, []);
   const [waiting, setWaiting] = useState<{ proceed: () => void } | null>(null);
   const screen = panel?.kind;
   useEffect(() => {
@@ -23,7 +26,7 @@ export function useLeaveQuestion(onDiscard: () => void) {
     const release = guardPanel((next, proceed) => { if (next.kind === screen) proceed(); else setWaiting({ proceed }); });
     return () => { window.removeEventListener("beforeunload", warn); release(); };
   }, [dirty, guardPanel, screen]);
-  const leave = useCallback((proceed: () => void) => { if (dirty) setWaiting({ proceed }); else proceed(); }, [dirty]);
+  const leave = useCallback((proceed: () => void) => { if (unsaved.current) setWaiting({ proceed }); else proceed(); }, []);
   const question = <ConfirmDialog
     isOpen={waiting !== null}
     tone="primary"

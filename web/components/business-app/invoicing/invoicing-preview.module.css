@@ -33,8 +33,8 @@
 .editorHeading > span { margin-left:auto; font-size:13px; opacity:.65; }
 .editorGrid { display:grid; grid-template-columns:minmax(0,1fr); gap:34px; align-items:start; }
 .formCard { display:flex; flex-direction:column; gap:16px; padding:0; }
-.customerDialog { padding:4px 24px 12px; }
-.customerDialog .formCard { gap:4px; }
+.customerDialog { padding:12px 24px 12px; }
+.customerDialog .formCard { gap:6px; }
 .customerFooter { display:flex; align-items:center; gap:8px; }
 .formCard h2 { font-family:var(--font-display); font-size:24px; }
 .formCard h3,.panelBody h3,.document h3 { font-weight:500; }

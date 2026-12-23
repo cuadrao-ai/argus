@@ -142,6 +142,24 @@ for (const screen of SCREENS) {
     assert.equal(page.server.writes.length, 0);
   });
 
+  test(`${screen}: closing right after the last key still asks`, async () => {
+    const page = await mount(screen);
+    await page.click("Agregar cliente");
+    const input = page.field("name"); assert.ok(input);
+    const close = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="customer-dialog"] button[aria-label="Cerrar"]')][0]; assert.ok(close);
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "A");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      // The key is drawn; nothing that React left for a later task has run.
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+      close.click();
+      await new Promise(resolve => setTimeout(resolve, 50));
+    } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
+    assert.ok(page.question()); assert.equal(page.field("name")?.value, "A");
+  });
+
   test(`${screen}: every other way out of typed work asks too`, async () => {
     const page = await mount(screen);
     assert.equal(page.guard(), null);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { FormField, useFieldChecks, type FieldRules } from "@/components/ui/FormField";
 import { customerInputLimits, type CustomerInput } from "@/lib/business-invoices-api";
 import { primaryButtonClass } from "../business-ui";
@@ -36,7 +36,7 @@ export default function CustomerForm({ id, initial, nameRef, onSave, onDirty, co
   const rules: FieldRules<FieldKey> = { name: rule("name"), email: rule("email"), phone: rule("phone"), taxId: rule("taxId"), address: rule("address") };
   const checks = useFieldChecks(rules, draft);
   const dirty = KEYS.some(key => draft[key] !== initial[key]);
-  useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty, onDirty]);
+  useLayoutEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty, onDirty]);
   useEffect(() => { if (checks.attempt) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [checks.attempt]);
   return <form ref={form} id={id} className={styles.formCard} noValidate onSubmit={event => { event.preventDefault(); if (checks.submit()) onSave({ ...draft, ...Object.fromEntries(KEYS.map(key => [key, valueOf(key)])) }); }}>
     {connection?.status}
