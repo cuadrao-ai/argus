@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
+from time import sleep
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -36,6 +37,7 @@ class _CounterTable:
         if held is not None:
             self.reached.set()
             assert held.wait(WAIT_SECONDS), "The test did not release this person's call."
+        sleep(0.002)
         with self._lock:
             if call.inserted is not None:
                 self.rows.append({"id": str(uuid4()), **call.inserted})
