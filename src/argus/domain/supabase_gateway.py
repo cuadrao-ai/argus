@@ -29,12 +29,7 @@ from argus.domain.preferred_name import first_name_typed
 from argus.domain.store import utcnow
 from argus.domain.supabase_auth import SupabaseAuthMixin
 from argus.domain.usage_counter_reader import UsageCounterReader, align_usage_period
-from argus.domain.usage_limits import (
-    QuotaExceededError,
-)
-from argus.domain.usage_limits import (
-    check_usage_limits as _check_usage_limits,
-)
+from argus.domain.usage_limits import QuotaExceededError
 from supabase import Client, ClientOptions, create_client
 
 _PROFILE_LOCALE_BY_LANGUAGE: dict[Language, Locale] = {
@@ -153,7 +148,6 @@ class SupabaseGateway(
     mock_user_password: str | None = os.getenv("MOCK_USER_PASSWORD")
     _cached_mock_user: User | None = None
     signup_confirmation_factory: Callable[[bool], httpx.AsyncClient] | None = None
-    check_usage_limits = _check_usage_limits
 
     @classmethod
     def from_env(cls) -> SupabaseGateway:
