@@ -177,6 +177,12 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     expect(supplier.nameTop).toBe(supplier.statusTop);
     expect(supplier.statusRight).toBe(supplier.lineRight);
     expect(supplier.rncTop).toBeGreaterThanOrEqual(supplier.nameBottom);
+    const edges = await list.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const row = element.closest("li")!;
+      return { left: Math.round(box.left - row.querySelector("p")!.getBoundingClientRect().left), right: Math.round(row.getBoundingClientRect().right - box.right) };
+    });
+    expect(edges, "the list runs from the sentence to the notice's right edge").toEqual({ left: 0, right: 0 });
     const overlay = await labelRoom(list);
     expect(overlay.scrollbar).toBe(0);
     expect(overlay.labels).toEqual(Array.from({ length: 12 }, () => ({ room: 18, wrap: "nowrap" })));
