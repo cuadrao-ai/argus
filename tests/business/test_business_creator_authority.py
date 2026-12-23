@@ -104,6 +104,7 @@ domain/business/custody_graph.py:detach SQL select created_by, select current_ow
 domain/business/custody_objects.py:_reserve SQL select current_owner_id, where created_by=%s with (space_id, departing_user_id)
 domain/business/departures.py:detach SQL select created_by, select current_owner_id, where created_by<>%s with (named, user_id)
 domain/business/departures.py:detach SQL set current_owner_id=null with (space,)
+domain/business/departures.py:detach SQL where s.created_by<>%s
 domain/business/purge.py:_claim SQL select created_by, select current_owner_id with (space, lifecycle.REOPEN_WINDOW)
 domain/business/purge.py:_delete_graph SQL select created_by with (space, closed_at, lifecycle.REOPEN_WINDOW)
 domain/ingestion/whatsapp/reply_groups_postgres.py:_enroll_claimed existing.owner_id == pending.owner_id
