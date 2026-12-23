@@ -2130,7 +2130,8 @@ relations. `argus_private.business_saved_report_views` stores UUID `id`,
 ordered columns and sort; no period since #2918, and a stored one is read as
 absent), monotonic `version`, and
 created/updated timestamps. It stores no financial rows or cached report result.
-The `(actor_id, space_id, id)` index serves the private list.
+The `(actor_id, space_id, id)` index serves the private list. The insert keeps
+one person to 50 views in one Business; it deletes none stored before.
 
 `argus_private.business_report_view_commands` stores the exact mutation and its
 response under `(space_id, actor_id, command_key)` for atomic retries. Expected
