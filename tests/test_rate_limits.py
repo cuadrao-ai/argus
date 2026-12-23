@@ -74,6 +74,30 @@ def test_a_short_window_leaves_the_attempts_of_a_long_one(clock) -> None:
     assert _attempt(limiter, "ana", window=600) == 500
 
 
+def test_an_attempt_given_back_leaves_every_other_one_counted(clock) -> None:
+    limiter = SlidingWindowLimiter()
+    first = limiter.record(keys=("ip:1", "email:a"), limit=2, window_seconds=600)
+    clock[0] += 100
+    assert _attempt(limiter, "ip:2", "email:a", limit=2) is None
+
+    limiter.give_back(first, "email:a")
+
+    assert _attempt(limiter, "email:a", limit=2) is None
+    assert _attempt(limiter, "email:a", limit=2) == 600, "both later ones still count"
+    assert _attempt(limiter, "ip:1", limit=1) == 500, "its other key still counts"
+
+
+def test_an_attempt_given_back_after_its_window_frees_nothing(clock) -> None:
+    limiter = SlidingWindowLimiter()
+    late = limiter.record(keys=("ana",), limit=1, window_seconds=600)
+    clock[0] += 600
+    assert _attempt(limiter, "ana") is None
+
+    limiter.give_back(late, "ana")
+
+    assert _attempt(limiter, "ana") == 600
+
+
 def test_the_limiter_keeps_no_caller_text(clock) -> None:
     limiter = SlidingWindowLimiter()
     recorded, refused = _Text("recorded"), _Text("refused")

@@ -186,6 +186,7 @@ Problem Details and includes `Retry-After`.
 Unauthenticated `/auth/login` and `/auth/signup` attempts are also protected by
 short-window alpha throttles before allowlist or provider calls. These limits
 return the same `429` Problem Details shape with `code: "too_many_requests"`.
+A try the browser check refuses does not use up a sign-in try for that email.
 
 Supported rate-limit headers where applicable:
 - `X-RateLimit-Limit`

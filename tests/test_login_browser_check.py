@@ -1,4 +1,6 @@
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from typing import Any
 from unittest.mock import MagicMock
@@ -10,7 +12,9 @@ from argus.api.main import app
 from argus.api.routers import auth as auth_router
 from argus.domain.login_browser_check import CaptchaVerificationError
 from argus.domain.supabase_gateway import SupabaseGateway, _auth_client_factory
+from faker import Faker
 from fastapi.testclient import TestClient
+from supabase_auth.errors import AuthApiError
 
 client = TestClient(app)
 
@@ -393,3 +397,115 @@ def test_login_route_maps_real_gateway_browser_failures_to_admission_denial(
     finally:
         release.set()
         assert finished.wait(5), "The provider did not finish after cleanup."
+
+
+_REFUSED_TOKEN = "refused-token"
+_RIGHT_PASSWORD = "the-right-password"
+
+
+class _Provider:
+    """The sign-in service: it answers a refused browser check before it reads
+    the password."""
+
+    def __init__(self, wrong_password: Exception | None = None) -> None:
+        self.wrong_password = wrong_password or AuthApiError(
+            "Invalid login credentials", 400, "invalid_credentials"
+        )
+        self.checked: list[str] = []
+
+    def sign_in_with_password(self, payload: dict[str, Any]) -> _Session:
+        time.sleep(0.01)
+        if payload["options"]["captcha_token"] == _REFUSED_TOKEN:
+            raise AuthApiError("request disallowed", 400, "captcha_failed")
+        self.checked.append(payload["password"])
+        if payload["password"] != _RIGHT_PASSWORD:
+            raise self.wrong_password
+        return _Session()
+
+
+def _signs_in_through(monkeypatch: pytest.MonkeyPatch, provider: _Provider) -> None:
+    _configure_login_route(monkeypatch)
+    gateway = _gateway(provider)
+    monkeypatch.setattr(
+        gateway, "private_alpha_entry", lambda _email: AllowlistEntry("user", disabled=False)
+    )
+    monkeypatch.setattr("argus.api.state.supabase_gateway", gateway)
+
+
+def _try(address: str, **changes: str) -> int:
+    return client.post(
+        "/api/v1/auth/login",
+        json={**_LOGIN_PAYLOAD, **changes},
+        headers={"CF-Connecting-IP": address},
+    ).status_code
+
+
+def _addresses(count: int) -> list[str]:
+    fake = Faker()
+    return [fake.unique.ipv4_public() for _ in range(count)]
+
+
+def test_tries_the_browser_check_refuses_leave_the_email_its_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _Provider()
+    _signs_in_through(monkeypatch, provider)
+    *others, owner = _addresses(21)
+
+    assert [_try(address, captcha_token=_REFUSED_TOKEN) for address in others] == [401] * 20
+    assert provider.checked == []
+    assert _try(owner, password=_RIGHT_PASSWORD) == 200
+
+
+def test_a_try_the_browser_check_refuses_still_counts_for_its_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _signs_in_through(monkeypatch, _Provider())
+    [address] = _addresses(1)
+
+    assert [_try(address, captcha_token=_REFUSED_TOKEN) for _ in range(9)] == [401] * 8 + [429]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        httpx.ReadTimeout("timed out"),
+        AuthApiError("captcha verification process failed", 500, "unexpected_failure"),
+        AuthApiError("captcha_failed", 400, None),
+        ValueError("not an answer"),
+    ],
+    ids=["wrong-password", "timeout", "other-code", "no-code", "unknown"],
+)
+def test_any_other_failed_try_keeps_its_place_in_the_email_count(
+    monkeypatch: pytest.MonkeyPatch, answer: Exception | None
+) -> None:
+    provider = _Provider(answer)
+    _signs_in_through(monkeypatch, provider)
+    *others, owner = _addresses(9)
+
+    assert [_try(address) for address in others] == [401] * 8
+    assert _try(owner, password=_RIGHT_PASSWORD) == 429
+    assert len(provider.checked) == 8
+
+
+def test_tries_at_the_same_time_never_check_more_passwords_than_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _Provider()
+    _signs_in_through(monkeypatch, provider)
+    addresses = _addresses(50)
+    tokens = [_REFUSED_TOKEN, "solved"] * 20
+
+    with ThreadPoolExecutor(20) as people:
+        together = Counter(
+            people.map(
+                lambda address, token: _try(address, captcha_token=token), addresses, tokens
+            )
+        )
+    assert set(together) <= {401, 429}
+    assert len(provider.checked) <= 8
+
+    for address in addresses[40:]:
+        _try(address)
+    assert len(provider.checked) == 8

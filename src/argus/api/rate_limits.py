@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+from contextlib import suppress
 from hashlib import blake2b
 from math import ceil
 from threading import Lock
 from time import monotonic
+from typing import NamedTuple
 from weakref import WeakValueDictionary
 
 
@@ -46,6 +48,13 @@ class LockPerKey:
             return self._locks.setdefault(key, Lock())
 
 
+class Attempt(NamedTuple):
+    """One counted attempt, for a caller that may give it back."""
+
+    at: float
+    window_seconds: int
+
+
 class SlidingWindowLimiter:
     """Attempts per key within a window, in this process and in bounded space.
 
@@ -65,6 +74,13 @@ class SlidingWindowLimiter:
         limit: int,
         window_seconds: int,
     ) -> int | None:
+        counted = self.record(keys=keys, limit=limit, window_seconds=window_seconds)
+        return None if isinstance(counted, Attempt) else counted
+
+    def record(
+        self, *, keys: tuple[str, ...], limit: int, window_seconds: int
+    ) -> Attempt | int:
+        """The attempt it counted, or the seconds to wait when a key is full."""
         marks = [_mark(key, window_seconds) for key in keys]
         with self._lock:
             now = monotonic()
@@ -87,12 +103,18 @@ class SlidingWindowLimiter:
                 self._attempts.move_to_end(mark)
             while len(self._attempts) > self._max_keys:
                 self._attempts.popitem(last=False)
-            return None
+            return Attempt(now, window_seconds)
+
+    def give_back(self, attempt: Attempt, key: str) -> None:
+        """Uncount this one attempt for ``key``, if its window still holds it."""
+        with self._lock:
+            attempts = self._attempts.get(_mark(key, attempt.window_seconds), deque())
+            with suppress(ValueError):
+                attempts.remove(attempt.at)
 
     def reset(self) -> None:
         with self._lock:
             self._attempts.clear()
-
 
 
 class RefusalMemory:
