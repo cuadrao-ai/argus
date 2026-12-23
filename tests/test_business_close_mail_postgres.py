@@ -561,3 +561,65 @@ def test_unreachable_recipient_is_suppressed_before_fake_transport(
             "select first_attempt_at,payload,suppressed_at is not null from public.business_close_mail_outbox where id=%s",
             (mail_id,),
         ).fetchone() == (None, None, True)
+
+
+def test_closing_and_reopening_all_day_tells_each_person_once(world, provider):  # noqa: F811
+    from collections import Counter
+    from uuid import uuid4
+
+    from tests.test_business_transfer_postgres import join_admin
+
+    pool, space, people, _, _ = world
+    _confirm(pool, people["owner"])
+    service = PostgresBusinessLifecycle(pool)
+
+    def toggle(name):
+        closed = close(world, f"close-{name}")
+        assert closed.closed_at is not None
+        reopened = service.reopen(
+            owner_id=people["owner"], space_id=space.id, idempotency_key=f"open-{name}"
+        )
+        assert reopened.closed_at is None
+
+    def told():
+        with pool.connection() as db:
+            return Counter(
+                db.execute(
+                    "select kind,recipient_id::text from public.business_close_mail_outbox"
+                    " where space_id=%s and sent_at is not null",
+                    (space.id,),
+                ).fetchall()
+            )
+
+    once = Counter(
+        {
+            ("member_closed", people["other"]): 1,
+            ("owner_closed", people["owner"]): 1,
+            ("member_reopened", people["other"]): 1,
+        }
+    )
+    provider.lose_response = True
+    toggle("lost")
+    assert not told()
+    provider.lose_response = False
+    provider.messages.clear()
+    for name in range(3):
+        toggle(name)
+    assert told() == once
+    assert len(provider.messages) == 3
+
+    join_admin(world, f"{uuid4()}@example.test")
+    toggle("with-guest")
+    joined = Counter(
+        {("member_closed", people["guest"]): 1, ("member_reopened", people["guest"]): 1}
+    )
+    assert told() == once + joined
+
+    with pool.connection() as db:
+        db.execute(
+            "update public.business_close_mail_outbox"
+            " set sent_at=sent_at-interval '1 day' where space_id=%s",
+            (space.id,),
+        )
+    toggle("next-day")
+    assert told() == once + once + joined + joined
