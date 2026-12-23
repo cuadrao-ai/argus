@@ -80,7 +80,7 @@ export default function CustomersView({ rows, pending, query, onQuery, status, o
     <div className={`${styles.toolbar} ${styles.customerToolbar}`}>
       {searchInBar ? null : <label className={styles.search}><Search size={17} aria-hidden="true" /><input ref={search} type="search" maxLength={200} aria-label={word("customers_search")} placeholder={word("customers_search")} value={query} onChange={event => onQuery(event.target.value)} /></label>}
       <SegmentedControl label={word("customers_status")} value={status} onChange={onStatus} segments={(["active", "archived"] as const).map(key => ({ key, label: word(`customers_${key}`), count: counts?.[key] }))} />
-      {firstEmpty ? null : <><span className={styles.listSettings}><RecordsSettingsPreview cards value={layout} onChange={onLayout} onRestore={onRestoreLayout} /></span><span className={styles.customerAdd}>{add}</span></>}
+      {firstEmpty ? null : <><span className={styles.toolbarEnd}>{add}</span><RecordsSettingsPreview cards value={layout} onChange={onLayout} onRestore={onRestoreLayout} /></>}
     </div>
     {pending ? pending : rows.length ? <div className={styles.tableFrame}>
       <table className={`${styles.table} ${styles.customerTable}`}><thead><tr>{columns.map(column => <th key={column.key}>{t(column.label_key)}</th>)}</tr></thead><tbody>{rows.map(row => <tr key={row.customer.id} tabIndex={-1} data-selected={selectedId === row.customer.id} onClick={() => onSelect(row.customer.id)}>{columns.map(({ key }, index) => <td key={key}>{index === 0

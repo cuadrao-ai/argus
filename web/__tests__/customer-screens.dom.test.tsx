@@ -171,11 +171,11 @@ for (const screen of SCREENS) {
     assert.equal(left, true); assert.equal(page.guard(), null);
   });
 
-  test(`${screen}: the round settings button sits before the main button and shows columns without a row height`, async () => {
+  test(`${screen}: the round settings button ends the toolbar and shows columns without a row height`, async () => {
     const page = await mount(screen);
     const settings = () => document.querySelector<HTMLButtonElement>('[data-testid="transacciones-view-options"]');
     const main = page.button("Agregar cliente"); assert.ok(main);
-    assert.equal(settings()?.compareDocumentPosition(main), Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.equal(settings()?.compareDocumentPosition(main), Node.DOCUMENT_POSITION_PRECEDING);
     assert.ok(page.button("Ajustes") === undefined);
     const before = page.headings();
     await page.act(async () => settings()!.click());

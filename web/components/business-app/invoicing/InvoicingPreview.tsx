@@ -130,8 +130,8 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
       {searchInBar ? null : <label className={styles.search}><Search size={17} aria-hidden="true" /><input ref={search} type="search" value={query} placeholder={word("search")} aria-label={word("search")} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>}
       <RecordsDatePreview period={period} value={period} onChange={value => { setPeriod(value); setPage(1); }} />
       <RecordsCurrencyPicker value={currency} onChange={value => { setCurrency(value); setPage(1); }} />
-      <span className={styles.listSettings}><InvoiceListSettings density={density} onDensity={setDensity} sort={sort} sorts={["newest", "oldest", "customer"]} onSort={value => { setSort(value); setPage(1); }} /></span>
       <button className={`${primaryButtonClass} ${styles.create}`} aria-label={word("create")} onClick={create}><Plus size={18} /><span>{word("create")}</span></button>
+      <InvoiceListSettings density={density} onDensity={setDensity} sort={sort} sorts={["newest", "oldest", "customer"]} onSort={value => { setSort(value); setPage(1); }} />
     </div>
     {filter === "outstanding" ? <div className={styles.chips}><button aria-pressed={overdueOnly} onClick={() => { setOverdueOnly(!overdueOnly); setPage(1); }}>{word("overdue")} <span>{listed.filter(invoice => matchesInvoice(invoice, "overdue")).length}</span>{overdueOnly ? <X size={14} aria-hidden="true" /> : null}</button></div> : null}
     {filter === "all" ? <InvoiceResultsSummary key={summary.currencies.map(group => group.currency).join(",")} currencies={summary.currencies} /> : null}
