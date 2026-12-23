@@ -22,9 +22,13 @@ class TestIdStabilityTests(unittest.TestCase):
             (work / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
             sample = work / "test_sample.py"
             sample.write_text(source, encoding="utf-8")
-            paths = [str(sample)] * (2 if duplicate else 1)
+            if duplicate:
+                (work / "conftest.py").write_text(
+                    "def pytest_collection_modifyitems(items):\n    items *= 2\n",
+                    encoding="utf-8",
+                )
             return subprocess.run(
-                [sys.executable, str(CHECK), *paths],
+                [sys.executable, str(CHECK), str(sample)],
                 cwd=ROOT,
                 env={
                     **os.environ,

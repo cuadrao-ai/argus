@@ -9,15 +9,23 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import Future
+from datetime import datetime, timezone
 from pathlib import Path
+from signal import SIGXCPU
 from typing import TYPE_CHECKING
 
 import psutil
 from loguru import logger
 
 from argus.domain.ingestion.documents.config import SOURCE_MAX_BYTES
-from argus.domain.ingestion.documents.models import DocumentExtractionError
+from argus.domain.ingestion.documents.failures import UNREADABLE_FILE
+from argus.domain.ingestion.documents.models import (
+    DocumentDraft,
+    DocumentExtractionError,
+)
 from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 
 if TYPE_CHECKING:
@@ -26,6 +34,22 @@ if TYPE_CHECKING:
 MAX_PIXELS = 20_000_000
 MAX_TEXT_BYTES = 200_000
 MEMORY_LIMIT_BYTES = 536_870_912
+# Linux holds the child to its address limit, so the parent's reading judges
+# nothing there: around the child's start it can be the parent's own memory.
+ADDRESS_LIMIT_HOLDS = sys.platform == "linux"
+# CPU time is the file's own cost. A good photo needs far less, so reaching the
+# limit judges the file.
+IMAGE_CPU_SECONDS = 8
+# Elapsed time is this server's load, so it judges nothing. Two rebuilds that
+# share half a CPU still reach the CPU limit first.
+IMAGE_WALL_SECONDS = 5 * IMAGE_CPU_SECONDS
+# A document tool's limit, on CPU time and on elapsed time.
+TOOL_SECONDS = 20
+# Images this process rebuilds at once. The next one waits its turn.
+REBUILDS_AT_ONCE = 2
+_rebuilds = threading.BoundedSemaphore(REBUILDS_AT_ONCE)
+_ensuring: dict[tuple[str, str], Future[tuple[str, bytes] | None]] = {}
+_ensuring_guard = threading.Lock()
 # Set limits in a fresh child, never preexec_fn in the threaded API process.
 # When the instance runs out of memory the kernel must kill this child, not the API.
 _RESOURCE_WRAPPER = f"""
@@ -37,15 +61,18 @@ if sys.platform == "linux":
             score.write("1000")
     except OSError:
         pass
-resource.setrlimit(resource.RLIMIT_CPU, (20, 20))
+# With equal limits Linux sends a plain kill, never the CPU signal.
+cpu = int(sys.argv[1])
+resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 resource.setrlimit(resource.RLIMIT_FSIZE, (10485760, 10485760))
-os.execvp(sys.argv[1], sys.argv[1:])
+os.execvp(sys.argv[2], sys.argv[2:])
 """
 
 
 # Standalone child code avoids importing the application before resource limits apply.
 _IMAGE_REBUILD = """
-import sys, warnings
+import io, sys, warnings
 from PIL import Image, ImageOps
 
 source_path, target_path, media_type, maximum, mode = sys.argv[1:]
@@ -80,15 +107,24 @@ try:
                 image = source if source.mode == "RGB" else source.convert("RGB")
                 image.info = {}
             image.thumbnail((1600, 1600))
-            image.save(target_path, format="JPEG", quality=90)
+            # Given a real file, the library reports no error for a short write.
+            encoded = io.BytesIO()
+            image.save(encoded, format="JPEG", quality=90)
+            with open(target_path, "wb") as target:
+                target.write(encoded.getvalue())
 except (Image.DecompressionBombError, Image.DecompressionBombWarning):
     sys.exit(10)
 except MemoryError:
     sys.exit(13)
+except OSError as error:
+    # Only the system sets errno: the imaging library's own errors carry none.
+    sys.exit(14 if error.errno else 11)
 except Exception:
     sys.exit(11)
 """
+# The child's verdicts on a file. It ended on any other code without one.
 _IMAGE_EXIT_CODES = {
+    -SIGXCPU: ("invalid_document", "cpu"),
     10: ("invalid_document", "pixels"),
     11: ("invalid_document", "format"),
     12: ("unsupported_image_frames", "frames"),
@@ -97,7 +133,8 @@ _IMAGE_EXIT_CODES = {
 
 
 def rebuild_image(content: bytes, media_type: str) -> bytes:
-    return _image_process(content, media_type, "rebuild")
+    with _rebuilds:
+        return _image_process(content, media_type, "rebuild")
 
 
 def image_pixels(content: bytes, media_type: str) -> int:
@@ -106,35 +143,84 @@ def image_pixels(content: bytes, media_type: str) -> int:
 
 def ensure_rebuilt_image(
     *, store: DocumentStore, user_id: str, connection_id: str
-) -> None:
-    """Build one missing image copy after authorization and outside caller locks.
+) -> tuple[str, bytes] | None:
+    """The image's one copy, built when missing, after authorization and outside
+    caller locks. Calls for the same image share one build and its answer.
 
     Callers must recheck authorization and source identity before serving bytes.
     The store owns deletion fences, integrity checks and duplicate-safe writes.
     """
+    key = (user_id, connection_id)
+    with _ensuring_guard:
+        shared = _ensuring.get(key)
+        if shared is None:
+            mine = _ensuring[key] = Future()
+    if shared is not None:
+        return shared.result()
+    try:
+        copy = _ensure(store, user_id, connection_id)
+    except BaseException as error:
+        mine.set_exception(error)
+        raise
+    else:
+        mine.set_result(copy)
+        return copy
+    finally:
+        with _ensuring_guard:
+            del _ensuring[key]
+
+
+def _ensure(
+    store: DocumentStore, user_id: str, connection_id: str
+) -> tuple[str, bytes] | None:
     draft = store.draft(user_id=user_id, connection_id=connection_id)
     if draft is None or draft.media_type not in ("image/png", "image/jpeg"):
-        return
-    if store.rebuilt(user_id=user_id, connection_id=connection_id) is not None:
-        return
+        return None
+    if copy := store.rebuilt(user_id=user_id, connection_id=connection_id):
+        return copy
+    if draft.error_code in UNREADABLE_FILE:
+        raise DocumentExtractionError(draft.error_code)
     content = store.source(user_id=user_id, connection_id=connection_id)
     if content is None:
-        return
+        return None
     if hashlib.sha256(content).hexdigest() != draft.sha256:
         raise SourceStorageUnavailable("source_content_mismatch")
     if len(content) > SOURCE_MAX_BYTES:
         raise DocumentExtractionError("document_too_large")
-    rebuilt = rebuild_image(content, draft.media_type)
+    try:
+        rebuilt = rebuild_image(content, draft.media_type)
+    except DocumentExtractionError as error:
+        if judged_the_file(error):
+            keep_verdict(store, user_id, draft, error.code)
+        raise
     current = store.draft(user_id=user_id, connection_id=connection_id)
     if current is None:
-        return
+        return None
     if (current.sha256, current.media_type) != (draft.sha256, draft.media_type):
         raise SourceStorageUnavailable("source_content_mismatch")
-    store.save_rebuilt(
-        user_id=user_id,
-        connection_id=connection_id,
-        content=rebuilt,
-        media_type="image/jpeg",
+    copy = ("image/jpeg", rebuilt)
+    saved = store.save_rebuilt(
+        user_id=user_id, connection_id=connection_id, content=rebuilt, media_type=copy[0]
+    )
+    return copy if saved else None
+
+
+def judged_the_file(error: DocumentExtractionError) -> bool:
+    """Whether the image itself is why it has no copy, not this server."""
+
+    return (
+        error.code in UNREADABLE_FILE
+        and error.metadata.get("rejection_path") != "parent_memory_check"
+    )
+
+
+def keep_verdict(
+    store: DocumentStore, user_id: str, draft: DocumentDraft, code: str
+) -> None:
+    from argus.domain.ingestion.documents.settling import settle_unread_file
+
+    settle_unread_file(
+        store, user_id=user_id, draft=draft, code=code, now=datetime.now(timezone.utc)
     )
 
 
@@ -214,19 +300,28 @@ def _image_process(content: bytes, media_type: str, mode: str) -> bytes:
         raise
 
 
+def _interrupted(reason: str) -> DocumentExtractionError:
+    error = DocumentExtractionError("document_preparation_interrupted", True)
+    error.metadata["reason"] = reason
+    return error
+
+
 def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     if not shutil.which(args[0]):
         raise DocumentExtractionError("document_tools_unavailable")
+    cpu_seconds, wall_seconds = (
+        (IMAGE_CPU_SECONDS, IMAGE_WALL_SECONDS) if image else (TOOL_SECONDS, TOOL_SECONDS)
+    )
     try:
         with subprocess.Popen(
-            [sys.executable, "-c", _RESOURCE_WRAPPER, *args],
+            [sys.executable, "-c", _RESOURCE_WRAPPER, str(cpu_seconds), *args],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env={"PATH": os.environ.get("PATH", ""), "LC_ALL": "C"},
         ) as process:
             assert process.stdout is not None
             monitored = psutil.Process(process.pid)
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + wall_seconds
             size = 0
             rss_bytes = None
             rejection_path = "parent_check"
@@ -236,7 +331,7 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
                     while True:
                         try:
                             rss_bytes = monitored.memory_info().rss
-                            if rss_bytes > MEMORY_LIMIT_BYTES:
+                            if rss_bytes > MEMORY_LIMIT_BYTES and not ADDRESS_LIMIT_HOLDS:
                                 rejection_path = "parent_memory_check"
                                 raise DocumentExtractionError("document_memory_limit")
                         except psutil.NoSuchProcess:
@@ -256,23 +351,20 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
                         target.write(chunk)
                 returncode = process.wait(timeout=max(0.01, deadline - time.monotonic()))
                 rejection_path = "child_exit_code"
-                if returncode < 0:
-                    # Killed by the kernel or the host, so the file was never
-                    # judged: a server failure the read can try again.
-                    error = DocumentExtractionError(
-                        "document_preparation_interrupted", True
-                    )
-                    error.metadata["reason"] = "killed"
-                    error.metadata["signal"] = -returncode
-                    raise error
                 if returncode:
-                    code, reason = (
-                        _IMAGE_EXIT_CODES.get(returncode, ("invalid_document", "format"))
-                        if image
-                        else ("invalid_document", "format")
-                    )
-                    error = DocumentExtractionError(code)
-                    error.metadata["reason"] = reason
+                    if image:
+                        verdict = _IMAGE_EXIT_CODES.get(returncode)
+                    else:
+                        verdict = ("invalid_document", "format") if returncode > 0 else None
+                    if verdict is None:
+                        # Killed by the kernel or the host, or stopped by the system,
+                        # so the file was never judged: the read can try again.
+                        error = _interrupted("killed" if returncode < 0 else "system")
+                    else:
+                        error = DocumentExtractionError(verdict[0])
+                        error.metadata["reason"] = verdict[1]
+                    if returncode < 0:
+                        error.metadata["signal"] = -returncode
                     raise error
             except DocumentExtractionError as error:
                 # Capture the check, before cleanup can kill a still-running child.
@@ -291,4 +383,4 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     except subprocess.TimeoutExpired:
         raise DocumentExtractionError("document_preparation_timeout", True) from None
     except OSError:
-        raise DocumentExtractionError("invalid_document") from None
+        raise _interrupted("system") from None

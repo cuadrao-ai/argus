@@ -7,6 +7,7 @@ Default-off. Each person's Business records live in their own space (see
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -110,6 +111,7 @@ from argus.api.documents import (
     dispatch_preparation,
     document_filename,
     document_problem,
+    opening_turn,
     queued_after_dispatch,
     read_document_upload,
 )
@@ -1148,7 +1150,19 @@ def get_receipt(
         raise _problem(request, error) from None
 
 
-@router.get("/receipts/{receipt_id}/source")
+async def _receipt_turn(
+    context: BusinessContext = Depends(require_business),  # noqa: B008
+) -> AsyncIterator[None]:
+    async with opening_turn(context.scope.actor_id or context.scope.person_id):
+        yield
+
+
+# The function scope ends a turn when the handler returns, not when a slow
+# connection has the bytes.
+RECEIPT_TURN = Depends(_receipt_turn, scope="function")
+
+
+@router.get("/receipts/{receipt_id}/source", dependencies=[RECEIPT_TURN])
 def get_receipt_source(
     request: Request,
     receipt_id: str,

@@ -12,7 +12,7 @@ from copy import copy
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cache, partial
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from loguru import logger
 
@@ -50,6 +50,7 @@ from argus.domain.ingestion.documents.failures import (
 )
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
+    DocumentExtractionError,
     DraftProposal,
     DraftStatus,
     ExtractionBatch,
@@ -72,7 +73,16 @@ from argus.domain.ingestion.documents.read_log import (
     log_read,
     log_ready,
 )
-from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
+from argus.domain.ingestion.documents.rebuilt import (
+    ensure_rebuilt_image,
+    judged_the_file,
+    keep_verdict,
+)
+from argus.domain.ingestion.documents.settling import (
+    revised,
+    settle_failed_read,
+    waits_unread,
+)
 from argus.domain.ingestion.documents.storage_text import clean_extracted_text
 from argus.domain.ingestion.documents.store import (
     CaptureHook,
@@ -96,7 +106,6 @@ from argus.domain.ingestion.whatsapp.held import (
 from argus.domain.ingestion.whatsapp.routing import (
     Trigger,
     log_routing,
-    log_unread_routing,
     route_read,
 )
 from argus.domain.owner_scope import PERSONAL, BusinessSpace, OwnerScope, space_id
@@ -109,6 +118,8 @@ if TYPE_CHECKING:
     from argus.domain.business.contracts.dgii import TaxId
     from argus.domain.ingestion.whatsapp.held import HeldFile, HeldSource, Reason
     from argus.domain.ingestion.whatsapp.senders import Assignable
+
+T = TypeVar("T")
 
 # Marks a batch the owner entered by hand: one purchase, nothing read.
 ENTERED_BY_OWNER = {"entered_by": "owner"}
@@ -315,14 +326,8 @@ class DocumentsService:
             raise DocumentServiceError("document_source_unavailable")
         return content
 
-    def _rebuilt_copy(
-        self,
-        user_id: str,
-        draft: DocumentDraft,
-        *,
-        ensure: bool = False,
-    ) -> tuple[str, bytes] | None:
-        connection_id = draft.connection_id
+    def _keeps_image_of(self, user_id: str, draft: DocumentDraft) -> str:
+        """The file whose row names the rebuilt copy of ``draft``'s image."""
         previous = draft.resolution.get("held_image_source")
         if previous is not None and is_held(draft):
             # The rebuilt image is keyed by sender and digest. Keep its original
@@ -330,12 +335,27 @@ class DocumentsService:
             origin = self.get(user_id=user_id, connection_id=previous, scope=PERSONAL)
             if not is_held(origin) or origin.sha256 != draft.sha256:
                 raise DocumentServiceError("document_source_changed")
-            connection_id = origin.connection_id
-        if ensure:
-            ensure_rebuilt_image(
-                store=self.store, user_id=user_id, connection_id=connection_id
+            return origin.connection_id
+        return draft.connection_id
+
+    def readable_copy(
+        self, user_id: str, draft: DocumentDraft
+    ) -> tuple[str, bytes] | None:
+        """What a person or a read opens: an image's rebuilt copy, built when
+        missing, or the file itself. The caller has authorized it."""
+        if draft.media_type not in IMAGE_MEDIA_TYPES:
+            return download_source(
+                self.store, user_id=user_id, connection_id=draft.connection_id
             )
-        return self.store.rebuilt(user_id=user_id, connection_id=connection_id)
+        keeper = self._keeps_image_of(user_id, draft)
+        try:
+            return ensure_rebuilt_image(
+                store=self.store, user_id=user_id, connection_id=keeper
+            )
+        except DocumentExtractionError as error:
+            if keeper != draft.connection_id and judged_the_file(error):
+                keep_verdict(self.store, user_id, draft, error.code)
+            raise
 
     def source_bytes(
         self, *, user_id: str, connection_id: str, scope: OwnerScope
@@ -347,12 +367,9 @@ class DocumentsService:
         try:
             try:
                 draft = self.store.draft(user_id=user_id, connection_id=connection_id)
-                if draft is not None and draft.media_type in IMAGE_MEDIA_TYPES:
-                    source = self._rebuilt_copy(user_id, draft, ensure=True)
-                else:
-                    source = download_source(
-                        self.store, user_id=user_id, connection_id=connection_id
-                    )
+                source = (
+                    self.readable_copy(user_id, draft) if draft is not None else None
+                )
                 self._connection(user_id, connection_id, scope=scope)
             except SourceStorageUnavailable:
                 raise DocumentServiceError(
@@ -396,13 +413,7 @@ class DocumentsService:
         return updated
 
     def revise(self, draft: DocumentDraft, **changes: object) -> DocumentDraft:
-        return draft.model_copy(
-            update={
-                **changes,
-                "version": draft.version + 1,
-                "updated_at": self.hub.clock(),
-            }
-        )
+        return revised(draft, self.hub.clock(), **changes)
 
     def update_proposal(
         self,
@@ -493,30 +504,39 @@ class DocumentsService:
             consent = permission["enabled"] and not context_only
             consent_id = permission["consent_id"] if consent else None
 
-        def capture() -> DocumentOutcome | BaseException:
+        return await self.capture(
+            partial(
+                self._upload,
+                user_id=user_id,
+                content=content,
+                filename=filename,
+                media_type=media_type,
+                consent=consent,
+                proposal=proposal,
+                source_text=source_text,
+                scope=scope,
+                on_capture=on_capture,
+                consent_id=consent_id,
+                document_type=document_type,
+                defer_capture=defer_capture,
+                namespace=namespace,
+            )
+        )
+
+    async def capture(self, save: Callable[[], T]) -> T:
+        """Run ``save``, which stores a file, off the event loop and inside one
+        of the captures this process runs at once."""
+
+        def settle() -> T | BaseException:
             try:
-                return self._upload(
-                    user_id=user_id,
-                    content=content,
-                    filename=filename,
-                    media_type=media_type,
-                    consent=consent,
-                    proposal=proposal,
-                    source_text=source_text,
-                    scope=scope,
-                    on_capture=on_capture,
-                    consent_id=consent_id,
-                    document_type=document_type,
-                    defer_capture=defer_capture,
-                    namespace=namespace,
-                )
+                return save()
             except BaseException as error:
                 # SystemExit/KeyboardInterrupt must travel as data: raising
                 # either inside the worker Task stops the caller's event loop.
                 return error
 
         async with self._capture_slot:
-            worker = asyncio.create_task(asyncio.to_thread(capture))
+            worker = asyncio.create_task(asyncio.to_thread(settle))
             try:
                 result = await asyncio.shield(worker)
             except asyncio.CancelledError:
@@ -1094,7 +1114,6 @@ class DocumentsService:
             )
         except Exception as error:
             from argus.domain.business.authority import ActionError
-            from argus.domain.ingestion.documents.models import DocumentExtractionError
 
             if finishing_held:
                 # Its batch is durable and its draft is still recoverable by the sweep.
@@ -1201,7 +1220,7 @@ class DocumentsService:
         rebuilt_image = None
         if draft.media_type in IMAGE_MEDIA_TYPES:
             try:
-                image = self._rebuilt_copy(user_id, draft, ensure=True)
+                image = self.readable_copy(user_id, draft)
             except SourceStorageUnavailable:
                 raise DocumentServiceError(
                     "document_storage_unavailable", retryable=True
@@ -1288,53 +1307,24 @@ class DocumentsService:
         duration_ms: int | None = None,
         held_reason: Reason | None = None,
     ) -> DocumentDraft:
-        """The one place a read that ended on ``code`` settles: the draft shows
-        why, and the connection records the failure. ``metadata`` and
+        """Settle a read that ended on ``code`` and log it. ``metadata`` and
         ``duration_ms`` are those of a read whose provider call was made.
-        ``held_reason`` is why a held file's read was refused. A held file's
-        reason is stored in the commit that releases its lease."""
-        user_id, connection_id = connection.user_id, connection.id
-        withdrawn = code == "document_reading_not_allowed"
-        # A withdrawn permission or a spent budget is not a failure:
-        # the receipt waits saved and unread, the budget with its reason.
-        unread = withdrawn or code in READ_BUDGET_REFUSALS
+        ``held_reason`` is why a held file's read was refused."""
         # A receipt that waits unread after a provider call still logs the call.
-        if not unread or metadata:
-            log_read(connection_id, metadata or {}, duration_ms, code=code, kind=kind)
-        settled = draft
-        if draft.source_available:
-            settled = self._update(
-                user_id,
-                draft,
-                holder=holder,
-                status="saved" if unread else "needs_attention",
-                error_code=None if withdrawn else code,
-                **({"consent": False} if unread else {}),
-                source_available=code != "document_source_unavailable",
-            )
-        if is_held(draft) and held_reason is None:
-            from argus.domain.ingestion.whatsapp.routing import refused_read_reason
-
-            held_reason = refused_read_reason(code)
-        failure = dict(
-            connection_id=connection_id,
+        if not waits_unread(code) or metadata:
+            log_read(connection.id, metadata or {}, duration_ms, code=code, kind=kind)
+        settled = settle_failed_read(
+            self.store,
+            self.hub.connections,
+            user_id=connection.user_id,
+            draft=draft,
             holder=holder,
             code=code,
-            status="error",
             now=self.hub.clock(),
+            held_reason=held_reason,
         )
-        if held_reason is None:
-            self.hub.connections.record_failure(**failure)
-            return settled
-        log_unread_routing(connection_id, held_reason, "read_refused")
-        files = held_files(self.store)
-        if isinstance(files, InMemoryHeldFiles):
-            files.finish(user_id, connection_id, held_reason, self.hub.clock())
-            self.hub.connections.record_failure(**failure)
-            return settled
-        with files.pool.connection() as db, db.transaction():
-            files.set_reason(db, user_id, connection_id, held_reason, self.hub.clock())
-            self.on_connection(db).hub.connections.record_failure(**failure)
+        if settled is None:
+            raise DocumentServiceError("document_version_conflict", retryable=True)
         return settled
 
     def _charge_held_read(
@@ -1807,7 +1797,9 @@ class DocumentsService:
         lock_owner(db, owner)
         lock_sources(db, owner)
         source = self._read_source(user, original)
-        rebuilt = self._rebuilt_copy(user, draft)
+        rebuilt = self.store.rebuilt(
+            user_id=user, connection_id=self._keeps_image_of(user, draft)
+        )
         paths = [source_path(user_id=owner, sha256=draft.sha256)]
         if rebuilt:
             paths.append(

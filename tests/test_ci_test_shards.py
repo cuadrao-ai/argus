@@ -329,7 +329,10 @@ class ShardSessionTests(unittest.TestCase):
                 (work / f"test_{name}.py").write_text("def test_one():\n    pass\n")
             for args, expected in [
                 (["-k", "test_a"], "unexpected deselection"),
-                (["test_a.py", "test_a.py", "test_b.py"], "duplicate node IDs"),
+                (
+                    ["--keep-duplicates", "test_a.py", "test_a.py", "test_b.py"],
+                    "duplicate node IDs",
+                ),
                 (["--ci-shard-count=3"], "exceeds collected test files"),
                 (["--ci-shard-index=2"], "invalid CI shard"),
             ]:
