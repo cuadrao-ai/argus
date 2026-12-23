@@ -1321,9 +1321,9 @@ The reply stays the `GET /me` document with the fresh `photo_url` and
 or 503 `profile_images_unavailable` or `profile_image_storage_unavailable`.
 An API process converts at most two pictures at once; a picture that waits
 more than 2 s for a conversion slot also answers 503 `profile_image_storage_unavailable`.
-Each person may have one logo or profile photo upload in flight at a time in
-the process; a concurrent upload answers 429 `too_many_requests` with
-`Retry-After: 2`.
+Each person may have one logo, Business picture or profile photo upload in
+flight at a time in the process; a concurrent upload answers 429
+`too_many_requests` with `Retry-After: 2`.
 
 ## `DELETE /me/photo`
 
@@ -1914,8 +1914,11 @@ Santo Domingo day. Other unlinked text is silent.
 - GET `/api/v1/whatsapp/held-files/{held_id}/preview` serves a PDF or a
   metadata-free JPEG to the sender while the file is held. An unknown, pending, assigned,
   expired or other sender's file returns 404 `held_file_unavailable`. Listing
-  and preview use `Cache-Control: private, no-store`. Preview leaves the
-  draft, extraction job and read budget unchanged.
+  and preview use `Cache-Control: private, no-store`. Preview starts no read
+  and spends no read budget. An image is rebuilt on its first preview by the
+  rules of `GET /business/receipts/{id}/source`; one that cannot be rebuilt
+  answers 422 with the read's own code, such as `invalid_document`, and stays
+  held with the reason `read_failed`.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 once the file is
   assigned: it has left the held list and the selected Business shows it as
@@ -4400,12 +4403,20 @@ person starts their space, every route below except POST `/space` answers 404
     unrevoked invitation again. A live invitation keeps its ID and expiry;
     when the signing key is unchanged, the private code also stays the same.
     The email goes out again, also after a delivered or uncertain send.
-    Resends are limited on the server, counted in
-    `argus_private.business_invite_sends`: a cooldown after the last send of
-    that invitation (`CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS`, 60), a
-    total of sends per invitation (`CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE`,
-    5, the first send included) and resends per Business in 24 hours
-    (`CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY`, 20). A refused resend is 429
+    Invitation emails are limited on the server, counted in
+    `argus_private.business_invite_sends`. Two limits hold for resends only: a
+    cooldown after the last send of that invitation
+    (`CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS`, 60) and resends per
+    Business in 24 hours (`CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY`, 20). Three
+    count every send, the first one included: a total per invitation
+    (`CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE`, 5), 5 in 24 hours from one
+    Business to one address across its invitations, and 100 in 24 hours per
+    Business. The per-invitation and per-address limits answer
+    `business_invite_send_cap_reached`; the two Business limits answer
+    `business_invite_daily_cap_reached`, and win over the per-address limit. A
+    limited first send never refuses the invitation: it is created, listed and
+    can be accepted, its delivery is `failed` and no send is recorded, so
+    Reenviar opens when the day has passed. A refused resend is 429
     with `business_invite_resend_cooldown`, `business_invite_send_cap_reached`
     or `business_invite_daily_cap_reached`, `context.retry_after_seconds` and a
     `Retry-After` header (0 when waiting does not help), and sends nothing.
@@ -4428,6 +4439,10 @@ person starts their space, every route below except POST `/space` answers 404
     address had no account at send time: signed out, that opens sign-up, any
     other link opens sign-in, and both return to `/biz?invite=<id>`. The link
     carries no token; the server still checks the recipient on acceptance.
+    An invited address is one plain mailbox; a display name, comment, quoting or
+    list is refused with `invalid_email`. A name that holds a link, an `@` or a control or
+    direction character is not printed in any Business email: the person is named
+    by their email and the Business as "Mi negocio".
     Known rejection can retry;
     timeout, crash or unknown send outcome cannot automatically retry. A durable
     send claim precedes transport. A concurrent replay of a sending invite
@@ -5188,9 +5203,17 @@ accept path recorded.
 - GET `/api/v1/business/receipts/{id}/source` requires `download` and returns verified original bytes
   for PDF, text, CSV, XLSX, XML and EML, and rebuilt JPEGs for PNG/JPEG images.
   A missing image copy is built on its first download and then reused; no bulk
-  rebuild occurs and originals remain retained. These rules also apply to export
-  attachments. Responses use attachment, `no-store` and `nosniff` headers after
-  existing authorization checks. Missing or unreadable image copies return 422
+  rebuild occurs and originals remain retained. Requests for the same image
+  share one rebuild. One process rebuilds at most two images at once, and opens
+  at most six stored files at once for one person across this route, `/preview`
+  and the held-file preview; the next one waits its turn without an error. An
+  unread image that cannot be rebuilt keeps that answer as a failed read does
+  (`needs_attention` and its `error_code`) and is not tried again. An image that
+  uses all the CPU time a rebuild gets is such an image (`invalid_document`). A
+  server fault or a rebuild that ran out of elapsed time is not kept.
+  These rules also apply to previews and export attachments.
+  Responses use attachment, `no-store` and `nosniff` headers after existing
+  authorization checks. Missing or unreadable image copies return 422
   `document_source_unavailable`; original images are never a fallback. Export
   releases snapshot locks before image conversion, then rechecks permission and
   source identity before serving the archive. Internal extraction and email retry
@@ -5304,6 +5327,9 @@ accept path recorded.
   defaulting to `["purchase"]`, and normalizes old empty or both-type selections
   to that screen default. Its selected type scopes the table, all six cards,
   expanded Total and export. Malformed or unknown values are rejected.
+  `record_families`, `review_stages` and `expense_types` pick from closed sets.
+  A repeated value counts once, in the order it came, in requests and in stored
+  views, so each list holds no more values than its set has.
   The nullable `ready` filter accepts false (missing data) or null (all).
   Old requests, stored tabs and saved views with `ready: true` read as null.
   It reads each row's `ready` verdict from `readiness` in
@@ -5386,7 +5412,8 @@ accept path recorded.
   `all` has no time cap. A snapshot over 10,000 source rows refuses explicitly
   with `business_report_too_large`; it never clips. `amount_min`/`amount_max`
   require exactly one selected currency and exact nonnegative decimal strings,
-  inclusive in that currency's precision. They compare original gross magnitude,
+  inclusive in that currency's precision. Spaces around an amount and zeros
+  before it are removed, and the rest holds up to 40 characters. They compare original gross magnitude,
   including a credit note's positive gross, not a smaller Business allocation.
 
   Workflow stages use the existing dossier fact/account blockers, unresolved
@@ -5658,7 +5685,13 @@ accept path recorded.
   order. Fecha Comprobante and Fecha de Retención each use one AAAAMMDD
   text cell. Codes and fiscal identities are text; money cells are numeric.
   A cell that starts with `=`, `+`, `-` or `@` is text in both formats
-  (a quote prefix in Excel, a leading `'` in CSV). The grant is checked again
+  (a quote prefix in Excel, a leading `'` in CSV). In a CSV the same `'` goes
+  after a `;`, a tab or a `|` that one of the four follows, and after a line
+  break that `=` or `@` follows. A plain signed number or phone, and a line that
+  starts with `-` or `+`, stay as typed. `src/argus/domain/business/export.py`
+  owns both rules, for this file and for the handover package:
+  `spreadsheet_text` for the start of a cell and `spreadsheet_cell` for a CSV.
+  The grant is checked again
   after the file is built and before it is released.
 
 - GET/POST `/api/v1/business/report-views` and PATCH/DELETE
@@ -5675,6 +5708,9 @@ accept path recorded.
   (#2918). Open by submitting the returned recipe with the period on screen to the
   query endpoint: current results at page 1. Deleting an actor removes preferences
   and retry metadata only, without changing financial data or custody.
+  One person keeps up to 50 views in one Business (`MAX_VIEWS` in
+  `reporting_views.py`). One more is 422 `business_report_too_large` and stores
+  nothing. Views stored before the limit still list, open, change and delete.
 
 - Registros version 2 is additive. Omitted `schema_version` still selects strict
   version 1. Version 2 accepts `date_asc`, `date_desc`, `name_asc`, `name_desc`,
@@ -5794,6 +5830,9 @@ accept path recorded.
   dossier version. Required headers are `X-Draft-Version`, `Idempotency-Key`,
   and the file `Content-Type`; `X-Document-Filename` is percent-encoded UTF-8 as
   on receipt intake. Existing file types and runtime byte limits apply.
+  The upload counts in the person's receipt upload limits (429
+  `document_rate_limited` with `Retry-After`) and waits for the same capture
+  slots. Limits and `prepare` permission are checked before the body is read.
   The response is `{result: {draft_id, version, outcome, source_id, receipt_id,
   sha256}, dossier}`, with outcome `appended` or `duplicate`. Original bytes and
   links are never replaced. Duplicate bytes already linked here add no history
@@ -6149,7 +6188,11 @@ confirmed, registered member and close instant. The canonical generated shared
 layout owns HTML and plain text. A command replay reuses the queue. Delivery
 uses the existing Cuadrao Resend sender, a frozen payload and a stable provider
 key. Automatic retry stops after 23 hours of provider uncertainty. Reopening
-suppresses unsent notices for that close instant. Person departure removes their
+suppresses unsent notices for that close instant. Close, reopen and transfer
+commands are never refused over mail. In 24 hours, one Business sends one person
+each kind of notice once, and an ownership request up to 5 times, because the
+link in that email is the only way to answer the request. Only a sent notice
+counts, so a failed one never holds back the next. Person departure removes their
 personal notification transport. Business custody detachment removes the scoped
 close transport, and Business purge cascades the queue. No real email was sent
 for this delivery.
@@ -6187,8 +6230,9 @@ and creates no transfer.
 
 `export_windows` is a list of `{start, end}` dates. Downloaded in order through
 the unchanged `GET /business/exports` (at most 366 days each), the windows cover
-every day the export can select, from the earliest recorded or drafted day
-through today. A Business with no record has none. This handover is the
+every recorded day, from the earliest recorded or drafted day through today. An
+open draft whose date is outside the range the app accepts does not move them.
+A Business with no record has none. This handover is the
 export's one caller in the app. Each record keeps its own currency and exact
 amount, and a closed
 Business still cannot be exported.

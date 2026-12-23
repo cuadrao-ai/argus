@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from argus.domain.business.contracts.authority import ActorView, PersonName
 from argus.domain.business.contracts.deletion import DeletedDocument
 from argus.domain.request_reads import kept
+from argus.domain.resend_email import prints_as_plain_text
 
 if TYPE_CHECKING:
     from argus.domain.business.authority import Authorization
@@ -70,7 +71,8 @@ def person_label(person: PersonName | None) -> str | None:
 def mail_name(display_name: str | None, email: str) -> str:
     """How an email the server sends names a person: their name, else their email."""
 
-    return profile_name(display_name) or email
+    name = profile_name(display_name)
+    return name if name and prints_as_plain_text(name) else email
 
 
 def people(

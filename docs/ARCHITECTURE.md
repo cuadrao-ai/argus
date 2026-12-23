@@ -392,6 +392,9 @@ same steps and differ only in the door they pass.
    `admits_email_sql` in `src/argus/domain/business/memberships.py`, which the
    sign-in route reads too. When that read fails, the request answers
    `503 auth_session_verification_unavailable`.
+   `src/argus/domain/account_facts.py` owns the facts that close an account. A
+   WhatsApp sender link has no session, so it reads the same facts through
+   `account_open_sql` there.
 3. **Admission.** `judge` decides from the facts alone. A missing user, an ended
    session, a placeholder, or a soft-deleted or banned account is `401` with
    "Invalid or expired access token.". An anonymous account or one with no

@@ -15,6 +15,7 @@ import pytest
 from argus.api import (
     apple_sign_in,
     body_limits,
+    business_annotations,
     business_invite_landing,
     business_workspace,
     business_workspace_images,
@@ -197,6 +198,7 @@ def admitted(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(module, "require_profile_images", MagicMock())
     monkeypatch.setattr(business_logo, "_require_manager", MagicMock())
     monkeypatch.setattr(business_logo, "manager_only", MagicMock())
+    monkeypatch.setattr(business_annotations, "_preparer", MagicMock())
     monkeypatch.setattr(business_workspace, "_selected", MagicMock())
     monkeypatch.setattr(business_parts, "_grants", MagicMock())
     scope = SimpleNamespace(actor_id=ITEM, person_id=ITEM)

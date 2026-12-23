@@ -80,6 +80,8 @@ class SavedView(CreateView):
 
 
 _FIELDS = "id,name,recipe,version,created_at,updated_at"
+#: The views one person keeps in one Business.
+MAX_VIEWS = 50
 
 
 def list_views(
@@ -134,9 +136,13 @@ def _mutate(
                 )
             else:
                 rows = tx.rows(
-                    f"insert into argus_private.business_saved_report_views (space_id,actor_id,name,recipe) values (%s,%s,%s,%s) returning {_FIELDS}",
-                    (*params, name, recipe),
+                    "insert into argus_private.business_saved_report_views (space_id,actor_id,name,recipe)"
+                    " select %s,%s,%s,%s where (select count(*) from argus_private.business_saved_report_views"
+                    f" where space_id=%s and actor_id=%s) < %s returning {_FIELDS}",
+                    (*params, name, recipe, *params, MAX_VIEWS),
                 )
+                if not rows:
+                    raise ActionError("invalid_input", "business_report_too_large")
             result = SavedView.model_validate(rows[0]).model_dump(mode="json")
         tx.rows(
             "insert into argus_private.business_report_view_commands (space_id,actor_id,command_key,command,result) values (%s,%s,%s,%s,%s)",
