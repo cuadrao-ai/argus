@@ -21,16 +21,21 @@ import { useCategoryLabel } from "./business-ui";
 import { dgiiOptionLabel, presentBusinessFact, presentDgiiValue, presentFiscalFact } from "./receipt-fact-presentation";
 import { resolveLanguage } from "@/lib/language-features";
 
-/** One DGII field a fiscal save changed: `before` is null when the field had no value to strike. */
-type FiscalChange = { name: string; field: string; before: string | null; after: string; inherited?: boolean };
+/** One field a save changed. A null `before` has no value to strike, and a null `after` is a cleared field. `said` is the whole change as a sentence, for a screen reader. */
+type Change = { name: string; field: string; before: string | null; after: string | null; said?: string; inherited?: boolean };
 
 /** One thing that happened to the record, as the rail shows it. Only an approval changes the status, so only it gets a status dot. */
-type HistoryEvent = { id: string; at: string; kind?: keyof typeof EVENT_ICON; line: string | null; heading?: string; link?: ReactNode; sub?: string; who: string | null; note?: string; approved?: boolean; testId?: string; diff?: { before: string | null; after: string }; changes?: FiscalChange[] };
+type HistoryEvent = { id: string; at: string; kind?: keyof typeof EVENT_ICON; link?: ReactNode; sub?: string; who: string | null; note?: string; approved?: boolean; testId?: string } & (
+  | { line: string; fiscal?: Change[]; fields?: undefined }
+  /** The fields one save changed: one field is the event's title, more are a line each. */
+  | { fields: Change[]; line?: undefined; fiscal?: undefined }
+);
 
 const EVENT_ICON = { received: ArrowDownToLine, read: ScanText, edit: Pencil, approved: BadgeCheck, duplicate: Copy, supporting: Paperclip, unlinked: Unlink } satisfies Record<string, LucideIcon>;
 
 const STRUCK = "rounded-mark bg-[#f6dfe0] px-1.5 text-[#9e2f39] dark:bg-[#4a2a2f] dark:text-[#ec9aa0]";
 const ADDED = "rounded-mark bg-[#e3ebe1] px-1.5 text-[#2f5a49] no-underline dark:bg-[#293b32] dark:text-[#8fcbb0]";
+const CLEARED = "rounded-mark bg-[#ECEAE3] px-1.5 text-[#56635e] no-underline dark:bg-white/10 dark:text-white/70";
 const ARROW = "text-[#56635e] dark:text-white/60";
 /** A fiscal save shows this many changes before the rest wait behind a button. */
 const CHANGES_SHOWN = 2;
@@ -44,8 +49,8 @@ const FEMININE = new Set<string>(["occurred_on", "currency", "category_id", "kin
  * The Historial tab: what the API already records, newest first, in one card
  * per day ("Hoy", "Ayer", then the date). Its arrival comes from the record origin. The revision that creates the record is one line, never a list of
  * its values: Leído when Cuadrao read a document or a message, the person's
- * line when a person started it. Later revisions give one correction per
- * changed field with its struck-to-green diff, and the dated acceptance comes
+ * line when a person started it. A later revision is one event for the fields
+ * it changed, each with its struck-to-new diff, and the dated acceptance comes
  * from the recorded approval: the one place an accepted record says so. Notes
  * and supporting file changes come from saved revisions.
  */
@@ -87,26 +92,19 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
   };
   const said606 = (answer: boolean | null) => answer === null ? t("business.marks.pending_606", "Waiting for the accountant") : answer ? labels.yes : labels.no;
   const fieldName = (key: string) => dossierRowLabel(t, key as Parameters<typeof dossierRowLabel>[1], { document_type: documentType });
-  /** One correction as a sentence, or null when the shown value did not change (a confirmation changes only who stated it). */
-  const changed = (key: string, before: string, after: string): string | null => {
-    if (before === after) return null;
+  /** One correction as a sentence. */
+  const changed = (key: string, before: string, after: string): string => {
     const field = fieldName(key);
     if (!before) return t("business.history.set", "{{field}}: {{after}}", { field, after });
     if (!after) after = t("business.dossier.not_recorded", "Not recorded");
     return t(FEMININE.has(key) ? "business.history.changed_female" : "business.history.changed", "{{field}} changed from {{before}} to {{after}}", { field, before, after });
   };
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  /** The two values come from the saved revision; an empty side says so. */
-  const diffOf = (before: string, after: string) => before !== after
-    ? { before: before || null, after: after || t("business.dossier.row.no_data") }
-    : undefined;
-  /** One changed field as the rail shows it: its name, then the diff. The sentence is for a screen reader. */
-  const correction = (key: string, before: string, after: string): Pick<HistoryEvent, "line" | "heading" | "diff"> => {
-    const diff = diffOf(before, after);
-    return { line: changed(key, before, after), heading: diff ? fieldName(key) : undefined, diff };
-  };
+  /** One changed field, or null when the shown value did not change (a confirmation changes only who stated it). */
+  const correction = (key: string, before: string, after: string): Change | null =>
+    before === after ? null : { name: key, field: fieldName(key), before: before || null, after: after || null, said: changed(key, before, after) };
   /** The dictionary's fields a save changed, in its order, named and worded as Datos fiscales shows them; a field the earlier declaration lacked has nothing to strike. A sale's ways to pay are one line, where the first of them sorts, named as General names them. */
-  const fiscalChanges = (before: DgiiDeclaration | null | undefined, after: DgiiDeclaration, facts: BusinessFacts, reviewed?: readonly string[] | null, inherited: readonly string[] = []): FiscalChange[] | null => {
+  const fiscalChanges = (before: DgiiDeclaration | null | undefined, after: DgiiDeclaration, facts: BusinessFacts, reviewed?: readonly string[] | null, inherited: readonly string[] = []): Change[] | null => {
     if (!dgiiFields) return null;
     const shown = (field: DgiiField, value: DgiiDeclaration[string] | undefined) => presentDgiiValue(field, value, facts, locale, t, t("business.dossier.row.no_data"));
     const forms = after.form === "607" ? salePaymentForms : NO_FORMS;
@@ -115,12 +113,12 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
     const firstForm = dgiiFields[after.form].find((field) => forms.includes(field.name))?.name;
     // The ways to pay are one line, so a person's edit to any of them names the whole group.
     const named = (name: string) => !reviewed || (forms.includes(name) ? forms : [name]).some((each) => reviewed.includes(each));
-    return dgiiFields[after.form].flatMap((field): FiscalChange[] => {
+    return dgiiFields[after.form].flatMap((field): Change[] => {
       const linked = inherited.includes(field.name);
       if (!linked && !named(field.name)) return [];
       if (forms.includes(field.name)) {
         if (field.name !== firstForm || payment.before === payment.after) return [];
-        return [{ name: "sale_payment", field: dossierRowLabel(t, "sale_payment", { document_type: documentType }), before: payment.before || null, after: payment.after || t("business.dossier.row.no_data") }];
+        return [{ name: "sale_payment", field: dossierRowLabel(t, "sale_payment", { document_type: documentType }), before: payment.before || null, after: payment.after || null }];
       }
       if ((before?.[field.name] ?? null) === (after[field.name] ?? null)) return [];
       return [{
@@ -128,7 +126,7 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
         inherited: linked,
         field: fiscalFieldLabel(t, after.form, field.name),
         before: before && field.name in before ? shown(field, before[field.name]) : null,
-        after: shown(field, after[field.name]),
+        after: after[field.name] == null ? null : shown(field, after[field.name]),
       }];
     });
   };
@@ -194,11 +192,17 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
     }
     const { before_document_type: typeBefore, after_document_type: typeAfter } = revision;
     const retyped = typeBefore && typeAfter && typeBefore !== typeAfter ? { before: t(DOCUMENT_TYPE_LABELS[typeBefore]), after: t(DOCUMENT_TYPE_LABELS[typeAfter]) } : null;
-    if (retyped) events.push({ id: `${revision.version}-document-type`, at, ...correction("document_type", retyped.before, retyped.after), who });
+    const type = retyped && correction("document_type", retyped.before, retyped.after);
+    if (type) events.push({ id: `${revision.version}-document-type`, at, fields: [type], who });
     // A type change moves the activity and other answers with it; beside its one Tipo line, only what the server says the person also set counts.
     // Without that list every other changed fact still counts; the type change replaced the old form's declaration, so only named declaration changes do.
     const reviewed = retyped ? { facts: revision.reviewed_fact_fields, declaration: revision.reviewed_declaration_fields ?? [] } : null;
     const shown = (key: string) => !reviewed || (key !== "kind" && (!reviewed.facts || reviewed.facts.includes(key)));
+    // One save's fields share one event, placed where the first of them sorts.
+    const fields: Change[] = [];
+    const addField = (change: Change | null) => {
+      if (change && fields.push(change) === 1) events.push({ id: `${revision.version}-fields`, at, fields, who });
+    };
     const facts = (Object.keys(revision.after).filter((key) => key !== "fiscal" && shown(key)) as BusinessFactField[]).filter((key) => !same(revision.before?.[key], revision.after[key]));
     for (const key of facts) {
       const show = (side: BusinessDraftRevision["before"]) => side ? presentBusinessFact(key, side, accounts, locale, labels) : "";
@@ -206,7 +210,7 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
         const amount = revision[`${side}_net_amount`];
         return amount === undefined ? show(revision[side]) : amount?.amount == null ? "" : formatMoney(amount.amount, revision[side]?.currency.value ?? "", locale);
       };
-      events.push({ id: `${revision.version}-${key}`, at, ...correction(key, key === "net_amount" ? subtotal("before") : show(revision.before), key === "net_amount" ? subtotal("after") : show(revision.after)), who });
+      addField(correction(key, key === "net_amount" ? subtotal("before") : show(revision.before), key === "net_amount" ? subtotal("after") : show(revision.after)));
     }
     for (const key of BUSINESS_FISCAL_FIELDS) {
       if (!shown(key)) continue;
@@ -223,15 +227,15 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
       if (same(before, after)) continue;
       const show = (side: BusinessDraftRevision["before"]) => side ? presentFiscalFact(key, side, locale, labels) : "";
       const change = correction(key, show(revision.before), show(revision.after));
-      const verified = key === "rnc" && change.line === null && after?.state === "known" && after.verified && !before?.verified;
-      events.push({ id: `${revision.version}-${key}`, at, ...(verified ? { line: t("business.history.rnc_verified", "RNC verified") } : change), who });
+      addField(change);
+      if (key === "rnc" && !change && after?.state === "known" && after.verified && !before?.verified) events.push({ id: `${revision.version}-rnc`, at, line: t("business.history.rnc_verified", "RNC verified"), who });
     }
     if (hasNoteChange(revision)) {
       const field = t("business.dossier.note.title");
       const after = revision.after_current_note || t("business.dossier.not_recorded", "Not recorded");
       const before = revision.before_current_note || null;
-      const line = before ? t("business.history.changed_female", { field, before, after }) : t("business.history.set", { field, after });
-      events.push({ id: `${revision.version}-current-note`, at, line, heading: field, who, testId: "history-current-note", diff: { before, after } });
+      const said = before ? t("business.history.changed_female", { field, before, after }) : t("business.history.set", { field, after });
+      events.push({ id: `${revision.version}-current-note`, at, fields: [{ name: "note", field, before, after, said }], who, testId: "history-current-note" });
     }
     if (revision.supporting_change) {
       const sourceId = revision.source_ids[0];
@@ -255,26 +259,24 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
       const changes = fiscalChanges(revision.before_dgii, revision.after_dgii, revision.after, named, revision.inherited_declaration_fields);
       // Until the dictionary loads, any difference is a save; then only a field it names counts.
       if (changes ? changes.length : named?.length === 0 ? false : !same(revision.before_dgii, revision.after_dgii)) {
-        events.push({ id: `${revision.version}-dgii`, at, line: t("business.history.fiscal_saved", { form: revision.after_dgii.form }), who, changes: changes ?? undefined });
+        events.push({ id: `${revision.version}-dgii`, at, line: t("business.history.fiscal_saved", { form: revision.after_dgii.form }), who, fiscal: changes ?? undefined });
       }
     }
-    if (!events.some((event) => event.line !== null && event.id.startsWith(`${revision.version}-`))) {
+    if (!events.some((event) => event.id.startsWith(`${revision.version}-`))) {
       events.push({ id: `${revision.version}-reviewed`, at, line: t("business.dossier.reviewed_revision", "This revision was reviewed."), who });
     }
-    const explained = revision.reason ? events.slice(start).find((event) => event.line !== null) : undefined;
-    if (explained) explained.note = t(`business.history.reason.${revision.reason}`);
+    if (revision.reason) events[start].note = t(`business.history.reason.${revision.reason}`);
   }
   if (origin && origin.channel !== "note") {
     const channel = origin.channel === "whatsapp" ? "WhatsApp" : origin.channel === "email" ? t("business.dossier.email", "Email") : t("business.dossier.web");
     events.push({ id: "arrival", at: origin.received_at, kind: "received", line: t("business.history.arrived", { channel }), sub: origin.filename ?? undefined, who: null });
   }
-  const kept = events.filter((event): event is HistoryEvent & { line: string } => event.line !== null);
-  if (!kept.length) return null;
+  if (!events.length) return null;
   const today = businessDay();
   const yesterdayDay = shiftDay(today, -1);
   const dayName = (day: string) => day === today ? t("business.history.today") : day === yesterdayDay ? t("business.history.yesterday") : formatDay(day, locale);
-  const days: { day: string; events: typeof kept }[] = [];
-  for (const event of kept) {
+  const days: { day: string; events: HistoryEvent[] }[] = [];
+  for (const event of events) {
     const at = new Date(event.at);
     const day = Number.isNaN(at.getTime()) ? "" : businessDay(at);
     const last = days[days.length - 1];
@@ -289,18 +291,18 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
           <ol className={styles.events}>
             {dated.map((event) => {
               const Icon = EVENT_ICON[event.kind ?? "edit"];
+              const only = event.fields?.length === 1 ? event.fields[0] : null;
               return (
                 <li key={event.id} data-testid={event.testId ?? "history-event"} data-approved={event.approved ? "true" : undefined} className={styles.event}>
                   <span className={styles.eventIcon} data-approved={event.approved || undefined} data-testid="history-dot"><Icon size={15} aria-hidden="true" /></span>
-                  <p className={styles.eventTitle}>{event.heading ? <><span aria-hidden="true">{event.heading}</span><span className="sr-only">{event.line}</span></> : event.link ?? event.line}</p>
+                  {event.fields && !only
+                    ? <div className={styles.eventFields}><ChangeList changes={event.fields} /></div>
+                    : <p className={styles.eventTitle}>{only ? <><span aria-hidden="true">{only.field}</span><span className="sr-only">{only.said}</span></> : event.link ?? event.line}</p>}
                   <div className={styles.eventWho} data-testid="history-who">{event.who ? <span>{event.who}</span> : null}<time dateTime={event.at}>{formatTimestamp(event.at, locale)}</time></div>
                   {event.sub ? <p className={styles.eventSub} data-testid="history-sub">{event.sub}</p> : null}
                   {/* The sentence says it for every reader; the diff shows it at a glance. */}
-                  {event.diff ? <div aria-hidden="true" data-testid="history-diff" className={`${styles.eventMore} flex flex-wrap items-center gap-1.5 text-[13.5px] leading-5 tabular-nums`}>
-                    {event.diff.before ? <><del className={STRUCK}>{event.diff.before}</del><span className={ARROW}>→</span></> : null}
-                    <ins className={ADDED}>{event.diff.after}</ins>
-                  </div> : null}
-                  {event.changes?.length ? <div className={styles.eventMore}><FiscalChanges changes={event.changes} /></div> : null}
+                  {only ? <div aria-hidden="true" data-testid="history-diff" className={`${styles.eventMore} flex flex-wrap items-center gap-1.5 text-[13.5px] leading-5 tabular-nums`}><Diff change={only} /></div> : null}
+                  {event.fiscal?.length ? <div className={`${styles.eventMore} mt-1.5`}><FiscalChanges changes={event.fiscal} /></div> : null}
                   {event.note ? <p data-testid="history-note" className={styles.eventSub}>{event.note}</p> : null}
                 </li>
               );
@@ -312,24 +314,45 @@ export default function ReceiptHistory({ history, accounts, origin, documentOrig
   );
 }
 
+/** The struck value, then the new one, or the gray word for a cleared field. */
+function Diff({ change: { before, after } }: { change: Change }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {before === null ? null : <><del className={STRUCK}>{before}</del><span aria-hidden="true" className={ARROW}>→</span></>}
+      {after === null ? <ins className={CLEARED}>{t("business.dossier.row.no_data")}</ins> : <ins className={ADDED}>{after}</ins>}
+    </>
+  );
+}
+
+/** Changed fields, one line each. */
+function ChangeList({ id, changes }: { id?: string; changes: Change[] }) {
+  const { t } = useTranslation();
+  return (
+    <ul id={id} data-testid="history-changes" className="flex flex-col gap-1">
+      {changes.map((change) => (
+        <li key={change.name} data-testid="history-change" className="flex flex-wrap items-center gap-1.5 text-[14px] leading-5">
+          {change.said ? <span className="sr-only">{change.said}</span> : null}
+          <span aria-hidden={change.said ? true : undefined} className="contents">
+            <span className="text-[#56635e] dark:text-white/70">{change.field}</span>
+            <Diff change={change} />
+          </span>
+          {change.inherited ? <span className={styles.eventSub}>{t("business.dossier.fiscal.source.net_amount")}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What one fiscal save changed, field by field; past two, the rest wait behind one button. */
-function FiscalChanges({ changes }: { changes: FiscalChange[] }) {
+function FiscalChanges({ changes }: { changes: Change[] }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const listId = useId();
   const more = changes.length - CHANGES_SHOWN;
   return (
     <>
-      <ul id={listId} data-testid="history-changes" className="mt-1.5 flex flex-col gap-1">
-        {(all || more <= 0 ? changes : changes.slice(0, CHANGES_SHOWN)).map((change) => (
-          <li key={change.name} data-testid="history-change" className="flex flex-wrap items-center gap-1.5 text-[14px] leading-5">
-            <span className="text-[#56635e] dark:text-white/70">{change.field}</span>
-            {change.before === null ? null : <><del className={STRUCK}>{change.before}</del><span aria-hidden="true" className={ARROW}>→</span></>}
-            <ins className={ADDED}>{change.after}</ins>
-            {change.inherited ? <span className={styles.eventSub}>{t("business.dossier.fiscal.source.net_amount")}</span> : null}
-          </li>
-        ))}
-      </ul>
+      <ChangeList id={listId} changes={all || more <= 0 ? changes : changes.slice(0, CHANGES_SHOWN)} />
       {more > 0 ? (
         <button type="button" data-testid="history-more" aria-expanded={all} aria-controls={listId} onClick={() => setAll((value) => !value)} className={`-mb-2 -ml-2 mt-0.5 inline-flex min-h-8 items-center gap-1 rounded-item px-2 text-[13px] font-medium leading-[18px] text-[var(--cuadrao-green)] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] ${FOCUS_RING}`}>
           {all ? t("business.search.show_less", "See less") : t("business.history.more_changes", { count: more })}
