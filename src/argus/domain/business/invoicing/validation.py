@@ -10,7 +10,10 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceDraft,
     InvoiceItem,
 )
+from argus.domain.business.fiscal_identity import normalized_taxpayer_id
+from argus.domain.business.phone import PhoneRefused, display_phone
 from argus.domain.calendar_date import calendar_date
+from argus.domain.email_address import email_valid
 
 
 def decimal_input(value: str) -> Decimal | None:
@@ -24,24 +27,40 @@ def money(value: Decimal) -> str:
     return format(to_cents(value), ".2f")
 
 
-def email_valid(value: str) -> bool:
-    return bool(re.fullmatch(r"[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+", value.strip()))
-
-
 def customer_errors(data: CustomerInput, *, fiscal: bool = False) -> dict[str, str]:
     errors = {}
     if not data.name.strip():
         errors["name"] = "required"
     if data.email and not email_valid(data.email):
         errors["email"] = "email"
-    if data.tax_id and (
-        not re.fullmatch(r"(?:[0-9]{9}|[0-9]{11})", data.tax_id)
-        or not any(c != "0" for c in data.tax_id)
-    ):
+    if data.tax_id and normalized_taxpayer_id(data.tax_id) is None:
         errors["tax_id"] = "tax_id"
     if fiscal and not data.tax_id:
         errors["tax_id"] = "required"
     return errors
+
+
+def customer_to_save(
+    data: CustomerInput, stored: CustomerInput | None
+) -> tuple[CustomerInput, dict[str, str]]:
+    """The customer in its saved form, and why it is refused.
+
+    A value saved before a rule existed stays saveable while nobody changes it.
+    """
+
+    errors = customer_errors(data)
+    tax_id = normalized_taxpayer_id(data.tax_id) or data.tax_id
+    phone = data.phone.strip()
+    if phone:
+        try:
+            phone = display_phone(phone)
+        except PhoneRefused as refused:
+            errors["phone"] = f"phone_{refused.reason}"
+    if stored:
+        for field in ("email", "phone", "tax_id"):
+            if getattr(data, field) == getattr(stored, field):
+                errors.pop(field, None)
+    return data.model_copy(update={"tax_id": tax_id, "phone": phone}), errors
 
 
 def line_amounts(item: InvoiceItem) -> InvoiceAmounts | None:

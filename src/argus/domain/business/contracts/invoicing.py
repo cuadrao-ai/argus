@@ -38,6 +38,16 @@ class Customer(Strict):
     updated_at: datetime
 
 
+class CustomerLastInvoice(Strict):
+    number: str
+    issued_on: str
+
+
+class ListedCustomer(Customer):
+    # The latest issued invoice of the customer, by issue date.
+    last_invoice: CustomerLastInvoice | None
+
+
 class InvoiceItem(Strict):
     id: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=160)
@@ -148,7 +158,7 @@ class InvoicePage(Strict):
 
 
 class CustomerPage(Strict):
-    items: tuple[Customer, ...]
+    items: tuple[ListedCustomer, ...]
     total: int
     page: int
     page_size: Literal[25, 50, 100]
