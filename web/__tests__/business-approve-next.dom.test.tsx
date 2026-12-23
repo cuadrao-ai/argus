@@ -417,6 +417,34 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     await page.act(async () => page.root.unmount());
   });
 
+  /** Opens a receipt from Registros with a run to review. */
+  const openFromRegistros = async (page: Awaited<ReturnType<typeof mount>>, receiptId: string) => {
+    await page.act(async () => page.workspace().openPanel({ kind: "receipt", receiptId, list: "transactions", reviewList: { scope: "batch", receiptIds: RUN } }));
+    await page.settle(() => page.button("Aceptar") !== null);
+  };
+
+  test("the done state's button opens the Bandeja it names, also for a record opened from Registros", async () => {
+    const page = await mount();
+    await openFromRegistros(page, "rcpt-uno");
+    await page.click("Aceptar y siguiente", () => (page.panel() as { receiptId?: string }).receiptId === "rcpt-dos");
+    await page.settle(() => page.button("Aceptar y siguiente") !== null);
+    await page.click("Aceptar y siguiente", () => (page.panel() as { receiptId?: string }).receiptId === "rcpt-tres");
+    await page.settle(() => page.heading() === "Tres" && page.button("Aceptar") !== null);
+    assert.equal((page.panel() as { list?: string }).list, "transactions", "the run keeps the list it was opened from");
+    await page.click("Aceptar", () => page.host.querySelector('[data-testid="receipt-review-done"]') !== null);
+    await page.click("Volver a la Bandeja", () => page.panel().kind !== "receipt");
+    assert.deepEqual(page.panel(), { kind: "inbox" });
+    await page.act(async () => page.root.unmount());
+  });
+
+  test("accepting the last of a run opened from Registros returns to Registros while others still wait", async () => {
+    const page = await mount();
+    await openFromRegistros(page, "rcpt-tres");
+    await page.click("Aceptar", () => page.panel().kind !== "receipt");
+    assert.equal(page.panel().kind, "transactions");
+    await page.act(async () => page.root.unmount());
+  });
+
   /** The line a background approval leaves on the record now open, naming the one it was for. */
   const acceptFailed = (page: Awaited<ReturnType<typeof mount>>) => page.host.querySelector<HTMLElement>('[data-testid="accept-failed"]');
 
