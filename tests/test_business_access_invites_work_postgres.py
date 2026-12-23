@@ -328,7 +328,7 @@ def _wait_for_two_on_the_business_row() -> None:
             if waiting == 2:
                 return
             time.sleep(0.05)
-    raise AssertionError("both resends must wait on the Business row before counting")
+    raise AssertionError("both sends must wait on the Business row before counting")
 
 
 @pytest.mark.parametrize(
@@ -382,6 +382,41 @@ def test_two_resends_at_once_with_one_send_left_send_once(
 
     assert outcomes == sorted(["accepted", refusal])
     assert _sends(space_id).count((True,)) == 1
+
+
+def test_two_first_emails_at_once_with_one_left_send_once(business, users) -> None:  # noqa: ANN001
+    access, space_id, _ = business
+    owner = users["owner"]
+    earlier, _ = _first_send(access, space_id, owner, "antes@example.test")
+    assert access.revoke_invite(space_id, owner, earlier)
+    with psycopg.connect(shared.DSN) as db:
+        db.execute(
+            "insert into argus_private.business_invite_sends(invite_id,space_id,resend)"
+            " select %s,%s,false from generate_series(1,98)",
+            (earlier, space_id),
+        )
+    for email in ("uno@example.test", "dos@example.test"):
+        access.give(space_id, owner, email, BusinessRole.VIEWER)
+    invites = [i.id for i in access.list(space_id, owner).invites]
+
+    with ThreadPoolExecutor(2) as threads, psycopg.connect(shared.DSN) as holder:
+        with holder.transaction():
+            holder.execute("select id from public.spaces where id=%s for update", (space_id,))
+            racing = [
+                threads.submit(
+                    access.deliver_invitation,
+                    space_id,
+                    owner,
+                    invite_id,
+                    lambda db, number: lambda: "accepted",
+                )
+                for invite_id in invites
+            ]
+            _wait_for_two_on_the_business_row()
+        outcomes = sorted(future.result(timeout=30) for future in racing)
+
+    assert outcomes == ["accepted", "failed"]
+    assert len(_sends(space_id)) == 100
 
 
 def test_the_send_log_is_closed_to_signed_in_people(business, users) -> None:  # noqa: ANN001

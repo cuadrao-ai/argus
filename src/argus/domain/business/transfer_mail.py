@@ -6,12 +6,14 @@ import html
 import json
 import os
 import re
+from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 from babel.dates import format_date, format_time
 from psycopg import Connection
+from psycopg.errors import LockNotAvailable
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
@@ -194,7 +196,15 @@ def deliver_transfer_mail(pool: ConnectionPool, transfer_id: str) -> int:
                     "update public.business_transfer_mail_outbox set first_attempt_at=clock_timestamp(),payload=%s where id=%s",
                     (Jsonb(payload), mail_id),
                 )
-        with pool.connection() as db, db.transaction():
+        with suppress(LockNotAvailable), pool.connection() as db, db.transaction():
+            # Two sends of one Business never count at once. Only this delivery takes
+            # the key, so no command or read waits for it.
+            db.execute(
+                "select set_config('lock_timeout','5s',true),"
+                " pg_advisory_xact_lock(hashtextextended('business_transfer_mail:'||space_id::text,0))"
+                " from public.business_ownership_transfers where id=%s",
+                (transfer_id,),
+            )
             row = db.execute(
                 "select o.recipient_email,o.payload,o.sent_at,o.suppressed_at,o.uncertain_at,o.first_attempt_at,clock_timestamp(),"
                 " (o.variant<>'requested' or (t.status='pending' and t.expires_at>clock_timestamp()))"

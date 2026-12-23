@@ -3290,7 +3290,8 @@ model checklist covers every new column. `id`, `transfer_id`, `variant`,
 outcome. A unique transfer/variant/recipient key prevents duplicate journal rows.
 A row is suppressed when `sent_at` shows that this Business already sent that
 person the same variant in the last 24 hours: 5 times for `requested`, once for
-the others.
+the others. Deliveries for one Business count and send one at a time, under an
+advisory lock that nothing else takes.
 The transfer FK cascades deletion. Independent actor columns allow dependency
 checks even after canonical transfer history becomes anonymous.
 

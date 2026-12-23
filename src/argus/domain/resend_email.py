@@ -31,8 +31,8 @@ _DOTTED_WORD = re.compile(
 )
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
 _EMOJI_JOINER = "\u200d"
-#: "Dra.De la Cruz" and "Pérez Hnos.SRL" end like a domain. After one of these
-#: abbreviations, one of these endings continues a name.
+#: "Dra.De la Cruz", "J.R.De León" and "Pérez Hnos.SRL" end like a domain. After an
+#: initial or one of these abbreviations, one of these endings continues a name.
 _ABBREVIATIONS = frozenset(
     "arq cia cía colm dist dr dra farm fco ferr hna hno hnos ing inv lic licda licdo ma ntra"
     " prof profa rep rest sr sra srta sta sto vda".split()
@@ -49,9 +49,13 @@ def _domain_endings() -> frozenset[str]:
 
 def _is_domain(owners: str, ending: str, path: str) -> bool:
     ending = ending.lower()
-    shortened = _ABBREVIATIONS if ending in _NAME_ENDINGS else ()
-    if not path and all(
-        len(owner) == 1 or owner in shortened for owner in owners.lower()[:-1].split(".")
+    if (
+        not path
+        and ending in _NAME_ENDINGS
+        and all(
+            len(owner) == 1 or owner in _ABBREVIATIONS
+            for owner in owners.lower()[:-1].split(".")
+        )
     ):
         return False
     try:
