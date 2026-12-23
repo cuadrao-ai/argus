@@ -4393,12 +4393,20 @@ person starts their space, every route below except POST `/space` answers 404
     unrevoked invitation again. A live invitation keeps its ID and expiry;
     when the signing key is unchanged, the private code also stays the same.
     The email goes out again, also after a delivered or uncertain send.
-    Resends are limited on the server, counted in
-    `argus_private.business_invite_sends`: a cooldown after the last send of
-    that invitation (`CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS`, 60), a
-    total of sends per invitation (`CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE`,
-    5, the first send included) and resends per Business in 24 hours
-    (`CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY`, 20). A refused resend is 429
+    Invitation emails are limited on the server, counted in
+    `argus_private.business_invite_sends`. Two limits hold for resends only: a
+    cooldown after the last send of that invitation
+    (`CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS`, 60) and resends per
+    Business in 24 hours (`CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY`, 20). Three
+    count every send, the first one included: a total per invitation
+    (`CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE`, 5), 5 in 24 hours from one
+    Business to one address across its invitations, and 100 in 24 hours per
+    Business. The per-invitation and per-address limits answer
+    `business_invite_send_cap_reached`; the two Business limits answer
+    `business_invite_daily_cap_reached`, and win over the per-address limit. A
+    limited first send never refuses the invitation: it is created, listed and
+    can be accepted, its delivery is `failed` and no send is recorded, so
+    Reenviar opens when the day has passed. A refused resend is 429
     with `business_invite_resend_cooldown`, `business_invite_send_cap_reached`
     or `business_invite_daily_cap_reached`, `context.retry_after_seconds` and a
     `Retry-After` header (0 when waiting does not help), and sends nothing.
@@ -4421,6 +4429,10 @@ person starts their space, every route below except POST `/space` answers 404
     address had no account at send time: signed out, that opens sign-up, any
     other link opens sign-in, and both return to `/biz?invite=<id>`. The link
     carries no token; the server still checks the recipient on acceptance.
+    An invited address is one plain mailbox; a display name, comment, quoting or
+    list is refused with `invalid_email`. A name that holds a link, an `@` or a control or
+    direction character is not printed in any Business email: the person is named
+    by their email and the Business as "Mi negocio".
     Known rejection can retry;
     timeout, crash or unknown send outcome cannot automatically retry. A durable
     send claim precedes transport. A concurrent replay of a sending invite
@@ -6142,7 +6154,10 @@ confirmed, registered member and close instant. The canonical generated shared
 layout owns HTML and plain text. A command replay reuses the queue. Delivery
 uses the existing Cuadrao Resend sender, a frozen payload and a stable provider
 key. Automatic retry stops after 23 hours of provider uncertainty. Reopening
-suppresses unsent notices for that close instant. Person departure removes their
+suppresses unsent notices for that close instant. Close, reopen and transfer
+commands are never refused over mail: each kind of notice goes from one Business
+to one person at most once in 24 hours, and the app shows the current state.
+Person departure removes their
 personal notification transport. Business custody detachment removes the scoped
 close transport, and Business purge cascades the queue. No real email was sent
 for this delivery.
@@ -6180,8 +6195,9 @@ and creates no transfer.
 
 `export_windows` is a list of `{start, end}` dates. Downloaded in order through
 the unchanged `GET /business/exports` (at most 366 days each), the windows cover
-every day the export can select, from the earliest recorded or drafted day
-through today. A Business with no record has none. This handover is the
+every recorded day, from the earliest recorded or drafted day through today. An
+open draft whose date is outside the range the app accepts does not move them.
+A Business with no record has none. This handover is the
 export's one caller in the app. Each record keeps its own currency and exact
 amount, and a closed
 Business still cannot be exported.

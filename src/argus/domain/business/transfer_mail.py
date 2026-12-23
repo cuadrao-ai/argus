@@ -16,6 +16,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from argus.domain import resend_email
+from argus.domain.business.invite_sends import DAILY_WINDOW
 from argus.domain.business.people import mail_name
 from argus.domain.business.space_name import spanish_name
 from argus.settings_names import setting_value
@@ -23,6 +24,12 @@ from argus.settings_names import setting_value
 _TIME_ZONE = "America/Santo_Domingo"
 _RETRY_WINDOW = timedelta(hours=23)
 _ARTIFACT = Path(__file__).with_name("business_transfer_email.generated.json")
+#: An outbox row ``told`` that went out in the last day, or still may. The command
+#: holds the Business row while it queues, so two commands cannot both miss it.
+TOLD_TODAY = (
+    f"told.created_at>clock_timestamp()-interval '{DAILY_WINDOW.total_seconds():.0f} seconds'"
+    " and (told.sent_at is not null or told.suppressed_at is null)"
+)
 
 
 def _origin(value: str) -> str:
@@ -90,6 +97,7 @@ def render_transfer_mail(variant: str, context: dict[str, str]) -> dict[str, str
 
 
 def enqueue_transfer_mail(db: Connection, transfer_id: str, status: str) -> None:
+    """One row per person this step tells, unless this Business told them the same today."""
     variants = {
         "pending": (("requested", "target_id"),),
         "declined": (("declined", "owner_id"),),
@@ -122,8 +130,21 @@ def enqueue_transfer_mail(db: Connection, transfer_id: str, status: str) -> None
             " (transfer_id,variant,recipient_id,owner_id,target_id,recipient_email,context)"
             " select %s,%s,u.id,%s,%s,u.email,%s from auth.users u where u.id=%s"
             " and u.email is not null and u.email_confirmed_at is not null"
-            " and coalesce(u.is_anonymous,false)=false on conflict do nothing",
-            (transfer_id, variant, row[0], row[1], Jsonb(context), people[role]),
+            " and coalesce(u.is_anonymous,false)=false"
+            " and not exists(select 1 from public.business_transfer_mail_outbox told"
+            " join public.business_ownership_transfers t on t.id=told.transfer_id"
+            " where t.space_id=%s and told.recipient_id=u.id and told.variant=%s"
+            f" and {TOLD_TODAY}) on conflict do nothing",
+            (
+                transfer_id,
+                variant,
+                row[0],
+                row[1],
+                Jsonb(context),
+                people[role],
+                row[2],
+                variant,
+            ),
         )
 
 

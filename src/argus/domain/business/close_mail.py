@@ -24,7 +24,7 @@ from argus.domain import resend_email
 from argus.domain.business.lifecycle import REOPEN_WINDOW
 from argus.domain.business.people import mail_name
 from argus.domain.business.space_name import spanish_name
-from argus.domain.business.transfer_mail import _origin
+from argus.domain.business.transfer_mail import TOLD_TODAY, _origin
 from argus.settings_names import setting_value
 
 MailKind = Literal["member_closed", "owner_closed", "purge_reminder", "member_reopened"]
@@ -180,12 +180,15 @@ def _context(db, space_id: str, owner_id: str, name: str, closed_at: datetime) -
 
 
 def _queue(db, kind: MailKind, recipients: str, **event) -> None:
-    """One row per recipient for this close instant and kind, once."""
+    """One row per recipient for this close instant and kind, once, unless this
+    Business told them the same today."""
     db.execute(
         "insert into public.business_close_mail_outbox(kind,space_id,closed_at,owner_id,recipient_id,recipient_email,context)"
         " select distinct %(kind)s::text,%(space)s::uuid,%(closed)s,%(owner)s::uuid,u.id,u.email,%(context)s"
         + recipients
-        + " on conflict do nothing",
+        + " and not exists(select 1 from public.business_close_mail_outbox told"
+        " where told.space_id=%(space)s and told.recipient_id=u.id and told.kind=%(kind)s"
+        f" and {TOLD_TODAY}) on conflict do nothing",
         {"kind": kind, **event},
     )
 

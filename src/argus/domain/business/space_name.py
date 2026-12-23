@@ -8,6 +8,8 @@ from typing import Annotated
 
 from pydantic import AfterValidator, StringConstraints, TypeAdapter
 
+from argus.domain.resend_email import prints_as_plain_text
+
 MAX_NAME_LENGTH: int = json.loads(
     files("cuadrao_shared").joinpath("business_name.json").read_text("utf-8")
 )["max_length"]
@@ -44,7 +46,8 @@ def given_name(name: str | None) -> str | None:
 def spanish_name(name: str) -> str:
     """The Business as a Spanish message names it."""
 
-    return given_name(name) or DEFAULT_SPACE_NAMES["es"]
+    given = given_name(name)
+    return given if given and prints_as_plain_text(given) else DEFAULT_SPACE_NAMES["es"]
 
 
 def typed_name(stored: str, typed: str | None) -> str | None:

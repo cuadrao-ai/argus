@@ -372,6 +372,45 @@ def test_racing_terminal_commands_mail_only_the_winning_resolution(
     assert len(provider.messages) == len(provider.attempts) == len(expected)
 
 
+def test_offering_and_withdrawing_all_day_tells_the_person_once(world, provider):
+    from collections import Counter
+
+    pool, space, people, _, _ = world
+    service = PostgresBusinessTransfer(pool)
+
+    def offer_and_withdraw(name):
+        transfer = request(world, key=f"offer-{name}")
+        assert transfer.status == "pending"
+        withdrawn = service.cancel(owner_id=people["owner"], transfer_id=transfer.id)
+        assert withdrawn.status == "cancelled"
+
+    def told():
+        with pool.connection() as db:
+            return Counter(
+                row[0]
+                for row in db.execute(
+                    "select o.variant from public.business_transfer_mail_outbox o"
+                    " join public.business_ownership_transfers t on t.id=o.transfer_id"
+                    " where t.space_id=%s and o.sent_at is not null",
+                    (space.id,),
+                )
+            )
+
+    for name in range(3):
+        offer_and_withdraw(name)
+    assert told() == {"requested": 1, "withdrawn": 1}
+    assert len(provider.messages) == 2
+
+    with pool.connection() as db:
+        db.execute(
+            "update public.business_transfer_mail_outbox"
+            " set created_at=created_at-interval '1 day' where recipient_id=%s",
+            (people["other"],),
+        )
+    offer_and_withdraw("next-day")
+    assert told() == {"requested": 2, "withdrawn": 2}
+
+
 def test_the_mail_names_each_person_by_name_else_email(world, provider):
     """No fixed word stands in for a person with no name (#2219)."""
 

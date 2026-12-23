@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import smtplib
 import ssl
+import unicodedata
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from functools import cache
 from importlib.resources import files
+from pathlib import Path
 
 SMTP_PASSWORD_ENV = "CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD"
 # Owned by the shared support contact. The web build falls back to the same file.
@@ -20,6 +24,43 @@ _SMTP_USERNAME = "resend"
 _SMTP_TIMEOUT_SECONDS = 10.0
 _SENDER_ADDRESS = "no-responder@mail.cuadrao.ai"
 _SENDER_HEADER = "Cuadrao <no-responder@mail.cuadrao.ai>"
+
+_LINK_MARK = re.compile(r"@|://|\bwww\.", re.IGNORECASE)
+_DOTTED_WORD = re.compile(
+    r"(?<![\w-])((?:[\w-]+\.)+)(xn--[\w-]+|[^\W_]+)(/\w)?", re.IGNORECASE
+)
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+_EMOJI_JOINER = "\u200d"
+
+
+@cache
+def _domain_endings() -> frozenset[str]:
+    listed = Path(__file__).with_name("top_level_domains.txt").read_text("ascii")
+    _source, _, names = listed.partition("\n")
+    return frozenset(names.split())
+
+
+def _is_domain(owners: str, ending: str, path: str) -> bool:
+    # "J.R.De León" ends like a domain, but initials are not a site's name.
+    if not path and all(len(owner) == 1 for owner in owners[:-1].split(".")):
+        return False
+    try:
+        return ending.lower().encode("idna").decode() in _domain_endings()
+    except UnicodeError:
+        return False
+
+
+def prints_as_plain_text(name: str) -> bool:
+    """Whether a mail can carry ``name`` as typed: a mail program turns no part
+    of it into a link, and no character hides or reorders the text around it."""
+
+    visible = name.replace(_EMOJI_JOINER, "")
+    if any(unicodedata.category(c) in _HIDDEN_CATEGORIES for c in visible):
+        return False
+    text = unicodedata.normalize("NFKC", visible).replace("\u3002", ".")
+    return not _LINK_MARK.search(text) and not any(
+        _is_domain(*parts) for parts in _DOTTED_WORD.findall(text)
+    )
 
 
 def _require_accepted(code: int) -> None:
