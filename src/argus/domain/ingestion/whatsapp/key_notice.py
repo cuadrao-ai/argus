@@ -1,4 +1,4 @@
-"""When the WhatsApp key ends, as Meta reports it, and the mail that says so.
+"""When the WhatsApp key ends, as WhatsApp reports it, and the mail that says so.
 
 The key asks about itself. The reference names an app token or a developer's
 user token as the caller, and the debugging guide takes any valid token of the
@@ -54,7 +54,7 @@ class Rejected:
 
 @dataclass(frozen=True)
 class QuestionRefused:
-    """Meta does not let this key ask, which says nothing about the key."""
+    """WhatsApp does not let this key ask, which says nothing about the key."""
 
 
 @dataclass(frozen=True)
@@ -115,8 +115,8 @@ def due_notice(
         return _notice(
             f"rejected/{now:%Y-%m-%d}",
             environment,
-            "Meta rejects the key",
-            "Meta rejects the WhatsApp key.",
+            "WhatsApp rejects the key",
+            "WhatsApp rejects the key.",
         )
     if answer.ends_at is not None:
         days = math.ceil((answer.ends_at - now) / _DAY)
@@ -125,7 +125,7 @@ def due_notice(
             return _notice(
                 f"{answer.ends_at:%Y%m%dT%H%M%S}/{days}",
                 environment,
-                f"{left} left",
+                f"WhatsApp key: {left} left",
                 f"The WhatsApp key ends within {left},"
                 f" on {answer.ends_at:%Y-%m-%d at %H:%M} UTC.",
             )
@@ -135,7 +135,7 @@ def due_notice(
 def _notice(occasion: str, environment: str, summary: str, lead: str) -> KeyNotice:
     return KeyNotice(
         idempotency_key=f"whatsapp-key/{environment}/{occasion}",
-        subject=f"WhatsApp key: {summary} ({environment})",
+        subject=f"{summary} ({environment})",
         plain_text="\n".join(
             (
                 lead,
@@ -144,7 +144,7 @@ def _notice(occasion: str, environment: str, summary: str, lead: str) -> KeyNoti
                 "Staging and production share one key, so this affects both.",
                 "",
                 "What to do:",
-                "1. Create a new 60-day key in Meta.",
+                "1. Create a new 60-day WhatsApp key.",
                 "2. Replace CUADRAO_WHATSAPP_ACCESS_TOKEN in the API and the worker"
                 " of both environments.",
                 "3. Redeploy all four services.",

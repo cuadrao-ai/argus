@@ -1,5 +1,5 @@
 """The operator hears about the WhatsApp key before it ends, once per notice,
-and the key itself never leaves the request to Meta."""
+and the key itself never leaves the request to WhatsApp."""
 
 from __future__ import annotations
 
@@ -178,7 +178,7 @@ def test_no_day_is_skipped_or_mailed_twice(
         "WhatsApp key: 3 days left (production)",
         "WhatsApp key: 2 days left (production)",
         "WhatsApp key: 1 day left (production)",
-        *["WhatsApp key: Meta rejects the key (production)"] * 4,
+        *["WhatsApp rejects the key (production)"] * 4,
     ]
     assert [at.day for at in provider.delivered_at[5:]] == [21, 22, 23, 24]
     if lifetime > 23 * DAY:
@@ -207,7 +207,7 @@ def test_the_mail_says_what_ends_where_and_what_to_do(provider: MailProvider) ->
         "Staging and production share one key, so this affects both.\n"
         "\n"
         "What to do:\n"
-        "1. Create a new 60-day key in Meta.\n"
+        "1. Create a new 60-day WhatsApp key.\n"
         "2. Replace CUADRAO_WHATSAPP_ACCESS_TOKEN in the API and the worker"
         " of both environments.\n"
         "3. Redeploy all four services."
@@ -228,8 +228,8 @@ def test_the_mail_says_what_ends_where_and_what_to_do(provider: MailProvider) ->
 def test_a_rejected_key_is_mailed(provider: MailProvider, answer: Answer) -> None:
     check(provider, answer, ENDS_AT)
     [(_, subject, text)] = provider.delivered
-    assert subject == "WhatsApp key: Meta rejects the key (production)"
-    assert text.startswith("Meta rejects the WhatsApp key.\n")
+    assert subject == "WhatsApp rejects the key (production)"
+    assert text.startswith("WhatsApp rejects the key.\n")
 
 
 @pytest.mark.parametrize(
@@ -305,7 +305,7 @@ class Watch:
             self.requests.append(request)
             return answer(request)
 
-        with_fake_meta(monkeypatch, record)
+        with_fake_whatsapp(monkeypatch, record)
         monkeypatch.setattr(asyncio, "sleep", self._sleep)
 
     async def _sleep(self, seconds: float) -> None:
@@ -330,7 +330,7 @@ class Watch:
         await whatsapp_key_notice.stop_whatsapp_key_notice(self.world)
 
 
-def with_fake_meta(monkeypatch: pytest.MonkeyPatch, answer: Answer) -> None:
+def with_fake_whatsapp(monkeypatch: pytest.MonkeyPatch, answer: Answer) -> None:
     monkeypatch.setattr(
         whatsapp_key_notice,
         "httpx",
@@ -352,7 +352,7 @@ def with_fake_meta(monkeypatch: pytest.MonkeyPatch, answer: Answer) -> None:
         (REJECTED, OSError(f"mail refused {KEY}")),
     ],
 )
-async def test_the_key_reaches_only_the_request_to_meta(
+async def test_the_key_reaches_only_the_request_to_whatsapp(
     provider: MailProvider,
     log: list[tuple[str, str]],
     caplog: pytest.LogCaptureFixture,
@@ -407,7 +407,7 @@ async def test_it_asks_once_a_day_and_retries_after_an_hour(
     now += HOUR
     await watch.next_check()
     assert [subject for _, subject, _ in provider.delivered] == [
-        "WhatsApp key: Meta rejects the key (staging)"
+        "WhatsApp rejects the key (staging)"
     ]
 
     answer = refused(503, 2)
@@ -445,7 +445,7 @@ async def test_without_everything_it_needs_no_task_runs(
     await watch.stop()
 
 
-def test_the_api_starts_and_answers_while_meta_hangs(
+def test_the_api_starts_and_answers_while_whatsapp_hangs(
     provider: MailProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked, release, answered = (threading.Event() for _ in range(3))
@@ -457,7 +457,7 @@ def test_the_api_starts_and_answers_while_meta_hangs(
         return httpx.Response(500)
 
     monkeypatch.setenv("APP_ENV", "test")
-    with_fake_meta(monkeypatch, hang)
+    with_fake_whatsapp(monkeypatch, hang)
     try:
         with TestClient(app) as client:
             assert asked.wait(5)
