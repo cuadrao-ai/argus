@@ -9,7 +9,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import Future
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -17,7 +20,11 @@ import psutil
 from loguru import logger
 
 from argus.domain.ingestion.documents.config import SOURCE_MAX_BYTES
-from argus.domain.ingestion.documents.models import DocumentExtractionError
+from argus.domain.ingestion.documents.failures import UNREADABLE_FILE
+from argus.domain.ingestion.documents.models import (
+    DocumentDraft,
+    DocumentExtractionError,
+)
 from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 
 if TYPE_CHECKING:
@@ -26,6 +33,11 @@ if TYPE_CHECKING:
 MAX_PIXELS = 20_000_000
 MAX_TEXT_BYTES = 200_000
 MEMORY_LIMIT_BYTES = 536_870_912
+# Images this process rebuilds at once. The next one waits its turn.
+REBUILDS_AT_ONCE = 2
+_rebuilds = threading.BoundedSemaphore(REBUILDS_AT_ONCE)
+_ensuring: dict[tuple[str, str], Future[tuple[str, bytes] | None]] = {}
+_ensuring_guard = threading.Lock()
 # Set limits in a fresh child, never preexec_fn in the threaded API process.
 # When the instance runs out of memory the kernel must kill this child, not the API.
 _RESOURCE_WRAPPER = f"""
@@ -97,7 +109,8 @@ _IMAGE_EXIT_CODES = {
 
 
 def rebuild_image(content: bytes, media_type: str) -> bytes:
-    return _image_process(content, media_type, "rebuild")
+    with _rebuilds:
+        return _image_process(content, media_type, "rebuild")
 
 
 def image_pixels(content: bytes, media_type: str) -> int:
@@ -106,36 +119,95 @@ def image_pixels(content: bytes, media_type: str) -> int:
 
 def ensure_rebuilt_image(
     *, store: DocumentStore, user_id: str, connection_id: str
-) -> None:
-    """Build one missing image copy after authorization and outside caller locks.
+) -> tuple[str, bytes] | None:
+    """The image's one copy, built when missing, after authorization and outside
+    caller locks. Calls for the same image share one build and its answer.
 
     Callers must recheck authorization and source identity before serving bytes.
     The store owns deletion fences, integrity checks and duplicate-safe writes.
     """
+    key = (user_id, connection_id)
+    with _ensuring_guard:
+        shared = _ensuring.get(key)
+        if shared is None:
+            mine = _ensuring[key] = Future()
+    if shared is not None:
+        return shared.result()
+    try:
+        copy = _ensure(store, user_id, connection_id)
+    except BaseException as error:
+        mine.set_exception(error)
+        raise
+    else:
+        mine.set_result(copy)
+        return copy
+    finally:
+        with _ensuring_guard:
+            del _ensuring[key]
+
+
+def _ensure(
+    store: DocumentStore, user_id: str, connection_id: str
+) -> tuple[str, bytes] | None:
     draft = store.draft(user_id=user_id, connection_id=connection_id)
     if draft is None or draft.media_type not in ("image/png", "image/jpeg"):
-        return
-    if store.rebuilt(user_id=user_id, connection_id=connection_id) is not None:
-        return
+        return None
+    if copy := store.rebuilt(user_id=user_id, connection_id=connection_id):
+        return copy
+    if draft.error_code in UNREADABLE_FILE:
+        raise DocumentExtractionError(draft.error_code)
     content = store.source(user_id=user_id, connection_id=connection_id)
     if content is None:
-        return
+        return None
     if hashlib.sha256(content).hexdigest() != draft.sha256:
         raise SourceStorageUnavailable("source_content_mismatch")
     if len(content) > SOURCE_MAX_BYTES:
         raise DocumentExtractionError("document_too_large")
-    rebuilt = rebuild_image(content, draft.media_type)
+    try:
+        rebuilt = rebuild_image(content, draft.media_type)
+    except DocumentExtractionError as error:
+        if _judged_the_file(error):
+            _keep_verdict(store, user_id, draft, error.code)
+        raise
     current = store.draft(user_id=user_id, connection_id=connection_id)
     if current is None:
-        return
+        return None
     if (current.sha256, current.media_type) != (draft.sha256, draft.media_type):
         raise SourceStorageUnavailable("source_content_mismatch")
-    store.save_rebuilt(
-        user_id=user_id,
-        connection_id=connection_id,
-        content=rebuilt,
-        media_type="image/jpeg",
+    copy = ("image/jpeg", rebuilt)
+    saved = store.save_rebuilt(
+        user_id=user_id, connection_id=connection_id, content=rebuilt, media_type=copy[0]
     )
+    return copy if saved else None
+
+
+def _judged_the_file(error: DocumentExtractionError) -> bool:
+    """A child that could not start, crashed or ran out of time judged nothing."""
+
+    return (
+        error.metadata.get("exit_code") in _IMAGE_EXIT_CODES
+        or error.metadata.get("rejection_path") == "parent_memory_check"
+    )
+
+
+def _keep_verdict(
+    store: DocumentStore, user_id: str, draft: DocumentDraft, code: str
+) -> None:
+    """Settle an unread file as a read that ended on ``code`` does. Any other
+    state belongs to a read or to the person, and stays."""
+
+    current = store.draft(user_id=user_id, connection_id=draft.connection_id)
+    if current is None or current.status != "saved" or current.sha256 != draft.sha256:
+        return
+    settled = current.model_copy(
+        update={
+            "status": "needs_attention",
+            "error_code": code,
+            "version": current.version + 1,
+            "updated_at": datetime.now(timezone.utc),
+        }
+    )
+    store.update(user_id=user_id, draft=settled, expected_version=current.version)
 
 
 def _image_process(content: bytes, media_type: str, mode: str) -> bytes:

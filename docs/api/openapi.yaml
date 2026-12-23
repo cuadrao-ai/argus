@@ -3304,6 +3304,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: '`document_rate_limited`: this person''s upload limits, shared with receipts.'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':
@@ -7917,6 +7923,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: '`too_many_requests`: one logo or photo upload at a time per person.'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':

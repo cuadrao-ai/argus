@@ -432,30 +432,152 @@ def test_image_download_never_falls_back_to_original(storage_rig):
     assert store.source(**key) == ORIGINAL
 
 
-def test_concurrent_first_image_downloads_share_one_immutable_copy(storage_rig, monkeypatch):
-    from concurrent.futures import ThreadPoolExecutor
+@pytest.fixture
+def rebuilds(monkeypatch):
+    """The media type of every image this process started to rebuild."""
+    from argus.domain.ingestion.documents import rebuilt
+
+    started, produce = [], rebuilt.rebuild_image
+
+    def counted(content, media_type):
+        started.append(media_type)
+        return produce(content, media_type)
+
+    monkeypatch.setattr(rebuilt, "rebuild_image", counted)
+    return started
+
+
+def receipt_png() -> bytes:
     from pathlib import Path
+
+    fixtures = Path(__file__).parents[1] / "document_extraction_fixtures"
+    return (fixtures / "receipt-dop.png").read_bytes()
+
+
+def test_concurrent_first_image_downloads_share_one_rebuild(
+    storage_rig, rebuilds, monkeypatch
+):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
     from argus.domain.ingestion.documents import rebuilt
 
     store, objects, owner, capture, _ = storage_rig
-    content = (Path(__file__).parents[1] / "document_extraction_fixtures/receipt-dop.png").read_bytes()
+    content = receipt_png()
     draft = capture(content=content)
     key = dict(user_id=owner, connection_id=draft.connection_id)
-    waiting = Barrier(3)
-    produce = rebuilt.rebuild_image
-    def concurrent(content, media_type):
-        waiting.wait(timeout=5)
-        return produce(content, media_type)
-    monkeypatch.setattr(rebuilt, "rebuild_image", concurrent)
+    together, counted = Barrier(3), rebuilt.rebuild_image
+
+    def slow(content, media_type):
+        copy = counted(content, media_type)
+        time.sleep(0.2)
+        return copy
+
+    monkeypatch.setattr(rebuilt, "rebuild_image", slow)
+
     def download(_attempt):
-        rebuilt.ensure_rebuilt_image(store=store, **key)
-        return store.download_source(**key)
+        together.wait(timeout=5)
+        return rebuilt.ensure_rebuilt_image(store=store, **key)
+
     with ThreadPoolExecutor(max_workers=3) as workers:
         results = list(workers.map(download, range(3)))
+    assert rebuilds == ["image/png"]
     assert len(set(results)) == 1
+    assert results[0] == store.download_source(**key)
     assert results[0][0] == "image/jpeg"
     assert results[0][1].startswith(b"\xff\xd8") and results[0][1] != content
     assert store.source(**key) == content
     assert len(objects.objects) == 2
+
+
+def test_an_image_that_cannot_be_rebuilt_keeps_the_verdict_of_a_read(
+    storage_rig, rebuilds
+):
+    from argus.domain.ingestion.documents import rebuilt
+    from argus.domain.ingestion.documents.models import DocumentExtractionError
+
+    store, objects, owner, capture, _ = storage_rig
+    draft = capture(content=b"not an image")
+    key = dict(user_id=owner, connection_id=draft.connection_id)
+    for _ in range(3):
+        with pytest.raises(DocumentExtractionError, match="invalid_document"):
+            rebuilt.ensure_rebuilt_image(store=store, **key)
+    assert len(rebuilds) == 1
+    kept = store.draft(**key)
+    assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
+    assert kept.version == draft.version + 1
+    assert store.source(**key) == b"not an image"
+    assert len(objects.objects) == 1
+
+
+def test_a_server_fault_is_never_kept_as_the_images_verdict(storage_rig, monkeypatch):
+    from argus.domain.ingestion.documents import rebuilt
+    from argus.domain.ingestion.documents.models import DocumentExtractionError
+
+    store, _, owner, capture, _ = storage_rig
+    draft = capture(content=receipt_png())
+    key = dict(user_id=owner, connection_id=draft.connection_id)
+    faults = [
+        ("subprocess.Popen", OSError("no process"), "invalid_document"),
+        ("_RESOURCE_WRAPPER", "raise SystemExit(1)", "invalid_document"),
+        (
+            "_RESOURCE_WRAPPER",
+            "import os, signal; os.kill(os.getpid(), signal.SIGKILL)",
+            "document_preparation_interrupted",
+        ),
+        (
+            "rebuild_image",
+            DocumentExtractionError("document_preparation_timeout", True),
+            "document_preparation_timeout",
+        ),
+    ]
+    for name, fault, code in faults:
+        with monkeypatch.context() as patch:
+            if isinstance(fault, Exception):
+
+                def fails(*_args, fault=fault, **_kwargs):
+                    raise fault
+
+                fault = fails
+            patch.setattr(f"{rebuilt.__name__}.{name}", fault)
+            with pytest.raises(DocumentExtractionError, match=code):
+                rebuilt.ensure_rebuilt_image(store=store, **key)
+        assert store.draft(**key) == draft
+    assert rebuilt.ensure_rebuilt_image(store=store, **key)[0] == "image/jpeg"
+
+
+@pytest.mark.parametrize(
+    "status", ["queued", "preparing", "review_ready", "needs_attention", "dismissed"]
+)
+def test_a_failed_preview_leaves_the_state_of_a_read_alone(storage_rig, status):
+    from argus.domain.ingestion.documents import rebuilt
+    from argus.domain.ingestion.documents.models import DocumentExtractionError
+
+    store, _, owner, capture, _ = storage_rig
+    draft = capture(content=b"not an image")
+    key = dict(user_id=owner, connection_id=draft.connection_id)
+    settled = draft.model_copy(update={"status": status, "version": draft.version + 1})
+    assert store.update(user_id=owner, draft=settled, expected_version=draft.version)
+    with pytest.raises(DocumentExtractionError, match="invalid_document"):
+        rebuilt.ensure_rebuilt_image(store=store, **key)
+    assert store.draft(**key) == settled
+
+
+def test_a_stored_copy_is_served_whatever_the_read_said(storage_rig, rebuilds):
+    from argus.domain.ingestion.documents import rebuilt
+
+    store, _, owner, capture, _ = storage_rig
+    draft = capture()
+    key = dict(user_id=owner, connection_id=draft.connection_id)
+    assert store.save_rebuilt(**key, content=REBUILT, media_type="image/jpeg")
+    refused = draft.model_copy(
+        update={
+            "status": "needs_attention",
+            "error_code": "document_too_large",
+            "version": draft.version + 1,
+        }
+    )
+    assert store.update(user_id=owner, draft=refused, expected_version=draft.version)
+    assert rebuilt.ensure_rebuilt_image(store=store, **key) == ("image/jpeg", REBUILT)
+    assert not rebuilds

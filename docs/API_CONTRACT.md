@@ -1315,9 +1315,9 @@ The reply stays the `GET /me` document with the fresh `photo_url` and
 or 503 `profile_images_unavailable` or `profile_image_storage_unavailable`.
 An API process converts at most two pictures at once; a picture that waits
 more than 2 s for a conversion slot also answers 503 `profile_image_storage_unavailable`.
-Each person may have one logo or profile photo upload in flight at a time in
-the process; a concurrent upload answers 429 `too_many_requests` with
-`Retry-After: 2`.
+Each person may have one logo, Business picture or profile photo upload in
+flight at a time in the process; a concurrent upload answers 429
+`too_many_requests` with `Retry-After: 2`.
 
 ## `DELETE /me/photo`
 
@@ -1907,8 +1907,10 @@ Santo Domingo day. Other unlinked text is silent.
 - GET `/api/v1/whatsapp/held-files/{held_id}/preview` serves a PDF or a
   metadata-free JPEG to the sender while the file is held. An unknown, pending, assigned,
   expired or other sender's file returns 404 `held_file_unavailable`. Listing
-  and preview use `Cache-Control: private, no-store`. Preview leaves the
-  draft, extraction job and read budget unchanged.
+  and preview use `Cache-Control: private, no-store`. Preview starts no read
+  and spends no read budget. An image is rebuilt on its first preview by the
+  rules of `GET /business/receipts/{id}/source`; one that cannot be rebuilt
+  answers 422 with the read's own code, such as `invalid_document`, and stays held.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 once the file is
   assigned: it has left the held list and the selected Business shows it as
@@ -5181,9 +5183,14 @@ accept path recorded.
 - GET `/api/v1/business/receipts/{id}/source` requires `download` and returns verified original bytes
   for PDF, text, CSV, XLSX, XML and EML, and rebuilt JPEGs for PNG/JPEG images.
   A missing image copy is built on its first download and then reused; no bulk
-  rebuild occurs and originals remain retained. These rules also apply to export
-  attachments. Responses use attachment, `no-store` and `nosniff` headers after
-  existing authorization checks. Missing or unreadable image copies return 422
+  rebuild occurs and originals remain retained. Requests for the same image
+  share one rebuild. One process rebuilds at most two images at once and the
+  next one waits its turn without an error. An unread image that cannot be
+  rebuilt keeps that answer as a failed read does (`needs_attention` and its
+  `error_code`) and is not tried again; a server fault or a timeout is not kept.
+  These rules also apply to previews and export attachments.
+  Responses use attachment, `no-store` and `nosniff` headers after existing
+  authorization checks. Missing or unreadable image copies return 422
   `document_source_unavailable`; original images are never a fallback. Export
   releases snapshot locks before image conversion, then rechecks permission and
   source identity before serving the archive. Internal extraction and email retry
@@ -5787,6 +5794,9 @@ accept path recorded.
   dossier version. Required headers are `X-Draft-Version`, `Idempotency-Key`,
   and the file `Content-Type`; `X-Document-Filename` is percent-encoded UTF-8 as
   on receipt intake. Existing file types and runtime byte limits apply.
+  The upload counts in the person's receipt upload limits (429
+  `document_rate_limited` with `Retry-After`) and waits for the same capture
+  slots. Limits and `prepare` permission are checked before the body is read.
   The response is `{result: {draft_id, version, outcome, source_id, receipt_id,
   sha256}, dossier}`, with outcome `appended` or `duplicate`. Original bytes and
   links are never replaced. Duplicate bytes already linked here add no history

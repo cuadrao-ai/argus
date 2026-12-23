@@ -132,6 +132,122 @@ async def test_one_actual_provider_call_and_replay_no_record(rig, intake):
     service.hub.sink.submit.assert_not_called()
 
 
+@pytest.fixture
+def previews(rig, monkeypatch):
+    """The sender's preview of a held image, and the images rebuilt for it."""
+    from argus.api.dependencies import RequestIdMiddleware
+    from argus.api.routers import whatsapp
+    from argus.domain.ingestion.documents import rebuilt
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    service, _, clock = rig
+    produce, started = rebuilt.rebuild_image, []
+
+    def counted(content, media_type):
+        started.append(media_type)
+        return produce(content, media_type)
+
+    monkeypatch.setattr(rebuilt, "rebuild_image", counted)
+    monkeypatch.setattr(whatsapp, "documents_service", lambda: service)
+    app = FastAPI()
+    app.add_middleware(RequestIdMiddleware)
+    app.include_router(whatsapp.link_router)
+    app.dependency_overrides[whatsapp.require_whatsapp_sender] = lambda: Mock(
+        person_id="owner"
+    )
+
+    async def hold(content, *, origin=None):
+        outcome = await service.upload(
+            user_id="owner",
+            content=content,
+            filename="receipt.png",
+            media_type="image/png",
+            consent=False,
+            scope=PERSONAL,
+            namespace=str(uuid4()),
+        )
+        row = held_files(service.store).hold(
+            user_id="owner",
+            sender_link_id=str(uuid4()),
+            provider_message_key=uuid4().bytes * 2,
+            connection_id=outcome.connection_id,
+            reason="no_match",
+            now=clock(),
+        )
+        if origin is not None:
+            draft = drafted(service, row)
+            service._update(
+                "owner",
+                draft,
+                resolution={
+                    **draft.resolution,
+                    "held_image_source": origin.connection_id,
+                },
+            )
+        return row
+
+    client = TestClient(app)
+    return hold, lambda row: client.get(f"/whatsapp/held-files/{row.id}/preview"), started
+
+
+def drafted(service, row):
+    return service.store.draft(user_id="owner", connection_id=row.connection_id)
+
+
+@pytest.mark.asyncio
+async def test_a_held_image_is_rebuilt_once_for_every_preview(rig, previews):
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+
+    service, reader, _ = rig
+    hold, preview, started = previews
+    row = await hold(RECEIPT_PNG)
+    before = drafted(service, row)
+    shown = [preview(row) for _ in range(3)]
+    assert [answer.status_code for answer in shown] == [200] * 3, shown[0].text
+    assert {answer.headers["content-type"] for answer in shown} == {"image/jpeg"}
+    assert len({answer.content for answer in shown}) == 1
+    assert shown[0].content.startswith(b"\xff\xd8")
+    assert started == ["image/png"]
+    assert drafted(service, row) == before
+    assert reader.provider_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_resent_image_previews_the_first_files_copy(rig, previews):
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+
+    service, _, _ = rig
+    hold, preview, started = previews
+    first = await hold(RECEIPT_PNG)
+    resent = await hold(RECEIPT_PNG, origin=first)
+    shown = [preview(row) for row in (resent, first, resent)]
+    assert [answer.status_code for answer in shown] == [200] * 3, shown[0].text
+    assert len({answer.content for answer in shown}) == 1
+    assert started == ["image/png"]
+    # A copy named by the resend would keep its path past the resend's expiry.
+    assert (
+        service.store.rebuilt(user_id="owner", connection_id=resent.connection_id) is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_held_image_that_cannot_be_rebuilt_is_judged_once(rig, previews):
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+
+    service, _, _ = rig
+    hold, preview, started = previews
+    row = await hold(RECEIPT_PNG[: len(RECEIPT_PNG) // 2])
+    refused = [preview(row) for _ in range(3)]
+    assert [answer.status_code for answer in refused] == [422] * 3
+    assert {answer.json()["detail"]["code"] for answer in refused} == {"invalid_document"}
+    assert started == ["image/png"]
+    kept = drafted(service, row)
+    assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
+    [waiting] = held_files(service.store).waiting_for_user("owner")
+    assert waiting.held.id == row.id
+
+
 @pytest.mark.asyncio
 async def test_expiry_old_new_second_run(rig):
     service, _, clock = rig

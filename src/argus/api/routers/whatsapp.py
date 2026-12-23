@@ -36,13 +36,13 @@ from argus.api.whatsapp import (
 )
 from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.contracts.dgii import TaxId
+from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.documents.objects import (
     IMAGE_MEDIA_TYPES,
     SourceStorageUnavailable,
 )
-from argus.domain.ingestion.documents.rebuilt import rebuild_image
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.whatsapp.ai_consent import (
     ConsentError,
@@ -355,11 +355,13 @@ def preview_held_file(request: Request, held_id: UUID, context: _Sender) -> Resp
     try:
         download = documents.store.download_source(**key)
         if download is None and draft.media_type in IMAGE_MEDIA_TYPES:
-            # Unread photos need a metadata-free preview without saving a copy or starting a read.
-            original = documents.store.source(**key)
-            if original is not None:
-                download = ("image/jpeg", rebuild_image(original, draft.media_type))
-    except (SourceStorageUnavailable, DocumentExtractionError) as error:
+            download = documents._rebuilt_copy(owner, draft, ensure=True)
+    except (
+        ConnectionNotFound,
+        SourceStorageUnavailable,
+        DocumentExtractionError,
+        DocumentServiceError,
+    ) as error:
         raise document_problem(request, error) from None
     # Assignment and expiry may have completed during the object download.
     if download is None or not files.waiting_for_user(owner, str(held_id)):

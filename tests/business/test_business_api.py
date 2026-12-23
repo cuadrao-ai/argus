@@ -707,9 +707,7 @@ def test_source_returns_only_rebuilt_bytes_to_the_owner(alice: Owner, bob: Owner
     from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 
     with patch.object(
-        documents_service().store,
-        "download_source",
-        side_effect=SourceStorageUnavailable("unavailable"),
+        store.objects, "get", side_effect=SourceStorageUnavailable("unavailable")
     ):
         unavailable = alice.get(f"/receipts/{receipt_id}/source")
     assert unavailable.status_code == 503
@@ -918,18 +916,64 @@ def test_source_rechecks_connection_after_image_conversion(
     real = rebuilt.ensure_rebuilt_image
 
     def changing(**kwargs):
-        real(**kwargs)
+        copy = real(**kwargs)
         if change == "disconnect":
             service.hub.connections.disconnect(
                 user_id=owner, connection_id=receipt_id, now=datetime.now(timezone.utc)
             )
         else:
             service.store.forget(user_id=owner, connection_id=receipt_id)
+        return copy
 
     monkeypatch.setattr(rebuilt, "ensure_rebuilt_image", changing)
     response = alice.get(f"/receipts/{receipt_id}/source")
     assert response.status_code == (410 if change == "disconnect" else 422)
     assert not response.content.startswith(b"\xff\xd8")
+
+
+@pytest.mark.parametrize("path", ["source", "preview"])
+def test_opening_an_image_downloads_its_stored_copy_once(
+    alice: Owner, monkeypatch, path
+):
+    receipt_id = prepared(alice)
+    first = alice.get(f"/receipts/{receipt_id}/{path}")
+    objects = documents_service().store.objects
+    get, asked = objects.get, []
+
+    def counted(name):
+        asked.append(name.split("/")[0])
+        return get(name)
+
+    monkeypatch.setattr(objects, "get", counted)
+    again = alice.get(f"/receipts/{receipt_id}/{path}")
+    assert (first.status_code, again.status_code) == (200, 200)
+    assert again.content == first.content
+    assert asked == ["rebuilt"]
+
+
+def test_an_image_that_cannot_be_opened_is_judged_once_and_says_so(
+    alice: Owner, monkeypatch
+):
+    from argus.domain.ingestion.documents import rebuilt
+
+    produce, started = rebuilt.rebuild_image, []
+
+    def counted(content, media_type):
+        started.append(media_type)
+        return produce(content, media_type)
+
+    monkeypatch.setattr(rebuilt, "rebuild_image", counted)
+    cut_short = alice.upload(content=RECEIPT[: len(RECEIPT) // 2], consent=False)
+    assert cut_short.status_code == 200, cut_short.text
+    receipt_id = cut_short.json()["id"]
+    for path in ("preview", "source", "preview"):
+        refused = alice.get(f"/receipts/{receipt_id}/{path}")
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == "document_source_unavailable"
+    assert started == ["image/png"]
+    shown = alice.detail(receipt_id)
+    assert (shown["status"], shown["attention"]) == ("needs_attention", "unreadable")
+    assert shown["preparable"] is False and shown["enterable"] is True
 
 
 @pytest.mark.parametrize(
