@@ -13,7 +13,7 @@ from argus.domain.business.custody_graph import (
     PostgresBusinessCustodyGraph,
     _hash,
     _identity,
-    clear_receipt_read_states,
+    businesses_naming,
 )
 
 
@@ -52,9 +52,20 @@ class PostgresBusinessDepartures:
                 "delete from public.business_close_mail_outbox where recipient_id=%s or owner_id=%s",
                 (user_id, user_id),
             )
+            for table in (
+                "business_receipt_read_states",
+                "business_receipt_document_read_states",
+            ):
+                db.execute(
+                    sql.SQL("delete from public.{} where person_id=%s").format(
+                        sql.Identifier(table)
+                    ),
+                    (user_id,),
+                )
+            _, named = businesses_naming(db, user_id)
             spaces = db.execute(
-                "select id::text,created_by::text,current_owner_id::text from public.spaces where kind='business' and created_by<>%s order by id for update",
-                (user_id,),
+                "select id::text,created_by::text,current_owner_id::text from public.spaces where id=any(%s::uuid[]) and created_by<>%s order by id for update",
+                (named, user_id),
             ).fetchall()
             for space, custodian, owner in spaces:
                 if owner == user_id:
@@ -71,7 +82,6 @@ class PostgresBusinessDepartures:
                     "delete from public.business_client_grants where space_id=%s and grantee_id=%s",
                     (space, user_id),
                 )
-                clear_receipt_read_states(db, space, user_id)
                 db.execute(
                     "update public.business_ownership_transfers set status='cancelled',resolved_at=clock_timestamp() where space_id=%s and status='pending' and (owner_id=%s or target_id=%s)",
                     (space, user_id, user_id),
@@ -83,9 +93,9 @@ class PostgresBusinessDepartures:
                         continue
                     rows = db.execute(
                         sql.SQL(
-                            "select ctid::text,to_jsonb(t) from public.{} t where space_id=%s order by ctid for update"
+                            "select ctid::text,to_jsonb(t) from public.{} t where space_id=%s and strpos(to_jsonb(t)::text,%s)>0 order by ctid for update"
                         ).format(sql.Identifier(table)),
-                        (space,),
+                        (space, user_id),
                     ).fetchall()
                     for tid, old in rows:
                         new = anonymous_history(
