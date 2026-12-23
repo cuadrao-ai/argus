@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -312,22 +313,18 @@ function panelParams(panel: BusinessPanelState): URLSearchParams {
 function writePanelToUrl(panel: BusinessPanelState, keepsBack = false) {
   try {
     const url = new URL(window.location.href);
-    url.searchParams.delete("conversation");
-    url.searchParams.delete("message");
-    url.searchParams.delete("view");
-    url.searchParams.delete("receipt");
-    url.searchParams.delete("draft");
-    url.searchParams.delete("expense");
-    url.searchParams.delete("email");
-    url.searchParams.delete("segment");
-    url.searchParams.delete("tab");
+    // A part that is already right stays where it is, so an address that names this screen is never written again.
+    const named = panelParams(panel);
+    for (const key of ["conversation", "message", "view", "receipt", "draft", "expense", "email", "segment", "tab"]) {
+      if (!named.has(key)) url.searchParams.delete(key);
+    }
     if (panel.kind !== "transactions" && recordList(panel) !== "transactions" && onBandeja(panel) !== undefined) {
       url.searchParams.delete("report");
       url.searchParams.delete("report_row");
       url.searchParams.delete("report_scope");
     }
     if (onBandeja(panel) === false) url.searchParams.delete(RECEPTION_VIEW_PARAM);
-    panelParams(panel).forEach((value, key) => url.searchParams.set(key, value));
+    named.forEach((value, key) => url.searchParams.set(key, value));
     const next = `${url.pathname}${url.search}`;
     if (next !== `${window.location.pathname}${window.location.search}`) {
       if (keepsBack) replaceUrlFromOverlay(next);
@@ -772,10 +769,10 @@ function BusinessWorkspaceContent({
     if (sources.includes("emails")) retryEmails();
   }, [retryEmails]);
 
-  const search = searchParams.toString();
+  // The screen writes the address only when the screen changes; `agree` alone answers a history step.
   useEffect(() => {
     if (bridge) writePanelToUrl(panel);
-  }, [bridge, panel, search]);
+  }, [bridge, panel]);
   const panelOnScreen = useRef(panel);
   useEffect(() => { panelOnScreen.current = panel; }, [panel]);
   const panelNow = useCallback(() => panelOnScreen.current, []);
@@ -796,19 +793,20 @@ function BusinessWorkspaceContent({
     [bridge],
   );
   // After a history step the address and the screen agree: the person's own Back or Forward moves the screen, a dialog's step never does.
-  // Capture runs before the dialogs' own listeners, while a dialog that takes this press still holds its entry.
+  // Added once, on mount: browsers call window listeners in the order they were added, and a dialog that takes this press must still hold its entry.
+  const agree = useEffectEvent((event: PopStateEvent) => {
+    const shown = panelOnScreen.current;
+    const named = panelFromSearch(new URLSearchParams(window.location.search));
+    if (panelParams(named).toString() === panelParams(shown).toString()) return;
+    const dialogStep = isProgrammaticPop(event) || openOverlayEntries().length > 0;
+    if (dialogStep || panelGuard.current) writePanelToUrl(shown);
+    if (!dialogStep) openPanel(named);
+  });
   useEffect(() => {
-    const agree = (event: PopStateEvent) => {
-      const shown = panelOnScreen.current;
-      const named = panelFromSearch(new URLSearchParams(window.location.search));
-      if (panelParams(named).toString() === panelParams(shown).toString()) return;
-      const dialogStep = isProgrammaticPop(event) || openOverlayEntries().length > 0;
-      if (dialogStep || panelGuard.current) writePanelToUrl(shown);
-      if (!dialogStep) openPanel(named);
-    };
-    window.addEventListener("popstate", agree, true);
-    return () => window.removeEventListener("popstate", agree, true);
-  }, [openPanel]);
+    const onStep = (event: PopStateEvent) => agree(event);
+    window.addEventListener("popstate", onStep);
+    return () => window.removeEventListener("popstate", onStep);
+  }, []);
   const followReceiptList = useCallback((receiptIds: readonly string[]) => {
     setPanel((current) => {
       if ((current.kind !== "receipt" && current.kind !== "draft") || current.reviewList?.scope !== "inbox") return current;

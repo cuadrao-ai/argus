@@ -6,19 +6,21 @@ import type { ChatShellBridge } from "@/components/chat/ChatWorkspace";
 import type { GrantedSpace } from "@/lib/business-api";
 import spanish from "@/public/locales/es-419/common.json";
 import { createBusinessReportHttpFixture } from "./fixtures/business-report-http-fixture";
+import { installRouter, Router, useRouterSearch } from "./support/step-router";
 
 mock.module("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
+  useSearchParams: useRouterSearch,
   useRouter: () => ({ push() {}, replace() {} }),
   usePathname: () => "/biz",
 }));
 
 const original = { fetch: globalThis.fetch, mockAuth: process.env.NEXT_PUBLIC_MOCK_AUTH };
 let close = async () => {};
-beforeAll(() => {
+beforeAll(async () => {
   GlobalRegistrator.register({ url: "http://localhost/biz", width: 1440, height: 900 });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  installRouter((await import("react-dom")).flushSync);
 });
 afterEach(async () => { await close(); globalThis.fetch = original.fetch; });
 afterAll(async () => {
@@ -84,7 +86,7 @@ async function mount(start: string, width = 1440) {
   const root = createRoot(host);
   const wait = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
   close = async () => { await act(async () => root.unmount()); await wait(20); host.remove(); setChosenGrant(null); };
-  await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><BusinessWorkspaceProvider source={source as never}><Screen /></BusinessWorkspaceProvider></BusinessConsentTestProvider></I18nextProvider>));
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><Router><BusinessWorkspaceProvider source={source as never}><Screen /></BusinessWorkspaceProvider></Router></BusinessConsentTestProvider></I18nextProvider>));
   const settle = async (done: () => boolean) => {
     for (let i = 0; i < 100 && !done(); i++) await wait(10);
     assert.ok(done(), `${document.body.textContent?.slice(-600)}`);
@@ -103,6 +105,8 @@ async function mount(start: string, width = 1440) {
 
 type Page = Awaited<ReturnType<typeof mount>>;
 const dialog = () => document.querySelector('[role="dialog"]');
+/** Every part of the address; their order says nothing. */
+const listed = () => [...new URLSearchParams(window.location.search)].map(String).sort();
 const button = (label: string) => [...document.querySelectorAll("button")].find(node => node.textContent?.trim() === label);
 
 async function openExport(page: Page) {
@@ -116,7 +120,7 @@ for (const width of [1440, 390]) {
   test(`Ver en Bandeja names the Bandeja in the address, one Back from Registros, at ${width}px`, async () => {
     const page = await mount("/biz?view=transactions", width);
     await openExport(page);
-    const registros = window.location.search;
+    const registros = listed();
     await page.click(button("Ver en Bandeja"));
     assert.equal(page.context().panel.kind, "inbox");
     assert.equal(page.param("view"), "inbox", "a reload lands on the Bandeja");
@@ -124,7 +128,7 @@ for (const width of [1440, 390]) {
 
     await page.step(-1);
     assert.equal(page.context().panel.kind, "transactions");
-    assert.equal(window.location.search, registros, "Registros comes back on the same list");
+    assert.deepEqual(listed(), registros, "Registros comes back on the same list");
     await page.settle(() => document.querySelector<HTMLButtonElement>('[data-testid="records-export"]')?.disabled === false);
     assert.ok(dialog() === null, "the export dialog stays closed");
 
@@ -144,11 +148,11 @@ for (const [name, dismiss] of Object.entries(closers)) {
   test(`closing the export dialog with ${name} leaves Registros and its one history step`, async () => {
     const page = await mount("/biz?view=transactions");
     await openExport(page);
-    const registros = window.location.search;
+    const registros = listed();
     await dismiss(page);
     assert.ok(dialog() === null);
     assert.equal(page.context().panel.kind, "transactions");
-    assert.equal(window.location.search, registros);
+    assert.deepEqual(listed(), registros);
     await page.step(-1);
     assert.equal(window.location.pathname, "/before", "the dialog left no step of its own");
   });
@@ -209,12 +213,12 @@ test("Back from a record opened after a Registros step returns to the list as it
   const page = await mount("/biz?view=transactions");
   const header = () => [...document.querySelectorAll("th")].find(node => node.textContent?.includes(spanish.business.transactions.columns.fecha));
   await page.settle(() => !!header()?.querySelector("button"));
-  const list = window.location.search;
+  const list = listed();
   await page.click(header()!.querySelector("button"));
-  assert.notEqual(window.location.search, list);
+  assert.notDeepEqual(listed(), list);
   await page.act(async () => page.context().openPanel({ kind: "receipt", receiptId: "rcpt-ferreteria", list: "transactions" }));
   await page.wait(30);
   await page.step(-1);
   assert.equal(page.context().panel.kind, "transactions");
-  assert.equal(window.location.search, list);
+  assert.deepEqual(listed(), list);
 });

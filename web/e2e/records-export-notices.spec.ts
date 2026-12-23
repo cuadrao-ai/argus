@@ -221,6 +221,8 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect(records).toHaveCount(0);
     await expect(page).toHaveURL(/[?&]view=inbox(&|$)/);
 
+    let pageLoads = 0;
+    page.on("request", (request) => { if (request.isNavigationRequest()) pageLoads += 1; });
     await page.goBack();
     await expect(records).toBeVisible();
     await expect(page).toHaveURL(/[?&]view=transactions(&|$)/);
@@ -229,110 +231,9 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await page.goForward();
     await expect(heading).toBeVisible();
     await expect(page).toHaveURL(/[?&]view=inbox(&|$)/);
+    expect(pageLoads, "Back and Forward move the screen without loading the page again").toBe(0);
   });
 }
-
-// TEMPORARY TRACE START (#2418)
-const shortUrl = (value: string) => value.replace(/report=[^&"\\]*/g, (part) => `report=#${part.length}`).replace(/report_scope=[^&"\\]*/g, "report_scope=#").replace("http://localhost:3101", "");
-
-async function traceHistory(page: Page, name: string) {
-  const start = Date.now();
-  const say = (text: string) => console.log(`TRACE|${name}|${String(Date.now() - start).padStart(6)}|${shortUrl(text).slice(0, 900)}`);
-  page.on("console", (message) => { if (message.text().startsWith("H|")) say(message.text()); else if (message.type() === "error" || message.type() === "warning") say(`console ${message.type()} ${message.text().slice(0, 300)}`); });
-  page.on("pageerror", (error) => say(`pageerror ${error.message.slice(0, 300)}`));
-  page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) say(`framenavigated ${frame.url()}`); });
-  page.on("request", (request) => { if (request.isNavigationRequest()) say(`DOCUMENT request ${request.url()}`); else if (/[?&]_rsc=/.test(request.url())) say(`router fetch ${request.url()} tree=${decodeURIComponent(request.headers()["next-router-state-tree"] ?? "none")}`); });
-  page.on("response", (response) => { if (/[?&]_rsc=/.test(response.url())) say(`router answer ${response.status()} ${response.headers()["content-type"]} ${response.url()}`); });
-  page.on("requestfailed", (request) => { if (request.isNavigationRequest() || /[?&]_rsc=/.test(request.url())) say(`request failed ${request.failure()?.errorText} ${request.url()}`); });
-  await page.addInitScript(() => {
-    if (window.top !== window.self) return;
-    const out = (text: string) => console.log(`H|${Math.round(performance.now())}|${text}`);
-    const caller = () => (new Error().stack ?? "").split("\n").slice(3, 11).map((line) => line.trim().replace(/^at /, "").replace(/\(?https?:\/\/[^)]*\/([^/)]*)\)?/, "$1").slice(0, 90)).join(" < ");
-    const brief = (state: unknown) => {
-      const held = state as { __NA?: boolean; argusOverlay?: string; __PRIVATE_NEXTJS_INTERNALS_TREE?: { tree?: unknown; renderedSearch?: string } } | null;
-      return JSON.stringify(held && { na: held.__NA, overlay: held.argusOverlay, search: held.__PRIVATE_NEXTJS_INTERNALS_TREE?.renderedSearch, page: /__PAGE__[^\]]*/.exec(JSON.stringify(held.__PRIVATE_NEXTJS_INTERNALS_TREE?.tree ?? null))?.[0].slice(0, 160) });
-    };
-    for (const kind of ["pushState", "replaceState"] as const) {
-      const original = History.prototype[kind];
-      History.prototype[kind] = function (this: History, state: unknown, unused: string, url?: string | URL | null) {
-        out(`${kind} from=${location.pathname}${location.search} to=${String(url)} state=${brief(state)} by=${caller()}`);
-        return original.call(this, state, unused, url);
-      };
-    }
-    window.addEventListener("popstate", (event) => out(`popstate url=${location.pathname}${location.search} state=${brief(event.state)} length=${history.length}`), true);
-    const nav = (window as unknown as { navigation: EventTarget }).navigation;
-    nav.addEventListener("navigate", (event) => {
-      const detail = event as Event & { navigationType: string; userInitiated: boolean; destination: { url: string; sameDocument: boolean; index: number } };
-      out(`navigate type=${detail.navigationType} sameDocument=${detail.destination.sameDocument} index=${detail.destination.index} to=${detail.destination.url} by=${caller()}`);
-    });
-    window.addEventListener("pagehide", (event) => out(`pagehide persisted=${event.persisted}`));
-    window.addEventListener("pageshow", (event) => out(`pageshow persisted=${event.persisted} url=${location.href}`));
-  });
-  const look = async (moment: string) => {
-    const seen = await page.evaluate(() => {
-      const entries = (window as unknown as { navigation: { entries(): { url: string; index: number; sameDocument: boolean; key: string }[]; currentEntry: { index: number } } }).navigation;
-      const held = history.state as { __NA?: boolean; argusOverlay?: string; __PRIVATE_NEXTJS_INTERNALS_TREE?: { tree?: unknown; renderedSearch?: string } } | null;
-      return {
-        length: history.length, at: entries.currentEntry?.index, url: location.href,
-        entries: entries.entries().map((entry) => `${entry.index}:${entry.key.slice(0, 4)}:${entry.sameDocument}:${entry.url}`),
-        na: held?.__NA, overlay: held?.argusOverlay, search: held?.__PRIVATE_NEXTJS_INTERNALS_TREE?.renderedSearch,
-        page: /__PAGE__[^\]]*/.exec(JSON.stringify(held?.__PRIVATE_NEXTJS_INTERNALS_TREE?.tree ?? null))?.[0].slice(0, 160),
-        headings: Array.from(document.querySelectorAll("h1, h2")).map((node) => node.textContent).slice(0, 5),
-        records: document.querySelectorAll('[data-testid="transacciones-records"]').length,
-        dialog: document.querySelectorAll('[data-testid="records-export-panel"]').length,
-        text: document.body.innerText.replace(/\s+/g, " ").slice(0, 160),
-      };
-    }).catch((error: Error) => ({ unreadable: error.message.slice(0, 200) }));
-    say(`LOOK ${moment} ${JSON.stringify(seen)}`);
-  };
-  const back = async () => {
-    await look("before Back");
-    const pressed = page.goBack({ timeout: 10_000 }).then(() => say("goBack resolved"), (error: Error) => say(`goBack failed ${error.message.slice(0, 160)}`));
-    await look("Back +0s");
-    await page.waitForTimeout(1_000);
-    await look("Back +1s");
-    await page.waitForTimeout(4_000);
-    await look("Back +5s");
-    await pressed;
-    await page.waitForTimeout(3_000);
-    await look("Back +8s");
-  };
-  return { look, back };
-}
-
-for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
-  for (const way of ["dialog", "dialog-no-reload", "navigation", "tab-then-navigation"] as const) {
-    test(`trace ${way} ${viewport.width}`, async ({ page }) => {
-      test.setTimeout(90_000);
-      await page.setViewportSize(viewport);
-      const heading = page.getByRole("heading", { name: "Bandeja", exact: true }).first();
-      const trace = await traceHistory(page, `${way}-${viewport.width}`);
-      if (way.startsWith("dialog")) {
-        const { bandeja } = await open606(page);
-        await trace.look("before the click");
-        await bandeja.getByRole("button", { name: "Ver en Bandeja", exact: true }).click();
-      } else {
-        await openReadinessRecords(page);
-        if (way === "tab-then-navigation") {
-          await page.getByRole("tab", { name: "Ventas", exact: true }).click();
-          await expect(page.getByTestId("transacciones-records")).toBeVisible();
-        }
-        await trace.look("before the click");
-        await page.getByTestId(viewport.width === 390 ? "business-bottom-tabs" : "business-sidebar-nav").getByText("Bandeja", { exact: true }).first().click();
-      }
-      await expect(heading).toBeVisible();
-      await page.waitForTimeout(1_000);
-      await trace.look("after the click");
-      if (way !== "dialog-no-reload") {
-        await page.reload();
-        await expect(heading).toBeVisible();
-        await trace.look("after the reload");
-      }
-      await trace.back();
-    });
-  }
-}
-// TEMPORARY TRACE END (#2418)
 
 async function openReadinessRecords(page: Page, language: Language = "es-419", theme: Theme = "light") {
   const fixture = createBusinessReportHttpFixture();
