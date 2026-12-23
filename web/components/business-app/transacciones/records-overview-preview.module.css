@@ -49,7 +49,7 @@
   .overview { margin-bottom:20px; }
   .cards { gap:8px; }
   .card { min-height:112px; padding:12px; border-radius:16px; }
-  .heading { gap:6px; align-items:flex-start; overflow-wrap:anywhere; }
+  .heading { flex-direction:column; gap:8px; align-items:flex-start; font-size:11px; letter-spacing:.03em; }
   .heading svg { width:17px; height:17px; }
   .values, .count { padding-top:12px; }
   .count { font-size:28px; }
