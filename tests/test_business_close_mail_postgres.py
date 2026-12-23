@@ -565,8 +565,11 @@ def test_unreachable_recipient_is_suppressed_before_fake_transport(
 
 def test_closing_and_reopening_all_day_tells_each_person_once(world, provider):  # noqa: F811
     from collections import Counter
+    from uuid import uuid4
 
-    pool, space, people, access, _ = world
+    from tests.test_business_transfer_postgres import join_admin
+
+    pool, space, people, _, _ = world
     _confirm(pool, people["owner"])
     service = PostgresBusinessLifecycle(pool)
 
@@ -600,13 +603,7 @@ def test_closing_and_reopening_all_day_tells_each_person_once(world, provider): 
     assert told() == once
     assert len(provider.messages) == 3
 
-    _confirm(pool, people["guest"])
-    with pool.connection() as db:
-        email = db.execute(
-            "select email from auth.users where id=%s", (people["guest"],)
-        ).fetchone()[0]
-    _, listing = access.give(space.id, people["owner"], email)
-    access.accept_invite(people["guest"], space.id, listing.invites[0].id)
+    join_admin(world, f"{uuid4()}@example.test")
     toggle("with-guest")
     joined = Counter(
         {("member_closed", people["guest"]): 1, ("member_reopened", people["guest"]): 1}
