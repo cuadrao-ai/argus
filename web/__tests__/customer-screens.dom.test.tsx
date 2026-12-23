@@ -213,6 +213,13 @@ test("the connected list offers only the columns the server fills, read with the
   assert.deepEqual([...document.querySelectorAll<HTMLElement>("[data-column-setting]")].map(node => node.dataset.columnSetting), ["customer", "last_invoice", "created"]);
 });
 
+test("an empty customer list shows one way to add and no count of nothing", async () => {
+  const page = await mount("connected", { server: fakeServer([]) });
+  assert.equal([...document.querySelectorAll("button")].filter(node => node.textContent?.trim() === "Agregar cliente").length, 1);
+  assert.ok(document.querySelector('[data-testid="records-count"]') === null);
+  assert.deepEqual(page.server.reads, ["customers"]);
+});
+
 test("an RNC typed with dashes saves through the connected screen", async () => {
   const page = await mount("connected");
   await page.openRow(0); await page.click("Editar cliente"); await page.type("taxId", "1-31-79389-1"); await page.click("Guardar cliente");

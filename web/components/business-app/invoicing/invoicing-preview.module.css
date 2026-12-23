@@ -245,7 +245,7 @@
 @container(max-width:700px) {
   .customerPhone,.schedulePhone { display:block; }
   .workspaceSwitch { max-width:100%; overflow-x:auto; }
-  .customerAdd { margin-left:auto; }
+  .customerAdd,.create { margin-left:auto; }
 }
 
 .editorStepHeader { display: grid; gap: 8px; }
