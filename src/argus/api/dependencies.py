@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -120,6 +121,15 @@ def http_error_body(request: Request, status: int, detail: object) -> dict[str, 
     }
 
 
+_PLAIN_REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _callers_request_id(request: Request) -> str | None:
+    """The one read of the header. The id goes into log lines and answers."""
+    sent = request.headers.get("x-request-id")
+    return sent if sent and _PLAIN_REQUEST_ID.fullmatch(sent) else None
+
+
 class RequestIdMiddleware:
     """Names each request, answers an unhandled failure with a problem body, and
     words the framework's own 413. Everything else passes straight through."""
@@ -134,7 +144,7 @@ class RequestIdMiddleware:
         request = Request(scope)
         request_id = (
             getattr(request.state, "request_id", None)
-            or request.headers.get("x-request-id")
+            or _callers_request_id(request)
             or api_state.store.new_id()
         )
         request.state.request_id = request_id
