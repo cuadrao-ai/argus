@@ -22,6 +22,7 @@ for (const language of ["es-419", "en"] as const) {
       assert.ok(display.includes(tag), `the registry uses the same ${state.status} tag`);
       assert.ok(tag.includes(i18n.t(`business.dgii.legal_name.tag_${state.status}`)));
       assert.match(tag, /inline-flex items-center.*rounded-full px-2 py-0.5 text-\[12px\] font-medium/);
+      assert.match(tag, /^<span class="[^"]*\bwhitespace-nowrap\b/, `the ${state.status} label stays on one line`);
       assert.equal(tag.includes("lucide-check"), state.status === "verified");
       assert.equal(tag.includes("rounded-full bg-current"), state.status === "inactive");
       assert.equal(tag.includes("bg-[#E3EFE8]"), state.status === "verified");

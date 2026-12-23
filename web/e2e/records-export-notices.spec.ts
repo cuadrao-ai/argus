@@ -107,6 +107,20 @@ async function fullyVisible(download: Locator, page: Page) {
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
 }
 
+/** The space between each supplier's label and the list's border, and the width the scrollbar takes from the list. */
+async function labelRoom(list: Locator) {
+  return list.evaluate((element: HTMLElement) => {
+    const edge = element.getBoundingClientRect().right - element.clientLeft;
+    return {
+      scrollbar: element.offsetWidth - 2 * element.clientLeft - element.clientWidth,
+      labels: Array.from(element.children, (row) => {
+        const label = row.querySelector<HTMLElement>(":scope > div > span:last-child > span")!;
+        return { room: Math.round(edge - label.getBoundingClientRect().right), wrap: getComputedStyle(label).whiteSpace };
+      }),
+    };
+  });
+}
+
 for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
   test(`606 keeps 12 suppliers in a bordered scroll box with export visible at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
@@ -163,6 +177,15 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     expect(supplier.nameTop).toBe(supplier.statusTop);
     expect(supplier.statusRight).toBe(supplier.lineRight);
     expect(supplier.rncTop).toBeGreaterThanOrEqual(supplier.nameBottom);
+    const edges = await list.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const row = element.closest("li")!;
+      return { left: Math.round(box.left - row.querySelector("p")!.getBoundingClientRect().left), right: Math.round(row.getBoundingClientRect().right - box.right) };
+    });
+    expect(edges, "the list runs from the sentence to the notice's right edge").toEqual({ left: 0, right: 0 });
+    const overlay = await labelRoom(list);
+    expect(overlay.scrollbar).toBe(0);
+    expect(overlay.labels).toEqual(Array.from({ length: 12 }, () => ({ room: 18, wrap: "nowrap" })));
     expect(supplier.font).toContain("monospace");
     expect(supplier.statusColor).not.toBe(supplier.nameColor);
     await fullyVisible(download, page);
@@ -180,6 +203,22 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await fullyVisible(download, page);
   });
 }
+
+test("a scrollbar with its own width adds no second gap beside the supplier labels", async ({ playwright, baseURL }) => {
+  // Playwright hides scrollbars by default, so this case needs a browser that draws them.
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 900 } });
+    await open606(page);
+    await page.addStyleTag({ content: "[data-testid=records-export-rnc-suppliers]::-webkit-scrollbar { width: 15px; }" });
+    await page.getByTestId("records-export-rnc-toggle").click();
+    const classic = await labelRoom(page.getByTestId("records-export-rnc-suppliers"));
+    expect(classic.scrollbar).toBe(15);
+    expect(classic.labels.map((label) => label.room - classic.scrollbar)).toEqual(Array.from({ length: 12 }, () => 8));
+  } finally {
+    await browser.close();
+  }
+});
 
 for (const theme of ["light", "dark"] as const) {
   test(`the Bandeja line uses the notice colors and Ver en Bandeja opens the Bandeja (${theme})`, async ({ page }) => {
