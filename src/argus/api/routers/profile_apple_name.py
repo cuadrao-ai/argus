@@ -10,7 +10,7 @@ from argus.api.account_deletion_runtime import deletion_pool
 from argus.api.apple_sign_in import capture_enabled
 from argus.api.dependencies import current_user, problem
 from argus.api.routers import profile
-from argus.api.schemas import User, UserResponse
+from argus.api.schemas import User, UserResponse, shorten_display_name
 from argus.domain.apple_sign_in.credentials import AppleIdentityMissing
 from argus.domain.apple_sign_in.name import (
     AppleNameAccountUnavailable,
@@ -23,12 +23,12 @@ router = APIRouter(prefix="/api/v1", tags=["profile"])
 class AppleDisplayNameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    display_name: str = Field(min_length=1, max_length=200)
+    display_name: str = Field(min_length=1)
 
     @field_validator("display_name", mode="before")
     @classmethod
     def trim_name(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
+        return (shorten_display_name(value) or "") if isinstance(value, str) else value
 
 
 @router.post("/me/apple-name", response_model=UserResponse)

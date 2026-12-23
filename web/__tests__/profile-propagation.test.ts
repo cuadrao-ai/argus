@@ -216,6 +216,7 @@ describe("a name is measured after it is normalized", () => {
   test("both name fields use the one rule", () => {
     const padded = ` ${"x".repeat(DISPLAY_NAME_MAX_LENGTH)}`;
     expect(profileNameExceeds(padded, DISPLAY_NAME_MAX_LENGTH)).toBe(false);
+    expect(profileNameExceeds(` ${"x".repeat(DISPLAY_NAME_MAX_LENGTH + 1)} `, DISPLAY_NAME_MAX_LENGTH)).toBe(true);
   });
 
   test("a name is measured in the units the bound is stated in", () => {
@@ -380,20 +381,13 @@ describe("a name is measured after it is normalized", () => {
 
   test("the bound has one frontend home", () => {
     // Two exported copies is the shape the finding is about; only the one in
-    // profile-names.ts is pinned against the backend.
+    // profile-names.ts is pinned against the shared contract.
     expect(source("lib/argus-api.ts")).not.toContain("PREFERRED_NAME_MAX_LENGTH");
   });
 
-  test("the frontend bound matches the backend's", () => {
-    const schemas = readFileSync(
-      join(root, "../src/argus/api/schemas.py"),
-      "utf-8",
-    );
-    expect(schemas).toContain(
-      `PREFERRED_NAME_MAX_LENGTH = ${PREFERRED_NAME_MAX_LENGTH}`,
-    );
-    // And the backend normalizes before it measures, or the two disagree on
-    // exactly the padded case above.
-    expect(schemas).toContain("BeforeValidator(_blank_preferred_name_is_no_name)");
+  test("name limits match the shared file", async () => {
+    const { default: limits } = await import("@cuadrao/shared/person-name.json");
+    expect(PREFERRED_NAME_MAX_LENGTH).toBe(limits.preferred_name);
+    expect(DISPLAY_NAME_MAX_LENGTH).toBe(limits.display_name);
   });
 });

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
-from typing import Literal
+import asyncio
+from typing import Any, Literal
 
+from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
+from supabase_auth.errors import AuthApiError
 
 from argus.api import state as api_state
 from argus.api.account_access import permanent_account_access_allowed
 from argus.api.browser_cookies import delete_browser_cookie
+from argus.api.browser_session import refresh_session
 from argus.api.business_spaces import business_access
 from argus.api.client_ip import resolve_client_ip
 from argus.api.dependencies import (
@@ -22,21 +26,30 @@ from argus.api.schemas import (
     AccessRequestAccepted,
     AccessRequestCreate,
     LoginRequest,
+    SignupConfirmationRequest,
     SignupRequest,
     User,
 )
 from argus.domain.brand import BRAND_NAME
 from argus.domain.existing_account_email import send_existing_account_notice
 from argus.domain.login_browser_check import CaptchaVerificationError
-from argus.domain.username_signup import serialized_username_signup
+from argus.domain.signup_confirmation import (
+    CONFIRMATION_TIMEOUT_SECONDS,
+    SignupConfirmationError,
+    complete_signup_confirmation,
+    confirmation_unavailable,
+    refused_code,
+    work_deadline,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
 AUTH_LOGIN_ATTEMPT_LIMIT = 8
 AUTH_SIGNUP_ATTEMPT_LIMIT = 5
+AUTH_SIGNUP_CONFIRM_ATTEMPT_LIMIT = 8
 AUTH_ACCESS_REQUEST_ATTEMPT_LIMIT = 5
 _AUTH_ATTEMPT_WINDOW_SECONDS = 10 * 60
-_AuthAction = Literal["login", "signup", "access_request"]
+_AuthAction = Literal["login", "signup", "signup_confirm", "access_request"]
 _AUTH_ATTEMPT_LIMITER = SlidingWindowLimiter()
 
 
@@ -87,10 +100,14 @@ _LOGIN_UNIFORM_FAILURE_OPENAPI = _openapi_error_response(
 )
 
 
+def _signup_answer(request: Request, session: object = None) -> JSONResponse:
+    return auth_response(request, {"user": None, "session": session})
+
+
 def _signup_auth_problem(
     request: Request,
     *,
-    reason: Literal["access_denied", "username_unavailable", "signup_failed"],
+    reason: Literal["access_denied", "signup_failed"],
 ) -> HTTPException:
     logger.warning(
         "Signup rejected: surface={surface} reason={reason} request_id={request_id}",
@@ -116,6 +133,7 @@ def _enforce_auth_attempt_limit(
     limits = {
         "login": AUTH_LOGIN_ATTEMPT_LIMIT,
         "signup": AUTH_SIGNUP_ATTEMPT_LIMIT,
+        "signup_confirm": AUTH_SIGNUP_CONFIRM_ATTEMPT_LIMIT,
         "access_request": AUTH_ACCESS_REQUEST_ATTEMPT_LIMIT,
     }
     limit = limits[action]
@@ -167,51 +185,103 @@ def signup(
     ):
         raise _signup_auth_problem(request, reason="access_denied")
     try:
-        with serialized_username_signup(
-            api_state.DATABASE_URL,
-            body.email,
-            body.username,
-        ) as prevalidation:
-            if (
-                body.username is not None
-                and not prevalidation.auth_user_exists
-                and not prevalidation.username_available
-            ):
-                raise _signup_auth_problem(request, reason="username_unavailable")
-            result = api_state.supabase_gateway.signup(
-                email=body.email,
-                password=body.password,
-                captcha_token=body.captcha_token,
-                display_name=body.display_name,
-                username=body.username,
-                language=body.language,
-                age_confirmed_at=body.age_confirmed_at,
+        result = api_state.supabase_gateway.signup(
+            email=body.email,
+            password=body.password,
+            captcha_token=body.captcha_token,
+            display_name=body.display_name,
+            language=body.language,
+            age_confirmed_at=body.age_confirmed_at,
+        )
+        auth_user = result.get("user")
+        if not isinstance(auth_user, dict):
+            raise RuntimeError("Provider signup did not return an Auth user.")
+        identities = auth_user.get("identities")
+        if identities != []:
+            profile = api_state.supabase_gateway.get_or_create_profile_for_auth_user(
+                auth_user
             )
-            auth_user = result.get("user")
-            if not isinstance(auth_user, dict):
-                raise RuntimeError("Provider signup did not return an Auth user.")
-            identities = auth_user.get("identities")
-            # Supabase uses an empty identity list for its obfuscated existing-user
-            # response. Persisting that fake user would reveal the account exists.
-            if identities != []:
-                profile = api_state.supabase_gateway.get_or_create_profile_for_auth_user(
-                    auth_user
+            if body.age_confirmed_at is not None:
+                api_state.supabase_gateway.record_age_confirmation(
+                    profile.id, body.age_confirmed_at
                 )
-                if body.age_confirmed_at is not None:
-                    api_state.supabase_gateway.record_age_confirmation(
-                        profile.id, body.age_confirmed_at
-                    )
-            else:
-                background_tasks.add_task(
-                    send_existing_account_notice,
-                    recipient=body.email,
-                    language=body.language,
-                )
-            return auth_response(request, result)
+        else:
+            background_tasks.add_task(
+                send_existing_account_notice,
+                recipient=body.email,
+                language=body.language,
+            )
+        return _signup_answer(request, result.get("session"))
+    except AuthApiError as error:
+        if error.code == "over_email_send_rate_limit":
+            logger.warning(
+                "Signup confirmation email refused: surface={surface} reason={reason} request_id={request_id}",
+                surface="direct_signup",
+                reason=error.code,
+                request_id=request.state.request_id,
+            )
+            return _signup_answer(request)
+        raise _signup_auth_problem(request, reason="signup_failed") from None
     except HTTPException:
         raise
     except Exception:
         raise _signup_auth_problem(request, reason="signup_failed") from None
+
+
+@router.post(
+    "/auth/signup/confirm",
+    openapi_extra={"security": []},
+    responses={
+        400: _openapi_error_response("Confirmation refused."),
+        429: _openapi_error_response("Too many authentication attempts."),
+        503: _openapi_error_response("Confirmation temporarily unavailable."),
+    },
+)
+async def confirm_signup(request: Request, body: SignupConfirmationRequest) -> JSONResponse:
+    _enforce_browser_auth_origin(request)
+    _enforce_auth_attempt_limit(request, action="signup_confirm", email=body.email)
+    gateway = api_state.supabase_gateway
+    deadline = asyncio.get_running_loop().time() + CONFIRMATION_TIMEOUT_SECONDS
+
+    async def confirm() -> dict[str, Any]:
+        if gateway is None:
+            raise confirmation_unavailable()
+        try:
+            async with asyncio.timeout_at(work_deadline(deadline)):
+                allowed = await to_thread.run_sync(
+                    lambda: permanent_account_access_allowed(
+                        gateway, body.email, business_access()
+                    ),
+                    abandon_on_cancel=True,
+                )
+        except Exception:
+            raise confirmation_unavailable() from None
+        if not allowed:
+            raise refused_code()
+        try:
+            return await complete_signup_confirmation(
+                gateway, email=body.email, code=body.code,
+                password=body.password, deadline=deadline,
+            )
+        except SignupConfirmationError:
+            raise
+        except Exception:
+            raise confirmation_unavailable() from None
+
+    try:
+        return auth_response(request, await confirm())
+    except SignupConfirmationError as error:
+        if error.status == 429:
+            raise problem(
+                request, status_code=429, code="too_many_requests",
+                title="Too Many Requests",
+                detail="Too many authentication attempts. Please wait before trying again.",
+                headers={"Retry-After": error.retry_after} if error.retry_after else None,
+            ) from None
+        raise problem(
+            request, status_code=error.status, code=error.code,
+            title="Signup Failed", detail="Signup failed. Please try again.",
+        ) from None
 
 
 @router.post(
@@ -324,7 +394,7 @@ def logout(request: Request) -> JSONResponse:
                 refresh = request.cookies.get("sb-refresh-token")
                 if refresh:
                     try:
-                        payload = gateway.refresh_browser_session(refresh)
+                        payload = refresh_session(gateway, refresh)
                         token = payload["session"]["access_token"]
                     except Exception:
                         logger.warning(

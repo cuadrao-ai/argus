@@ -48,7 +48,7 @@ echo "🔵 [Setup] Provisioning worktree environment files..."
 # ============================================================================
 # Enforce the repo pin (.python-version = what CI and Render run), not a floor:
 # a newer local Python resolves different dependency wheels and fakes test results.
-PINNED_PYTHON="$(cat .python-version 2>/dev/null || echo 3.10)"
+PINNED_PYTHON="$(cat .python-version)"
 PINNED_MINOR="$(echo "$PINNED_PYTHON" | cut -d. -f1-2)"
 echo "🔵 [Setup] Resolving pinned Python ${PINNED_PYTHON}..."
 
@@ -73,7 +73,7 @@ echo "🔵 [Setup] Python version: $PYTHON_VERSION (command: $PYTHON_CMD)"
 
 if ! $PYTHON_CMD -c "import platform, sys; sys.exit(0 if platform.python_version() == '$PINNED_PYTHON' else 1)"; then
     echo "❌ [Setup] Python ${PINNED_PYTHON} required (repo pin). Found: $PYTHON_VERSION"
-    echo "   Install it with: uv python install ${PINNED_PYTHON}"
+    echo "   Install it with: uv python install ${PINNED_PYTHON} (update uv first if it does not know this version)"
     exit 1
 fi
 
@@ -123,7 +123,8 @@ echo "🔵 [Setup] Configuring Poetry (local virtualenvs in-project)..."
 poetry config virtualenvs.in-project true
 # Bind the venv to the pinned interpreter; otherwise Poetry uses whatever
 # python3 is active (e.g. Homebrew 3.14) regardless of the repo pin.
-poetry env use "$PYTHON_CMD"
+# VIRTUALENV_PYTHON: without it Poetry 2.1.3 builds the venv on its own Python.
+VIRTUALENV_PYTHON="$PYTHON_CMD" poetry env use "$PYTHON_CMD"
 
 # ============================================================================
 # 6. INSTALL PYTHON DEPENDENCIES

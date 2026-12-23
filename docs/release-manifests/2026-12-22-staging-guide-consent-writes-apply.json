@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-22-guide-consent-writes",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "cbc91a8d9d74b3720b37e9ec706c3b7659964c08",
+  "versions_sha256": "cc2d05a4e3ed61ec7e07f3b60c54e03468f483741b7530a436a4fb701547ef74",
+  "issued_at": "2026-12-22T23:54:00Z",
+  "expires_at": "2026-12-25T23:53:00Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-22 in chat (\"approved\") merging this record and applying the guide and consent database change to staging. Applies 20261222162553 (business_guide_consent_api_writes, #3030) for #3022. Guide and consent rows are written only through the API; existing rows, reads and service permissions do not change. Merged in integration, candidate cbc91a8d9. The previous API works on the migrated schema, so this apply goes before the staging deploy (worker, then API, then web). Staging only, committed record, check-only run first. Does not authorize production."
+}

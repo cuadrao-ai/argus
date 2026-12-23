@@ -70,7 +70,6 @@ def _run_import_probe() -> dict[str, Any]:
             "CUADRAO_PERSISTENCE_MODE": "memory",
             "ARGUS_DEV_MEMORY_FALLBACK": "true",
             "CUADRAO_MOCK_AUTH": "true",
-            "ARGUS_MARKET_DATA_PROVIDER_MODE": "synthetic_unit_fixture",
             "CUADRAO_OPS_TOKEN": "test-token",
             "PYTHONPATH": str(REPO_ROOT / "src"),
         }

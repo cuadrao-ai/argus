@@ -2019,8 +2019,12 @@ link, as
 **Frame.** The header uses the server’s title, including when a receipt has no draft. A nameless document reads
 "Documento" (`business.document_delete.unnamed`). Line two shows the Bandeja label that the server
 gives, and the reasons the record is not in Listos. One reason sits beside the
-pill and jumps to its row. Several reasons open a list. An accepted record has
-no pill. Beside the name sit "N de M" with the jump card, the previous and next
+pill and jumps to its row. Several reasons open a list. A reason that says
+whose document it is (#2330) shows who it names in that list, in place of the
+row: "Está a nombre de {{name}}", then the number. No row fixes a document of
+another Business, so its reason opens the list even alone. A wrong type opens
+Más on Venta, or goes to the Tipo row while the form draws it. An accepted
+record has no pill. Beside the name sit "N de M" with the jump card, the previous and next
 buttons, and the size button. The tray has two sizes. At 1040px the document
 stays beside the tabs. At 640px the document becomes the Documento tab. A full
 page, which is how a phone shows a record, is always narrow.
@@ -2247,8 +2251,9 @@ the actions sit on the right.
   counterparty, date, total or file name.
 
 **Accepting over a problem.** Aceptar on a record with reasons opens the
-header's problem list with every reason. Each row jumps to its field, and
-"Parece repetido" opens Comparar. The list has no other button. "Aceptar de
+header's problem list with every reason. Each row jumps to its field,
+"Parece repetido" opens Comparar, a wrong type opens Más on Venta, and a
+document of another Business leaves the list open. The list has no other button. "Aceptar de
 todos modos" shows only when the server offers the accept
 (`approval_available`): every reason is one a person may accept over. A
 possible repeat nobody settled, or a comprobante already approved, is never

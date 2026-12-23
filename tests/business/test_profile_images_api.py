@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -164,6 +165,57 @@ def test_a_wrong_type_an_oversized_body_or_bad_bytes_are_refused(
     assert refused.status_code == status, refused.text
     assert refused.json()["code"] == code
     assert _me(biz, ALICE)["photo_url"] is None
+
+
+@pytest.mark.parametrize(
+    "media_type,status,code,reason",
+    [
+        ("image/heic", 415, "image_media_type_unsupported", None),
+        ("image/heif", 415, "image_media_type_unsupported", None),
+        (None, 422, "image_invalid", "undecodable"),
+        ("application/octet-stream", 422, "image_invalid", "undecodable"),
+        ("image/jpeg", 422, "image_invalid", "undecodable"),
+        ("image/png", 422, "image_invalid", "undecodable"),
+        ("image/webp", 422, "image_invalid", "undecodable"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["photo", "logo", "identity"])
+def test_unsupported_picture_format_changes_no_saved_picture(
+    biz: TestClient,
+    alice: Owner,
+    media_type: str | None,
+    status: int,
+    code: str,
+    reason: str | None,
+    kind: str,
+) -> None:
+    content = (Path(__file__).parents[1] / "profile_images" / "plain.heic").read_bytes()
+    stored = profile_images()
+    assert stored is not None
+    before = dict(stored.objects.objects)
+    headers = alice.auth.copy()
+    if media_type is not None:
+        headers["Content-Type"] = media_type
+    path = f"{BASE}/spaces/{alice.scope().owner.space_id}"
+    if kind == "identity":
+        prior = biz.get(path + "/profile", headers=alice.auth).json()
+        refused = biz.post(
+            path + "/appearance/assets",
+            params={"crop": '{"mode":"fill"}', "expected_revision": prior["revision"]},
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            content=content,
+        )
+    else:
+        refused = biz.put(PHOTO if kind == "photo" else LOGO, headers=headers, content=content)
+
+    assert refused.status_code == status, refused.text
+    assert refused.json()["code"] == code
+    if reason is not None:
+        assert refused.json()["context"]["reason"] == reason
+    assert stored.objects.objects == before
+    assert _me(biz, ALICE)["photo_url"] is None
+    assert alice.get("/space").json()["logo_url"] is None
+    assert biz.get(path + "/profile", headers=alice.auth).json()["image"] is None
 
 
 def test_anonymous_sessions_cannot_access_profile_or_photo(biz: TestClient) -> None:
@@ -437,6 +489,7 @@ def test_each_editor_reads_transport_policy_from_its_existing_profile(
         )
 
     personal, business = current()
+    assert personal["media_types"] == ["image/jpeg", "image/png", "image/webp"]
     assert personal == {"edge": images.SIZE, "media_types": list(images.MEDIA_TYPES)}
     assert business == {
         "edge": workspace_images.SOURCE_EDGE,

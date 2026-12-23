@@ -15,7 +15,7 @@ Use this script before calling the chat product ready. Run it in the live web ap
 Backend:
 
 ```bash
-poetry run fastapi dev src/argus/api/main.py
+poetry run uvicorn argus.api.main:app --reload
 ```
 
 Frontend:

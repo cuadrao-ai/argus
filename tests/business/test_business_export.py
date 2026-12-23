@@ -803,3 +803,128 @@ def test_windows_downloaded_in_the_same_minute_get_different_names(faker):
         ["2025-01 a 2025-12", "2026-12-15 1030.zip"],
         ["2026-01-01 a 2026-10-21", "2026-12-15 1030.zip"],
     ]
+
+
+def test_an_export_slot_is_released_after_success_and_an_error(export_client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from argus.api.routers import business_export
+
+    client, _, _, _, _, content = export_client
+    entered, release = Event(), Event()
+    package = export.ExportPackage(content, "", None, NOW)
+
+    def blocked(*_):
+        entered.set()
+        assert release.wait(10)
+        return package
+
+    monkeypatch.setattr(business_export, "export_package", blocked)
+    query = "/business/exports?start=2026-10-01&end=2026-10-31"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(client.get, query)
+        try:
+            assert entered.wait(5)
+            second = pool.submit(client.get, query)
+            reply = second.result(timeout=2)
+            assert reply.status_code == 429
+            assert reply.json()["detail"]["code"] == "too_many_requests"
+            assert reply.headers["retry-after"] == "5"
+        finally:
+            release.set()
+        assert first.result(timeout=5).status_code == 200
+
+    def fail(*_):
+        raise export.ExportLimit("export_archive_limit")
+
+    monkeypatch.setattr(business_export, "export_package", fail)
+    assert client.get(query).status_code == 413
+    monkeypatch.setattr(business_export, "export_package", lambda *_: package)
+    assert client.get(query).status_code == 200
+
+
+def test_two_people_can_export_and_a_third_can_retry(export_client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, Lock
+
+    from argus.api.business import BusinessPerson, require_business_person
+    from argus.api.routers import business_export
+    from fastapi import Request
+
+    client, _, _, spaces, _, content = export_client
+    entered, release = Event(), Event()
+    lock, running = Lock(), []
+    package = export.ExportPackage(content, "", None, NOW)
+
+    def person(request: Request):
+        return BusinessPerson(request.headers["x-test-person"], spaces)
+
+    client.app.dependency_overrides[require_business_person] = person
+
+    def blocked(*_):
+        with lock:
+            running.append(True)
+            if len(running) == 2:
+                entered.set()
+        assert release.wait(10)
+        return package
+
+    monkeypatch.setattr(business_export, "export_package", blocked)
+    query = "/business/exports?start=2026-10-01&end=2026-10-31"
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        first, second = [
+            pool.submit(client.get, query, headers={"x-test-person": person_id})
+            for person_id in ("one", "two")
+        ]
+        try:
+            assert entered.wait(5)
+            refused = pool.submit(client.get, query, headers={"x-test-person": "three"})
+            reply = refused.result(timeout=2)
+            assert reply.status_code == 429
+            assert reply.headers["retry-after"] == "5"
+        finally:
+            release.set()
+        assert first.result(timeout=5).status_code == 200
+        assert second.result(timeout=5).status_code == 200
+    assert client.get(query, headers={"x-test-person": "three"}).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_disconnected_client_does_not_leave_export_slot_taken(export_client, monkeypatch):
+    import asyncio
+    from threading import Event
+
+    from argus.api.routers import business_export
+    from httpx import ASGITransport, AsyncClient
+
+    client, _, _, _, _, content = export_client
+    entered, release = Event(), Event()
+    package = export.ExportPackage(content, "", None, NOW)
+
+    def blocked(*_):
+        entered.set()
+        assert release.wait(10)
+        return package
+
+    monkeypatch.setattr(business_export, "export_package", blocked)
+    query = "/business/exports?start=2026-10-01&end=2026-10-31"
+    async with AsyncClient(transport=ASGITransport(app=client.app), base_url="http://test") as async_client:
+        first = asyncio.create_task(async_client.get(query))
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            first.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        # The synchronous build can finish after the client disconnects.
+        for _ in range(100):
+            reply = await async_client.get(query)
+            if reply.status_code == 200:
+                break
+            assert reply.status_code == 429
+            await asyncio.sleep(.01)
+        else:
+            pytest.fail("the next export was still refused")

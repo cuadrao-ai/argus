@@ -12,8 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/argus-env.sh"
 
 if ! argus_load_root_env; then
-  echo "⚠️  Root .env missing. Dev mode can still start with synthetic assets,"
-  echo "   select CUADRAO_LOCAL_ENV_STORE when you need credentials."
+  echo "⚠️  Root .env missing. Dev mode can still start without credentials."
   set -u
 fi
 
@@ -22,8 +21,6 @@ argus_export_dev_mode
 
 echo "🔵 Dev Mode activated:"
 echo "   - Persistence: Memory (ephemeral)"
-echo "   - Market Data: Synthetic fixtures (no API calls)"
-echo "   - Disk market-data cache: Disabled"
 echo "   - Fallback: Tolerant (keeps going on errors)"
 echo "   - Database URLs: Ignored"
 echo "   - Receipt reads: None (memory has no shared queue; uploads stay queued)"
@@ -31,4 +28,4 @@ echo ""
 echo "Starting FastAPI backend on http://127.0.0.1:8000"
 echo ""
 
-poetry run fastapi dev src/argus/api/main.py
+poetry run uvicorn argus.api.main:app --reload

@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import emailAddress from "@cuadrao/shared/email-address.json";
 
 const LOCAL_RECOVERY_ORIGINS = new Set([
   "http://localhost:3000",
@@ -8,7 +9,6 @@ const LOCAL_RECOVERY_ORIGINS = new Set([
 ]);
 const MAX_TRACKED_RECOVERY_KEYS = 2_048;
 const MAX_RECOVERY_BODY_BYTES = 8_192;
-const MAX_RECOVERY_EMAIL_LENGTH = 254;
 const MAX_CLIENT_ADDRESS_LENGTH = 45;
 const MAX_CAPTCHA_TOKEN_LENGTH = 4_096;
 
@@ -309,7 +309,7 @@ export async function handleRecoveryRequest(
   const email =
     typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (
-    email.length > MAX_RECOVERY_EMAIL_LENGTH ||
+    email.length > emailAddress.max_length ||
     !/^\S+@\S+\.\S+$/.test(email)
   ) {
     return jsonResponse({ accepted: true }, 202);

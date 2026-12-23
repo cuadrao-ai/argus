@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -308,3 +310,24 @@ def _is_named_call(node: ast.Call, names: set[str]) -> bool:
     if isinstance(node.func, ast.Attribute):
         return node.func.attr in names
     return isinstance(node.func, ast.Name) and node.func.id in names
+
+
+def test_api_start_does_not_import_the_retired_picture_decoder() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", "import argus.api.main; import sys; assert 'pillow_heif' not in sys.modules"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_picture_request_bodies_declare_only_supported_formats() -> None:
+    document = yaml.safe_load((ROOT / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8"))
+    for path, method in (
+        ("/api/v1/me/photo", "put"),
+        ("/api/v1/business/spaces/{space_id}/appearance/assets", "post"),
+    ):
+        content = document["paths"][path][method]["requestBody"]["content"]
+        assert set(content) == {"image/jpeg", "image/png", "image/webp", "application/octet-stream"}

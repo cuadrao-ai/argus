@@ -1,77 +1,57 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  EMAIL_OTP_TYPES,
-  EmailOtpRejectedError,
-  EmailOtpError,
-  resendSignupEmail,
-  hasConfirmedEmailSession,
-  verifyEmailOtp,
-  verifyWithSupabase,
-  type EmailOtpKind,
-} from "../lib/email-otp";
+import { confirmSignupEmail, EmailOtpRejectedError, EmailOtpError, resendSignupEmail } from "../lib/email-otp";
 
 const email = "person@example.com";
 
+const signup = { email, code: "01234567", password: "synthetic-current" };
+const successfulLogin = async () => ({ session: { access_token: "access", refresh_token: "refresh" } });
+
 describe("email confirmation codes", () => {
-  test("forwards every email OTP type to verifyOtp without changing the code", async () => {
-    const calls: Array<{ email: string; token: string; type: EmailOtpKind }> = [];
-
-    for (const type of EMAIL_OTP_TYPES) {
-      await verifyEmailOtp(
-        { email: `  ${email}  `, token: "01234567", type },
-        async (input) => {
-          calls.push(input);
-          return { error: null };
-        },
-      );
-    }
-
-    expect(calls).toEqual(
-      EMAIL_OTP_TYPES.map((type) => ({ email, token: "01234567", type })),
-    );
+  test("submits exact digits and password without a second login", async () => {
+    const calls: unknown[] = [];
+    await confirmSignupEmail({ ...signup, email: `  ${email}  ` }, {}, async input => {
+      calls.push(input);
+    }, async () => { throw new Error("must not log in"); });
+    expect(calls).toEqual([signup]);
   });
 
-  test("rejects a code that is not exactly eight digits before calling verifyOtp", async () => {
-    const rejected = ["12345", "12345678901", "12ab56", "123-456", ""];
-
-    for (const token of rejected) {
-      let called = false;
-      await expect(
-        verifyEmailOtp({ email, token, type: "signup" }, async () => {
-          called = true;
-          return { error: null };
-        }),
-      ).rejects.toMatchObject({ code: "otp_rejected" });
-      expect(called).toBe(false);
-    }
-  });
-
-  test("hides rejected provider failures behind otp_rejected", async () => {
-    await expect(
-      verifyEmailOtp({ email, token: "01234567", type: "magiclink" }, async () => ({
-        error: { message: "Token has expired or is invalid", status: 403 },
-      })),
-    ).rejects.toBeInstanceOf(EmailOtpRejectedError);
-
-    await expect(
-      verifyEmailOtp({ email, token: "01234567", type: "recovery" }, async () => {
-        throw new Error("network down");
-      }),
-    ).rejects.toMatchObject({ code: "otp_transient", message: "otp_transient" });
+  test.each(["12345", "12345678901", "12ab56", "123-456", ""])("rejects malformed code %j without a request", async code => {
+    let called = false;
+    await expect(confirmSignupEmail({ ...signup, code }, {}, async () => { called = true; }))
+      .rejects.toBeInstanceOf(EmailOtpRejectedError);
+    expect(called).toBe(false);
   });
 });
 
-
 describe("confirmation service outcomes", () => {
   test.each([
-    [{ message: "private details", code: "otp_expired", status: 403 }, "otp_expired"],
-    [{ message: "private details", code: "over_request_rate_limit", status: 429 }, "too_many_requests"],
-    [{ message: "private details", status: 503 }, "otp_transient"],
-    [{ message: "private details", status: 400 }, "otp_rejected"],
-  ])("maps service error %j to %s", async (error, code) => {
-    await expect(verifyEmailOtp({ email, token: "01234567", type: "signup" }, async () => ({ error })))
-      .rejects.toMatchObject({ code, message: code });
+    [{ code: "otp_expired", status: 400 }, "otp_expired", 0],
+    [{ code: "over_request_rate_limit", status: 429 }, "too_many_requests", 0],
+    [{ status: 503 }, "otp_transient", 1],
+    [{ status: 400 }, "otp_rejected", 0],
+  ] as const)("maps service error %j to %s", async (error, code, fallback) => {
+    let logins = 0;
+    await expect(confirmSignupEmail(signup, {}, async () => {
+      throw Object.assign(new Error("private details"), error);
+    }, async () => { logins++; throw new Error("login error"); })).rejects.toMatchObject({ code, message: code });
+    expect(logins).toBe(fallback);
+  });
+
+  test("a failed fallback preserves the code-step error", async () => {
+    await expect(confirmSignupEmail(signup, {}, async () => {
+      throw new TypeError("network");
+    }, async () => { throw Object.assign(new Error("login refused"), { status: 401 }); })).rejects.toMatchObject({ code: "otp_transient" });
+  });
+
+  test("leaving the code step prevents a late fallback", async () => {
+    const controller = new AbortController();
+    let logins = 0;
+    await expect(confirmSignupEmail(signup, { signal: controller.signal }, async () => {
+      controller.abort();
+      throw new TypeError("network");
+    }, async () => { logins++; return successfulLogin(); })).rejects.toMatchObject({ code: "otp_transient" });
+    expect(logins).toBe(0);
   });
 
   test("resend normalizes email and succeeds only after acceptance", async () => {
@@ -118,41 +98,33 @@ test("real resend transport includes fresh browser check, reads Retry-After and 
 });
 
 
-test.each([
-  ["person@example.com", "2026-10-22T00:00:00Z", true],
-  ["PERSON@example.com", "2026-10-22T00:00:00Z", true],
-  ["other@example.com", "2026-10-22T00:00:00Z", false],
-  ["person@example.com", undefined, false],
-])("confirmed-session reconciliation checks fresh email and confirmation", async (address, confirmedAt, accepted) => {
-  expect(await hasConfirmedEmailSession(email, {
-    getSession: async () => ({ data: { session: {} }, error: null }),
-    getUser: async () => ({ data: { user: { email: address, email_confirmed_at: confirmedAt } }, error: null }),
-  })).toBe(accepted);
-});
-
-test("missing, failed or unavailable sessions never reconcile", async () => {
-  for (const session of [null, {}]) {
-    expect(await hasConfirmedEmailSession(email, {
-      getSession: async () => ({ data: { session }, error: null }),
-      getUser: async () => ({ data: { user: null }, error: new Error("unavailable") }),
-    })).toBe(false);
-  }
-  expect(await hasConfirmedEmailSession(email, {
-    getSession: async () => { throw new Error("unavailable"); },
-    getUser: async () => { throw new Error("must not run"); },
-  })).toBe(false);
-});
-
-test.each(EMAIL_OTP_TYPES)("confirmed signup session does not complete rejected %s verification", async (type) => {
-  let identityReads = 0;
-  const result = await verifyWithSupabase({ email, token: "01234567", type }, {
-    verifyOtp: async () => ({ error: { message: "private rejection", code: "otp_expired", status: 403 } }),
-    getSession: async () => ({ data: { session: {} }, error: null }),
-    getUser: async () => {
-      identityReads++;
-      return { data: { user: { email, email_confirmed_at: "2026-10-22T00:00:00Z" } }, error: null };
+test("a lost confirmation answer retries sign-in once with the submitted password", async () => {
+  const { confirmSignupEmail } = await import("../lib/email-otp");
+  const calls: unknown[] = [];
+  const payload = { email, code: "01234567", password: "synthetic-current" };
+  await confirmSignupEmail(
+    payload,
+    {},
+    async input => {
+      calls.push(input);
+      throw new TypeError("synthetic offline");
     },
-  });
-  expect(result.error).toEqual(type === "signup" ? null : { message: "private rejection", code: "otp_expired", status: 403 });
-  expect(identityReads).toBe(type === "signup" ? 1 : 0);
+    async input => {
+      calls.push(input);
+      return { session: { access_token: "access", refresh_token: "refresh" } };
+    },
+  );
+  expect(calls).toEqual([payload, { email, password: payload.password }]);
+});
+
+test("a refused confirmation never signs in as a fallback", async () => {
+  const { confirmSignupEmail } = await import("../lib/email-otp");
+  let logins = 0;
+  await expect(confirmSignupEmail(
+    { email, code: "01234567", password: "synthetic-current" },
+    {},
+    async () => { throw Object.assign(new Error("private"), { code: "otp_expired", status: 400 }); },
+    async () => { logins++; return {}; },
+  )).rejects.toMatchObject({ code: "otp_expired" });
+  expect(logins).toBe(0);
 });

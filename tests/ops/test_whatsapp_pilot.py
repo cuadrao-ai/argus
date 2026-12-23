@@ -1,5 +1,4 @@
 import json
-import sys
 from pathlib import Path
 
 import httpx
@@ -90,7 +89,7 @@ def test_deeply_nested_provider_body_cli_is_safe_and_not_retried(
         phone_number_id=NUMBER,
     )
     private_record = json.dumps({"message": "SECRETWORDS", "token": TOKEN}).encode()
-    content = b"[" * 1200 + private_record + b"]" * 1200
+    content = b"[" * 20_000 + private_record + b"]" * 20_000
     calls = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -106,14 +105,9 @@ def test_deeply_nested_provider_body_cli_is_safe_and_not_retried(
 
     monkeypatch.setattr(pilot, "load_whatsapp_settings", lambda: settings)
     monkeypatch.setattr(pilot.httpx, "Client", mock_client)
-    previous_limit = sys.getrecursionlimit()
-    try:
-        sys.setrecursionlimit(1000)
-        with pytest.raises(RecursionError):
-            json.loads(content)
-        assert pilot.main(["--probe-credential"]) == 2
-    finally:
-        sys.setrecursionlimit(previous_limit)
+    with pytest.raises(RecursionError):
+        json.loads(content)
+    assert pilot.main(["--probe-credential"]) == 2
     captured = capsys.readouterr()
     report = json.loads(captured.out)
     assert report["credential"] == {"status": "unverified", "reason": "unexpected_response"}
@@ -271,7 +265,7 @@ def test_deeply_nested_events_cli_reports_invalid_without_private_output(
 ) -> None:
     path = tmp_path / "nested-events.jsonl"
     private_record = json.dumps({"message": "SECRETWORDS", "token": TOKEN}).encode()
-    path.write_bytes(b"[" * 1200 + private_record + b"]" * 1200 + b"\n")
+    path.write_bytes(b"[" * 20_000 + private_record + b"]" * 20_000 + b"\n")
     monkeypatch.setattr(pilot, "load_whatsapp_settings", lambda: WhatsAppSettings())
 
     def forbidden(*args, **kwargs):

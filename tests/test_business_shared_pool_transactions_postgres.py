@@ -461,3 +461,49 @@ def test_concurrent_expense_receipt_reads_use_the_grant_connection(
         for future in futures:
             [result] = future.result(timeout=4)
             assert result["id"] == str(approved.activity_id)
+
+
+def test_waiting_invitation_transport_leaves_the_shared_pool_available(users, monkeypatch):
+    from types import SimpleNamespace
+
+    from argus.api import business_invite_delivery, business_spaces
+    from argus.domain.business.access import PostgresAccessStore
+    from argus.domain.business.roles import BusinessRole
+    from argus.domain.business.spaces import PostgresSpaceStore
+
+    with ConnectionPool(
+        shared_actions.shared.DSN, min_size=1, max_size=1, timeout=1
+    ) as pool:
+        spaces, access = PostgresSpaceStore(pool), PostgresAccessStore(pool)
+        monkeypatch.setattr(business_spaces, "_spaces", spaces)
+        monkeypatch.setattr(business_spaces, "_access", access)
+        monkeypatch.setattr(
+            business_invite_delivery, "invitations_available", lambda: True
+        )
+        first, _ = spaces.create(users["owner"], "Synthetic First")
+        second, _ = spaces.create(users["other"], "Synthetic Second")
+        _, listing = access.give(
+            first.id, users["owner"], "waiting@example.test", BusinessRole.VIEWER
+        )
+        [invite] = listing.invites
+        waiting, release = Event(), Event()
+
+        def send(**kwargs):
+            waiting.set()
+            assert release.wait(10)
+
+        monkeypatch.setattr(business_invite_delivery, "send_invite_email", send)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            delivery = executor.submit(
+                business_invite_delivery.deliver_invite,
+                SimpleNamespace(), listing, invite, first.id, users["owner"],
+            )
+            try:
+                assert waiting.wait(5)
+                same = executor.submit(access.list, first.id, users["owner"])
+                assert same.result(timeout=2).invites[0].id == invite.id
+                other = executor.submit(access.list, second.id, users["other"])
+                assert other.result(timeout=2).invites == ()
+            finally:
+                release.set()
+            assert delivery.result(timeout=5) == "accepted"

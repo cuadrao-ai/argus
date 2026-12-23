@@ -106,6 +106,7 @@ def _project(
             action="document_created",
             other_receipt_id=source.document.connection_id,
         ),
+        printed=found.printed,
     )
     assert result.draft_id is not None
     return result.draft_id

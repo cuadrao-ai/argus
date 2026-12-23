@@ -20,6 +20,7 @@ import importlib.machinery
 import posixpath
 import re
 import subprocess
+import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
@@ -30,11 +31,6 @@ from tests.promotion_evidence_configuration import (
     MANIFESTS_BEFORE_CONFIGURATION,
     assert_release_configuration_matches,
 )
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # Python 3.10
-    import tomli as tomllib
 
 # The live eval runs this module under pytest, and the targeted A/B imports it.
 MEASUREMENT_ENTRY = "tests/evals/test_measurement_eval_live.py"

@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
-from argus.api.dependencies import request_id_middleware
+from argus.api.dependencies import RequestIdMiddleware
 from argus.domain.ingestion.documents import jobs
 from argus.observability import envelope
 from argus.observability.product_events import actor_hash_for_user
@@ -41,7 +41,7 @@ def posts(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 def _app() -> FastAPI:
     app = FastAPI()
-    app.middleware("http")(request_id_middleware)
+    app.add_middleware(RequestIdMiddleware)
 
     @app.post("/business/receipts/{receipt_id}")
     def explode(receipt_id: str) -> None:

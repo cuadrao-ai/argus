@@ -1,34 +1,47 @@
 """The open drafts a Business's first tax id types again.
 
 A draft read while the Business had no number is a receipt the read chose:
-nothing told a sale from a purchase. The first number is that missing fact,
-so the read's rule runs once more over the drafts still open.
+nothing told a sale from a purchase, nor the Business from the seller on a
+comprobante it issued. The first number is that missing fact, so the read's
+rules run once more over the drafts still open.
 """
 
 from __future__ import annotations
 
 from loguru import logger
 
-from argus.domain.business.actions import mutations
+from argus.domain.business.actions import dossier, mutations
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.actions import ExistingDraft
 from argus.domain.business.contracts.facts import BusinessResolution, Known
 from argus.domain.business.document_type import (
+    Party,
     buyer_tax_id,
     issuer_tax_id,
     resolved_document_type,
+    saved_parties,
+)
+from argus.domain.business.fiscal_identity import (
+    misread_of,
+    normalized_taxpayer_id,
+    self_billed,
 )
 from argus.domain.business.transactions import ActionTransaction
+from argus.domain.ingestion.documents.models import ExtractionBatch
 
 
 def recheck_open_drafts(tx: ActionTransaction) -> int:
     """Makes a Venta of each open receipt the read chose whose issuer is the
-    Business's own number, still marked as the read's choice. A type a person
-    named and an approved record stay. A draft the change refuses stays a
-    receipt the person may switch, so it never blocks saving the number.
-    Each revision stores why it exists; the answer is how many were written."""
+    Business's own number, still marked as the read's choice. The issuer is
+    the one the read printed, whatever RNC a person has set since. A type a
+    person named and an approved record stay. A purchase the Business issued
+    stays a receipt, and names its seller again when the read had put the
+    Business there. A draft the change refuses stays as it was, so it never
+    blocks saving the number. Each revision stores why it exists; the answer
+    is how many drafts became a Venta."""
 
     own = mutations.business_tax_id(tx)
+    own_digits = normalized_taxpayer_id(own)
     moved = 0
     actor = tx.authorization.provenance.model_copy(update={"actor_kind": "extractor"})
     for event in tx.imports.events(("open",)):
@@ -36,21 +49,35 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
         if saved is None:
             continue
         resolution = BusinessResolution.model_validate(saved)
-        if not resolution.document_type_detected or resolution.document_type == "venta":
+        if resolution.document_type == "venta":
             continue
         fiscal = resolution.facts.fiscal
-        read_rnc = (
-            fiscal.rnc.value
-            if fiscal is not None and isinstance(fiscal.rnc, Known)
-            else None
+        rnc = fiscal.rnc if fiscal is not None and isinstance(fiscal.rnc, Known) else None
+        read_rnc = rnc.value if rnc is not None else None
+        number = mutations.saved_number(resolution.facts)
+        document_type = resolution.document_type
+        if resolution.document_type_detected:
+            issuer, buyer = (
+                saved_parties(event.resolution)
+                or _newest_printed(tx, event.id)
+                or (Party(tax_id=read_rnc), Party())
+            )
+            document_type, _ = resolved_document_type(
+                None,
+                issuer_tax_id(resolution.dgii_qr, issuer.tax_id),
+                own,
+                buyer_tax_id=buyer_tax_id(resolution.dgii_qr, buyer.tax_id),
+                number=number,
+            )
+        sale = document_type == "venta"
+        names_us = (
+            self_billed(number)
+            and own_digits is not None
+            and rnc is not None
+            and rnc.origin in mutations.READ_ORIGINS
+            and misread_of(rnc.value, own_digits)
         )
-        document_type, detected = resolved_document_type(
-            None,
-            issuer_tax_id(resolution.dgii_qr, read_rnc),
-            own,
-            buyer_tax_id=buyer_tax_id(resolution.dgii_qr, None),
-        )
-        if document_type != "venta":
+        if not sale and not names_us:
             continue
         source_ids = tuple(
             row["source_id"]
@@ -62,14 +89,14 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
         )
         try:
             with tx.connection.transaction():
-                mutations.revise(
+                written = mutations.revise(
                     tx,
                     ExistingDraft(draft_id=event.id, version=event.version),
                     None,
                     source_ids,
                     actor,
-                    document_type=document_type,
-                    document_type_detected=detected,
+                    document_type="venta" if sale else None,
+                    document_type_detected=sale,
                     reason="business_rnc_set",
                 )
         except ActionError as error:
@@ -79,10 +106,19 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
                 error.code,
             )
             continue
-        moved += 1
+        if written.version == event.version:
+            continue
+        moved += sale
         logger.info(
             "business_document_type_rechecked draft_id={} type={}",
             event.id,
             document_type,
         )
     return moved
+
+
+def _newest_printed(tx: ActionTransaction, draft_id: str) -> tuple[Party, Party] | None:
+    """The parties of a draft read before they were kept, from its stored read."""
+
+    stored = dossier.newest_read(tx, draft_id, with_receipt=False)
+    return stored and mutations.printed_parties(ExtractionBatch.model_validate(stored[1]))

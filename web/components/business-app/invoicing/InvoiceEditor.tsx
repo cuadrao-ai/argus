@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { FormField, useFieldChecks, type FieldRules } from "@/components/ui/FormField";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import InvoiceDateField from "./InvoiceDateField";
@@ -14,7 +15,7 @@ import DossierDocument from "../dossier/DossierDocument";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import InvoiceDocument, { InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceEmailPreview from "./InvoiceEmailPreview";
-import { CURRENCIES, hundredths, invoiceLineAmounts, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, validDraft, type InvoiceCustomer, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
+import { CC_LINE_LENGTH, CURRENCIES, hundredths, invoiceLineAmounts, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, validDraft, type InvoiceCustomer, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
 import { customerInputLimits } from "@/lib/business-invoices-api";
 import type { SavedInvoice } from "@/lib/business-invoices-api";
 import { InvoiceItemFiscalFields, InvoiceTermsFiscalFields } from "./InvoiceFiscalFields";
@@ -233,8 +234,8 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         <nav className={styles.reviewEditLinks} aria-label={word("edit")}>
           {STEPS.filter(candidate => candidate !== "review").map(candidate => <button type="button" className={quietButtonClass} key={candidate} onClick={() => goTo(candidate)}>{word(`editor_step_${candidate}`)}</button>)}
         </nav>
-        <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={254} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />
-        <FormField id="invoice-email-cc" label={word("email_cc")} value={email.cc} autoComplete="off" maxLength={1274} placeholder={word("email_cc_placeholder")} error={emailChecks.errorOf("cc")} onBlur={() => emailChecks.blur("cc")} reserveMessages={[word("error_email_cc")]} onChange={event => updateEmail("cc", event.target.value)} />
+        <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={emailAddress.max_length} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />
+        <FormField id="invoice-email-cc" label={word("email_cc")} value={email.cc} autoComplete="off" maxLength={CC_LINE_LENGTH} placeholder={word("email_cc_placeholder")} error={emailChecks.errorOf("cc")} onBlur={() => emailChecks.blur("cc")} reserveMessages={[word("error_email_cc")]} onChange={event => updateEmail("cc", event.target.value)} />
         <label className={fieldLabelClass} htmlFor="invoice-email-message">{word("email_message")}<textarea id="invoice-email-message" rows={3} className={fieldClass} maxLength={500} value={email.message} placeholder={word("email_message_placeholder")} onChange={event => updateEmail("message", event.target.value)} /><span className={styles.counter}>{email.message.length}/500</span></label>
         <div className={styles.reviewSubmit}>
           <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word(connection ? "save_draft" : "email_save_preparation")}</button>

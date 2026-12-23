@@ -5,16 +5,11 @@ only a dev or other non-main group brings in is missing there at startup.
 """
 
 import ast
-import inspect
 import re
 import sys
-from importlib.metadata import distributions
+import tomllib
+from importlib.metadata import packages_distributions
 from pathlib import Path
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    import tomli as tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_ROOTS = ("src", "workflows")
@@ -32,22 +27,6 @@ def _lock_groups() -> dict[str, frozenset[str]]:
         _canonical(package["name"]): frozenset(package.get("groups", ()))
         for package in _read_toml("poetry.lock")["package"]
     }
-
-
-def _installed_distributions() -> dict[str, set[str]]:
-    # Python 3.10's packages_distributions() reads only top_level.txt, which most
-    # wheels omit. Infer from the installed files the way Python 3.11 does.
-    by_module: dict[str, set[str]] = {}
-    for distribution in distributions():
-        declared = (distribution.read_text("top_level.txt") or "").split()
-        inferred = {
-            path.parts[0] if len(path.parts) > 1 else inspect.getmodulename(path.name)
-            for path in distribution.files or ()
-        }
-        for module in declared or inferred:
-            if module and module.isidentifier():
-                by_module.setdefault(module, set()).add(distribution.metadata["Name"])
-    return by_module
 
 
 def _first_party() -> frozenset[str]:
@@ -77,7 +56,7 @@ def _runtime_imports() -> dict[str, set[str]]:
 def test_runtime_imports_come_from_the_main_dependency_group() -> None:
     imports = _runtime_imports()
     lock_groups = _lock_groups()
-    installed = _installed_distributions()
+    installed = packages_distributions()
     skipped = set(sys.stdlib_module_names) | _first_party()
 
     missing_from_main = {}

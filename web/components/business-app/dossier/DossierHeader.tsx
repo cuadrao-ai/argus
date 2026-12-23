@@ -22,8 +22,8 @@ export function BandejaLabelPill({ label, small = false }: { label: BandejaLabel
 
 /**
  * Line two of the header: the server's Bandeja label, and why the record is not
- * Listos. One reason sits beside the pill and jumps to its field. Several open
- * the list of problems. An accepted record has no pill: "Aceptado" lives in
+ * Listos. One reason sits beside the pill and jumps to its field; one that no
+ * field fixes opens the list, as several do. An accepted record has no pill: "Aceptado" lives in
  * Historial. A deleted record has no label, so the line says only that.
  */
 export function DossierStatus({ label, deleted = false, problems = [], onProblem, approval, children }: {
@@ -42,20 +42,21 @@ export function DossierStatus({ label, deleted = false, problems = [], onProblem
   const accepting = Boolean(approval);
   const open = browsing || accepting;
   useFloatingLayer(open && problems.length > 0, host, layer, { gap: 6, onHidden: () => close(false) });
-  const close = (escape: boolean) => { setBrowsing(false); approval?.close(escape); if (escape && !approval) host.current?.querySelector<HTMLElement>('[data-testid="dossier-problems"]')?.focus(); };
+  const close = (escape: boolean) => { setBrowsing(false); approval?.close(escape); if (escape && !approval) host.current?.querySelector<HTMLElement>('[aria-haspopup="listbox"]')?.focus(); };
   usePopover(host, open, close);
   useEffect(() => { if (accepting) firstRow.current?.focus(); }, [accepting]);
   const pill = label && label !== "accepted" ? <BandejaLabelPill label={label} /> : null;
   if (!pill && !deleted && !children && !approval) return null;
-  const pick = (problem: DossierProblem) => { setBrowsing(false); onProblem?.(problem); };
+  const pick = (problem: DossierProblem) => { if (problem.listed) return; setBrowsing(false); onProblem?.(problem); };
+  const list = { "aria-haspopup": "listbox", "aria-expanded": open, onClick: () => open ? close(false) : setBrowsing(true) } as const;
   const heading = t(approval && !approval.accept ? "business.dossier.confirm.placeholder.blocked" : "business.dossier.problems.count", { count: problems.length });
   return (
     <div ref={host} className={`${styles.scope} ${styles.status}`} data-testid="dossier-status">
       {pill}
       {deleted && !pill ? <span className={styles.deleted} data-testid="dossier-deleted">{t("business.document_delete.deleted_state")}</span> : null}
-      {pill && problems.length === 1 ? <button type="button" className={styles.why} data-testid="dossier-reason" data-compare={problems[0].compare} onClick={() => pick(problems[0])}>{problems[0].title}</button> : null}
+      {pill && problems.length === 1 ? <button type="button" className={styles.why} data-testid="dossier-reason" data-compare={problems[0].compare} {...(problems[0].listed ? list : { onClick: () => pick(problems[0]) })}>{problems[0].title}</button> : null}
       {pill && problems.length > 1 ? (
-        <button type="button" className={styles.why} data-testid="dossier-problems" aria-haspopup="listbox" aria-expanded={open} onClick={() => open ? close(false) : setBrowsing(true)}>
+        <button type="button" className={styles.why} data-testid="dossier-problems" {...list}>
           {t("business.dossier.problems.count", { count: problems.length })}
           <ChevronDown size={14} aria-hidden="true" />
         </button>
@@ -68,7 +69,7 @@ export function DossierStatus({ label, deleted = false, problems = [], onProblem
               <span className={styles.issueIcon}><TriangleAlert size={16} aria-hidden="true" /></span>
               <span>
                 <span className={styles.issueTitle}>{problem.title}</span>
-                <span className={styles.issueWhere}>{problem.where}</span>
+                {problem.where ? <span className={styles.issueWhere}>{problem.where}</span> : null}
                 {problem.amountComparison ? <span className={styles.issueAmounts}>
                   {problem.amountComparison.totals && `${problem.amountComparison.totals} · `}
                   <span className="whitespace-nowrap">{problem.amountComparison.difference}</span>

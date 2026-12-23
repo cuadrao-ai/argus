@@ -63,10 +63,12 @@ from argus.domain.business.contracts.facts import (
     MontosReview,
     ReadPurchase,
     Unknown,
+    fiscal_value,
     read_fills,
 )
 from argus.domain.business.contracts.parts import PartChange
 from argus.domain.business.document_type import (
+    PRINTED_PARTIES,
     TYPE_OF_KIND,
     DocumentType,
     Party,
@@ -80,6 +82,7 @@ from argus.domain.business.document_type import (
     require_type_kind,
     resolved_document_type,
     typed_facts,
+    with_parties,
 )
 from argus.domain.business.fiscal_identity import (
     normalized_ncf,
@@ -183,12 +186,17 @@ def save_revision(
     unchanged_version: int | None = None,
     part_change: PartChange | None = None,
     source_proof: sources.AttachmentProof | None = None,
+    printed: tuple[Party, Party] | None = None,
 ) -> Applied:
     if before is None:
         after = first_read(after, source_ids)
     if accepted_accounts is None:
         validate_facts(tx, after)
-    resolution = dict(event.resolution)
+    resolution = (
+        dict(event.resolution)
+        if printed is None
+        else with_parties(event.resolution, printed)
+    )
     previous = resolution.get("business") or {}
     if read_purchases is None:
         # A later revision keeps the evidence the read left on the draft.
@@ -379,9 +387,11 @@ def revise(
         document_type = stated_type
     retyped = document_type is not None and document_type != previous_type
     current_type = document_type or previous_type
-    base = before
-    if retyped and before is not None:
-        base = _retyped_parties(tx, event, before, current_type)
+    base, printed = before, None
+    if (retyped or reason == "business_rnc_set") and before is not None:
+        base, printed = _retyped_parties(tx, event, before, current_type)
+        if not retyped and _party_values(base) == _party_values(before):
+            return Applied(outcome="applied", draft_id=event.id, version=ref.version)
     if document_type is not None and base is not None:
         base = typed_facts(base, document_type, source_ids, origin, business_tax_id(tx))
     uploaded = None
@@ -518,6 +528,7 @@ def revise(
         reason=reason,
         accepted_accounts=web_accounts if event.state == "accepted" else None,
         unchanged_version=ref.version if ref is not None and web_accounts is not None else None,
+        printed=None if PRINTED_PARTIES in event.resolution else printed,
     )
 
 
@@ -696,6 +707,7 @@ def prepare_attachment(
         tx, event, before, read.facts, (source_id,), actor, None, read.purchases,
         read.total, read.checks, batch.dgii_qr, read.bill_mark,
         document_type=read.document_type, document_type_detected=read.detected,
+        printed=read.printed,
     )
 
 
@@ -708,6 +720,8 @@ class AttachmentProjection:
     total: str | None
     checks: EcfVerification | None
     bill_mark: str | None
+    #: The issuer and the buyer the read printed, before the QR's numbers.
+    printed: tuple[Party, Party]
 
 
 def receipt_source(tx: ActionTransaction, draft: DocumentDraft) -> UUID:
@@ -731,8 +745,11 @@ def project_read(
     event: ImportEvent, before: BusinessFacts | None, source_id: UUID,
     batch: ExtractionBatch, draft: DocumentDraft, *,
     read_tax_id: Callable[[], str | None], selected_document: bool = False,
+    current: BusinessFacts | None = None,
 ) -> AttachmentProjection:
-    """The original reading, by the same projection a newly captured file uses."""
+    """The original reading, by the same projection a newly captured file uses.
+    ``current``: the record's facts when this reading replaces them whole. The
+    fiscal number a person set there still says what the document is."""
     from argus.domain.ingestion.documents.extractor import (
         fiscal_facts_from_receipt,
         kept_from_qr,
@@ -779,12 +796,16 @@ def project_read(
         )
     uncertain = set(candidate.uncertain)
     _fill_unknown_currency(values, uncertain, batch)
-    issuer, buyer = _parties(batch)
+    issuer, buyer = printed_parties(batch)
+    number = _read_number(batch, current or before)
     own = read_tax_id()
-    document_type, detected = _read_document_type(event, draft, batch, issuer, buyer, own)
+    document_type, detected = _read_document_type(
+        event, draft, batch, issuer, buyer, own, number
+    )
     receipt = batch.receipt
     other = counterparty(
-        document_type, issuer=issuer, buyer=buyer, business_tax_id=own
+        document_type, issuer=issuer, buyer=buyer, business_tax_id=own,
+        number=number, qr=batch.dgii_qr,
     )
     values["counterparty"] = other.name
     uncertain.discard("counterparty")
@@ -822,7 +843,7 @@ def project_read(
         batch.dgii_qr,
         source_id,
         fill_amount=amount_is_total,
-        rnc_side=other.side,
+        rnc_side=other.qr_side or other.side,
     )
     read_facts = BusinessFacts.model_validate(facts)
     facts = read_facts.model_dump(mode="json")
@@ -870,9 +891,10 @@ def project_read(
         after, document_type, detected, read_purchases, read_total,
         record_qr_checks(
             batch.ecf_checks, batch.dgii_qr, after, read_total,
-            amount_is_total=amount_is_total, rnc_side=other.side,
+            amount_is_total=amount_is_total, rnc_side=other.qr_side or other.side,
         ),
         _due_notice_mark(batch, bill=read.bill, booked_from_bill=read.booked_from_bill),
+        (issuer, buyer),
     )
 
 
@@ -883,26 +905,29 @@ def _read_document_type(
     issuer: Party,
     buyer: Party,
     own: str | None,
+    number: str | None = None,
 ) -> tuple[DocumentType, bool]:
     """The type the upload named wins. A later document on a draft keeps the
-    draft's type. Otherwise the side the Business is on decides, ``issuer``
-    and ``buyer`` as ``_parties`` reads them from ``batch``, by the one rule
-    typed entry follows."""
+    draft's type. Otherwise the fiscal number and the side the Business is on
+    decide, ``issuer`` and ``buyer`` as ``printed_parties`` reads them from
+    ``batch``, by the one rule typed entry follows."""
 
     previous = event.resolution.get("business")
     if draft.document_type is None and previous is not None:
         return previous.get("document_type", "recibo"), previous.get(
             "document_type_detected", False
         )
+    qr = batch.dgii_qr
     document_type, detected = resolved_document_type(
-        draft.document_type, issuer.tax_id, own, buyer_tax_id=buyer.tax_id
+        draft.document_type, issuer_tax_id(qr, issuer.tax_id), own,
+        buyer_tax_id=buyer_tax_id(qr, buyer.tax_id), number=number,
     )
     if detected:
         logger.info(
             "business_document_type_detected type={} issuer_from_qr={}"
             " business_rnc_missing={}",
             document_type,
-            batch.dgii_qr is not None,
+            qr is not None,
             own is None,
         )
     return document_type, detected
@@ -914,25 +939,45 @@ def _printed(value: str | None) -> str | None:
 
 #: The origins of a value the read gave, which a later rule over the read may
 #: replace; any other value a person or a match settled.
-_READ_ORIGINS = (None, "extracted", "qr_decoded")
+READ_ORIGINS = (None, "extracted", "qr_decoded")
 
 
-def _parties(batch: ExtractionBatch) -> tuple[Party, Party]:
-    """The document's issuer and buyer as one stored read gives them, the one
+def _number_fact(facts: BusinessFacts | None) -> Known[str] | None:
+    field = fiscal_value(facts) if facts is not None else None
+    return getattr(facts.fiscal, field) if field is not None else None
+
+
+def saved_number(facts: BusinessFacts | None) -> str | None:
+    """The fiscal number a record holds, as ``fiscal_value`` names it."""
+
+    number = _number_fact(facts)
+    return number.value if number is not None else None
+
+
+def _read_number(batch: ExtractionBatch, held: BusinessFacts | None) -> str | None:
+    """The fiscal number a read goes by: the QR's, else the one a person set
+    on the record, else the one the read found."""
+
+    if batch.dgii_qr is not None:
+        return batch.dgii_qr.encf
+    number = _number_fact(held)
+    if number is not None and number.origin not in READ_ORIGINS:
+        return number.value
+    receipt = batch.receipt
+    found = (receipt.ecf or receipt.ncf) if receipt is not None else None
+    return printed_ncf(found) if found else None
+
+
+def printed_parties(batch: ExtractionBatch) -> tuple[Party, Party]:
+    """The issuer and the buyer one stored read prints, before its QR, the one
     source for a first read and for a type change. The issuer's name is the
-    purchase row's, else the receipt's; each side's RNC is the QR's when it
-    states one, else the one printed, as the record saves it."""
+    purchase row's, else the receipt's."""
 
-    receipt, qr = batch.receipt, batch.dgii_qr
+    receipt = batch.receipt
     return (
-        Party(
-            _issuer_name(batch),
-            issuer_tax_id(qr, printed_tax_id(receipt.rnc) if receipt else None),
-        ),
-        Party(
-            _printed(receipt.buyer_name) if receipt else None,
-            buyer_tax_id(qr, printed_tax_id(receipt.buyer_rnc) if receipt else None),
-        ),
+        Party(_issuer_name(batch), printed_tax_id(receipt.rnc) if receipt else None),
+        Party(_printed(receipt.buyer_name) if receipt else None,
+              printed_tax_id(receipt.buyer_rnc) if receipt else None),
     )
 
 
@@ -954,7 +999,7 @@ def _side_read(receipt: ReceiptDetails | None, side: Side) -> ReceiptDetails | N
 
     if receipt is None or side == "issuer":
         return receipt
-    return receipt.model_copy(update={"rnc": receipt.buyer_rnc})
+    return receipt.model_copy(update={"rnc": receipt.buyer_rnc if side == "buyer" else None})
 
 
 def _retyped_parties(
@@ -962,22 +1007,23 @@ def _retyped_parties(
     event: ImportEvent,
     facts: BusinessFacts,
     document_type: DocumentType,
-) -> BusinessFacts:
-    """A type change names the record's other party again by the read's rule,
-    from the draft's newest stored read: a Venta's client, a receipt's issuer.
+) -> tuple[BusinessFacts, tuple[Party, Party] | None]:
+    """A type change or the first tax id names the record's other party again by
+    the read's rule, from the draft's newest stored read.
     A name or RNC a person gave stays, and so do the parties of a draft no
-    read reaches."""
+    read reaches. Beside the facts, the two parties that read printed."""
 
     from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
 
     stored = dossier.newest_read(tx, event.id, with_receipt=False)
     if stored is None:
-        return facts
+        return facts, None
     source_id, batch = stored[0], ExtractionBatch.model_validate(stored[1])
     receipt, qr = batch.receipt, batch.dgii_qr
-    issuer, buyer = _parties(batch)
+    issuer, buyer = printed_parties(batch)
     other = counterparty(
-        document_type, issuer=issuer, buyer=buyer, business_tax_id=business_tax_id(tx)
+        document_type, issuer=issuer, buyer=buyer, business_tax_id=business_tax_id(tx),
+        number=saved_number(facts), qr=qr,
     )
     read = BusinessFacts().model_dump(mode="json")
     read["counterparty"] = {
@@ -990,12 +1036,12 @@ def _retyped_parties(
     read["fiscal"] = fiscal_facts_from_receipt(
         _side_read(receipt, other.side), source_id=source_id
     ).model_dump(mode="json")
-    read = fill_from_qr(read, qr, source_id, fill_amount=False, rnc_side=other.side)
+    read = fill_from_qr(read, qr, source_id, fill_amount=False, rnc_side=other.qr_side or other.side)
     data = facts.model_dump(mode="json")
-    if data["counterparty"].get("origin") in _READ_ORIGINS:
+    if data["counterparty"].get("origin") in READ_ORIGINS:
         data["counterparty"] = read["counterparty"]
     fiscal = data["fiscal"]
-    if fiscal is not None and fiscal["rnc"].get("origin") in _READ_ORIGINS:
+    if fiscal is not None and fiscal["rnc"].get("origin") in READ_ORIGINS:
         fiscal["rnc"] = read["fiscal"]["rnc"]
     logger.info(
         "business_retype_counterparty draft_id={} type={} side={}",
@@ -1003,7 +1049,11 @@ def _retyped_parties(
         document_type,
         other.side,
     )
-    return BusinessFacts.model_validate(data)
+    return BusinessFacts.model_validate(data), (issuer, buyer)
+
+
+def _party_values(facts: BusinessFacts) -> tuple[str | None, str | None]:
+    return facts.counterparty.value, facts.fiscal and facts.fiscal.rnc.value
 
 
 def business_tax_id(tx: ActionTransaction) -> str | None:

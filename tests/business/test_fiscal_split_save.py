@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from argus.api.app_setup import http_exception_handler
 from argus.api.business_drafts import require_drafts
-from argus.api.dependencies import request_id_middleware
+from argus.api.dependencies import RequestIdMiddleware
 from argus.api.routers.business_drafts import router
 from argus.domain.business.actions import BusinessActions
 from argus.domain.business.actions.amounts_preview import preview_amounts
@@ -93,7 +93,7 @@ def review_route(tx, event, body):
     service.dossier = lambda *_: projected(tx, event)
     app = FastAPI()
 
-    app.middleware("http")(request_id_middleware)
+    app.add_middleware(RequestIdMiddleware)
     app.add_exception_handler(HTTPException, http_exception_handler)
     app.include_router(router)
     app.dependency_overrides[require_drafts] = lambda: SimpleNamespace(for_draft=lambda _: tx.context, service=service)

@@ -8,13 +8,14 @@ from pydantic import Field, model_validator
 
 from argus.domain.business.accepted_dates import DueDate, PastBusinessDate
 from argus.domain.business.fiscal_sandbox.contracts import FiscalOperation, Strict
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 
 Currency = Literal["DOP", "USD", "EUR"]
 
 
 class CustomerInput(Strict):
     name: str = Field(default="", max_length=200)
-    email: str = Field(default="", max_length=254)
+    email: str = Field(default="", max_length=MAX_EMAIL_LENGTH)
     tax_id: str = Field(default="", max_length=32)
     address: str = Field(default="", max_length=500)
     phone: str = Field(default="", max_length=40)
@@ -49,13 +50,13 @@ class InvoiceItem(Strict):
 
 
 class DeliveryPreparation(Strict):
-    to: str = Field(default="", max_length=254)
+    to: str = Field(default="", max_length=MAX_EMAIL_LENGTH)
     cc: tuple[str, ...] = Field(default=(), max_length=5)
     message: str = Field(default="", max_length=500)
 
     @model_validator(mode="after")
     def bounded_recipients(self) -> DeliveryPreparation:
-        if any(len(value) > 254 for value in self.cc):
+        if any(len(value) > MAX_EMAIL_LENGTH for value in self.cc):
             raise ValueError("invoice_recipient_length")
         return self
 

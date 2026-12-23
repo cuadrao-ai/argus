@@ -9,11 +9,12 @@ from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
+from argus.api.body_limits import body_limit, read_body
 from argus.api.business import (
     BusinessContext,
     manager_only,
@@ -40,6 +41,7 @@ from argus.domain.business.bandeja_group import email_group
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.sent_by import email_sender
 from argus.domain.business.space_name import MAX_NAME_LENGTH
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 from argus.domain.ingestion.email_intake.addressing import AliasTaken
 from argus.domain.ingestion.email_intake.alias import (
     ALIAS_UNAVAILABLE,
@@ -110,7 +112,7 @@ def _problem(request: Request, status: int, code: str, detail: str, context=None
     )
 
 
-@webhook_router.post("", status_code=202)
+@webhook_router.post("", status_code=202, max_body_size=body_limit(MAX_WEBHOOK_BYTES))
 async def receive(
     request: Request,
     runtime: Annotated[EmailCapture, Depends(require_email_receiving)],
@@ -118,19 +120,18 @@ async def receive(
     """Signature checked over the raw bytes before parsing. 202 means the event
     is a durable row; the worker fetches the message later."""
 
-    body = bytearray()
-    async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body) > MAX_WEBHOOK_BYTES:
-            raise _problem(
-                request,
-                413,
-                "email_webhook_too_large",
-                "Webhook body is larger than allowed.",
-            )
+    def refusal() -> HTTPException:
+        return _problem(
+            request,
+            413,
+            "email_webhook_too_large",
+            "Webhook body is larger than allowed.",
+        )
+
+    body = await read_body(request, MAX_WEBHOOK_BYTES, refusal)
     try:
         verify_webhook(
-            bytes(body),
+            body,
             request.headers,
             EmailIntakeSettings().webhook_secret.get_secret_value(),
             time.time(),
@@ -146,7 +147,10 @@ async def receive(
         event = ReceivedEvent.model_validate(raw)
         recipients = tuple(sorted({address.strip().lower() for address in event.data.to}))
         if any(
-            not address or len(address) > 254 or "\n" in address or "\r" in address
+            not address
+            or len(address) > MAX_EMAIL_LENGTH
+            or "\n" in address
+            or "\r" in address
             for address in recipients
         ):
             raise ValueError
@@ -228,7 +232,7 @@ class AliasBody(BaseModel):
 class SenderBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
     kind: Literal["address", "domain"]
-    value: str = Field(min_length=3, max_length=254)
+    value: str = Field(min_length=3, max_length=MAX_EMAIL_LENGTH)
     status: Literal["authorized", "blocked"]
 
 

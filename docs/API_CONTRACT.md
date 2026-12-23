@@ -126,7 +126,8 @@ Timezone: UTC server-side
 
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
-- `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
+- `Server-Timing`: On every response except `GET /health` and POST requests to `/auth/signup`,
+  `/auth/signup/confirm`, `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing else:
   `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
   ran; `app` is the time to the response headers minus `auth`.
   `db-connect` is the time the request waited while the connection it received was opening.
@@ -147,7 +148,10 @@ A cookie-authenticated request with no access cookie or an expired access token
 renews through Supabase using its refresh cookie. Both cookies are replaced;
 the refresh cookie receives a new 30-day lifetime. The renewed access token
 passes the live-session and account-access checks. Invalid, revoked or
-mismatched refresh credentials fail closed.
+mismatched refresh credentials fail closed. Renewal and logout share the
+same bounded, process-local memory of refused refresh credentials for ten
+minutes. Only the provider's definitive refresh refusals are remembered;
+temporary failure and rate limiting do not change later attempts.
 Bearer requests keep their existing behavior and never use browser refresh
 cookies. The API retains no per-user Supabase session between requests.
 
@@ -253,6 +257,20 @@ Errors follow RFC 9457 Problem Details.
 - **503 Service Unavailable**: A required fail-closed dependency is temporarily unavailable
 - **500 Server Error**: Unexpected failure
 - **503 Service Unavailable**: Temporary server capacity or required dependency unavailable
+
+A `422` `validation_error` lists each refused field in `context.errors[]`, with
+`loc`, `type`, `msg` and, when a rule has details, `ctx`. It leaves out `input`,
+the submitted value.
+
+An email address holds at most 254 characters on every request. A longer one
+returns `422` `validation_error`.
+
+A request body holds at most 1 MiB, unless its endpoint names its own size. A
+larger one returns `413` `http_error`. An endpoint with its own size returns the
+code its section names. An endpoint that takes no body refuses a larger declared
+length before it acts, and ignores a body sent without one. Send a JSON body with
+`Content-Type: application/json`; without a content type it returns `422`
+`validation_error`.
 
 ## Display Date Conventions
 
@@ -369,7 +387,7 @@ command also reads this projection before writing and retains its existing
 
 `POST /api/v1/me/apple-name` accepts only `{ "display_name": "María 李" }`.
 It trims surrounding whitespace, preserves Unicode and interior spelling, and
-rejects blank or more than 200 characters with 422. It returns the existing
+shortens a longer name to 60 characters. A blank name returns 422. It returns the existing
 canonical `UserResponse`, including the current owner-scoped `apple_identity`
 projection and when a retry preserves an existing name.
 The text is user-supplied account presentation, not verified legal identity.
@@ -442,6 +460,15 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   other Admin, and those invitations die with the Admin's role. With the switch off, no account is
   admitted only by a Business, and these routes add no check.
 - `POST /auth/signup` must apply that gate before calling Supabase Auth signup, so denied emails do not create auth users or profiles.
+- `POST /auth/signup/confirm` accepts email, code and password, checks the same
+  admission gate and browser origin, and has its own eight-attempt limit per
+  email and address in ten minutes. An empty password or more than 72 UTF-8
+  bytes returns 422 without consuming the code. A successful signup code
+  confirmation saves the submitted password and returns a fresh session with
+  the login cookies. Refused codes and admission return 400 `otp_expired`;
+  rate limits return 429 `too_many_requests`; temporarily unavailable
+  confirmation returns 503 `otp_transient`. The signup, resend and link flows
+  otherwise stay unchanged.
 - `POST /auth/login` must also apply it before creating a browser session, so denied emails cannot enter the app.
 - Authenticated API requests must also reject users the gate denies, so an existing session cannot keep using access the gate would no longer grant.
 - `POST /api/v1/auth/access-requests` is public and sessionless. It accepts
@@ -673,7 +700,6 @@ Create account.
   "captcha_token": "bounded-turnstile-token",
   "age_confirmed_at": "2026-10-17T12:00:00Z",
   "display_name": "Alex",
-  "username": "alex",
   "language": "es-419"
 }
 ```
@@ -685,6 +711,8 @@ Create account.
   or persists it.
 
 **Language persistence:**
+- The supplied display name is trimmed and shortened to 60 characters for new
+  profiles; blank names are empty. A longer saved name remains unchanged.
 - The private-alpha web client sends its selected `language` (`en` or `es-419`)
   in this request. The server validates it and derives `locale` (`en-US` or
   `es-419`); signup does not trust a separate client-supplied locale.
@@ -698,12 +726,12 @@ Create account.
 **Response:**
 ```json
 {
-  "user": {},
+  "user": null,
   "session": null
 }
 ```
 
-`session` is an auth-session object when signup immediately establishes a
+`user` is always null for signup. `session` is an auth-session object when signup immediately establishes a
 session. It is `null` when email confirmation is required; the client must show
 the existing localized check-your-email state and must not redirect into the app.
 
@@ -714,18 +742,13 @@ not be able to tell a denied email from a listed email that failed provider
 signup. Denial means an explicitly disabled row while the public gate is open,
 and an unlisted email as well when it is closed.
 
-When an optional username is supplied, the server trims and case-folds it and
-serializes same-email and same-username signup attempts before checking profile
-availability and creating the Auth user. A pre-provider username conflict uses
-the same generic `400 auth_signup_failed` response, so it cannot distinguish
-allowlisted emails from unlisted, requested, or disabled ones. The Auth provider
-and profile write are not called for that conflict. If the Auth email already
-exists, Argus preserves Supabase's public duplicate-signup response instead of
-letting the username check reveal that account. An obfuscated response with an
-empty identity list never creates a profile. After that response is sent, the
-server emails the existing address at most once per clock hour, in the request
-`language`, with a link to sign in. The response body, status and headers do
-not change, and a failed send is logged without the address.
+A legacy signup request's username is ignored. The profile's saved username is
+unchanged. When signup needs email confirmation, the response is always
+`{"user": null, "session": null}`, including an email cooldown. An existing
+account's empty identity list never creates a profile. After that response is
+sent, the server emails the existing address at most once per clock hour, in
+the request language, with a link to sign in. A failed send is logged without
+the address.
 
 ```json
 {
@@ -993,6 +1016,9 @@ Update profile preferences. Partial update semantics are supported.
   only onboarding field the server still writes, and clients cannot send it.
   The Business web shows an account language only once it is confirmed; until
   then it shows Spanish, or the language this device last showed.
+- `display_name` is bounded at 60 characters after trimming. Longer values return
+  422; blank values clear the name. Longer names already saved still load, and
+  unrelated patches do not change them.
 - `preferred_name` is bounded at 40 characters; longer values return 422. An
   empty or whitespace-only value clears it rather than storing a blank name.
   Omitting it leaves it untouched, so editing another preference cannot wipe it.
@@ -1276,8 +1302,8 @@ field is absent, it sends the original. The API validates the bytes it receives.
 
 ## `PUT /me/photo`
 
-Replace the person's profile photo. The body is the picture bytes: JPEG, PNG,
-WebP, HEIC or HEIF (case-insensitive), at most 10 MiB and 25 million pixels.
+Replace the person's profile photo. The body is the picture bytes: JPEG, PNG or
+WebP (case-insensitive), at most 10 MiB and 25 million pixels.
 Provide an optional `crop` query parameter as a JSON object with
 `{mode, zoom, x, y}`; when omitted the server uses a centered fill. The server
 requires one still image of at least 64 pixels on each side, applies orientation
@@ -1288,7 +1314,10 @@ The reply stays the `GET /me` document with the fresh `photo_url` and
 `undecodable`, `too_small`, `animated`, `too_many_pixels` or `invalid_crop`),
 or 503 `profile_images_unavailable` or `profile_image_storage_unavailable`.
 An API process converts at most two pictures at once; a picture that waits
-more than 2 s for a slot also answers 503 `profile_image_storage_unavailable`.
+more than 2 s for a conversion slot also answers 503 `profile_image_storage_unavailable`.
+Each person may have one logo or profile photo upload in flight at a time in
+the process; a concurrent upload answers 429 `too_many_requests` with
+`Retry-After: 2`.
 
 ## `DELETE /me/photo`
 
@@ -1697,7 +1726,7 @@ Santo Domingo day while intake is ready. `CUADRAO_WHATSAPP_HELD_READS_PER_DAY`
 defaults to 100. W8 adds no held-file endpoint or webhook caller.
 
 The reader saves the printed buyer's RNC and name. Business uses them to type
-the draft and name a sale's client. The printed issue date is retained as
+the draft and name a sale's client, or the seller on a B11 or E41. The printed issue date is retained as
 evidence. The dossier offers printed Forma de pago, Tipo de gasto
 and the reader's purchase kind through `declaration_suggestions`, as described
 in the Business receipt contract.
@@ -2213,6 +2242,7 @@ A receipt is `listo` only when the server confirms all of these, in this order:
 | The read finished | `reading` while a read runs or will run; `not_read` for a saved receipt nobody read; `attention`'s own word (such as `unreadable` or `ai_unavailable`) for a failed read; `check_details` for a read that left an issue, a receipt on several drafts, or a draft with several attachments |
 | One purchase | `several_purchases`, `no_purchase_found` |
 | No duplicate | `duplicate`, for a possible repeat no person settled, or another open, accepting or accepted purchase with the same supplier RNC and comprobante |
+| This Business is on its side of the document (`document_type.side_problem`): the buyer of a `recibo`, the issuer of a `venta`, and the issuer of a `recibo` on a code the buyer issues (B11, B13, B17, E41, E43, E47) | At most one of five. `made_out_to_other`: a `recibo` that names another buyer. `issued_by_other`: a `venta`, or a `recibo` on one of those codes, that names another issuer. `looks_like_sale`: a `recibo` this Business issued. `looks_like_purchase`: a `venta` that names this Business as the buyer. `purchase_only_number`: a `venta` on one of those codes. The QR or the printed text is enough to place this Business on a side. No reason when that side is missing, when its number fails its check digit or is a misread of the Business's own printed number (`fiscal_identity.misread_of`; never a number from the QR), when the Business has no number, or when the draft kept no printed parties; `purchase_only_number` needs none of them |
 | Not a credit note | `credit_note` for a refund or a B04 or E34 number |
 | The other party, date, total and currency | `missing_merchant` for a purchase with no supplier, `missing_client` for a sale with no client, `missing_date`, `missing_amount`, `missing_currency`. A sale on a consumer-final comprobante (B02 or E32, `fiscal_identity.consumer_final`) under the DGII limit names no client and is not held for one; from the limit up it is held like any other sale, by the rule the 607 export applies (`fiscal_identity.client_required`) |
 | An issue date whose year is likely | `check_details`, for a year to check: the reader wrote the date (origin `extracted`) and its year is not the upload year |
@@ -2228,7 +2258,7 @@ The upload year is the year, on the Business calendar (America/Santo_Domingo), w
 
 `BusinessDossier` carries the same standing for its one record. `bandeja_group: {group, reason, label}` holds the three values the rule above gives the row of a receipt linked to this draft alone; the dossier's own `draft_id` and `version` name the record. An `accepted` record has a null `group` and `reason` and the `label` `accepted`. A record being approved is `listo` with `ready`, a deleted record is `eliminados` with a null `label`, and a record whose receipt is being read is `reading`. `listo_gaps` lists each distinct reason once, in the rule's order, when `group` is `attention`, and is empty for every other record. A record in attention that no row of the rule finds, such as one whose read failed, has its `reason` as its one gap. `confirmable` lists the subset the person may accept over, in that same order, as defined by `bandeja_group.RULE`. A gap whose blocker is present is never in it: `duplicate` is confirmable for a comprobante only open records repeat, and never once a record with that comprobante is recorded (accepting, accepted, or deleted and still restorable) or while a possible repeat no person settled stands. For a record in attention, `reason` is always one of its gaps: it is the first gap, except that a possible repeat no person settled shows `duplicate` before an earlier gap, as the list does. `approval_available` is true exactly when the rule admits an accept now: the record is open and `listo` or in `attention`, the caller holds `approve`, no read runs or waits on a joined file, and every gap is confirmable. A write-time check that always refuses the record is a gap the rule holds, so none of them refuses an accept the dossier offers: a comprobante already recorded is `duplicate`, and an account approval cannot record on is `blocked`. A refund that names no original purchase, and what the money write checks as it records, such as an account's balance, can still refuse an offered accept. `bandeja_group.group_of`, `listo_gaps` and `confirmable_gaps` own the standing and gaps, the dossier's `approval_available` applies `bandeja_group.refusing` to them, the approve route reads those same fields, and the web renders them without a rule of its own. Each of the dossier's `blockers` stands behind a Listos gap.
 
-The dossier's `missing` lists the accepted record's Registros reason codes in the order returned by `readiness()`. A draft or a complete record has an empty list. For each code in `missing` or `listo_gaps`, `reasons[code]` gives the registry's `field` (null when there is no single field to fix) and `words` (the locale key).
+The dossier's `missing` lists the accepted record's Registros reason codes in the order returned by `readiness()`. A draft or a complete record has an empty list. For each code in `missing` or `listo_gaps`, `reasons[code]` gives the registry's `field` (null when there is no single field to fix) and `words` (the locale key). `made_out_to_other` and `issued_by_other` also carry `party: {name, tax_id}`, who the document names in this Business's place. The name and the number are one party's: `name` is null when the read printed none, or printed it beside another number. On a code its buyer issues, a name printed with no number is null too.
 
 `BusinessDossier.rnc_registry_status` is what the DGII register says of the supplier RNC or cédula the record holds. The dossier uses one answer from `DgiiRncRegistry.read` for both the status and the check-digit flag. A listed number clears the flag. SQL verification gives an active number the status `verificado`. For other listed numbers, `RncRecord.mapped` returns `suspendido`, `dado_de_baja`, `cese_temporal`, `anulado`, `rechazado`, or `desconocido` when the publisher text has no matching status. `not_found` is a number the loaded register does not list; it is never `desconocido`. The field is null when the record holds no RNC or no register is loaded, so the web then shows no register status. The three fields are excluded from the model-facing dossier.
 
@@ -2245,6 +2275,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 | `several_purchases` | yes | The person chose the purchase this record is, and settles the rest after it is recorded |
 | `no_purchase_found` | no | The record has no amount |
 | `duplicate` | yes, while only open records repeat its comprobante and no possible repeat no person settled stands | Another open record holds the same comprobante, and the first accept records it. Once a record with that comprobante is recorded (accepting, accepted, or deleted and still restorable), the gap is held, and an accept is refused with `duplicate_comprobante` and the record's id. A possible repeat no person settled holds the gap: it is never confirmable until a person settles it in Comparar |
+| `made_out_to_other`, `issued_by_other`, `looks_like_sale`, `looks_like_purchase`, `purchase_only_number` | yes | The person knows the document. The record goes to Registros, and the export's own checks decide the rest |
 | `credit_note` | yes | A credit note is never Listos by its kind, and a person records it alone |
 | `missing_date`, `missing_amount`, `missing_currency` | no | The money record cannot be written without them |
 | `sin_comprobante` | yes | A person stated there is no comprobante, and the DGII packet leaves the record out |
@@ -3059,7 +3090,7 @@ approval with the activity ID named by the applied or replayed action result.
 Replaying an old approval returns 409 `stale_version` if its recorded activity
 is absent or different, including while the accepted record is in Eliminados.
 
-`GET /business/exports?start=YYYY-MM-DD&end=YYYY-MM-DD&draft_id=<optional UUID>` returns a no-store `application/zip` containing `records.csv`, `records.xlsx`, `unresolved.csv`, original non-image attachments and rebuilt image JPEGs under the existing `originals/` archive folder and `manifest.json`. Dates are required and inclusive, covering 1–366 days. The optional canonical draft anchor selects its Business through existing `context_for_draft` and the actual caller's live named export permission; absent anchor selects only the authenticated owner's existing Business. There is no space bootstrap, guessed accountant destination or caller authority. Missing/foreign/inaccessible anchors return 404 `business_record_not_found`; no own Business returns 404 `business_space_missing`; existing capability/availability refusals are preserved. Invalid ranges return 422 and bounded collection/archive overflow returns 413 with the specific export code. A single authorized canonical snapshot supplies current recorded money, exact funding/source links and separately labeled unresolved/undated drafts. Image copies are built lazily outside snapshot locks. Source reads and final response release recheck the same grant and source identity, with existing grant/Business/source locks; authorization failure aborts the response. Missing downloadable copies and source links are explicit in the manifest and never counted as complete evidence. Unresolved or undated drafts never contribute to recorded-money totals. Amount/kind/date/account/category/receipt facts are not invented or converted, and the export writes no ledger, draft or permission. `records.csv` and the first `records.xlsx` sheet hold one row per recorded activity with the columns `Fecha`, `Proveedor`, `RNC`, `NCF`, `Tipo de gasto`, `Forma de pago`, `Subtotal`, `ITBIS`, `Total`, `Moneda`, `Estado`, `Pago`, in that order. The supplier and fiscal facts come from the latest accepted correction or the original approved revision, the expense type and payment form from its 606 declaration (a suggested type stays empty), `Subtotal` is the total less a known ITBIS, and `Estado` is the activity's DGII reconciliation disposition. `Pago` is the stored settlement status of a recorded income or expense (`pendiente`, `pagado` or `cobrado`, the same words month close and bank matching write): `pendiente` until a settlement or a confirmed bank match stores one, and empty for a transfer. The second sheet keeps the internal ids and canonical fields without the note, the third the unresolved drafts; `manifest.json` `records` keeps the canonical rows. A record that carries the owner's Personal mark (`business_share` none, stated by a person) is not a business row: it leaves `records.csv` and the first sheet and is listed in `personal.csv` and the fourth sheet `Personal` with the columns `Registro`, `Fecha`, `Total`, `Moneda`, `Originales` (the `originals/` paths of its included sources). Its originals stay under `originals/`, its canonical row stays in the second sheet and in `manifest.json` `records` with `personal` `yes`, and `manifest.json` `files` hashes `personal.csv`. In the DGII summary such a record has disposition `excluded` with reason `personal` unless it is a purchase the accountant answered `include_606` yes, the same rule month close applies; that answer also puts the purchase back among the business rows of `records.csv` and the first sheet, while a personal sale stays out whatever the answer. The mark and the 606 answer are read from the draft as it stands when the package is built, not from the approved revision: both change after approval, and month close, Registros and this package read them from the same place, so one mark moves the record on every surface at once. `Content-Disposition`, exposed to the web origin, carries an ASCII `filename` and a UTF-8 `filename*`. The name comes from the same builder as the Registros export file name, with no purpose word. It holds the Business name, its RNC or cédula digits when it has one, the period in that export's format, and the snapshot time in `America/Santo_Domingo`, as in `Café Unión - 132764196 - 2025-01 a 2025-12 - 2026-12-15 1030.zip`. An unnamed Business uses the localized default. `Accept-Language` selects English (`en`) or Spanish (`es-419`, the default) for that default and the period word. The period keeps the windows of one close apart when they download in the same minute. The web saves the file under this name and never composes one.
+`GET /business/exports?start=YYYY-MM-DD&end=YYYY-MM-DD&draft_id=<optional UUID>` returns a no-store `application/zip` containing `records.csv`, `records.xlsx`, `unresolved.csv`, original non-image attachments and rebuilt image JPEGs under the existing `originals/` archive folder and `manifest.json`. Dates are required and inclusive, covering 1–366 days. The optional canonical draft anchor selects its Business through existing `context_for_draft` and the actual caller's live named export permission; absent anchor selects only the authenticated owner's existing Business. There is no space bootstrap, guessed accountant destination or caller authority. Missing/foreign/inaccessible anchors return 404 `business_record_not_found`; no own Business returns 404 `business_space_missing`; existing capability/availability refusals are preserved. Invalid ranges return 422 and bounded collection/archive overflow returns 413 with the specific export code. A single authorized canonical snapshot supplies current recorded money, exact funding/source links and separately labeled unresolved/undated drafts. Image copies are built lazily and originals are downloaded before the locked snapshot. The snapshot rechecks the grant, source identity, recorded revisions and the live Personal and 606 answers before using the prepared bytes; one refresh of the snapshot reuses originals whose pointers still match. A second change answers 409 `stale_version`. A source collection over the limit is refused before downloads. The ZIP is built after the transaction, and a final grant check precedes release. Authorization failure aborts the response. One package per person and two per process may build concurrently; otherwise 429 `too_many_requests` carries `Retry-After: 5`. A known size over the remaining source budget skips that original while later smaller sources may still fit. Missing downloadable copies and source links are explicit in the manifest and never counted as complete evidence. Unresolved or undated drafts never contribute to recorded-money totals. Amount/kind/date/account/category/receipt facts are not invented or converted, and the export writes no ledger, draft or permission. `records.csv` and the first `records.xlsx` sheet hold one row per recorded activity with the columns `Fecha`, `Proveedor`, `RNC`, `NCF`, `Tipo de gasto`, `Forma de pago`, `Subtotal`, `ITBIS`, `Total`, `Moneda`, `Estado`, `Pago`, in that order. The supplier and fiscal facts come from the latest accepted correction or the original approved revision, the expense type and payment form from its 606 declaration (a suggested type stays empty), `Subtotal` is the total less a known ITBIS, and `Estado` is the activity's DGII reconciliation disposition. `Pago` is the stored settlement status of a recorded income or expense (`pendiente`, `pagado` or `cobrado`, the same words month close and bank matching write): `pendiente` until a settlement or a confirmed bank match stores one, and empty for a transfer. The second sheet keeps the internal ids and canonical fields without the note, the third the unresolved drafts; `manifest.json` `records` keeps the canonical rows. A record that carries the owner's Personal mark (`business_share` none, stated by a person) is not a business row: it leaves `records.csv` and the first sheet and is listed in `personal.csv` and the fourth sheet `Personal` with the columns `Registro`, `Fecha`, `Total`, `Moneda`, `Originales` (the `originals/` paths of its included sources). Its originals stay under `originals/`, its canonical row stays in the second sheet and in `manifest.json` `records` with `personal` `yes`, and `manifest.json` `files` hashes `personal.csv`. In the DGII summary such a record has disposition `excluded` with reason `personal` unless it is a purchase the accountant answered `include_606` yes, the same rule month close applies; that answer also puts the purchase back among the business rows of `records.csv` and the first sheet, while a personal sale stays out whatever the answer. The mark and the 606 answer are read from the draft as it stands when the package is built, not from the approved revision: both change after approval, and month close, Registros and this package read them from the same place, so one mark moves the record on every surface at once. `Content-Disposition`, exposed to the web origin, carries an ASCII `filename` and a UTF-8 `filename*`. The name comes from the same builder as the Registros export file name, with no purpose word. It holds the Business name, its RNC or cédula digits when it has one, the period in that export's format, and the snapshot time in `America/Santo_Domingo`, as in `Café Unión - 132764196 - 2025-01 a 2025-12 - 2026-12-15 1030.zip`. An unnamed Business uses the localized default. `Accept-Language` selects English (`en`) or Spanish (`es-419`, the default) for that default and the period word. The period keeps the windows of one close apart when they download in the same minute. The web saves the file under this name and never composes one.
 
 **DGII summary in the package.** The ZIP carries no DGII file: no 606 or 607
 TXT, no DGII workbook and no `dgii/` entry. The one DGII output is the Registros
@@ -3775,11 +3806,16 @@ the saved profile and does not write again. The first tax id a Business saves
 (none stored before) types its open drafts once more by the read's rule: a `recibo`
 the read chose whose issuer RNC is that tax id becomes a `venta` with
 `document_type_detected` true, in one revision that names its client as a type
-change in review does. A type a person named, an approved
-record and a draft with another issuer stay as they are. The answer is the profile plus
+change in review does. A comprobante its buyer issues (B11, B13, B17, E41, E43 or E47)
+stays a `recibo`, and a B11 or E41 whose read put that tax id as its supplier names its
+seller in one revision. A type or a value a person gave, an approved
+record and a draft with another issuer stay as they are, and a draft whose parties would
+not change gets no revision. The issuer is the one the draft's read printed, whatever RNC
+a person wrote since. The answer is the profile plus
 `retyped_drafts`, the number of drafts that save moved to `venta`: zero for every save
-but that first one, and the same number when the key is replayed. Each moved draft's
-`history` entry carries `reason: "business_rnc_set"`; every other entry carries
+but that first one, and the same number when the key is replayed. A B11 or E41 that names
+its seller is not counted. The `history` entry of each revision that save wrote carries
+`reason: "business_rnc_set"`; every other entry carries
 `reason: null`. The server stores the reason on the revision and the count on the
 save's action receipt, so the web shows the note and the count and never infers
 them from the actor or the facts. A change from one tax id to another types no existing draft
@@ -4082,8 +4118,8 @@ person starts their space, every route below except POST `/space` answers 404
   size. The hints are for transport only; without them the picker sends the
   original. They do not replace server-side validation.
 - POST `/api/v1/business/spaces/{space_id}/appearance/assets` requires current
-  `manage` and `Idempotency-Key`. Send the picture bytes (JPEG, PNG, WebP, HEIC
-  or HEIF; at most 10 MiB and 25 million pixels) and both query parameters:
+  `manage` and `Idempotency-Key`. Send the picture bytes (JPEG, PNG or WebP;
+  at most 10 MiB and 25 million pixels) and both query parameters:
   `expected_revision` and `crop` (JSON as above). The request saves the image
   and its crop and answers with the current Business profile. A stale revision
   answers 409 `business_workspace_stale` without changing the saved appearance.
@@ -4387,9 +4423,14 @@ person starts their space, every route below except POST `/space` answers 404
     carries no token; the server still checks the recipient on acceptance.
     Known rejection can retry;
     timeout, crash or unknown send outcome cannot automatically retry. A durable
-    send claim precedes transport. This avoids automatic duplicates after an
-    uncertain result but may conservatively leave an unsent message uncertain;
-    it is not an exactly-once delivery guarantee. Reads never send email.
+    send claim precedes transport. A concurrent replay of a sending invite
+    returns uncertain without another send. Transport does not hold a database
+    connection; revocation can finish before transport does, and the revoked
+    invitation cannot be accepted. Only the latest send of a nonterminal invite
+    updates delivery state.
+    This avoids automatic duplicates after an uncertain result but may
+    conservatively leave an unsent message uncertain; it is not an exactly-once
+    delivery guarantee. Reads never send email.
   - PATCH `/api/v1/business/access/grants/{id}` takes `{role}`. For a live member,
     the command updates the grant's `business_role` immediately and returns the
     updated access list. It creates no invitation or bell notice. An Owner or
@@ -4534,8 +4575,10 @@ accept path recorded.
   transparency is kept) and answers `{id, name, logo_url}` for the Business in
   scope, `name` null while it keeps a default name; DELETE `/api/v1/business/logo` removes it (204, also when absent).
   Both take the grant header like every Business route and are allowed to the
-  owner and to a member whose live grant holds `prepare` (Editar); otherwise
-  403 `business_permission_denied`. Picture errors are those of `PUT /me/photo`.
+  owner and to a member whose live grant holds `manage`; otherwise
+  403 `business_permission_denied`. Picture errors are those of `PUT /me/photo`,
+  including the shared per-person upload slot. The logo conversion runs before
+  the write transaction, which checks the live management permission again.
 - POST `/api/v1/business/accounts` (`Idempotency-Key` required) takes
   `{nickname, type, currency}` and answers 201, or 200 with the same account on
   an exact replay.
@@ -4555,12 +4598,20 @@ accept path recorded.
   `422` `document_type_invalid`. Absent, the read sets the type: `venta` when
   the issuer RNC (the DGII QR's `RncEmisor` when the document carries one, else
   the RNC the read found) equals the Business's own tax id from the fiscal
-  profile after both are reduced to digits, else `recibo`. The buyer RNC (the
+  profile after both are reduced to digits, else `recibo`. A fiscal number of
+  a type its buyer issues (B11, B13, B17, E41, E43 or E47) is a `recibo` the
+  read chose, whichever side the Business is on. That number is the QR's e-NCF,
+  else the one a person set on the record, else the one the read found. The buyer RNC (the
   DGII QR's `RncComprador` when it carries one, else the buyer RNC the read
   found) equal to the Business's own tax id is a `recibo` the read chose, with
   or without an issuer RNC. The record's counterparty is the side that is not
   the Business: on a `recibo` the issuer's printed name and RNC, on a `venta`
-  the buyer's printed name and RNC. A `venta` never takes the Business's own
+  the buyer's printed name and RNC. The Business issues a B11 or an E41, so
+  there it is the seller, on whichever side the read found it: the RNC the QR
+  states for the seller, with the name printed beside that RNC, else the name
+  on the one printed side that is not the Business, else no name. With no such
+  RNC in a QR, both come from that printed side, or from the issuer when the
+  print shows the Business on neither side. A `venta` never takes the Business's own
   name or RNC as its client: with no buyer printed, or a buyer that carries
   the Business's own tax id, `counterparty` and `fiscal.rnc` are unknown, and
   a buyer RNC with no printed name leaves `counterparty` unknown. The draft records
@@ -4963,7 +5014,7 @@ accept path recorded.
   capped at 2048 characters and each query value at 64. Two rows join
   `ecf_checks.checks`: `qr_present` (verified when a DGII QR
   was decoded, else `not_checked` `no_qr`) and `qr_matches_read` (issuer RNC,
-  or on a Venta the buyer RNC,
+  or the buyer RNC on a Venta and on a B11 or E41 the Business issued,
   e-NCF, total and issue date from the QR against what the record holds after
   the merge below, field by field and only where both exist; a fact the QR
   itself gave is not compared; for a read with several purchases the total is
@@ -4975,7 +5026,8 @@ accept path recorded.
   with a QR and no XML gets a verification of its own with those rows and
   `dgii_accepted` `network_not_in_tier_a`. In the typed merge step after decode
   and read the QR wins over the reader: its e-NCF, its issue date, its issuer
-  RNC (on a Venta its buyer RNC, the client's) and its total (only for a
+  RNC (on a Venta its buyer RNC, the client's, and on a B11 or E41 the Business
+  issued its buyer RNC, the seller's) and its total (only for a
   read with at most one purchase) replace a value the reader found or left
   unknown, with origin `qr_decoded` and the attachment as source. A reader's
   value that agrees stays `extracted`. A value with any other origin is never

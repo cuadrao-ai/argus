@@ -7,13 +7,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, get_args
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from argus.domain.business.contracts.facts import BusinessResolution, legacy_projection
+from argus.domain.calendar_date import calendar_date
 from argus.domain.ingestion.connections import (
     LIVE,
     ConnectionNotFound,
@@ -436,7 +437,7 @@ def _clean_resolution(changes: dict[str, Any]) -> dict[str, Any]:
         cleaned["currency"] = code
     if cleaned.get("occurred_on") is not None:
         try:
-            cleaned["occurred_on"] = date.fromisoformat(
+            cleaned["occurred_on"] = calendar_date(
                 str(cleaned["occurred_on"])
             ).isoformat()
         except ValueError:

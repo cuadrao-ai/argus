@@ -198,6 +198,7 @@ PINNED: dict[str, str] = {
     "fiscal_payload_changed": "fiscal sandbox store: no web words yet",
     "held_message_unavailable": "document service: no web words yet",
     "held_read_charge_missing": "document service: no web words yet",
+    "http_error": "the generic refusal: two readers only tell it from a named code",
     "idempotency_conflict": "decided in business-reporting-wire.ts, business.dossier.blocker.{code}",
     "idempotency_key_invalid": "action plans: no web words yet",
     "idempotency_key_required": "bank statement upload: no web words yet",

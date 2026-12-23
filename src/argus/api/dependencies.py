@@ -6,8 +6,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from loguru import logger
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from argus.api import state as api_state
 from argus.api.account_access import (
@@ -16,6 +18,7 @@ from argus.api.account_access import (
     registered_account_context,
     store_account_context,
 )
+from argus.api.body_limits import TOO_LARGE, is_framework_refusal
 from argus.api.browser_cookies import set_browser_cookie
 from argus.api.browser_session import REFRESH_COOKIE_MAX_AGE, renew_browser_token
 from argus.api.request_identity import (
@@ -97,6 +100,8 @@ def validation_problem_body(
                 {
                     str(key): _json_safe_validation_error(value)
                     for key, value in error.items()
+                    # `input` holds the submitted value, so the answer leaves it out.
+                    if key != "input"
                 }
                 for error in errors
             ]
@@ -104,45 +109,98 @@ def validation_problem_body(
     }
 
 
-async def request_id_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
-    request_id = (
-        getattr(request.state, "request_id", None)
-        or request.headers.get("x-request-id")
-        or api_state.store.new_id()
+def http_error_body(request: Request, status: int, detail: object) -> dict[str, Any]:
+    return {
+        "type": "https://api.argus.app/problems/http-error",
+        "title": "Request Failed",
+        "status": status,
+        "detail": str(detail),
+        "code": "http_error",
+        "request_id": request.state.request_id,
+    }
+
+
+class RequestIdMiddleware:
+    """Names each request, answers an unhandled failure with a problem body, and
+    words the framework's own 413. Everything else passes straight through."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        request_id = (
+            getattr(request.state, "request_id", None)
+            or request.headers.get("x-request-id")
+            or api_state.store.new_id()
+        )
+        request.state.request_id = request_id
+        started = replaced = False
+
+        async def send_named(message: Message) -> None:
+            nonlocal started, replaced
+            if replaced:
+                return
+            if message["type"] == "http.response.start":
+                if is_framework_refusal(message):
+                    await _own_answer(request)(scope, receive, send_named)
+                    replaced = True
+                    return
+                started = True
+                headers = MutableHeaders(scope=message)
+                renewed = getattr(request.state, "renewed_browser_session", None)
+                if renewed is not None and message["status"] < 400:
+                    response = Response()
+                    response.raw_headers = headers.raw
+                    _apply_auth_session_cookies(request, response, renewed)
+                headers["X-Request-Id"] = request_id
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_named)
+            if not started:
+                raise RuntimeError("No response returned.")
+        except Exception as error:
+            if started:
+                raise
+            response = _internal_error(request, request_id, error)
+            await response(scope, receive, send_named)
+
+
+def _own_answer(request: Request) -> Response:
+    return getattr(request.state, "answer", None) or JSONResponse(
+        http_error_body(request, 413, TOO_LARGE), status_code=413
     )
-    request.state.request_id = request_id
-    try:
-        response = await call_next(request)
-    except Exception as error:
-        route = request.scope.get("route")
-        account = getattr(request.state, "account_context", None)
-        capture_exception(
-            error,
-            route=getattr(route, "path", None) or "unmatched",
-            actor_hash=actor_hash_for_user(getattr(account, "user_id", None)),
-        )
-        logger.exception(
-            "Unexpected API failure",
-            request_id=request_id,
-            method=request.method,
-            status_code=500,
-        )
-        response = JSONResponse(
-            {
-                "type": "https://api.argus.app/problems/internal-error",
-                "title": "Internal Error",
-                "status": 500,
-                "detail": "An unexpected error occurred. Please try again.",
-                "code": "internal_error",
-                "request_id": request_id,
-            },
-            status_code=500,
-        )
-    renewed = getattr(request.state, "renewed_browser_session", None)
-    if renewed is not None and response.status_code < 400:
-        _apply_auth_session_cookies(request, response, renewed)
-    response.headers["X-Request-Id"] = request_id
-    return response
+
+
+def _internal_error(request: Request, request_id: str, error: Exception) -> JSONResponse:
+    route = request.scope.get("route")
+    account = getattr(request.state, "account_context", None)
+    capture_exception(
+        error,
+        route=getattr(route, "path", None) or "unmatched",
+        actor_hash=actor_hash_for_user(getattr(account, "user_id", None)),
+    )
+    logger.exception(
+        "Unexpected API failure",
+        request_id=request_id,
+        method=request.method,
+        status_code=500,
+    )
+    return JSONResponse(
+        {
+            "type": "https://api.argus.app/problems/internal-error",
+            "title": "Internal Error",
+            "status": 500,
+            "detail": "An unexpected error occurred. Please try again.",
+            "code": "internal_error",
+            "request_id": request_id,
+        },
+        status_code=500,
+    )
 
 
 def problem(
@@ -191,7 +249,7 @@ def auth_response(request: Request, payload: dict[str, Any]) -> JSONResponse:
 
 def _apply_auth_session_cookies(
     request: Request,
-    response: JSONResponse,
+    response: Response,
     payload: dict[str, Any],
 ) -> None:
     session = payload.get("session")

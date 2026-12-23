@@ -851,7 +851,7 @@ The payload fields that the dossier screen reads:
 | `editable_fields` | The fields the caller may change through review in the current state. Empty for a caller that is not a person. | `_editable_fields` in `actions/dossier.py` |
 | `declaration_editable`, `document_type_editable`, `payment_split_editable` | Whether the caller may write the 606 answers, the Compra or Venta type, and the 607 payment split. | `takes_purchase_declaration` and `takes_payment_split` in `purchase_review.py` |
 | `declaration_suggestions` | One suggestion, with its source, for each 606 answer the person has not given, and `amount_side`, the side Servicios and Bienes follow. | `review_sources` in `actions/dossier.py` |
-| `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. A gap whose blocker is present, such as a possible repeat nobody settled, is never confirmable. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. The row status slots read the gaps of an open record and the `missing` codes of an accepted one, so a hold marks its row in both states and a gap accepted over marks none. | `bandeja_group.RULE`, `listo_gaps` and `confirmable_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
+| `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. A gap whose blocker is present, such as a possible repeat nobody settled, is never confirmable. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`, and a code that says the document names somebody else also has that `party`. The row status slots read the gaps of an open record and the `missing` codes of an accepted one, so a hold marks its row in both states and a gap accepted over marks none. | `bandeja_group.RULE`, `listo_gaps` and `confirmable_gaps`, `document_type.side_problem` for whose document it is, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
 | `review_flags`, `rnc_registry_status` | The checks on the amounts and numbers, and what the DGII register says of the RNC. | `review_flags.py`; `supplier_registry_read` in `actions/dossier.py` |
 | `review_flags` `ncf_type_differs` | The number names another comprobante type than its document: the receipt QR's e-NCF, or with no QR the number the reader last wrote itself in the draft's history. Judged on every read, never stored, so an edit is judged at once. `confirm` against the QR; a typed record has no document and is never flagged. | `ncf_type_flag` and `read_number` in `review_flags.py`, on `ncf_code` in `fiscal_identity.py`. The dossier, the Bandeja standings (`draft_standings` in `actions/listos.py`) and the 606 hold (`qr_hold` in `dgii_line.py`, Registros reason `invalid_ncf`) read the same function. The hold is judged before anything the number's own type decides: while it stands the record owes no 606 answer and is no consumer purchase kept off the 606, so `invalid_ncf` is its one reason |
 | `amounts_check` | Whether Montos adds up: `adds_up`, `difference` with the amount left over, or `unchecked`. | `amounts_check` in `review_flags.py`, which the `amounts_mismatch` flag also reads |
@@ -1195,8 +1195,9 @@ another row.
 **Shared numbers have one file each.** `shared/cuadrao_shared/filer_tax_id.json`
 holds how many digits an RNC and a cédula have.
 `shared/cuadrao_shared/business_details_limits.json` holds the longest each
-detail may be. The server validates with them and the web sizes its fields
-with them.
+detail may be. `shared/cuadrao_shared/email_address.json` holds the longest an
+email address may be, on every form and request. The server validates with them
+and the web sizes its fields with them.
 
 **The cache.** Perfil and Acceso keep their answers in the
 [web data cache](#web-data-cache) (`useBusinessCache`). A tab opened before

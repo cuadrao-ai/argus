@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from importlib.resources import files
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -13,6 +15,7 @@ from pydantic import (
 )
 
 from argus.api.age_confirmation import AgeConfirmation
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 from argus.domain.home_country import (
     AssignedCountryCode,
     CountryCode,
@@ -53,10 +56,14 @@ class OnboardingState(BaseModel):
     ) = None
 
 
-PREFERRED_NAME_MAX_LENGTH = 40
+_PERSON_NAME_LIMITS = json.loads(
+    files("cuadrao_shared").joinpath("person_name.json").read_text("utf-8")
+)
+PREFERRED_NAME_MAX_LENGTH: int = _PERSON_NAME_LIMITS["preferred_name"]
+DISPLAY_NAME_MAX_LENGTH: int = _PERSON_NAME_LIMITS["display_name"]
 
 
-def _blank_preferred_name_is_no_name(value: Any) -> Any:
+def _blank_name_is_no_name(value: Any) -> Any:
     """Whitespace is not a name, and clearing the field is the way to opt out."""
 
     if not isinstance(value, str):
@@ -68,8 +75,22 @@ def _blank_preferred_name_is_no_name(value: Any) -> Any:
 # value. One annotation serves the read model and the patch, so it cannot drift.
 PreferredName = Annotated[
     Annotated[str, Field(max_length=PREFERRED_NAME_MAX_LENGTH)] | None,
-    BeforeValidator(_blank_preferred_name_is_no_name),
+    BeforeValidator(_blank_name_is_no_name),
 ]
+
+
+DisplayName = Annotated[
+    Annotated[str, Field(max_length=DISPLAY_NAME_MAX_LENGTH)] | None,
+    BeforeValidator(_blank_name_is_no_name),
+]
+
+
+def shorten_display_name(value: object) -> str | None:
+    """New-account names are trimmed and shortened, never refused for length."""
+    normalized = _blank_name_is_no_name(value)
+    if not isinstance(normalized, str):
+        return None
+    return normalized[:DISPLAY_NAME_MAX_LENGTH].rstrip() or None
 
 
 TableDensity = Literal["compacto", "normal", "amplio"]
@@ -155,7 +176,7 @@ class UserResponse(BaseModel):
 
 
 class ProfilePatch(BaseModel):
-    display_name: str | None = None
+    display_name: DisplayName = None
     preferred_name: PreferredName = None
     language: Language | None = None
     locale: Locale | None = None
@@ -169,24 +190,39 @@ class ProfilePatch(BaseModel):
 
 class SignupRequest(BaseModel):
     age_confirmed_at: AgeConfirmation = None
-    email: str
+    email: str = Field(max_length=MAX_EMAIL_LENGTH)
     password: str
     captcha_token: str = Field(min_length=1, max_length=4096)
     language: Language = "en"
     display_name: str | None = None
-    username: str | None = None
 
-    @field_validator("username")
+    @field_validator("display_name")
     @classmethod
-    def normalize_username(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = value.strip().casefold()
-        return normalized or None
+    def shorten_name(cls, value: str | None) -> str | None:
+        return shorten_display_name(value)
+
+
+class SignupConfirmationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(max_length=MAX_EMAIL_LENGTH)
+    code: str
+    password: str = Field(min_length=1)
+
+    @field_validator("password")
+    @classmethod
+    def limit_password_bytes(cls, password: str) -> str:
+        try:
+            size = len(password.encode("utf-8"))
+        except UnicodeError:
+            raise ValueError("Invalid password encoding.") from None
+        if size > 72:
+            raise ValueError("Password exceeds 72 UTF-8 bytes.")
+        return password
 
 
 class LoginRequest(BaseModel):
-    email: str
+    email: str = Field(max_length=MAX_EMAIL_LENGTH)
     password: str
     captcha_token: str = Field(min_length=1, max_length=4096)
 
@@ -194,7 +230,7 @@ class LoginRequest(BaseModel):
 class AccessRequestCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    email: str = Field(min_length=3, max_length=320)
+    email: str = Field(min_length=3, max_length=MAX_EMAIL_LENGTH)
     language: Language
 
     @field_validator("email")
@@ -220,7 +256,7 @@ class AccessRequestAccepted(BaseModel):
 class RequestedSignupDenialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    email: str = Field(min_length=3, max_length=320)
+    email: str = Field(min_length=3, max_length=MAX_EMAIL_LENGTH)
 
     @field_validator("email")
     @classmethod

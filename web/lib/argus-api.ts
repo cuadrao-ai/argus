@@ -10,7 +10,7 @@ import {
 import type { PersonAppearanceKind } from "./account-types";
 import type { AvatarTheme } from "./avatar-theme";
 import { acquirePasswordAuthCaptchaToken } from "./auth-captcha";
-import { postPasswordAuth } from "./password-auth-request";
+import { PASSWORD_AUTH_REQUEST_TIMEOUT_MS, postPasswordAuth } from "./password-auth-request";
 import { attributionBody } from "./landing-intent";
 import {
   apiFetch,
@@ -139,7 +139,6 @@ export async function signupWithEmail(payload: {
   password: string;
   language: ApiLanguage;
   display_name?: string | null;
-  username?: string | null;
 }) {
   const generation = browserAuthGeneration();
   const captchaToken = await acquirePasswordAuthCaptchaToken();
@@ -156,20 +155,53 @@ export async function signupWithEmail(payload: {
   return { response, needsEmailConfirmation: !response.session };
 }
 
+export async function confirmSignupWithEmail(
+  payload: { email: string; code: string; password: string },
+  options?: { signal?: AbortSignal; requestTimeoutMs?: number },
+) {
+  const generation = browserAuthGeneration();
+  const callerSignal = options?.signal;
+  callerSignal?.throwIfAborted();
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort(callerSignal?.reason);
+  callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+  const timer = setTimeout(() => controller.abort(), options?.requestTimeoutMs ?? PASSWORD_AUTH_REQUEST_TIMEOUT_MS);
+  let response: AuthResponsePayload;
+  try {
+    response = await unauthenticatedApiFetch<AuthResponsePayload>("/auth/signup/confirm", {
+      method: "POST", body: JSON.stringify(payload), signal: controller.signal,
+    });
+    controller.signal.throwIfAborted();
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", abortFromCaller);
+  }
+  requireBrowserAuthGeneration(generation);
+  if (!response.session?.access_token || !response.session.refresh_token) {
+    throw new Error("Confirmation did not return a session");
+  }
+  await persistBrowserSession(response);
+  return response;
+}
+
 export async function loginWithEmail(
   payload: {
     email: string;
     password: string;
   },
-  options?: { requestTimeoutMs?: number },
+  options?: { requestTimeoutMs?: number; signal?: AbortSignal },
 ) {
   const generation = browserAuthGeneration();
+  options?.signal?.throwIfAborted();
   const captchaToken = await acquirePasswordAuthCaptchaToken();
+  options?.signal?.throwIfAborted();
   const response = await postPasswordAuth<AuthResponsePayload>(
     "/auth/login",
     { ...payload, captcha_token: captchaToken },
     options?.requestTimeoutMs,
+    options?.signal,
   );
+  options?.signal?.throwIfAborted();
   requireBrowserAuthGeneration(generation);
   await persistBrowserSession(response);
   return response;

@@ -327,7 +327,9 @@ class TestTheBandejaList:
             tx = SimpleNamespace(
                 connection=None,
                 read_only=False,
-                context=SimpleNamespace(actor=SimpleNamespace(space_id=uuid4())),
+                context=SimpleNamespace(
+                    actor=SimpleNamespace(space_id=uuid4()), business_tax_id=None
+                ),
             )
             return listos.draft_standings(tx, [event], pending={})[event.id]
 

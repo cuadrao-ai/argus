@@ -2624,6 +2624,20 @@ Migration `20261023005500_business_duplicate_resolution.sql` adds only
 `resolve_duplicate` to the existing unplanned-command allowlist, preserving all
 older commands, tables, grants and row-level security.
 
+`financial_import_events.resolution.printed_parties` holds the issuer and the
+buyer the draft's read printed, `{issuer: {name, tax_id}, buyer: {name, tax_id}}`
+with nulls for what it did not print. It sits beside `business` because
+`BusinessResolution` refuses a field older code does not know. The numbers of a
+QR stay in `business.dgii_qr` alone. A read that prints either party replaces
+the pair whole, a read that prints neither keeps the saved one, and the reading
+of two joined files never keeps a party of an earlier read. A document created
+from a scan holds the pair of its own part. A person's edit never changes it. A
+typed note and a record entered by hand have none. A draft read before the pair
+was kept has none until its next read, or the next revision that names its
+parties again from that read; nothing is backfilled. `document_type.side_problem` judges the pair, the QR, the type and
+the Business's number on every read of an open draft, and its answer is never
+saved.
+
 `financial_import_events.resolution.read_group` stores `listo` or `attention`
 after the read's duplicate checks and completed attachment status are saved.
 The completion hook uses the existing `draft_standings` and the single
@@ -2638,13 +2652,19 @@ migration; unstamped records emit an explicit `null` in approval analytics.
 The resolution's `document_type` (`recibo` or `venta`) is the draft's current
 document type, and `document_type_detected` is true while the read's choice
 stands: the read compared the issuer RNC or the buyer RNC with the Business's
-own, or found no Business RNC to compare with and read a `recibo` the person
+own, found a comprobante its buyer issues (B11, B13, B17, E41, E43 or E47),
+which is a `recibo`, or found no Business RNC to compare with and read a
+`recibo` the person
 may switch. The facts' `counterparty` and `fiscal.rnc` are the side that is
-not the Business: the issuer on a `recibo`, the buyer on a `venta`. A
+not the Business: the issuer on a `recibo`, the buyer on a `venta`, and the
+seller on a B11 or E41. The name and the RNC are always one party's: a name
+nothing ties to the RNC stays unknown. A
 `recibo` the server fell back to with no issuer is a default and is not
 detected. The Business RNC is read when the draft is typed. The first RNC a
 Business saves types its open drafts once more: a `recibo` the read chose whose
-issuer is that RNC becomes a detected `venta` in one revision by the read.
+issuer is that RNC becomes a detected `venta` in one revision by the read, and
+an open B11 or E41 whose read put that RNC as its supplier names its seller in
+one. A draft whose parties would not change gets no revision.
 Any type change takes `counterparty` and `fiscal.rnc` from the draft's newest
 stored read (`financial_document_extractions.batch`) by the same rule; a value
 a person gave stays. A
@@ -2655,7 +2675,7 @@ server names (today only `business_rnc_set`). It owns why a revision that no
 person and no read made exists: the recheck writes it on each revision it makes,
 every other revision keeps null, and the dossier's `history[].reason` reads it.
 The save's `business_action_receipts` row (`set_business_rnc`) keeps the number
-of revisions that save wrote as `retyped_drafts` in its `applied` outcome, so a
+of drafts that save moved to `venta` as `retyped_drafts` in its `applied` outcome, so a
 replayed key answers the same `retyped_drafts`. No existing row is changed.
 The type is the one owner of purchase or sale:
 Registros' family, the Bandeja's 606 and 607 editors, month close's invoice or
@@ -2701,8 +2721,8 @@ open items read the date from the resolution, not from the revision.
 | `business_bank_suggestions` | One offer per line and target. `target_id` is the recorded activity id of the receipt (expense) or venta (income). Status is `pending` or `declined`; a suggestion reads `confirmed` while its line holds a live match to its target. A declined row is how that pair stays out of later offers. Score parts are the historical offer. Confidence is derived, not stored. Import and the movements read store new pending offers. The movement state (`igualada`, `sugerencia`, `falta_comprobante`, `no_lleva_comprobante`) and the bank coverage date (the newest line date per account) are derived on read, not stored. Keep 10 years. |
 | `business_client_grants` | Canonical accepted membership: stable ID, Business, grantee, issuer, `business_role` (`owner`, `admin`, `editor`, `viewer`), creation/expiry/revocation and `membership_version`. `capabilities` is a trigger-derived legacy projection, never a second authority. The member role-change command writes `business_role` directly on the existing grant. Multiple Owners are allowed; active Owner grants cannot expire. Revocation is terminal. Membership mutations write the Business serialization version and a deferred constraint preserves at least one Owner for an open Business, including concurrent direct SQL under read committed and repeatable read. |
 | `business_access_invites` | New invitations require a recipient without a live grant in the Business: Business, actual issuer, lowercased email, optional known `recipient_id`, `requested_role`, seven-day expiry, acceptance/grant and revocation. `target_grant_id`/`target_version` bind historical promotion invitations to the membership version they were issued for. `supersedes_id` binds an expired resend to one new generation. Accepted/revoked rows and expired generations cannot revive. `delivery_state` preserves pending/sending/accepted/failed/not_configured/uncertain independently of membership acceptance. While public account access is closed and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true (default false), a pending row on an open Business admits exactly its `email` to sign-up and sign-in, and the accepted grant admits it until revoked or the Business closes (section 6). Existing server-only RLS remains. |
-| `business_consent_acceptances` | One row per person (`user_id`) and wording (`copy_version`, 16 hex characters the web derives from the words a person accepts: title, body, opt-in and Continuar, in Spanish and English) with the Business they worked in (`space_id`) and the database's `accepted_at`. Never edited. Row security: a signed-in person reads only their own rows and inserts only their own row, naming a Business they hold a live grant on, without choosing the time; the API writes as the service role. Deleting the person or the space cascades the row. Migration `20261019050000_business_consent_acceptances.sql`. |
-| `business_guide_dismissals` | One row per registered person (`user_id`) and guide (`card_id`, 1 to 64 lowercase letters, digits or hyphens). The database sets `dismissed_at` on the first dismissal. The row follows the person across Businesses and is deleted with the person. Row-level security allows a registered person to read or insert only their own row. Insert privileges cover only `user_id` and `card_id`. The API uses the server pool and keys both operations to the signed-in person. Migration `20261108204256_business_guide_dismissals.sql`. |
+| `business_consent_acceptances` | One row per person (`user_id`) and wording (`copy_version`, 16 hex characters the web derives from the words a person accepts: title, body, opt-in and Continuar, in Spanish and English) with the Business they worked in (`space_id`) and the database's `accepted_at`. Never edited. Row security: a signed-in person reads only their own rows; the API writes through the server pool, naming a Business they hold a live grant on, without choosing the time. Deleting the person or the space cascades the row. Migrations `20261019050000_business_consent_acceptances.sql` and `20261222162553_business_guide_consent_api_writes.sql`. |
+| `business_guide_dismissals` | One row per registered person (`user_id`) and guide (`card_id`, 1 to 64 lowercase letters, digits or hyphens). The database sets `dismissed_at` on the first dismissal. The row follows the person across Businesses and is deleted with the person. Row-level security allows a registered person to read only their own rows; the API writes through the server pool and keys both operations to the signed-in person. The API reads only known guide cards. Migrations `20261108204256_business_guide_dismissals.sql` and `20261222162553_business_guide_consent_api_writes.sql`. |
 | `business_sources` | Stable source identity and idempotent `(space_id, source_key)` for one original message, attachment, agent proposal or human `web_action`. Web actions require channel `web` and retain immutable canonical submitted command text, with server-derived source key and actual `member_set` provenance. Direct source updates/deletes fail; owning connection/client deletion cascades through source links and answered questions under the existing deletion policy. Message/proposal/web-action text is immutable; attachment references the existing source connection rather than copying bytes or extraction. A composite FK prevents another space's connection. |
 | `business_draft_sources` | Many-to-many source relationships pinned by composite FKs to the same client as the canonical candidate. No facts. |
 | `business_draft_revisions` | Append-only `(draft_id, version)` before/after typed fact snapshots, actual actor and grant/issuer display provenance, source IDs, optional turn key and timestamp. Every source ID is checked and locked against the same client on insertion. They are readable history, never an alternative current draft. Updates and direct deletes fail; deletion of the owning candidate/space cascades. |
@@ -3066,8 +3086,9 @@ Preparation status is `saved|queued|preparing|review_ready|needs_attention`.
 Approval state remains in reconciliation events. The immutable batch retains receipt
 `payment_status` and separate final `tax` and `estimated_tax` values. A new
 read can also retain `buyer_rnc`, `buyer_name` and `issue_date_printed` on the
-receipt. A Business read types the draft from the issuer and buyer RNCs and
-saves a sale's client from `buyer_name` and `buyer_rnc`; no code reads the
+receipt. A Business read types the draft from its fiscal number and the issuer
+and buyer RNCs, and saves a sale's client, or the seller on a B11 or E41, from
+`buyer_name` and `buyer_rnc`; no code reads the
 printed issue date. A new read can also retain `payment_form` and
 `expense_type` on the receipt: the DGII Forma de pago (`01` to `07`) and Tipo
 de gasto (`01` to `11`) codes, each null when the reader read none. The
@@ -3190,9 +3211,11 @@ Owner-specific AI consent ends on loss of the Owner role. New membership never c
 Business sent": one row per send with `invite_id`, `space_id`, `resend` (true for
 Reenviar, false for the first send) and `sent_at`. The Reenviar cooldown, the
 per-invitation send total and the per-Business daily resend total are counted
-from it and from nowhere else. RLS is enabled with no policy and browser roles
-have no table access; the service role selects and inserts. Deleting the
-invitation or the Business cascades its rows.
+from it and from nowhere else. A reservation and the invite's sending state
+commit together before transport. Only the latest reservation of a nonterminal
+invitation can settle the delivery state. RLS is enabled with no policy and
+browser roles have no table access; the service role selects and inserts.
+Deleting the invitation or the Business cascades its rows.
 
 `argus_private.business_invitation_commands` owns per-recipient idempotency:
 primary key `(space_id, actor_id, command_key)` binds email, requested role and

@@ -2,8 +2,9 @@
 
 A receipt is a purchase. A Venta is an invoice the business has already issued.
 A person may name the type when the file is saved. Otherwise the read sets it:
-a document the business itself issued is a Venta. The type stays editable while
-the draft is open. The type gives the printed parties, NCF and ITBIS their
+a document the business itself issued is a Venta, unless its number is of a type
+the buyer issues, which is a purchase. The type stays editable while the draft
+is open. The type gives the printed parties, NCF and ITBIS their
 meaning afterwards: the record's counterparty is the side that is not the
 Business, and ``counterparty`` is the one rule that picks it.
 
@@ -15,12 +16,22 @@ none decides from the kind or from a saved declaration.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Any, Literal
 
 from loguru import logger
 
-from argus.domain.business.fiscal_identity import normalized_taxpayer_id
+from argus.domain.business.fiscal_identity import (
+    FILER_TAX_ID_LENGTH,
+    misread_of,
+    ncf_kind,
+    normalized_taxpayer_id,
+    self_billed,
+    taxpayer_id_validity,
+)
+from argus.domain.business.rnc_registry import UnknownRncRegistry
+from argus.domain.financial_search import fold
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -79,17 +90,22 @@ def resolved_document_type(
     business_tax_id: str | None,
     *,
     buyer_tax_id: str | None,
+    number: str | None = None,
 ) -> tuple[DocumentType, bool]:
     """The type a new draft takes, and whether the read chose it. A named type
-    wins. With no Business number nothing tells a sale from a purchase: a
-    receipt marked as the read's choice, so the person sees it and may switch
-    it. Otherwise the side the Business is on decides: its own number as the
-    issuer is a Venta, as the buyer a receipt. A document that shows the
-    Business on neither side is a receipt, the read's choice when it shows an
-    issuer and a default when it shows none."""
+    wins. A comprobante the buyer issues is a receipt, the read's choice. With
+    no Business number nothing tells a sale from a purchase: a receipt marked
+    as the read's choice, so the person sees it and may switch it. Otherwise
+    the side the Business is on decides: its own number as the issuer is a
+    Venta, as the buyer a receipt. A document that shows the Business on
+    neither side is a receipt, the read's choice when it shows an issuer and a
+    default when it shows none."""
 
     if named is not None:
         return named, False
+    allows = ncf_kind(number)
+    if allows is not None and allows.buyer_issued:
+        return "recibo", True
     own = normalized_taxpayer_id(business_tax_id)
     if own is None:
         return "recibo", True
@@ -114,25 +130,52 @@ def buyer_tax_id(qr: DgiiQr | None, read_rnc: str | None) -> str | None:
     return (qr.rnc_comprador if qr else None) or read_rnc
 
 
-Side = Literal["issuer", "buyer"]
+Side = Literal["issuer", "buyer", "unknown"]
 
 
 @dataclass(frozen=True)
 class Party:
-    """One side of a document: the name it prints and its tax id, the QR's
-    when the document carries one."""
+    """One side of a document: the name and the tax id it prints."""
 
     name: str | None = None
     tax_id: str | None = None
 
 
+#: Where an event's ``resolution`` keeps the parties its read printed: beside
+#: ``business``, whose contract refuses a field that older code does not know.
+PRINTED_PARTIES = "printed_parties"
+
+
+def with_parties(
+    resolution: Mapping[str, Any], printed: tuple[Party, Party]
+) -> dict[str, Any]:
+    """``resolution`` with the issuer and the buyer one read printed, the pair
+    whole. A read that printed neither keeps the pair already there."""
+
+    if printed == (Party(), Party()) and PRINTED_PARTIES in resolution:
+        return dict(resolution)
+    issuer, buyer = printed
+    pair = {"issuer": asdict(issuer), "buyer": asdict(buyer)}
+    return {**resolution, PRINTED_PARTIES: pair}
+
+
+def saved_parties(resolution: Mapping[str, Any]) -> tuple[Party, Party] | None:
+    """The issuer and the buyer a read saved, or None: a typed note, a record
+    entered by hand and a draft read before they were kept have none."""
+
+    saved = resolution.get(PRINTED_PARTIES)
+    return (Party(**saved["issuer"]), Party(**saved["buyer"])) if saved else None
+
+
 @dataclass(frozen=True)
 class Counterparty:
     """The side of the document a record names as its other party, and the
-    name printed there. The record's RNC is the one that side carries."""
+    name printed there. The record's RNC is the one that side carries. The
+    QR's is on ``qr_side``, the same side unless it says otherwise."""
 
     side: Side
     name: str | None
+    qr_side: Side | None = None
 
 
 def counterparty(
@@ -141,18 +184,25 @@ def counterparty(
     issuer: Party,
     buyer: Party,
     business_tax_id: str | None,
+    number: str | None = None,
+    qr: DgiiQr | None = None,
 ) -> Counterparty:
     """The one rule that picks a record's other party: the side that is not
-    the Business. A receipt names its issuer. A Venta names its buyer, and
-    never the Business itself: when the Business issued it and no other buyer
-    is printed, the client is unknown. A Venta that shows the Business as
-    issuer nowhere and prints no other buyer names its issuer, as a Venta did
-    before the read knew a buyer."""
+    the Business. ``issuer`` and ``buyer`` are the printed parties. A receipt
+    names its issuer, and ``_seller`` when the buyer issues it. A Venta names
+    its buyer, and never the Business itself: when the Business issued it and
+    no other buyer is printed, the client is unknown. A Venta that shows the
+    Business as issuer nowhere and prints no other buyer names its issuer, as
+    a Venta did before the read knew a buyer."""
 
-    if document_type != "venta":
-        return Counterparty("issuer", issuer.name)
     own = normalized_taxpayer_id(business_tax_id)
-    issuer_is_own = own is not None and normalized_taxpayer_id(issuer.tax_id) == own
+    if document_type != "venta":
+        if self_billed(number):
+            return _seller(issuer, buyer, qr, own)
+        return Counterparty("issuer", issuer.name)
+    buyer = Party(buyer.name, buyer_tax_id(qr, buyer.tax_id))
+    issuer_id = normalized_taxpayer_id(issuer_tax_id(qr, issuer.tax_id))
+    issuer_is_own = own is not None and issuer_id == own
     buyer_is_own = own is not None and normalized_taxpayer_id(buyer.tax_id) == own
     if buyer != Party() and not buyer_is_own:
         logger.info(
@@ -168,10 +218,163 @@ def counterparty(
     return Counterparty("issuer", issuer.name)
 
 
+def _seller(
+    issuer: Party, buyer: Party, qr: DgiiQr | None, own: str | None
+) -> Counterparty:
+    """The seller on a comprobante its buyer issues. The name and the number
+    are one party's: a name that nothing ties to the number stays unknown."""
+
+    ours = bool(qr and own and normalized_taxpayer_id(qr.rnc_emisor) == own)
+    qr_side: Side = "buyer" if ours else "issuer"
+    stated = normalized_taxpayer_id(qr_counterparty_tax_id(qr, qr_side))
+    if stated and stated == own:
+        return Counterparty("unknown", None)
+    printed: dict[Side, Party] = {"issuer": issuer, "buyer": buyer}
+    beside = [
+        side
+        for side, party in printed.items()
+        if stated and normalized_taxpayer_id(party.tax_id) == stated
+    ]
+    us = [p for p in printed.values() if own and misread_of(p.tax_id, own)]
+    our_names = {p.name.casefold() for p in us if p.name}
+    # The Business's name again, with no number, is still the Business.
+    others = [
+        side
+        for side, party in printed.items()
+        if party not in us
+        and (party.tax_id or (party.name or "").casefold() not in our_names)
+    ]
+    side: Side = "unknown"
+    if len(beside) == 1:
+        [side] = beside
+    elif len(others) == 1:
+        [side] = others
+    elif others and not stated:
+        # The print alone answers, and neither of its sides is the Business.
+        if issuer.tax_id or not ours:
+            side = "issuer"
+        elif buyer.tax_id:
+            side = "buyer"
+    return Counterparty(
+        side, printed.get(side, Party()).name, qr_side if stated else "unknown"
+    )
+
+
+#: Why a document is not this Business's, or not of the type it is saved under.
+SideReason = Literal[
+    "made_out_to_other",
+    "issued_by_other",
+    "looks_like_sale",
+    "looks_like_purchase",
+    "purchase_only_number",
+]
+
+
+@dataclass(frozen=True)
+class SideProblem:
+    """``party``: who the document names where the Business should be, for the
+    two reasons that say somebody else is there."""
+
+    reason: SideReason
+    party: Party | None = None
+
+
+def side_problem(
+    document_type: DocumentType,
+    *,
+    number: str | None,
+    printed: tuple[Party, Party] | None,
+    qr: DgiiQr | None,
+    business_tax_id: str | None,
+) -> SideProblem | None:
+    """Whether the Business is on the side its type needs: the buyer of a
+    purchase, the issuer of a sale, and the issuer of a purchase on a code the
+    buyer issues. It is judged on every read and never saved. The Business is
+    on a side when the QR or the print says so, digit for digit. Somebody else
+    is only when ``_other_number`` finds one. With no ``printed`` pair the
+    print could still say the Business, so no side is judged."""
+
+    allows = ncf_kind(number)
+    buyer_issues = allows is not None and allows.buyer_issued
+    if buyer_issues and document_type == "venta":
+        return SideProblem("purchase_only_number")
+    own = normalized_taxpayer_id(business_tax_id)
+    if own is None or printed is None:
+        return None
+    issuer, buyer = printed
+    issuers = _side_numbers(qr.rnc_emisor if qr else None, issuer)
+    buyers = _side_numbers(qr.rnc_comprador if qr else None, buyer)
+    if buyer_issues:
+        if own in issuers or (qr is None and own in buyers):
+            return None
+        tax_id = _other_number(issuers, own)
+        # The print can hold the seller as the issuer: a person there means
+        # nothing with no QR, and a name counts only beside its own number.
+        if tax_id is None or (
+            qr is None
+            and self_billed(number)
+            and len(tax_id) == FILER_TAX_ID_LENGTH["cedula"]
+        ):
+            return None
+        sides = ((issuer, issuers[1]), (buyer, buyers[1]))
+        name = next((side.name for side, shown in sides if shown == tax_id), None)
+        return SideProblem("issued_by_other", Party(name, tax_id))
+    if document_type == "venta":
+        if own in issuers:
+            return None
+        if own in buyers:
+            return SideProblem("looks_like_purchase")
+        return _somebody_else("issued_by_other", issuer, issuers, printed, own)
+    if own in buyers:
+        return None
+    if own in issuers:
+        return SideProblem("looks_like_sale")
+    return _somebody_else("made_out_to_other", buyer, buyers, printed, own)
+
+
+def _side_numbers(qr_number: str | None, printed: Party) -> tuple[str | None, str | None]:
+    """The two numbers a document can state for one side, the QR's first."""
+
+    return normalized_taxpayer_id(qr_number), normalized_taxpayer_id(printed.tax_id)
+
+
+def _other_number(numbers: tuple[str | None, str | None], own: str) -> str | None:
+    """The number that puts somebody else on a side: the first to pass its check
+    digit. A QR's is exact. A printed one a read can give for ``own`` is not
+    somebody else's."""
+
+    stated, shown = numbers
+    unlisted = UnknownRncRegistry()
+    others = (stated, None if misread_of(shown, own) else shown)
+    return next((n for n in others if taxpayer_id_validity(n, unlisted) == "valid"), None)
+
+
+def _somebody_else(
+    reason: SideReason,
+    party: Party,
+    numbers: tuple[str | None, str | None],
+    printed: tuple[Party, Party],
+    own: str,
+) -> SideProblem | None:
+    """Who is on ``party``'s side in the Business's place. The name and the
+    number are one party's: a name that the document prints beside another
+    number, on either side, is left out."""
+
+    tax_id = _other_number(numbers, own)
+    if tax_id is None:
+        return None
+    name = party.name
+    if name and numbers[1] != tax_id:
+        beside = (p.tax_id for p in printed if p.name and fold(p.name) == fold(name))
+        if any(n and normalized_taxpayer_id(n) != tax_id for n in beside):
+            name = None
+    return SideProblem(reason, Party(name, tax_id))
+
+
 def qr_counterparty_tax_id(qr: DgiiQr | None, side: Side) -> str | None:
     """The RNC the QR states for the side the record names."""
 
-    if qr is None:
+    if qr is None or side == "unknown":
         return None
     return qr.rnc_comprador if side == "buyer" else qr.rnc_emisor
 

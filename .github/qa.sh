@@ -2,9 +2,8 @@
 # QA Mode: browser QA on a disposable local database.
 # Usage: .github/qa.sh
 #
-# This script is authoritative for backend QA runtime flags. It intentionally
-# uses real Supabase persistence, strict failures, and the
-# live provider catalog so manual QA catches provider-resolution issues.
+# This script is authoritative for backend QA runtime flags.
+# It uses real Supabase persistence and exposes errors for debugging.
 
 set -eo pipefail
 
@@ -21,7 +20,6 @@ argus_require_qa_env
 argus_export_qa_mode
 echo "🟢 QA Mode activated:"
 echo "   - Persistence: Supabase (durable)"
-echo "   - Market Data: Live provider catalog (production-like asset resolution)"
 echo "   - Fallback: Strict (errors exposed for debugging)"
 echo "   - Database: Disposable local stack (DATABASE_URL)"
 echo "   - Receipt reads: python -m workflows.document_worker (the only reader)"
@@ -38,4 +36,4 @@ poetry run python -m workflows.document_worker &
 worker_pid=$!
 trap 'kill "$worker_pid" 2>/dev/null || true; wait "$worker_pid" 2>/dev/null || true' EXIT
 
-poetry run fastapi dev src/argus/api/main.py
+poetry run uvicorn argus.api.main:app --reload

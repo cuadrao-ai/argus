@@ -1,19 +1,8 @@
 import { isEmailOtp } from "./email-otp-contract";
-import { getSupabaseClient } from "./supabase-client";
+import { confirmSignupWithEmail, loginWithEmail } from "./argus-api";
+import { browserAuthGeneration } from "./browser-auth-generation";
 import { acquirePasswordAuthCaptchaToken } from "./auth-captcha";
 import { parseRetryAfterDelaySeconds } from "./retry-after";
-
-export const EMAIL_OTP_TYPES = [
-  "signup",
-  "invite",
-  "magiclink",
-  "recovery",
-  "email_change",
-  "email",
-] as const;
-
-export type EmailOtpKind = (typeof EMAIL_OTP_TYPES)[number];
-
 
 export class EmailOtpError extends Error {
   constructor(
@@ -59,66 +48,34 @@ export function normalizeEmailOtp(value: string): string | null {
   return isEmailOtp(digits) ? digits : null;
 }
 
-type EmailOtpVerifyInput = {
-  email: string;
-  token: string;
-  type: EmailOtpKind;
-};
+type SignupConfirmationInput = { email: string; code: string; password: string };
+type ConfirmationOptions = { signal?: AbortSignal; requestTimeoutMs?: number };
 
-type EmailOtpVerifier = (
-  input: EmailOtpVerifyInput,
-) => Promise<{ error: ServiceError | null }>;
-
-function isEmailOtpKind(value: string): value is EmailOtpKind {
-  return (EMAIL_OTP_TYPES as readonly string[]).includes(value);
-}
-
-type EmailSessionReader = {
-  getSession: () => Promise<{ data: { session: unknown }; error: unknown }>;
-  getUser: () => Promise<{ data: { user: { email?: string; email_confirmed_at?: string } | null }; error: unknown }>;
-};
-type EmailOtpAuth = EmailSessionReader & { verifyOtp: EmailOtpVerifier };
-
-export async function hasConfirmedEmailSession(email: string, auth: EmailSessionReader): Promise<boolean> {
-  try {
-    const session = await auth.getSession();
-    if (session.error || !session.data.session) return false;
-    const { data, error } = await auth.getUser();
-    return !error && Boolean(data.user?.email_confirmed_at)
-      && data.user?.email?.toLowerCase() === email.trim().toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-export async function verifyWithSupabase(
-  input: EmailOtpVerifyInput,
-  suppliedAuth?: EmailOtpAuth,
-): Promise<{ error: ServiceError | null }> {
-  const auth = suppliedAuth ?? getSupabaseClient()?.auth;
-  if (!auth) throw new EmailOtpError("otp_transient");
-  const { error } = await auth.verifyOtp(input);
-  if (input.type === "signup" && error && ["otp_rejected", "otp_expired"].includes(safeError(error).code)
-    && await hasConfirmedEmailSession(input.email, auth)) return { error: null };
-  return { error };
-}
-
-export async function verifyEmailOtp(
-  input: EmailOtpVerifyInput,
-  verify: EmailOtpVerifier = verifyWithSupabase,
+export async function confirmSignupEmail(
+  input: SignupConfirmationInput,
+  options: ConfirmationOptions = {},
+  confirm: (input: SignupConfirmationInput, options: ConfirmationOptions) => Promise<unknown> = confirmSignupWithEmail,
+  login: typeof loginWithEmail = loginWithEmail,
 ): Promise<void> {
-  const token = normalizeEmailOtp(input.token);
   const email = input.email.trim();
-  if (!token || email.length === 0 || !isEmailOtpKind(input.type)) {
-    throw new EmailOtpRejectedError();
-  }
-  let result: { error: ServiceError | null };
+  const code = normalizeEmailOtp(input.code);
+  if (!code || !email) throw new EmailOtpRejectedError();
+  const generation = browserAuthGeneration();
   try {
-    result = await verify({ email, token, type: input.type });
+    options.signal?.throwIfAborted();
+    await confirm({ email, code, password: input.password }, options);
   } catch (error) {
-    throw safeError(error);
+    const failure = safeError(error);
+    if (failure.code === "otp_transient" && !options.signal?.aborted && generation === browserAuthGeneration()) {
+      try {
+        const result = await login({ email, password: input.password }, { signal: options.signal });
+        if (result.session?.access_token && result.session.refresh_token) return;
+      } catch {
+        // Keep the code step's outcome, not the fallback login's error.
+      }
+    }
+    throw failure;
   }
-  if (result.error) throw safeError(result.error);
 }
 
 export type EmailResendAcceptance = { retryAfterSeconds?: number };

@@ -38,7 +38,7 @@ from tests.business_accept_support import accept
 from tests.business_cleanup import delete_spaces
 from tests.business_reading_support import ROUTE
 from tests.local_supabase_support import local_supabase_gateway
-from tests.tax_id_support import business_rnc
+from tests.tax_id_support import business_cedula, business_rnc
 from tests.test_business_reading_setting_postgres import _reading
 from tests.test_business_scope_switch_routes_postgres import (
     API,
@@ -136,13 +136,15 @@ def _own_rnc(  # noqa: ANN201
     value: str | None = None,
     previous: str | None = None,
     headers: dict | None = None,
+    *,
+    clear: bool = False,
 ):
     saved = world.client.patch(
         f"{API}/business/fiscal-profile",
         json={
             "name": NAME,
             "previous_name": NAME,
-            "tax_id": {"type": "rnc", "value": value or business_rnc()},
+            "tax_id": None if clear else {"type": "rnc", "value": value or business_rnc()},
             "previous_tax_id": previous and {"type": "rnc", "value": previous},
         },
         headers=headers or _headers(world),
@@ -159,6 +161,9 @@ def _upload(
     occurred_on: str | None = None,
     total: str = "1180.00",
     unsure: bool = False,
+    ncf: str = "B0100000001",
+    buyer_rnc: str | None = None,
+    buyer_name: str | None = None,
 ) -> dict:
     """One read receipt: the stub prints ``rnc`` as the RNC the read found.
     ``unsure`` reads it without knowing whether money went out or came in."""
@@ -180,7 +185,9 @@ def _upload(
         "tax": None,
         "items": [],
         "rnc": rnc,
-        "ncf": "B0100000001",
+        "ncf": ncf,
+        "buyer_rnc": buyer_rnc,
+        "buyer_name": buyer_name,
     }
     world.uploads += 1
     headers = {
@@ -960,12 +967,15 @@ def test_the_first_business_rnc_leaves_a_named_type_as_named(web) -> None:  # no
     in_review = _upload(web, OWN_RNC)["draft_id"]
     named = _review(web, in_review, {"document_type": "recibo"})
     assert named.status_code == 200, named.text
-    before = [_dossier(web, draft) for draft in (at_upload, in_review)]
-    assert [_typed(view) for view in before] == [("recibo", False, True)] * 2
+    before = [_as_saved(_dossier(web, draft)) for draft in (at_upload, in_review)]
+    assert [saved[0] for saved in before] == [("recibo", False, True)] * 2
 
     _own_rnc(web, OWN_RNC)
 
-    assert [_dossier(web, draft) for draft in (at_upload, in_review)] == before
+    after = [_dossier(web, draft) for draft in (at_upload, in_review)]
+    assert [_as_saved(view) for view in after] == before
+    # The document still says who issued it, so each asks for a look.
+    assert all("looks_like_sale" in view["listo_gaps"] for view in after)
 
 
 def test_the_first_business_rnc_leaves_an_approved_record_as_it_is(web) -> None:  # noqa: ANN001
@@ -992,12 +1002,12 @@ def test_a_changed_business_rnc_types_no_open_draft_again(web) -> None:  # noqa:
     earlier = business_rnc()
     _own_rnc(web, earlier)
     draft = _upload(web, OWN_RNC)["draft_id"]
-    before = _dossier(web, draft)
-    assert _typed(before) == ("recibo", True, True)
+    before = _as_saved(_dossier(web, draft))
+    assert before[0] == ("recibo", True, True)
 
     _own_rnc(web, OWN_RNC, previous=earlier)
 
-    assert _dossier(web, draft) == before
+    assert _as_saved(_dossier(web, draft)) == before
 
 
 def test_a_draft_the_recheck_cannot_move_does_not_block_the_business_rnc(
@@ -1008,7 +1018,7 @@ def test_a_draft_the_recheck_cannot_move_does_not_block_the_business_rnc(
     from argus.domain.business.authority import ActionError
 
     draft = _upload(web, OWN_RNC)["draft_id"]
-    before = _dossier(web, draft)
+    before = _as_saved(_dossier(web, draft))
 
     def refuse(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
         raise ActionError("invalid_input", "activity_kind_unsupported")
@@ -1018,4 +1028,49 @@ def test_a_draft_the_recheck_cannot_move_does_not_block_the_business_rnc(
 
     profile = web.client.get(f"{API}/business/fiscal-profile", headers=web.alice.headers)
     assert profile.json()["tax_id"] == {"type": "rnc", "value": OWN_RNC}
-    assert _dossier(web, draft) == before
+    assert _as_saved(_dossier(web, draft)) == before
+
+@pytest.mark.parametrize("code", ["B11", "B13"])
+def test_buyer_issued_unnamed_document_is_a_purchase_in_the_dossier(web, code):  # noqa: ANN001
+    _own_rnc(web, OWN_RNC)
+    supplier = business_cedula()
+    draft = _upload(web, OWN_RNC, ncf=code + "00000001", buyer_rnc=supplier, buyer_name="PRÁCTICA supplier")["draft_id"]
+    dossier = _dossier(web, draft)
+    assert _typed(dossier) == ("recibo", True, True)
+    assert dossier["facts"]["fiscal"]["rnc"]["value"] == (supplier if code == "B11" else OWN_RNC)
+    if code == "B11":
+        assert dossier["facts"]["counterparty"]["value"] == "PRÁCTICA supplier"
+
+
+@pytest.mark.parametrize("code", ["B11", "B13"])
+def test_first_business_rnc_keeps_buyer_issued_purchases_and_repicks_b11(web, code):  # noqa: ANN001
+    supplier = business_cedula()
+    draft = _upload(web, OWN_RNC, ncf=code + "00000001", buyer_rnc=supplier, buyer_name="PRÁCTICA supplier")["draft_id"]
+    assert _typed(_dossier(web, draft)) == ("recibo", True, True)
+
+    # The count is of drafts moved to Ventas, and this one stays a purchase.
+    assert _own_rnc(web, OWN_RNC)["retyped_drafts"] == 0
+
+    dossier = _dossier(web, draft)
+    assert _typed(dossier) == ("recibo", True, True)
+    assert dossier["facts"]["fiscal"]["rnc"]["value"] == (supplier if code == "B11" else OWN_RNC)
+    assert dossier["history"][-1]["reason"] == ("business_rnc_set" if code == "B11" else None)
+    # The same number saved as the first one again finds nothing to change.
+    _own_rnc(web, previous=OWN_RNC, clear=True)
+    assert _own_rnc(web, OWN_RNC)["retyped_drafts"] == 0
+    assert _dossier(web, draft) == dossier
+
+
+def test_buyer_issued_minor_expense_is_on_the_606(web):  # noqa: ANN001
+    _own_rnc(web, OWN_RNC)
+    account = _account(web)
+    draft = _upload(web, OWN_RNC, ncf="B1300000001", total="1000.00", occurred_on="2026-09-16")["draft_id"]
+    fiscal = {
+        **PURCHASE_606,
+        "fiscal": {"rnc": OWN_RNC, "ncf": "B1300000001", "itbis": ZERO},
+        "declaration": {**PURCHASE_606["declaration"], "paid_on": "2026-09-16"},
+    }
+    reviewed = _review(web, draft, {"facts": _facts("expense", "1000.00", "2026-09-16", account), "dgii": fiscal})
+    assert reviewed.status_code == 200, reviewed.text
+    _approve(web, draft, "record_expense")
+    assert _dgii(web) == ({draft: ("expense", "606")}, 1, 0)

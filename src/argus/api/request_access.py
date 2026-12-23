@@ -19,6 +19,14 @@ from argus.domain.db_timing import DB_STEPS, RequestTimings
 UNMATCHED_ROUTE = "unmatched"
 # The host asks every few seconds. Those lines bury every other request.
 HEALTH_ROUTE = "/health"
+_TIMING_EXCLUDED_ROUTES = frozenset({
+    HEALTH_ROUTE,
+    "/api/v1/auth/signup",
+    "/api/v1/auth/signup/confirm",
+    "/api/v1/auth/login",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/access-requests",
+})
 _FOLLOW_KEY = "request_line_follow"
 
 
@@ -99,7 +107,10 @@ class RequestAccessLogMiddleware:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = int(message["status"])
-                if route_template(scope) != HEALTH_ROUTE:
+                if (
+                    route_template(scope) not in _TIMING_EXCLUDED_ROUTES
+                    and scope.get("path") not in _TIMING_EXCLUDED_ROUTES
+                ):
                     until_headers_ms = (perf_counter() - started) * 1000
                     MutableHeaders(scope=message).append(
                         "Server-Timing",

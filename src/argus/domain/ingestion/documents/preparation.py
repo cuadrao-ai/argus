@@ -34,9 +34,7 @@ from argus.domain.ingestion.documents.rebuilt import (
 )
 from argus.domain.ingestion.documents.tabular import (
     FLAT_MEDIA_TYPES,
-    XML_MEDIA_TYPES,
-    document_currency,
-    flat_text,
+    read_flat,
 )
 
 
@@ -110,13 +108,12 @@ def _prepare(
     if media_type == "message/rfc822":
         return _email(content, settings, count_only=count_only)
     if media_type in FLAT_MEDIA_TYPES:
-        pages, text = flat_text(content, media_type)
-        require_page_limit(pages, settings)
+        source = read_flat(content, media_type)
+        require_page_limit(source.pages, settings)
         if count_only:
-            return PreparedDocument(pages, ())
-        currency = document_currency(content, media_type)
-        ecf = read_ecf(content) if media_type in XML_MEDIA_TYPES else None
-        return PreparedDocument(pages, (), text, currency, ecf)
+            return PreparedDocument(source.pages, ())
+        ecf = read_ecf(content) if source.is_ecf else None
+        return PreparedDocument(source.pages, (), source.text, source.currency, ecf)
     if media_type in ("image/png", "image/jpeg"):
         if count_only:
             image_pixels(content, media_type)
@@ -241,9 +238,10 @@ def _email(
                 )
             pages += nested.pages
         elif part.media_type in FLAT_MEDIA_TYPES:
-            count, text = flat_text(part.content, part.media_type)
-            currency = currency or document_currency(part.content, part.media_type)
-            if ecf is None and part.media_type in XML_MEDIA_TYPES:
+            source = read_flat(part.content, part.media_type)
+            count, text = source.pages, source.text
+            currency = currency or source.currency
+            if ecf is None and source.is_ecf:
                 ecf = read_ecf(part.content)
             texts.append(
                 f"Attachment {part.filename!r}, starting at page {pages + 1}:\n{text}"
@@ -319,7 +317,7 @@ def validate_source(content: bytes, media_type: str) -> None:
         for part in parsed.attachments:
             validate_source(part.content, part.media_type)
     elif media_type in FLAT_MEDIA_TYPES:
-        flat_text(content, media_type)
+        read_flat(content, media_type)
     elif media_type in ("image/jpeg", "image/png"):
         image_pixels(content, media_type)
     elif media_type == "application/pdf":

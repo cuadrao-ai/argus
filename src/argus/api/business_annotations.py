@@ -13,6 +13,7 @@ from argus.api.business_drafts import with_review_note
 from argus.api.business_reports import Context, ReportingRoute, _run
 from argus.api.dependencies import problem
 from argus.api.documents import (
+    DOCUMENT_BODY_BYTES,
     SOURCE_MEDIA_TYPES,
     document_filename,
     read_document_upload,
@@ -85,6 +86,7 @@ def update_current_note(
 @router.post(
     "/drafts/{draft_id}/supporting-files",
     response_model=SupportingResponse,
+    max_body_size=DOCUMENT_BODY_BYTES,
     openapi_extra={
         "requestBody": {
             "required": True,

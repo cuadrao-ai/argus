@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "argus"
 version = "0.1.0"
-description = "Argus - Pattern Analysis & Backtesting Engine"
+description = "Cuadrao Business receipt review and fiscal reporting"
 authors = ["Admin <admin@example.com>"]
 # Active Argus package source lives under src/argus.
 package-mode = true
@@ -12,28 +12,26 @@ packages = [
 ]
 
 [tool.poetry.dependencies]
-python = ">=3.10,<3.15"
+python = ">=3.12,<3.15"
 # Configuration Management
 pydantic-settings = "^2.14.2"
 python-dotenv = "^1.2.2"
 # Logging
 loguru = "^0.7.3"
 # API Server
-fastapi = {version = "0.124.4", extras = ["standard"]}
-# Python 3.14-ready line; defer Starlette 1.x TestClient transport changes.
-starlette = ">=0.48.0,<1.0.0"
+# Exact: argus.api.flat_routes copies route state the framework does not promise.
+fastapi = "0.168.4"
+starlette = ">=1.11.2,<2.0.0"
 uvicorn = {version = "^0.32.0", extras = ["standard"]}
-python-multipart = ">=0.0.31,<0.1.0"
+python-multipart = ">=0.0.36,<0.1.0"
 # Decode bounded receipt photos and strip metadata before provider submission.
-pillow = "^12.3.0"
+pillow = "^13.0.0"
 # CommonMark link destinations in public receipt privacy checks.
 markdown-it-py = "4.0.0"
 # Supabase Auth
 supabase = "^2.10.0"
 pyjwt = {version = "^2.15.0", extras = ["crypto"]}
 psutil = "^7.2.2"
-langchain = "^1.2.15"
-langchain-openrouter = "^0.2.1"
 psycopg = {extras = ["binary", "pool"], version = "^3.3.4"}
 babel = "^2.17.0"
 tzdata = "2025.3"
@@ -42,7 +40,6 @@ xlsxwriter = ">=3.2.9,<4"
 lxml = "6.2.1"
 zxing-cpp = "2.3.0"
 segno = "1.6.6"
-pillow-heif = "1.8.1"
 
 [build-system]
 requires = ["poetry-core"]
@@ -65,7 +62,7 @@ hypothesis = "^6.151.12"
 pytest-benchmark = "^5.2.3"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true
@@ -91,7 +88,6 @@ addopts = "-v --cov=src --cov-report=term-missing --cov-report=html:temp/coverag
 filterwarnings = [
     "ignore::DeprecationWarning:postgrest.*",
     "ignore::DeprecationWarning:supabase.*",
-    "ignore:Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.:UserWarning:langchain_core.*",
 ]
 markers = [
     "slow: marks tests as slow (performance benchmarks requiring large datasets)",
@@ -101,7 +97,7 @@ markers = [
 [tool.ruff]
 required-version = "0.4.10"
 line-length = 90
-target-version = "py310"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = [

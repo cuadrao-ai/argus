@@ -18,6 +18,7 @@ from psycopg_pool import PoolTimeout
 from pydantic import BaseModel, ConfigDict, Field
 
 from argus.api import state as api_state
+from argus.api.body_limits import body_limit, read_body
 from argus.api.dependencies import current_user, problem
 from argus.api.documents import document_problem, documents_service
 from argus.api.rate_limits import SlidingWindowLimiter
@@ -156,29 +157,30 @@ def verify_whatsapp_webhook(
     )
 
 
-@webhook_router.post("", response_model=WebhookAck)
+@webhook_router.post(
+    "", response_model=WebhookAck, max_body_size=body_limit(MAX_WEBHOOK_BYTES)
+)
 async def receive_whatsapp_webhook(
     request: Request,
     runtime: WhatsAppRuntime = Depends(require_whatsapp_surface),  # noqa: B008
 ) -> WebhookAck:
     """Verify the signature and save work before acknowledging the delivery. The worker downloads and queues reads. Saved and settled replays return 200."""
 
-    body = bytearray()
-    async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body) > MAX_WEBHOOK_BYTES:
-            raise problem(
-                request,
-                status_code=413,
-                code="whatsapp_webhook_too_large",
-                title="Content Too Large",
-                detail="Webhook body is larger than allowed.",
-            )
+    def refusal() -> HTTPException:
+        return problem(
+            request,
+            status_code=413,
+            code="whatsapp_webhook_too_large",
+            title="Content Too Large",
+            detail="Webhook body is larger than allowed.",
+        )
+
+    body = await read_body(request, MAX_WEBHOOK_BYTES, refusal)
     settings = runtime.settings
     if not signature_matches(
         settings.app_secret.get_secret_value(),
         request.headers.get("X-Hub-Signature-256"),
-        bytes(body),
+        body,
     ):
         logger.warning("WhatsApp webhook signature rejected")
         raise problem(
@@ -189,7 +191,7 @@ async def receive_whatsapp_webhook(
             detail="Webhook could not be verified.",
         )
     try:
-        delivery = parse_delivery(bytes(body), phone_number_id=settings.phone_number_id)
+        delivery = parse_delivery(body, phone_number_id=settings.phone_number_id)
     except PayloadInvalid:
         logger.warning("WhatsApp webhook payload invalid")
         raise problem(

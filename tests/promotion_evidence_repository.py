@@ -17,7 +17,7 @@ from tests.evals.measurement_eval_scorecard import (
 from tests.promotion_evidence_configuration import release_configuration_at_commit
 from tests.promotion_evidence_identity import MEASUREMENT_ENTRY
 
-PYTHON_VERSION = "3.10.20"
+PYTHON_VERSION = "3.12.16"
 MEASUREMENT_CASES = "tests/evals/measurement_cases/messy_english.yaml"
 
 _ENGINE = (

@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
+from argus.api.body_limits import body_limit, read_body
 from argus.api.business_drafts import DraftContext, action_problem, require_drafts
 from argus.api.business_invoicing import require_invoicing
 from argus.api.documents import NO_STORE
@@ -17,6 +18,7 @@ from argus.domain.business.fiscal_sandbox.contracts import (
 from argus.domain.business.fiscal_sandbox.service import Service
 
 router = APIRouter(tags=["business"])
+MAX_CALLBACK_BYTES = 32 * 1024
 
 
 def _actor(context: DraftContext) -> TrustedActor:
@@ -128,6 +130,7 @@ async def artifact(
 @router.post(
     "/webhooks/fiscal-sandbox/emission",
     status_code=202,
+    max_body_size=body_limit(MAX_CALLBACK_BYTES),
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -137,7 +140,7 @@ async def artifact(
     responses={
         200: {"description": "Authenticated probe only"},
         401: {"description": "Static callback authentication failed"},
-        413: {"description": "Body exceeds 32768 bytes"},
+        413: {"description": f"Body exceeds {MAX_CALLBACK_BYTES} bytes"},
         503: {"description": "Observation was not durably persisted"},
     },
 )
@@ -154,13 +157,13 @@ async def callback(
         raise HTTPException(
             401, detail="fiscal_callback_authentication", headers=NO_STORE
         ) from None
-    body = bytearray()
-    async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body) > 32768:
-            raise HTTPException(413, detail="fiscal_callback_size", headers=NO_STORE)
+    body = await read_body(
+        request,
+        MAX_CALLBACK_BYTES,
+        lambda: HTTPException(413, detail="fiscal_callback_size", headers=NO_STORE),
+    )
     try:
-        disposition = await service.callback(bytes(body))
+        disposition = await service.callback(body)
     except ValueError:
         raise HTTPException(
             422, detail="fiscal_callback_invalid", headers=NO_STORE

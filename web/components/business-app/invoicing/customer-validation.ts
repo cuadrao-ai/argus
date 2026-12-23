@@ -1,7 +1,8 @@
+import emailAddress from "@cuadrao/shared/email-address.json";
 import { formatRnc } from "@/lib/rnc-status";
 import type { InvoiceCustomer } from "./invoice-preview-model";
 
-export const CUSTOMER_FIELD_LIMITS = { name: 120, email: 254, taxId: 120, address: 240 } as const;
+export const CUSTOMER_FIELD_LIMITS = { name: 120, email: emailAddress.max_length, taxId: 120, address: 240 } as const;
 
 function domesticTaxId(value: string): boolean {
   const digits = value.replace(/[ -]/g, "");

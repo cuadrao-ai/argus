@@ -93,7 +93,6 @@ hash_stdin() {
 configure_local_smoke_env() {
   export APP_ENV=local-smoke
   export CUADRAO_OPS_TOKEN="${CUADRAO_OPS_TOKEN:-local-smoke-token}"
-  export ARGUS_READINESS_ASSET_TIMEOUT_SECONDS="${ARGUS_READINESS_ASSET_TIMEOUT_SECONDS:-10}"
   argus_export_dev_mode
   export ARGUS_CONTEXT_PACKETS_ENABLED=false
   export ARGUS_TITLE_AUTOGEN_ENABLED=false
@@ -118,7 +117,6 @@ local_env_fingerprint() {
     for key in \
       CUADRAO_PERSISTENCE_MODE \
       ARGUS_DEV_MEMORY_FALLBACK \
-      ARGUS_MARKET_DATA_PROVIDER_MODE \
       CUADRAO_MOCK_AUTH \
       NEXT_PUBLIC_MOCK_AUTH \
       NEXT_PUBLIC_CUADRAO_API_URL
@@ -146,7 +144,6 @@ print_contract_report() {
   echo "runtime_mode=$(json_env_report \
     CUADRAO_PERSISTENCE_MODE \
     ARGUS_DEV_MEMORY_FALLBACK \
-    ARGUS_MARKET_DATA_PROVIDER_MODE \
     CUADRAO_MOCK_AUTH)"
   echo "feature_flags=$(json_env_report)"
   echo "env_fingerprint=$(local_env_fingerprint)"

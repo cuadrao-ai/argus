@@ -24,6 +24,10 @@ const REGISTRY_TONE: Record<RncRegistryStatus, "ok" | "warn" | "bad"> = { verifi
 /** The row a problem jumped to; `n` counts the jumps, so a second jump to the same row washes it again. */
 export type RowFlash = { row: ReviewRow; n: number };
 
+const waitsOn = (dossier: BusinessDossier, key: BusinessFactField) => blockedFields(dossier).has(key) || askedFields(dossier).has(key);
+/** A clean purchase says its kind nowhere: the kind row and Compra/Venta show only while the kind needs a person. */
+export const kindWaits = (dossier: BusinessDossier) => dossier.facts.kind.state !== "known" || waitsOn(dossier, "kind");
+
 /** How the currency picks: the codes it offers, and the save a pick starts. */
 export type CurrencyPick = { options: readonly string[]; onPick: (currency: string) => void; saving: boolean };
 
@@ -82,8 +86,6 @@ export default function ReceiptRecordFacts({ dossier, accounts, problems = [], f
       return scope ? t(`business.dossier.${scope}.${value}`, value) : value;
     },
   };
-  const blocked = blockedFields(dossier);
-  const asked = askedFields(dossier);
   // Without an NCF and an e-CF the record has no fiscal receipt number: one field says so in place of two empty ones.
   const noFiscal = dossier.fiscal_known === true && !dossier.fiscal_value;
   const doubtful = doubtfulFields(dossier);
@@ -150,14 +152,11 @@ export default function ReceiptRecordFacts({ dossier, accounts, problems = [], f
   const type = dossier.comprobante_type;
   const typeOfNumber = type ? <DossierRow row="comprobante_type" testId="receipt-comprobante-type" label={t("business.comprobante_type.title")} value={t(`business.comprobante_type.${type}`)} /> : null;
 
-  const kind = dossier.facts.kind;
-  const waits = (key: BusinessFactField) => blocked.has(key) || asked.has(key);
-  // A clean purchase says its kind nowhere: the kind row and Compra/Venta show only while the kind needs a person.
-  const kindWaits = kind.state !== "known" || waits("kind");
-  const kindShown = !typeRow || kindWaits;
+  const kindNeedsPerson = kindWaits(dossier);
+  const kindShown = !typeRow || kindNeedsPerson;
   const showsFiscal = Boolean(fiscal) || noFiscal || Boolean(edit("rnc")?.onOpen);
   // One payment fact on screen: forma de pago lives in the report card, and funding shows only while the server waits on it.
-  const payment = PAYMENT_FIELDS.filter(waits);
+  const payment = PAYMENT_FIELDS.filter((key) => waitsOn(dossier, key));
   return (
     <div data-testid="receipt-current-facts" className="contents">
       <DossierCard title={t("business.dossier.card.comprobante")} testId="receipt-facts-comprobante">
@@ -167,7 +166,7 @@ export default function ReceiptRecordFacts({ dossier, accounts, problems = [], f
           {showsFiscal ? numberRow : null}
           {typeOfNumber}
           {recordRow("occurred_on")}
-          {kindWaits ? typeRow : null}
+          {kindNeedsPerson ? typeRow : null}
           {kindShown ? recordRow("kind") : null}
           {payment.map(recordRow)}
         </DossierRows>

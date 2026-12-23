@@ -11,6 +11,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 
 from argus.domain.business.notifications.events import memory_sender, sender_changed
+from argus.domain.email_address import MAX_EMAIL_LENGTH
 from argus.domain.ingestion.email_intake.alignment import bare_address
 from argus.domain.ingestion.email_intake.models import RecipientRoute, route_from_row
 
@@ -55,7 +56,7 @@ def _event_address(value: str | None) -> str | None:
     if value is None:
         return None
     cleaned = value.strip().lower()
-    if not cleaned or len(cleaned) > 254:
+    if not cleaned or len(cleaned) > MAX_EMAIL_LENGTH:
         raise ValueError("email_address_event_invalid")
     return cleaned
 
