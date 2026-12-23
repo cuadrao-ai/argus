@@ -182,8 +182,8 @@ _NAMING_ROWS = " union ".join(
     for table, named in PERSON_COLUMNS.items()
 )
 
-#: The Businesses the person's own deletion run already rewrote.
-_REWRITTEN = (
+#: The Businesses the person's own deletion run already took them out of.
+_DEPARTED = (
     "select null,b.space_id::text from argus_private.account_deletion_runs d join ("
     "select space_id,deletion_run_id from argus_private.business_departure_aliases"
     " union all select space_id,deletion_run_id from argus_private.business_custody_moves"
@@ -251,10 +251,11 @@ def clear_receipt_read_states(db: Any, space_id: str, person_id: str) -> None:
 def businesses_naming(connection: Any, person_id: str) -> tuple[set[str], list[str]]:
     """The tables whose columns name the person, and every Business to read for them.
 
-    A Business this run already rewrote stays in, for a name left inside a document.
+    A Business this run already took them out of stays in, for a name left inside a
+    document.
     """
     rows = connection.execute(
-        f"{_NAMING_ROWS} union {_REWRITTEN}", {"person": person_id}
+        f"{_NAMING_ROWS} union {_DEPARTED}", {"person": person_id}
     ).fetchall()
     return {table for table, _ in rows if table}, sorted({space for _, space in rows})
 

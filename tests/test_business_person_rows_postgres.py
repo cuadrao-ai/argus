@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from hashlib import sha256
+from threading import Event
 from uuid import UUID, uuid4
 
 import psycopg
@@ -55,6 +58,7 @@ NAMED = (
 )
 PEOPLE = (*NAMED, "neighbor", "nobody")
 READ_MARKS = ("business_receipt_read_states", "business_receipt_document_read_states")
+MAIL = ("business_close_mail_outbox", "business_transfer_mail_outbox")
 
 
 def _grant(db, space, person, issuer, role, **extra):
@@ -385,6 +389,7 @@ def test_departure_leaves_the_same_rows_as_a_pass_over_every_business(
             held = retained_dependencies(db, person)
             left = _marks(db, person)
             naming = {table for table, row in _rows(db) if person in json.dumps(row)}
+        assert created or not {t for t in naming if t.startswith("business_")}
         everywhere = [r[0] for r in db.execute("select id::text from public.spaces")]
         monkeypatch.setattr(
             departures, "businesses_naming", lambda *_: (set(), everywhere)
@@ -423,6 +428,89 @@ def test_departure_locks_only_rows_that_name_the_person(world):
                         "select 1 from public.spaces where id=%s for update nowait",
                         (space,),
                     )
+
+
+_SEEN = (
+    "insert into public.business_receipt_document_read_states"
+    "(space_id,person_id,draft_id,completion_cursor)"
+    " select owner_space_id,%(person)s,id,repeat('b',64) from public.financial_import_events"
+    " where owner_space_id=%(space)s order by id limit 1"
+    " on conflict (space_id,person_id,draft_id) do update set seen_at=clock_timestamp()"
+)
+#: Work in flight in a Business as its member leaves: the lock it holds there,
+#: as the app takes it, and then the row it writes about them.
+IN_FLIGHT = {
+    "a mark seen again": ("accountant", "worked_in", "share", _SEEN),
+    "a first mark": ("uploader", "worked_in", "share", _SEEN),
+    "a close notice": (
+        "removed_member",
+        "team",
+        "update",
+        "update public.business_close_mail_outbox set suppressed_at=clock_timestamp()"
+        " where space_id=%(space)s and recipient_id=%(person)s",
+    ),
+    "a transfer notice": (
+        "pending_target",
+        "team",
+        "update",
+        "insert into public.business_transfer_mail_outbox"
+        "(transfer_id,variant,recipient_id,owner_id,target_id,recipient_email,context)"
+        " select id,'requested',target_id,owner_id,target_id,'persona@example.test','{}'"
+        " from public.business_ownership_transfers"
+        " where space_id=%(space)s and target_id=%(person)s",
+    ),
+}
+
+
+def _write_once_waited_for(held, lock, write, params):
+    """Hold the Business until another session waits for it, then write and commit."""
+
+    with psycopg.connect(shared.DSN) as db:
+        db.execute("set local lock_timeout='4s'")
+        db.execute(f"select 1 from public.spaces where id=%(space)s for {lock}", params)
+        held.set()
+        deadline = time.monotonic() + 4
+        while not db.execute(
+            "select exists(select 1 from pg_locks where not granted"
+            " and pg_backend_pid()=any(pg_blocking_pids(pid)))"
+        ).fetchone()[0]:
+            assert time.monotonic() < deadline, "the departure never waited"
+            time.sleep(0.02)
+        assert db.execute(write, params).rowcount == 1
+
+
+@pytest.mark.parametrize("work", IN_FLIGHT)
+def test_departure_waits_for_work_in_flight_and_leaves_none_of_it(world, work):
+    name, business, lock, write = IN_FLIGHT[work]
+    person = world["people"][name]
+    params = {"space": world[business], "person": person}
+    held = Event()
+    with ThreadPoolExecutor(1) as executor, psycopg.connect(shared.DSN) as db:
+        other = executor.submit(_write_once_waited_for, held, lock, write, params)
+        assert held.wait(5)
+        with _departed(db, person):
+            other.result(5)
+            left = _rows(db, (*READ_MARKS, *MAIL))
+    assert not [table for table, row in left if person in json.dumps(row)]
+
+
+@pytest.mark.parametrize("name", ["member", "removed_member"])
+def test_the_final_check_still_reads_a_business_the_person_was_taken_out_of(world, name):
+    """An approval keeps the approver's id inside the receipt's own document. Only a
+    grant names the first person there, and the second one's work is rewritten."""
+
+    person = world["people"][name]
+    with psycopg.connect(shared.DSN) as db, db.transaction(force_rollback=True):
+        db.execute(
+            "update public.financial_import_events set resolution=resolution||%s"
+            " where owner_space_id=%s",
+            (
+                Jsonb({"approval_receipt": {"actor_id": person, "key": "accept"}}),
+                world["worked_in"],
+            ),
+        )
+        with _departed(db, person):
+            assert retained_dependencies(db, person) == ("financial_import_events",)
 
 
 class Rows(list):
