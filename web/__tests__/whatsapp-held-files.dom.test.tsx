@@ -20,6 +20,8 @@ let root: Root;
 
 beforeAll(async () => {
   GlobalRegistrator.register({ url: "http://localhost" });
+  // Rows leave at once here unless a test records their motion.
+  Element.prototype.animate = undefined as never;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
