@@ -60,12 +60,13 @@ function cardTitles({ business }: typeof spanish, tab: "purchases" | "sales") {
   return [business.terms[`net_card_${tab}`], overview.itbis.title, overview.quantity.title, overview.goods.title, overview.services.title, workflow.not_ready];
 }
 
-for (const width of [360, 375, 390, 430, 768]) {
-  test(`Registros card titles break only between words at ${width}px`, async ({ page }) => {
+for (const width of [360, 375, 390, 430, 719, 720, 768]) {
+  const phone = width < 720;
+  test(`Registros card titles break only between words, with the icon ${phone ? "above" : "beside"} them, at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const cards = [spanish, english].flatMap((words) => (["purchases", "sales"] as const).map((tab) => `<div class="${names.cards.name}">${cardTitles(words, tab).map((title) => `<div class="${names.card.name}"><span class="${names.heading.name}"><svg></svg><span data-title>${title}</span></span></div>`).join("")}</div>`));
     const font = `@font-face{font-family:Inter;src:url(data:font/woff2;base64,${inter});font-weight:100 900}`;
-    await page.setContent(`<html><head><style>${css}${font}</style></head><body style="--font-inter:Inter;padding:0 ${width < 720 ? 16 : 32}px" class="font-sans">${cards.join("")}</body></html>`);
+    await page.setContent(`<html><head><style>${css}${font}</style></head><body style="--font-inter:Inter;padding:0 ${phone ? "16px" : "32px 0 96px"}" class="font-sans">${cards.join("")}</body></html>`);
     await page.evaluate(() => document.fonts.ready);
     const titles = await page.locator("[data-title]").evaluateAll((nodes) => nodes.map((node) => {
       const text = node.textContent!;
@@ -76,11 +77,15 @@ for (const width of [360, 375, 390, 430, 768]) {
         return range.getClientRects().length > 1;
       }).map((word) => word[0]);
       const box = node.closest("div")!;
-      const inside = node.getBoundingClientRect().right <= box.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(box).paddingRight) + 0.5;
-      return { text, split, fits: inside && node.scrollWidth <= node.clientWidth };
+      const icon = box.querySelector("svg")!.getBoundingClientRect();
+      const title = node.getBoundingClientRect();
+      const place = icon.bottom <= title.top && icon.left === title.left ? "above" : icon.left >= title.right && icon.top === title.top ? "beside" : "elsewhere";
+      const inside = title.right <= box.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(box).paddingRight) + 0.5;
+      return { text, split, place, size: getComputedStyle(node).fontSize, fits: inside && node.scrollWidth <= node.clientWidth };
     }));
     expect(await page.evaluate(() => document.fonts.check("600 11px Inter"))).toBe(true);
     expect(titles).toHaveLength(24);
     expect(titles.filter(({ split, fits }) => split.length > 0 || !fits)).toEqual([]);
+    expect([...new Set(titles.map(({ place, size }) => `${place} ${size}`))]).toEqual([phone ? "above 11px" : "beside 13px"]);
   });
 }
