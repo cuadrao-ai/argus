@@ -17,6 +17,7 @@ from supabase_auth import SyncGoTrueClient
 from argus.api.access_tokens import AccessTokenVerifier
 from argus.api.account_access import AllowlistEntry
 from argus.api.age_confirmation import parse_age_confirmation
+from argus.api.rate_limits import LockPerKey
 from argus.api.schemas import Language, Locale, User, shorten_display_name
 from argus.domain.db_timing import CappedReadPool
 from argus.domain.identity_pool import identity_pool_for_database_url
@@ -28,21 +29,16 @@ from argus.domain.preferred_name import first_name_typed
 from argus.domain.store import utcnow
 from argus.domain.supabase_auth import SupabaseAuthMixin
 from argus.domain.usage_counter_reader import UsageCounterReader, align_usage_period
-from argus.domain.usage_limits import (
-    USAGE_COUNTER_LOCK as _USAGE_COUNTER_LOCK,
-)
-from argus.domain.usage_limits import (
-    QuotaExceededError,
-)
-from argus.domain.usage_limits import (
-    check_usage_limits as _check_usage_limits,
-)
+from argus.domain.usage_limits import QuotaExceededError
 from supabase import Client, ClientOptions, create_client
 
 _PROFILE_LOCALE_BY_LANGUAGE: dict[Language, Locale] = {
     "en": "en-US",
     "es-419": "es-419",
 }
+
+
+_usage_counter_locks = LockPerKey()
 
 
 def _now_iso() -> str:
@@ -152,7 +148,6 @@ class SupabaseGateway(
     mock_user_password: str | None = os.getenv("MOCK_USER_PASSWORD")
     _cached_mock_user: User | None = None
     signup_confirmation_factory: Callable[[bool], httpx.AsyncClient] | None = None
-    check_usage_limits = _check_usage_limits
 
     @classmethod
     def from_env(cls) -> SupabaseGateway:
@@ -384,7 +379,7 @@ class SupabaseGateway(
         if not limits:
             return
         now = datetime.now(timezone.utc)
-        with _USAGE_COUNTER_LOCK:
+        with _usage_counter_locks.of(user_id):
             checked_rows: list[tuple[dict[str, Any], int, int, str]] = []
             for period, limit_count in limits:
                 row = self._get_or_create_usage_counter_row(
