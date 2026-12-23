@@ -126,6 +126,8 @@ Timezone: UTC server-side
 
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
+  A request may send its own: 1 to 64 letters, digits, `_` or `-`. Any other value
+  is replaced by a new id.
 - `Server-Timing`: On every response except `GET /health` and POST requests to `/auth/signup`,
   `/auth/signup/confirm`, `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing else:
   `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
@@ -1584,8 +1586,9 @@ The topic ids and the record cap live in
 **Limits.** With the Supabase store, each person (user id) may send 5 feedback
 submissions per hour and 20 per day, across `bug`, `feature`, `general` and
 `search`. The `account_deletion_request` fallback has its own counter: 20 per
-hour and 50 per day, so feedback never blocks it. Exceeding a limit returns
-`429` with `code: "too_many_requests"` and `Retry-After: 60`.
+hour and 50 per day, so feedback never blocks it. One minute carries at most the
+hour's number, checked before any stored counter is read. Exceeding a limit
+returns `429` with `code: "too_many_requests"` and `Retry-After: 60`.
 
 Every accepted submission is emailed to
 the support address (`shared/cuadrao_shared/support_contact.json`) after

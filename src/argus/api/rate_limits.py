@@ -5,6 +5,7 @@ from hashlib import blake2b
 from math import ceil
 from threading import Lock
 from time import monotonic
+from weakref import WeakValueDictionary
 
 
 class InFlightGate:
@@ -31,6 +32,18 @@ class InFlightGate:
     def reset(self) -> None:
         with self._lock:
             self._active.clear()
+
+
+class LockPerKey:
+    """One lock per key, kept only while someone holds it or waits for it."""
+
+    def __init__(self) -> None:
+        self._locks: WeakValueDictionary[str, Lock] = WeakValueDictionary()
+        self._lock = Lock()
+
+    def of(self, key: str) -> Lock:
+        with self._lock:
+            return self._locks.setdefault(key, Lock())
 
 
 class SlidingWindowLimiter:

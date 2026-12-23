@@ -6,7 +6,7 @@ import gc
 import weakref
 
 import pytest
-from argus.api.rate_limits import InFlightGate, SlidingWindowLimiter
+from argus.api.rate_limits import InFlightGate, LockPerKey, SlidingWindowLimiter
 
 
 class _Text(str):
@@ -106,3 +106,22 @@ def test_the_gate_caps_what_is_in_flight() -> None:
     assert [gate.take("ana", limit=2) for _ in range(3)] == [True, True, False]
     gate.release("ana")
     assert gate.take("ana", limit=2) is True
+
+
+def test_a_lock_is_shared_by_its_key_and_by_no_other() -> None:
+    locks = LockPerKey()
+    with locks.of("ana"):
+        assert locks.of("ana").acquire(blocking=False) is False
+        with locks.of("luis"):
+            pass
+    assert locks.of("ana").acquire(blocking=False) is True
+
+
+def test_a_lock_nobody_uses_is_forgotten() -> None:
+    locks = LockPerKey()
+    held = locks.of("ana")
+    kept = weakref.ref(held)
+    assert locks.of("ana") is held
+    del held
+    gc.collect()
+    assert kept() is None
