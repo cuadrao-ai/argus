@@ -229,13 +229,6 @@ class DocumentsDestination:
                 defer_capture=True,
                 namespace=MARK,
             )
-            if not draft.source_available:
-                documents.hub.connections.disconnect(
-                    user_id=custodian,
-                    connection_id=connection_id,
-                    now=documents.hub.clock(),
-                )
-                documents.store.forget(user_id=custodian, connection_id=connection_id)
             connection_id = private.connection_id
             settlement = replace(
                 settlement,
