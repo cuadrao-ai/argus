@@ -31,6 +31,9 @@ markdown-it-py = "4.0.0"
 # Supabase Auth
 supabase = "^2.10.0"
 pyjwt = {version = "^2.15.0", extras = ["crypto"]}
+# Read directly for e-CF certificates, sealed credentials and signing keys.
+# 51 refuses some accented certificate names that 50 reads.
+cryptography = "^50.0.2"
 psutil = "^7.2.2"
 psycopg = {extras = ["binary", "pool"], version = "^3.3.4"}
 babel = "^2.17.0"
@@ -47,7 +50,7 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.group.dev.dependencies]
 jsonschema = "4.23.0"
-pytest = ">=8.0,<9.0"
+pytest = ">=9.0.3,<10.0"
 pytest-mock = ">=3.15.1,<4.0.0"
 pytest-cov = ">=4.0.0"
 pytest-asyncio = "^1.4.0"

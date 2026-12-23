@@ -97,6 +97,9 @@ class Inventory:
             self.collection_errors += 1
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        # A passed subtest is already part of its test's call phase.
+        if isinstance(report, pytest.SubtestReport) and report.passed:
+            return
         self.reports.append(
             {
                 "nodeid": report.nodeid,
