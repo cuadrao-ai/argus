@@ -131,6 +131,8 @@ CLIENT_COLUMN_PRIVILEGES: dict[str, dict[str, dict[str, frozenset[str]]]] = {
 # column grant above may apply. An unlisted relation fails the inventory test.
 RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
     {
+        "argus_private.access_request_mail",
+        "argus_private.access_request_notice_days",
         "argus_private.account_deletion_placeholders",
         "argus_private.account_deletion_revocations",
         "argus_private.account_deletion_runs",
@@ -245,8 +247,6 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "public.invite_referrals",
         "public.invite_sender_refs",
         "public.messages",
-        "public.private_alpha_access_welcome_claims",
-        "public.private_alpha_access_welcome_deliveries",
         "public.private_alpha_allowlist",
         "public.profile_photos",
         "public.profiles",

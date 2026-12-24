@@ -271,3 +271,102 @@ test(`a session that ended somewhere else with ${open} open takes it down and op
   expect.soft(ending.navigations).toEqual(["/?return_to=%2Fbiz&auth=login&notice=session_ended"]);
 });
 }
+
+const approvalId = "66c1583f-bc11-4c28-9790-220ccae64a06";
+const approvalPage = `/auth/access-requests/${approvalId}`;
+const approvalEmail = "solicitud@example.test";
+const approvalAPI = `**/api/v1${approvalPage}`;
+
+test("access approval reads the request first and only the button sends mail", async ({ page }) => {
+  let posts = 0;
+  await page.route(approvalAPI, route => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ json: { email: approvalEmail, state: "waiting" } });
+  });
+  await page.route(`${approvalAPI}/approve`, route => {
+    expect(route.request().method()).toBe("POST");
+    posts++;
+    return route.fulfill({ json: { email: approvalEmail, state: posts === 1 ? "mail_failed" : "approved" } });
+  });
+  await page.goto(approvalPage);
+  await expect(page.getByRole("heading", { name: `¿Aprobar el acceso de ${approvalEmail}?` })).toBeVisible();
+  expect(posts).toBe(0);
+  await page.getByRole("button", { name: "Aprobar acceso" }).click();
+  await expect(page.getByRole("heading", { name: "El acceso está aprobado, pero no pudimos enviar el correo. Inténtalo de nuevo." })).toBeVisible();
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByRole("heading", { name: `Acceso aprobado. Le enviamos un correo a ${approvalEmail}.` })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Aprobar acceso" })).toHaveCount(0);
+  expect(posts).toBe(2);
+});
+
+test("access approval does not expose email to a non-admin or an unknown request", async ({ page }) => {
+  let status = 403;
+  await page.route(approvalAPI, route => route.fulfill({ status, json: { code: "not_available" } }));
+  await page.route("**/api/v1/me", route => route.fulfill({ status: 401, json: { code: "unauthorized" } }));
+  await page.goto(approvalPage);
+  await expect(page.getByRole("heading", { name: "No tienes acceso a esta página." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Aprobar acceso" })).toHaveCount(0);
+  status = 404;
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "No encontramos esta página." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Aprobar acceso" })).toHaveCount(0);
+});
+
+test("access approval redirects a signed-out visitor to sign-in with only the opaque id", async ({ page }) => {
+  await page.route(approvalAPI, route => route.fulfill({ status: 401, json: { code: "unauthorized" } }));
+  await page.goto(`${approvalPage}?approve=true&email=discard`);
+  await expect(page).toHaveURL(/auth=login/);
+  const url = new URL(page.url());
+  expect(url.searchParams.get("return_to")).toBe(approvalPage);
+  expect(url.searchParams.has("email")).toBe(false);
+  expect(url.searchParams.has("approve")).toBe(false);
+});
+
+for (const width of [390, 1280]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`access approval local evidence ${width} ${colorScheme}`, async ({ page }) => {
+      const evidence = process.env.PLAYWRIGHT_ACCESS_APPROVAL_EVIDENCE_DIR;
+      test.skip(!evidence, "Local founder evidence only");
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.emulateMedia({ colorScheme });
+      await page.addInitScript(() => localStorage.setItem("i18nextLng", "es-419"));
+      let state = "waiting", status = 200, approved = false;
+      await page.route(approvalAPI, route => route.fulfill({
+        status, json: status === 200 ? { email: approvalEmail, state } : { code: "not_available" },
+      }));
+      await page.route(`${approvalAPI}/approve`, route => {
+        approved = true;
+        return route.fulfill({ json: { email: approvalEmail, state: "approved" } });
+      });
+      await page.route("**/api/v1/me", route => route.fulfill({ status: 401, json: { code: "unauthorized" } }));
+      const save = async (name: string) => {
+        await page.screenshot({ path: `${evidence}/page-${name}-${width}-${colorScheme}.png`, animations: "disabled" });
+      };
+      const heading = (name: string) => page.getByRole("heading", { name });
+      await page.goto(approvalPage);
+      await expect(heading(`¿Aprobar el acceso de ${approvalEmail}?`)).toBeVisible();
+      await save("waiting");
+      await page.getByRole("button", { name: "Aprobar acceso" }).click();
+      await expect(heading(`Acceso aprobado. Le enviamos un correo a ${approvalEmail}.`)).toBeVisible();
+      expect(approved).toBe(true);
+      await save("approved");
+      for (const [next, title] of [
+        ["already_approved", "Este acceso ya está aprobado."],
+        ["mail_failed", "El acceso está aprobado, pero no pudimos enviar el correo. Inténtalo de nuevo."],
+      ]) {
+        state = next;
+        await page.reload();
+        await expect(heading(title)).toBeVisible();
+        await save(next);
+      }
+      status = 403;
+      await page.reload();
+      await expect(heading("No tienes acceso a esta página.")).toBeVisible();
+      await save("forbidden");
+      status = 404;
+      await page.reload();
+      await expect(heading("No encontramos esta página.")).toBeVisible();
+      await save("unknown");
+    });
+  }
+}

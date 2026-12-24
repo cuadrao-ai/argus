@@ -489,6 +489,27 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   roles grant no role elevation. While public registration is open they also
   withhold nothing, because admission needs only the absence of a disabled row;
   when the public gate is closed instead, neither role admits the email.
+- With `CUADRAO_PERSONAL_INVITATIONS_ENABLED=true`, a waiting request
+  gets a private opaque id. The public 202 body is unchanged.
+  After the response, a support notice may be reserved until one is accepted,
+  up to `CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT` attempts per UTC day
+  (default 50). A waiting address can ask again after a refusal or exhaustion
+  of the daily limit. No notice when off.
+- `GET /api/v1/auth/access-requests/{request_id}` is read-only, no-store,
+  signed-in admin/developer only, and returns `{email,state}`. State is
+  `waiting`, `already_approved`, or `mail_failed`. Missing/disabled rows
+  and switched-off routes answer 404; a signed-out caller receives 401,
+  a non-admin 403. The id is opaque, not authorization.
+- `POST /api/v1/auth/access-requests/{request_id}/approve` requires the
+  same session and the existing browser-origin check. One conditional
+  update promotes only an active `requested` row to `user`; other roles
+  and disabled rows are untouched. Mail reservation commits before mail
+  leaves. The response adds `approved` when the approval message was
+  accepted, or `mail_failed` when it was not confirmed. A repeat never
+  sends again after acceptance; a safe retry sends only the mail.
+  An unconfirmed attempt reuses its send identity within the bounded
+  idempotency window. No address appears in the link, and no invitation
+  grants Business access or admits a person automatically.
 - `POST /internal/canary/requested-signup-denial` is an ops-token-protected,
   non-product operation excluded from the public OpenAPI artifact by exact
   method and path. It reports whether a supplied email would be denied by the

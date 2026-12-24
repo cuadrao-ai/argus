@@ -29,6 +29,22 @@
           }
         },
         {
+          "name": "CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT",
+          "kind": "plain",
+          "value": "50",
+          "production": {
+            "value": "50"
+          }
+        },
+        {
+          "name": "CUADRAO_PERSONAL_INVITATIONS_ENABLED",
+          "kind": "plain",
+          "value": "true",
+          "production": {
+            "value": "false"
+          }
+        },
+        {
           "name": "CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD",
           "kind": "secret",
           "keep_current": true,

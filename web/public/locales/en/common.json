@@ -380,6 +380,14 @@
     "captcha": {
       "verifying": "Verifying you’re not a bot…"
     },
+    "access_approval": {
+      "already_approved": "This access is already approved.",
+      "approve": "Approve access",
+      "approved": "Access approved. We sent an email to {{email}}.",
+      "forbidden": "You don't have access to this page.",
+      "mail_failed": "Access is approved, but we couldn't send the email. Try again.",
+      "waiting": "Approve access for {{email}}?"
+    },
     "access_request": {
       "title": "Request access to Cuadrao",
       "description": "Cuadrao is in early access. Share your email to request access. If approved, we’ll email you when you can create an account.",
@@ -542,6 +550,16 @@
     }
   },
   "account_email": {
+    "access_request_approval": {
+      "after_action": "If you didn't request access, ignore this email.",
+      "cta": "Create account",
+      "paragraphs": [
+        "Hi,",
+        "We approved your request to access Cuadrao.",
+        "Create your account with this email: {{email}}."
+      ],
+      "subject": "You now have access to Cuadrao"
+    },
     "auth_security": {
       "email_changed_description": "The email address for your Cuadrao account changed from {{oldEmail}} to {{newEmail}}.",
       "password_changed_description": "The password for your Cuadrao account was changed.",
