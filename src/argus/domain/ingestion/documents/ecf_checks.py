@@ -26,6 +26,7 @@ from loguru import logger
 from lxml import etree
 
 from argus.domain.business.contracts.checks import EcfCheck, EcfVerification
+from argus.domain.business.fiscal_identity import FILER_TAX_ID_LENGTH
 from argus.domain.ingestion.documents.models import ReceiptDetails
 from argus.domain.recording.records import DEFAULT_TIME_ZONE
 
@@ -33,6 +34,7 @@ DS = "http://www.w3.org/2000/09/xmldsig#"
 DS_PREFIX = "{" + DS + "}"
 INCLUSIVE_C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
 ENVELOPED = "http://www.w3.org/2000/09/xmldsig#enveloped-signature"
+PREFIX_LIST = "{http://www.w3.org/2001/10/xml-exc-c14n#}InclusiveNamespaces"
 #: Canonicalization algorithm -> (exclusive, with_comments). c14n only.
 C14N = {
     "http://www.w3.org/TR/2001/REC-xml-c14n-20010315": (False, False),
@@ -48,6 +50,8 @@ MAX_CERTIFICATE_CHARS = 8192
 MAX_SIGNATURE_CHARS = 4096
 MAX_SIGNED_INFO_BYTES = 16384
 SECURITY_CODE_CHARS = 6
+#: How a certificate marks a person's identity card, passport or number.
+PERSON_DOCUMENTS = ("IDC", "PAS", "PNO")
 #: Explicit caps on what is read: nesting, field and number lengths.
 MAX_XML_DEPTH = 32
 MAX_ENCF_CHARS = 40
@@ -201,14 +205,22 @@ def _unchecked(code: str, **detail: str) -> SignatureReading:
     return SignatureReading("not_checked", code, dict(detail))
 
 
-def _canonical(node: etree._Element, algorithm: str) -> bytes:
-    exclusive, comments = C14N[algorithm]
+def _canonical(node: etree._Element, exclusive: bool, comments: bool) -> bytes:
+    """The canonical text of the whole document, when ``node`` is its root, or of
+    one element inside it with the namespaces it inherits."""
+
+    document = node.getroottree()
+    if node is not document.getroot():
+        # Canonicalized in place, an element with a default namespace in scope
+        # gets a false xmlns="" from the second level down.
+        alone = etree.tostring(node, with_tail=False)
+        document = etree.fromstring(alone, _PARSER).getroottree()
     return etree.tostring(
-        node, method="c14n", exclusive=exclusive, with_comments=comments
+        document, method="c14n", exclusive=exclusive, with_comments=comments
     )
 
 
-def _without(root: etree._Element, signature: etree._Element, algorithm: str) -> bytes:
+def _without(root: etree._Element, signature: etree._Element, exclusive: bool) -> bytes:
     """The document canonicalized with the signature element removed (the
     enveloped-signature transform); the element's tail text stays with the
     parent, and the tree is put back as it was."""
@@ -228,7 +240,8 @@ def _without(root: etree._Element, signature: etree._Element, algorithm: str) ->
                 previous.tail = (previous.tail or "") + tail
             else:
                 parent.text = (parent.text or "") + tail
-        return _canonical(root, algorithm)
+        # The reference names the whole document, which leaves its comments out.
+        return _canonical(root, exclusive, comments=False)
     finally:
         if previous is not None:
             previous.tail = kept_previous_tail
@@ -317,6 +330,8 @@ def _read_signature(root: etree._Element) -> SignatureReading:
     if (
         ENVELOPED not in transforms
         or any(t != ENVELOPED and t not in C14N for t in transforms)
+        or sum(t in C14N for t in transforms) > 1
+        or next(signed_info.iter(PREFIX_LIST), None) is not None
         or digest_algorithm not in DIGESTS
         or digest_value is None
     ):
@@ -331,9 +346,9 @@ def _read_signature(root: etree._Element) -> SignatureReading:
     document_c14n = next((t for t in transforms if t in C14N), INCLUSIVE_C14N)
     try:
         digest = DIGESTS[digest_algorithm](
-            _without(root, signature, document_c14n)
+            _without(root, signature, exclusive=C14N[document_c14n][0])
         ).digest()
-        signed_info_bytes = _canonical(signed_info, c14n_algorithm)
+        signed_info_bytes = _canonical(signed_info, *C14N[c14n_algorithm])
     except ValueError:
         return SignatureReading(
             "not_checked", "signature_misplaced", {}, certificate, security_code
@@ -592,6 +607,13 @@ def _certificate_checks(document: EcfDocument, now: datetime) -> list[EcfCheck]:
             name="subject_rnc",
             state="verified",
             detail={"subject_serial": serial, "rnc_emisor": document.rnc_emisor},
+        )
+    elif len(digits) != FILER_TAX_ID_LENGTH["rnc"] or serial.upper().startswith(
+        PERSON_DOCUMENTS
+    ):
+        # People sign for their company, so a personal document proves nothing.
+        subject = EcfCheck(
+            name="subject_rnc", state="not_checked", code="subject_names_no_rnc"
         )
     else:
         subject = EcfCheck(
