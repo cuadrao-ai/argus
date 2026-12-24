@@ -42,6 +42,7 @@ def test_auth_user_trigger_conditions_need_no_private_schema() -> None:
         "business_auth_retention_guard": "BEFORE",
         "business_fiscal_actor_retained": "BEFORE",
         "business_invitation_auth_retention": "BEFORE",
+        "erase_personal_invite_sends": "BEFORE",
         "erase_whatsapp_receipt_sender": "BEFORE",
         "erase_whatsapp_consent_issuer": "AFTER",
     }
