@@ -15,8 +15,6 @@ export type CustomerConnection = { busy: boolean; blocked: boolean; status: Reac
 const KEYS = ["name", "email", "phone", "taxId", "address"] as const;
 type FieldKey = typeof KEYS[number];
 const serverField = (key: FieldKey) => key === "taxId" ? "tax_id" as const : key;
-/** The messages each field keeps room for, so an error never moves the fields under it. */
-const RESERVED: Record<FieldKey, readonly string[]> = { name: ["required"], email: ["email"], phone: ["phone_length", "phone_format", "phone_region"], taxId: ["tax_id"], address: [] };
 
 export default function CustomerForm({ id, initial, nameRef, onSave, onDirty, connection }: { id: string; initial: BusinessCustomer; nameRef?: Ref<HTMLInputElement>; onSave: (customer: BusinessCustomer) => void; onDirty?: (dirty: boolean) => void; connection?: CustomerConnection }) {
   const { word, t } = useInvoiceWords();
@@ -43,16 +41,16 @@ export default function CustomerForm({ id, initial, nameRef, onSave, onDirty, co
   useEffect(() => { if (connection?.refused) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [connection?.refused]);
   const refusedFields = connection?.refused ? Object.keys(connection.fieldErrors) : [];
   const saidAtFields = refusedFields.length > 0 && refusedFields.every(field => KEYS.some(key => serverField(key) === field));
-  return <form ref={form} id={id} className={styles.formCard} noValidate onSubmit={event => { event.preventDefault(); if (checks.submit()) onSave({ ...draft, ...Object.fromEntries(KEYS.map(key => [key, valueOf(key)])) }); }}>
+  return <form ref={form} id={id} className={`${styles.formCard} ${styles.customerForm}`} noValidate onSubmit={event => { event.preventDefault(); if (checks.submit()) onSave({ ...draft, ...Object.fromEntries(KEYS.map(key => [key, valueOf(key)])) }); }}>
     {saidAtFields ? null : connection?.status}
     <fieldset className="contents" disabled={connection?.busy || connection?.blocked}>
-      {KEYS.map(key => <FormField key={key} ref={key === "name" ? nameRef : undefined} id={`customer-${key}`} label={word(key === "email" ? "customer_email_optional" : `customer_${key}`)} value={draft[key]} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} inputMode={key === "taxId" ? "numeric" : undefined} required={key === "name"} maxLength={customerInputLimits[key]} autoComplete="off" placeholder={key === "phone" ? t("business.settings.profile_placeholder_phone") : word(`placeholder_${key}`)} error={serverErrorOf(key) ?? checks.errorOf(key)} reserveMessages={RESERVED[key].map(code => invoicingErrorText(t, code))} onBlur={() => checks.blur(key)} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} />)}
+      {KEYS.map(key => <FormField key={key} ref={key === "name" ? nameRef : undefined} id={`customer-${key}`} label={word(key === "email" ? "customer_email_optional" : `customer_${key}`)} value={draft[key]} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} inputMode={key === "taxId" ? "numeric" : undefined} required={key === "name"} maxLength={customerInputLimits[key]} autoComplete="off" placeholder={key === "phone" ? t("business.settings.profile_placeholder_phone") : word(`placeholder_${key}`)} error={serverErrorOf(key) ?? checks.errorOf(key)} onBlur={() => checks.blur(key)} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} />)}
     </fieldset>
   </form>;
 }
 
-/** The form's one button. It names the form, so a pinned footer can hold it. */
-export function CustomerSubmit({ form, connection }: { form: string; connection?: CustomerConnection }) {
+/** The form's one button. It names the form, so a pinned footer can hold it. `paired` beside Cancelar, where both are pills. */
+export function CustomerSubmit({ form, connection, paired = false }: { form: string; connection?: CustomerConnection; paired?: boolean }) {
   const { word } = useInvoiceWords();
-  return <button type="submit" form={form} disabled={connection?.busy || connection?.blocked} className={`${primaryButtonClass} ${styles.customerSubmit}`}>{word("customers_save")}</button>;
+  return <button type="submit" form={form} disabled={connection?.busy || connection?.blocked} className={paired ? primaryButtonClass : `${primaryButtonClass} ${styles.customerSubmit}`}>{word("customers_save")}</button>;
 }

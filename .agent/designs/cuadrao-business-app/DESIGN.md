@@ -2724,6 +2724,8 @@ remain dashes; customer edits do not rewrite existing invoice snapshots.
 
 Agregar cliente is a centered dialog that starts on the name. A customer's
 details and edit share the record tray, so another customer opens straight away.
+Every customer field keeps one line for its message, so the gaps between fields are
+equal at rest; a message that needs a second line may push the fields under it.
 Leaving typed work asks first, by any way out. The sample and the connected
 screen draw the same list, dialog and tray; each names the columns it can fill,
 and a column with no source is neither shown nor offered. The settings button is

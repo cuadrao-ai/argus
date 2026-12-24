@@ -130,6 +130,7 @@ for (const screen of SCREENS) {
     await page.openRow(0);
     assert.equal(page.tray()?.getAttribute("role"), "region"); assert.equal(page.tray()?.dataset.width, "record");
     assert.equal(page.tray()?.querySelector("h2")?.textContent, names[0]);
+    for (const filter of ["Activos", "Archivados"]) assert.equal(page.tray()?.textContent?.includes(filter), false, filter);
     await page.openRow(1);
     assert.equal(page.tray()?.querySelector("h2")?.textContent, names[1]); assert.equal(page.question(), null);
     assert.deepEqual(page.rows().map(row => row.dataset.selected).slice(0, 2), ["false", "true"]);

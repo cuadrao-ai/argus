@@ -33,9 +33,11 @@
 .editorHeading > span { margin-left:auto; font-size:13px; opacity:.65; }
 .editorGrid { display:grid; grid-template-columns:minmax(0,1fr); gap:34px; align-items:start; }
 .formCard { display:flex; flex-direction:column; gap:16px; padding:0; }
-.customerDialog { padding-block:12px; }
-.customerDialog .formCard { gap:6px; }
-.customerFooter { display:flex; align-items:center; gap:8px; }
+.customerDialog { padding-block:10px; }
+.customerForm { gap:8px; }
+.customerTray { display:flex; flex-direction:column; gap:20px; padding-block:20px; }
+.customerTray h3 { font-weight:500; }
+.customerTray button:focus-visible { outline:2px solid var(--cuadrao-green); outline-offset:2px; }
 .formCard h2 { font-family:var(--font-display); font-size:24px; }
 .formCard h3,.panelBody h3,.document h3 { font-weight:500; }
 .sectionHeading { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; }
@@ -219,7 +221,8 @@
 .workspaceEmpty p { max-width:380px; font-size:15px; line-height:1.5; color:color-mix(in srgb,var(--fg) 65%,transparent); }
 .workspaceEmpty[data-compact="true"] { padding:32px 21px; gap:12px; }
 .workspaceEmpty[data-compact="true"] h3 { font-family:inherit; font-size:18px; }
-.customerTableIdentity { display:flex; align-items:center; gap:12px; text-align:left; min-height:44px; max-width:280px; }
+/* A track that may shrink to nothing: the column takes its whole name when it fits and cuts it only when the table is full. */
+.customerTableIdentity { display:grid; grid-template-columns:40px minmax(0,max-content); align-items:center; gap:12px; text-align:left; min-width:240px; min-height:44px; }
 .customerTableIdentity .customerIdentity { white-space:nowrap; overflow:hidden; }
 .customerTableIdentity strong,.customerTableIdentity small { display:block; overflow:hidden; text-overflow:ellipsis; }
 .customerTable td { height:72px; }

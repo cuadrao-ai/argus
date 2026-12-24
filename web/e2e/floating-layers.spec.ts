@@ -185,6 +185,37 @@ test("a refused customer keeps the dialog open on the phone field, and a saved o
   await expect(page.getByRole("button", { name: "Editar cliente", exact: true })).toBeVisible();
 });
 
+test("customer fields keep one gap, in the dialog and in the tray, and the tray's edit pair is two pills", async ({ page }) => {
+  await openCustomers(page, { theme: test.info().project.name === "dark" ? "dark" : "light" });
+  const field = (label: RegExp) => page.getByRole("textbox", { name: label }).filter({ visible: true });
+  const gaps = async () => {
+    const boxes = await Promise.all([/^Nombre del cliente/, /^Correo electrónico/, /^Teléfono/, /^Identificación fiscal/, /^Dirección/].map(async label => (await field(label).boundingBox())!));
+    return boxes.slice(1).map((box, index) => Math.round(box.y - boxes[index].y - boxes[index].height));
+  };
+  await page.getByRole("button", { name: "Agregar cliente", exact: true }).click();
+  await expect(field(/^Nombre del cliente/)).toBeFocused();
+  // The dialog arrives at a slightly smaller scale, so wait for it to rest.
+  await page.getByRole("dialog", { name: "Agregar cliente" }).evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  const dialog = await gaps();
+  expect(new Set(dialog).size).toBe(1);
+  await page.keyboard.press("Escape");
+  await page.getByTestId("customers-view").getByRole("button", { name: /Colmado Aurora/ }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Editar cliente", exact: true }).click();
+  await expect(field(/^Nombre del cliente/)).toBeFocused();
+  expect(await gaps()).toEqual(dialog);
+  const pill = (name: string) => page.getByRole("button", { name, exact: true }).evaluate(node => { const style = getComputedStyle(node); return { shape: [style.borderRadius, style.height], border: style.borderTopWidth }; });
+  const [cancel, save] = [await pill("Cancelar"), await pill("Guardar cliente")];
+  expect(cancel.shape).toEqual(save.shape);
+  expect(cancel.border).not.toBe("0px");
+});
+
+test("a long customer name is whole while the list has room", async ({ page }) => {
+  await openCustomers(page);
+  const name = page.getByTestId("customers-view").getByText(/^Distribuidora de Productos/).filter({ visible: true });
+  const cut = await name.evaluate(node => node.scrollWidth - node.clientWidth);
+  if (page.viewportSize()!.width >= 1280) expect(cut).toBe(0);
+});
+
 test("the question over a typed customer takes the pointer, from the dialog and from the tray", async ({ page }) => {
   await openCustomers(page, { theme: test.info().project.name === "dark" ? "dark" : "light" });
   const question = page.getByRole("alertdialog", { name: "¿Descartar los cambios?" });

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import { quietButtonClass } from "../business-ui";
+import { quietButtonClass, secondaryButtonClass } from "../business-ui";
 import { useInvoiceWords } from "./InvoiceDocument";
 import { CustomerMark } from "./CustomerPicker";
 import CustomerForm, { CustomerSubmit, type CustomerConnection } from "./CustomerForm";
@@ -23,8 +23,8 @@ export default function CustomerTray({ customer, editing, onEditing, onSave, onS
   }, [editing]);
   const fact = (key: string) => word(`customer_${key}`).split(" · ")[0];
   const waiting = connection?.busy || connection?.blocked;
-  return <AdaptivePanel title={customer.name} summary={word(`customers_${customer.status}`)} width="record" modal={false} snaps={["full"]} initialSnap="full" dismissible={!connection?.busy} closeLabel={t("common.close")} onClose={onClose} footer={editing ? <div className={styles.customerFooter}><button type="button" className={quietButtonClass} disabled={connection?.busy} onClick={() => onEditing(false)}>{t("common.cancel")}</button><CustomerSubmit form={form} connection={connection} /></div> : undefined}>
-    <div className={styles.panelBody} data-testid="customer-dossier">
+  return <AdaptivePanel title={customer.name} width="record" modal={false} snaps={["full"]} initialSnap="full" dismissible={!connection?.busy} closeLabel={t("common.close")} onClose={onClose} footer={editing ? <div className="flex justify-end gap-2 max-desktop:[&>button]:flex-1"><button type="button" className={secondaryButtonClass} disabled={connection?.busy} onClick={() => onEditing(false)}>{t("common.cancel")}</button><CustomerSubmit form={form} connection={connection} paired /></div> : undefined}>
+    <div className={`${styles.customerTray} desktop:px-5`} data-testid="customer-dossier">
       {editing ? <CustomerForm id={form} initial={customer} nameRef={name} onDirty={onDirty} onSave={onSave} connection={connection} /> : <>
         {connection?.status}
         <div className={styles.customerHeader}><CustomerMark name={customer.name} /><div><h3>{word("customers_details")}</h3><p className={styles.muted}>{word("customers_snapshot_help")}</p></div></div>
