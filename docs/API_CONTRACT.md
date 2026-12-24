@@ -3518,7 +3518,9 @@ person appearance.
 `receipt_confirm`, `set_business_rnc`, `set_business_legal_name`,
 `business_propose_activity`, `business_attach_source`,
 `business_propose_allocation`, `business_ask`, `owner_grant`, `grant_access`, `invite_access`, `accept_invite`,
-`revoke_grant`, `revoke_invite`, `change_role`), three events read from other
+`revoke_grant`, `revoke_invite`, `change_role`, `invoice_setup_saved`,
+`invoice_certificate_saved`, `invoice_range_added`, `invoice_sent`,
+`invoice_accepted`), three events read from other
 tables (`ownership_transferred`: an accepted ownership transfer, the new owner
 as actor at its acceptance; `receipt_reading_enabled`: the consenting member turning
 Business receipt reading on, at its consent; `receipt_reading_disabled`: the
@@ -3538,8 +3540,10 @@ command carried the consent's `revoked_at`, because the person is not provable.
 `receipt_confirm`, `business_propose_activity`, `business_propose_allocation`,
 `business_ask`), `business` (`set_business_rnc`, `set_business_legal_name`,
 the access changes,
-`ownership_transferred`, `receipt_reading_enabled`, `receipt_reading_disabled`); `invoicing` is reserved
-and empty until invoice events carry an actor. `group` is the server catalog's
+`ownership_transferred`, `receipt_reading_enabled`, `receipt_reading_disabled`); `invoicing`
+(`invoice_setup_saved`, `invoice_certificate_saved`, `invoice_range_added`,
+`invoice_sent`, `invoice_accepted`), written only by the invoice sending routes. `invoice_sent` is
+written when the fiscal service returned a document. `group` is the server catalog's
 value for the `action_group` filter below. Both fields are `null` on `other`.
 `restricted` is `true` for access changes, Business settings changes and
 `other`. Only owners and admins receive these rows, and the client marks them
@@ -3586,9 +3590,10 @@ approvals, `receipt_confirm`, `decide_606`; `edits` for `capture_note`,
 `business_propose_activity`, `business_propose_allocation`; `files` for
 `rebind_attachment`, `append_supporting_file`, `unlink_supporting_file`,
 `restore_supporting_file`, `business_attach_source`;
-`invoices`, reserved and empty; `access` for the access changes and
+`invoices` for `invoice_sent` and `invoice_accepted`; `access` for the access changes and
 `ownership_transferred`; `settings` for `set_business_rnc`,
-`set_business_legal_name`, `receipt_reading_enabled` and `receipt_reading_disabled`). Values of one filter are OR'ed and the filters are
+`set_business_legal_name`, `receipt_reading_enabled`, `receipt_reading_disabled`,
+`invoice_setup_saved`, `invoice_certificate_saved` and `invoice_range_added`). Values of one filter are OR'ed and the filters are
 AND'ed. An unknown value is 422 `validation_error`. An `area` or
 `action_group` filter matches catalog actions only, so `other` never matches
 a filter, for any reader.
@@ -3626,7 +3631,8 @@ the feed names it. The access changes (`owner_grant`, `grant_access`,
 `invite_access`, `accept_invite`, `revoke_grant`, `revoke_invite`,
 `change_role`), `ownership_transferred`, the Business settings changes
 (`set_business_rnc`, `set_business_legal_name`, `receipt_reading_enabled`,
-`receipt_reading_disabled`) and
+`receipt_reading_disabled`), the invoicing settings changes (`invoice_setup_saved`,
+`invoice_certificate_saved`, `invoice_range_added`) and
 `other` list only for a reader whose live grant allows `manage`, the same rule
 as `GET /business/access`, in rows, in `actors` and under every filter. The
 page is scoped to one Business; a cursor from another Business positions
@@ -3667,6 +3673,16 @@ Only an Owner can submit the existing fiscal operation.
 | `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, exact amounts, field errors and optional operation |
 | `PUT /business/invoices/{invoice_id}` | `{data,expected_version}` plus `Idempotency-Key` | New immutable revision, or 409 with attempted input and current version |
 | `POST /business/invoices/{invoice_id}/prepare` | `{expected_version}` | Same invoice with one immutable existing fiscal operation |
+| `GET /business/invoices/setup` | none | Issuer profile, certificate expiry, number ranges, what is ready and what this person may do |
+| `PUT /business/invoices/setup` | `{branch}`, at most 20 characters | Updated setup; Owner or Admin |
+| `PUT /business/invoices/certificate` | multipart `file` (at most 1 MiB) and `password` | Expiry date only; Owner or Admin; the file and password are never stored |
+| `POST /business/invoices/ranges` | `{kind,authorization_number,first_number,last_number,expires_on}` | 201 range with its next number and how many remain; Owner or Admin |
+| `POST /business/invoices/{invoice_id}/review` | `{expected_version}` | What would be sent, and its digest. It takes no number and sends nothing |
+| `POST /business/invoices/{invoice_id}/issue` | `{expected_version,digest}` | 202 invoice after one send. A repeated confirmation reads the saved result and sends nothing |
+| `POST /business/invoices/{invoice_id}/reconcile` | none | Invoice after a read of what became of the last send. It never sends |
+| `GET /business/invoices/{invoice_id}/artifacts/{pdf\|xml}` | none | Saved original of an accepted invoice; download permission |
+| `POST /business/invoices/{invoice_id}/deliver` | `{email}` | 204 after both originals reach a mail catcher on the same machine; `.test` and `.example` recipients only |
+| `POST /webhooks/fiscal/emission` | shared secret header, at most 32 KiB | 202 after the document it names was read from the fiscal service, 200 for a test message. The body is never the verdict |
 
 Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring
@@ -3725,6 +3741,35 @@ changes with saved revisions and fiscal observations; clients refresh explicitly
 serving process, the same condition that lets `prepare` and submit answer instead of
 404 `fiscal_sandbox_unavailable`. Clients disable preparation and issuance when it is
 false. It names no provider, configuration or credential.
+
+#### Sending an invoice
+
+The setup, range, review, issue, reconcile, original, delivery and callback routes
+need only `CUADRAO_BUSINESS_INVOICING_ENABLED`. While it is off each one answers 404
+`business_invoicing_unavailable`, reads no table and makes no outside call. A fiscal
+service can be wired only on a developer's own machine, and never beside the manifest
+adapter. With none wired, the certificate, issue, reconcile, delivery and callback
+routes answer the same 404, and `GET /business/invoices/setup` says
+`provider_ready: false`.
+
+`dispatch_available` is true when the service is wired, the issuer details are
+complete, the certificate is valid, a range has a number left and this person may
+issue. Owners, admins and editors review and issue. Owners and admins save the setup,
+load ranges and upload the certificate. Viewers only read.
+
+`review` answers the exact document and a digest of it. `issue` needs the same digest,
+so an invoice that changed since the review answers 409 `invoice_review_changed`. An
+invoice has one live send. Each send ends as `accepted`, `accepted_conditional`,
+`rejected` or `not_sent`, or waits as `sending`, `waiting` or `unknown`. A send that
+was ever `unknown` never becomes `rejected` or `not_sent`, and its number is never
+given out again. A number returns only to the same invoice, and only when the service
+said that it was not used. The one refusal that the service calls temporary is
+followed by one more send of the same bytes, never with a new number.
+
+The callback carries the shared secret in `X-Cuadrao-Fiscal-Callback`, which is
+checked before the body is read. No buyer or Business email is sent to the fiscal
+service. Each invoice carries its own payment type and income type; there is no saved
+default for either.
 
 ### Business fiscal sandbox operations
 

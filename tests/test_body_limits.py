@@ -28,6 +28,7 @@ from argus.api.rate_limits import SlidingWindowLimiter
 from argus.api.routers import (
     business_bank,
     business_fiscal_operations,
+    business_invoice_issuance,
     business_logo,
     business_parts,
     email_intake,
@@ -133,6 +134,23 @@ UPLOADS = [
         413,
         "http_error",
         "fiscal_callback_size",
+    ),
+    Upload(
+        "POST",
+        "/webhooks/fiscal/emission",
+        business_invoice_issuance.CALLBACK_LIMIT,
+        413,
+        "http_error",
+        "invoice_callback_size",
+    ),
+    Upload(
+        "PUT",
+        "/business/invoices/certificate",
+        business_invoice_issuance.FILE_LIMIT,
+        413,
+        "http_error",
+        "invoice_certificate_size",
+        field="file",
     ),
     Upload(
         "POST",
