@@ -12,7 +12,7 @@ from argus.domain.business.contracts.invoicing import (
     CustomerWrite,
     InvoiceWrite,
 )
-from argus.domain.business.invoicing.preparation import prepare
+from argus.domain.business.fiscal_sandbox.preparation import prepare
 from argus.domain.business.invoicing.queries import Query, customers
 from argus.domain.business.invoicing.store import InvoiceError
 from psycopg.types.json import Jsonb

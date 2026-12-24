@@ -6,12 +6,13 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceDraft,
     InvoiceItem,
 )
-from argus.domain.business.fiscal_sandbox.contracts import digest
+from argus.domain.business.fiscal_sandbox.preparation import payload
 from argus.domain.business.invoicing.calculation import invoice_amounts
-from argus.domain.business.invoicing.preparation import number, payload
+from argus.domain.business.invoicing.issue_payload import number
 from argus.domain.business.invoicing.store import InvoiceError
 from argus.domain.business.invoicing.validation import draft_errors
 from argus.domain.business.workspace import DETAIL_LIMITS
+from argus.domain.idempotency import canonical_digest
 
 from tests.fiscal import conftest as fiscal_fixtures
 
@@ -118,7 +119,7 @@ def test_invoice_sender_and_customer_use_the_shared_address_limit(
             "sender": {**case.payload["sender"], "address": address},
         }
         allocation = case.model_copy(
-            update={"payload": supplied, "payload_digest": digest(supplied)}
+            update={"payload": supplied, "payload_digest": canonical_digest(supplied)}
         )
         customer = draft.customer_input.model_copy(update={"address": address})
         return payload(

@@ -7,15 +7,16 @@ from uuid import UUID
 from pydantic import BeforeValidator, Field
 
 from argus.domain.business.contracts.authority import TrustedActor
+from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.contracts.invoicing import (
     CustomerPage,
     InvoicePage,
     ListedCustomer,
     ListedInvoice,
-    Strict,
 )
 
 from .issue_rows import LAST_ATTEMPT
+from .operations import operations
 from .store import Store
 
 
@@ -25,7 +26,7 @@ def _query_integer(value: object) -> object:
     return value
 
 
-class CustomerQuery(Strict):
+class CustomerQuery(Contract):
     page: int = Field(default=1, ge=1, le=1000000)
     page_size: Annotated[Literal[25, 50, 100], BeforeValidator(_query_integer)] = 25
     search: str = Field(default="", max_length=200)
@@ -125,11 +126,10 @@ def invoices(
  """,
             args,
         ).fetchone()
+        sent = operations(db, rows)
         return InvoicePage(
             items=tuple(
-                ListedInvoice(
-                    **store.invoice_fields(db, row, lock=False), issuance=row["issuance"]
-                )
+                ListedInvoice(**store.invoice_fields(row, sent), issuance=row["issuance"])
                 for row in rows
             ),
             page=query.page,

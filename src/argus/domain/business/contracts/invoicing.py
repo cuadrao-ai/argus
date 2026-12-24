@@ -7,17 +7,22 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from argus.domain.business.accepted_dates import DueDate, PastBusinessDate
+from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.contracts.invoice_issuance import (
     InvoiceAttempt,
     InvoiceIssuance,
 )
-from argus.domain.business.fiscal_sandbox.contracts import FiscalOperation, Strict
 from argus.domain.email_address import MAX_EMAIL_LENGTH
 
 Currency = Literal["DOP", "USD", "EUR"]
+Processing = Literal[
+    "unreported", "REGISTERED", "TO_SEND", "WAITING_RESPONSE", "TO_NOTIFY", "FINISHED"
+]
+Legal = Literal["unreported", "ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS", "REJECTED"]
+ArtifactState = Literal["unreported", "available", "unavailable", "retrieval_failed"]
 
 
-class CustomerInput(Strict):
+class CustomerInput(Contract):
     name: str = Field(default="", max_length=200)
     email: str = Field(default="", max_length=MAX_EMAIL_LENGTH)
     tax_id: str = Field(default="", max_length=32)
@@ -26,13 +31,13 @@ class CustomerInput(Strict):
     notes: str = Field(default="", max_length=500)
 
 
-class CustomerWrite(Strict):
+class CustomerWrite(Contract):
     data: CustomerInput
     archived: bool = False
     expected_version: int | None = Field(default=None, ge=1)
 
 
-class Customer(Strict):
+class Customer(Contract):
     id: UUID
     business_id: UUID
     version: int
@@ -42,7 +47,7 @@ class Customer(Strict):
     updated_at: datetime
 
 
-class CustomerLastInvoice(Strict):
+class CustomerLastInvoice(Contract):
     number: str
     issued_on: str
 
@@ -52,7 +57,7 @@ class ListedCustomer(Customer):
     last_invoice: CustomerLastInvoice | None
 
 
-class InvoiceItem(Strict):
+class InvoiceItem(Contract):
     id: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=160)
     quantity: str = Field(default="", max_length=32)
@@ -63,7 +68,7 @@ class InvoiceItem(Strict):
     tax_treatment: Literal["taxable", "exempt"] | None = None
 
 
-class DeliveryPreparation(Strict):
+class DeliveryPreparation(Contract):
     to: str = Field(default="", max_length=MAX_EMAIL_LENGTH)
     cc: tuple[str, ...] = Field(default=(), max_length=5)
     message: str = Field(default="", max_length=500)
@@ -75,7 +80,7 @@ class DeliveryPreparation(Strict):
         return self
 
 
-class InvoiceDraft(Strict):
+class InvoiceDraft(Contract):
     customer_id: UUID | None = None
     customer_input: CustomerInput = CustomerInput()
     document_type: Literal["E31", "E32"] = "E32"
@@ -98,12 +103,12 @@ class InvoiceDraft(Strict):
         return self
 
 
-class InvoiceDateInput(Strict):
+class InvoiceDateInput(Contract):
     issued_on: PastBusinessDate | None
     due_on: DueDate | None
 
 
-class InvoiceWrite(Strict):
+class InvoiceWrite(Contract):
     data: InvoiceDraft
     expected_version: int | None = Field(default=None, ge=1)
 
@@ -113,18 +118,63 @@ class InvoiceWrite(Strict):
         return self
 
 
-class InvoicePrepare(Strict):
+class InvoicePrepare(Contract):
     expected_version: int = Field(ge=1)
 
 
-class InvoiceAmounts(Strict):
+class InvoiceAmounts(Contract):
     subtotal: str
     discount: str
     tax: str
     total: str
 
 
-class ListedInvoice(Strict):
+class Observation(Contract):
+    source: Literal["response", "callback", "poll", "artifact", "unknown", "conflict"]
+    provider_id: str | None = Field(
+        default=None, max_length=120, pattern=r"^[A-Za-z0-9_-]+$"
+    )
+    issuer: str | None = Field(default=None, max_length=11)
+    number: str | None = Field(default=None, max_length=13)
+    processing: Processing = "unreported"
+    legal: Legal = "unreported"
+    xml: ArtifactState = "unreported"
+    pdf: ArtifactState = "unreported"
+    code: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
+    evidence_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    # URLs are private credentials; excluded from public projection.
+    xml_url: str | None = Field(default=None, max_length=4096)
+    pdf_url: str | None = Field(default=None, max_length=4096)
+
+
+class FiscalState(Contract):
+    submission: Literal["prepared", "contacted", "unknown", "identified"]
+    processing: Processing = "unreported"
+    legal: Legal = "unreported"
+    xml: ArtifactState = "unreported"
+    pdf: ArtifactState = "unreported"
+    delivery: Literal["not_requested"] = "not_requested"
+    reconciliation: Literal[
+        "not_needed", "pending", "identity_missing", "exhausted", "conflict"
+    ] = "not_needed"
+    diagnostics: tuple[str, ...] = ()
+    needs_review: bool = False
+
+
+class FiscalOperation(Contract):
+    invoice_id: UUID | None = None
+    invoice_revision_id: UUID | None = None
+    id: UUID
+    business_id: UUID
+    case_id: str
+    kind: Literal["E31", "E32"]
+    number: str
+    payload_digest: str
+    provider_id: str | None
+    state: FiscalState
+
+
+class ListedInvoice(Contract):
     id: UUID
     business_id: UUID
     version: int
@@ -148,14 +198,14 @@ class Invoice(ListedInvoice):
     issuance: InvoiceIssuance | None = None
 
 
-class InvoiceSummary(Strict):
+class InvoiceSummary(Contract):
     currency: Currency
     billed: str
     collected: None = None
     outstanding: None = None
 
 
-class InvoicePage(Strict):
+class InvoicePage(Contract):
     items: tuple[ListedInvoice, ...]
     total: int
     page: int
@@ -166,7 +216,7 @@ class InvoicePage(Strict):
     issuance_available: bool
 
 
-class CustomerPage(Strict):
+class CustomerPage(Contract):
     items: tuple[ListedCustomer, ...]
     total: int
     page: int

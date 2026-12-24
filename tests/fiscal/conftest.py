@@ -5,11 +5,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from argus.domain.business.contracts.authority import TrustedActor
+from argus.domain.business.contracts.invoicing import Observation
 from argus.domain.business.fiscal_sandbox.config import Settings
-from argus.domain.business.fiscal_sandbox.contracts import Case, Observation, digest
+from argus.domain.business.fiscal_sandbox.contracts import Case
 from argus.domain.business.fiscal_sandbox.provider import ProviderError
 from argus.domain.business.fiscal_sandbox.service import Service
 from argus.domain.business.fiscal_sandbox.store import Store
+from argus.domain.idempotency import canonical_digest
 from faker import Faker
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
@@ -99,8 +101,8 @@ def case_factory():
             kind=kind,
             number=number,
             fixture_revision="synthetic-v1",
-            fixture_digest=digest(payload),
-            payload_digest=digest(payload),
+            fixture_digest=canonical_digest(payload),
+            payload_digest=canonical_digest(payload),
             payload=payload,
         )
         data.update(changes)

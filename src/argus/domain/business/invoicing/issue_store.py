@@ -23,8 +23,8 @@ from argus.domain.business.contracts.invoice_issuance import (
     PrintVerification,
 )
 from argus.domain.business.contracts.invoicing import InvoiceDraft
-from argus.domain.business.fiscal_sandbox.contracts import digest
 from argus.domain.business.ledger import today
+from argus.domain.idempotency import canonical_digest
 
 from .calculation import invoice_amounts
 from .issuance_policy import ACCEPTED, CLOSED, SendState, failed_state, observed_state
@@ -293,7 +293,7 @@ class IssueStore:
             db.execute(
                 "insert into public.business_invoice_issue_observations(space_id,issue_id,digest,evidence)"
                 " values(%s,%s,%s,%s) on conflict do nothing",
-                (row["space_id"], row["id"], digest(evidence), Jsonb(evidence)),
+                (row["space_id"], row["id"], canonical_digest(evidence), Jsonb(evidence)),
             )
             if current["state"] in CLOSED:
                 self._number_used(db, current, consumed)

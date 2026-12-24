@@ -8,13 +8,14 @@ from uuid import uuid4
 import pytest
 from argus.domain.business.fiscal_sandbox import provider as module
 from argus.domain.business.fiscal_sandbox.config import Settings
-from argus.domain.business.fiscal_sandbox.contracts import FiscalPrepare, digest
+from argus.domain.business.fiscal_sandbox.contracts import FiscalPrepare
 from argus.domain.business.fiscal_sandbox.provider import (
     STORAGE_HOST,
     Provider,
     ProviderError,
     observation,
 )
+from argus.domain.idempotency import canonical_digest
 from pydantic import ValidationError
 
 
@@ -217,7 +218,7 @@ def test_manifest_digest_and_alias_fail_closed(tmp_path, case_factory):
     with pytest.raises(ValueError, match="fiscal_manifest_digest"):
         settings.cases()
     assert not Settings().enabled and not Settings().contact_enabled
-    assert digest(case.payload) == case.payload_digest
+    assert canonical_digest(case.payload) == case.payload_digest
 
 
 @pytest.mark.asyncio
@@ -277,7 +278,7 @@ def test_offline_manifest_harness_preserves_fixed_template_fields(tmp_path, case
     changed_payload = json.loads(json.dumps(case.payload))
     changed_payload["totals"]["totalAmount"] = 119
     changed = case.model_copy(
-        update={"payload": changed_payload, "payload_digest": digest(changed_payload)}
+        update={"payload": changed_payload, "payload_digest": canonical_digest(changed_payload)}
     )
     manifest.write_text(json.dumps([changed.model_dump(mode="json")]))
     with pytest.raises(ValueError, match="fixture_fixed_fields_changed"):
