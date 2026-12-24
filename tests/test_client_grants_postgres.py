@@ -281,9 +281,6 @@ CLIENT_EXECUTABLE_FUNCTIONS: dict[str, frozenset[str]] = {
     "argus_private.business_custody_client_allowed()": frozenset({"authenticated"}),
     "argus_private.conversation_is_personal(uuid)": frozenset({"authenticated"}),
     "argus_private.financial_activity_is_personal(uuid)": frozenset({"authenticated"}),
-    "public.argus_search_symbol_casefold(text)": frozenset({"anon", "authenticated"}),
-    # The historical staging adoption retains this existing helper grant.
-    "public.set_updated_at()": frozenset({"anon", "authenticated"}),
 }
 
 # (schema or "*" for every schema, object type, grantee, privilege) entries the
