@@ -129,6 +129,7 @@ test("the Bandeja opens on Todos with its four tabs, and nothing else from the o
   assert.equal(page.badge("all"), undefined, "Todos has no count");
   for (const word of ["En proceso", "Archivados", "Más acciones", "Vista previa"]) assert.equal(page.host.textContent?.includes(word), false, word);
   assert.equal(rows(page).length, 9, "six receipts, one note and two emails");
+  assert.equal(page.host.querySelector('[data-testid="records-count"]')?.textContent, "1–9 de 9 elementos");
   assert.equal(rows(page).filter(row => row.getAttribute("data-unseen") === "true").length, 0, "nothing is seeded as unseen");
   assert.deepEqual([...page.host.querySelectorAll("#reception-list > div:first-child > span:not(.sr-only)")].map(cell => cell.textContent).filter(Boolean), ["Contenido", "Adjunto", "Canal", "Canal", "Estado", "Llegada"], "Monto, Moneda and Enviado por stay off; the second Canal is the heading the width swaps in");
 });

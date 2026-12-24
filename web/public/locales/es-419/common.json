@@ -2718,6 +2718,8 @@
       "customers_autofill_hint": "Si el cliente ya está guardado, completaremos sus datos.",
       "customers_back_draft": "Volver al borrador",
       "customers_balance": "Balance por moneda",
+      "customers_count_one": "{{from}}–{{to}} de {{count}} cliente",
+      "customers_count_other": "{{from}}–{{to}} de {{count}} clientes",
       "customers_details": "Datos del cliente",
       "customers_discard_help": "¿Descartar los cambios del cliente sin guardar?",
       "customers_edit": "Editar cliente",

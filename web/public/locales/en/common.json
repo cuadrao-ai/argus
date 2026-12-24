@@ -2388,6 +2388,8 @@
       "customers_autofill_hint": "We’ll fill in their details if this customer is already saved.",
       "customers_back_draft": "Back to draft",
       "customers_balance": "Balance by currency",
+      "customers_count_one": "{{from}}–{{to}} of {{count}} customer",
+      "customers_count_other": "{{from}}–{{to}} of {{count}} customers",
       "customers_details": "Customer details",
       "customers_discard_help": "Discard unsaved customer changes?",
       "customers_edit": "Edit customer",

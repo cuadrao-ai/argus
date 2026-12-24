@@ -203,13 +203,21 @@ for (const screen of SCREENS) {
   });
 }
 
+test("one customer is counted in the singular", async () => {
+  await mount("connected", { server: fakeServer([customer(1)]) });
+  assert.equal(document.querySelector('[data-testid="records-count"]')?.textContent, "1–1 de 1 cliente");
+  const en = await translate("en");
+  const words = (count: number) => en.t("business.invoicing_preview.customers_count", { from: 1, to: count, count });
+  assert.deepEqual([words(1), words(3)], ["1–1 of 1 customer", "1–3 of 3 customers"]);
+});
+
 test("the connected list offers only the columns the server fills, read with the page", async () => {
   const page = await mount("connected", { server: fakeServer([customer(1, {}, { number: "E320000000044", issued_on: "2026-12-04" }), customer(2)]) });
   assert.deepEqual(page.headings(), ["Cliente", "Última factura"]);
   assert.ok(page.rows()[0].textContent?.includes("E320000000044")); assert.ok(page.rows()[0].textContent?.includes("2026"));
   assert.equal(page.rows()[1].querySelector("td:last-child")?.textContent, "-");
   assert.deepEqual(page.server.reads, ["customers"]);
-  assert.equal(document.querySelector('[data-testid="records-count"]')?.textContent, "1–2 de 2 elementos");
+  assert.equal(document.querySelector('[data-testid="records-count"]')?.textContent, "1–2 de 2 clientes");
   await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="transacciones-view-options"]')!.click());
   assert.deepEqual([...document.querySelectorAll<HTMLElement>("[data-column-setting]")].map(node => node.dataset.columnSetting), ["customer", "last_invoice", "created"]);
 });
