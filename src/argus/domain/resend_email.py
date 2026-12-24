@@ -6,11 +6,15 @@ import re
 import smtplib
 import ssl
 import unicodedata
+from collections.abc import Callable
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
+from typing import Literal
+
+from loguru import logger
 
 SMTP_PASSWORD_ENV = "CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD"
 # Owned by the shared support contact. The web build falls back to the same file.
@@ -79,6 +83,26 @@ def prints_as_plain_text(name: str) -> bool:
 
 class MailNotAccepted(RuntimeError):
     """A definite refusal, rather than an unknown delivery result."""
+
+
+
+DeliveryOutcome = Literal["accepted", "failed", "uncertain"]
+
+
+def delivery_outcome(send: Callable[[], object], *, purpose: str, reference: str) -> DeliveryOutcome:
+    """A definite refusal permits a new attempt; ambiguous acceptance does not."""
+    try:
+        send()
+    except (
+        MailNotAccepted, smtplib.SMTPAuthenticationError, smtplib.SMTPDataError,
+        smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, ValueError,
+    ) as exc:
+        logger.warning("{} mail failed id={} reason={}", purpose, reference, type(exc).__name__)
+        return "failed"
+    except Exception as exc:
+        logger.warning("{} mail unsettled id={} reason={}", purpose, reference, type(exc).__name__)
+        return "uncertain"
+    return "accepted"
 
 
 def _require_accepted(code: int) -> None:

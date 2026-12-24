@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
 from enum import Enum, auto
@@ -170,7 +170,8 @@ def send_refusal(
 
 
 def reserve_personal_send(
-    db: Connection, sender_id: str, recipient: str, limits: PersonalInviteSendLimits
+    db: Connection, sender_id: str, recipient: str, limits: PersonalInviteSendLimits,
+    *, command_key: UUID | None = None, before_reserve: Callable[[], None] | None = None,
 ) -> UUID | PersonalSendRefusal:
     """Reserve one personal send; the caller commits before any delivery."""
     from argus.domain.business.access import normalize_email
@@ -185,6 +186,14 @@ def reserve_personal_send(
         if (sender_id,) not in people:
             raise LookupError("personal_invite_sender_not_found")
         db.execute("select argus_private.lock_personal_invite_sends()")
+        db.execute(
+            "update argus_private.business_invite_sends set personal_sender_id=null,personal_recipient_email=null"
+            " where invite_id is null and sent_at<=clock_timestamp()-%s"
+            " and (personal_sender_id is not null or personal_recipient_email is not null)",
+            (DAILY_WINDOW,),
+        )
+        if before_reserve is not None:
+            before_reserve()
         row = db.execute(
             "with snapshot as (select clock_timestamp() as now)"
             " select count(*) filter (where personal_sender_id=%s),"
@@ -198,7 +207,8 @@ def reserve_personal_send(
         if refused:
             return refused[0]
         return db.execute(
-            "insert into argus_private.business_invite_sends(personal_sender_id,personal_recipient_email,resend)"
-            " values(%s,%s,false) returning id",
-            (sender_id, email),
+            "insert into argus_private.business_invite_sends"
+            " (personal_sender_id,personal_recipient_email,resend,personal_command_key)"
+            " values(%s,%s,false,%s) returning id",
+            (sender_id, email, command_key),
         ).fetchone()[0]

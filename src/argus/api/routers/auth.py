@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, Literal
+from uuid import UUID
 
 from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
@@ -324,10 +325,15 @@ def request_access(
             detail=f"{BRAND_NAME} could not record this access request. Please try again.",
         )
     try:
+        invitations_enabled = personal_invitations_settings().enabled
+        credit = {}
+        if invitations_enabled and body.invitation_code:
+            try:
+                credit["invitation_code"] = str(UUID(body.invitation_code))
+            except ValueError:
+                pass
         request_id = api_state.supabase_gateway.request_private_alpha_access(
-            email=body.email,
-            language=body.language,
-            notice=personal_invitations_settings().enabled,
+            email=body.email, language=body.language, notice=invitations_enabled, **credit,
         )
     except Exception:
         raise problem(

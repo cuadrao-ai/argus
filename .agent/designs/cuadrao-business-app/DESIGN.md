@@ -1333,7 +1333,7 @@ count. Only held files appear there or count. A pending read, including a
 next-day retry, does neither. The list has no polling timer. With the bell's
 switch off there is no bell and no channel.
 
-### Personal invitation to Cuadrao, local design preview
+### Personal invitation to Cuadrao
 
 The account menu opens Invitar a Cuadrao with a hand-heart icon. This invitation
 introduces someone to Cuadrao for their own business and grants no Business access.
@@ -1351,11 +1351,18 @@ A quiet divider introduces sent and joined counts. Invitation history opens
 inside the same surface with Back, keeping the email draft. Show newest invitations
 first with email, date, and quiet status. Copying a link does not raise sent counts.
 
-The current implementation requires Business development mode with mock auth.
-It uses a reserved example-domain link and in-memory simulated sends. Counts derive
-from those local rows; joined remains zero. Closing and reopening preserves rows
-while ProfileMenu remains mounted. Reloading or remounting clears them. Real delivery,
-recipient acceptance, durable history, and pilot admission remain backend work.
+The existing account answer supplies one availability flag to both entry points.
+The feature is absent when its server switch is off or public signup is open.
+Opening the window reads one server answer; the link is made on first open and
+stays stable. Loading keeps the layout and disables Copy and Send; a failed
+load offers Retry. Counts and newest-first history (20 per page) come from the
+server. Sending keeps the email draft on refusal and updates the counts on the
+server's accepted answer. Sample mode uses the same window with sample answers.
+
+The personal link and invitation email open the existing access-request card.
+There is no automatic admission, Business access, reward, revoke or expiry.
+A new request can credit one invitation; approval and confirmed account creation
+determine joined status, never the browser.
 
 ### Floating layers
 

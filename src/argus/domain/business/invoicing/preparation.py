@@ -16,15 +16,9 @@ from argus.domain.business.fiscal_sandbox.contracts import Case, digest
 from argus.domain.business.fiscal_sandbox.service import Service
 from argus.domain.business.workspace import DETAIL_LIMITS
 
+from .calculation import decimal_input, invoice_amounts, line_base, rate_tax
 from .store import InvoiceError, Store
-from .validation import (
-    amounts,
-    decimal_input,
-    draft_errors,
-    fiscal_blockers,
-    line_amounts,
-    money,
-)
+from .validation import draft_errors, fiscal_blockers
 
 
 def number(value: str | Decimal) -> int | float:
@@ -71,7 +65,7 @@ def payload(
         errors["customer_input.name"] = "provider_max_150"
     if len(data.customer_input.address) > address_limit:
         errors["customer_input.address"] = f"provider_max_{address_limit}"
-    total = amounts(data)
+    total = invoice_amounts(data)
     if (
         total
         and client_required(allocation.number, total.total)
@@ -118,12 +112,12 @@ def payload(
     lines = []
     bases, taxes = {}, {}
     for index, item in enumerate(data.items, 1):
-        line = line_amounts(item)
+        subtotal, discount = line_base(item)
         rate = decimal_input(item.tax)
         indicator = 4 if item.tax_treatment == "exempt" else {18: 1, 16: 2, 0: 3}[rate]
-        base = Decimal(line.subtotal) - Decimal(line.discount)
+        base = subtotal - discount
         bases[indicator] = bases.get(indicator, Decimal(0)) + base
-        taxes[indicator] = taxes.get(indicator, Decimal(0)) + Decimal(line.tax)
+        taxes[indicator] = taxes.get(indicator, Decimal(0)) + rate_tax(base, rate)
         detail = {
             "lineNumber": index,
             "itemName": item.description,
@@ -133,10 +127,10 @@ def payload(
             "unitPriceItem": number(decimal_input(item.price)),
             "itemAmount": number(base),
         }
-        if Decimal(line.discount):
-            detail["discountAmount"] = number(line.discount)
+        if discount:
+            detail["discountAmount"] = number(discount)
             detail["subDiscounts"] = [
-                {"subDiscountRate": "$", "subDiscountAmount": number(line.discount)}
+                {"subDiscountRate": "$", "subDiscountAmount": number(discount)}
             ]
         lines.append(detail)
     totals = {"totalAmount": number(total.total)}
@@ -148,7 +142,7 @@ def payload(
             totals["exemptAmount"] = number(base)
             continue
         rate = {1: 18, 2: 16, 3: 0}[indicator]
-        if Decimal(money(base * rate / 100)) != taxes[indicator]:
+        if rate_tax(base, Decimal(rate)) != taxes[indicator]:
             raise InvoiceError(
                 "invalid_input",
                 "invoice_not_ready",
@@ -195,7 +189,7 @@ def prepare(
             if row["operation_id"]:
                 return store.invoice_view(db, row)
             invoice = store.invoice_view(db, row)
-            if amounts(invoice.data) != invoice.amounts:
+            if invoice_amounts(invoice.data) != invoice.amounts:
                 raise InvoiceError(
                     "stale_version",
                     "invoice_totals_version_changed",

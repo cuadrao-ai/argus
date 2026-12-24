@@ -313,11 +313,12 @@ class SupabaseGateway(
         email: str,
         language: Language,
         notice: bool = False,
+        invitation_code: str | None = None,
     ) -> str | None:
-        result = self.client.rpc(
-            "request_private_alpha_access",
-            {"p_email": _normalize_email(email), "p_language": language, "p_notice": notice},
-        ).execute()
+        parameters = {"p_email": _normalize_email(email), "p_language": language, "p_notice": notice}
+        if invitation_code is not None:
+            parameters["p_invitation_code"] = invitation_code
+        result = self.client.rpc("request_private_alpha_access", parameters).execute()
         return result.data if isinstance(result.data, str) else None
 
     def login(self, email: str, password: str, captcha_token: str) -> dict[str, Any]:

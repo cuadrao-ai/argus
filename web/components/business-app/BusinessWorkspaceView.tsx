@@ -29,12 +29,14 @@ import BusinessSidebar from "@/components/sidebar/BusinessSidebar";
 import BusinessSearchPalette from "@/components/sidebar/BusinessSearchPalette";
 import KeyboardShortcutsOverlay from "@/components/sidebar/KeyboardShortcutsOverlay";
 import { useWorkspaceKeyboardShortcuts } from "@/components/keyboard/useWorkspaceKeyboardShortcuts";
+import { personalInvitationSource } from "@/lib/personal-invitations";
+import { createSamplePersonalInvitationsSource } from "@/lib/personal-invitations-sample";
 import type { InvitationOpenRequest } from "@/components/sidebar/ProfileMenu";
 import BusinessPhoneAccount from "./foundation/BusinessPhoneAccount";
 import FeedbackDialog, { type SearchFeedbackContext } from "@/components/feedback/FeedbackDialog";
 import SidebarMenuTrigger from "@/components/sidebar/SidebarMenuTrigger";
 
-export default function BusinessWorkspaceView() {
+export default function BusinessWorkspaceView({ sampleInvitations = false }: { sampleInvitations?: boolean }) {
   const reportToastWorkspace = useContext(ReportToastWorkspace);
   const { t, i18n } = useTranslation();
   const router = useRouter();
@@ -86,6 +88,8 @@ export default function BusinessWorkspaceView() {
   // A click handler may pass its event: only a string seeds the search.
   const [searchSeed, setSearchSeed] = useState("");
   const openSearch = useCallback((query?: unknown) => { setSearchSeed(typeof query === "string" ? query : ""); setSearchOverlayOpen(true); }, []);
+  const invitationOwner = account?.personal_invitations_enabled === true ? account.user.id : null;
+  const invitationSource = useMemo(() => sampleInvitations ? createSamplePersonalInvitationsSource() : invitationOwner ? personalInvitationSource(invitationOwner) : null, [sampleInvitations, invitationOwner]);
   const [invitationOpenRequest, setInvitationOpenRequest] = useState<InvitationOpenRequest | null>(null);
   const openPersonalInvitation = useCallback((trigger: HTMLElement) => {
     setInvitationOpenRequest((previous) => ({ id: (previous?.id ?? 0) + 1, trigger }));
@@ -97,9 +101,9 @@ export default function BusinessWorkspaceView() {
     currentView: "workspace", conversationId: null, isBelowTablet: mobileShell.isBelowTablet,
     sidebarCollapsed: layout.sidebarCollapsed, greetingName, memberEmail: account?.user.email,
     memberId: account?.user.id, dismissedGuideCards: account?.dismissed_guide_cards, dismissGuideCard,
-    openSearch, openPersonalInvitation, openHeldFiles, showWorkspace: closeTransientSidebar,
+    openSearch, openPersonalInvitation: invitationSource ? openPersonalInvitation : undefined, openHeldFiles, showWorkspace: closeTransientSidebar,
   }), [mobileShell.isBelowTablet, layout.sidebarCollapsed, greetingName, account, dismissGuideCard,
-    openSearch, openPersonalInvitation, openHeldFiles, closeTransientSidebar]);
+    openSearch, invitationSource, openPersonalInvitation, openHeldFiles, closeTransientSidebar]);
   useEffect(() => { workspace?.onShellChange(shellBridge); }, [workspace, shellBridge]);
   const [searchFeedback, setSearchFeedback] = useState<SearchFeedbackContext>();
   const [feedback, setFeedback] = useState<"general" | "bug" | "feature" | null>(null);
@@ -131,7 +135,7 @@ export default function BusinessWorkspaceView() {
   }, [onLogout, ready, recovery, t]);
   const profilePhoto = activeProfilePhoto(account?.user);
   const avatar = (size: 32 | 40) => <Avatar key={profilePhoto} name={profileAvatarName(account?.user)} src={profilePhoto} version={account?.user.photo_version} theme={account?.user.avatar_theme} size={size} testId={size === 40 ? "header-avatar" : undefined} />;
-  const profile = { onProfileUpdated, onLogout, onFeedback: setFeedback, onOpenKeyboardShortcuts: () => setShortcutsOpen(true), settingsOpenRequest, heldFilesRequest };
+  const profile = { onProfileUpdated, onLogout, onFeedback: setFeedback, onOpenKeyboardShortcuts: () => setShortcutsOpen(true), settingsOpenRequest, heldFilesRequest, invitationSource };
   if (!ready || !workspace) return <div className="flex h-[100dvh] w-full items-center justify-center bg-background"><FullscreenLoading /></div>;
   return (
       <div data-business-nav={layout.nav} className={`relative flex h-[100dvh] w-full overflow-hidden text-black dark:bg-[#141517] dark:text-white tablet:flex-row ${layout.businessShell ? "business-foundation bg-[#F7F5EE]" : "bg-[#f9f9f9]"}`}>

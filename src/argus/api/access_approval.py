@@ -2,12 +2,6 @@
 
 from __future__ import annotations
 
-from smtplib import (
-    SMTPAuthenticationError,
-    SMTPDataError,
-    SMTPRecipientsRefused,
-    SMTPSenderRefused,
-)
 from typing import Literal
 from uuid import UUID
 
@@ -22,6 +16,7 @@ from argus.api.documents import NO_STORE
 from argus.api.schemas import Language
 from argus.domain import resend_email
 from argus.domain.access_approval_email import MailVariant, render_access_mail
+from argus.domain.business.people import mail_name
 from argus.domain.supabase_gateway import SupabaseGateway
 from argus.settings_names import setting_value
 
@@ -47,7 +42,8 @@ def admin_request(request: Request, request_id: str) -> tuple[SupabaseGateway, s
 
 
 def _mail(
-    variant: MailVariant, email: str, language: Language, request_id: str, key: str
+    variant: MailVariant, email: str, language: Language, request_id: str, key: str,
+    inviter_name: str | None = None,
 ) -> None:
     message = render_access_mail(
         variant,
@@ -56,6 +52,7 @@ def _mail(
         origin=setting_value("APP_ORIGIN") or "",
         asset_origin=setting_value("EMAIL_ASSET_ORIGIN") or "https://cuadrao.ai",
         request_id=request_id,
+        inviter_name=inviter_name,
     )
     resend_email.send_resend_email(
         recipient=resend_email.SUPPORT_EMAIL_ADDRESS if variant == "notice" else email,
@@ -67,24 +64,13 @@ def _mail(
 
 
 def _deliver_mail(
-    variant: MailVariant, email: str, language: Language, request_id: str, key: str
-) -> Literal["accepted", "failed", "uncertain"]:
-    try:
-        _mail(variant, email, language, request_id, key)
-    except (
-        resend_email.MailNotAccepted,
-        SMTPAuthenticationError,
-        SMTPDataError,
-        SMTPRecipientsRefused,
-        SMTPSenderRefused,
-        ValueError,
-    ) as exc:
-        logger.warning("Access {} mail failed id={} reason={}", variant, request_id, type(exc).__name__)
-        return "failed"
-    except Exception as exc:
-        logger.warning("Access {} mail unsettled id={} reason={}", variant, request_id, type(exc).__name__)
-        return "uncertain"
-    return "accepted"
+    variant: MailVariant, email: str, language: Language, request_id: str, key: str,
+    inviter_name: str | None = None,
+) -> resend_email.DeliveryOutcome:
+    return resend_email.delivery_outcome(
+        lambda: _mail(variant, email, language, request_id, key, inviter_name),
+        purpose=f"Access {variant}", reference=request_id,
+    )
 
 
 def send_access_request_notice(gateway: SupabaseGateway, request_id: str) -> None:
@@ -98,9 +84,13 @@ def send_access_request_notice(gateway: SupabaseGateway, request_id: str) -> Non
         ).execute().data
         if not isinstance(result, dict):
             return
+        inviter = (
+            mail_name(result.get("inviter_display_name"), result["inviter_email"])
+            if result.get("inviter_email") else None
+        )
         outcome = _deliver_mail(
             "notice", result["email"], "es-419", request_id,
-            f"access-request:{result['send_key']}",
+            f"access-request:{result['send_key']}", inviter_name=inviter,
         )
         gateway.client.rpc(
             "complete_access_request_notice",

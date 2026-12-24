@@ -1,0 +1,46 @@
+"""Reads of the attempts to send an invoice, for its views and the send store."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from psycopg import Cursor
+
+from argus.domain.business.contracts.invoice_issuance import InvoiceIssuance
+
+from .issuance_policy import CLOSED
+
+IssueRow = dict[str, Any]
+
+ISSUE = """
+select i.*,
+ exists(select 1 from public.business_invoice_archive a where a.issue_id=i.id) as artifacts_ready
+from public.business_invoice_issues i
+"""
+#: The last attempt ``f`` of invoice ``i``, one index lookup for each invoice.
+LAST_ATTEMPT = """left join lateral (select x.state,x.number,x.diagnostic
+   from public.business_invoice_issues x
+   where x.space_id=i.space_id and x.invoice_id=i.id order by x.created_at desc limit 1) f on true"""
+
+
+def latest_issue(db: Cursor, space_id: UUID, invoice_id: UUID) -> IssueRow | None:
+    return db.execute(
+        ISSUE
+        + " where i.space_id=%s and i.invoice_id=%s order by i.created_at desc limit 1",
+        (space_id, invoice_id),
+    ).fetchone()
+
+
+def live(row: IssueRow | None) -> bool:
+    return row is not None and row["state"] not in CLOSED
+
+
+def issuance_view(row: IssueRow) -> InvoiceIssuance:
+    return InvoiceIssuance(
+        state=row["state"],
+        number=row["number"],
+        diagnostic=row["diagnostic"],
+        representation=row["representation"],
+        artifacts_ready=row["artifacts_ready"],
+    )

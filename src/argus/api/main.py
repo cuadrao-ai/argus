@@ -22,6 +22,7 @@ from argus.api.routers import (
     financial_accounts,
     internal_client_ip,
     ops,
+    personal_invitations,
     profile,
     profile_apple_name,
 )
@@ -57,6 +58,7 @@ API_ROUTERS = (
     business_invite_landing_router,
     dev.router,
     profile.router,
+    personal_invitations.router,
     profile_apple_name.router,
     financial_accounts.router,
     feedback.router,
