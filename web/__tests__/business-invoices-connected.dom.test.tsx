@@ -81,7 +81,8 @@ async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; los
   const fill = async (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement>(selector); assert.ok(input); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); };
   const openRow = async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button"); assert.ok(link, "missing invoice row link"); await act(async () => link.click()); };
   const reopen = async () => { await act(async () => root.unmount()); root = createRoot(host); await render(); };
-  return { calls, click, fill, button, act, reopen, openRow, customerRecords: () => createdCustomers, advanceAccepted: () => { if (record?.operation) record = { ...record, operation: { ...record.operation, state: { ...record.operation.state, submission: "identified", processing: "FINISHED", legal: "ACCEPTED", xml: "available", pdf: "available" } } }; }, resolveDirectory: async () => { currentContext = { ...context, directoryStatus: "ready" }; await render(); }, release: () => releaseCreate?.(), signal: () => heldSignal, record: () => record, creates: () => creates, prepareEffects: () => prepareEffects, async close() { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v1"); } };
+  const openCustomer = async (name: string) => { const row = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="customers-view"] tbody button')].find(node => node.textContent?.includes(name)); assert.ok(row, `missing customer ${name}`); await act(async () => row.click()); };
+  return { calls, click, fill, button, openCustomer, act, reopen, openRow, customerRecords: () => createdCustomers, advanceAccepted: () => { if (record?.operation) record = { ...record, operation: { ...record.operation, state: { ...record.operation.state, submission: "identified", processing: "FINISHED", legal: "ACCEPTED", xml: "available", pdf: "available" } } }; }, resolveDirectory: async () => { currentContext = { ...context, directoryStatus: "ready" }; await render(); }, release: () => releaseCreate?.(), signal: () => heldSignal, record: () => record, creates: () => creates, prepareEffects: () => prepareEffects, async close() { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v1"); } };
 }
 function preparedOperation(): FiscalOperation {
   return { id: "60000000-0000-4000-8000-000000000006", invoice_id: invoiceId, invoice_revision_id: savedInvoice().revision_id, business_id: invoiceScope.businessId, case_id: "synthetic-saved-revision", kind: "E32", number: "E320000000001", payload_digest: "a".repeat(64), provider_id: null, state: { submission: "prepared", processing: "unreported", legal: "unreported", xml: "unreported", pdf: "unreported", delivery: "not_requested", reconciliation: "not_needed", diagnostics: [], needs_review: false } };
@@ -246,7 +247,7 @@ test("connected customers accept backend name/address limits and visibly reject 
     await page.fill("#customer-taxId", ""); await page.click("Save customer");
     const writes = page.calls.filter(call => call.method === "POST" && call.path.endsWith("/customers")); assert.equal(writes.length, 1);
     const body = writes[0].body as { data: { name: string; address: string } }; assert.equal(body.data.name, "N".repeat(180)); assert.equal(body.data.address, "A".repeat(400));
-    await page.reopen(); await page.click("Customers"); await page.click("N".repeat(180)); assert.equal(document.querySelector<HTMLInputElement>("#customer-address")?.value, "A".repeat(400));
+    await page.reopen(); await page.click("Customers"); await page.openCustomer("N".repeat(180)); assert.ok(document.querySelector('[data-testid="customer-dossier"]')?.textContent?.includes("A".repeat(400)));
   } finally { await page.close(); }
 });
 test("a new connected draft does not display the internal English new reference", async () => {
@@ -293,7 +294,7 @@ test("correcting a server-rejected customer field allows a second explicit Save 
   for (const existing of [false, true]) {
     const original = savedCustomer(), page = await mount({ customerRecords: existing ? [original] : [], rejectCustomerTax: true });
     try {
-      await page.click("Customers"); await page.click(existing ? original.data.name : "Add customer");
+      await page.click("Customers"); if (existing) { await page.openCustomer(original.data.name); await page.click("Edit customer"); } else await page.click("Add customer");
       await page.fill("#customer-name", "Keep this contact name"); await page.fill("#customer-address", "Keep this full address"); await page.fill("#customer-taxId", "131-793891"); await page.click("Save customer");
       const writes = () => page.calls.filter(call => ["POST", "PUT"].includes(call.method) && call.path.includes("/customers"));
       assert.equal(writes().length, 1); assert.equal(page.customerRecords().length, existing ? 1 : 0); assert.equal(document.querySelector<HTMLInputElement>("#customer-taxId")?.getAttribute("aria-invalid"), "true");
@@ -364,7 +365,7 @@ test("filtered and archived empty results stay compact and never claim the first
     assert.equal(document.querySelector("h3")?.textContent, "No customers match this search.");
     assert.ok(document.querySelector('img[width="88"]'));
     await page.fill('input[aria-label="Search customers"]', "");
-    await page.click("Active");
+    await page.click("Archived");
     assert.equal(document.querySelector("h3")?.textContent, "No archived customers");
     assert.ok(document.querySelector('img[width="88"]'));
     assert.equal(page.calls.filter(call => call.method !== "GET").length, 0);
@@ -397,7 +398,7 @@ test("empty invoice reset clears real filters and period while preserving stage 
 test("customer no-match reset clears search while retaining archived selection", async () => {
   const page = await mount();
   try {
-    await page.click("Customers"); await page.click("Active");
+    await page.click("Customers"); await page.click("Archived");
     assert.equal([...document.querySelectorAll("button")].some(button => button.textContent?.trim() === "Clear search"), false);
     await page.fill('input[aria-label="Search customers"]', "unmatched");
     await page.click("Clear search");
@@ -666,7 +667,7 @@ for (const editor of ["invoice", "customer"] as const) for (const action of ["Ke
         await page.click("Customers"); await page.click("Add customer");
         await page.fill("#customer-name", "Draft customer");
       }
-      await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Close"]')!.click());
+      await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
       const alert = document.querySelector('[role="alertdialog"]'); assert.ok(alert);
       assert.equal(alert.querySelector("h2")?.textContent, "Discard changes?");
       assert.equal(alert.querySelector("p")?.textContent, "Changes to this section have not been saved.");
@@ -689,24 +690,18 @@ for (const editor of ["invoice", "customer"] as const) for (const action of ["Ke
   });
 }
 
-for (const editor of ["invoice", "customer"] as const) {
-  test(`phone ${editor} keeps its existing unsaved sheet`, async () => {
-    (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width: 390, height: 844 });
-    const page = await mount();
-    try {
-      if (editor === "invoice") {
-        await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Phone draft");
-      } else {
-        await page.click("Customers"); await page.click("Add customer"); await page.fill("#customer-name", "Phone draft");
-      }
-      await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
-      assert.ok(document.querySelector('[role="alertdialog"]') === null);
-      const sheet = [...document.querySelectorAll('[role="dialog"]')].filter(node => !node.closest('[hidden]')).at(-1); assert.ok(sheet);
-      assert.ok(sheet.textContent?.includes("Unsaved changes"));
-      assert.ok(sheet.textContent?.includes("Discard changes"));
-      assert.ok(sheet.textContent?.includes(editor === "invoice" ? "Save draft" : "Cancel"));
-      assert.equal(sheet.textContent?.includes("Keep editing"), false);
-      assert.equal(page.creates(), 0);
-    } finally { await page.close(); }
-  });
-}
+test("phone invoice keeps its existing unsaved sheet", async () => {
+  (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width: 390, height: 844 });
+  const page = await mount();
+  try {
+    await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Phone draft");
+    await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
+    assert.ok(document.querySelector('[role="alertdialog"]') === null);
+    const sheet = [...document.querySelectorAll('[role="dialog"]')].filter(node => !node.closest('[hidden]')).at(-1); assert.ok(sheet);
+    assert.ok(sheet.textContent?.includes("Unsaved changes"));
+    assert.ok(sheet.textContent?.includes("Discard changes"));
+    assert.ok(sheet.textContent?.includes("Save draft"));
+    assert.equal(sheet.textContent?.includes("Keep editing"), false);
+    assert.equal(page.creates(), 0);
+  } finally { await page.close(); }
+});

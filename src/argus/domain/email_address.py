@@ -1,10 +1,16 @@
-"""The longest email address. The app and the site read the same file."""
+"""What an email address may be. The app and the site read the same file."""
 
 from __future__ import annotations
 
 import json
+import re
 from importlib.resources import files
 
-MAX_EMAIL_LENGTH: int = json.loads(
+_RULE = json.loads(
     files("cuadrao_shared").joinpath("email_address.json").read_text("utf-8")
-)["max_length"]
+)
+MAX_EMAIL_LENGTH: int = _RULE["max_length"]
+
+
+def email_valid(value: str) -> bool:
+    return re.fullmatch(_RULE["pattern"], value.strip()) is not None

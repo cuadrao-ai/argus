@@ -690,15 +690,16 @@ Which container, screen by screen (Lucas, October 20, 2026):
   desktop, without a scrim, so another row can be opened straight away. On a
   phone it is a full page with a way back. The desktop record tray remains
   non-modal.
-- **Sheets:** Agregar, forms and lists.
+- **Sheets:** Agregar, lists, and a form a person works in for a while. A form
+  that is one short task is a centered dialog (#1775).
 - **Window:** Ajustes, the person's own settings (Lucas, November 2, 2026).
   This reverses settings as sheets for user settings only; Business settings
   stay on Negocio. See [Ajustes](#ajustes-approved-november-2-2026).
 - **Centered dialog, sheet on a phone:** Comentarios, Exportar registros
   (Lucas, November 8, 2026), Cerrar negocio, Traspasar negocio, and the RNC's
   own step and «Cambiar imagen» on [Negocio](#negocio) (Lucas, December 6,
-  2026). The phone sheet hugs its content, as rule 1
-  says.
+  2026), and Agregar cliente in Facturación (#3061). The phone sheet hugs its
+  content, as rule 1 says.
 - **Popovers:** pickers (a date, a month, a menu, the period's Personalizado
   range, which opens under its segment and in a sheet on a phone).
 - **Alerts:** closing a month, deleting, removing someone's access.
@@ -2720,6 +2721,17 @@ desktop table with identity, explicit dated activity, last invoice, last payment
 and next planned draft. Creation date is optional in settings and hidden by
 default. Phone uses compact rows and the same dossier for details. Unknown facts
 remain dashes; customer edits do not rewrite existing invoice snapshots.
+
+Agregar cliente is a centered dialog that starts on the name. A customer's
+details and edit share the record tray, so another customer opens straight away.
+Every customer field keeps one line for its message, so the gaps between fields are
+equal at rest; a message that needs a second line may push the fields under it.
+Leaving typed work asks first, by any way out. The sample and the connected
+screen draw the same list, dialog and tray; each names the columns it can fill,
+and a column with no source is neither shown nor offered. The settings button is
+the round one Registros uses, at the right end of the toolbar.
+A list shows its create button once: in the message when nothing exists yet, and
+at the right of the toolbar in every other state.
 
 Programadas opens the existing dossier/sheet. Reuse the customer picker and a
 saved draft as the template, with a separate schedule copy. Default to creating
