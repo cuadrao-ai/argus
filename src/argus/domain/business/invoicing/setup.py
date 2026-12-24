@@ -20,11 +20,11 @@ from argus.domain.business.contracts.invoice_issuance import (
 from argus.domain.business.fiscal_sandbox.contracts import digest
 from argus.domain.business.ledger import today
 from argus.domain.business.workspace import DETAIL_LIMITS, BusinessDetails
+from argus.domain.email_address import email_valid
 
 from .issue_payload import NAME_LIMIT
 from .numbering import NumberRange, list_ranges
 from .store import InvoiceError
-from .validation import email_valid
 
 
 class InvoiceSetup(Contract):

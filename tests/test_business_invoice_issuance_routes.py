@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import socket
+import threading
 from datetime import date, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -209,7 +210,9 @@ ORIGIN = {"CUADRAO_FISCAL_PROVIDER_ORIGIN": "https://fiscal.invalid"}
 
 
 def test_nothing_is_wired_unless_the_switch_and_an_origin_are_set(monkeypatch):
-    assert started(monkeypatch, enabled="false", **ORIGIN) is None
+    threads = threading.active_count()
+    assert started(monkeypatch, enabled="false", pool=Untouched(), **ORIGIN) is None
+    assert threading.active_count() == threads
     assert started(monkeypatch, CUADRAO_FISCAL_PROVIDER_ORIGIN="") is None
 
 

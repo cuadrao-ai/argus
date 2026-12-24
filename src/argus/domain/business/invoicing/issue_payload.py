@@ -16,11 +16,16 @@ from argus.domain.business.fiscal_identity import (
 )
 from argus.domain.business.workspace import DETAIL_LIMITS
 
-from .calculation import EXEMPT, InvoiceCalculation, calculate_invoice
+from .calculation import (
+    EXEMPT,
+    InvoiceCalculation,
+    calculate_invoice,
+    decimal_input,
+)
 from .geography import fiscal_location
 from .preparation import number
 from .store import InvoiceError
-from .validation import decimal_input, draft_errors, fiscal_blockers
+from .validation import draft_errors, fiscal_blockers
 
 NAME_LIMIT = 150
 DESCRIPTION_LIMIT = 80

@@ -157,7 +157,7 @@ def test_read_snapshot_survives_concurrent_committed_save(
             if target == "operation_list"
             else editor.invoice(lane.owner, lane.grant, saved.id)
         )
-        assert observed == saved
+        assert observed.model_dump() == saved.model_dump()
         latest = Store(lane.store.pool).invoice(lane.owner, lane.grant, saved.id)
         if target == "invoice":
             assert latest.version == 2

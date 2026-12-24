@@ -7,9 +7,10 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceItem,
 )
 from argus.domain.business.fiscal_sandbox.contracts import digest
+from argus.domain.business.invoicing.calculation import invoice_amounts
 from argus.domain.business.invoicing.preparation import number, payload
 from argus.domain.business.invoicing.store import InvoiceError
-from argus.domain.business.invoicing.validation import amounts, draft_errors
+from argus.domain.business.invoicing.validation import draft_errors
 from argus.domain.business.workspace import DETAIL_LIMITS
 
 from tests.fiscal import conftest as fiscal_fixtures
@@ -52,7 +53,7 @@ def issuer(case):
 
 
 def test_partial_input_is_preserved_and_exact_discount_precedes_tax(draft):
-    assert amounts(draft).model_dump() == {
+    assert invoice_amounts(draft).model_dump() == {
         "subtotal": "30.03",
         "discount": "0.03",
         "tax": "5.40",
@@ -60,7 +61,7 @@ def test_partial_input_is_preserved_and_exact_discount_precedes_tax(draft):
     }
     partial = InvoiceDraft(items=(InvoiceItem(id="line", price="unfinished"),))
     assert partial.items[0].price == "unfinished"
-    assert amounts(partial) is None
+    assert invoice_amounts(partial) is None
     assert draft_errors(partial)["items.line.price"] == "decimal"
 
 
@@ -172,8 +173,8 @@ def test_notes_and_instructions_are_preserved_in_the_official_pdf_field(
 
 
 def test_unknown_and_included_tax_basis_do_not_invent_excluded_totals(draft):
-    assert amounts(draft.model_copy(update={"tax_inclusion": None})) is None
-    assert amounts(draft.model_copy(update={"tax_inclusion": "included"})) is None
+    assert invoice_amounts(draft.model_copy(update={"tax_inclusion": None})) is None
+    assert invoice_amounts(draft.model_copy(update={"tax_inclusion": "included"})) is None
 
 
 def test_canonical_artifact_checks_reject_wrong_total_currency_and_customer(

@@ -4,8 +4,7 @@ from email.message import EmailMessage
 from smtplib import SMTP, SMTPException
 
 from argus.domain.business.authority import ActionError
-
-from .validation import email_valid
+from argus.domain.email_address import email_valid
 
 
 def deliver_local(port: int, recipient: str, xml: bytes, pdf: bytes) -> None:

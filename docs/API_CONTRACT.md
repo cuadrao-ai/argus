@@ -3733,14 +3733,16 @@ refresh existing draft or issued snapshots implicitly; the client must explicitl
 save the selected contact values into a new draft revision. Archive hides the
 contact from default selection and blocks new preparation while preserving history.
 
-Decimal arithmetic rounds each line subtotal and tax half-up to two places, with
-line discount before tax. Numeric API values are decimal strings. Invalid partial
+Decimal arithmetic rounds each line subtotal half-up to two places and the tax once
+per rate, on the sum of its lines after their discounts. A draft and the invoice that
+is sent share this calculation. Numeric API values are decimal strings. Invalid partial
 numbers retain their original strings and produce null totals plus field errors.
 Idempotency binds Business plus key to the entire command independently from version
 checks. Duplicate retries return the saved command result. A different command with
 the same key returns 409. A stale save returns 409 `invoice_version_conflict` with
 `context.attempted` and `context.current_version`; the current revision is unchanged.
 Prepared invoices refuse further draft saves, including when submission is uncertain.
+So does an invoice with a live send: both answer 409 `invoice_already_prepared`.
 
 Preparation uses the configured sandbox manifest only for its authorized issuer,
 account/company and reserved E31/E32 number. The saved revision supplies line items,
@@ -3770,10 +3772,10 @@ share the same filters and database snapshot. Stage counts omit search/currency/
 filters. Stages are draft, issued, processing, rejected and uncertain. Payment-based
 stages are unavailable until shared allocations exist. Only the first confirmed
 accepted/accepted-with-observations fiscal outcome enters billed sums. Query version
-changes with saved revisions and fiscal observations; clients refresh explicitly.
-`issuance_available` is true only when the fiscal operation service is wired in the
-serving process, the same condition that lets `prepare` and submit answer instead of
-404 `fiscal_sandbox_unavailable`. Clients disable preparation and issuance when it is
+changes with saved revisions, sends and fiscal observations; clients refresh explicitly.
+`issuance_available` is true only when the sending service or the fiscal operation
+service is wired in the serving process. Without the second one, `prepare` and submit
+answer 404 `fiscal_sandbox_unavailable`. Clients disable preparation and issuance when it is
 false. It names no provider, configuration or credential.
 
 #### Sending an invoice
@@ -3801,6 +3803,16 @@ about it, and the corrected invoice takes the next one. Only a `not_sent` number
 was surely not used returns, and only to the same invoice. The one refusal that the
 service calls temporary is followed by one more send of the same bytes, never with a
 new number.
+
+The invoice response adds `issuance`, the latest send, or null when there is none:
+`{state, number, diagnostic, representation, artifacts_ready}`. `representation` is the
+printed copy that was reviewed. A list item carries only `state`, `number` and
+`diagnostic`. The last send decides the stage: `accepted` and `accepted_conditional` are
+issued, `sending` and `waiting` are processing, `unknown` is uncertain and `rejected` is
+rejected until the corrected invoice is sent. A `not_sent` invoice is a draft again.
+Search, billed sums and `last_invoice` read the same number and stage. A draft whose
+saved totals differ from the calculation answers 409 `invoice_totals_version_changed`
+at review and issue; saving it again corrects them.
 
 A Business has one certificate upload at a time. While another one can still be
 running, at most three minutes, the answer is 409 `invoice_certificate_pending`. The

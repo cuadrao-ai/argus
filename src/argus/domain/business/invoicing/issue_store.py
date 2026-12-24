@@ -17,7 +17,6 @@ from psycopg_pool import ConnectionPool
 from argus.domain.business.authority import ActionError, Authorization, authorize
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.invoice_issuance import (
-    InvoiceIssuance,
     InvoiceIssue,
     InvoiceRepresentation,
     InvoiceReview,
@@ -27,9 +26,11 @@ from argus.domain.business.contracts.invoicing import InvoiceDraft
 from argus.domain.business.fiscal_sandbox.contracts import digest
 from argus.domain.business.ledger import today
 
+from .calculation import invoice_amounts
 from .issuance_policy import ACCEPTED, CLOSED, SendState, failed_state, observed_state
 from .issue_payload import issue_payload
 from .issue_review import review
+from .issue_rows import ISSUE, IssueRow, latest_issue, live
 from .numbering import reclaim_number, reserve_number
 from .provider_client import EmissionHint, FiscalProviderError
 from .setup import (
@@ -41,16 +42,9 @@ from .setup import (
 )
 from .store import InvoiceError, Store
 
-IssueRow = dict[str, Any]
-
 #: After this long with no answer, a send is unknown whatever comes later.
 ANSWER_TIME = timedelta(seconds=30)
 
-_ISSUE = """
-select i.*,
- exists(select 1 from public.business_invoice_archive a where a.issue_id=i.id) as artifacts_ready
-from public.business_invoice_issues i
-"""
 #: The invoice's last number that was never sent and that no later attempt holds.
 #: A rejected number is not here: it is never used again.
 _FREED = """
@@ -64,33 +58,11 @@ select i.* from public.business_invoice_issues i
 """
 
 
-def latest_issue(db: Cursor, space_id: UUID, invoice_id: UUID) -> IssueRow | None:
-    return db.execute(
-        _ISSUE
-        + " where i.space_id=%s and i.invoice_id=%s order by i.created_at desc limit 1",
-        (space_id, invoice_id),
-    ).fetchone()
-
-
-def issuance_view(row: IssueRow) -> InvoiceIssuance:
-    return InvoiceIssuance(
-        state=row["state"],
-        number=row["number"],
-        diagnostic=row["diagnostic"],
-        representation=row["representation"],
-        artifacts_ready=row["artifacts_ready"],
-    )
-
-
-def _live(row: IssueRow | None) -> bool:
-    return row is not None and row["state"] not in CLOSED
-
-
 def _reviewed(
     db: Cursor, invoice: IssueRow, settings: IssueRow
 ) -> tuple[InvoiceReview, InvoiceDraft, UUID]:
     revision = db.execute(
-        "select id,data from public.business_invoice_revisions"
+        "select id,data,amounts from public.business_invoice_revisions"
         " where invoice_id=%s and space_id=%s and version=%s",
         (invoice["id"], invoice["space_id"], invoice["version"]),
     ).fetchone()
@@ -103,7 +75,15 @@ def _reviewed(
             "invalid_input", "invoice_not_ready", field_errors={"customer_id": "archived"}
         )
     seller = require_issuer(settings)
-    return review(invoice["id"], revision["id"], seller, data), data, revision["id"]
+    checked = review(invoice["id"], revision["id"], seller, data)
+    # The list adds up the saved totals, so they must be the ones that are sent.
+    if invoice_amounts(data).model_dump() != revision["amounts"]:
+        raise InvoiceError(
+            "stale_version",
+            "invoice_totals_version_changed",
+            current_version=invoice["version"],
+        )
+    return checked, data, revision["id"]
 
 
 class IssueStore:
@@ -134,7 +114,7 @@ class IssueStore:
         with self._issuing(actor, grant) as (db, _):
             row = Store.invoice_row(db, actor.space_id, invoice_id, lock=False)
             Store.check_version(row, version, {})
-            if row["operation_id"] or _live(latest_issue(db, actor.space_id, invoice_id)):
+            if row["operation_id"] or live(latest_issue(db, actor.space_id, invoice_id)):
                 raise InvoiceError("stale_version", "invoice_already_prepared")
             return _reviewed(db, row, setup_row(db, actor.space_id))[0]
 
@@ -151,7 +131,7 @@ class IssueStore:
             row = Store.invoice_row(db, actor.space_id, invoice_id)
             Store.check_version(row, body.expected_version, {})
             latest = latest_issue(db, actor.space_id, invoice_id)
-            if _live(latest):
+            if live(latest):
                 if latest["review_digest"] != body.digest:
                     raise InvoiceError("stale_version", "invoice_review_changed")
                 return None
@@ -214,7 +194,7 @@ class IssueStore:
         else each send of that number whose document is not known."""
         with self._cursor() as db:
             return db.execute(
-                _ISSUE + " where i.kind=%(kind)s and i.number=%(number)s"
+                ISSUE + " where i.kind=%(kind)s and i.number=%(number)s"
                 " and (%(issuer)s::text is null or i.issuer=%(issuer)s)"
                 " and (i.provider_document_id=%(document)s or (i.provider_document_id is null"
                 "  and i.state in ('sending','unknown')))"

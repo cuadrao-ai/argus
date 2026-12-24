@@ -15456,6 +15456,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/FiscalOperation'
           - type: 'null'
+        issuance:
+          anyOf:
+          - $ref: '#/components/schemas/InvoiceIssuance'
+          - type: 'null'
         payment_state:
           type: string
           const: unknown
@@ -15503,6 +15507,30 @@ components:
       - discount
       - tax
       - total
+    InvoiceAttempt:
+      properties:
+        state:
+          type: string
+          enum:
+          - sending
+          - waiting
+          - unknown
+          - accepted
+          - accepted_conditional
+          - rejected
+          - not_sent
+        number:
+          type: string
+        diagnostic:
+          anyOf:
+          - type: string
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - state
+      - number
+      description: The latest attempt to send an invoice, as a list shows it.
     InvoiceBuyer:
       properties:
         name:
@@ -15624,6 +15652,36 @@ components:
           - type: 'null'
       additionalProperties: false
       type: object
+    InvoiceIssuance:
+      properties:
+        state:
+          type: string
+          enum:
+          - sending
+          - waiting
+          - unknown
+          - accepted
+          - accepted_conditional
+          - rejected
+          - not_sent
+        number:
+          type: string
+        diagnostic:
+          anyOf:
+          - type: string
+          - type: 'null'
+        representation:
+          $ref: '#/components/schemas/InvoiceRepresentation'
+        artifacts_ready:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - state
+      - number
+      - representation
+      description: The latest attempt, with the printed copy of what was sent.
     InvoiceIssue:
       properties:
         expected_version:
@@ -15716,7 +15774,7 @@ components:
       properties:
         items:
           items:
-            $ref: '#/components/schemas/Invoice'
+            $ref: '#/components/schemas/ListedInvoice'
           type: array
         total:
           type: integer
@@ -16604,6 +16662,73 @@ components:
       - created_at
       - updated_at
       - last_invoice
+    ListedInvoice:
+      properties:
+        id:
+          type: string
+          format: uuid
+        business_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        revision_id:
+          type: string
+          format: uuid
+        data:
+          $ref: '#/components/schemas/InvoiceDraft'
+        field_errors:
+          additionalProperties:
+            type: string
+          type: object
+        fiscal_blockers:
+          items:
+            type: string
+            const: foreign_currency_pending_rate
+          type: array
+          default: []
+        amounts:
+          anyOf:
+          - $ref: '#/components/schemas/InvoiceAmounts'
+          - type: 'null'
+        operation:
+          anyOf:
+          - $ref: '#/components/schemas/FiscalOperation'
+          - type: 'null'
+        issuance:
+          anyOf:
+          - $ref: '#/components/schemas/InvoiceAttempt'
+          - type: 'null'
+        payment_state:
+          type: string
+          const: unknown
+          default: unknown
+        paid_amount:
+          type: 'null'
+        outstanding_amount:
+          type: 'null'
+        delivery_state:
+          type: string
+          const: not_sent
+          default: not_sent
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - business_id
+      - version
+      - revision_id
+      - data
+      - field_errors
+      - amounts
+      - created_at
+      - updated_at
     ListoApproval:
       properties:
         draft_id:

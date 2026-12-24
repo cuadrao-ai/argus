@@ -103,12 +103,17 @@ class InvoiceIssue(Contract):
     digest: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
-class InvoiceIssuance(Contract):
-    """The latest attempt to send an invoice."""
+class InvoiceAttempt(Contract):
+    """The latest attempt to send an invoice, as a list shows it."""
 
     state: SendState
     number: str
     diagnostic: str | None = None
+
+
+class InvoiceIssuance(InvoiceAttempt):
+    """The latest attempt, with the printed copy of what was sent."""
+
     representation: InvoiceRepresentation
     artifacts_ready: bool = False
 

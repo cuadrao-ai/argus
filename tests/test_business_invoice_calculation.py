@@ -12,7 +12,10 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceDraft,
     InvoiceItem,
 )
-from argus.domain.business.invoicing.calculation import calculate_invoice
+from argus.domain.business.invoicing.calculation import (
+    calculate_invoice,
+    invoice_amounts,
+)
 from argus.domain.business.invoicing.issue_payload import (
     checked_calculation,
     issue_payload,
@@ -130,6 +133,34 @@ def test_the_order_of_the_lines_never_changes_the_total():
     )
     assert forward == reverse
     assert (forward.tax, forward.total) == ("0.01", "0.06")
+
+
+@pytest.mark.parametrize(
+    ("lines", "total"),
+    [
+        ([item(price="10.03")], "11.84"),
+        ([item(str(n), price="10.03") for n in range(3)], "35.51"),
+        ([item(str(n), price="10.03") for n in range(20)], "236.71"),
+    ],
+)
+def test_a_draft_shows_the_total_that_is_sent(lines, total):
+    data = draft(*lines)
+    assert invoice_amounts(data).total == total
+    assert calculate_invoice(data).amounts == invoice_amounts(data)
+
+
+@pytest.mark.parametrize(
+    ("line", "total"),
+    [
+        (item(treatment=None), "118.00"),
+        (item(rate="10"), "110.00"),
+        (item(treatment="exempt"), "118.00"),
+    ],
+)
+def test_a_draft_that_cannot_be_sent_yet_still_shows_its_total(line, total):
+    data = draft(line, item("b", price="10"))
+    assert invoice_amounts(data).total == f"{Decimal(total) + Decimal('11.80')}"
+    assert calculate_invoice(data) is None
 
 
 def test_a_zero_rate_line_is_taxed_at_zero_and_not_exempt(seller):
