@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     "./brand.json": "./cuadrao_shared/brand.json",
+    "./business-consent-versions.json": "./cuadrao_shared/business_consent_versions.json",
     "./business-details-limits.json": "./cuadrao_shared/business_details_limits.json",
     "./business-name.json": "./cuadrao_shared/business_name.json",
     "./business-search-lists.json": "./cuadrao_shared/business_search_lists.json",
