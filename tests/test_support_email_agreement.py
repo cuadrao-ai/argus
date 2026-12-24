@@ -32,6 +32,7 @@ QUOTES = (
 # Email generators may render the address into a message. None of them is a second copy
 # of the contract. Each --check fails on a stale file.
 GENERATED = {
+    "scripts/emails/sync-access-approval.ts": "src/argus/domain/access_approval_email.generated.json",
     "scripts/emails/sync-business-closed.ts": "src/argus/domain/business/business_closed_email.generated.json",
     "scripts/emails/sync-business-invite.ts": "src/argus/domain/business/business_invite_email.generated.json",
     "scripts/emails/sync-business-transfer.ts": "src/argus/domain/business/business_transfer_email.generated.json",

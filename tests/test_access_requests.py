@@ -64,25 +64,18 @@ def test_private_alpha_role_lookup_fails_closed_for_non_access_roles(
 
 def test_gateway_records_only_a_missing_requested_row() -> None:
     query = MagicMock()
-    query.upsert.return_value = query
-    query.execute.return_value.data = []
+    query.execute.return_value.data = None
     gateway = SupabaseGateway(client=MagicMock())
-    gateway.client.table.return_value = query
+    gateway.client.rpc.return_value = query
 
     gateway.request_private_alpha_access(
         email=" PERSON@Example.COM ",
         language="es-419",
     )
 
-    gateway.client.table.assert_called_once_with("private_alpha_allowlist")
-    query.upsert.assert_called_once_with(
-        {
-            "email": "person@example.com",
-            "role": "requested",
-            "language": "es-419",
-        },
-        on_conflict="email",
-        ignore_duplicates=True,
+    gateway.client.rpc.assert_called_once_with(
+        "request_private_alpha_access",
+        {"p_email": "person@example.com", "p_language": "es-419", "p_notice": False},
     )
 
 
@@ -99,6 +92,7 @@ def test_public_access_request_normalizes_and_returns_non_enumerating_202(
     access_gateway.request_private_alpha_access.assert_called_once_with(
         email="person@example.com",
         language="es-419",
+        notice=False,
     )
 
 
