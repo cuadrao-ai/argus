@@ -35,9 +35,9 @@ def _mail():
 
 
 @pytest.mark.parametrize(("limit", "code"), [
-    ("sends_per_sender", "personal_invite_sender_cap_reached"),
-    ("sends_per_address", "personal_invite_address_cap_reached"),
-    ("sends_per_day", "personal_invite_daily_cap_reached"),
+    ("sends_per_sender", invite_sends.PersonalSendRefusal.SENDER),
+    ("sends_per_address", invite_sends.PersonalSendRefusal.ADDRESS),
+    ("sends_per_day", invite_sends.PersonalSendRefusal.DAILY),
 ])
 def test_each_limit_counts_its_own_reservations(actors, limit, code):
     email = _mail()
@@ -68,7 +68,7 @@ def test_two_senders_racing_for_last_address_slot(actors):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(send, [actors["first"], actors["second"]]))
     assert sum(isinstance(result, UUID) for result in results) == 1
-    assert results.count("personal_invite_address_cap_reached") == 1
+    assert results.count(invite_sends.PersonalSendRefusal.ADDRESS) == 1
 
 
 def test_two_senders_racing_for_last_global_slot(actors):
@@ -79,7 +79,7 @@ def test_two_senders_racing_for_last_global_slot(actors):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(send, [actors["first"], actors["second"]]))
     assert sum(isinstance(result, UUID) for result in results) == 1
-    assert results.count("personal_invite_daily_cap_reached") == 1
+    assert results.count(invite_sends.PersonalSendRefusal.DAILY) == 1
 
 
 def test_recipient_and_sender_erasure_keep_anonymous_total(actors):
@@ -99,7 +99,7 @@ def test_recipient_and_sender_erasure_keep_anonymous_total(actors):
             "select personal_sender_id,personal_recipient_email from argus_private.business_invite_sends where id=%s",
             (reservation,),
         ).fetchone() == (None, None)
-    assert _reserve(actors["second"], _mail(), sends_per_day=1) == "personal_invite_daily_cap_reached"
+    assert _reserve(actors["second"], _mail(), sends_per_day=1) == invite_sends.PersonalSendRefusal.DAILY
 
 
 def test_recipient_auth_delete_also_erases_a_late_reservation(actors):
@@ -139,7 +139,7 @@ def test_two_addresses_racing_for_one_senders_last_slot(actors):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(send, range(2)))
     assert sum(isinstance(result, UUID) for result in results) == 1
-    assert results.count("personal_invite_sender_cap_reached") == 1
+    assert results.count(invite_sends.PersonalSendRefusal.SENDER) == 1
 
 
 def test_personal_and_business_sends_do_not_spend_each_others_budget(actors):
@@ -163,7 +163,7 @@ def test_personal_and_business_sends_do_not_spend_each_others_budget(actors):
         for _ in range(5):
             assert isinstance(_reserve(owner, email), UUID)
         # Each channel exhausts its own address budget, not the other's.
-        assert _reserve(owner, email) == "personal_invite_address_cap_reached"
+        assert _reserve(owner, email) == invite_sends.PersonalSendRefusal.ADDRESS
         _, listed = access.give(space.id, owner, email, BusinessRole.VIEWER)
         invite = next(item for item in listed.invites if item.email == email)
         assert access.deliver_invitation(

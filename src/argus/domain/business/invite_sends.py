@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
+from enum import Enum, auto
 from math import ceil
 from typing import Any, Literal, overload
 from uuid import UUID
@@ -20,11 +21,12 @@ ResendRefusal = Literal[
     "business_invite_send_cap_reached",
     "business_invite_daily_cap_reached",
 ]
-PersonalSendRefusal = Literal[
-    "personal_invite_sender_cap_reached",
-    "personal_invite_address_cap_reached",
-    "personal_invite_daily_cap_reached",
-]
+class PersonalSendRefusal(Enum):
+    SENDER = auto()
+    ADDRESS = auto()
+    DAILY = auto()
+
+
 DAILY_WINDOW = timedelta(days=1)
 #: Every send of one Business in ``DAILY_WINDOW``, first sends included.
 BUSINESS_SENDS_PER_DAY = 100
@@ -143,9 +145,9 @@ def send_refusal(
     if isinstance(counts, PersonalInviteSendCounts):
         assert isinstance(limits, PersonalInviteSendLimits)
         checks = (
-            (counts.sender_sends_today, limits.sends_per_sender, "personal_invite_sender_cap_reached"),
-            (counts.address_sends_today, limits.sends_per_address, "personal_invite_address_cap_reached"),
-            (counts.total_sends_today, limits.sends_per_day, "personal_invite_daily_cap_reached"),
+            (counts.sender_sends_today, limits.sends_per_sender, PersonalSendRefusal.SENDER),
+            (counts.address_sends_today, limits.sends_per_address, PersonalSendRefusal.ADDRESS),
+            (counts.total_sends_today, limits.sends_per_day, PersonalSendRefusal.DAILY),
         )
     else:
         assert isinstance(limits, InviteSendLimits)
