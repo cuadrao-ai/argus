@@ -27,12 +27,12 @@ from ._provider_records import (
     valid_issuer,
 )
 from ._provider_wire import (
-    API_ORIGIN,
     FiscalProviderError,
-    SandboxTransport,
+    HttpsTransport,
     Transport,
     read_json,
 )
+from .config import ProviderAccess
 
 __all__ = [
     "CertificateResult",
@@ -67,15 +67,13 @@ class FiscalProvider:
         self._transport = transport
 
     @classmethod
-    def sandbox(
-        cls, api_origin: str, token: SecretStr, artifact_host: str
-    ) -> FiscalProvider:
-        return cls(SandboxTransport(api_origin, token, artifact_host))
+    def connect(cls, access: ProviderAccess) -> FiscalProvider:
+        return cls(HttpsTransport(access))
 
     async def _json(self, method: str, path: str, body: dict | None = None) -> Any:
         _no_email(body)
         status, mime, raw = await self._transport.request(
-            method, API_ORIGIN + path, json_body=body
+            method, self._transport.origin + path, json_body=body
         )
         if not 200 <= status < 300:
             raise provider_error(status, raw)

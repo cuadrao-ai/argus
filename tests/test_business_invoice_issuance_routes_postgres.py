@@ -5,13 +5,11 @@ from __future__ import annotations
 
 import json
 import socket
-import threading
 from datetime import date, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from argus.api import invoice_issuance
 from argus.api.business_drafts import require_drafts
 from argus.api.routers import business_invoice_issuance as routes
 from argus.api.routers import business_invoices
@@ -196,51 +194,6 @@ def test_the_product_mounts_every_route_and_setup_is_not_an_invoice(monkeypatch)
         is Match.FULL
     )
     assert first.endpoint is routes.read_setup
-
-
-def started(monkeypatch, *, enabled="true", pool=None, sandbox=None, **settings):
-    for name in ("APP_ENV", "ARGUS_ENV", "ARGUS_APP_ENV", "ENVIRONMENT"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv(SWITCH, enabled)
-    for name, value in settings.items():
-        monkeypatch.setenv(name, value)
-    app = SimpleNamespace(
-        state=SimpleNamespace(financial_accounts_pool=pool, fiscal_sandbox=sandbox)
-    )
-    invoice_issuance.start_issuance(app)
-    return invoice_issuance.issue_service(SimpleNamespace(app=app))
-
-
-ORIGIN = {"CUADRAO_FISCAL_PROVIDER_ORIGIN": "https://fiscal.invalid"}
-
-
-def test_nothing_is_wired_unless_the_switch_and_an_origin_are_set(monkeypatch):
-    threads = threading.active_count()
-    assert started(monkeypatch, enabled="false", pool=Untouched(), **ORIGIN) is None
-    assert threading.active_count() == threads
-    assert started(monkeypatch, CUADRAO_FISCAL_PROVIDER_ORIGIN="") is None
-
-
-@pytest.mark.parametrize(
-    ("environment", "error"),
-    [
-        ({}, "invoice_sandbox_local_only"),
-        ({"ENVIRONMENT": "staging"}, "invoice_sandbox_local_only"),
-        ({"ENVIRONMENT": "production"}, "invoice_sandbox_local_only"),
-        ({"ENVIRONMENT": "dev", "APP_ENV": "staging"}, "invoice_sandbox_local_only"),
-        ({"ENVIRONMENT": "dev"}, "invoice_durable_store_required"),
-    ],
-)
-def test_only_a_developers_machine_can_wire_it(monkeypatch, environment, error):
-    with pytest.raises(RuntimeError, match=error):
-        started(monkeypatch, **ORIGIN, **environment)
-
-
-def test_the_two_adapters_never_run_together_and_another_host_is_refused(monkeypatch):
-    with pytest.raises(RuntimeError, match="invoice_adapter_conflict"):
-        started(monkeypatch, sandbox=object(), **ORIGIN, ENVIRONMENT="dev")
-    with pytest.raises(FiscalProviderError, match="sandbox_configuration_invalid"):
-        started(monkeypatch, pool=object(), **ORIGIN, ENVIRONMENT="dev")
 
 
 def test_setup_says_what_is_missing_and_that_no_service_is_wired(client, desk):

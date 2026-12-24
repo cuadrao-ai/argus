@@ -10,11 +10,8 @@ from functools import cached_property
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 
-from argus.domain.business.invoicing._provider_wire import (
-    API_ORIGIN,
-    STORAGE_HOST,
-    FiscalProviderError,
-)
+from argus.domain.business.invoicing.config import TEST_ORIGIN, TEST_STORAGE
+from argus.domain.business.invoicing.provider_client import FiscalProviderError
 
 from tests.invoice_issuance_support import printed_original, signed_original
 from tests.tax_id_support import business_rnc
@@ -74,7 +71,7 @@ class Document:
     def link(self, kind: str) -> str:
         folder = SECTIONS[self.number[:3]] + ("/pdf" if kind == "pdf" else "")
         return (
-            f"https://{STORAGE_HOST}/users/00000000-0000-4000-8000-000000000000"
+            f"https://{TEST_STORAGE}/users/00000000-0000-4000-8000-000000000000"
             f"/companies/{self.company}/{folder}/{self.ident}.{kind}?signature=synthetic"
         )
 
@@ -154,6 +151,8 @@ class FiscalWire:
     """The service behind the real client. ``down`` names the steps that answer 503.
     ``lost`` keeps the document but loses the answer to its send."""
 
+    origin, storage = TEST_ORIGIN, TEST_STORAGE
+
     def __init__(self, *, lost: bool = False, down: tuple[str, ...] = ()) -> None:
         self.lost, self.down = lost, set(down)
         self.sent: list[Document] = []
@@ -187,7 +186,7 @@ class FiscalWire:
     async def request(self, method, url, *, json_body=None, authenticated=True):
         parts = urlsplit(url)
         assert url.startswith(
-            f"{API_ORIGIN}/" if authenticated else f"https://{STORAGE_HOST}/"
+            f"{self.origin}/" if authenticated else f"https://{self.storage}/"
         )
         if not authenticated:
             ident, step = parts.path.rsplit("/", 1)[1].split(".")

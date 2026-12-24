@@ -139,6 +139,14 @@ services:
         value: "300"
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
         value: "2000"
+      - key: CUADRAO_FISCAL_CALLBACK_SECRET
+        sync: false
+      - key: CUADRAO_FISCAL_PROVIDER_ARTIFACT_HOST
+        sync: false
+      - key: CUADRAO_FISCAL_PROVIDER_ORIGIN
+        sync: false
+      - key: CUADRAO_FISCAL_PROVIDER_TOKEN
+        sync: false
       - key: CUADRAO_FISCAL_SANDBOX_CONTACT_ENABLED
         value: "false"
       - key: CUADRAO_FISCAL_SANDBOX_ENABLED
@@ -373,6 +381,14 @@ services:
         value: "true"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED
         value: "false"
+      - key: CUADRAO_FISCAL_CALLBACK_SECRET
+        sync: false
+      - key: CUADRAO_FISCAL_PROVIDER_ARTIFACT_HOST
+        sync: false
+      - key: CUADRAO_FISCAL_PROVIDER_ORIGIN
+        sync: false
+      - key: CUADRAO_FISCAL_PROVIDER_TOKEN
+        sync: false
       - key: CUADRAO_FISCAL_SANDBOX_API_TOKEN
         sync: false
       - key: CUADRAO_FISCAL_SANDBOX_BUSINESS_ID

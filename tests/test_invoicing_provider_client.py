@@ -9,6 +9,11 @@ from types import SimpleNamespace
 import pytest
 from argus.domain.business.invoicing import _provider_wire
 from argus.domain.business.invoicing._provider_records import provider_error
+from argus.domain.business.invoicing.config import (
+    TEST_ORIGIN,
+    TEST_STORAGE,
+    ProviderAccess,
+)
 from argus.domain.business.invoicing.provider_client import (
     FiscalProvider,
     FiscalProviderError,
@@ -36,6 +41,8 @@ def answer(**extra):
 
 
 class Script:
+    origin, storage = TEST_ORIGIN, TEST_STORAGE
+
     def __init__(self, *responses):
         self.responses = list(responses)
         self.calls = []
@@ -304,15 +311,6 @@ async def test_an_incomplete_company_list_is_never_read_as_none(answers, code):
         await FiscalProvider(Script(*answers)).associated_companies(RNC)
 
 
-def test_live_client_must_be_explicit_and_sandbox_pinned():
-    with pytest.raises(FiscalProviderError, match="sandbox_configuration_invalid"):
-        FiscalProvider.sandbox(
-            "https://not-the-sandbox.invalid",
-            SecretStr("fake"),
-            "not-a-storage-host.invalid",
-        )
-
-
 @pytest.mark.asyncio
 async def test_callback_rejects_conflicting_numbers_without_fetch():
     with pytest.raises(FiscalProviderError):
@@ -320,6 +318,8 @@ async def test_callback_rejects_conflicting_numbers_without_fetch():
 
 
 class ArtifactWire:
+    origin, storage = TEST_ORIGIN, TEST_STORAGE
+
     def __init__(self, raw, status=200, mime="application/xml"):
         self.raw, self.status, self.mime = raw, status, mime
         self.calls = []
@@ -330,9 +330,7 @@ class ArtifactWire:
 
 
 def xml_url():
-    from argus.domain.business.fiscal_sandbox.provider import STORAGE_HOST
-
-    return f"https://{STORAGE_HOST}/users/00000000-0000-4000-8000-000000000000/companies/COMPANY/fiscalInvoice/{DOC}.xml?signature=fake"
+    return f"https://{TEST_STORAGE}/users/00000000-0000-4000-8000-000000000000/companies/COMPANY/fiscalInvoice/{DOC}.xml?signature=fake"
 
 
 def xml_bytes(issuer=RNC):
@@ -468,11 +466,11 @@ async def test_a_lost_connection_is_unsure_only_once_the_request_was_written(
             SOCK_STREAM=socket.SOCK_STREAM,
         ),
     )
-    transport = _provider_wire.SandboxTransport(
-        _provider_wire.API_ORIGIN, SecretStr("fake"), _provider_wire.STORAGE_HOST
+    transport = _provider_wire.HttpsTransport(
+        ProviderAccess(TEST_ORIGIN, TEST_STORAGE, SecretStr("fake"))
     )
     with pytest.raises(FiscalProviderError) as error:
-        await transport.request("GET", _provider_wire.API_ORIGIN + "/company/" + BIZ)
+        await transport.request("GET", TEST_ORIGIN + "/company/" + BIZ)
     assert (error.value.code, error.value.no_document) == (code, no_document)
 
 
