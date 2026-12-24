@@ -5,7 +5,7 @@
 .search { display:flex; align-items:center; gap:8px; min-height:44px; flex:1 1 180px; max-width:280px; padding:0 12px; border:1px solid #7d8a84; border-radius:999px; background:var(--cuadrao-menu-surface); }
 .search input { background:transparent; width:100%; min-width:0; outline:none; font-size:14px; }
 .search:focus-within { outline:2px solid var(--cuadrao-green); outline-offset:2px; }
-.create,.toolbarEnd { margin-left:auto; }
+.toolbarEnd { margin-left:auto; }
 .option { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:44px; padding:8px 12px; border-radius:8px; text-align:left; font-size:15px; }
 .option:hover { background:color-mix(in srgb,var(--fg) 6%,transparent); }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
@@ -127,7 +127,6 @@
 :global(.dark) .badge[data-state="overdue"],:global(.dark) .badge[data-state="uncertain"] { color:#f8b69f; background:#50382f; }
 :global(.dark) .badge[data-state="draft"],:global(.dark) .badge[data-state="partial"] { color:#f8e28b; background:#49412a; }
 :global(.dark) .error { color:#ec9aa0; }
-@container(max-width:850px) { .create span { display:none; } .create { padding:0 16px; } }
 @container(max-width:700px) {
   .table { display:none; }
   .phoneList { display:block; }
@@ -202,7 +201,7 @@
 .customerSubmit { width:100%; border-radius:8px; }
 @container(max-width:700px) { .customerTax { display:none; } .customerRow { padding:13px; } }
 
-.customerToolbar .search input { font-size:16px; }
+.listToolbar .search input { font-size:16px; }
 .setupCards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
 .setupCard { display:flex; flex-direction:column; align-items:flex-start; gap:8px; padding:21px; border:1px solid color-mix(in srgb,var(--fg) 12%,transparent); border-radius:16px; background:var(--cuadrao-menu-surface); text-align:left; color:var(--fg); }
 .setupCard svg { margin-bottom:8px; color:color-mix(in srgb,var(--fg) 65%,transparent); }
