@@ -73,7 +73,8 @@ async def test_signed_founder_walkthrough(
         logger.remove(sink)
     assert (
         w.link_reply
-        == "Listo, este WhatsApp quedó conectado. Envía aquí la foto o el PDF de tus facturas."
+        == f"Listo, este WhatsApp quedó conectado a la cuenta de {desk.ana_email}. "
+        "Envía aquí la foto o el PDF de tus facturas."
     )
     public = "\n".join([*w.responses, *w.replies, captured.getvalue(), caplog.text])
     for private in (desk.private_business_name, desk.spaces["C"]):

@@ -90,6 +90,7 @@ class WalkthroughDesk:
     service: DocumentsService
     auth: dict[str, str]
     ana: str
+    ana_email: str
     users: dict[str, str]
     clock: Clock
     spaces: dict[str, str]
@@ -202,6 +203,7 @@ def desk(
                 service=service,
                 auth=auth,
                 ana=ana,
+                ana_email=email,
                 users=users,
                 clock=clock,
                 spaces=spaces,

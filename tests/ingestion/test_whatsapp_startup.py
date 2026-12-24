@@ -103,3 +103,13 @@ def test_api_keeps_webhook_closed_without_each_webhook_credential(ingestion_env,
     with TestClient(app) as client:
         assert client.get("/api/v1/webhooks/whatsapp").status_code == 404
         assert client.post("/api/v1/webhooks/whatsapp", content=b"{}").status_code == 404
+
+
+def test_memory_mode_names_an_account_from_its_own_users(ingestion_env, monkeypatch):
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    with TestClient(app):
+        user = state.store.get_or_create_dev_user()
+        store = whatsapp.whatsapp_runtime().intake.store
+        assert store.account_name(user.id) == user.display_name
+        assert store.account_name("unknown") is None

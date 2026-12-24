@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from argus.domain.business.access import GrantedSpace
+from argus.domain.business.people import account_name
 from argus.domain.business.transactions import lock_owner
 from argus.domain.ingestion.documents.wake import CHANNEL
 from argus.domain.ingestion.whatsapp.ai_consent import (
@@ -507,6 +508,10 @@ class PostgresWhatsAppStore:
     def eligible_businesses(self, person_id: str) -> tuple[GrantedSpace, ...]:
         with self._pool.connection() as db:
             return postgres_senders(db).eligible_businesses(person_id)
+
+    def account_name(self, person_id: str) -> str | None:
+        with self._pool.connection() as db:
+            return account_name(db, person_id)
 
     @staticmethod
     def _active(connection: Connection, column: str, value: object) -> SenderLink | None:

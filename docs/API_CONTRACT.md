@@ -1924,7 +1924,8 @@ reply, even when the text looks like a link code. The owner can unlink through
 `DELETE /api/v1/whatsapp/link`. For an unlinked sender, the webhook looks up
 at most four code-shaped tokens (eight characters from the code alphabet) by
 digest. A code can receive a linked or expired-code reply, at most once per
-Santo Domingo day. Other unlinked text is silent.
+Santo Domingo day. The linked reply names the account by its profile name, else
+its sign-in email. Other unlinked text is silent.
 
 - GET `/api/v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…`
   answers 200 `text/plain` with the challenge when the verify token matches,
