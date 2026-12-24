@@ -123,12 +123,14 @@ def invoices(
         )
 
 
-_LAST_INVOICE = f""", last_invoice as (
- select distinct on (r.customer_id) r.customer_id,o.number,r.data->>'issued_on' as issued_on
+# One lookup per customer on the page; business_invoice_revisions_customer_issued_idx reads the newest first.
+# A bare "stage = 'issued'" is estimated at 0.5%, so Postgres would read every invoice instead of stopping at one.
+_LAST_INVOICE = f""" left join lateral (
+ select jsonb_build_object('number',o.number,'issued_on',r.data->>'issued_on') as last_invoice
  from {_CURRENT}
- where i.space_id=%s and r.customer_id in (select id from page) and {_STAGE}='issued'
- order by r.customer_id,r.data->>'issued_on' desc,o.number desc
-)"""
+ where r.customer_id=page.id and i.space_id=page.space_id and coalesce({_STAGE}='issued',false)
+ order by r.data->>'issued_on' desc,o.number desc limit 1
+) last on true"""
 
 
 def customers(
@@ -146,16 +148,10 @@ def customers(
             "with page as materialized (select *"
             + where
             + " order by lower(data->>'name'),id limit %s offset %s)"
+            + " select page.*,last.last_invoice from page"
             + _LAST_INVOICE
-            + " select page.*,to_jsonb(last_invoice)-'customer_id' as last_invoice"
-            + " from page left join last_invoice on last_invoice.customer_id=page.id"
             + " order by lower(page.data->>'name'),page.id",
-            (
-                *args,
-                query.page_size,
-                (query.page - 1) * query.page_size,
-                actor.space_id,
-            ),
+            (*args, query.page_size, (query.page - 1) * query.page_size),
         ).fetchall()
         return CustomerPage(
             items=tuple(

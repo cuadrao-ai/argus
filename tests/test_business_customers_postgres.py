@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from uuid import uuid4
 
+import psycopg
 import pytest
 from argus.domain.business.contracts.invoicing import (
     CustomerInput,
@@ -73,6 +74,76 @@ async def test_the_list_carries_each_customers_last_issued_invoice(editor, lane,
     }
     lane.store.record(operation.id, lane.provider.event("callback", legal="REJECTED"))
     assert listed(editor, lane)[buyer.data.name] is None
+
+
+def issue(lane, customer, number, issued_on, *, legal="ACCEPTED", versions=1):
+    """One answered invoice whose older versions still name the same customer."""
+    with psycopg.connect(shared.DSN) as db:
+        space, operation, invoice = lane.owner.space_id, uuid4(), uuid4()
+        db.execute(
+            "insert into public.business_fiscal_operations(id,space_id,document_key,account_key,company_id,issuer,kind,number,case_data,payload_digest,prepared_actor) values(%s,%s,%s,'a','c','131111222','E32',%s,'{}',repeat('a',64),'{}')",
+            (operation, space, str(operation), number),
+        )
+        db.execute(
+            "insert into public.business_fiscal_observations(space_id,operation_id,event_digest,source,disposition,evidence) values(%s,%s,%s,'callback','applied',%s)",
+            (space, operation, operation.hex * 2, Jsonb({"legal": legal})),
+        )
+        db.execute(
+            "insert into public.business_invoices(id,space_id,operation_id,issue_snapshot,version) values(%s,%s,%s,'{}',%s)",
+            (invoice, space, operation, versions),
+        )
+        for version in range(1, versions + 1):
+            dated = issued_on if version == versions else "2026-12-01"
+            db.execute(
+                "insert into public.business_invoice_revisions(space_id,invoice_id,version,customer_id,data,amounts) values(%s,%s,%s,%s,%s,'{}')",
+                (
+                    space,
+                    invoice,
+                    version,
+                    customer.id,
+                    Jsonb({"issued_on": dated, "due_on": issued_on}),
+                ),
+            )
+
+
+@pytest.mark.parametrize(
+    ("invoices", "expected"),
+    [
+        pytest.param(
+            [("E320000000009", "2026-10-20"), ("E320000000003", "2026-10-26")],
+            ("E320000000003", "2026-10-26"),
+            id="the newest date wins over a higher number",
+        ),
+        pytest.param(
+            [("E320000000003", "2026-10-26"), ("E320000000004", "2026-10-26")],
+            ("E320000000004", "2026-10-26"),
+            id="one date is settled by the number",
+        ),
+        pytest.param(
+            [
+                ("E320000000003", "2026-10-20"),
+                ("E320000000004", "2026-10-26", "REJECTED"),
+            ],
+            ("E320000000003", "2026-10-20"),
+            id="a rejected one gives way to the one before it",
+        ),
+        pytest.param(
+            [("E320000000003", "2026-10-26", "REJECTED")],
+            None,
+            id="only rejected ones leave nothing",
+        ),
+    ],
+)
+def test_the_last_invoice_is_the_newest_one_still_issued(
+    editor, lane, invoices, expected
+):
+    buyer = save(editor, lane, CustomerInput(name="Colmado"))
+    for number, issued_on, *legal in invoices:
+        issue(
+            lane, buyer, number, issued_on, legal=(legal or ["ACCEPTED"])[0], versions=2
+        )
+    found = listed(editor, lane)["Colmado"]
+    assert (found and (found.number, found.issued_on)) == expected
 
 
 def test_the_list_reads_every_last_invoice_in_the_page_query(editor, lane, monkeypatch):
