@@ -39,6 +39,7 @@ import CustomersView from "./CustomersView";
 import { SERVER_CUSTOMER_COLUMNS, customerColumnLayout } from "./customer-columns";
 import InvoiceDocument, { InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceListSettings from "./InvoiceListSettings";
+import InvoicingPhoneTitle from "./InvoicingPhoneTitle";
 import { invoiceReference } from "./invoice-reference";
 import { createInvoiceCommandController, type CommandState, type InvoiceCommandController } from "./invoice-command-controller";
 import { blankInvoiceDraft, customerForEditor, invoiceForEditor, linkedDraftFromEditor, type CustomerRecord } from "./invoice-editor-adapter";
@@ -242,6 +243,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const invoiceCreate = <button className={primaryButtonClass} disabled={!capabilities.prepare || blocked || busy} onClick={startInvoice}><Plus size={18} />{word("create")}</button>;
   const pendingList = loadError ? <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button className={quietButtonClass} onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</button></div> : loading ? <p role="status">{t("common.loading")}</p> : null;
   return <section className={styles.workspace} data-testid="connected-invoicing-workspace">
+    <InvoicingPhoneTitle />
     <div className={styles.workspaceSwitch}><SegmentedControl label={word("title")} value={section} onChange={next => { if (next !== section) leaveCustomer(() => { setCustomerPanel(null); setSection(next); }); }} segments={[{ key: "invoices", label: word("invoices_tab") }, { key: "customers", label: word("customers_tab") }, { key: "schedules", label: word("schedules_tab") }]} /></div>
     {section === "schedules" ? <SchedulesUnavailable /> : <>
     {editing || customerPanel ? null : status}

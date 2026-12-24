@@ -349,6 +349,26 @@ test("illustrated connected empty state keeps prepare permission and does not ma
   }
 });
 
+test("a phone names Facturación once above the switch, in every state of the list, and a computer leaves it to the top bar", async () => {
+  const size = (width: number) => (window as unknown as { happyDOM: { setWindowSize: (size: { width: number; height: number }) => void } }).happyDOM.setWindowSize({ width, height: 900 });
+  const before = window.innerWidth;
+  const states = { rows: { record: savedInvoice() }, empty: {}, loading: { holdReads: true }, failed: { readFailure: 503 } };
+  try {
+    for (const [width, count] of [[390, 1], [1440, 0]]) for (const [state, options] of Object.entries(states)) {
+      size(width);
+      const page = await mount({ ...options, language: "es-419" });
+      try {
+        const titles = [...document.querySelectorAll("h1, h2")].filter(node => node.textContent === "Facturación");
+        assert.equal(titles.length, count, `${state} at ${width}px`);
+        const toggle = [...document.querySelectorAll("button")].find(node => node.textContent === "Clientes"); assert.ok(toggle);
+        if (count) assert.equal(titles[0].compareDocumentPosition(toggle), Node.DOCUMENT_POSITION_FOLLOWING, "the title is above the switch");
+        await page.click("Clientes");
+        assert.equal([...document.querySelectorAll("h1, h2")].filter(node => node.textContent === "Facturación").length, count, `${state}, Clientes at ${width}px`);
+      } finally { await page.close(); }
+    }
+  } finally { size(before); }
+});
+
 test("filtered and archived empty results stay compact and never claim the first invoice", async () => {
   const page = await mount();
   try {

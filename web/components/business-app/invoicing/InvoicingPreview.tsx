@@ -5,7 +5,6 @@ import { ArrowDown, BriefcaseBusiness, FilePenLine, Plus, Search, UserPlus, X } 
 import { useTranslation } from "react-i18next";
 import type { RecordsCurrency } from "@/lib/business-reports-api";
 import { currencySymbol } from "@/lib/money-entry";
-import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useBusiness } from "../BusinessWorkspace";
 import { useLendListSearch, useSearchInBar } from "../foundation/list-search";
@@ -30,6 +29,7 @@ import { SAMPLE_CUSTOMER_COLUMNS, customerColumnLayout } from "./customer-column
 import { blankCustomer, customerReducer, matchesCustomer, seedCustomers, type BusinessCustomer } from "./customer-preview-model";
 import InvoiceListSettings from "./InvoiceListSettings";
 import InvoiceStageTabs from "./InvoiceStageTabs";
+import InvoicingPhoneTitle from "./InvoicingPhoneTitle";
 import InvoiceResultsSummary from "./InvoiceResultsSummary";
 import { summarizeInvoiceResults } from "./invoice-results-summary";
 import WorkspaceEmptyState, { invoiceEmptyKind } from "./WorkspaceEmptyState";
@@ -55,7 +55,6 @@ export default function InvoicingPreview({ currency }: { currency: RecordsCurren
 function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: string; business: string; variant: string; startCurrency: RecordsCurrency }) {
   const { word, locale } = useInvoiceWords();
   const { openPanel } = useBusiness();
-  const { isBelowTablet: phone } = useResponsiveLayout();
   const [invoices, dispatch] = useReducer(invoiceReducer, scope, key => sessionInvoices.get(key)?.invoices ?? invoicePreviewSeed(variant, word("fixture_correction_reason")).map(invoice => ({ ...invoice, items: invoice.items.map(item => ({ ...item, description: word("sample_item") })) })));
   const [customers, dispatchCustomer] = useReducer(customerReducer, scope, key => sessionInvoices.get(key)?.customers ?? seedCustomers(invoices));
   const [schedules, dispatchSchedule] = useReducer(scheduleReducer, scope, key => sessionInvoices.get(key)?.schedules ?? []);
@@ -122,7 +121,7 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
     setSchedulePanel({ draft: { id: crypto.randomUUID(), name: "", customerId: template.customer.id, template: structuredClone(template), frequency: "monthly", anchorDate: businessDay(), status: "active", mode: "draft" } });
   };
   return <section className={styles.workspace} data-testid="invoicing-preview">
-    {phone ? <h2 className="mb-5 font-display text-[26px] font-medium tracking-tight text-black dark:text-white">{word("title")}</h2> : null}
+    <InvoicingPhoneTitle />
     <div className={styles.workspaceSwitch}><SegmentedControl label={word("title")} value={section} disabled={!!editing || !!schedulePanel} onChange={value => { if (value !== section) work.leave(() => { setCustomerPanel(null); setInvoicePanel(null); setSection(value); }); }} segments={[{ key: "invoices", label: word("invoices_tab") }, { key: "customers", label: word("customers_tab") }, { key: "schedules", label: word("schedules_tab") }]} /></div>
     {section === "schedules" ? <SchedulesView panelOpen={!!schedulePanel} schedules={schedules} customers={customers} onCreate={createSchedule} onSelect={id => setSchedulePanel({ id })} onStatus={(id, status) => dispatchSchedule({ type: "status", id, status })} /> : section === "customers" ? <CustomersView rows={customerRows} query={customerQuery} onQuery={setCustomerQuery} status={customerStatus} onStatus={setCustomerStatus} counts={{ active: countCustomers("active"), archived: countCustomers("archived") }} layout={customerLayout} onLayout={setCustomerLayout} onRestoreLayout={() => setCustomerLayout(customerColumnLayout(SAMPLE_CUSTOMER_COLUMNS))} selectedId={customerTray?.id ?? null} onSelect={openCustomer} onAdd={addCustomer} /> : <>
     <InvoiceStageTabs value={filter} invoices={listed} onChange={choose} />
