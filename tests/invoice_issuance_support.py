@@ -30,16 +30,20 @@ from argus.domain.business.invoicing.store import Store
 from argus.domain.business.ledger import today
 from argus.domain.ingestion.documents.ecf_checks import read_ecf
 from faker import Faker
+from loguru import logger
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from tests import test_financial_accounts_postgres as shared
-from tests.ecf_signing_support import signed_ecf
+from tests.ecf_signing_support import fake_certificate, fake_key, hand_signed_ecf
 from tests.tax_id_support import business_rnc
 from tests.test_business_spaces_migration_postgres import owned_space
 
 fake = Faker()
 FIRST = {"E31": "E310000000001", "E32": "E320000008001"}
+KEY = fake_key()
+#: A real original is signed with the certificate of a person.
+SIGNER = fake_certificate(KEY, rnc="IDCDO-99999999999")
 
 
 def invoice_draft(kind: str = "E32", **changes) -> InvoiceDraft:
@@ -71,6 +75,24 @@ def invoice_draft(kind: str = "E32", **changes) -> InvoiceDraft:
         }
         | changes
     )
+
+
+def large_draft(**changes) -> InvoiceDraft:
+    """A consumer invoice so large that the authority decides later."""
+    (line,) = invoice_draft().items
+    amount = {"quantity": "1", "price": "250000", "discount": "0"}
+    exempt = {"tax": "0", "tax_treatment": "exempt"}
+    items = (line.model_copy(update=amount | exempt),)
+    return invoice_draft(items=items, **changes)
+
+
+@pytest.fixture
+def traces() -> Iterator[list[str]]:
+    """The warnings of the service log."""
+    lines: list[str] = []
+    sink = logger.add(lambda line: lines.append(line.record["message"]), level="WARNING")
+    yield lines
+    logger.remove(sink)
 
 
 class FakeFiscalService:
@@ -171,28 +193,38 @@ class FakeCertificateService:
 
 
 def signed_original(issuer: str, payload: dict) -> bytes:
-    sender, buyer = payload["sender"], payload["buyer"]
-    return signed_ecf(
-        (
-            "<ECF><Encabezado>"
-            f"<IdDoc><TipoeCF>{payload['idDoc']['encf'][1:3]}</TipoeCF>"
-            f"<eNCF>{payload['idDoc']['encf']}</eNCF></IdDoc>"
-            f"<Emisor><RNCEmisor>{issuer}</RNCEmisor>"
-            f"<NumeroFacturaInterna>{sender['internalInvoiceNumber']}</NumeroFacturaInterna></Emisor>"
-            f"<Comprador><RNCComprador>{buyer['rnc']}</RNCComprador></Comprador>"
-            f"<Totales><MontoTotal>{payload['totals']['totalAmount']}</MontoTotal></Totales>"
-            "</Encabezado></ECF>"
-        ).encode()
+    sender, number = payload["sender"], payload["idDoc"]["encf"]
+    buyer = payload.get("buyer", {}).get("rnc")
+    body = (
+        f"<Encabezado><IdDoc><TipoeCF>{number[1:3]}</TipoeCF><eNCF>{number}</eNCF></IdDoc>"
+        f"<Emisor><RNCEmisor>{issuer}</RNCEmisor>"
+        f"<NumeroFacturaInterna>{sender['internalInvoiceNumber']}</NumeroFacturaInterna></Emisor>"
+        + (
+            f"<Comprador><RNCComprador>{buyer}</RNCComprador></Comprador>"
+            if buyer
+            else ""
+        )
+        + f"<Totales><MontoTotal>{payload['totals']['totalAmount']:.2f}</MontoTotal></Totales>"
+        "</Encabezado><FechaHoraFirma>24-12-2026 10:15:30</FechaHoraFirma>"
+    )
+    return hand_signed_ecf(body, key=KEY, certificate=SIGNER)
+
+
+def printed_lines(payload: dict) -> tuple[str, ...]:
+    """The lines of the service's own PDF that say what was issued."""
+    sender, totals = payload["sender"], payload["totals"]
+    return (
+        f"RNC {sender['rnc']}",
+        f"Factura No. {sender['internalInvoiceNumber']}",
+        f"e-NCF {payload['idDoc']['encf']}",
+        f"Subtotal   RD${totals.get('totalTaxedAmount', 0):,.2f}",
+        f"ITBIS   RD${totals.get('itbisTotal', 0):,.2f}",
+        f"Total factura   RD${totals['totalAmount']:,.2f}",
     )
 
 
 def printed_original(payload: dict) -> bytes:
-    lines = (
-        f"RNC {payload['sender']['rnc']}",
-        f"e-NCF: {payload['idDoc']['encf']}",
-        f"Total RD$ {payload['totals']['totalAmount']:.2f}",
-    )
-    return text_pdf(lines)
+    return text_pdf(printed_lines(payload))
 
 
 def text_pdf(lines: tuple[str, ...]) -> bytes:
