@@ -1282,6 +1282,14 @@
           }
         },
         {
+          "name": "MALLOC_ARENA_MAX",
+          "kind": "plain",
+          "value": "2",
+          "production": {
+            "value": "2"
+          }
+        },
+        {
           "name": "POSTHOG_PROJECT_TOKEN",
           "kind": "secret",
           "keep_current": true,

@@ -283,6 +283,8 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       - key: POSTHOG_PROJECT_TOKEN
         sync: false
       - key: POSTHOG_REGION
@@ -543,6 +545,8 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       - key: POSTHOG_PROJECT_TOKEN
         sync: false
       - key: POSTHOG_REGION
