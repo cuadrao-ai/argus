@@ -50,9 +50,6 @@ from argus.domain.business.invoicing.setup import (
 )
 
 CALLBACK_LIMIT = 32 * 1024
-_UNUSABLE_CALLBACK = frozenset(
-    {"invalid_callback", "identity_mismatch", "invalid_provider_id"}
-)
 
 router = APIRouter(tags=["business"], dependencies=[Depends(require_invoicing_switch)])
 webhook = APIRouter(tags=["business"], dependencies=[Depends(require_invoicing_switch)])
@@ -298,7 +295,7 @@ async def emission_callback(
         handled = await service.callback(raw)
     except FiscalProviderError as error:
         raise HTTPException(
-            422 if error.code in _UNUSABLE_CALLBACK else 503,
+            422 if error.code == "invalid_callback" else 503,
             detail="invoice_callback_unconfirmed",
             headers=NO_STORE,
         ) from None

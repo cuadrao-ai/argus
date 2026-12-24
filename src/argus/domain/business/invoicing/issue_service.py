@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 import segno
+from loguru import logger
 from lxml import etree
 
 from argus.domain.business.contracts.authority import TrustedActor
@@ -20,7 +21,7 @@ from argus.domain.business.contracts.invoice_issuance import (
 from argus.domain.business.contracts.invoicing import Invoice
 from argus.domain.ingestion.documents.ecf_checks import read_ecf
 
-from .artifacts import verify_pdf, verify_xml
+from .artifacts import ArtifactError, verify_pdf, verify_xml
 from .issuance_policy import ACCEPTED, CLOSED, TEMPORARY_REFUSAL
 from .issue_store import ANSWER_TIME, IssueRow, IssueStore
 from .provider_client import (
@@ -32,6 +33,8 @@ from .provider_client import (
 from .store import Store
 
 _LEGAL_ACCEPTED = frozenset({"ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS"})
+#: An original that is not the one that was sent, or that cannot be read.
+_BAD_ORIGINAL = (ValueError, ArithmeticError, etree.XMLSyntaxError)
 
 
 @dataclass(frozen=True)
@@ -60,9 +63,21 @@ def _args(row: IssueRow) -> tuple[str, str, str, str]:
     return row["company_id"], row["issuer"], row["kind"], row["number"]
 
 
-def _accepted_one(matches: tuple[ProviderDocument, ...]) -> ProviderDocument | None:
-    """The one accepted document of the number. Two are ambiguous."""
+def _trace(step: str, row: IssueRow, error: Exception) -> None:
+    """Shows us an answer that could not be used. Our own codes hold no private
+    data. The text of any other error can."""
+    known = isinstance(error, (FiscalProviderError, ArtifactError))
+    code = str(error) if known else type(error).__name__
+    logger.warning("business_invoice_{}_failed code={} attempt={}", step, code, row["id"])
+
+
+def _accepted_one(
+    row: IssueRow, matches: tuple[ProviderDocument, ...]
+) -> ProviderDocument | None:
+    """The one accepted document of the number. Two are left to a person."""
     accepted = [doc for doc in matches if doc.legal in _LEGAL_ACCEPTED]
+    if len(accepted) > 1:
+        _trace("lookup", row, FiscalProviderError("number_accepted_twice"))
     return accepted[0] if len(accepted) == 1 else None
 
 
@@ -108,6 +123,7 @@ class IssueService:
             )
             raise
         except FiscalProviderError as error:
+            _trace("send", claim, error)
             await asyncio.to_thread(self.store.failed, claim, error, first=first)
 
     async def reconcile(
@@ -127,13 +143,13 @@ class IssueService:
                         await self.provider.get(*_args(row), row["provider_document_id"]),
                     )
                 elif datetime.now(timezone.utc) - row["created_at"] > ANSWER_TIME:
-                    found = _accepted_one(await self.provider.find(*_args(row)))
+                    found = _accepted_one(row, await self.provider.find(*_args(row)))
                     if found is None or not await self._attach(row, found):
                         await asyncio.to_thread(
                             self.store.unknown, row, "awaiting_confirmation"
                         )
-            except FiscalProviderError:
-                pass
+            except FiscalProviderError as error:
+                _trace("read", row, error)
         return await self._invoice(actor, grant, invoice_id)
 
     def authenticate(self, supplied: str) -> None:
@@ -157,15 +173,15 @@ class IssueService:
                 return True
             try:
                 doc = await self.provider.get(*_args(row), hint.document_id)
+                if known:
+                    await self._observe(row, doc)
+                    return True
+                if await self._attach(row, doc):
+                    return True
             except FiscalProviderError as error:
                 if error.code != "not_found":
                     unread = error
-                continue
-            if known:
-                await self._observe(row, doc)
-                return True
-            if await self._attach(row, doc):
-                return True
+                    _trace("read", row, error)
         if unread is not None:
             raise unread
         return True
@@ -178,7 +194,8 @@ class IssueService:
         xml = await self.provider.artifact(doc, "xml")
         try:
             await self._check_xml(row, doc, xml)
-        except (ValueError, etree.XMLSyntaxError):
+        except _BAD_ORIGINAL as error:
+            _trace("match", row, error)
             return False
         await self._observe(row, doc, checked_xml=xml)
         return True
@@ -188,13 +205,15 @@ class IssueService:
     ) -> None:
         if (doc.company_id, doc.issuer, doc.kind, doc.number) != _args(row):
             raise FiscalProviderError("identity_mismatch")
-        failed = doc.processing == "FAILED" and doc.legal == "unreported"
+        decided = doc.legal != "unreported"
+        failed = doc.processing == "FAILED" and not decided
         state = await asyncio.to_thread(
             self.store.observe,
             row,
             provider_id=doc.document_id,
             legal="unconfirmed" if failed else doc.legal,
-            consumed=doc.sequence_consumed,
+            # Until it decides, the service reports the number as free, then as used.
+            consumed=doc.sequence_consumed if decided else None,
             evidence={
                 "document_id": doc.document_id,
                 "legal": doc.legal,
@@ -205,23 +224,17 @@ class IssueService:
             diagnostic=doc.reason_codes[0] if doc.reason_codes else None,
             verification=_verification(doc),
         )
-        if (
-            state in ACCEPTED
-            and doc.legal in _LEGAL_ACCEPTED
-            and doc.pdf_url
-            and doc.xml_url
-        ):
+        if state in ACCEPTED:
             try:
                 await self._archive(row, doc, checked_xml)
             except (
                 FiscalProviderError,
-                ValueError,
                 OSError,
-                etree.XMLSyntaxError,
                 asyncio.TimeoutError,
-            ):
+                *_BAD_ORIGINAL,
+            ) as error:
                 # The invoice is accepted. A later read can still save its originals.
-                return
+                _trace("originals", row, error)
 
     async def _check_xml(self, row: IssueRow, doc: ProviderDocument, xml: bytes) -> None:
         identity = _identity(row)
@@ -232,9 +245,9 @@ class IssueService:
             or parsed.rnc_emisor != identity.issuer
             or parsed.signature.state != "verified"
         ):
-            raise ValueError("invoice_xml_signature")
+            raise ArtifactError("invoice_xml_signature")
         if not doc.security_code or parsed.signature.security_code != doc.security_code:
-            raise ValueError("invoice_xml_security_code")
+            raise ArtifactError("invoice_xml_security_code")
         verify_xml(
             etree.fromstring(
                 xml, etree.XMLParser(resolve_entities=False, no_network=True)

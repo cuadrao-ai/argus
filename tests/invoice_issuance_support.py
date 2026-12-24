@@ -164,6 +164,8 @@ class FakeFiscalService:
         )
 
     async def artifact(self, doc, kind):
+        if doc.document_id not in self.originals:
+            raise FiscalProviderError("artifact_not_available")
         return self.originals[doc.document_id][kind]
 
 

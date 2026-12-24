@@ -189,9 +189,9 @@ async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
     off_num = {"id": "OFF", "documentNumber": "E310000000003"}
     first = [other, answer()] + [off_num] * 23
     transport = Script(
-        (200, {"data": first}),
+        (200, {"documents": first}),
         (200, answer(legalStatus="REJECTED")),
-        (200, [answer(id="LAST")]),
+        (200, {"documents": [answer(id="LAST")]}),
         (200, answer(id="LAST")),
     )
     docs = await FiscalProvider(transport).find(BIZ, RNC, "E31", NUMBER)
@@ -209,7 +209,7 @@ async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
 @pytest.mark.asyncio
 async def test_find_passes_over_a_document_of_another_company():
     unnamed = {"id": "OTHER", "documentNumber": NUMBER}
-    listed = (200, {"data": [unnamed, answer()]})
+    listed = (200, {"documents": [unnamed, answer()]})
     docs = await FiscalProvider(Script(listed, (404, {}), (200, answer()))).find(
         BIZ, RNC, "E31", NUMBER
     )
@@ -219,9 +219,21 @@ async def test_find_passes_over_a_document_of_another_company():
 
 
 @pytest.mark.asyncio
-async def test_find_does_not_silently_return_incomplete_results():
-    transport = Script((200, {"unknown_shape": []}))
-    with pytest.raises(FiscalProviderError, match="invalid_provider_response"):
+@pytest.mark.parametrize(
+    ("answers", "code"),
+    [
+        ([{"unknown_shape": []}], "invalid_provider_response"),
+        ([{"data": []}], "invalid_provider_response"),
+        ([[]], "invalid_provider_response"),
+        ([{"documents": [None]}], "invalid_provider_response"),
+        ([{"documents": [answer()] * 26}], "invalid_provider_response"),
+        ([{"documents": [{"id": "OFF"}] * 25}] * 2, "lookup_incomplete"),
+    ],
+    ids=["unknown", "data", "bare list", "no row", "too many", "the same page twice"],
+)
+async def test_an_incomplete_lookup_is_never_read_as_none(answers, code):
+    transport = Script(*((200, obj) for obj in answers))
+    with pytest.raises(FiscalProviderError, match=code):
         await FiscalProvider(transport).find(BIZ, RNC, "E31", NUMBER)
 
 

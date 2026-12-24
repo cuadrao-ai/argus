@@ -108,7 +108,23 @@ def document_number(row: dict) -> str | None:
     return full if full is not None else alias
 
 
+def names_another(row: dict, issuer: str) -> bool:
+    """Some answers name no issuer. The request named the company, so only a
+    different issuer contradicts it."""
+    stated = row.get("companyIdentification")
+    return stated is not None and str(stated) != issuer
+
+
 def emission_hint(raw: bytes) -> EmissionHint | None:
+    """What a callback names, or None for a test message. A body that names no
+    document has its own code, which a failed read of the document never has."""
+    try:
+        return _named_document(raw)
+    except FiscalProviderError:
+        raise FiscalProviderError("invalid_callback") from None
+
+
+def _named_document(raw: bytes) -> EmissionHint | None:
     if len(raw) > 32768:
         raise FiscalProviderError("invalid_callback")
     data = read_json(raw)
@@ -182,7 +198,7 @@ def parse_document(
         raise FiscalProviderError("invalid_provider_response")
     ident = valid_id(obj.get("id"))
     if (
-        str(obj.get("companyIdentification", "")) != issuer
+        names_another(obj, issuer)
         or document_number(obj) != number
         or (document_id is not None and ident != document_id)
         or obj.get("type", TYPES[kind][1]) != TYPES[kind][1]

@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
-from argus.domain.business.invoicing import issue_service
+from argus.domain.business.invoicing import artifacts, issue_service
 from argus.domain.business.invoicing.provider_client import FiscalProvider
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
-from tests.fiscal_wire_support import FiscalWire
-from tests.invoice_issuance_support import invoice_draft, large_draft
+from tests.fiscal_wire_support import Document, FiscalWire
+from tests.invoice_issuance_support import (
+    invoice_draft,
+    large_draft,
+    printed_lines,
+    signed_original,
+    text_pdf,
+)
 
 desk = support.desk
 traces = support.traces
@@ -34,10 +41,13 @@ async def read_again(desk, wire, saved):
     return desk.latest(saved)
 
 
-def private(desk, wire) -> list[str]:
+def says_only(line: str, code: str, desk, wire, row) -> None:
+    """A trace names the attempt and the code, and nothing about the invoice."""
+    assert f"code={code} " in line and str(row["id"]) in line
     (sent, *_) = wire.sent
     reference = sent.payload["sender"]["internalInvoiceNumber"]
-    return [desk.issuer, desk.company, sent.number, sent.ident, reference, "http"]
+    for value in (desk.issuer, desk.company, sent.number, sent.ident, reference, "http"):
+        assert value not in line
 
 
 async def test_a_small_consumer_invoice_is_accepted_by_the_answer_to_its_send(
@@ -63,7 +73,9 @@ async def test_a_lost_answer_is_settled_by_its_own_document(desk, monkeypatch, t
     row = await read_again(desk, wire, saved)
     assert (row["state"], row["ever_unknown"]) == ("accepted", True)
     assert row["provider_document_id"] == wire.sent[0].ident and row["artifacts_ready"]
-    assert wire.calls.count("create") == 1 and traces == []
+    assert wire.calls.count("create") == 1
+    (line,) = traces
+    says_only(line, "transport_uncertain", desk, wire, row)
 
 
 @pytest.mark.parametrize("second", ["ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS"])
@@ -77,9 +89,7 @@ async def test_two_accepted_documents_of_a_number_are_left_to_a_person(
     row = await read_again(desk, wire, saved)
     assert (row["state"], row["diagnostic"]) == ("unknown", "awaiting_confirmation")
     assert row["provider_document_id"] is None
-    (line,) = traces
-    assert "code=number_accepted_twice" in line and str(row["id"]) in line
-    assert not any(value in line for value in private(desk, wire))
+    says_only(traces[-1], "number_accepted_twice", desk, wire, row)
 
 
 async def test_a_document_that_is_not_ours_says_why_it_was_refused(
@@ -92,9 +102,7 @@ async def test_a_document_that_is_not_ours_says_why_it_was_refused(
     wire.held.pop()
     row = await read_again(desk, wire, saved)
     assert (row["state"], row["provider_document_id"]) == ("unknown", None)
-    (line,) = traces
-    assert "code=invoice_xml_reference" in line
-    assert not any(value in line for value in private(desk, wire))
+    says_only(traces[-1], "invoice_xml_reference", desk, wire, row)
 
 
 @pytest.mark.parametrize(
@@ -133,5 +141,49 @@ async def test_a_read_that_failed_leaves_its_code(desk, traces):
     saved, before = await issued(desk, wire, invoice_draft("E31"))
     assert await read_again(desk, wire, saved) == before
     (line,) = traces
-    assert "code=transport_uncertain" in line and str(before["id"]) in line
-    assert not any(value in line for value in private(desk, wire))
+    says_only(line, "transport_uncertain", desk, wire, before)
+
+
+def no_total(document, _) -> None:
+    document.originals["pdf"] = text_pdf(printed_lines(document.payload)[:-1])
+
+
+def another_total(document, _) -> None:
+    payload = {**document.payload, "totals": {"totalAmount": 1.5}}
+    document.originals["pdf"] = text_pdf(printed_lines(payload))
+
+
+def no_number_as_total(document, _) -> None:
+    payload = {**document.payload, "totals": {"totalAmount": Decimal("sNaN")}}
+    document.originals["xml"] = signed_original(document.issuer, payload)
+
+
+def no_links(_, monkeypatch) -> None:
+    monkeypatch.setattr(Document, "link", lambda self, kind: None)
+
+
+def no_pdf_reader(_, monkeypatch) -> None:
+    monkeypatch.setattr(artifacts.shutil, "which", lambda name: None)
+
+
+@pytest.mark.parametrize(
+    ("fault", "code"),
+    [
+        (no_total, "invoice_pdf_identity"),
+        (another_total, "invoice_pdf_identity"),
+        (no_number_as_total, "InvalidOperation"),
+        (no_links, "artifact_not_available"),
+        (no_pdf_reader, "invoice_pdf_parser_unavailable"),
+    ],
+)
+async def test_an_accepted_invoice_without_its_originals_says_why(
+    desk, traces, monkeypatch, fault, code
+):
+    wire = FiscalWire()
+    saved, _ = await issued(desk, wire, invoice_draft("E31"))
+    fault(wire.sent[0], monkeypatch)
+    wire.decide("ACCEPTED")
+    row = await read_again(desk, wire, saved)
+    assert (row["state"], row["artifacts_ready"]) == ("accepted", False)
+    (line,) = traces
+    says_only(line, code, desk, wire, row)

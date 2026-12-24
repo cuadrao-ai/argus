@@ -13,17 +13,13 @@ from ._provider_wire import MAX_BODY, STORAGE_HOST, FiscalProviderError, Transpo
 
 
 def _target(doc: ProviderDocument, kind: Literal["xml", "pdf"]) -> str:
-    if kind not in ("xml", "pdf") or doc.legal not in {
-        "ACCEPTED",
-        "ACCEPTED_WITH_OBSERVATIONS",
-    }:
+    url = {"xml": doc.xml_url, "pdf": doc.pdf_url}.get(kind)
+    if not url or doc.legal not in {"ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS"}:
         raise FiscalProviderError("artifact_not_available")
     scope(doc.issuer, doc.kind, doc.number)
     valid_id(doc.document_id)
-    url = doc.xml_url if kind == "xml" else doc.pdf_url
     if (
-        not url
-        or len(url) > 8192
+        len(url) > 8192
         or not url.isascii()
         or any(ord(c) < 33 or ord(c) == 127 for c in url)
     ):
