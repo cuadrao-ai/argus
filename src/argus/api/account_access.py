@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from fastapi import Request
+from pydantic import Field, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from argus.api.schemas import AccountCapabilities
 
@@ -16,6 +18,21 @@ def public_account_access_enabled() -> bool:
         os.getenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "").strip().lower()
         in _TRUE_VALUES
     )
+
+
+class PersonalInvitationsSettings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
+    enabled: bool = Field(default=False, validation_alias="CUADRAO_PERSONAL_INVITATIONS_ENABLED")
+    notice_daily_limit: int = Field(
+        default=50, ge=0, validation_alias="CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT"
+    )
+
+
+def personal_invitations_settings() -> PersonalInvitationsSettings:
+    try:
+        return PersonalInvitationsSettings()
+    except ValidationError:
+        return PersonalInvitationsSettings.model_construct(enabled=False, notice_daily_limit=0)
 
 
 ADMITTED_ROLES = frozenset({"admin", "developer", "user"})
@@ -99,6 +116,7 @@ class AccountContext:
     user_id: str
     capabilities: AccountCapabilities
     standing: bool = True
+    admin: bool = False
     kind: Literal["registered"] = "registered"
 
 
@@ -115,9 +133,11 @@ def registered_capabilities() -> AccountCapabilities:
     )
 
 
-def registered_account_context(user_id: str, *, standing: bool = True) -> AccountContext:
+def registered_account_context(
+    user_id: str, *, standing: bool = True, admin: bool = False
+) -> AccountContext:
     return AccountContext(
-        user_id=user_id, capabilities=registered_capabilities(), standing=standing
+        user_id=user_id, capabilities=registered_capabilities(), standing=standing, admin=admin
     )
 
 

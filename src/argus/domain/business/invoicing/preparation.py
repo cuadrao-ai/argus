@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.invoicing import Invoice, InvoiceDraft
-from argus.domain.business.fiscal_identity import client_required
+from argus.domain.business.fiscal_identity import client_required, normalized_taxpayer_id
 from argus.domain.business.fiscal_sandbox.contracts import Case, digest
 from argus.domain.business.fiscal_sandbox.service import Service
 from argus.domain.business.workspace import DETAIL_LIMITS
@@ -158,8 +158,8 @@ def payload(
         totals[f"itbisS{indicator}"] = rate
         totals[f"itbis{indicator}Total"] = number(taxes[indicator])
     buyer = {"companyName": data.customer_input.name}
-    if data.customer_input.tax_id:
-        buyer["rnc"] = data.customer_input.tax_id
+    if tax_id := normalized_taxpayer_id(data.customer_input.tax_id):
+        buyer["rnc"] = tax_id
     if data.customer_input.address:
         buyer["address"] = data.customer_input.address
     return {

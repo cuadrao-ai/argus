@@ -7,6 +7,7 @@ import { renderAccountEmail as renderMarketingAccountEmail, type EmailLocale } f
 import { renderBusinessClosedEmail, renderBusinessLifecycleEmail } from "../../marketing/lib/email/business-closed";
 import { businessInviteRoleEndings, renderBusinessInviteEmail, type BusinessInviteRole } from "../../marketing/lib/email/business-invite";
 import { renderBusinessTransferEmail, type TransferEmailVariant } from "../../marketing/lib/email/business-transfer";
+import { renderAccessApprovalEmail, renderAccessRequestNotice } from "../../marketing/lib/email/access-approval";
 import { renderExistingAccountEmail } from "../../marketing/lib/email/existing-account";
 import { EMAIL_TEMPLATE_SLOTS, renderTemplateSlot, type EmailTemplateSlot } from "../../marketing/lib/email/template-slots";
 import { AUTH_TEMPLATE_EMAIL, AUTH_TEMPLATE_HASH, AUTH_TEMPLATE_ORIGIN } from "../lib/auth-confirm";
@@ -31,6 +32,10 @@ const layout = (render: typeof renderAccountEmail) => locales.flatMap(locale => 
 ]);
 
 const senders: Record<string, () => Mail[] | Promise<Mail[]>> = {
+  "marketing/lib/email/access-approval.ts": () => [
+    ...locales.map(locale => renderAccessApprovalEmail({ email: "ana@example.test", actionUrl: "https://app.example.test/?auth=signup" }, { locale })),
+    renderAccessRequestNotice({ email: "ana@example.test", actionUrl: "https://app.example.test/auth/access-requests/00000000-0000-0000-0000-000000000000" }),
+  ],
   "marketing/lib/email/account-layout.ts": () => layout(renderMarketingAccountEmail),
   "web/server/emails/account-layout.generated.ts": () => layout(renderAccountEmail),
   "marketing/lib/email/business-closed.ts": () => locales.flatMap(locale => [

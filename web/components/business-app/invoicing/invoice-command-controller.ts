@@ -90,6 +90,8 @@ export function createInvoiceCommandController(scope: api.InvoiceScope, journal:
     getSnapshot: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
     dispose,
+    /** Forgets a finished command, so its message never shows on the next record. One still to confirm stays. */
+    settle: () => { if (state.kind === "saved" || state.kind === "failed" && !state.retryable && state.failure !== "storage" && state.failure !== "access") publish({ kind: "idle" }); },
     submit: async (input: InvoiceCommand) => {
       if (!active() || state.kind === "pending" || state.kind === "failed" && (state.retryable || state.failure === "storage" || state.failure === "access")) return;
       const parsed = invoiceCommandSchema.safeParse(input);

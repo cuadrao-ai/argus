@@ -165,5 +165,6 @@ def _already_names_the_mailbox(path: str) -> bool:
         "src/argus/domain/business/business_closed_email.generated.json",
         "src/argus/domain/business/business_invite_email.generated.json",
         "src/argus/domain/business/business_transfer_email.generated.json",
+        "src/argus/domain/access_approval_email.generated.json",
         "src/argus/domain/existing_account_email.generated.json",
     }

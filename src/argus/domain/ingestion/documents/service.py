@@ -54,6 +54,7 @@ from argus.domain.ingestion.documents.models import (
     DraftProposal,
     DraftStatus,
     ExtractionBatch,
+    PreparationJob,
     ReceiptDetails,
 )
 from argus.domain.ingestion.documents.objects import (
@@ -339,7 +340,7 @@ class DocumentsService:
         return draft.connection_id
 
     def readable_copy(
-        self, user_id: str, draft: DocumentDraft
+        self, user_id: str, draft: DocumentDraft, *, source_content: bytes | None = None
     ) -> tuple[str, bytes] | None:
         """What a person or a read opens: an image's rebuilt copy, built when
         missing, or the file itself. The caller has authorized it."""
@@ -350,7 +351,10 @@ class DocumentsService:
         keeper = self._keeps_image_of(user_id, draft)
         try:
             return ensure_rebuilt_image(
-                store=self.store, user_id=user_id, connection_id=keeper
+                store=self.store,
+                user_id=user_id,
+                connection_id=keeper,
+                source_content=source_content,
             )
         except DocumentExtractionError as error:
             if keeper != draft.connection_id and judged_the_file(error):
@@ -866,43 +870,80 @@ class DocumentsService:
         attempt_id: str | None = None,
         scope: OwnerScope,
     ) -> DocumentOutcome:
-        connection = self._connection(user_id, connection_id, scope=scope)
-        draft = self.get(user_id=user_id, connection_id=connection_id, scope=scope)
-        batch = self.store.get(user_id=user_id, connection_id=connection_id)
-        if batch is None and (
-            not draft.consent or (queued_only and draft.status != "queued")
-        ):
-            raise DocumentServiceError("document_preparation_not_queued")
-        if draft.status == "dismissed":
-            raise DocumentServiceError("business_document_deleted")
-        if draft.status == "preparing":
-            raise DocumentServiceError("document_busy", retryable=True)
-        if batch is None:
-            refuse_repeat(draft)
-        if batch is None and not self._reading_allowed(user_id, connection_id):
-            if draft.status == "queued":
-                self._update(user_id, draft, status="saved", consent=False)
-            raise DocumentServiceError("document_reading_not_allowed")
+        from argus.domain.ingestion.documents.jobs import _to_end
+
         holder = str(uuid.uuid4())
         repo = self.hub.connections
-        if not repo.lease(
-            connection_id=connection_id, holder=holder, now=self.hub.clock()
-        ):
-            raise DocumentServiceError("document_busy", retryable=True)
-        calls_left = PROVIDER_CALLS_PER_READ
-        job = None
-        if attempt_id is not None:
-            # Checked under the lease: a reconciler cannot supersede a held lease.
-            job = self.store.job(user_id=user_id, connection_id=connection_id)
-            if job is not None:
-                calls_left = MAX_PROVIDER_CALLS - job.provider_calls
-            if (
-                job is None
-                or job.attempt_id != attempt_id
-                or job.draft_version != draft.version
+        leased = False
+
+        def open_read() -> tuple[
+            SourceConnection, DocumentDraft, ExtractionBatch | None, PreparationJob | None
+        ]:
+            nonlocal leased
+            connection = self._connection(user_id, connection_id, scope=scope)
+            draft = self.get(user_id=user_id, connection_id=connection_id, scope=scope)
+            batch = self.store.get(user_id=user_id, connection_id=connection_id)
+            if batch is None and (
+                not draft.consent or (queued_only and draft.status != "queued")
             ):
-                repo.release(connection_id=connection_id, holder=holder)
-                raise DocumentServiceError("document_attempt_superseded")
+                raise DocumentServiceError("document_preparation_not_queued")
+            if draft.status == "dismissed":
+                raise DocumentServiceError("business_document_deleted")
+            if draft.status == "preparing":
+                raise DocumentServiceError("document_busy", retryable=True)
+            if batch is None:
+                refuse_repeat(draft)
+            if batch is None and not self._reading_allowed(user_id, connection_id):
+                if draft.status == "queued":
+                    self._update(user_id, draft, status="saved", consent=False)
+                raise DocumentServiceError("document_reading_not_allowed")
+            if not repo.lease(
+                connection_id=connection_id, holder=holder, now=self.hub.clock()
+            ):
+                raise DocumentServiceError("document_busy", retryable=True)
+            leased = True
+            job = None
+            if attempt_id is not None:
+                # Checked under the lease: a reconciler cannot supersede a held lease.
+                job = self.store.job(user_id=user_id, connection_id=connection_id)
+                if (
+                    job is None
+                    or job.attempt_id != attempt_id
+                    or job.draft_version != draft.version
+                ):
+                    raise DocumentServiceError("document_attempt_superseded")
+            return connection, draft, batch, job
+
+        try:
+            connection, draft, batch, job = await _to_end(open_read)
+            return await self._resume_leased(
+                connection, draft, batch, job, holder, attempt_id
+            )
+        finally:
+            if leased:
+                await _to_end(
+                    partial(repo.release, connection_id=connection_id, holder=holder)
+                )
+
+    async def _resume_leased(
+        self,
+        connection: SourceConnection,
+        draft: DocumentDraft,
+        batch: ExtractionBatch | None,
+        job: PreparationJob | None,
+        holder: str,
+        attempt_id: str | None,
+    ) -> DocumentOutcome:
+        from argus.domain.ingestion.documents.jobs import _to_end
+
+        user_id, connection_id, scope = (
+            connection.user_id, connection.id, connection.scope
+        )
+        repo = self.hub.connections
+        calls_left = (
+            MAX_PROVIDER_CALLS - job.provider_calls
+            if job is not None else PROVIDER_CALLS_PER_READ
+        )
         replayed = batch is not None
         from argus.domain.business import analytics as business_analytics
 
@@ -913,7 +954,7 @@ class DocumentsService:
 
         async def ended(answered: bool) -> None:
             if call is not None:
-                await asyncio.to_thread(call.end, self.hub.clock(), answered)
+                await _to_end(partial(call.end, self.hub.clock(), answered))
 
         finishing_held = False
         sent_at = answered_at = read_ms = None
@@ -934,7 +975,11 @@ class DocumentsService:
                     code=code,
                 )
 
-        try:
+        business = False
+        pair = None
+
+        def claim_read() -> DocumentOutcome | None:
+            nonlocal business, draft
             business = self._canonical_business(connection_id, scope)
             if business:
                 self.business_actions.check_attachment_preparation(
@@ -945,9 +990,7 @@ class DocumentsService:
                     attempt_id=attempt_id,
                 )
             if batch is None and is_held(draft) and isinstance(self.store, PostgresDocumentStore):
-                duplicate = await asyncio.to_thread(
-                    self._repeat_held_read, draft, user_id, holder
-                )
+                duplicate = self._repeat_held_read(draft, user_id, holder)
                 if duplicate:
                     ready()
                     return duplicate
@@ -961,100 +1004,69 @@ class DocumentsService:
                     status="preparing",
                     error_code=None,
                 )
-                content = await asyncio.to_thread(
-                    self._read_source, user_id, connection_id
-                )
-                if hashlib.sha256(content).hexdigest() != draft.sha256:
-                    raise DocumentServiceError("document_source_changed")
-                pair = self.store.pair(user_id=user_id, connection_id=connection_id)
-                prepared = await asyncio.to_thread(
-                    self._prepared, user_id, draft, content, pair
-                )
+            return None
 
-                async def before_request() -> None:
-                    nonlocal provider_called, calls_left, call, draft
-                    # Asked again in the same take: the provider gave up on
-                    # the call before (``failures.read_once_more``).
-                    await ended(False)
-                    if calls_left <= 0:
-                        raise DocumentServiceError("extraction_provider_failed")
-                    if not self._reading_allowed(user_id, connection_id):
-                        raise DocumentServiceError("document_reading_not_allowed")
-                    if business:
-                        self.business_actions.check_attachment_preparation(
-                            user_id=user_id,
-                            connection_id=connection_id,
-                            scope=scope,
-                            holder=holder,
-                            attempt_id=attempt_id,
-                        )
-                    # Before anything is charged: a held read was never sent.
-                    admission = await self._admit()
-                    if admission.until is not None:
-                        raise held_back(
-                            DocumentServiceError(READS_PAUSED),
-                            admission.until - self.hub.clock(),
-                        )
-                    # From here to the end of ``extract`` the call is out.
-                    call = AdmittedCall(self.read_breaker, admission)
-                    if is_held(draft):
-                        draft = await asyncio.to_thread(
-                            self._charge_held_read, user_id, draft, holder, attempt_id
-                        )
-                    elif attempt_id is not None and not self.store.mark_provider_call(
-                        user_id=user_id, connection_id=connection_id,
-                        attempt_id=attempt_id, holder=holder, now=self.hub.clock(),
-                    ):
-                        raise DocumentServiceError("document_lease_lost", retryable=True)
-                    business_id = space_id(scope)
-                    if not is_held(draft) and business_id is not None and self.read_budget is not None:
-                        refused = await asyncio.to_thread(
-                            self.read_budget.charge, business_id, self.hub.clock()
-                        )
-                        if refused is not None:
-                            raise DocumentServiceError(refused)
-                    call.sent = provider_called = True
-                    calls_left -= 1
+        def prepare(content: bytes) -> tuple[PairRead | None, PreparedDocument]:
+            if hashlib.sha256(content).hexdigest() != draft.sha256:
+                raise DocumentServiceError("document_source_changed")
+            paired = self.store.pair(user_id=user_id, connection_id=connection_id)
+            return paired, self._prepared(user_id, draft, content, paired)
 
-                sent_at = self.hub.clock()
-                # The one place an admitted call ends at the breaker: however
-                # ``extract`` returns, the call that is out is told once.
-                receipt_documents = (
-                    business and pair is None
-                    and (draft.media_type == "application/pdf" or draft.media_type in IMAGE_MEDIA_TYPES)
-                    and business_receipt_documents_enabled()
+        def admit_call() -> None:
+            nonlocal call, draft
+            if calls_left <= 0:
+                raise DocumentServiceError("extraction_provider_failed")
+            if not self._reading_allowed(user_id, connection_id):
+                raise DocumentServiceError("document_reading_not_allowed")
+            if business:
+                self.business_actions.check_attachment_preparation(
+                    user_id=user_id,
+                    connection_id=connection_id,
+                    scope=scope,
+                    holder=holder,
+                    attempt_id=attempt_id,
                 )
-                try:
-                    batch = await self.extractor.extract(
-                        content=content,
-                        filename=draft.filename,
-                        media_type=draft.media_type,
-                        connection_id=connection_id,
-                        observed_at=self.hub.clock(),
-                        prepared=prepared,
-                        before_request=before_request,
-                        **({"receipt_documents": True} if receipt_documents else {}),
-                    )
-                except Exception as error:
-                    answered_at = self.hub.clock()
-                    read_ms = elapsed_ms(sent_at, answered_at)
-                    await ended(provider_answered(error))
-                    # A read nobody reads again keeps what its QR stated.
-                    batch = getattr(error, "kept", None)
-                    if batch is None:
-                        raise
-                    log_read(
-                        connection_id,
-                        batch.metadata,
-                        read_ms,
-                        code=error.code,
-                        kind=classify(error).kind,
-                    )
-                else:
-                    answered_at = self.hub.clock()
-                    read_ms = elapsed_ms(sent_at, answered_at)
-                    await ended(True)
-                    log_read(connection_id, batch.metadata, read_ms)
+            # Before anything is charged: a held read was never sent.
+            admission = (
+                ask_breaker(self.read_breaker, "admit", self.hub.clock()) or Admission()
+            )
+            if admission.until is not None:
+                raise held_back(
+                    DocumentServiceError(READS_PAUSED),
+                    admission.until - self.hub.clock(),
+                )
+            call = AdmittedCall(self.read_breaker, admission)
+            if is_held(draft):
+                draft = self._charge_held_read(user_id, draft, holder, attempt_id)
+            elif attempt_id is not None and not self.store.mark_provider_call(
+                user_id=user_id, connection_id=connection_id,
+                attempt_id=attempt_id, holder=holder, now=self.hub.clock(),
+            ):
+                raise DocumentServiceError("document_lease_lost", retryable=True)
+            business_id = space_id(scope)
+            if not is_held(draft) and business_id is not None and self.read_budget is not None:
+                refused = self.read_budget.charge(business_id, self.hub.clock())
+                if refused is not None:
+                    raise DocumentServiceError(refused)
+
+        async def before_request() -> None:
+            nonlocal provider_called, calls_left
+            # Asked again in the same take: the provider gave up on the call before.
+            await ended(False)
+            try:
+                await _to_end(admit_call)
+            except asyncio.CancelledError:
+                # The thread may have admitted a call, but this request never sent it.
+                await ended(False)
+                raise
+            assert call is not None
+            call.sent = provider_called = True
+            calls_left -= 1
+
+        def finish_read() -> DocumentOutcome:
+            nonlocal batch, draft, finishing_held
+            assert batch is not None
+            if not replayed:
                 batch = clean_extracted_text(batch)
                 self._validate(batch, connection_id)
                 if not self.store.save(
@@ -1112,12 +1124,10 @@ class DocumentsService:
             return DocumentOutcome(
                 connection_id, replayed, len(batch.candidates), draft.status
             )
-        except Exception as error:
+
+        def finish_failure(error: Exception) -> None:
             from argus.domain.business.authority import ActionError
 
-            if finishing_held:
-                # Its batch is durable and its draft is still recoverable by the sweep.
-                raise
             code = (
                 error.code
                 if isinstance(
@@ -1185,9 +1195,60 @@ class DocumentsService:
                     latency_ms=read_ms or 0,
                     code=code,
                 )
+
+        try:
+            duplicate = await _to_end(claim_read)
+            if duplicate:
+                return duplicate
+            if batch is None:
+                content = await _to_end(
+                    partial(self._read_source, user_id, connection_id)
+                )
+                pair, prepared = await _to_end(partial(prepare, content))
+                sent_at = self.hub.clock()
+                # The one place an admitted call ends at the breaker: however
+                # ``extract`` returns, the call that is out is told once.
+                receipt_documents = (
+                    business and pair is None
+                    and (draft.media_type == "application/pdf" or draft.media_type in IMAGE_MEDIA_TYPES)
+                    and business_receipt_documents_enabled()
+                )
+                try:
+                    batch = await self.extractor.extract(
+                        content=content,
+                        filename=draft.filename,
+                        media_type=draft.media_type,
+                        connection_id=connection_id,
+                        observed_at=self.hub.clock(),
+                        prepared=prepared,
+                        before_request=before_request,
+                        **({"receipt_documents": True} if receipt_documents else {}),
+                    )
+                except Exception as error:
+                    answered_at = self.hub.clock()
+                    read_ms = elapsed_ms(sent_at, answered_at)
+                    await ended(provider_answered(error))
+                    # A read nobody reads again keeps what its QR stated.
+                    batch = getattr(error, "kept", None)
+                    if batch is None:
+                        raise
+                    log_read(
+                        connection_id,
+                        batch.metadata,
+                        read_ms,
+                        code=error.code,
+                        kind=classify(error).kind,
+                    )
+                else:
+                    answered_at = self.hub.clock()
+                    read_ms = elapsed_ms(sent_at, answered_at)
+                    await ended(True)
+                    log_read(connection_id, batch.metadata, read_ms)
+            return await _to_end(finish_read)
+        except Exception as error:
+            if not finishing_held:
+                await _to_end(partial(finish_failure, error))
             raise
-        finally:
-            repo.release(connection_id=connection_id, holder=holder)
 
     def _prepared(
         self,
@@ -1220,7 +1281,7 @@ class DocumentsService:
         rebuilt_image = None
         if draft.media_type in IMAGE_MEDIA_TYPES:
             try:
-                image = self.readable_copy(user_id, draft)
+                image = self.readable_copy(user_id, draft, source_content=content)
             except SourceStorageUnavailable:
                 raise DocumentServiceError(
                     "document_storage_unavailable", retryable=True
@@ -2038,14 +2099,6 @@ class DocumentsService:
         self.hub.connections.release(connection_id=target, holder=holder)
         return DocumentOutcome(
             target, result.replayed, len(rebound.candidates), draft.status
-        )
-
-    async def _admit(self) -> Admission:
-        return (
-            await asyncio.to_thread(
-                ask_breaker, self.read_breaker, "admit", self.hub.clock()
-            )
-            or Admission()
         )
 
     def _canonical_business(self, connection_id: str, scope: OwnerScope) -> bool:

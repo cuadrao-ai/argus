@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
+import { openCustomers } from "./support/business-customers-fixture";
 import { installReceiptBusiness, openReceipt, type BusinessOverride } from "./support/business-receipt-fixture";
 import { expectTopLayer } from "./support/top-layer";
 
@@ -149,6 +150,93 @@ for (const entry of headerCases) {
     await expect(page.getByTestId(entry.trigger)).toBeFocused();
   });
 }
+
+const customerLayers = [
+  { name: "Customer add dialog", trigger: (page: Page) => page.getByRole("button", { name: "Agregar cliente", exact: true }), layer: (page: Page) => page.getByRole("dialog", { name: "Agregar cliente" }) },
+  { name: "Customer list settings", trigger: (page: Page) => page.getByTestId("transacciones-view-options").filter({ visible: true }), layer: (page: Page) => page.getByRole("dialog").filter({ hasText: "Restaurar valores iniciales" }) },
+];
+for (const entry of customerLayers) {
+  test(entry.name, async ({ page }) => {
+    await openCustomers(page, { theme: test.info().project.name === "dark" ? "dark" : "light" });
+    await entry.trigger(page).click();
+    await expectTopLayer(entry.layer(page));
+    await page.keyboard.press("Escape");
+    await expect(entry.layer(page)).toBeHidden();
+    await expect(entry.trigger(page)).toBeFocused();
+  });
+}
+
+test("a refused customer keeps the dialog open on the phone field, and a saved one opens beside the list", async ({ page }) => {
+  const theme = test.info().project.name === "dark" ? "dark" : "light";
+  const save = async () => {
+    await page.getByRole("button", { name: "Agregar cliente", exact: true }).click();
+    await page.getByRole("textbox", { name: "Nombre del cliente" }).fill("Ana Peña");
+    await page.getByRole("textbox", { name: /^Teléfono/ }).fill("809 555");
+    await page.getByRole("button", { name: "Guardar cliente", exact: true }).click();
+  };
+  await openCustomers(page, { theme, refuse: { phone: "phone_length" } });
+  await save();
+  await expect(page.getByText("Escribe los 10 dígitos del número, incluido el código de área.").filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /^Teléfono/ })).toHaveAttribute("aria-invalid", "true");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await openCustomers(page, { theme });
+  await save();
+  await expect(page.getByRole("dialog", { name: "Agregar cliente" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Editar cliente", exact: true })).toBeVisible();
+});
+
+test("customer fields keep one gap, in the dialog and in the tray, and the tray's edit pair is two pills", async ({ page }) => {
+  await openCustomers(page, { theme: test.info().project.name === "dark" ? "dark" : "light" });
+  const field = (label: RegExp) => page.getByRole("textbox", { name: label }).filter({ visible: true });
+  const gaps = async () => {
+    const boxes = await Promise.all([/^Nombre del cliente/, /^Correo electrónico/, /^Teléfono/, /^Identificación fiscal/, /^Dirección/].map(async label => (await field(label).boundingBox())!));
+    return boxes.slice(1).map((box, index) => Math.round(box.y - boxes[index].y - boxes[index].height));
+  };
+  await page.getByRole("button", { name: "Agregar cliente", exact: true }).click();
+  await expect(field(/^Nombre del cliente/)).toBeFocused();
+  // The dialog arrives at a slightly smaller scale, so wait for it to rest.
+  await page.getByRole("dialog", { name: "Agregar cliente" }).evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  const dialog = await gaps();
+  expect(new Set(dialog).size).toBe(1);
+  await page.keyboard.press("Escape");
+  await page.getByTestId("customers-view").getByRole("button", { name: /Colmado Aurora/ }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Editar cliente", exact: true }).click();
+  await expect(field(/^Nombre del cliente/)).toBeFocused();
+  expect(await gaps()).toEqual(dialog);
+  const pill = (name: string) => page.getByRole("button", { name, exact: true }).evaluate(node => { const style = getComputedStyle(node); return { shape: [style.borderRadius, style.height], border: style.borderTopWidth }; });
+  const [cancel, save] = [await pill("Cancelar"), await pill("Guardar cliente")];
+  expect(cancel.shape).toEqual(save.shape);
+  expect(cancel.border).not.toBe("0px");
+});
+
+test("a long customer name is whole while the list has room", async ({ page }) => {
+  await openCustomers(page);
+  const name = page.getByTestId("customers-view").getByText(/^Distribuidora de Productos/).filter({ visible: true });
+  const cut = await name.evaluate(node => node.scrollWidth - node.clientWidth);
+  if (page.viewportSize()!.width >= 1280) expect(cut).toBe(0);
+});
+
+test("the question over a typed customer takes the pointer, from the dialog and from the tray", async ({ page }) => {
+  await openCustomers(page, { theme: test.info().project.name === "dark" ? "dark" : "light" });
+  const question = page.getByRole("alertdialog", { name: "¿Descartar los cambios?" });
+  await page.getByRole("button", { name: "Agregar cliente", exact: true }).click();
+  const name = page.getByRole("textbox", { name: "Nombre del cliente" });
+  await expect(name).toBeFocused();
+  await name.fill("Cliente sin guardar");
+  await page.keyboard.press("Escape");
+  await expectTopLayer(question);
+  await question.getByRole("button", { name: "Seguir editando" }).click();
+  await expect(name).toHaveValue("Cliente sin guardar");
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Descartar cambios" }).click();
+  await expect(name).toBeHidden();
+
+  await page.getByTestId("customers-view").getByRole("button", { name: /Colmado Aurora/ }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Editar cliente", exact: true }).click();
+  await page.getByRole("textbox", { name: /^Dirección/ }).fill("Calle 4");
+  await page.getByRole("button", { name: "Cerrar", exact: true }).filter({ visible: true }).last().click();
+  await expectTopLayer(question);
+});
 
 test("a wrong type opens Más on its Venta row", async ({ page }) => {
   await open(page, dossierFixtureIds.ready, { override: whose(dossierFixtureIds.ready, "looks_like_sale", { field: "document_type" }) });

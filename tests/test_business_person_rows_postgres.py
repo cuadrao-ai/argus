@@ -694,6 +694,7 @@ PERSON_NAME = re.compile(
 #: or it stays with the column empty.
 SETTLED_BY_AUTH = {
     "argus_private.business_invitation_commands.actor_id",
+    "argus_private.business_invite_sends.personal_sender_id",
     "argus_private.business_report_view_commands.actor_id",
     "argus_private.business_saved_report_views.actor_id",
     "argus_private.business_workspace_commands.actor_id",

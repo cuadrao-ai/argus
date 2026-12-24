@@ -28,7 +28,6 @@
   "common": {
     "language": "Language",
     "and": "and",
-    "archive": "Archive",
     "back": "Back",
     "cancel": "Cancel",
     "close": "Close",
@@ -381,6 +380,14 @@
     "captcha": {
       "verifying": "Verifying you’re not a bot…"
     },
+    "access_approval": {
+      "already_approved": "This access is already approved.",
+      "approve": "Approve access",
+      "approved": "Access approved. We sent an email to {{email}}.",
+      "forbidden": "You don't have access to this page.",
+      "mail_failed": "Access is approved, but we couldn't send the email. Try again.",
+      "waiting": "Approve access for {{email}}?"
+    },
     "access_request": {
       "title": "Request access to Cuadrao",
       "description": "Cuadrao is in early access. Share your email to request access. If approved, we’ll email you when you can create an account.",
@@ -543,6 +550,16 @@
     }
   },
   "account_email": {
+    "access_request_approval": {
+      "after_action": "If you didn't request access, ignore this email.",
+      "cta": "Create account",
+      "paragraphs": [
+        "Hi,",
+        "We approved your request to access Cuadrao.",
+        "Create your account with this email: {{email}}."
+      ],
+      "subject": "You now have access to Cuadrao"
+    },
     "auth_security": {
       "email_changed_description": "The email address for your Cuadrao account changed from {{oldEmail}} to {{newEmail}}.",
       "password_changed_description": "The password for your Cuadrao account was changed.",
@@ -2353,8 +2370,10 @@
       "customer": "Customer",
       "customer_address": "Address · Optional",
       "customer_email": "Email address",
+      "customer_email_optional": "Email · Optional",
       "customer_name": "Customer name",
       "customer_notice": "This sample needs no customer account. Secure public sharing is not connected yet.",
+      "customer_phone": "Phone or WhatsApp · Optional",
       "customer_placeholder": "Your customer",
       "customer_preview": "Customer view",
       "customer_taxId": "Tax identification · Optional",
@@ -2369,6 +2388,8 @@
       "customers_autofill_hint": "We’ll fill in their details if this customer is already saved.",
       "customers_back_draft": "Back to draft",
       "customers_balance": "Balance by currency",
+      "customers_count_one": "{{from}}–{{to}} of {{count}} customer",
+      "customers_count_other": "{{from}}–{{to}} of {{count}} customers",
       "customers_details": "Customer details",
       "customers_discard_help": "Discard unsaved customer changes?",
       "customers_edit": "Edit customer",
@@ -2415,7 +2436,6 @@
       "email_subject": "Subject",
       "email_subject_value": "Invoice {{reference}} from {{business}}",
       "email_to": "To",
-      "error_address_length": "Use 240 characters or fewer.",
       "error_discount": "Enter an amount no greater than this item’s price × quantity.",
       "error_email_cc": "Enter up to 5 valid email addresses, separated by commas.",
       "error_email_message": "Use 500 characters or fewer.",
@@ -2529,13 +2549,13 @@
       "error_items": "Use 1 to 50 items.",
       "error_payment_amount": "Enter more than zero, up to the balance, with two decimals at most.",
       "error_payment_date": "Use a valid date, today or earlier.",
-      "error_name_length": "Use 120 characters or fewer.",
+      "error_phone_format": "Check the area code and the other digits.",
+      "error_phone_length": "Enter all 10 digits, including the area code.",
       "error_price": "Up to 7 digits and 2 decimals.",
       "error_quantity": "Use 0.01 to 1,000.",
       "error_required": "Enter this detail.",
       "error_tax": "Use 0 to 100%.",
       "error_tax_id": "Enter a 9-digit RNC or 11-digit identity number. Hyphens are allowed.",
-      "error_tax_id_length": "Use 120 characters or fewer.",
       "error_total": "Total must be above zero.",
       "evidence_unavailable": "This view has no official files or verification. The customer view is a document preview.",
       "expand_editor": "Expand editor and preview",
@@ -2636,7 +2656,6 @@
       "save_draft": "Save draft",
       "save_local": "This draft is saved only for this preview session. Reloading resets it.",
       "search": "Search customer, invoice or note…",
-      "settings": "Settings",
       "setup_business": "Business details",
       "setup_business_help": "Review identity and tax details.",
       "setup_customer": "Add a customer",

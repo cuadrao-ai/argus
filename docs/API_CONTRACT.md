@@ -489,6 +489,27 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   roles grant no role elevation. While public registration is open they also
   withhold nothing, because admission needs only the absence of a disabled row;
   when the public gate is closed instead, neither role admits the email.
+- With `CUADRAO_PERSONAL_INVITATIONS_ENABLED=true`, a waiting request
+  gets a private opaque id. The public 202 body is unchanged.
+  After the response, a support notice may be reserved until one is accepted,
+  up to `CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT` attempts per UTC day
+  (default 50). A waiting address can ask again after a refusal or exhaustion
+  of the daily limit. No notice when off.
+- `GET /api/v1/auth/access-requests/{request_id}` is read-only, no-store,
+  signed-in admin/developer only, and returns `{email,state}`. State is
+  `waiting`, `already_approved`, or `mail_failed`. Missing/disabled rows
+  and switched-off routes answer 404; a signed-out caller receives 401,
+  a non-admin 403. The id is opaque, not authorization.
+- `POST /api/v1/auth/access-requests/{request_id}/approve` requires the
+  same session and the existing browser-origin check. One conditional
+  update promotes only an active `requested` row to `user`; other roles
+  and disabled rows are untouched. Mail reservation commits before mail
+  leaves. The response adds `approved` when the approval message was
+  accepted, or `mail_failed` when it was not confirmed. A repeat never
+  sends again after acceptance; a safe retry sends only the mail.
+  An unconfirmed attempt reuses its send identity within the bounded
+  idempotency window. No address appears in the link, and no invitation
+  grants Business access or admits a person automatically.
 - `POST /internal/canary/requested-signup-denial` is an ops-token-protected,
   non-product operation excluded from the public OpenAPI artifact by exact
   method and path. It reports whether a supplied email would be denied by the
@@ -3664,7 +3685,7 @@ Only an Owner can submit the existing fiscal operation.
 
 | Method and path | Request | Result |
 | --- | --- | --- |
-| `GET /business/customers` | `page`, `page_size`, `search`, `archived` | Business-scoped customer page |
+| `GET /business/customers` | `page`, `page_size`, `search`, `archived` | Business-scoped customer page; each item adds `last_invoice` |
 | `POST /business/customers` | `{data,archived}` plus `Idempotency-Key` | 201 customer; incomplete identity is 422 |
 | `GET /business/customers/{customer_id}` | none | Customer with version and timestamps |
 | `PUT /business/customers/{customer_id}` | `{data,archived,expected_version}` plus `Idempotency-Key` | Versioned customer, including archive/restore |
@@ -3683,6 +3704,19 @@ Only an Owner can submit the existing fiscal operation.
 | `GET /business/invoices/{invoice_id}/artifacts/{pdf\|xml}` | none | Saved original of an accepted invoice; download permission |
 | `POST /business/invoices/{invoice_id}/deliver` | `{email}` | 204 after both originals reach a mail catcher on the same machine; `.test` and `.example` recipients only |
 | `POST /webhooks/fiscal/emission` | shared secret header, at most 32 KiB | 202 after the document it names was read from the fiscal service, 200 for a test message. The body is never the verdict |
+
+`last_invoice` is the customer's issued invoice with the latest issue date, as
+`{number, issued_on}`, or null when none is issued. It uses the invoice list's
+`issued` stage. Only the list carries it.
+
+A customer save checks each value against its owner: `phone` against the Business
+phone rule, `email` against the shared email rule, and `tax_id` as a 9-digit RNC or
+an 11-digit cédula, with or without dashes. The response holds the saved form:
+`+1 809 555 0142` and digits only. A refusal is 422 `customer_invalid`, with
+`context.field_errors` naming `required`, `email`, `tax_id`, `phone_empty`,
+`phone_length`, `phone_format` or `phone_region` per field. A value equal to the
+stored one is never refused, so a customer saved before a rule keeps saving. An
+invoice draft also accepts a `tax_id` with dashes, and preparation sends its digits.
 
 Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring

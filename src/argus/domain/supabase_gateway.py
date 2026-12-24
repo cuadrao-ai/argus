@@ -312,16 +312,13 @@ class SupabaseGateway(
         *,
         email: str,
         language: Language,
-    ) -> None:
-        self.client.table("private_alpha_allowlist").upsert(
-            {
-                "email": _normalize_email(email),
-                "role": "requested",
-                "language": language,
-            },
-            on_conflict="email",
-            ignore_duplicates=True,
+        notice: bool = False,
+    ) -> str | None:
+        result = self.client.rpc(
+            "request_private_alpha_access",
+            {"p_email": _normalize_email(email), "p_language": language, "p_notice": notice},
         ).execute()
+        return result.data if isinstance(result.data, str) else None
 
     def login(self, email: str, password: str, captcha_token: str) -> dict[str, Any]:
         # HTTP timeouts bound individual I/O waits; retain the total wait limit.

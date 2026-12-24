@@ -189,6 +189,10 @@ paths:
     post:
       tags:
       - auth
+      description: >-
+        Records an access request. With personal invitations enabled, a still-waiting
+        address may trigger a support notice after the response until one is accepted,
+        subject to the daily attempt limit. The response never reveals account state.
       requestBody:
         content:
           application/json:
@@ -227,6 +231,104 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       security: []
+  /api/v1/auth/access-requests/{request_id}:
+    get:
+      tags:
+      - auth
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessApprovalView'
+        '401':
+          description: Sign-in is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Admin access is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Access approval is unavailable or the request does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/access-requests/{request_id}/approve:
+    post:
+      tags:
+      - auth
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessApprovalView'
+        '401':
+          description: Sign-in is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Admin access is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Access approval is unavailable or the request does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/auth/apple/authorization-code:
     post:
       tags:
@@ -9394,6 +9496,21 @@ components:
       type: object
       required:
       - space_id
+    AccessApprovalView:
+      properties:
+        email:
+          type: string
+        state:
+          type: string
+          enum:
+          - waiting
+          - approved
+          - already_approved
+          - mail_failed
+      type: object
+      required:
+      - email
+      - state
     AccessRequestAccepted:
       properties:
         accepted:
@@ -12738,11 +12855,22 @@ components:
           default: ''
       additionalProperties: false
       type: object
+    CustomerLastInvoice:
+      properties:
+        number:
+          type: string
+        issued_on:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - number
+      - issued_on
     CustomerPage:
       properties:
         items:
           items:
-            $ref: '#/components/schemas/Customer'
+            $ref: '#/components/schemas/ListedCustomer'
           type: array
         total:
           type: integer
@@ -16441,6 +16569,41 @@ components:
       - disclosure
       - disclosure_token
       - linked
+    ListedCustomer:
+      properties:
+        id:
+          type: string
+          format: uuid
+        business_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        data:
+          $ref: '#/components/schemas/CustomerInput'
+        archived:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_invoice:
+          anyOf:
+          - $ref: '#/components/schemas/CustomerLastInvoice'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - business_id
+      - version
+      - data
+      - archived
+      - created_at
+      - updated_at
+      - last_invoice
     ListoApproval:
       properties:
         draft_id:
