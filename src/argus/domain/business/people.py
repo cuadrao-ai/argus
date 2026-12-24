@@ -1,6 +1,6 @@
 """How a person reads to one viewer of a Business, read live from the
-profile: a ledger row keeps only who acted. The screen picks the words; a
-server-sent email uses ``mail_name``."""
+profile: a ledger row keeps only who acted. The screen picks the words; an
+email or a WhatsApp reply the server sends uses ``mail_name``."""
 
 from __future__ import annotations
 
@@ -69,10 +69,21 @@ def person_label(person: PersonName | None) -> str | None:
 
 
 def mail_name(display_name: str | None, email: str) -> str:
-    """How an email the server sends names a person: their name, else their email."""
+    """How a message the server sends names a person: their name, else their email."""
 
     name = profile_name(display_name)
     return name if name and prints_as_plain_text(name) else email
+
+
+def account_name(connection: Connection, person_id: str) -> str | None:
+    """``mail_name`` of one account as it is now; ``None`` when it is gone or has neither."""
+
+    row = connection.execute(
+        "select p.display_name,u.email from auth.users u"
+        " left join public.profiles p on p.id=u.id where u.id=%s",
+        (person_id,),
+    ).fetchone()
+    return mail_name(*row) if row else None
 
 
 def people(
