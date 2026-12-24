@@ -426,7 +426,7 @@ def signed_in_user(request: Request, door: Door) -> User:
 
     user = _profile(gateway, identity)
     store_account_context(
-        request, registered_account_context(user.id, standing=identity.standing)
+        request, registered_account_context(user.id, standing=identity.standing, admin=identity.admin)
     )
     return user
 
