@@ -160,20 +160,23 @@ class FiscalProvider:
             seen_pages.add(fingerprint)
         raise FiscalProviderError("lookup_incomplete")
 
-    async def associated_company(self, issuer: str) -> str | None:
-        """The company with this tax ID. None only after a complete read. The
-        account's own company is never one that a Business can take."""
+    async def associated_companies(self, issuer: str) -> tuple[str, ...]:
+        """Every company with this tax ID, after a complete read. The account's
+        own company is never one that a Business can take."""
         valid_issuer(issuer)
         query: dict[str, Any] = {"limit": _COMPANY_PAGE_SIZE}
+        found: list[str] = []
         cursors: set[str] = set()
         while True:
             obj = await self._json("GET", "/companies/associated?" + urlencode(query))
             rows, cursor = _company_page(obj)
-            for row in rows:
-                if row["identification"] == issuer and row.get("type") != "main":
-                    return valid_id(row.get("id"))
+            found += (
+                valid_id(row.get("id"))
+                for row in rows
+                if row["identification"] == issuer and row.get("type") != "main"
+            )
             if cursor is None:
-                return None
+                return tuple(found)
             if cursor in cursors:
                 raise FiscalProviderError("lookup_incomplete")
             cursors.add(cursor)

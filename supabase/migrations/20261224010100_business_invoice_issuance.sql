@@ -9,11 +9,12 @@ create table public.business_invoice_setup (
     space_id uuid primary key references public.spaces(id) on delete cascade,
     branch text not null default '' check (length(branch) <= 20),
     certificate_rnc text check (certificate_rnc ~ '^[0-9]{9}$'),
-    -- Not unique: a tax ID has one open Business, and a closed one can still name it.
-    company_id text check (company_id ~ '^[A-Za-z0-9_-]{1,120}$'),
+    company_id text unique check (company_id ~ '^[A-Za-z0-9_-]{1,120}$'),
     certificate_expires_on date,
     certificate_claim uuid,
     certificate_busy_until timestamptz,
+    -- The tax ID of a company create that went out and has no clear answer.
+    certificate_create_rnc text check (certificate_create_rnc ~ '^[0-9]{9}$'),
     check (certificate_busy_until is null or certificate_claim is not null),
     check ((company_id is null) = (certificate_rnc is null)),
     check ((company_id is null) = (certificate_expires_on is null))

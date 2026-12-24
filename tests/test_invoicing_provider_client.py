@@ -239,12 +239,12 @@ def page(*companies, to=None, **metadata):
 
 
 @pytest.mark.asyncio
-async def test_a_company_is_found_by_its_tax_id_on_any_page():
+async def test_every_company_of_a_tax_id_is_found_on_any_page():
     transport = Script(
-        page(listed("ONE"), listed("OURS", RNC, type="main"), to="CURSOR"),
-        page(listed(BIZ, RNC)),
+        page(listed("ONE", RNC), listed("OURS", RNC, type="main"), to="CURSOR"),
+        page(listed("TWO"), listed(BIZ, RNC)),
     )
-    assert await FiscalProvider(transport).associated_company(RNC) == BIZ
+    assert await FiscalProvider(transport).associated_companies(RNC) == ("ONE", BIZ)
     assert [(method, url.split("/")[-1]) for method, url, _, _ in transport.calls] == [
         ("GET", "associated?limit=100"),
         ("GET", "associated?limit=100&from=CURSOR"),
@@ -254,8 +254,8 @@ async def test_a_company_is_found_by_its_tax_id_on_any_page():
 @pytest.mark.asyncio
 async def test_no_company_is_an_answer_only_after_the_last_page():
     transport = Script(page(listed("ONE"), to="CURSOR"), page(listed("TWO")))
-    assert await FiscalProvider(transport).associated_company(RNC) is None
-    assert await FiscalProvider(Script(page())).associated_company(RNC) is None
+    assert await FiscalProvider(transport).associated_companies(RNC) == ()
+    assert await FiscalProvider(Script(page())).associated_companies(RNC) == ()
 
 
 @pytest.mark.asyncio
@@ -271,13 +271,13 @@ async def test_no_company_is_an_answer_only_after_the_last_page():
         ([page({"id": "ONE"})], "invalid_provider_response"),
         ([page(listed("ONE"), results_count=2)], "lookup_incomplete"),
         ([page(to="AGAIN"), page(to="AGAIN")], "lookup_incomplete"),
-        ([page(to="CURSOR"), (500, {})], "transport_uncertain"),
+        ([page(listed(BIZ, RNC), to="CURSOR"), (500, {})], "transport_uncertain"),
         ([(404, {})], "not_found"),
     ],
 )
 async def test_an_incomplete_company_list_is_never_read_as_none(answers, code):
     with pytest.raises(FiscalProviderError, match=code):
-        await FiscalProvider(Script(*answers)).associated_company(RNC)
+        await FiscalProvider(Script(*answers)).associated_companies(RNC)
 
 
 def test_live_client_must_be_explicit_and_sandbox_pinned():

@@ -382,7 +382,7 @@ def test_only_an_unsure_first_upload_keeps_its_hold(
 
 
 @pytest.mark.parametrize("first_upload", [True, False])
-@pytest.mark.parametrize(("seconds", "status"), [(60, 409), (-1, 200), (None, 200)])
+@pytest.mark.parametrize(("seconds", "status"), [(60, 409), (-1, 200)])
 def test_an_upload_cut_off_by_a_restart_gives_way_after_its_time(
     client, desk, first_upload, seconds, status
 ):

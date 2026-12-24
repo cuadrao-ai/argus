@@ -53,6 +53,7 @@ def setup_row(db: Cursor, space_id: UUID, *, lock: bool = False) -> dict[str, An
         "select s.name,s.country,s.business_rnc,s.business_tax_id_type,s.business_legal_name,"
         " s.business_legal_name_confirmed_at,s.business_provided_details,"
         " f.branch,f.company_id,f.certificate_rnc,f.certificate_expires_on,f.certificate_claim,"
+        " f.certificate_create_rnc,"
         " p.name as province_name,m.name as municipality_name"
         " from public.spaces s left join public.business_invoice_setup f on f.space_id=s.id"
         " left join public.dominican_locations p on p.code=s.business_provided_details->>'province' and p.parent_code is null"

@@ -38,9 +38,13 @@ UPLOAD_TIME = timedelta(minutes=3)
 
 @dataclass(frozen=True)
 class CertificateClaim:
+    """``company_id`` is the bound company of the issuer's current tax ID, and
+    ``unfinished_create`` says that an earlier create for it has no clear answer."""
+
     id: UUID
     issuer: InvoiceIssuer
     company_id: str | None
+    unfinished_create: bool
     actor: dict = field(repr=False)
 
 
@@ -63,8 +67,6 @@ def claim_certificate(
         require_setup(auth)
         row = setup_row(db, actor.space_id, lock=True)
         issuer = require_issuer(row)
-        if row["company_id"] is not None and row["certificate_rnc"] != issuer.rnc:
-            raise InvoiceError("stale_version", "invoice_certificate_rnc_changed")
         hold = uuid4()
         held = db.execute(
             "update public.business_invoice_setup set certificate_claim=%s,"
@@ -76,22 +78,72 @@ def claim_certificate(
         if held is None:
             raise InvoiceError("stale_version", "invoice_certificate_pending")
         return CertificateClaim(
-            hold, issuer, row["company_id"], auth.provenance.model_dump(mode="json")
+            hold,
+            issuer,
+            # A binding to an earlier tax ID stays until a new one replaces it.
+            row["company_id"] if row["certificate_rnc"] == issuer.rnc else None,
+            row["certificate_create_rnc"] == issuer.rnc,
+            auth.provenance.model_dump(mode="json"),
         )
 
 
 def release_certificate(
-    pool: ConnectionPool, space_id: UUID, claim: CertificateClaim, *, settled: bool
+    pool: ConnectionPool,
+    space_id: UUID,
+    claim: CertificateClaim,
+    *,
+    create_refused: bool = False,
 ) -> None:
-    """Let the next upload start now. The hold stays while it is not known
-    whether the company exists."""
+    """This upload is over, so the next one can start."""
     with _cursor(pool) as db:
         db.execute(
-            "update public.business_invoice_setup set certificate_busy_until=null,"
-            " certificate_claim=case when %s then null else certificate_claim end"
+            "update public.business_invoice_setup set certificate_claim=null,"
+            " certificate_busy_until=null,certificate_create_rnc="
+            "case when %s then null else certificate_create_rnc end"
             " where space_id=%s and certificate_claim=%s",
-            (settled, space_id, claim.id),
+            (create_refused and not claim.unfinished_create, space_id, claim.id),
         )
+
+
+def _own_row(db: Cursor, space_id: UUID, claim: CertificateClaim) -> None:
+    """Lock the setup, and stop when this upload no longer speaks for it."""
+    row = setup_row(db, space_id, lock=True)
+    if row["business_rnc"] != claim.issuer.rnc:
+        raise InvoiceError("stale_version", "invoice_certificate_rnc_changed")
+    if row["certificate_claim"] != claim.id:
+        raise InvoiceError("stale_version", "invoice_certificate_pending")
+
+
+def note_create(pool: ConnectionPool, space_id: UUID, claim: CertificateClaim) -> None:
+    """Note the create before it goes out. The list just read had no company with
+    this tax ID, so one that appears there later can be this one."""
+    with _cursor(pool) as db:
+        _own_row(db, space_id, claim)
+        db.execute(
+            "update public.business_invoice_setup set certificate_create_rnc=%s"
+            " where space_id=%s",
+            (claim.issuer.rnc, space_id),
+        )
+
+
+def own_company(
+    pool: ConnectionPool,
+    space_id: UUID,
+    claim: CertificateClaim,
+    companies: tuple[str, ...],
+) -> str:
+    """The company that this Business's own unfinished create made. A person
+    must link any other one: its tax ID alone does not prove whose it is."""
+    with _cursor(pool) as db:
+        _own_row(db, space_id, claim)
+        named = db.execute(
+            "select 1 from public.business_invoice_setup where company_id=any(%s)",
+            (list(companies),),
+        ).fetchone()
+    if not claim.unfinished_create or len(companies) != 1 or named:
+        logger.warning("Invoice certificate: a person must link the company")
+        raise InvoiceError("invalid_input", "invoice_company_link_required")
+    return companies[0]
 
 
 def finish_certificate(
@@ -101,41 +153,30 @@ def finish_certificate(
     result: CertificateResult,
 ) -> InvoiceCertificate:
     with _cursor(pool) as db:
-        row = setup_row(db, space_id, lock=True)
-        if row["business_rnc"] != claim.issuer.rnc:
-            raise InvoiceError("stale_version", "invoice_certificate_rnc_changed")
-        if row["certificate_claim"] != claim.id:
-            raise InvoiceError("stale_version", "invoice_certificate_pending")
+        _own_row(db, space_id, claim)
         db.execute(
             "update public.business_invoice_setup set company_id=%s,certificate_rnc=%s,"
-            " certificate_expires_on=%s,certificate_claim=null,certificate_busy_until=null"
-            " where space_id=%s",
+            " certificate_expires_on=%s,certificate_claim=null,certificate_busy_until=null,"
+            " certificate_create_rnc=null where space_id=%s",
             (result.company_id, claim.issuer.rnc, result.expires_on, space_id),
         )
         activity(db, space_id, claim.actor, "invoice_certificate_saved", claim.id)
         return InvoiceCertificate(expires_on=result.expires_on)
 
 
-async def _known_company(
-    pool: ConnectionPool,
-    space_id: UUID,
-    claim: CertificateClaim,
-    provider: FiscalProvider,
-) -> str | None:
-    """The company that this upload replaces the certificate of. None, after a
-    complete read, when the service has no company with this tax ID."""
-    if claim.company_id is not None:
-        return claim.company_id
+async def _companies(
+    provider: FiscalProvider, claim: CertificateClaim
+) -> tuple[str, ...]:
     try:
         return await asyncio.wait_for(
-            provider.associated_company(claim.issuer.rnc), LOOKUP_TIME.total_seconds()
+            provider.associated_companies(claim.issuer.rnc),
+            LOOKUP_TIME.total_seconds(),
         )
     except (FiscalProviderError, asyncio.TimeoutError) as error:
         logger.warning(
             "Invoice certificate: the company list was not read ({})",
             getattr(error, "code", "timeout"),
         )
-        await asyncio.to_thread(release_certificate, pool, space_id, claim, settled=False)
         raise InvoiceError("stale_version", "invoice_certificate_pending") from None
 
 
@@ -148,8 +189,15 @@ async def forward_certificate(
     password: SecretStr,
 ) -> InvoiceCertificate:
     claim = await asyncio.to_thread(claim_certificate, pool, actor, grant)
-    company_id = await _known_company(pool, actor.space_id, claim, provider)
+    upload = (pool, actor.space_id, claim)
+    company_id = claim.company_id
     try:
+        if company_id is None:
+            companies = await _companies(provider, claim)
+            if companies:
+                company_id = await asyncio.to_thread(own_company, *upload, companies)
+            else:
+                await asyncio.to_thread(note_create, *upload)
         result = await provider.certificate(
             company_id,
             claim.issuer.rnc,
@@ -157,13 +205,14 @@ async def forward_certificate(
             content,
             password,
         )
+        return await asyncio.to_thread(finish_certificate, *upload, result)
     except FiscalProviderError as error:
-        # Only a create with no clear answer keeps its time: the company may still appear.
+        # A create with no clear answer keeps its time: the company may still appear.
         if error.no_document or company_id is not None:
             await asyncio.to_thread(
-                release_certificate, pool, actor.space_id, claim, settled=True
+                release_certificate, *upload, create_refused=company_id is None
             )
         raise InvoiceError("invalid_input", error.code) from None
-    return await asyncio.to_thread(
-        finish_certificate, pool, actor.space_id, claim, result
-    )
+    except InvoiceError:
+        await asyncio.to_thread(release_certificate, *upload)
+        raise

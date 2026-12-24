@@ -227,6 +227,7 @@ PINNED: dict[str, str] = {
     "invoice_certificate_pending": "invoice sending, switched off: no web words yet",
     "invoice_certificate_required": "invoice sending, switched off: no web words yet",
     "invoice_certificate_rnc_changed": "invoice sending, switched off: no web words yet",
+    "invoice_company_link_required": "invoice sending, switched off: no web words yet",
     "invoice_delivery_unavailable": "invoice sending, switched off: no web words yet",
     "invoice_issuer_incomplete": "invoice sending, switched off: no web words yet",
     "invoice_local_recipient_required": "invoice sending, switched off: no web words yet",

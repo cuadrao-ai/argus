@@ -3769,11 +3769,19 @@ service calls temporary is followed by one more send of the same bytes, never wi
 new number.
 
 A Business has one certificate upload at a time. While another one can still be
-running, at most three minutes, the answer is 409 `invoice_certificate_pending`. A first
-upload reads the service's list of companies before it sends anything: a company with
-this tax ID gets the new certificate, and a new one is made only when the complete list
-has none. When the list cannot be read, nothing is sent and the answer is the same 409,
-which the client may try again at once.
+running, at most three minutes, the answer is 409 `invoice_certificate_pending`. The
+first upload for a tax ID reads the service's list of companies before it sends
+anything. A new company is made only when the complete list has none with that tax ID.
+When the list cannot be read, nothing is sent and the answer is the same 409, which the
+client may try again at once.
+
+A company that is already in the list gets the certificate only when this Business's own
+earlier create for the same tax ID had no clear answer, exactly one company has the tax
+ID and no Business is linked to it. In every other case nothing is sent or replaced and
+the answer is 422 `invoice_company_link_required`: trying again does not help, because a
+person must link the company. A Business that changes its tax ID starts again with a first
+upload for the new one. Until that upload is saved it cannot send, and the invoices that
+it sent before keep their company and number.
 
 The callback carries the shared secret in `X-Cuadrao-Fiscal-Callback`, which is
 checked before the body is read. No buyer or Business email is sent to the fiscal

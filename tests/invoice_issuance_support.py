@@ -138,15 +138,15 @@ class FakeFiscalService:
 
 
 class FakeCertificateService:
-    """Knows at most one company, and answers each upload with ``answer``."""
+    """Lists the ``known`` companies, and answers each upload with ``answer``."""
 
-    def __init__(self, answer, known: str | None | Exception = None) -> None:
+    def __init__(self, answer, known: tuple[str, ...] | Exception = ()) -> None:
         self.answer, self.known = answer, known
         self.lookups: list[str] = []
         self.received: list[tuple] = []
         self.before_answer = None
 
-    async def associated_company(self, issuer):
+    async def associated_companies(self, issuer):
         self.lookups.append(issuer)
         if isinstance(self.known, Exception):
             raise self.known
@@ -274,19 +274,31 @@ class Desk:
                 (self.owner.space_id,),
             )
 
-    def hold_certificate(self, seconds: int | None) -> None:
-        """An earlier upload that ended with no clear answer. It can still be
-        running for this many seconds."""
+    def hold_certificate(self, seconds: int, created_for: str | None = None) -> None:
+        """An earlier upload that was cut off, and can still be running for this
+        many seconds. ``created_for`` is the tax ID of the create it had sent."""
         with self.pool.connection() as db:
             db.execute(
                 "insert into public.business_invoice_setup"
-                "(space_id,certificate_claim,certificate_busy_until)"
-                " values(%s,gen_random_uuid(),clock_timestamp()+make_interval(secs=>%s))"
+                "(space_id,certificate_claim,certificate_busy_until,certificate_create_rnc)"
+                " values(%s,gen_random_uuid(),clock_timestamp()+make_interval(secs=>%s),%s)"
                 " on conflict(space_id) do update set"
                 " certificate_claim=excluded.certificate_claim,"
-                " certificate_busy_until=excluded.certificate_busy_until",
-                (self.owner.space_id, seconds),
+                " certificate_busy_until=excluded.certificate_busy_until,"
+                " certificate_create_rnc=excluded.certificate_create_rnc",
+                (self.owner.space_id, seconds, created_for),
             )
+
+    def change_tax_id(self) -> str:
+        """The Business now has another tax ID, with its own first range."""
+        self.issuer = business_rnc()
+        with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as db:
+            db.execute(
+                "update public.spaces set business_rnc=%s where id=%s",
+                (self.issuer, self.owner.space_id),
+            )
+            first_ranges(db, self.owner.space_id, self.issuer)
+        return self.issuer
 
     def one(self, sql: str, params: tuple = ()):
         with self.pool.connection() as db:
@@ -309,6 +321,10 @@ def set_up_issuer(db, space_id, issuer: str, company: str) -> None:
         " values(%s,'Principal',%s,%s,%s)",
         (space_id, company, issuer, date(today().year + 1, 12, 31)),
     )
+    first_ranges(db, space_id, issuer)
+
+
+def first_ranges(db, space_id, issuer: str) -> None:
     for kind, first in FIRST.items():
         add_range(
             db,
@@ -329,7 +345,7 @@ def set_up_desk(pool, space_id: UUID, owner: str, other: str) -> Iterator[Desk]:
     issuer, company = business_rnc(), uuid4().hex
     with pool.connection() as conn, conn.cursor(row_factory=dict_row) as db:
         set_up_issuer(db, space_id, issuer, company)
-    yield Desk(
+    desk = Desk(
         pool,
         issuer,
         company,
@@ -338,6 +354,7 @@ def set_up_desk(pool, space_id: UUID, owner: str, other: str) -> Iterator[Desk]:
             for person in (owner, other)
         ),
     )
+    yield desk
     with pool.connection() as conn:
         # The product keeps an issuer's last number for good. A test does not.
         conn.execute(
@@ -345,8 +362,9 @@ def set_up_desk(pool, space_id: UUID, owner: str, other: str) -> Iterator[Desk]:
             (space_id,),
         )
         conn.execute(
-            "delete from argus_private.business_invoice_series where issuer_key=sha256(%s)",
-            (issuer.encode(),),
+            "delete from argus_private.business_invoice_series"
+            " where issuer_key in (sha256(%s),sha256(%s))",
+            (issuer.encode(), desk.issuer.encode()),
         )
 
 
