@@ -637,6 +637,7 @@ const personalInvitationLayer = { name: "Personal invitation window uses one req
 const invitationContent = (page: Page) => page.getByTestId("cuadrao-invitation-content");
 const invitationWindow = (page: Page) => page.getByRole("dialog").filter({ has: invitationContent(page) });
 const invitationPath = "**/api/v1/personal-invitations";
+const invitationMenuItem = (page: Page) => page.getByRole("button", { name: "Invitar a Cuadrao", exact: true }).filter({ hasText: /^Invitar a Cuadrao$/ });
 
 test(personalInvitationLayer.name, async ({ page }) => {
   await installReceiptBusiness(page, undefined, test.info().project.name === "dark" ? "dark" : "light", { personalInvitationsEnabled: true });
@@ -662,7 +663,7 @@ test(personalInvitationLayer.name, async ({ page }) => {
   } else await expect(heart).toHaveCount(0);
   const beforeProfile = reads;
   await profile.click();
-  await page.getByRole("button", { name: "Invitar a Cuadrao", exact: true }).click();
+  await invitationMenuItem(page).click();
   await expect(invitationContent(page).getByTestId("referral-sent-count")).toHaveText("0");
   await expectTopLayer(invitationWindow(page));
   expect(reads).toBe(beforeProfile + 1);
@@ -684,7 +685,7 @@ for (const publicSignup of [false, true]) test(`Personal invitation capability a
   await expect(page.getByTestId("header-profile-trigger")).toBeVisible();
   await expect(page.getByTestId("personal-invitation-shortcut")).toHaveCount(0);
   await page.getByTestId("header-profile-trigger").click();
-  await expect(page.getByRole("button", { name: "Invitar a Cuadrao", exact: true })).toHaveCount(0);
+  await expect(invitationMenuItem(page)).toHaveCount(0);
   expect(requests).toBe(0);
 });
 
@@ -727,7 +728,7 @@ test("Personal invitation evidence matrix", async ({ browser, baseURL }) => {
         const heart = page.getByTestId("personal-invitation-shortcut");
         if (await heart.isVisible()) await heart.click(); else {
           await page.getByTestId("header-profile-trigger").click();
-          await page.getByRole("button", { name: "Invitar a Cuadrao", exact: true }).click();
+          await invitationMenuItem(page).click();
         }
         await expect(invitationContent(page)).toBeVisible();
       };

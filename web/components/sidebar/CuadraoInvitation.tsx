@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { ArrowLeft, ChevronRight, Copy, HandHeart, LoaderCircle, Send, Users, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import emailAddress from "@cuadrao/shared/email-address.json";
+import { emailAddressValid } from "@/lib/email-address";
 import { useModalSurface } from "@/components/layout/useModalSurface";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import BottomSheet from "@/components/ui/BottomSheet";
@@ -65,7 +66,7 @@ export default function CuadraoInvitation({ source, onClose, returnFocusRef }: P
   const moveFocus = useRef(false);
   const normalEmail = email.trim().toLowerCase();
   const checks = useFieldChecks({ email: () => {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalEmail)) return t("cuadrao_invitation.email_invalid");
+    if (!emailAddressValid(normalEmail)) return t("cuadrao_invitation.email_invalid");
     return null;
   } }, { email });
   const fieldError = sendError === "cuadrao_invitation.email_invalid" || sendError === "cuadrao_invitation.email_duplicate";

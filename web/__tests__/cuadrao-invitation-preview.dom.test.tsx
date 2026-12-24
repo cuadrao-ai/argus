@@ -4,6 +4,7 @@ import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import emailCases from "@cuadrao/shared/email-address-cases.json";
 import type { PersonalInvitation, PersonalInvitationPage, PersonalInvitationSend, PersonalInvitationSource } from "@/lib/personal-invitations";
 
 beforeAll(() => {
@@ -359,4 +360,17 @@ test("a server address refusal stays on the email field and the sample window us
     assert.equal(reopening.sent, 1);
     assert.deepEqual(paths, []);
   } finally { globalThis.fetch = previousFetch; }
+});
+
+test("invitation submission respects every shared single-address case", async () => {
+  const page = await mount();
+  try {
+    for (const [address, valid] of Object.entries(emailCases)) {
+      const before = page.sends.length;
+      await enter(address);
+      await click(button("Enviar"));
+      assert.equal(page.sends.length - before, Number(valid), address);
+      assert.equal(document.querySelector('input[type="email"]')?.getAttribute("aria-invalid") === "true", !valid, address);
+    }
+  } finally { await page.cleanup(); }
 });
