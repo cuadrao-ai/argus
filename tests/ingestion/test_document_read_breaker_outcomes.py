@@ -6,6 +6,8 @@ back was not admitted, so it reports nothing."""
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from datetime import datetime, timezone
 
 import httpx
@@ -22,6 +24,7 @@ from argus.domain.ingestion.documents.failures import CONFIG_ALERT, READS_PAUSED
 from argus.domain.ingestion.documents.jobs import run_attempt
 from argus.domain.ingestion.documents.worker import DocumentWorker
 
+from tests.business_reading_support import turn_reading
 from tests.ingestion.test_document_read_retries import (
     FAILED,
     OK,
@@ -130,6 +133,60 @@ async def test_a_probe_that_was_never_sent_gives_its_turn_back(rig, stopped_by):
 
     assert await run_attempt(rig.service, *worker._take(rig.clock())) == "prepared"
     assert (provider.calls, rig.breaker.state) == (1, BreakerState())
+
+
+@pytest.mark.asyncio
+async def test_reading_turned_off_during_preparation_is_checked_before_the_paid_call(rig):  # noqa: F811
+    connection = await rig.queued()
+    provider = rig.answers(OK)
+    entered, release = threading.Event(), threading.Event()
+    prepare = rig.service._prepared
+
+    def paused(*args):  # noqa: ANN002, ANN202
+        entered.set()
+        assert release.wait(5)
+        return prepare(*args)
+
+    with rig.monkeypatch.context() as patch:
+        patch.setattr(rig.service, "_prepared", paused)
+        running = asyncio.create_task(rig.take())
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            turn_reading(rig.service.business_receipt_consent, rig.scope.space_id, rig.owner, enabled=False)
+        finally:
+            release.set()
+        assert await running == "document_reading_not_allowed"
+    assert (provider.calls, rig.budget.charged) == (0, 0)
+    assert (rig.draft(connection).status, rig.draft(connection).consent) == ("saved", False)
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_probe_waits_for_admission_and_gives_its_unsent_turn_back(rig):  # noqa: F811
+    worker = await probing(rig)
+    provider, opened = rig.answers(OK), rig.breaker.state
+    entered, release = threading.Event(), threading.Event()
+    mark = rig.store.mark_provider_call
+
+    def paused(**kwargs):  # noqa: ANN003, ANN202
+        entered.set()
+        if not release.wait(5):
+            raise AssertionError("the event loop did not run while the marker waited")
+        return mark(**kwargs)
+
+    with rig.monkeypatch.context() as patch:
+        patch.setattr(rig.store, "mark_provider_call", paused)
+        running = asyncio.create_task(run_attempt(rig.service, *worker._take(rig.clock())))
+        try:
+            assert await asyncio.to_thread(entered.wait, 6)
+            running.cancel()
+            await asyncio.sleep(.05)
+            assert not running.done()
+        finally:
+            release.set()
+            await asyncio.gather(running, return_exceptions=True)
+    assert running.cancelled()
+    assert provider.calls == 0
+    assert rig.breaker.state == opened
 
 
 TIMEOUT = httpx.ReadTimeout("slow")
