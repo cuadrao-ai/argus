@@ -86,10 +86,15 @@ async def test_image_extraction_reuses_one_copy_and_preserves_original_identity(
         service.source_bytes(
             user_id="owner", connection_id=saved.connection_id, scope=PERSONAL
         )
+        fetch.reset_mock()
     await service.resume(
         user_id="owner", connection_id=saved.connection_id, scope=PERSONAL
     )
     assert decode.call_count == 1
+    originals = [
+        call for call in fetch.call_args_list if call.args[0].startswith("sealed/")
+    ]
+    assert len(originals) == 1
     copies = [call for call in fetch.call_args_list if call.args[0].startswith("rebuilt/")]
     assert len(copies) == int(download_first)
     arguments = extractor.extract.call_args.kwargs

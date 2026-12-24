@@ -3175,6 +3175,17 @@ invitation can settle the delivery state. RLS is enabled with no policy and
 browser roles have no table access; the service role selects and inserts.
 Deleting the invitation or the Business cascades its rows.
 
+The same ledger also reserves personal invitation mail. Business rows retain
+their original keys and behavior; personal rows have null Business keys, a
+`personal_sender_id` and normalized `personal_recipient_email` until erasure.
+The rolling daily limits are 10 per sender, 5 per address across senders, and
+50 total, configured independently of Business limits. One lock fences the
+personal counts and reservation before delivery. Erasure clears a deleted
+account's sender id and matching recipient address during the data step and
+again at Auth deletion; anonymous reservations preserve the total daily count.
+The existing private grants and row security are unchanged. No personal
+invitation route uses this ledger yet.
+
 `argus_private.business_invitation_commands` owns per-recipient idempotency:
 primary key `(space_id, actor_id, command_key)` binds email, requested role and
 invitation generation. RLS is enabled; browser roles have no schema/table access.

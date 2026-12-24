@@ -56,12 +56,12 @@ class Pair:
         self.during_read()
         return ExtractionBatch(candidates=(), metadata={"read": len(self.requests)})
 
-    async def upload(self, content: bytes) -> str:
+    async def upload(self, content: bytes, *, media_type: str = "application/pdf") -> str:
         receipt = await self.service.upload(
             user_id=self.owner,
             content=content,
-            filename="receipt.pdf",
-            media_type="application/pdf",
+            filename="receipt.pdf" if media_type == "application/pdf" else "receipt.png",
+            media_type=media_type,
             consent=True,
             scope=self.scope,
         )
@@ -147,3 +147,24 @@ async def test_both_files_together_stay_within_the_page_limit(pair: Pair) -> Non
         await pair.read(part)
 
     assert pair.requests == []
+
+
+@pytest.mark.asyncio
+async def test_joined_photos_download_each_original_once(pair: Pair, monkeypatch) -> None:
+    from tests.ingestion.test_document_rebuilt import image_bytes
+
+    content = image_bytes()
+    first = await pair.upload(content, media_type="image/png")
+    part = await pair.upload(content + b"second photo", media_type="image/png")
+    pair.join(part, first)
+    fetch = Mock(wraps=pair.store.objects.get)
+    monkeypatch.setattr(pair.store.objects, "get", fetch)
+
+    await pair.read(part)
+
+    originals = [
+        call.args[0] for call in fetch.call_args_list if call.args[0].startswith("sealed/")
+    ]
+    assert len(originals) == len(set(originals)) == 2
+    assert len(pair.requests) == 1
+    assert pair.reading(part).metadata == {"read": 1}

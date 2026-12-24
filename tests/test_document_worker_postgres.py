@@ -347,6 +347,219 @@ async def test_a_kill_after_the_marker_is_read_once_more_and_records_once(
     assert jobs.sweep().rerun == []
 
 
+
+class ReadGate:
+    """Pause one real repository operation without holding a database connection."""
+
+    def __init__(self) -> None:
+        self.entered, self.release = threading.Event(), threading.Event()
+        self.timed_out = False
+
+    def wait(self) -> None:
+        self.entered.set()
+        self.timed_out = not self.release.wait(5)
+
+
+def pause_read(
+    service: DocumentsService, group: str, patch: pytest.MonkeyPatch
+) -> ReadGate:
+    gate = ReadGate()
+    repo = service.hub.connections
+    target, name, after = {
+        "open": (repo, "lease", True),
+        "paid": (service.store, "mark_provider_call", False),
+        "finish": (service.store, "save", False),
+        "release": (repo, "release", False),
+    }[group]
+    operation = getattr(target, name)
+
+    def paused(**kwargs: Any) -> Any:
+        if after:
+            result = operation(**kwargs)
+            if result:
+                gate.wait()
+            return result
+        gate.wait()
+        return operation(**kwargs)
+
+    patch.setattr(target, name, paused)
+    return gate
+
+
+async def reached(gate: ReadGate) -> None:
+    assert await asyncio.to_thread(gate.entered.wait, 8), "the read reached its group"
+    assert not gate.timed_out, "another task must run while the repository is waiting"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("group", ["open", "paid", "finish", "release"])
+async def test_stop_waits_for_the_read_group_before_releasing(
+    pool: ConnectionPool,
+    other_pool: ConnectionPool,
+    users: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    group: str,
+) -> None:
+    clock, extractor, owner = support.Clock(), support.Extractor(), users["owner"]
+    service = postgres_documents_service(pool, source_objects(), extractor)
+    recovery = postgres_documents_service(other_pool, source_objects(), extractor)
+    service.hub.clock = recovery.hub.clock = clock
+    [connection] = await waiting(service, owner, 1)
+    jobs = puller(recovery, connection)
+    attempt = service.store.pull(now=clock(), cap=1)
+    assert attempt is not None
+    repo = recovery.hub.connections
+    with monkeypatch.context() as patch:
+        gate = pause_read(service, group, patch)
+        running = asyncio.create_task(run_attempt(service, *attempt))
+        try:
+            await reached(gate)
+            holder = repo.get_any_scope(user_id=owner, connection_id=connection).lease_holder
+            assert holder is not None
+            running.cancel()
+            await asyncio.sleep(0.05)
+            assert not running.done(), "a cancelled read is still responsible for its thread"
+            assert repo.get_any_scope(user_id=owner, connection_id=connection).lease_holder == holder
+            running.cancel()  # A repeated stop may not release the still-running thread either.
+            await asyncio.sleep(0.05)
+            assert not running.done()
+        finally:
+            gate.release.set()
+            await asyncio.gather(running, return_exceptions=True)
+    assert running.cancelled()
+    assert repo.get_any_scope(user_id=owner, connection_id=connection).lease_holder is None
+    if recovery.get(user_id=owner, connection_id=connection, scope=PERSONAL).status != "review_ready":
+        clock.now += DISPATCH_WINDOW + timedelta(seconds=1)
+        await asyncio.to_thread(jobs.sweep)
+        retried = recovery.store.pull(now=clock(), cap=1)
+        assert retried is not None
+        assert await run_attempt(recovery, *retried) == "prepared"
+    assert recovery.get(user_id=owner, connection_id=connection, scope=PERSONAL).status == "review_ready"
+    assert observations(pool, owner, connection) == 1
+    assert extractor.calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("group", ["open", "paid", "finish", "release"])
+async def test_a_read_group_cannot_write_after_another_worker_takes_its_lease(
+    pool: ConnectionPool,
+    other_pool: ConnectionPool,
+    users: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    group: str,
+) -> None:
+    clock, extractor, owner = support.Clock(), support.Extractor(), users["owner"]
+    service = postgres_documents_service(pool, source_objects(), extractor)
+    recovery = postgres_documents_service(other_pool, source_objects(), extractor)
+    service.hub.clock = recovery.hub.clock = clock
+    [connection] = await waiting(service, owner, 1)
+    jobs = puller(recovery, connection)
+    attempt = service.store.pull(now=clock(), cap=1)
+    assert attempt is not None
+    repo = recovery.hub.connections
+    with monkeypatch.context() as patch:
+        gate = pause_read(service, group, patch)
+        running = asyncio.create_task(run_attempt(service, *attempt))
+        try:
+            await reached(gate)
+            clock.now += DISPATCH_WINDOW + timedelta(seconds=1)
+            if group == "release":
+                assert repo.lease(connection_id=connection, holder="next-worker", now=clock())
+            else:
+                report = await asyncio.to_thread(jobs.sweep)
+                assert connection in (report.redispatched + report.rerun)
+                taken = recovery.store.pull(now=clock(), cap=1)
+                assert taken is not None and taken != attempt
+                assert await run_attempt(recovery, *taken) == "prepared"
+        finally:
+            gate.release.set()
+            [old] = await asyncio.gather(running, return_exceptions=True)
+    if group == "release":
+        assert old == "prepared"
+        assert repo.get_any_scope(user_id=owner, connection_id=connection).lease_holder == "next-worker"
+        repo.release(connection_id=connection, holder="next-worker")
+    else:
+        assert old in {"document_attempt_superseded", "document_lease_lost"}
+    assert recovery.get(user_id=owner, connection_id=connection, scope=PERSONAL).status == "review_ready"
+    assert observations(pool, owner, connection) == 1
+    assert extractor.calls == (2 if group == "finish" else 1)
+
+
+@pytest.mark.asyncio
+async def test_two_workers_on_one_attempt_send_and_deliver_it_once(
+    pool: ConnectionPool,
+    other_pool: ConnectionPool,
+    users: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock, extractor, owner = support.Clock(), support.Extractor(), users["owner"]
+    first = postgres_documents_service(pool, source_objects(), extractor)
+    second = postgres_documents_service(other_pool, source_objects(), extractor)
+    first.hub.clock = second.hub.clock = clock
+    [connection] = await waiting(first, owner, 1)
+    attempt = first.store.pull(now=clock(), cap=1)
+    assert attempt is not None
+    with monkeypatch.context() as patch:
+        gate = pause_read(first, "open", patch)
+        running = asyncio.create_task(run_attempt(first, *attempt))
+        try:
+            await reached(gate)
+            assert await run_attempt(second, *attempt) == "document_busy"
+            assert extractor.calls == 0
+        finally:
+            gate.release.set()
+            [result] = await asyncio.gather(running, return_exceptions=True)
+    assert result == "prepared"
+    assert extractor.calls == 1
+    assert observations(pool, owner, connection) == 1
+
+@pytest.mark.asyncio
+async def test_worker_loop_shutdown_keeps_the_lease_until_its_thread_finishes(
+    pool: ConnectionPool,
+    users: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock, extractor, owner = support.Clock(), support.Extractor(), users["owner"]
+    service = postgres_documents_service(pool, source_objects(), extractor)
+    service.hub.clock = clock
+    [connection] = await waiting(service, owner, 1)
+    drained = threading.Event()
+    monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
+    monkeypatch.setattr(document_worker, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(document_worker, "CANCEL_SECONDS", 0.02)
+
+    with monkeypatch.context() as patch:
+        gate = pause_read(service, "finish", patch)
+
+        def process() -> None:
+            async def main() -> None:
+                stop = asyncio.Event()
+                worker = DocumentWorker(service, DocumentJobSettings(drain_seconds=0.01))
+                running = asyncio.create_task(worker.run(stop))
+                assert await asyncio.to_thread(gate.entered.wait, 8)
+                stop.set()
+                await running
+                drained.set()
+
+            # The worker process closes its loop after the bounded drain.
+            asyncio.run(main())
+
+        running = asyncio.create_task(asyncio.to_thread(process))
+        try:
+            assert await asyncio.to_thread(drained.wait, 8)
+            await asyncio.sleep(0.1)  # Let asyncio.run cancel the remaining tasks.
+            assert not gate.timed_out
+            row = service.hub.connections.get_any_scope(user_id=owner, connection_id=connection)
+            assert row.lease_holder is not None, "loop shutdown cannot abandon a live write"
+        finally:
+            gate.release.set()
+            await running
+    assert service.get(user_id=owner, connection_id=connection, scope=PERSONAL).status == "review_ready"
+    assert service.hub.connections.get_any_scope(user_id=owner, connection_id=connection).lease_holder is None
+    assert extractor.calls == 1
+    assert observations(pool, owner, connection) == 1
+
+
 def test_the_worker_command_starts_and_stops_on_sigterm() -> None:
     env = {
         **os.environ,

@@ -50,20 +50,16 @@ class Clock:
         self.loop = asyncio.get_running_loop()
         monkeypatch.setattr(self.loop, "time", lambda: self.seconds)
         pending = set()
-        to_thread = asyncio.to_thread
+        submit = self.loop.run_in_executor
 
-        async def tracked(work: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-            if asyncio.get_running_loop() is not self.loop:
-                return await to_thread(work, *args, **kwargs)
-            task = asyncio.create_task(to_thread(work, *args, **kwargs))
-            pending.add(task)
-            try:
-                return await task
-            finally:
-                pending.discard(task)
+        def tracked(executor: Any, work: Callable[..., Any], *args: Any) -> asyncio.Future:
+            future = submit(executor, work, *args)
+            pending.add(future)
+            future.add_done_callback(pending.discard)
+            return future
 
         self.pending = pending
-        monkeypatch.setattr(asyncio, "to_thread", tracked)
+        monkeypatch.setattr(self.loop, "run_in_executor", tracked)
 
     def now(self) -> datetime:
         return datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=self.seconds)
@@ -74,7 +70,8 @@ class Clock:
             for _ in range(12):
                 await asyncio.sleep(0)
                 if self.pending:
-                    await asyncio.gather(*self.pending)
+                    # Wait for the executor; the awaiting coroutine owns each result or error.
+                    await asyncio.gather(*self.pending, return_exceptions=True)
         self.elapsed = seconds
 
 

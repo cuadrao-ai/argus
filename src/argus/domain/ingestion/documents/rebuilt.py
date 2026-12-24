@@ -142,10 +142,16 @@ def image_pixels(content: bytes, media_type: str) -> int:
 
 
 def ensure_rebuilt_image(
-    *, store: DocumentStore, user_id: str, connection_id: str
+    *,
+    store: DocumentStore,
+    user_id: str,
+    connection_id: str,
+    source_content: bytes | None = None,
 ) -> tuple[str, bytes] | None:
     """The image's one copy, built when missing, after authorization and outside
     caller locks. Calls for the same image share one build and its answer.
+    When the reader already has the original, its bytes go through the same
+    integrity checks as a fresh download.
 
     Callers must recheck authorization and source identity before serving bytes.
     The store owns deletion fences, integrity checks and duplicate-safe writes.
@@ -158,7 +164,7 @@ def ensure_rebuilt_image(
     if shared is not None:
         return shared.result()
     try:
-        copy = _ensure(store, user_id, connection_id)
+        copy = _ensure(store, user_id, connection_id, source_content)
     except BaseException as error:
         mine.set_exception(error)
         raise
@@ -171,7 +177,7 @@ def ensure_rebuilt_image(
 
 
 def _ensure(
-    store: DocumentStore, user_id: str, connection_id: str
+    store: DocumentStore, user_id: str, connection_id: str, source_content: bytes | None
 ) -> tuple[str, bytes] | None:
     draft = store.draft(user_id=user_id, connection_id=connection_id)
     if draft is None or draft.media_type not in ("image/png", "image/jpeg"):
@@ -180,7 +186,12 @@ def _ensure(
         return copy
     if draft.error_code in UNREADABLE_FILE:
         raise DocumentExtractionError(draft.error_code)
-    content = store.source(user_id=user_id, connection_id=connection_id)
+    if source_content is None:
+        content = store.source(user_id=user_id, connection_id=connection_id)
+    elif not draft.source_available:
+        return None
+    else:
+        content = source_content
     if content is None:
         return None
     if hashlib.sha256(content).hexdigest() != draft.sha256:
