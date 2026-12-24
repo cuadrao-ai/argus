@@ -117,6 +117,17 @@ def _register(world, email, confirmed=False):
     return user_id
 
 
+def test_email_code_credits_its_sender_when_the_person_asks_with_another_address(world):
+    assert _send(_email()).status_code == 200
+    code = world.messages[0]["plain_text"].split("/i/")[1].split()[0]
+    other = _email()
+    _ask(world, other, code)
+    _register(world, other, confirmed=True)
+    page = _get().json()
+    assert (page["sent"], page["joined"]) == (1, 1)
+    assert [row["status"] for row in page["history"]] == ["pending"]
+
+
 def test_open_creates_one_link_and_copy_counts_nothing(world):
     one, two = _get(), _get()
     assert one.status_code == two.status_code == 200

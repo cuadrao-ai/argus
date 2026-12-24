@@ -26,6 +26,8 @@ create table argus_private.personal_invitations (
 );
 create index personal_invitation_recipient on argus_private.personal_invitations(recipient_email)
     where recipient_email is not null;
+create index personal_invitation_reservation on argus_private.personal_invitations(reservation_id)
+    where reservation_id is not null;
 alter table argus_private.personal_invitations enable row level security;
 revoke all on argus_private.personal_invitations from public, anon, authenticated, service_role;
 
@@ -77,7 +79,6 @@ begin
         if p_invitation_code is not null then
             select id into v_credit from argus_private.personal_invitations
             where id=p_invitation_code
-                and (recipient_email is null or recipient_email=lower(btrim(p_email)))
             for key share;
         end if;
     end if;

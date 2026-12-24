@@ -480,8 +480,8 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   disabled, or concurrent request returns HTTP `202` with
   `{"accepted":true}`; it must not reveal allowlist state.
   Optional `invitation_code` is an opaque code; only a new request can credit
-  it. Unknown or mismatched email codes are silently ignored. The answer is
-  identical, and approval remains independent of an invitation.
+  it, whichever address the person asks with. Unknown codes are silently
+  ignored. The answer is identical, and approval remains independent of an invitation.
 - Access-request failures use RFC 9457 Problem Details: untrusted browser
   origins return `403` / `csrf_origin_rejected`, rate limiting returns `429` /
   `too_many_requests` with `Retry-After`, and unavailable persistence returns

@@ -161,12 +161,12 @@ export default function CuadraoInvitation({ source, onClose, returnFocusRef }: P
           {sending ? <LoaderCircle size={16} className={styles.spinner} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}{t(sending ? "cuadrao_invitation.sending" : "cuadrao_invitation.send")}
         </button>
       </form>
-      {sendError && !fieldError ? <p role="alert" className={inlineFailureTextClass}>{t(sendError)}</p> : null}
+      {sendError && !fieldError ? <p role="alert" className={`mt-2 ${inlineFailureTextClass}`}>{t(sendError)}</p> : null}
       {loadFailed ? <div className="mt-3 space-y-2"><p role="alert" className={inlineFailureTextClass}>{t("cuadrao_invitation.load_failed")}</p><button type="button" className={quietButtonClass} onClick={() => void retryLoad()}>{t("common.retry")}</button></div> : null}
       <div className={styles.divider}><span>{t("cuadrao_invitation.summary")}</span></div>
       <div className={styles.summary}>
-        <div><strong data-testid="referral-sent-count">{answer ? answer.sent : loadFailed ? "—" : <BusinessSkeletonBar className="h-7 w-10" />}</strong><span>{t("cuadrao_invitation.sent")}</span></div>
-        <div><strong data-testid="referral-joined-count">{answer ? answer.joined : loadFailed ? "—" : <BusinessSkeletonBar className="h-7 w-10" />}</strong><span>{t("cuadrao_invitation.joined")}</span></div>
+        <div><strong data-testid="referral-sent-count">{answer ? answer.sent : loadFailed ? "-" : <BusinessSkeletonBar className="h-7 w-10" />}</strong><span>{t("cuadrao_invitation.sent")}</span></div>
+        <div><strong data-testid="referral-joined-count">{answer ? answer.joined : loadFailed ? "-" : <BusinessSkeletonBar className="h-7 w-10" />}</strong><span>{t("cuadrao_invitation.joined")}</span></div>
         <Users size={36} strokeWidth={1.5} aria-hidden="true" />
       </div>
       <button ref={historyRef} type="button" disabled={sending || !answer} className={`${quietButtonClass} ${styles.historyLink}`} onClick={() => changeView("history")}>{t("cuadrao_invitation.history_title")}<ChevronRight size={16} aria-hidden="true" /></button>
