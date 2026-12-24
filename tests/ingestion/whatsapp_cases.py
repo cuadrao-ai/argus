@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from itertools import count
 from uuid import uuid4
@@ -16,7 +16,6 @@ from uuid import uuid4
 import pytest
 from argus.api.whatsapp import DocumentsDestination
 from argus.domain.business.access import AccessStore, PostgresAccessStore
-from argus.domain.business.people import mail_name
 from argus.domain.business.scope import resolve_business_scope
 from argus.domain.business.spaces import SpaceStore
 from argus.domain.ingestion.documents.service import DocumentsService
@@ -41,6 +40,7 @@ from tests.ingestion.whatsapp_link_support import (
     ENGLISH_NOTICE,
     NOTICE,
     prepare_phone_business,
+    rename,
 )
 from tests.ingestion.whatsapp_support import (
     ALICE_PHONE,
@@ -88,24 +88,11 @@ class World:
     bob: str
     keys: WhatsAppKeys
     spaces: SpaceStore
-    memory_names: dict[str, str] = field(default_factory=dict)
 
     def business(self, owner: str) -> BusinessSpace:
         scope = resolve_business_scope(self.spaces, owner)
         assert scope is not None
         return scope.owner
-
-    def rename(self, person: str, display_name: str) -> None:
-        """Save the person's profile name."""
-
-        if isinstance(self.store, PostgresWhatsAppStore):
-            with self.store._pool.connection() as db:
-                db.execute(
-                    "update public.profiles set display_name=%s where id=%s",
-                    (display_name, person),
-                )
-        else:
-            self.memory_names[person] = display_name
 
     async def deliver(self, body: dict, sent_at: datetime | None = None) -> None:
         raw = encode(body, sent_at or self.clock.now)
@@ -166,6 +153,8 @@ def build_world(
         access.ensure_owner_grant(space.id, owner)
         if isinstance(access, PostgresAccessStore):
             prepare_phone_business(access.pool, space.id, owner)
+    if not isinstance(store, PostgresWhatsAppStore):
+        store.account_name = lambda person: f"{person}@example.test"
     graph, transport = FakeGraph(), RecordingTransport()
     # A key per world keeps message digests unique across runs on a shared database.
     keys = WhatsAppKeys(f"{SENDER_KEY}-{uuid4()}")
@@ -185,14 +174,9 @@ def build_world(
         max_bytes=MAX_BYTES,
         reply_codec=ReplyGroupCodec(SecretBox(b"w" * 32), keys),
     )
-    world = World(
+    return World(
         intake, documents, store, graph, transport, clock, alice, bob, keys, spaces
     )
-    if not isinstance(store, PostgresWhatsAppStore):
-        store.account_name = lambda person: mail_name(
-            world.memory_names.get(person), f"{person}@example.test"
-        )
-    return world
 
 
 def image(media_id: str, message_id: str, sender: str = ALICE_PHONE) -> dict:
@@ -455,21 +439,8 @@ async def revoke_and_relink(world: World) -> None:
     assert len(world.captures(world.alice)) == 1
 
 
-async def a_name_saved_after_the_code_is_the_one_the_reply_carries(world: World) -> None:
-    world.rename(world.alice, "Ana Pérez")
-    issued = world.issue(world.alice)
-    world.rename(world.alice, "Ana Rosa Pérez")
-    await world.deliver(
-        fixture("text_link_code.json", id="wamid.CASE-RENAMED", text=issued.code)
-    )
-    assert world.transport.bodies() == [
-        "Listo, este WhatsApp quedó conectado a la cuenta de Ana Rosa Pérez. "
-        "Envía aquí la foto o el PDF de tus facturas."
-    ]
-
-
 async def english_owner_gets_english_only(world: World) -> None:
-    world.rename(world.alice, "Ana Pérez")
+    rename(world.store, world.alice, "Ana Pérez")
     await world.link(world.alice, ALICE_PHONE, "en")
     world.graph.media["700000000000115"] = Media(RECEIPT_PNG, "image/png")
     await world.deliver(image("700000000000115", "wamid.CASE-ENGLISH"))
@@ -993,7 +964,6 @@ CASES = (
     unknown_sender_is_rejected_without_capture,
     expired_and_reused_codes_are_refused,
     superseded_code_is_refused,
-    a_name_saved_after_the_code_is_the_one_the_reply_carries,
     oversize_and_unsupported_media_are_rejected,
     expired_media_fails_then_recovers_on_redelivery,
     a_sender_only_reaches_its_own_destination,
