@@ -138,3 +138,35 @@ test("invitation landing checks only the availability bit, never the visitor's c
   expect(calls.map(([url, init]) => [new URL(url).pathname, new URL(url).search, init?.cache]))
     .toEqual(Array(2).fill(["/api/v1/personal-invitations/available", "", "no-store"]));
 });
+
+test("the proxy settles invitation availability before streaming and leaves other routes alone", async () => {
+  const { NextRequest } = await import("next/server");
+  const { proxy } = await import("../proxy");
+  const previousMode = process.env.NODE_ENV;
+  process.env.NODE_ENV = "test";
+  let status = 404;
+  const calls: string[] = [];
+  globalThis.fetch = (async (input) => {
+    calls.push(String(input));
+    return Response.json({ enabled: status === 200 }, { status });
+  }) as typeof fetch;
+  try {
+    const ordinary = await proxy(new NextRequest("http://localhost/biz"));
+    expect(ordinary.status).toBe(200);
+    expect(calls).toEqual([]);
+    for (const code of ["known", "unknown.with-dot"]) {
+      const off = await proxy(new NextRequest(`http://localhost/i/${code}`));
+      expect(off.status).toBe(404);
+      expect(off.headers.get("x-middleware-rewrite")).toBe("http://localhost/404");
+      expect(off.headers.get("Referrer-Policy")).toBe("no-referrer");
+    }
+    status = 200;
+    expect((await proxy(new NextRequest("http://localhost/i/unknown"))).status).toBe(200);
+    status = 503;
+    expect((await proxy(new NextRequest("http://localhost/i/unknown"))).status).toBe(503);
+    expect(calls.map(url => new URL(url).pathname + new URL(url).search)).toEqual(Array(4).fill("/api/v1/personal-invitations/available"));
+  } finally {
+    if (previousMode === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousMode;
+  }
+});

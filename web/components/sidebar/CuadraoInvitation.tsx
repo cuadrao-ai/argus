@@ -9,10 +9,10 @@ import { useModalSurface } from "@/components/layout/useModalSurface";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
+import { fieldNoteTone } from "@/components/ui/form-field";
 import { withViewportPortal } from "@/components/ui/withViewportPortal";
 import { primaryButtonClass, quietButtonClass } from "@/components/business-app/business-ui";
 import { CopyButton } from "@/components/business-app/foundation/CopyButton";
-import { showToast } from "@/components/business-app/foundation/toasts";
 import { BusinessSkeletonBar } from "@/components/business-app/business-skeletons";
 import { personalInvitationFailure, type PersonalInvitationPage, type PersonalInvitationSource } from "@/lib/personal-invitations";
 import { normalizeApiLanguage } from "@/lib/argus-api";
@@ -48,6 +48,7 @@ export default function CuadraoInvitation({ source, onClose, returnFocusRef }: P
   const id = useId();
   const [view, setView] = useState<"compose" | "history">("compose");
   const [email, setEmail] = useState("");
+  const [sentEmail, setSentEmail] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [answer, setAnswer] = useState<PersonalInvitationPage | null>(null);
@@ -117,6 +118,7 @@ export default function CuadraoInvitation({ source, onClose, returnFocusRef }: P
     if (!checks.submit()) { emailRef.current?.focus(); return; }
     flight.current = true;
     setSending(true);
+    setSentEmail(null);
     setSendError(null);
     if (command.current?.email !== normalEmail) command.current = { email: normalEmail, key: crypto.randomUUID() };
     try {
@@ -127,7 +129,7 @@ export default function CuadraoInvitation({ source, onClose, returnFocusRef }: P
       setMoreFailed(false);
       setEmail("");
       checks.reset();
-      showToast({ kind: "success", text: t("cuadrao_invitation.sent_confirmation", { email: normalEmail }) });
+      setSentEmail(normalEmail);
     } catch (error) {
       // An interrupted response keeps its key. An explicit refusal is a new attempt
       // only when the server knows another send is safe.
@@ -154,7 +156,7 @@ export default function CuadraoInvitation({ source, onClose, returnFocusRef }: P
         <div className={styles.copyAction} onClickCapture={() => setCopyFailed(false)}>{answer ? <CopyButton value={answer.link} label={t("cuadrao_invitation.copy")} copiedLabel={t("cuadrao_invitation.copied")} failedLabel={t("cuadrao_invitation.copy_failed")} onFailed={() => { setCopyFailed(true); linkRef.current?.focus(); linkRef.current?.select(); }} className={`${primaryButtonClass} ${styles.action}`}>{t("cuadrao_invitation.copy")}</CopyButton> : <button type="button" disabled className={`${primaryButtonClass} ${styles.action}`}><Copy size={16} aria-hidden="true" />{t("cuadrao_invitation.copy")}</button>}</div>
       </div>
       <form noValidate aria-busy={sending} className={styles.fieldRow} onSubmit={(event) => { event.preventDefault(); void send(); }}>
-        <FormField ref={emailRef} id={`${id}-email`} label={t("cuadrao_invitation.email_label")} type="email" autoComplete="off" inputMode="email" maxLength={emailAddress.max_length} placeholder={t("cuadrao_invitation.email_placeholder")} value={email} required disabled={!answer} readOnly={sending} error={sendError && fieldError ? t(sendError) : checks.errorOf("email")} success={!sendError && checks.isValid("email") ? t("cuadrao_invitation.email_valid") : undefined} reserveMessages={[t("cuadrao_invitation.email_invalid"), t("cuadrao_invitation.email_duplicate"), t("cuadrao_invitation.email_valid")]} onBlur={() => checks.blur("email")} onChange={(event) => { setEmail(event.target.value); setSendError(null); }} />
+        <FormField ref={emailRef} id={`${id}-email`} label={t("cuadrao_invitation.email_label")} type="email" autoComplete="off" inputMode="email" maxLength={emailAddress.max_length} placeholder={t("cuadrao_invitation.email_placeholder")} value={email} required disabled={!answer} readOnly={sending} error={sendError && fieldError ? t(sendError) : checks.errorOf("email")} success={!sendError && checks.isValid("email") ? t("cuadrao_invitation.email_valid") : undefined} hint={sentEmail ? <span data-testid="personal-invitation-confirmation" className={`min-w-0 [overflow-wrap:anywhere] ${fieldNoteTone.success}`}>{t("cuadrao_invitation.sent_confirmation", { email: sentEmail })}</span> : undefined} reserveMessages={[t("cuadrao_invitation.email_invalid"), t("cuadrao_invitation.email_duplicate"), t("cuadrao_invitation.email_valid")]} onBlur={() => checks.blur("email")} onChange={(event) => { setEmail(event.target.value); setSentEmail(null); setSendError(null); }} />
         <button type="submit" disabled={sending || morePending || !answer} className={`${primaryButtonClass} ${styles.action}`}>
           {sending ? <LoaderCircle size={16} className={styles.spinner} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}{t(sending ? "cuadrao_invitation.sending" : "cuadrao_invitation.send")}
         </button>

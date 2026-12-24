@@ -374,3 +374,18 @@ test("invitation submission respects every shared single-address case", async ()
     }
   } finally { await page.cleanup(); }
 });
+
+for (const width of [390, 1280]) {
+  test(`the accepted invitation is confirmed inside its open window at ${width}px`, async () => {
+    const page = await mount(width);
+    try {
+      await enter("persona@example.test");
+      await click(button("Enviar"));
+      const message = document.querySelector('[data-testid="cuadrao-invitation-content"] [data-testid="personal-invitation-confirmation"]');
+      assert.equal(message?.textContent, "Invitación enviada a persona@example.test.");
+      assert.equal(document.querySelectorAll('[data-testid="personal-invitation-confirmation"]').length, 1);
+      await enter("other@example.test");
+      assert.equal(document.querySelectorAll('[data-testid="personal-invitation-confirmation"]').length, 0);
+    } finally { await page.cleanup(); }
+  });
+}

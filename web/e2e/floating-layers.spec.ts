@@ -771,7 +771,10 @@ test("Personal invitation evidence matrix", async ({ browser, baseURL }) => {
       await capture("sending");
       releaseSend(); sendGate = null;
       await expect(invitationContent(page).getByTestId("referral-sent-count")).toHaveText("2");
-      await expect(page.getByText("Invitación enviada a new-person@example.test.", { exact: true })).toBeVisible();
+      const confirmation = invitationContent(page).getByTestId("personal-invitation-confirmation");
+      await expect(confirmation).toHaveText("Invitación enviada a new-person@example.test.");
+      await expect(confirmation).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText("Invitación enviada a new-person@example.test.", { exact: true })).toHaveCount(1);
       await capture("sent");
       await invitationContent(page).getByRole("button", { name: "Historial de invitaciones" }).click();
       await expect(invitationContent(page).getByText("negocio@example.test")).toBeVisible();
@@ -792,10 +795,16 @@ test("Personal invitation landing evidence and code-blind requests", async ({ pa
   const setAvailable = (enabled: boolean) => fetch(`${api}/fixture-mode`, { method: "POST", body: JSON.stringify({ enabled }) });
   const inspectFixture = () => fetch(`${api}/fixture-log`).then(answer => answer.json()) as Promise<{ reads: number; posts: unknown[] }>;
   await setAvailable(false);
+  const beforeOff = await inspectFixture();
   const off = await page.goto("/i/opaque-known");
   expect(off?.status()).toBe(404);
-  const otherOff = await page.goto("/i/opaque-unknown");
+  await expect(page.getByRole("heading", { name: /No encontramos esta página|We could not find this page/ })).toBeVisible();
+  const otherOff = await page.goto("/i/opaque.unknown");
   expect(otherOff?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: /No encontramos esta página|We could not find this page/ })).toBeVisible();
+  const afterOff = await inspectFixture();
+  expect(afterOff.reads - beforeOff.reads).toBe(2);
+  expect(afterOff.posts).toEqual(beforeOff.posts);
   await setAvailable(true);
   for (const width of [1280, 390]) for (const theme of ["light", "dark"] as const) {
     const landingContext = await browser.newContext({ baseURL, viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: theme });
@@ -805,7 +814,7 @@ test("Personal invitation landing evidence and code-blind requests", async ({ pa
         localStorage.setItem("i18nextLng", "es-419");
         localStorage.setItem("argus-theme", storedTheme);
       }, theme);
-      const code = width === 1280 ? "opaque-known" : "opaque-unknown";
+      const code = width === 1280 ? "opaque-known" : "opaque.unknown";
       const before = await inspectFixture();
       const answer = await landingPage.goto(`/i/${code}`);
       expect(answer?.status()).toBe(200);
