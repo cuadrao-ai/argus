@@ -339,7 +339,7 @@ class DocumentsService:
         return draft.connection_id
 
     def readable_copy(
-        self, user_id: str, draft: DocumentDraft
+        self, user_id: str, draft: DocumentDraft, *, source_content: bytes | None = None
     ) -> tuple[str, bytes] | None:
         """What a person or a read opens: an image's rebuilt copy, built when
         missing, or the file itself. The caller has authorized it."""
@@ -350,7 +350,10 @@ class DocumentsService:
         keeper = self._keeps_image_of(user_id, draft)
         try:
             return ensure_rebuilt_image(
-                store=self.store, user_id=user_id, connection_id=keeper
+                store=self.store,
+                user_id=user_id,
+                connection_id=keeper,
+                source_content=source_content,
             )
         except DocumentExtractionError as error:
             if keeper != draft.connection_id and judged_the_file(error):
@@ -1220,7 +1223,7 @@ class DocumentsService:
         rebuilt_image = None
         if draft.media_type in IMAGE_MEDIA_TYPES:
             try:
-                image = self.readable_copy(user_id, draft)
+                image = self.readable_copy(user_id, draft, source_content=content)
             except SourceStorageUnavailable:
                 raise DocumentServiceError(
                     "document_storage_unavailable", retryable=True

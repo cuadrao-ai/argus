@@ -271,6 +271,7 @@ def test_settings_tool_emits_the_production_pairs_the_audit_reads() -> None:
         "CUADRAO_WHATSAPP_HELD_READS_PER_DAY=100",
         "CUADRAO_WHATSAPP_INTAKE_ENABLED=true",
         "CUADRAO_WHATSAPP_OUTBOUND_ENABLED=true",
+        "MALLOC_ARENA_MAX=2",
         "POSTHOG_REGION=us",
     ]
     assert _settings_tool("print", "production", "workflow").returncode != 0
