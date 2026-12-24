@@ -187,36 +187,28 @@ async def test_a_number_used_elsewhere_moves_this_invoice_to_the_next_one(desk):
     assert again["number"] == after(FIRST["E32"])
 
 
-@pytest.mark.parametrize(
-    ("consumed", "steps"), [(False, 0), (True, 1), (None, 1)], ids=str
-)
-async def test_the_service_decides_whether_a_rejected_number_was_used(
-    desk, consumed, steps
-):
+@pytest.mark.parametrize("consumed", [False, True, None], ids=str)
+async def test_a_rejected_number_is_never_used_again(desk, consumed):
+    """What the service says about the number is kept, and does not free it."""
     provider = FakeFiscalService({**REJECTED, "sequence_consumed": consumed}, ACCEPTED)
     saved, row = await send(desk, provider)
-    assert row["state"] == "rejected"
+    assert (row["state"], row["sequence_consumed"]) == ("rejected", consumed)
     corrected = desk.save(invoice_draft(notes="Corregida"), saved)
     _, again = await send(desk, provider, corrected)
-    assert (again["state"], again["number"]) == (
-        "accepted",
-        after(FIRST["E32"], steps),
-    )
+    assert (again["state"], again["number"]) == ("accepted", after(FIRST["E32"]))
 
 
-async def test_a_later_report_of_use_stops_the_number_from_being_reused(desk):
-    provider = FakeFiscalService(REJECTED, ACCEPTED)
+async def test_a_later_report_about_a_rejected_number_is_kept(desk):
+    provider = FakeFiscalService(REJECTED)
     saved, row = await send(desk, provider)
     document = provider.documents[row["provider_document_id"]]
     provider.settle(sequence_consumed=True)
     assert await desk.service(provider).callback(notice(document))
     assert desk.latest(saved)["sequence_consumed"] is True
-    _, again = await send(desk, provider, saved)
-    assert again["number"] == after(FIRST["E32"])
 
 
 async def test_a_freed_number_leaves_with_its_range(desk):
-    provider = FakeFiscalService(REJECTED, ACCEPTED)
+    provider = FakeFiscalService(REFUSED, ACCEPTED)
     saved, _ = await send(desk, provider, desk.save(invoice_draft("E31")))
     with desk.pool.connection() as db:
         db.execute(

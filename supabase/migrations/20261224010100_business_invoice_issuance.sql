@@ -41,6 +41,7 @@ create table public.business_invoice_issues (
     provider_document_id text check (provider_document_id ~ '^[A-Za-z0-9_-]{1,120}$'),
     -- A send whose result was ever unknown is never closed as rejected or not sent.
     check (not (ever_unknown and state in ('rejected','not_sent'))),
+    check (state <> 'not_sent' or provider_document_id is null),
     unique (space_id,id),
     unique (company_id, provider_document_id),
     foreign key (space_id, invoice_id, revision_id)
@@ -49,13 +50,13 @@ create table public.business_invoice_issues (
         references public.business_invoices(space_id,id) on delete cascade
 );
 -- An invoice has one live attempt. A number belongs to one attempt until that
--- attempt closes with the number confirmed as not used.
+-- attempt closes as not sent with the number confirmed as not used.
 create unique index business_invoice_issues_one_live_attempt
     on public.business_invoice_issues (invoice_id)
     where state not in ('rejected','not_sent');
 create unique index business_invoice_issues_one_number_holder
     on public.business_invoice_issues (issuer, number)
-    where not (state in ('rejected','not_sent') and sequence_consumed is false);
+    where not (state='not_sent' and sequence_consumed is false);
 create index business_invoice_issues_by_invoice
     on public.business_invoice_issues (space_id, invoice_id, created_at desc);
 create index business_invoice_issues_by_actor

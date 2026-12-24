@@ -48,23 +48,18 @@ ANSWER_TIME = timedelta(seconds=30)
 
 _ISSUE = """
 select i.*,
- exists(select 1 from public.business_invoice_archive a where a.issue_id=i.id) as artifacts_ready,
- array(select o.provider_document_id from public.business_invoice_issues o
-   where o.issuer=i.issuer and o.number=i.number and o.id<>i.id
-     and o.provider_document_id is not null) as earlier_documents
+ exists(select 1 from public.business_invoice_archive a where a.issue_id=i.id) as artifacts_ready
 from public.business_invoice_issues i
 """
-#: No other attempt holds the number of attempt i.
-_UNHELD = """
- not exists(select 1 from public.business_invoice_issues o
-   where o.issuer=i.issuer and o.number=i.number and o.id<>i.id
-     and not (o.state in ('rejected','not_sent') and o.sequence_consumed is false))
-"""
-#: The invoice's last number that closed as not used.
-_FREED = f"""
+#: The invoice's last number that was never sent and that no later attempt holds.
+#: A rejected number is not here: it is never used again.
+_FREED = """
 select i.* from public.business_invoice_issues i
  where i.space_id=%s and i.invoice_id=%s and i.issuer=%s and i.kind=%s
- and i.state in ('rejected','not_sent') and i.sequence_consumed is false and {_UNHELD}
+ and i.state='not_sent' and i.sequence_consumed is false
+ and not exists(select 1 from public.business_invoice_issues o
+   where o.issuer=i.issuer and o.number=i.number and o.id<>i.id
+     and not (o.state='not_sent' and o.sequence_consumed is false))
  order by i.created_at desc limit 1 for update
 """
 
@@ -351,11 +346,11 @@ class IssueStore:
 
     @staticmethod
     def _number_used(db: Cursor, current: IssueRow, consumed: bool | None) -> None:
-        """A later report that a closed attempt did use its number."""
+        """A later report that a rejected attempt did use its number."""
         if consumed:
             db.execute(
-                "update public.business_invoice_issues i set sequence_consumed=true"
-                " where i.id=%s and i.sequence_consumed is not true and " + _UNHELD,
+                "update public.business_invoice_issues set sequence_consumed=true"
+                " where id=%s and state='rejected' and sequence_consumed is not true",
                 (current["id"],),
             )
 

@@ -60,16 +60,9 @@ def _args(row: IssueRow) -> tuple[str, str, str, str]:
     return row["company_id"], row["issuer"], row["kind"], row["number"]
 
 
-def _accepted_one(
-    row: IssueRow, matches: tuple[ProviderDocument, ...]
-) -> ProviderDocument | None:
-    """The one accepted document that no other attempt holds. Two are ambiguous."""
-    accepted = [
-        doc
-        for doc in matches
-        if doc.legal in _LEGAL_ACCEPTED
-        and doc.document_id not in row["earlier_documents"]
-    ]
+def _accepted_one(matches: tuple[ProviderDocument, ...]) -> ProviderDocument | None:
+    """The one accepted document of the number. Two are ambiguous."""
+    accepted = [doc for doc in matches if doc.legal in _LEGAL_ACCEPTED]
     return accepted[0] if len(accepted) == 1 else None
 
 
@@ -134,7 +127,7 @@ class IssueService:
                         await self.provider.get(*_args(row), row["provider_document_id"]),
                     )
                 elif datetime.now(timezone.utc) - row["created_at"] > ANSWER_TIME:
-                    found = _accepted_one(row, await self.provider.find(*_args(row)))
+                    found = _accepted_one(await self.provider.find(*_args(row)))
                     if found is None or not await self._attach(row, found):
                         await asyncio.to_thread(
                             self.store.unknown, row, "awaiting_confirmation"

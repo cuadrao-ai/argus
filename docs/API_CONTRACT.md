@@ -3762,8 +3762,9 @@ so an invoice that changed since the review answers 409 `invoice_review_changed`
 invoice has one live send. Each send ends as `accepted`, `accepted_conditional`,
 `rejected` or `not_sent`, or waits as `sending`, `waiting` or `unknown`. A send that
 was ever `unknown` never becomes `rejected` or `not_sent`, and its number is never
-given out again. A number returns only to the same invoice, and only when the service
-said that it was not used. The one refusal that the service calls temporary is
+given out again. A `rejected` send keeps its number too, whatever the service says about
+it, and the corrected invoice takes the next one. Only a `not_sent` number that was
+surely not used returns, and only to the same invoice. The one refusal that the service calls temporary is
 followed by one more send of the same bytes, never with a new number.
 
 The callback carries the shared secret in `X-Cuadrao-Fiscal-Callback`, which is
