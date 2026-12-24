@@ -4343,8 +4343,11 @@ person starts their space, every route below except POST `/space` answers 404
   Business of their own; the web starts one (`POST
   /business/space`) only after that 404. The web derives the
   version from the words the screen shows in both languages, so an edited
-  wording asks everyone again. A version that is not 16 lowercase hex
-  characters is 422.
+  wording asks everyone again. `shared/cuadrao_shared/business_consent_versions.json`
+  lists every version the screen has had. Any other value is 422, on both routes.
+  A new wording adds its version at the end, and none is ever removed: people
+  accepted it, and an older open tab still sends it. Deploy the API before the web
+  when the list grows.
 - Access (Owner or Admin management). `business_client_grants.business_role`
   is the canonical authority. Starting a Business creates its Owner grant in
   the same transaction. A revoked or demoted Owner is never healed from
