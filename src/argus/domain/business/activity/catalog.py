@@ -134,6 +134,11 @@ CATALOG: Mapping[str, ActionSpec] = MappingProxyType(
         "revoke_grant": ActionSpec("business", "access", "manager", _GRANT),
         "revoke_invite": ActionSpec("business", "access", "manager", _INVITE),
         "change_role": ActionSpec("business", "access", "manager", _GRANT, detail="role"),
+        "invoice_setup_saved": ActionSpec("invoicing", "settings", "manager"),
+        "invoice_certificate_saved": ActionSpec("invoicing", "settings", "manager"),
+        "invoice_range_added": ActionSpec("invoicing", "settings", "manager"),
+        "invoice_sent": ActionSpec("invoicing", "invoices"),
+        "invoice_accepted": ActionSpec("invoicing", "invoices"),
     }
 )
 #: Events read from a table other than the ledger; the query names them.

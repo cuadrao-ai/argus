@@ -346,11 +346,18 @@ def client_required(
     limit (or with no total yet) can be unnamed, as can a credit note for such
     a sale when the original is known."""
 
-    if consumer_final(number):
-        return total is not None and Decimal(total) >= CONSUMER_FINAL_LIMIT
     if credit_note(number) and original_sale is not None:
         original_number, original_total = original_sale
         return client_required(original_number, original_total)
+    return type_requires_client(ncf_code(number), total)
+
+
+def type_requires_client(code: str | None, total: str | Decimal | None) -> bool:
+    """The same rule for a sale of this type that has no number yet."""
+
+    kind = NCF_TYPES.get(code or "")
+    if kind is not None and kind.consumer_final:
+        return total is not None and Decimal(total) >= CONSUMER_FINAL_LIMIT
     return True
 
 

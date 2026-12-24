@@ -4,15 +4,24 @@ import asyncio
 import re
 import shutil
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from lxml.etree import _Element
 
-from argus.domain.business.fiscal_sandbox.contracts import Case
+
+class ArtifactCase(Protocol):
+    """The sent request that an original must match."""
+
+    @property
+    def issuer(self) -> str: ...
+    @property
+    def number(self) -> str: ...
+    @property
+    def payload(self) -> dict[str, Any]: ...
 
 
-async def verify_pdf(raw: bytes, case: Case) -> None:
+async def verify_pdf(raw: bytes, case: ArtifactCase) -> None:
     executable = shutil.which("pdftotext")
     if executable is None:
         raise ValueError("invoice_pdf_parser_unavailable")
@@ -51,12 +60,28 @@ async def verify_pdf(raw: bytes, case: Case) -> None:
         await process.wait()
 
 
-def verify_pdf_text(text: str, case: Case) -> None:
+_PDF_NUMBER = re.compile(
+    r"^[ \t]*(?:e[-‑]?NCF|NCF|N[úu]mero de comprobante)[ \t]*[:#]?[ \t]*(E[0-9]{12})[ \t]*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+_PDF_TOTAL = re.compile(
+    r"^[ \t]*(?:(?:monto|valor)[ \t]+)?total(?:[ \t]+a[ \t]+pagar)?[ \t]*[: ]?[ \t]*"
+    r"(?:RD\$|DOP)?[ \t]*([0-9.,]+)[ \t]*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
+def verify_pdf_text(text: str, case: ArtifactCase) -> None:
     total = Decimal(str(case.payload["totals"]["totalAmount"]))
     representations = {format(total, ".2f"), format(total, ",.2f")}
     representations |= {
         v.translate(str.maketrans({",": ".", ".": ","})) for v in list(representations)
     }
+    if case.payload["sender"].get("internalInvoiceNumber"):
+        headers = set(_PDF_NUMBER.findall(text))
+        totals = set(_PDF_TOTAL.findall(text))
+        if headers != {case.number} or not totals or not totals <= representations:
+            raise ValueError("invoice_pdf_identity")
     identities = {
         value.replace("-", "")
         for value in re.findall(r"(?<!\d)\d[\d-]{7,12}\d(?!\d)", text)
@@ -73,8 +98,10 @@ def verify_pdf_text(text: str, case: Case) -> None:
         raise ValueError("invoice_pdf_identity")
 
 
-def verify_xml(document: _Element, case: Case) -> None:
+def verify_xml(document: _Element, case: ArtifactCase) -> None:
     expected = [("Totales", "MontoTotal", str(case.payload["totals"]["totalAmount"]))]
+    if reference := case.payload["sender"].get("internalInvoiceNumber"):
+        expected.append(("Emisor", "NumeroFacturaInterna", reference))
     buyer_id = case.payload.get("buyer", {}).get("rnc")
     if buyer_id:
         expected.append(("Comprador", "RNCComprador", buyer_id))
