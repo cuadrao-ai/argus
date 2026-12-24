@@ -150,7 +150,7 @@ acceptance, delivery and payment separate. Reconcile an uncertain response befor
 any further contact; never issue again to repair a missing PDF.
 
 The [current invoice contract](API_CONTRACT.md#business-customers-and-invoice-editor)
-and [payload validation](../src/argus/domain/business/invoicing/preparation.py)
+and [payload validation](../src/argus/domain/business/fiscal_sandbox/preparation.py)
 require DOP, DO issuer matching the configured identity, reserved E31/E32 number,
 explicit goods/services and taxable/exempt classification, 18/16/0 percent tax,
 tax-excluded price, cash/credit and income type. USD/EUR and tax-included drafts
@@ -222,7 +222,7 @@ recorded API/web SHAs, on desktop and phone, including subpages and controls:
 
 | Surface | Acceptance checklist and source reference |
 | --- | --- |
-| Inicio | Preserve the approved shell, attention/open-items and setup baseline; further polish is pending with Lucas. After that checkpoint is approved, verify its intended navigation and honest readiness/loading/empty/error states. Use the [Home handoff](handoffs/home-shell-working.md) and [BusinessHome](../web/components/business-app/BusinessHome.tsx). |
+| Inicio | Preserve the approved shell, attention/open-items and setup baseline; further polish is pending with Lucas. After that checkpoint is approved, verify its intended navigation and honest readiness/loading/empty/error states. Use the [Home handoff](handoffs/home-shell-working.md) and [BusinessOverviewPanel](../web/components/business-app/BusinessOverviewPanel.tsx). |
 | Bandeja | Approved Reception list, filters, sender/channel, pagination, dossier and original evidence. Preserve real arrival/review wiring; explicitly identify unavailable archive/seen/bulk persistence. Use the [Reception checkpoint](handoffs/reception-design-checkpoint-20261026.md); the old live inbox alone does not satisfy visual parity. |
 | Registros | Approved table/cards, filters, columns, evidence and note interactions, pagination and saved-view behavior. Retain real query/totals/notes; identify any unsupported evidence action. Use [Registros design](reports/registros-filter-design-20261025.md) and [BusinessReportsPanel](../web/components/business-app/transacciones/BusinessReportsPanel.tsx). |
 | Facturación | Approved empty/populated views, editor, customer/detail navigation and state presentation; retain accepted real customer/draft save/reload/retry. Explicitly distinguish unavailable issuance, payment, correction, schedule and sending actions. Use the [invoice inventory](reports/invoicing-preview-20261026.md) and [connected workspace](../web/components/business-app/invoicing/ConnectedInvoicingWorkspace.tsx). |

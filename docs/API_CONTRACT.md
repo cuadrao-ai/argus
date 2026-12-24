@@ -3727,7 +3727,7 @@ Only an Owner can submit the existing fiscal operation.
 | `POST /business/invoices/{invoice_id}/reconcile` | none | Invoice after a read of what became of the last send. It never sends |
 | `GET /business/invoices/{invoice_id}/artifacts/{pdf\|xml}` | none | Saved original of an accepted invoice; download permission |
 | `POST /business/invoices/{invoice_id}/deliver` | `{email}` | 204 after both originals reach a mail catcher on the same machine; `.test` and `.example` recipients only |
-| `POST /webhooks/fiscal/emission` | shared secret header, at most 32 KiB | 202 after the document it names was read from the fiscal service, 200 for a test message. The body is never the verdict |
+| `POST /webhooks/fiscal/emission` | shared secret header, at most 32 KiB | 202 after the document it names was read from the fiscal service, 200 for a test message, 422 for a body that is not a notice and 503 when the document could not be read. The body is never the verdict |
 
 `last_invoice` is the customer's issued invoice with the latest issue date, as
 `{number, issued_on}`, or null when none is issued. It uses the invoice list's
@@ -3806,11 +3806,14 @@ false. It names no provider, configuration or credential.
 
 The setup, range, review, issue, reconcile, original, delivery and callback routes
 need only `CUADRAO_BUSINESS_INVOICING_ENABLED`. While it is off each one answers 404
-`business_invoicing_unavailable`, reads no table and makes no outside call. A fiscal
-service can be wired only on a developer's own machine, and never beside the manifest
-adapter. With none wired, the certificate, issue, reconcile, delivery and callback
-routes answer the same 404, and `GET /business/invoices/setup` says
-`provider_ready: false`.
+`business_invoicing_unavailable`, reads no table and makes no outside call. The fiscal
+service is wired when `CUADRAO_FISCAL_PROVIDER_ORIGIN`,
+`CUADRAO_FISCAL_PROVIDER_ARTIFACT_HOST`, `CUADRAO_FISCAL_PROVIDER_TOKEN` and
+`CUADRAO_FISCAL_CALLBACK_SECRET` are all set. Production accepts only the live service and
+every other environment only the test one: a setting of the wrong one stops the start. It
+is never wired beside the manifest adapter. With none wired, the certificate, issue,
+reconcile, delivery and callback routes answer the same 404, and
+`GET /business/invoices/setup` says `provider_ready: false`.
 
 `dispatch_available` is true when the service is wired, the issuer details are
 complete, the certificate is valid, a range has a number left and this person may
@@ -3830,13 +3833,14 @@ new number.
 
 The invoice response adds `issuance`, the latest send, or null when there is none:
 `{state, number, diagnostic, representation, artifacts_ready}`. `representation` is the
-printed copy that was reviewed. A list item carries only `state`, `number` and
-`diagnostic`. The last send decides the stage: `accepted` and `accepted_conditional` are
-issued, `sending` and `waiting` are processing, `unknown` is uncertain and `rejected` is
-rejected until the corrected invoice is sent. A `not_sent` invoice is a draft again.
-Search, billed sums and `last_invoice` read the same number and stage. A draft whose
-saved totals differ from the calculation answers 409 `invoice_totals_version_changed`
-at review and issue; saving it again corrects them.
+printed copy that was reviewed. `artifacts_ready` is true once both originals are saved.
+While an accepted invoice lacks one, the next `reconcile` or callback fetches it. A list
+item carries only `state`, `number` and `diagnostic`. The last send decides the stage:
+`accepted` and `accepted_conditional` are issued, `sending` and `waiting` are processing,
+`unknown` is uncertain and `rejected` is rejected until the corrected invoice is sent. A
+`not_sent` invoice is a draft again. Search, billed sums and `last_invoice` read the same
+number and stage. A draft whose saved totals differ from the calculation answers 409
+`invoice_totals_version_changed` at review and issue; saving it again corrects them.
 
 A Business has one certificate upload at a time. While another one can still be
 running, at most three minutes, the answer is 409 `invoice_certificate_pending`. The
