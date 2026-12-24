@@ -108,3 +108,33 @@ test("admin approval has only the approved Spanish and English page states", () 
     forbidden: "You don't have access to this page.",
   });
 });
+
+test("the access request retains an invitation code only when the landing supplied it", async () => {
+  const answers: unknown[] = [];
+  globalThis.fetch = (async (_url, init) => {
+    answers.push(JSON.parse(String(init?.body)));
+    return Response.json({ accepted: true }, { status: 202 });
+  }) as typeof fetch;
+  const accepted = await requestAccess({ email: "person@example.test", language: "en", invitation_code: "opaque-code" });
+  const plain = await requestAccess({ email: "person@example.test", language: "en" });
+  expect(accepted).toEqual(plain);
+  expect(answers).toEqual([
+    { email: "person@example.test", language: "en", invitation_code: "opaque-code" },
+    { email: "person@example.test", language: "en" },
+  ]);
+});
+
+test("invitation landing checks only the availability bit, never the visitor's code", async () => {
+  const { personalInvitationsAvailable } = await import("../lib/personal-invitations-availability");
+  const calls: [string, RequestInit | undefined][] = [];
+  let status = 200;
+  globalThis.fetch = (async (url, init) => {
+    calls.push([String(url), init]);
+    return Response.json({ enabled: status === 200 }, { status });
+  }) as typeof fetch;
+  expect(await personalInvitationsAvailable()).toBe(true);
+  status = 404;
+  expect(await personalInvitationsAvailable()).toBe(false);
+  expect(calls.map(([url, init]) => [new URL(url).pathname, new URL(url).search, init?.cache]))
+    .toEqual(Array(2).fill(["/api/v1/personal-invitations/available", "", "no-store"]));
+});

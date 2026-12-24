@@ -662,11 +662,13 @@ PERSON_NAME = re.compile(
 #: Person columns the Auth delete settles through their own key: the row goes,
 #: or it stays with the column empty.
 SETTLED_BY_AUTH = {
+    "argus_private.access_request_mail.recipient_user_id",
     "argus_private.business_invitation_commands.actor_id",
     "argus_private.business_invite_sends.personal_sender_id",
     "argus_private.business_report_view_commands.actor_id",
     "argus_private.business_saved_report_views.actor_id",
     "argus_private.business_workspace_commands.actor_id",
+    "argus_private.personal_invitations.sender_id",
     "public.business_bank_imports.imported_by",
     "public.business_bank_line_outcomes.created_by",
     "public.business_bank_line_outcomes.ended_by",
@@ -720,6 +722,7 @@ def _person_columns(db):
         if column in {"space_id", "owner_space_id", "business_id", "destination_space_id"}
         or table.split(".")[1].startswith("business_")
         or table.split(".")[1] in {*FAMILIES, *PERSON_COLUMNS}
+        or table in {"argus_private.access_request_mail", "argus_private.personal_invitations"}
     }
     to_person = {
         (key.table, column)

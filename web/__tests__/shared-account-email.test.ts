@@ -91,8 +91,8 @@ const accountCopy = { "es-419": spanish.account_email, en: english.account_email
   test("marketing email copy derives from the shared web catalog blocks", () => {
     const generated = JSON.parse(readFileSync(new URL("../../marketing/lib/email/account-copy.generated.json", import.meta.url), "utf8"));
     const expected = Object.fromEntries(["es-419", "en"].map(locale => {
-      const { footer, business_lifecycle, existing_account, access_request_approval } = JSON.parse(readFileSync(new URL(`../public/locales/${locale}/common.json`, import.meta.url), "utf8")).account_email;
-      return [locale, { footer, business_lifecycle, existing_account, access_request_approval }];
+      const { footer, business_lifecycle, existing_account, access_request_approval, personal_invitation } = JSON.parse(readFileSync(new URL(`../public/locales/${locale}/common.json`, import.meta.url), "utf8")).account_email;
+      return [locale, { footer, business_lifecycle, existing_account, access_request_approval, personal_invitation }];
     }));
     expect(generated).toEqual(expected);
     for (const locale of ["es-419", "en"] as const) {

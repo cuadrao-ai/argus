@@ -62,6 +62,16 @@
         "Crea tu cuenta con este correo: {{email}}."
       ],
       "subject": "Ya tienes acceso a Cuadrao"
+    },
+    "personal_invitation": {
+      "after_action": "Si no conoces a {{name}}, ignora este correo.",
+      "cta": "Solicitar acceso",
+      "paragraphs": [
+        "Hola,",
+        "{{name}} te invitó a Cuadrao, una plataforma para organizar las facturas de uno o varios negocios.",
+        "Cuadrao está en acceso anticipado. Para entrar, primero solicita acceso."
+      ],
+      "subject": "{{name}} te invitó a Cuadrao"
     }
   },
   "en": {
@@ -127,6 +137,16 @@
         "Create your account with this email: {{email}}."
       ],
       "subject": "You now have access to Cuadrao"
+    },
+    "personal_invitation": {
+      "after_action": "If you don't know {{name}}, ignore this email.",
+      "cta": "Request access",
+      "paragraphs": [
+        "Hi,",
+        "{{name}} invited you to Cuadrao, a platform for organizing invoices for one or more businesses.",
+        "Cuadrao is in early access. To get in, request access first."
+      ],
+      "subject": "{{name}} invited you to Cuadrao"
     }
   }
 }

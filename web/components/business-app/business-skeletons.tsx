@@ -36,6 +36,8 @@ function Bar({ className }: { className: string }) {
   return <span data-testid="business-skeleton-shimmer" className={`${styles.shimmer} ${styles.block} block ${className}`} />;
 }
 
+export { Bar as BusinessSkeletonBar };
+
 function ListShell({ children }: { children: ReactNode }) {
   return <div className={`${cardClass} divide-y divide-black/[0.05] p-2 dark:divide-white/[0.05]`}>{children}</div>;
 }

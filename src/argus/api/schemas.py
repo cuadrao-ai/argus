@@ -158,6 +158,9 @@ class UserResponse(BaseModel):
     public_account_access_enabled: bool = Field(
         description="Server-authoritative permission to expose ordinary account creation."
     )
+    personal_invitations_enabled: bool = Field(
+        description="Whether personal invitations are available for this account."
+    )
     photo_url: str | None = Field(
         default=None,
         description="A signed URL to the stored 256 px profile photo, even when color is selected; valid for about an hour and null without one.",
@@ -242,6 +245,7 @@ class AccessRequestCreate(BaseModel):
 
     email: str = Field(min_length=3, max_length=MAX_EMAIL_LENGTH)
     language: Language
+    invitation_code: str | None = None
 
     @field_validator("email")
     @classmethod

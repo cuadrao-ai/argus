@@ -14,7 +14,10 @@
     "history_title": "Historial de invitaciones",
     "joined": "Se unieron",
     "link_label": "Tu enlace de invitación",
+    "load_failed": "No pudimos cargar tus invitaciones. Inténtalo de nuevo.",
     "send": "Enviar",
+    "send_failed": "No pudimos enviar la invitación. Inténtalo de nuevo.",
+    "sender_limit": "Llegaste al límite de invitaciones de hoy. Inténtalo mañana.",
     "sending": "Enviando…",
     "sent": "Enviadas",
     "sent_confirmation": "Invitación enviada a {{email}}.",
@@ -619,6 +622,16 @@
     "footer": {
       "help": "¿Necesitas ayuda? Escríbenos a {{supportEmail}}",
       "legal": "Cuadrao LLC"
+    },
+    "personal_invitation": {
+      "after_action": "Si no conoces a {{name}}, ignora este correo.",
+      "cta": "Solicitar acceso",
+      "paragraphs": [
+        "Hola,",
+        "{{name}} te invitó a Cuadrao, una plataforma para organizar las facturas de uno o varios negocios.",
+        "Cuadrao está en acceso anticipado. Para entrar, primero solicita acceso."
+      ],
+      "subject": "{{name}} te invitó a Cuadrao"
     }
   },
   "account_security": {
