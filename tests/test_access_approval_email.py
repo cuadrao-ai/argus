@@ -160,6 +160,7 @@ def test_personal_mail_refuses_blank_or_multiline_names(name):
         ("https://app.example.test/extra", str(uuid4())),
         (ORIGIN, "../signup"),
     ],
+    ids=["insecure-origin", "origin-with-credentials", "origin-with-path", "code-with-path"],
 )
 def test_personal_invitation_rejects_non_origin_or_non_opaque_code(origin, code):
     from argus.domain.access_approval_email import render_personal_invitation
