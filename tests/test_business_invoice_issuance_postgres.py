@@ -446,6 +446,37 @@ async def test_no_usable_certificate_means_no_number_and_no_contact(desk, change
     assert provider.sent == [] and desk.latest(saved) is None
 
 
+async def test_a_large_consumer_invoice_needs_a_buyer_tax_id_before_anything(desk):
+    """A name alone is refused at RD$250,000: no number and no contact."""
+    line = (
+        invoice_draft()
+        .items[0]
+        .model_copy(
+            update={
+                "quantity": "1",
+                "price": "250000",
+                "discount": "0",
+                "tax": "0",
+                "tax_treatment": "exempt",
+            }
+        )
+    )
+    named = invoice_draft().customer_input.model_copy(update={"tax_id": ""})
+    saved = desk.save(invoice_draft(customer_input=named, items=(line,)))
+    provider = FakeFiscalService()
+    body = InvoiceIssue(expected_version=saved.version, digest="0" * 64)
+    for attempt in (
+        lambda: asyncio.to_thread(desk.reviewed, saved),
+        lambda: desk.service(provider).issue(desk.owner, None, saved.id, body),
+    ):
+        with pytest.raises(InvoiceError, match="invoice_not_ready") as refusal:
+            await attempt()
+        assert refusal.value.field_errors == {"customer_input.tax_id": "required"}
+    assert provider.sent == [] and desk.latest(saved) is None
+    _, other = await send(desk, provider)
+    assert other["number"] == FIRST["E32"]
+
+
 async def test_the_feed_says_sent_and_accepted_once_and_nothing_for_a_refusal(desk):
     provider = FakeFiscalService(REFUSED, {})
     saved, _ = await send(desk, provider)

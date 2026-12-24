@@ -26,7 +26,11 @@ from starlette.routing import Match
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
-from tests.invoice_issuance_support import FIRST, FakeFiscalService
+from tests.invoice_issuance_support import (
+    FIRST,
+    FakeCertificateService,
+    FakeFiscalService,
+)
 
 desk = support.desk
 users = shared.users
@@ -333,35 +337,15 @@ def test_a_range_that_overlaps_is_refused(client, bounds):
     assert "invoice_range_invalid" in response.text
 
 
-class CertificateService:
-    def __init__(self, answer):
-        self.answer, self.received = answer, []
-
-    async def certificate(self, company_id, issuer, company, content, password):
-        self.received.append((company_id, issuer, company, content))
-        assert password.get_secret_value() == "synthetic-pass"
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return self.answer
-
-
 def upload(client, desk, answer):
-    service = CertificateService(answer)
+    service = FakeCertificateService(answer)
     client.app.state.invoice_issuer = desk.service(service)
     response = client.put("/business/invoices/certificate", files=CERTIFICATE)
     return service, response
 
 
-def without_certificate(desk):
-    with desk.pool.connection() as db:
-        db.execute(
-            "delete from public.business_invoice_setup where space_id=%s",
-            (desk.owner.space_id,),
-        )
-
-
 def test_a_certificate_leaves_only_its_company_and_expiry_here(client, desk):
-    without_certificate(desk)
+    desk.without_certificate()
     expires = ledger.today() + timedelta(days=90)
     service, response = upload(client, desk, CertificateResult("company-1", expires))
     assert response.status_code == 200, response.text
@@ -389,7 +373,7 @@ def test_only_an_unsure_first_upload_keeps_its_hold(
     client, desk, first_upload, error, still_held
 ):
     if first_upload:
-        without_certificate(desk)
+        desk.without_certificate()
     _, response = upload(client, desk, error)
     assert response.status_code == 422
     assert error.code in response.text and "synthetic" not in response.text
@@ -397,23 +381,19 @@ def test_only_an_unsure_first_upload_keeps_its_hold(
     assert again.status_code == (409 if still_held else 200)
 
 
-@pytest.mark.parametrize(("first_upload", "status"), [(True, 409), (False, 200)])
-def test_a_replacement_cut_off_by_a_restart_can_be_sent_again(
-    client, desk, first_upload, status
+@pytest.mark.parametrize("first_upload", [True, False])
+@pytest.mark.parametrize(("seconds", "status"), [(60, 409), (-1, 200), (None, 200)])
+def test_an_upload_cut_off_by_a_restart_gives_way_after_its_time(
+    client, desk, first_upload, seconds, status
 ):
     if first_upload:
-        without_certificate(desk)
-    with desk.pool.connection() as db:
-        db.execute(
-            "insert into public.business_invoice_setup(space_id,certificate_claim)"
-            " values(%s,gen_random_uuid()) on conflict(space_id)"
-            " do update set certificate_claim=excluded.certificate_claim",
-            (desk.owner.space_id,),
-        )
+        desk.without_certificate()
+    desk.hold_certificate(seconds)
     _, response = upload(client, desk, CertificateResult(desk.company, date(2030, 1, 2)))
-    assert response.status_code == status
+    assert response.status_code == status, response.text
+    assert ("invoice_certificate_pending" in response.text) is (status == 409)
     ready = client.get("/business/invoices/setup").json()
-    assert ready["dispatch_available"] is not first_upload
+    assert ready["dispatch_available"] is (status == 200)
 
 
 @pytest.mark.parametrize(
@@ -429,7 +409,7 @@ def test_a_replacement_cut_off_by_a_restart_can_be_sent_again(
     ids=["empty file", "large file", "no password", "long password", "text", "extra"],
 )
 def test_a_bad_certificate_upload_reaches_nobody(client, desk, changes, status):
-    service = CertificateService(None)
+    service = FakeCertificateService(None)
     client.app.state.invoice_issuer = desk.service(service)
     response = client.put("/business/invoices/certificate", files=CERTIFICATE | changes)
     assert response.status_code == status

@@ -45,6 +45,7 @@ __all__ = [
 _COMPANY_FIELDS = frozenset({"name", "tradeName", "address", "province", "municipality"})
 _PAGE_SIZE = 25
 _MAX_PAGES = 20
+_COMPANY_PAGE_SIZE = 100
 
 
 def _no_email(value: Any) -> None:
@@ -159,6 +160,25 @@ class FiscalProvider:
             seen_pages.add(fingerprint)
         raise FiscalProviderError("lookup_incomplete")
 
+    async def associated_company(self, issuer: str) -> str | None:
+        """The company with this tax ID. None only after a complete read. The
+        account's own company is never one that a Business can take."""
+        valid_issuer(issuer)
+        query: dict[str, Any] = {"limit": _COMPANY_PAGE_SIZE}
+        cursors: set[str] = set()
+        while True:
+            obj = await self._json("GET", "/companies/associated?" + urlencode(query))
+            rows, cursor = _company_page(obj)
+            for row in rows:
+                if row["identification"] == issuer and row.get("type") != "main":
+                    return valid_id(row.get("id"))
+            if cursor is None:
+                return None
+            if cursor in cursors:
+                raise FiscalProviderError("lookup_incomplete")
+            cursors.add(cursor)
+            query["from"] = cursor
+
     async def _read_company(self, company_id: str, issuer: str) -> dict:
         valid_id(company_id)
         valid_issuer(issuer)
@@ -229,6 +249,26 @@ def _company(obj: Any, issuer: str, company_id: str | None) -> dict:
     ):
         raise FiscalProviderError("provider_delivery_enabled")
     return value
+
+
+def _company_page(obj: Any) -> tuple[list[dict], str | None]:
+    """One page and the cursor of the next. A page that does not say whether it
+    is the last one is not an answer."""
+    metadata = obj.get("metadata") if isinstance(obj, dict) else None
+    rows = obj.get("associatedCompanies") if isinstance(obj, dict) else None
+    if (
+        not isinstance(metadata, dict)
+        or "to" not in metadata
+        or not isinstance(rows, list)
+        or not all(
+            isinstance(row, dict) and isinstance(row.get("identification"), str)
+            for row in rows
+        )
+    ):
+        raise FiscalProviderError("invalid_provider_response")
+    if metadata.get("results_count", len(rows)) != len(rows):
+        raise FiscalProviderError("lookup_incomplete")
+    return rows, None if metadata["to"] is None else valid_id(metadata["to"])
 
 
 def _certificate_end(company: dict) -> Any:

@@ -137,6 +137,31 @@ class FakeFiscalService:
         return self.originals[doc.document_id][kind]
 
 
+class FakeCertificateService:
+    """Knows at most one company, and answers each upload with ``answer``."""
+
+    def __init__(self, answer, known: str | None | Exception = None) -> None:
+        self.answer, self.known = answer, known
+        self.lookups: list[str] = []
+        self.received: list[tuple] = []
+        self.before_answer = None
+
+    async def associated_company(self, issuer):
+        self.lookups.append(issuer)
+        if isinstance(self.known, Exception):
+            raise self.known
+        return self.known
+
+    async def certificate(self, company_id, issuer, company, content, password):
+        self.received.append((company_id, issuer, company, content))
+        assert password.get_secret_value() == "synthetic-pass"
+        if self.before_answer is not None:
+            await self.before_answer()
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
 def signed_original(issuer: str, payload: dict) -> bytes:
     sender, buyer = payload["sender"], payload["buyer"]
     return signed_ecf(
@@ -241,6 +266,27 @@ class Desk:
                 (self.owner.space_id, self.other.actor_id, self.owner.actor_id, role),
             )
         return self.other
+
+    def without_certificate(self) -> None:
+        with self.pool.connection() as db:
+            db.execute(
+                "delete from public.business_invoice_setup where space_id=%s",
+                (self.owner.space_id,),
+            )
+
+    def hold_certificate(self, seconds: int | None) -> None:
+        """An earlier upload that ended with no clear answer. It can still be
+        running for this many seconds."""
+        with self.pool.connection() as db:
+            db.execute(
+                "insert into public.business_invoice_setup"
+                "(space_id,certificate_claim,certificate_busy_until)"
+                " values(%s,gen_random_uuid(),clock_timestamp()+make_interval(secs=>%s))"
+                " on conflict(space_id) do update set"
+                " certificate_claim=excluded.certificate_claim,"
+                " certificate_busy_until=excluded.certificate_busy_until",
+                (self.owner.space_id, seconds),
+            )
 
     def one(self, sql: str, params: tuple = ()):
         with self.pool.connection() as db:

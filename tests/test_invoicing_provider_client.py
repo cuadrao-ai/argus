@@ -223,6 +223,63 @@ async def test_no_certificate_is_sent_if_company_binding_changed():
     assert [(m, b) for m, _, b, _ in transport.calls] == [("GET", None)]
 
 
+def listed(ident, rnc="000000002", **extra):
+    return {"id": ident, "identification": rnc, "type": "associated", **extra}
+
+
+def page(*companies, to=None, **metadata):
+    count = {"results_count": len(companies)}
+    return (
+        200,
+        {
+            "metadata": {"from": None, "to": to, **count, **metadata},
+            "associatedCompanies": list(companies),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_company_is_found_by_its_tax_id_on_any_page():
+    transport = Script(
+        page(listed("ONE"), listed("OURS", RNC, type="main"), to="CURSOR"),
+        page(listed(BIZ, RNC)),
+    )
+    assert await FiscalProvider(transport).associated_company(RNC) == BIZ
+    assert [(method, url.split("/")[-1]) for method, url, _, _ in transport.calls] == [
+        ("GET", "associated?limit=100"),
+        ("GET", "associated?limit=100&from=CURSOR"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_no_company_is_an_answer_only_after_the_last_page():
+    transport = Script(page(listed("ONE"), to="CURSOR"), page(listed("TWO")))
+    assert await FiscalProvider(transport).associated_company(RNC) is None
+    assert await FiscalProvider(Script(page())).associated_company(RNC) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answers", "code"),
+    [
+        ([(200, {"associatedCompanies": []})], "invalid_provider_response"),
+        (
+            [(200, {"metadata": {}, "associatedCompanies": []})],
+            "invalid_provider_response",
+        ),
+        ([(200, {"metadata": {"to": None}})], "invalid_provider_response"),
+        ([page({"id": "ONE"})], "invalid_provider_response"),
+        ([page(listed("ONE"), results_count=2)], "lookup_incomplete"),
+        ([page(to="AGAIN"), page(to="AGAIN")], "lookup_incomplete"),
+        ([page(to="CURSOR"), (500, {})], "transport_uncertain"),
+        ([(404, {})], "not_found"),
+    ],
+)
+async def test_an_incomplete_company_list_is_never_read_as_none(answers, code):
+    with pytest.raises(FiscalProviderError, match=code):
+        await FiscalProvider(Script(*answers)).associated_company(RNC)
+
+
 def test_live_client_must_be_explicit_and_sandbox_pinned():
     with pytest.raises(FiscalProviderError, match="sandbox_configuration_invalid"):
         FiscalProvider.sandbox(
