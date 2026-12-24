@@ -208,7 +208,10 @@ conversation. No reply carries a link. The words live in `REPLIES` in
   Reactions advance inside the service window. Repeats get no reaction; a repeat
   found during reading clears any earlier reaction. Each file keeps its own
   state; there is no album detection.
-- **Linking.** A linked number hears `linked`. A code that cannot link hears
+- **Linking.** A linked number hears `linked`, which names the account it
+  joined: the profile name as it is when the reply goes out, or the sign-in
+  email without a usable name (`mail_name` in
+  `src/argus/domain/business/people.py`). A code that cannot link hears
   `whatsapp_link_code_invalid`. Each number gets at most one of these per Santo
   Domingo day. Any other message from an unlinked number gets no reply.
 - **Text from a linked number.** The guidance reply, at most once per Santo
