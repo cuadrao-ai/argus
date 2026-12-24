@@ -77,7 +77,7 @@ export default function CustomersView({ rows, pending, query, onQuery, status, o
       : <span className={styles.customerIdentity}>{details.length ? details : "-"}</span>;
   };
   return <div data-testid="customers-view">
-    <div className={`${styles.toolbar} ${styles.customerToolbar}`}>
+    <div className={`${styles.toolbar} ${styles.listToolbar}`}>
       {searchInBar ? null : <label className={styles.search}><Search size={17} aria-hidden="true" /><input ref={search} type="search" maxLength={200} aria-label={word("customers_search")} placeholder={word("customers_search")} value={query} onChange={event => onQuery(event.target.value)} /></label>}
       <SegmentedControl label={word("customers_status")} value={status} onChange={onStatus} segments={(["active", "archived"] as const).map(key => ({ key, label: word(`customers_${key}`), count: counts?.[key] }))} />
       {firstEmpty ? null : <><span className={styles.toolbarEnd}>{add}</span><RecordsSettingsPreview cards value={layout} onChange={onLayout} onRestore={onRestoreLayout} /></>}

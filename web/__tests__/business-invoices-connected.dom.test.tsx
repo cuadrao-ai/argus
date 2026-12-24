@@ -12,18 +12,19 @@ await keepOwnListSearch();
 
 beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
-async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; losePrepare?: boolean; holdCreate?: boolean; entry?: boolean; selectedGrant?: string | null; missingActor?: boolean; missingPermissions?: boolean; directory?: "loading" | "failed"; checkTaxId?: boolean; customerRecords?: SavedCustomer[]; rejectCustomerTax?: boolean; holdReads?: boolean; readFailure?: number; noPrepare?: boolean; refuse?: "prepare" | "customer"; issuanceOff?: boolean; issue?: boolean; fiscalOff?: boolean; loseCustomerCreate?: boolean; rejectFirstInvoiceCreate?: boolean; /** The list holds this many invoices until a search is typed, which matches none. */ total?: number } = {}) {
+async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoice; loseCreate?: boolean; losePrepare?: boolean; holdCreate?: boolean; entry?: boolean; selectedGrant?: string | null; missingActor?: boolean; missingPermissions?: boolean; directory?: "loading" | "failed"; checkTaxId?: boolean; customerRecords?: SavedCustomer[]; rejectCustomerTax?: boolean; holdReads?: boolean; readFailure?: number; noPrepare?: boolean; refuse?: "prepare" | "customer"; issuanceOff?: boolean; issue?: boolean; fiscalOff?: boolean; loseCustomerCreate?: boolean; rejectFirstInvoiceCreate?: boolean; /** The list holds this many invoices until a search is typed, which matches none. */ total?: number } = {}) {
   const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
   const i18next = (await import("i18next")).default;
   const english = (await import("@/public/locales/en/common.json")).default;
+  const spanish = (await import("@/public/locales/es-419/common.json")).default;
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { periodRange } = await import("@/components/business-app/business-format");
   const { default: BusinessPanel } = await import("@/components/business-app/BusinessPanel");
   const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
-  const i18n = i18next.createInstance(); await i18n.init({ lng: "en", resources: { en: { translation: english } } });
+  const i18n = i18next.createInstance(); await i18n.init({ lng: options.language ?? "en", resources: { en: { translation: english }, "es-419": { translation: spanish } } });
   const previousFetch = globalThis.fetch, previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH, previousGrant = getChosenGrant();
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(options.selectedGrant === undefined ? invoiceScope.grantId : options.selectedGrant); removeSessionStored("cuadrao:invoice_commands:v1");
   let record = options.record ?? null, creates = 0, prepareEffects = 0, loseCreate = options.loseCreate, losePrepare = options.losePrepare;
@@ -412,7 +413,7 @@ test("customer no-match reset clears search while retaining archived selection",
 test("connected populated rows reuse approved status badges without turning fiscal acceptance into payment", async () => {
   const prepared = preparedOperation();
   const cases = [
-    { operation: null, state: "draft", label: "Drafts" },
+    { operation: null, state: "draft", label: "Draft" },
     { operation: prepared, state: "prepare_state", label: "Prepared, not issued" },
     { operation: { ...prepared, state: { ...prepared.state, submission: "unknown" } }, state: "uncertain", label: "Uncertain" },
     { operation: { ...prepared, state: { ...prepared.state, submission: "identified", legal: "ACCEPTED" } }, state: "issued", label: "Issued" },
@@ -433,6 +434,22 @@ test("connected populated rows reuse approved status badges without turning fisc
       const wrapper = mobile.children[2]; assert.equal(wrapper.tagName, "SPAN"); assert.equal(wrapper.className.includes("badge"), false);
       const mobileBadge = wrapper.querySelector('span[class*="badge"]'); assert.ok(mobileBadge); assert.equal(mobileBadge.getAttribute("data-state"), item.state); assert.equal(mobileBadge.textContent, item.label);
       assert.equal(page.record()?.payment_state, "unknown"); assert.equal(page.record()?.outstanding_amount, null);
+    } finally { await page.close(); }
+  }
+});
+
+test("one invoice says its status in the singular, in the list and when opened, while the filters stay plural", async () => {
+  const prepared = preparedOperation();
+  const legal = (value: "ACCEPTED" | "REJECTED"): FiscalOperation => ({ ...prepared, state: { ...prepared.state, submission: "identified", legal: value } });
+  for (const [operation, word] of [[null, "Borrador"], [legal("ACCEPTED"), "Emitida"], [legal("REJECTED"), "Rechazada"], [prepared, "Preparada, sin emitir"]] as const) {
+    const page = await mount({ language: "es-419", record: { ...savedInvoice(), operation } });
+    try {
+      assert.deepEqual([...document.querySelectorAll('span[class*="badge"]')].map(node => node.textContent), [word, word]);
+      const filters = [...document.querySelectorAll('[role="tab"]')].map(node => node.firstChild?.textContent);
+      assert.deepEqual(filters, ["Todas", "Borradores", "Emitidas", "En proceso", "Rechazadas", "Por confirmar"]);
+      await page.openRow();
+      const tray = document.querySelector('[data-testid="side-drawer"]'); assert.ok(tray);
+      assert.ok([...tray.querySelectorAll("p")].some(node => node.textContent === word), `the opened invoice says ${word}`);
     } finally { await page.close(); }
   }
 });
