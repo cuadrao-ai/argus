@@ -632,3 +632,209 @@ test("the dossier footer stays clickable while an Undo error toast is visible", 
   await accept.click({ trial: true });
   await expect(failure).toBeVisible();
 });
+
+const personalInvitationLayer = { name: "Personal invitation window uses one request per opener and returns focus", owner: "web/components/sidebar/CuadraoInvitation.tsx", markers: 2 };
+const invitationContent = (page: Page) => page.getByTestId("cuadrao-invitation-content");
+const invitationWindow = (page: Page) => page.getByRole("dialog").filter({ has: invitationContent(page) });
+const invitationPath = "**/api/v1/personal-invitations";
+const invitationMenuItem = (page: Page) => page.getByRole("button", { name: "Invitar a Cuadrao", exact: true }).filter({ hasText: /^Invitar a Cuadrao$/ });
+
+test(personalInvitationLayer.name, async ({ page }) => {
+  await installReceiptBusiness(page, undefined, test.info().project.name === "dark" ? "dark" : "light", { personalInvitationsEnabled: true });
+  let reads = 0;
+  await page.route(invitationPath, route => {
+    reads++;
+    return route.fulfill({ json: { link: "https://app.example.test/i/fixture", sent: 0, joined: 0, history: [], next_cursor: null } });
+  });
+  await page.goto("/biz");
+  const profile = page.getByTestId("header-profile-trigger");
+  await expect(profile).toBeVisible();
+  expect(reads).toBe(0);
+  const heart = page.getByTestId("personal-invitation-shortcut");
+  if (test.info().project.name !== "phone") {
+    await expect(heart).toBeVisible();
+    await heart.click();
+    await expect(invitationContent(page).getByTestId("referral-sent-count")).toHaveText("0");
+    await expectTopLayer(invitationWindow(page));
+    expect(reads).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect(invitationWindow(page)).toBeHidden();
+    await expect(heart).toBeFocused();
+  } else await expect(heart).toHaveCount(0);
+  const beforeProfile = reads;
+  await profile.click();
+  await invitationMenuItem(page).click();
+  await expect(invitationContent(page).getByTestId("referral-sent-count")).toHaveText("0");
+  await expectTopLayer(invitationWindow(page));
+  expect(reads).toBe(beforeProfile + 1);
+  await invitationContent(page).getByRole("button", { name: "Historial de invitaciones" }).click();
+  await expect(invitationContent(page).getByText("Tus invitaciones empiezan aquí")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(invitationWindow(page)).toBeHidden();
+  await expect(profile).toBeFocused();
+});
+
+for (const publicSignup of [false, true]) test(`Personal invitation capability absent with public signup ${publicSignup}`, async ({ page }) => {
+  await installReceiptBusiness(page, undefined, "light", { personalInvitationsEnabled: false, publicSignup });
+  let requests = 0;
+  await page.route(invitationPath, route => {
+    requests++;
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto("/biz");
+  await expect(page.getByTestId("header-profile-trigger")).toBeVisible();
+  await expect(page.getByTestId("personal-invitation-shortcut")).toHaveCount(0);
+  await page.getByTestId("header-profile-trigger").click();
+  await expect(invitationMenuItem(page)).toHaveCount(0);
+  expect(requests).toBe(0);
+});
+
+test("Personal invitation evidence matrix", async ({ browser, baseURL }) => {
+  const folder = process.env.INVITATION_EVIDENCE_DIR;
+  test.skip(!folder || test.info().project.name !== "desktop", "Local founder evidence only");
+  test.setTimeout(180_000);
+  const { FREEZE_CSS } = await import("./support/breakpoint-fixture");
+  for (const width of [1280, 390]) for (const theme of ["light", "dark"] as const) {
+    const context = await browser.newContext({ baseURL, viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: theme });
+    const page = await context.newPage();
+    try {
+      await installReceiptBusiness(page, undefined, theme, { personalInvitationsEnabled: true });
+      const item = { id: "row-1", email: "new-person@example.test", created_at: "2026-12-23T16:00:00Z", status: "pending" };
+      const joined = { id: "row-2", email: "negocio@example.test", created_at: "2026-12-22T16:00:00Z", status: "joined" };
+      const answer = { link: "https://app.example.test/i/0123456789abcdef", sent: 0, joined: 0, history: [] as typeof item[], next_cursor: null };
+      let failRead = false;
+      let readGate: Promise<void> | null = null;
+      let releaseRead: () => void = () => { throw new Error("read not started"); };
+      let sendError: { code: string; status: number } | null = null;
+      let sendGate: Promise<void> | null = null;
+      let releaseSend: () => void = () => { throw new Error("send not started"); };
+      await page.route(invitationPath, async route => {
+        if (route.request().method() === "GET") {
+          if (readGate) await readGate;
+          if (failRead) return route.fulfill({ status: 503, json: { code: "offline" } });
+        } else {
+          if (sendGate) await sendGate;
+          if (sendError) return route.fulfill({ status: sendError.status, json: { code: sendError.code } });
+          answer.sent = 2; answer.joined = 1; answer.history = [item, joined];
+        }
+        return route.fulfill({ json: answer });
+      });
+      const capture = async (state: string) => {
+        await expectTopLayer(invitationWindow(page));
+        await page.screenshot({ path: `${folder}/window-${state}-${width}-${theme}.png`, style: FREEZE_CSS, animations: "disabled" });
+      };
+      await page.goto("/biz"); await expect(page.getByTestId("header-profile-trigger")).toBeVisible();
+      const openInvitation = async () => {
+        const heart = page.getByTestId("personal-invitation-shortcut");
+        if (await heart.isVisible()) await heart.click(); else {
+          await page.getByTestId("header-profile-trigger").click();
+          await invitationMenuItem(page).click();
+        }
+        await expect(invitationContent(page)).toBeVisible();
+      };
+      readGate = new Promise(resolve => { releaseRead = resolve; });
+      await openInvitation();
+      await expect(invitationContent(page).getByRole("button", { name: "Enviar", exact: true })).toBeDisabled();
+      await capture("loading");
+      failRead = true;
+      releaseRead(); readGate = null;
+      await expect(invitationContent(page).getByText("No pudimos cargar tus invitaciones. Inténtalo de nuevo.")).toBeVisible();
+      await capture("load-failed");
+      failRead = false;
+      await invitationContent(page).getByRole("button", { name: "Reintentar" }).click();
+      await expect(invitationContent(page).getByTestId("referral-sent-count")).toHaveText("0");
+      await capture("ready");
+      await invitationContent(page).getByRole("button", { name: "Historial de invitaciones" }).click();
+      await capture("history-empty");
+      await invitationContent(page).getByRole("button", { name: "Volver a la invitación" }).click();
+      const email = invitationContent(page).getByRole("textbox", { name: "Invitar por correo" });
+      const send = () => invitationContent(page).getByRole("button", { name: "Enviar", exact: true }).click();
+      await email.fill("wrong"); await send();
+      await expect(email).toHaveAttribute("aria-invalid", "true");
+      await capture("invalid");
+      await email.fill("persona@example.test");
+      for (const [label, code, status] of [
+        ["duplicate", "personal_invite_email_duplicate", 409],
+        ["sender-limit", "personal_invite_sender_limit", 429],
+        ["send-failed", "personal_invite_send_failed", 502],
+        ["unknown", "personal_invite_send_failed", 503],
+      ] as const) {
+        sendError = { code, status }; await send();
+        await expect(invitationContent(page).getByRole("button", { name: "Enviar", exact: true })).toBeEnabled();
+        await capture(label);
+      }
+      sendError = null;
+      await email.fill("new-person@example.test");
+      sendGate = new Promise(resolve => { releaseSend = resolve; });
+      await send();
+      await expect(invitationContent(page).getByRole("button", { name: "Enviando…" })).toBeDisabled();
+      await capture("sending");
+      releaseSend(); sendGate = null;
+      await expect(invitationContent(page).getByTestId("referral-sent-count")).toHaveText("2");
+      const confirmation = invitationContent(page).getByTestId("personal-invitation-confirmation");
+      await expect(confirmation).toHaveText("Invitación enviada a new-person@example.test.");
+      await expect(confirmation).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText("Invitación enviada a new-person@example.test.", { exact: true })).toHaveCount(1);
+      await capture("sent");
+      await invitationContent(page).getByRole("button", { name: "Historial de invitaciones" }).click();
+      await expect(invitationContent(page).getByText("negocio@example.test")).toBeVisible();
+      await capture("history-rows");
+      await page.keyboard.press("Escape");
+      await expect(invitationWindow(page)).toBeHidden();
+    } finally { await context.close(); }
+  }
+});
+
+test("Personal invitation landing evidence and code-blind requests", async ({ page, context, browser, baseURL }) => {
+  const folder = process.env.INVITATION_EVIDENCE_DIR;
+  const api = process.env.INVITATION_EVIDENCE_API_URL;
+  test.skip(!folder || !api || test.info().project.name !== "desktop", "Local loopback landing proof only");
+  test.setTimeout(120_000);
+  const { FREEZE_CSS } = await import("./support/breakpoint-fixture");
+  if (!api || !["127.0.0.1", "localhost"].includes(new URL(api).hostname)) throw new Error("Local fixture required");
+  const setAvailable = (enabled: boolean) => fetch(`${api}/fixture-mode`, { method: "POST", body: JSON.stringify({ enabled }) });
+  const inspectFixture = () => fetch(`${api}/fixture-log`).then(answer => answer.json()) as Promise<{ reads: number; posts: unknown[] }>;
+  await setAvailable(false);
+  const beforeOff = await inspectFixture();
+  const off = await page.goto("/i/opaque-known");
+  expect(off?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: /No encontramos esta página|We could not find this page/ })).toBeVisible();
+  const otherOff = await page.goto("/i/opaque.unknown");
+  expect(otherOff?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: /No encontramos esta página|We could not find this page/ })).toBeVisible();
+  const afterOff = await inspectFixture();
+  expect(afterOff.reads - beforeOff.reads).toBe(2);
+  expect(afterOff.posts).toEqual(beforeOff.posts);
+  await setAvailable(true);
+  for (const width of [1280, 390]) for (const theme of ["light", "dark"] as const) {
+    const landingContext = await browser.newContext({ baseURL, viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: theme });
+    const landingPage = await landingContext.newPage();
+    try {
+      await landingPage.addInitScript((storedTheme) => {
+        localStorage.setItem("i18nextLng", "es-419");
+        localStorage.setItem("argus-theme", storedTheme);
+      }, theme);
+      const code = width === 1280 ? "opaque-known" : "opaque.unknown";
+      const before = await inspectFixture();
+      const answer = await landingPage.goto(`/i/${code}`);
+      expect(answer?.status()).toBe(200);
+      await expect(landingPage.getByRole("heading", { name: "Solicita acceso a Cuadrao" })).toBeVisible();
+      await landingPage.screenshot({ path: `${folder}/landing-request-${width}-${theme}.png`, style: FREEZE_CSS, animations: "disabled" });
+      await landingPage.getByRole("textbox", { name: "Correo electrónico" }).fill("persona@example.test");
+      await landingPage.getByRole("button", { name: "Solicitar acceso" }).click();
+      await expect(landingPage.getByRole("heading", { name: "Solicitud recibida" })).toBeVisible();
+      await landingPage.screenshot({ path: `${folder}/landing-accepted-${width}-${theme}.png`, style: FREEZE_CSS, animations: "disabled" });
+      const after = await inspectFixture();
+      expect(after.reads - before.reads).toBe(1);
+      expect(after.posts.slice(before.posts.length)).toEqual([{ email: "persona@example.test", language: "es-419", invitation_code: code }]);
+    } finally { await landingContext.close(); }
+  }
+  const member = { id: "11111111-1111-4111-8111-111111111111", aud: "authenticated", role: "authenticated", email: "member@example.test", app_metadata: {}, user_metadata: {}, created_at: "2026-12-23T00:00:00Z" };
+  const expires = Math.floor(Date.now() / 1000) + 3600;
+  const encode = (object: object) => Buffer.from(JSON.stringify(object)).toString("base64url");
+  const token = `${encode({ alg: "HS256" })}.${encode({ sub: member.id, exp: expires })}.test-signature`;
+  await context.addCookies([{ name: "sb-127-auth-token", value: `base64-${encode({ access_token: token, refresh_token: "fixture", expires_at: expires, token_type: "bearer", user: member })}`, url: "http://127.0.0.1:3195" }]);
+  await installReceiptBusiness(page);
+  await page.goto("/i/opaque-known");
+  await expect(page).toHaveURL(/\/biz(?:[?#]|$)/);
+});

@@ -14,7 +14,10 @@
     "history_title": "Invitation history",
     "joined": "Joined",
     "link_label": "Your invitation link",
+    "load_failed": "We couldn't load your invitations. Try again.",
     "send": "Send",
+    "send_failed": "We couldn't send the invitation. Try again.",
+    "sender_limit": "You've reached today's invitation limit. Try again tomorrow.",
     "sending": "Sending…",
     "sent": "Sent",
     "sent_confirmation": "Invitation sent to {{email}}.",
@@ -618,6 +621,16 @@
     "footer": {
       "help": "Need help? Email {{supportEmail}}",
       "legal": "Cuadrao LLC"
+    },
+    "personal_invitation": {
+      "after_action": "If you don't know {{name}}, ignore this email.",
+      "cta": "Request access",
+      "paragraphs": [
+        "Hi,",
+        "{{name}} invited you to Cuadrao, a platform for organizing invoices for one or more businesses.",
+        "Cuadrao is in early access. To get in, request access first."
+      ],
+      "subject": "{{name}} invited you to Cuadrao"
     }
   },
   "account_security": {

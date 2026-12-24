@@ -98,7 +98,7 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
     <SessionRecoveryContext.Provider value={recovery}>
       <BusinessWorkspaceProvider key={scopeKey} userId={process.env.NEXT_PUBLIC_MOCK_AUTH === "true" ? MOCK_AUTH_CONSENT_USER_ID : owner ?? null} source={source}>
         <BusinessNamingProvider>
-          <BusinessWorkspaceView />
+          <BusinessWorkspaceView sampleInvitations={Boolean(sample)} />
           {!sample && (transferId || lifecycle) ? <BusinessTransferEntry transferId={transferId} startSpaceId={lifecycle?.spaceId} /> : null}
         </BusinessNamingProvider>
       </BusinessWorkspaceProvider>

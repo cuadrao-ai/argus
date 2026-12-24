@@ -192,7 +192,8 @@ paths:
       description: >-
         Records an access request. With personal invitations enabled, a still-waiting
         address may trigger a support notice after the response until one is accepted,
-        subject to the daily attempt limit. The response never reveals account state.
+        subject to the daily attempt limit. An optional invitation code is credited only
+        to a new request; unknown codes are ignored. The response never reveals account state.
       requestBody:
         content:
           application/json:
@@ -9094,6 +9095,138 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/personal-invitations:
+    get:
+      tags:
+      - personal-invitations
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonalInvitationsView'
+        '401':
+          description: Sign-in is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Invitations are unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+      - personal-invitations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PersonalInvitationCreate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonalInvitationsView'
+        '401':
+          description: Sign-in is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Invitations are unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '403':
+          description: Untrusted browser origin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: This address was already invited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: A mail limit was reached.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Mail was refused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/personal-invitations/available:
+    get:
+      tags:
+      - personal-invitations
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: boolean
+                type: object
+        '404':
+          description: Invitations are unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security: []
   /api/v1/webhooks/fiscal-sandbox/emission:
     post:
       tags:
@@ -9531,6 +9664,10 @@ components:
           enum:
           - en
           - es-419
+        invitation_code:
+          anyOf:
+          - type: string
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -15379,6 +15516,26 @@ components:
       type: object
       required:
       - recipients
+    InvitationHistory:
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - pending
+          - joined
+      type: object
+      required:
+      - id
+      - email
+      - created_at
+      - status
     InvitationNotice:
       properties:
         id:
@@ -17888,6 +18045,48 @@ components:
       description: 'A person as one viewer of a Business reads them now: ``shown_as`` says
 
         whether the name, the email, a member or a former member shows.'
+    PersonalInvitationCreate:
+      properties:
+        email:
+          type: string
+          maxLength: 254
+        language:
+          type: string
+          enum:
+          - en
+          - es-419
+        idempotency_key:
+          type: string
+          format: uuid
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - language
+      - idempotency_key
+    PersonalInvitationsView:
+      properties:
+        link:
+          type: string
+        sent:
+          type: integer
+        joined:
+          type: integer
+        history:
+          items:
+            $ref: '#/components/schemas/InvitationHistory'
+          type: array
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - link
+      - sent
+      - joined
+      - history
+      - next_cursor
     PictureTransport:
       properties:
         edge:
@@ -22358,6 +22557,9 @@ components:
         public_account_access_enabled:
           type: boolean
           description: Server-authoritative permission to expose ordinary account creation.
+        personal_invitations_enabled:
+          type: boolean
+          description: Whether personal invitations are available for this account.
         photo_url:
           anyOf:
           - type: string
@@ -22394,6 +22596,7 @@ components:
       - account_kind
       - capabilities
       - public_account_access_enabled
+      - personal_invitations_enabled
       - whatsapp_settings
     ViewFilters:
       properties:

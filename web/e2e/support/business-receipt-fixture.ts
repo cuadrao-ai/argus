@@ -10,9 +10,9 @@ export type BusinessOverride = (parts: string[], route: Route, source: Source) =
 
 
 /** The signed-in Spanish Business on fixture data, every API call answered in the page. */
-export async function installReceiptBusiness(page: Page, override?: BusinessOverride, theme: "light" | "dark" = "light") {
+export async function installReceiptBusiness(page: Page, override?: BusinessOverride, theme: "light" | "dark" = "light", account?: { personalInvitationsEnabled?: boolean; publicSignup?: boolean }) {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
-  await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
+  await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true, ...account });
   const source = createFixtureBusinessDataSource({ receiptReading: { enabled: true } });
   await page.route("**/api/v1/business/**", async (route) => {
     const url = new URL(route.request().url());

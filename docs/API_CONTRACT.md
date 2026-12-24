@@ -479,6 +479,9 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   `en` or `es-419`. Every syntactically valid new, duplicate, approved,
   disabled, or concurrent request returns HTTP `202` with
   `{"accepted":true}`; it must not reveal allowlist state.
+  Optional `invitation_code` is an opaque code; only a new request can credit
+  it, whichever address the person asks with. Unknown codes are silently
+  ignored. The answer is identical, and approval remains independent of an invitation.
 - Access-request failures use RFC 9457 Problem Details: untrusted browser
   origins return `403` / `csrf_origin_rejected`, rate limiting returns `429` /
   `too_many_requests` with `Retry-After`, and unavailable persistence returns
@@ -510,6 +513,26 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   An unconfirmed attempt reuses its send identity within the bounded
   idempotency window. No address appears in the link, and no invitation
   grants Business access or admits a person automatically.
+- `GET /api/v1/me` also returns `personal_invitations_enabled`, the one effective
+  flag for the heart and account-menu entry. The flag is false when the personal
+  invitations switch is off or public signup is open.
+- `GET /api/v1/personal-invitations/available` is public and returns
+  `{"enabled":true}` when on; otherwise 404. It reads no invitation code.
+- `GET /api/v1/personal-invitations` is signed-in only, no-store, and returns
+  `{link,sent,joined,history,next_cursor}`. The stable opaque link is made
+  on first open. The history contains accepted mail only, 20 newest first,
+  with `id,email,created_at,status` (pending or joined); use the returned opaque
+  cursor for the next page. Copying does not count as a send.
+- `POST /api/v1/personal-invitations` takes `email,language,idempotency_key`
+  (UUID) and returns the first page after accepted mail. The reservation commits
+  before transport. A replay of an accepted command returns the same live
+  result without delivery. A definite refusal permits a new command; an
+  ambiguous result cannot send again. An accepted address is a duplicate
+  regardless of account existence. Invalid address: 422 `personal_invite_email_invalid`;
+  duplicate: 409 `personal_invite_email_duplicate`; sender limit: 429
+  `personal_invite_sender_limit`; other limits or mail refusal/ambiguity use
+  `personal_invite_send_failed` (429, 502 or 503). Both new routes answer 404
+  when off, before identity or data access.
 - `POST /internal/canary/requested-signup-denial` is an ops-token-protected,
   non-product operation excluded from the public OpenAPI artifact by exact
   method and path. It reports whether a supplied email would be denied by the

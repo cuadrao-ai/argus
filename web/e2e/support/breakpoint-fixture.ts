@@ -28,6 +28,8 @@ export async function installBreakpointFixture(
     /** Whether the account ever saved its language. Default true; false leaves the row default. */
     languageChosen?: boolean;
     whatsappSettings?: boolean;
+    personalInvitationsEnabled?: boolean;
+    publicSignup?: boolean;
   } = {},
 ): Promise<void> {
   const language = options.language ?? "en";
@@ -81,7 +83,8 @@ export async function installBreakpointFixture(
           can_use_grounded_discovery: true,
           can_submit_feedback: true,
         },
-        public_account_access_enabled: false,
+        public_account_access_enabled: options.publicSignup ?? false,
+        personal_invitations_enabled: options.personalInvitationsEnabled ?? false,
         whatsapp_settings: options.whatsappSettings ?? false,
         /* No guide card dismissed yet, so every Business guide shows. */
         dismissed_guide_cards: [],

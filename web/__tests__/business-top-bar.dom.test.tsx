@@ -34,7 +34,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-async function mount({ width = 1280, grant = null, overrides = {}, renderPanel = true, locale = "es-419" }: { width?: number; grant?: string | null; overrides?: Partial<BusinessDataSource>; renderPanel?: boolean; locale?: "es-419" | "en" } = {}) {
+async function mount({ width = 1280, grant = null, overrides = {}, renderPanel = true, locale = "es-419", personalInvitationEnabled = false }: { width?: number; grant?: string | null; overrides?: Partial<BusinessDataSource>; renderPanel?: boolean; locale?: "es-419" | "en"; personalInvitationEnabled?: boolean } = {}) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -57,7 +57,7 @@ async function mount({ width = 1280, grant = null, overrides = {}, renderPanel =
   const searches: string[] = [];
   const invitationTriggers: HTMLElement[] = [];
   const below = width < 720;
-  const shell = { currentView: "workspace", conversationId: null, greetingName: "Ana", isBelowTablet: below, sidebarCollapsed: false, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined, openSearch: () => searches.push("open"), openPersonalInvitation: (trigger: HTMLElement) => invitationTriggers.push(trigger) };
+  const shell = { currentView: "workspace", conversationId: null, greetingName: "Ana", isBelowTablet: below, sidebarCollapsed: false, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined, openSearch: () => searches.push("open"), openPersonalInvitation: personalInvitationEnabled ? (trigger: HTMLElement) => invitationTriggers.push(trigger) : undefined };
   let api: ReturnType<typeof useBusiness> | null = null;
   function TopBar() {
     const workspace = useChatWorkspace();
@@ -538,9 +538,9 @@ for (const width of [1280, 390]) {
   test(`personal invitation shortcut is desktop-only at ${width}px`, async () => {
     const previousMode = process.env.NODE_ENV;
     const previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
-    Object.assign(process.env, { NODE_ENV: "development", NEXT_PUBLIC_MOCK_AUTH: "true" });
+    Object.assign(process.env, { NODE_ENV: "production", NEXT_PUBLIC_MOCK_AUTH: "false" });
     try {
-      const page = await mount({ width, renderPanel: false });
+      const page = await mount({ width, renderPanel: false, personalInvitationEnabled: true });
       const shortcut = page.bar().querySelector<HTMLButtonElement>('[data-testid="personal-invitation-shortcut"]');
       assert.equal(Boolean(shortcut), width >= 720);
       if (shortcut) {
@@ -559,9 +559,9 @@ for (const width of [1280, 390]) {
   });
 }
 
-test("personal invitation shortcut stays hidden outside mock auth", async () => {
+test("personal invitation shortcut stays hidden without the account capability, even with mock auth", async () => {
   const previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
-  process.env.NEXT_PUBLIC_MOCK_AUTH = "false";
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   try {
     const page = await mount();
     assert.ok(page.bar().querySelector('[data-testid="personal-invitation-shortcut"]') === null);

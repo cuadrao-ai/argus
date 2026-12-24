@@ -30,7 +30,8 @@ class PersonalInvitationsSettings(BaseSettings):
 
 def personal_invitations_settings() -> PersonalInvitationsSettings:
     try:
-        return PersonalInvitationsSettings()
+        settings = PersonalInvitationsSettings()
+        return settings.model_copy(update={"enabled": False}) if public_account_access_enabled() else settings
     except ValidationError:
         return PersonalInvitationsSettings.model_construct(enabled=False, notice_daily_limit=0)
 

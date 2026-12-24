@@ -54,6 +54,7 @@ def test_auth_user_trigger_conditions_need_no_private_schema() -> None:
         ).fetchall()
     assert {name for name, _, _ in rows} == {
         "bind_guest_signup_handoff",
+        "bind_personal_invitation_request",
         "finalize_linked_guest_identity",
         "refuse_placeholder_email",
         *delete_triggers,

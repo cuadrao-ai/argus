@@ -82,6 +82,7 @@ Alpha MVP requires these primary entities:
 private_alpha_allowlist
 argus_private.access_request_mail
 argus_private.access_request_notice_days
+argus_private.personal_invitations
 profiles
 feedback
 usage_counters
@@ -444,6 +445,13 @@ are enabled. The normalized recipient email is a primary key and references
 `private_alpha_allowlist.email` with ON DELETE CASCADE; the unique
 `request_id` is a random UUID, never a credential. Account erasure deletes
 the entire row with its allowlist entry. No address is in the notice link.
+
+A nullable `invitation_id` is credited only when the underlying access request
+is new; deleting the invitation clears that reference without changing approved
+access. `recipient_user_id` binds the mailbox at request creation or new Auth
+account insertion, once, for original-address erasure. Joined is a read of the
+credited request and later confirmed Auth account, not another stored status.
+No login writes either column.
 
 Both support notices and approval mail have a stable send key
 (`notice_key` or `approval_key`) and its corresponding timestamp; the
@@ -3189,8 +3197,22 @@ The rolling daily limits are 10 per sender, 5 per address across senders, and
 personal counts and reservation before delivery. Erasure clears a deleted
 account's sender id and matching recipient address during the data step and
 again at Auth deletion; anonymous reservations preserve the total daily count.
-The existing private grants and row security are unchanged. No personal
-invitation route uses this ledger yet.
+The existing private grants and row security are unchanged. A personal
+reservation clears the sender and address of older personal rows without
+restoring their command identity. `personal_command_key` is unique and opaque,
+preventing a replay from sending twice.
+
+`argus_private.personal_invitations` holds one row per sender and address and
+one null-address row for the person's own link. The primary key is an opaque
+random UUID used as the landing code. An email row owns delivery state and its
+latest reservation reference; the ledger owns the attempt time and all limits.
+The reservation and sending state commit together, transport runs outside the
+connection, and only that reservation can settle its row. The accepted count
+and history are derived from accepted rows; credited joins are derived from
+access request and Auth identity records. The table has RLS and no client or
+service API table grants. Sender deletion cascades the person's invitations;
+account erasure deletes invitations to the current or originally requested
+address. It leaves approved access belonging to others untouched.
 
 `argus_private.business_invitation_commands` owns per-recipient idempotency:
 primary key `(space_id, actor_id, command_key)` binds email, requested role and
