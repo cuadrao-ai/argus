@@ -5142,10 +5142,15 @@ accept path recorded.
   `network_not_in_tier_a`: nothing proves DGII accepted the invoice),
   `security_code` (the expected code, the first six characters of the
   signature value, kept in `detail` for a person; `no_printed_code` since the
-  read carries none) and `subject_rnc`. Caps on certificate, signature and
-  SignedInfo size, one signature and one enveloped reference are read before
-  any canonicalization; RSA with SHA-256 only, so SHA-1 and any other key or
-  algorithm are `not_checked`, never trusted. Nesting past 32 levels, a
+  read carries none) and `subject_rnc` (the RNC the certificate names against
+  the issuer's: another RNC is `failed` with `subject_rnc_differs`; people sign
+  for their company, so a certificate that names a person, by cédula or another
+  document, is `not_checked` with `subject_names_no_rnc`). Caps on certificate,
+  signature and SignedInfo size, one signature and one enveloped reference are
+  read before any canonicalization; RSA with SHA-256 only, so SHA-1 and any
+  other key or algorithm are `not_checked`, never trusted. So are an exclusive
+  canonicalization with a prefix list and a second canonicalization of the same
+  reference (`unsupported_transform`). Nesting past 32 levels, a
   non-finite or oversized number, an over-long field or any failure while
   reading means no checks or an unreadable check, never a blocked capture. A
   later document beside the e-CF keeps its verification. A failed
