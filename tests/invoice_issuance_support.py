@@ -22,7 +22,10 @@ from argus.domain.business.contracts.invoicing import (
 from argus.domain.business.invoicing.issue_service import IssueService
 from argus.domain.business.invoicing.issue_store import IssueStore
 from argus.domain.business.invoicing.numbering import RangeInput, add_range
-from argus.domain.business.invoicing.provider_client import ProviderDocument
+from argus.domain.business.invoicing.provider_client import (
+    FiscalProviderError,
+    ProviderDocument,
+)
 from argus.domain.business.invoicing.store import Store
 from argus.domain.business.ledger import today
 from argus.domain.ingestion.documents.ecf_checks import read_ecf
@@ -81,6 +84,8 @@ class FakeFiscalService:
         self.documents: dict[str, ProviderDocument] = {}
         self.originals: dict[str, dict[str, bytes]] = {}
         self.before_answer = None
+        #: The answer when a company reads a document that is not its own.
+        self.stranger = FiscalProviderError("not_found", no_document=True)
 
     def document(self, company, issuer, kind, number, **facts) -> ProviderDocument:
         made = ProviderDocument(
@@ -110,7 +115,10 @@ class FakeFiscalService:
 
     async def get(self, company, issuer, kind, number, document_id):
         self.reads.append((number, document_id))
-        return self.documents[document_id]
+        document = self.documents[document_id]
+        if document.company_id != company:
+            raise self.stranger
+        return document
 
     async def find(self, company, issuer, kind, number):
         self.finds += 1
@@ -266,6 +274,30 @@ class Desk:
                 (self.owner.space_id, self.other.actor_id, self.owner.actor_id, role),
             )
         return self.other
+
+    def same_number_elsewhere(self, row: dict, count: int) -> None:
+        """Unanswered sends of the same number, each by another taxpayer: half
+        before this one and half after it."""
+        for index in range(count):
+            other = self.save()
+            with self.pool.connection() as db:
+                db.execute(
+                    "insert into public.business_invoice_issues(space_id,invoice_id,"
+                    "revision_id,company_id,issuer,kind,number,review_digest,payload,"
+                    "representation,actor,state,ever_unknown,created_at)"
+                    " select space_id,%s,%s,%s,%s,kind,number,review_digest,payload,"
+                    "representation,actor,'unknown',true,"
+                    "created_at+make_interval(secs=>%s)"
+                    " from public.business_invoice_issues where id=%s",
+                    (
+                        other.id,
+                        other.revision_id,
+                        uuid4().hex,
+                        f"{index:09d}",
+                        (index + 1) * (-1 if index % 2 else 1),
+                        row["id"],
+                    ),
+                )
 
     def without_certificate(self) -> None:
         with self.pool.connection() as db:

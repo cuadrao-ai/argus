@@ -333,6 +333,29 @@ async def test_an_unknown_send_is_settled_by_its_own_signed_original(desk, monke
     assert row["artifacts_ready"]
 
 
+@pytest.mark.parametrize("code", ["not_found", "provider_refused"])
+async def test_a_callback_without_an_issuer_reaches_the_send_it_is_about(desk, code):
+    provider = FakeFiscalService(UNSURE)
+    provider.stranger = FiscalProviderError(code, no_document=True)
+    saved, row = await send(desk, provider)
+    desk.same_number_elsewhere(row, 24)
+    mine = provider.document(desk.company, desk.issuer, "E32", row["number"])
+    provider.sign(mine.document_id, provider.sent[0][1])
+    body = notice(mine, companyIdentification=None)
+    assert await desk.service(provider).callback(body)
+    row = desk.latest(saved)
+    assert (row["state"], row["provider_document_id"]) == ("accepted", mine.document_id)
+
+
+async def test_a_callback_that_could_not_be_read_is_asked_for_again(desk):
+    provider = FakeFiscalService(UNSURE)
+    _, row = await send(desk, provider)
+    provider.stranger = UNSURE
+    elsewhere = provider.document("another", desk.issuer, "E32", row["number"])
+    with pytest.raises(FiscalProviderError, match="transport_uncertain"):
+        await desk.service(provider).callback(notice(elsewhere))
+
+
 async def test_the_originals_are_saved_once_and_need_download_permission(desk):
     provider = FakeFiscalService()
     saved, row = await send(desk, provider)

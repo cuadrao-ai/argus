@@ -148,10 +148,16 @@ class FiscalProvider:
                     and str(row["companyIdentification"]) != issuer
                 ):
                     continue
-                if ident not in confirmed:
+                if ident in confirmed:
+                    continue
+                try:
                     confirmed[ident] = await self.get(
                         company_id, issuer, kind, number, ident
                     )
+                except FiscalProviderError as error:
+                    # The list can name a document of another company.
+                    if error.code != "not_found":
+                        raise
             if len(rows) < _PAGE_SIZE:
                 return tuple(confirmed.values())
             fingerprint = tuple(ids)

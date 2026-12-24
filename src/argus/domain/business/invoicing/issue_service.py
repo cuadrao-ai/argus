@@ -145,10 +145,12 @@ class IssueService:
             raise PermissionError("invoice_callback_authentication")
 
     async def callback(self, raw: bytes) -> bool:
-        """A callback only says which document to read. False for a test message."""
+        """A callback only says which document to read. False for a test message.
+        One attempt that cannot be read does not hide the attempts after it."""
         hint = emission_hint(raw)
         if hint is None:
             return False
+        unread: FiscalProviderError | None = None
         for row in await asyncio.to_thread(self.store.named_by, hint):
             known = row["provider_document_id"] is not None
             if known and row["artifacts_ready"]:
@@ -156,14 +158,16 @@ class IssueService:
             try:
                 doc = await self.provider.get(*_args(row), hint.document_id)
             except FiscalProviderError as error:
-                if error.code == "not_found":
-                    continue
-                raise
+                if error.code != "not_found":
+                    unread = error
+                continue
             if known:
                 await self._observe(row, doc)
                 return True
             if await self._attach(row, doc):
                 return True
+        if unread is not None:
+            raise unread
         return True
 
     async def _attach(self, row: IssueRow, doc: ProviderDocument) -> bool:

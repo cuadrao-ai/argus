@@ -63,6 +63,9 @@ create unique index business_invoice_issues_one_number_holder
     where not (state='not_sent' and sequence_consumed is false);
 create index business_invoice_issues_by_invoice
     on public.business_invoice_issues (space_id, invoice_id, created_at desc);
+-- A callback names a number, and not always its issuer.
+create index business_invoice_issues_by_number
+    on public.business_invoice_issues (number);
 create index business_invoice_issues_by_actor
     on public.business_invoice_issues ((actor->>'actor_id'));
 create index business_invoice_issues_by_issuer_person

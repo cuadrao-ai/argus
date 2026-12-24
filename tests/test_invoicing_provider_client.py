@@ -207,6 +207,18 @@ async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
 
 
 @pytest.mark.asyncio
+async def test_find_passes_over_a_document_of_another_company():
+    unnamed = {"id": "OTHER", "documentNumber": NUMBER}
+    listed = (200, {"data": [unnamed, answer()]})
+    docs = await FiscalProvider(Script(listed, (404, {}), (200, answer()))).find(
+        BIZ, RNC, "E31", NUMBER
+    )
+    assert [doc.document_id for doc in docs] == [DOC]
+    with pytest.raises(FiscalProviderError, match="transport_uncertain"):
+        await FiscalProvider(Script(listed, (503, {}))).find(BIZ, RNC, "E31", NUMBER)
+
+
+@pytest.mark.asyncio
 async def test_find_does_not_silently_return_incomplete_results():
     transport = Script((200, {"unknown_shape": []}))
     with pytest.raises(FiscalProviderError, match="invalid_provider_response"):

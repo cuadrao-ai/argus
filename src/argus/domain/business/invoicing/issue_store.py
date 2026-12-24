@@ -191,14 +191,14 @@ class IssueStore:
 
     def named_by(self, hint: EmissionHint) -> list[IssueRow]:
         """The attempts a callback can be about: the one that holds the document,
-        else each send of that number whose document is not known."""
+        else every send of that number whose document is not known, newest first."""
         with self._cursor() as db:
             return db.execute(
                 ISSUE + " where i.kind=%(kind)s and i.number=%(number)s"
                 " and (%(issuer)s::text is null or i.issuer=%(issuer)s)"
                 " and (i.provider_document_id=%(document)s or (i.provider_document_id is null"
                 "  and i.state in ('sending','unknown')))"
-                " order by i.provider_document_id nulls last,i.created_at limit 10",
+                " order by i.provider_document_id nulls last,i.created_at desc",
                 {
                     "kind": hint.kind,
                     "number": hint.number,
