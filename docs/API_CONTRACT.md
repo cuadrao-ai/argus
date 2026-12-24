@@ -3702,7 +3702,7 @@ Only an Owner can submit the existing fiscal operation.
 
 | Method and path | Request | Result |
 | --- | --- | --- |
-| `GET /business/customers` | `page`, `page_size`, `search`, `archived` | Business-scoped customer page |
+| `GET /business/customers` | `page`, `page_size`, `search`, `archived` | Business-scoped customer page; each item adds `last_invoice` |
 | `POST /business/customers` | `{data,archived}` plus `Idempotency-Key` | 201 customer; incomplete identity is 422 |
 | `GET /business/customers/{customer_id}` | none | Customer with version and timestamps |
 | `PUT /business/customers/{customer_id}` | `{data,archived,expected_version}` plus `Idempotency-Key` | Versioned customer, including archive/restore |
@@ -3711,6 +3711,19 @@ Only an Owner can submit the existing fiscal operation.
 | `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, exact amounts, field errors and optional operation |
 | `PUT /business/invoices/{invoice_id}` | `{data,expected_version}` plus `Idempotency-Key` | New immutable revision, or 409 with attempted input and current version |
 | `POST /business/invoices/{invoice_id}/prepare` | `{expected_version}` | Same invoice with one immutable existing fiscal operation |
+
+`last_invoice` is the customer's issued invoice with the latest issue date, as
+`{number, issued_on}`, or null when none is issued. It uses the invoice list's
+`issued` stage. Only the list carries it.
+
+A customer save checks each value against its owner: `phone` against the Business
+phone rule, `email` against the shared email rule, and `tax_id` as a 9-digit RNC or
+an 11-digit cédula, with or without dashes. The response holds the saved form:
+`+1 809 555 0142` and digits only. A refusal is 422 `customer_invalid`, with
+`context.field_errors` naming `required`, `email`, `tax_id`, `phone_empty`,
+`phone_length`, `phone_format` or `phone_region` per field. A value equal to the
+stored one is never refused, so a customer saved before a rule keeps saving. An
+invoice draft also accepts a `tax_id` with dashes, and preparation sends its digits.
 
 Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring

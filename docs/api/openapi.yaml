@@ -12510,11 +12510,22 @@ components:
           default: ''
       additionalProperties: false
       type: object
+    CustomerLastInvoice:
+      properties:
+        number:
+          type: string
+        issued_on:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - number
+      - issued_on
     CustomerPage:
       properties:
         items:
           items:
-            $ref: '#/components/schemas/Customer'
+            $ref: '#/components/schemas/ListedCustomer'
           type: array
         total:
           type: integer
@@ -16023,6 +16034,41 @@ components:
       - disclosure
       - disclosure_token
       - linked
+    ListedCustomer:
+      properties:
+        id:
+          type: string
+          format: uuid
+        business_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        data:
+          $ref: '#/components/schemas/CustomerInput'
+        archived:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_invoice:
+          anyOf:
+          - $ref: '#/components/schemas/CustomerLastInvoice'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - business_id
+      - version
+      - data
+      - archived
+      - created_at
+      - updated_at
+      - last_invoice
     ListoApproval:
       properties:
         draft_id:

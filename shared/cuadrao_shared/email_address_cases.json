@@ -1,0 +1,11 @@
+{
+ "ana@tienda.do": true,
+ "ana.perez+facturas@correo.tienda.do": true,
+ "ana@tienda": false,
+ "ana": false,
+ "ana@@tienda.do": false,
+ "a na@tienda.do": false,
+ "ana,luis@tienda.do": false,
+ "ana@tienda.do,": false,
+ "ana@tienda.do;": false
+}

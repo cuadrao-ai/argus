@@ -13,6 +13,7 @@ from argus.domain.business.authority import ActionError, authorize
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.invoicing import (
     Customer,
+    CustomerInput,
     CustomerWrite,
     Invoice,
     InvoiceAmounts,
@@ -22,7 +23,7 @@ from argus.domain.business.contracts.invoicing import (
 from argus.domain.business.fiscal_sandbox.contracts import digest
 from argus.domain.business.fiscal_sandbox.store import Store as FiscalStore
 
-from .validation import amounts, customer_errors, draft_errors, fiscal_blockers
+from .validation import amounts, customer_to_save, draft_errors, fiscal_blockers
 
 
 class InvoiceError(ActionError):
@@ -89,15 +90,19 @@ class Store:
 
     @staticmethod
     def customer_view(row: dict) -> Customer:
-        return Customer(
-            id=row["id"],
-            business_id=row["space_id"],
-            version=row["version"],
-            data=row["data"],
-            archived=row["archived"],
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
-        )
+        return Customer(**Store.customer_fields(row))
+
+    @staticmethod
+    def customer_fields(row: dict) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "business_id": row["space_id"],
+            "version": row["version"],
+            "data": row["data"],
+            "archived": row["archived"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
 
     @staticmethod
     def customer_row(
@@ -133,36 +138,40 @@ class Store:
             replay = self.replay(db, actor.space_id, key, request)
             if replay:
                 return Customer.model_validate(replay)
-            errors = customer_errors(body.data)
+            stored = None
+            if customer_id is not None:
+                stored = db.execute(
+                    "select * from public.business_customers where id=%s and space_id=%s for update",
+                    (customer_id, actor.space_id),
+                ).fetchone()
+                if not stored:
+                    raise ActionError("not_found", "business_record_not_found")
+                self.check_version(
+                    stored, body.expected_version, body.model_dump(mode="json")
+                )
+            data, errors = customer_to_save(
+                body.data, CustomerInput(**stored["data"]) if stored else None
+            )
             if errors:
                 raise InvoiceError(
                     "invalid_input", "customer_invalid", field_errors=errors
                 )
-            if customer_id is None:
+            if stored is None:
                 if body.expected_version is not None:
                     raise ActionError("invalid_input", "invoice_version_invalid")
                 row = db.execute(
                     "insert into public.business_customers(space_id,data,archived) values(%s,%s,%s) returning *",
                     (
                         actor.space_id,
-                        Jsonb(body.data.model_dump(mode="json")),
+                        Jsonb(data.model_dump(mode="json")),
                         body.archived,
                     ),
                 ).fetchone()
             else:
                 row = db.execute(
-                    "select * from public.business_customers where id=%s and space_id=%s for update",
-                    (customer_id, actor.space_id),
-                ).fetchone()
-                if not row:
-                    raise ActionError("not_found", "business_record_not_found")
-                self.check_version(
-                    row, body.expected_version, body.model_dump(mode="json")
-                )
-                row = db.execute(
                     "update public.business_customers set version=version+1,data=%s,archived=%s,updated_at=clock_timestamp() where id=%s returning *",
                     (
-                        Jsonb(body.data.model_dump(mode="json")),
+                        Jsonb(data.model_dump(mode="json")),
                         body.archived,
                         customer_id,
                     ),

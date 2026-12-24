@@ -28,10 +28,10 @@ export function taxpayerIdText(saved: string): string {
 
 /** One column a list offers. `label_key` is a locale path; `families` are the tabs that draw it. */
 export type LayoutColumn = { key: string; label_key: string; families: readonly string[] };
-/** The columns a list offers and the person's layout of them. Registros and Bandeja both keep this shape, so one menu and one rule serve both. */
-export type ColumnLayout<C extends LayoutColumn = LayoutColumn> = { columns: readonly C[]; order: string[]; hidden: string[]; density: Density };
+/** The columns a list offers and the person's layout of them. Registros and Bandeja both keep this shape, so one menu and one rule serve both. A list with one row height keeps no density, and its menu offers none. */
+export type ColumnLayout<C extends LayoutColumn = LayoutColumn> = { columns: readonly C[]; order: string[]; hidden: string[]; density?: Density };
 /** The server's offered columns and the person's layout, in server keys. */
-export type RecordsViewPreferences = ColumnLayout<ReportColumn> & { sort: RecordsSort };
+export type RecordsViewPreferences = ColumnLayout<ReportColumn> & { density: Density; sort: RecordsSort };
 export type RecordsTableColumn = ReportColumn & { width: number | null; align: "left" | "right"; pin?: "left" | "right" };
 
 /** The offered columns in the person's order, each shown unless the layout hides it. */

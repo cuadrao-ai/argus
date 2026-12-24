@@ -7,13 +7,9 @@ import { getChosenGrant, subscribeChosenGrant } from "./business-grant";
 
 const uuid = z.string().uuid();
 const text = (max: number) => z.string().max(max);
-export const customerInputSchema = z.strictObject({ name: text(200), email: text(emailAddress.max_length), tax_id: text(32), address: text(500), phone: text(40), notes: text(500) });
-export const customerInputLimits = {
-  name: customerInputSchema.shape.name.maxLength ?? undefined,
-  email: customerInputSchema.shape.email.maxLength ?? undefined,
-  taxId: customerInputSchema.shape.tax_id.maxLength ?? undefined,
-  address: customerInputSchema.shape.address.maxLength ?? undefined,
-} as const;
+/** The server's lengths for a customer, by form field. */
+export const customerInputLimits = { name: 200, email: emailAddress.max_length, taxId: 32, address: 500, phone: 40 } as const;
+export const customerInputSchema = z.strictObject({ name: text(customerInputLimits.name), email: text(customerInputLimits.email), tax_id: text(customerInputLimits.taxId), address: text(customerInputLimits.address), phone: text(customerInputLimits.phone), notes: text(500) });
 const itemSchema = z.strictObject({ id: text(80).min(1), description: text(160), quantity: text(32), price: text(32), tax: text(32), discount: text(32), classification: z.enum(["goods", "services"]).nullable(), tax_treatment: z.enum(["taxable", "exempt"]).nullable() });
 export const invoiceDraftSchema = z.strictObject({
   customer_id: uuid.nullable(), customer_input: customerInputSchema,
@@ -35,11 +31,13 @@ function invoiceIdentity(value: SavedInvoice): SavedInvoice {
   return value;
 }
 const pagination = { total: z.number().int().nonnegative(), page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]) };
-const customerPageSchema = z.object({ items: z.array(customerSchema), ...pagination });
+const listedCustomerSchema = customerSchema.extend({ last_invoice: z.object({ number: z.string(), issued_on: text(10) }).nullable().default(null) });
+const customerPageSchema = z.object({ items: z.array(listedCustomerSchema), ...pagination });
 const invoicePageSchema = z.object({ items: z.array(invoiceSchema), ...pagination, stage_counts: z.record(z.string(), z.number().int().nonnegative()), summaries: z.array(z.object({ currency: z.enum(["DOP", "USD", "EUR"]), billed: amount, collected: z.null(), outstanding: z.null() })), query_version: z.string(), issuance_available: z.boolean().default(false) });
 export type InvoiceDraft = z.infer<typeof invoiceDraftSchema>;
 export type SavedInvoice = z.infer<typeof invoiceSchema>;
 export type SavedCustomer = z.infer<typeof customerSchema>;
+export type ListedCustomer = z.infer<typeof listedCustomerSchema>;
 export type CustomerInput = z.infer<typeof customerInputSchema>;
 export type FiscalOperation = z.infer<typeof operationSchema>;
 export type InvoiceScope = Readonly<{ userId: string; businessId: string; grantId: string | null }>;

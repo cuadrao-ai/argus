@@ -7,7 +7,12 @@ from uuid import UUID
 from pydantic import BeforeValidator, Field
 
 from argus.domain.business.contracts.authority import TrustedActor
-from argus.domain.business.contracts.invoicing import CustomerPage, InvoicePage, Strict
+from argus.domain.business.contracts.invoicing import (
+    CustomerPage,
+    InvoicePage,
+    ListedCustomer,
+    Strict,
+)
 
 from .store import Store
 
@@ -34,22 +39,27 @@ class Query(CustomerQuery):
     sort: Literal["newest", "oldest"] = "newest"
 
 
-_BASE = """
-with base as (
- select i.*,r.data,r.amounts,o.number,
-   case when o.id is null then 'draft'
+_STAGE = """case when o.id is null then 'draft'
         when exists(select 1 from public.business_fiscal_observations e where e.operation_id=o.id
           and (e.source='conflict' or (e.evidence->>'legal'<>'unreported' and e.evidence->>'legal'<>legal.value))) then 'uncertain'
         when legal.value in ('ACCEPTED','ACCEPTED_WITH_OBSERVATIONS') then 'issued'
         when legal.value='REJECTED' then 'rejected'
         when o.contact_token is not null and o.provider_id is null then 'uncertain'
-        else 'processing' end as stage,
-   coalesce((select max(e.id) from public.business_fiscal_observations e where e.operation_id=o.id),0) as evidence_version
- from public.business_invoices i
+        else 'processing' end"""
+
+# Each invoice with its current revision, its operation and its first legal answer.
+_CURRENT = """public.business_invoices i
  join public.business_invoice_revisions r on r.invoice_id=i.id and r.version=i.version
  left join public.business_fiscal_operations o on o.id=i.operation_id
  left join lateral (select e.evidence->>'legal' as value from public.business_fiscal_observations e
-   where e.operation_id=o.id and e.evidence->>'legal'<>'unreported' order by e.id limit 1) legal on true
+   where e.operation_id=o.id and e.evidence->>'legal'<>'unreported' order by e.id limit 1) legal on true"""
+
+_BASE = f"""
+with base as (
+ select i.*,r.data,r.amounts,o.number,
+   {_STAGE} as stage,
+   coalesce((select max(e.id) from public.business_fiscal_observations e where e.operation_id=o.id),0) as evidence_version
+ from {_CURRENT}
  where i.space_id=%s
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'>=%s))
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'<=%s))
@@ -113,6 +123,16 @@ def invoices(
         )
 
 
+# One lookup per customer on the page; business_invoice_revisions_customer_issued_idx reads the newest first.
+# A bare "stage = 'issued'" is estimated at 0.5%, so Postgres would read every invoice instead of stopping at one.
+_LAST_INVOICE = f""" left join lateral (
+ select jsonb_build_object('number',o.number,'issued_on',r.data->>'issued_on') as last_invoice
+ from {_CURRENT}
+ where r.customer_id=page.id and i.space_id=page.space_id and coalesce({_STAGE}='issued',false)
+ order by r.data->>'issued_on' desc,o.number desc limit 1
+) last on true"""
+
+
 def customers(
     store: Store,
     actor: TrustedActor,
@@ -125,11 +145,21 @@ def customers(
         args = (actor.space_id, archived, query.search, query.search)
         total = db.execute("select count(*) as n" + where, args).fetchone()["n"]
         rows = db.execute(
-            "select *" + where + " order by lower(data->>'name'),id limit %s offset %s",
+            "with page as materialized (select *"
+            + where
+            + " order by lower(data->>'name'),id limit %s offset %s)"
+            + " select page.*,last.last_invoice from page"
+            + _LAST_INVOICE
+            + " order by lower(page.data->>'name'),page.id",
             (*args, query.page_size, (query.page - 1) * query.page_size),
         ).fetchall()
         return CustomerPage(
-            items=tuple(store.customer_view(row) for row in rows),
+            items=tuple(
+                ListedCustomer(
+                    **store.customer_fields(row), last_invoice=row["last_invoice"]
+                )
+                for row in rows
+            ),
             total=total,
             page=query.page,
             page_size=query.page_size,
