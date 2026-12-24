@@ -71,6 +71,10 @@ async def lifespan(app: FastAPI):
         from argus.api.fiscal_operations import start_fiscal, stop_fiscal
 
         start_fiscal(app)
+        from argus.api.invoice_issuance import start_issuance, stop_issuance
+
+        resources.callback(stop_issuance, app)
+        start_issuance(app)
         from argus.api.profile_images import start_profile_images, stop_profile_images
 
         start_profile_images(app)

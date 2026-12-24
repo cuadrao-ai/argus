@@ -59,6 +59,7 @@ FAMILIES = {
     "conversation_read_states": "conversation_id=any(%(conversations)s::uuid[])",
     "business_fiscal_operations": "space_id=%(s)s",
     "business_fiscal_observations": "space_id=%(s)s",
+    "business_invoice_issues": "space_id=%(s)s",
     "business_sources": "space_id=%(s)s",
     "business_draft_revisions": "space_id=%(s)s",
     "business_draft_sources": "space_id=%(s)s",
@@ -181,6 +182,13 @@ PERSON_COLUMNS = {
             "issuer_id": Heir.ALIAS,
             "revoked_by": Heir.ALIAS,
         }
+    ),
+    "business_invoice_issues": PersonColumns(
+        {},
+        texts=(
+            f"t.actor->>'actor_id'={_PERSON_TEXT}",
+            f"t.actor->>'issuer_id'={_PERSON_TEXT}",
+        ),
     ),
     "business_close_mail_outbox": PersonColumns(
         {"owner_id": Heir.ROW_REMOVED, "recipient_id": Heir.ROW_REMOVED}

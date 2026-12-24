@@ -28,12 +28,15 @@ from argus.domain.business.custody_graph import (
     retained_dependencies,
 )
 from psycopg.errors import LockNotAvailable
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from tests import test_business_actions_postgres as actions_fixture
 from tests import test_business_custody_graph_postgres as graph
 from tests import test_financial_accounts_postgres as shared
 from tests.account_deletion_census import sweep
+from tests.invoice_issuance_support import Desk, set_up_issuer
+from tests.tax_id_support import business_rnc
 from tests.test_business_spaces_migration_postgres import connection, owned_space
 
 users = graph.users
@@ -151,6 +154,28 @@ def _seed_unread_upload(db, custody, people):
     )
 
 
+def _seed_sent_invoice(custody, people):
+    """The accountant sent it, under a grant that the creator gave."""
+
+    desk = Desk(
+        custody["pool"],
+        business_rnc(),
+        uuid4().hex,
+        *(
+            TrustedActor(
+                actor_id=person, space_id=UUID(custody["space"]), actor_kind="member"
+            )
+            for person in (custody["old"], people["accountant"])
+        ),
+    )
+    with (
+        desk.pool.connection() as connected,
+        connected.cursor(row_factory=dict_row) as db,
+    ):
+        set_up_issuer(db, custody["space"], desk.issuer, desk.company)
+    assert desk.claim(desk.save(), desk.other)
+
+
 def _seed_removed_member(db, custody, people):
     """Someone who worked in the Business and was then removed."""
 
@@ -249,6 +274,7 @@ def world(custody):
             _seed_unread_upload(db, custody, people)
             _seed_removed_member(db, custody, people)
             db.commit()
+            _seed_sent_invoice(custody, people)
             yield {
                 "people": {**people, "creator": custody["old"]},
                 "worked_in": custody["space"],
@@ -258,6 +284,11 @@ def world(custody):
             }
         finally:
             db.rollback()
+            # The Business outlives these people, and a sent invoice keeps its sender.
+            db.execute(
+                "delete from public.business_invoice_issues where space_id=%s",
+                (custody["space"],),
+            )
             shared._delete_users(db, people)
 
 

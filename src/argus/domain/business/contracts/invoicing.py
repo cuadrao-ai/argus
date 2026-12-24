@@ -7,6 +7,10 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from argus.domain.business.accepted_dates import DueDate, PastBusinessDate
+from argus.domain.business.contracts.invoice_issuance import (
+    InvoiceAttempt,
+    InvoiceIssuance,
+)
 from argus.domain.business.fiscal_sandbox.contracts import FiscalOperation, Strict
 from argus.domain.email_address import MAX_EMAIL_LENGTH
 
@@ -120,7 +124,7 @@ class InvoiceAmounts(Strict):
     total: str
 
 
-class Invoice(Strict):
+class ListedInvoice(Strict):
     id: UUID
     business_id: UUID
     version: int
@@ -131,12 +135,17 @@ class Invoice(Strict):
     fiscal_blockers: list[Literal["foreign_currency_pending_rate"]] = []
     amounts: InvoiceAmounts | None
     operation: FiscalOperation | None = None
+    issuance: InvoiceAttempt | None = None
     payment_state: Literal["unknown"] = "unknown"
     paid_amount: None = None
     outstanding_amount: None = None
     delivery_state: Literal["not_sent"] = "not_sent"
     created_at: datetime
     updated_at: datetime
+
+
+class Invoice(ListedInvoice):
+    issuance: InvoiceIssuance | None = None
 
 
 class InvoiceSummary(Strict):
@@ -147,7 +156,7 @@ class InvoiceSummary(Strict):
 
 
 class InvoicePage(Strict):
-    items: tuple[Invoice, ...]
+    items: tuple[ListedInvoice, ...]
     total: int
     page: int
     page_size: Literal[25, 50, 100]
