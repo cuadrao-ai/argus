@@ -1129,7 +1129,9 @@ top right is who you are.
   every move ends at rest. At rest the icons are Phosphor's, pixel for pixel.
   Nothing plays on first paint or while the rail opens or closes. Reduced
   motion swaps the weight at once and moves nothing. The rail and the phone tabs share one owner:
-  `components/business-app/nav-glyphs.tsx` and its stylesheet.
+  `components/business-app/nav-glyphs.tsx` and its stylesheet. Which screens exist, their order and their
+  number key live in `components/business-app/business-screens.ts`, for the rail, the phone tabs and the
+  shortcuts. Phone tabs: Inicio, Bandeja, Registros, and Facturación while the server offers it, in even widths.
 - **Top bar:** spans the one canvas. From the tablet stop up, Inicio shows the
   current localized date in small muted uppercase above the welcome greeting on
   the left, using the existing display font. Its search field sits near the right,
@@ -2803,6 +2805,11 @@ Pagination sits outside the table card: result count left, page-size picker cent
 and bounded page navigation right. Match Registros spacing, labels and focus targets.
 These shared patterns do not imply all Records features are already implemented in
 Facturación. Saved views, exports and request recovery need their own contracts.
+
+One question guards typed work in Facturación (`useLeaveQuestion`): a customer, a
+payment, a correction or a delivery. The X, the back button, system back, another
+row, another segment and another screen all ask, every time. A save or an untouched
+form never asks. One invoice says its status in the singular; the filters stay plural.
 
 ### Bandeja working direction, 26 October 2026
 

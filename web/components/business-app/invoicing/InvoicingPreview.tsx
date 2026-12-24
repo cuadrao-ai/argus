@@ -5,7 +5,6 @@ import { ArrowDown, BriefcaseBusiness, FilePenLine, Plus, Search, UserPlus, X } 
 import { useTranslation } from "react-i18next";
 import type { RecordsCurrency } from "@/lib/business-reports-api";
 import { currencySymbol } from "@/lib/money-entry";
-import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useBusiness } from "../BusinessWorkspace";
 import { useLendListSearch, useSearchInBar } from "../foundation/list-search";
@@ -20,7 +19,7 @@ import RecordsPaginationControls from "../transacciones/RecordsPaginationControl
 import { INITIAL_PAGINATION, lastValidPage, pageCount, type PaginationState } from "../transacciones/records-pagination";
 import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceEditor from "./InvoiceEditor";
-import InvoiceDossier from "./InvoiceDossier";
+import InvoiceDossier, { type InvoiceDossierView } from "./InvoiceDossier";
 import { invoiceSettlement, invoicePreviewSeed, invoiceReducer, invoiceState, matchesInvoice, newInvoice, validDraft, type InvoiceFilter, type InvoicePreview } from "./invoice-preview-model";
 import CustomersView from "./CustomersView";
 import CustomerActivity, { sampleCustomerRow } from "./CustomerActivity";
@@ -30,6 +29,7 @@ import { SAMPLE_CUSTOMER_COLUMNS, customerColumnLayout } from "./customer-column
 import { blankCustomer, customerReducer, matchesCustomer, seedCustomers, type BusinessCustomer } from "./customer-preview-model";
 import InvoiceListSettings from "./InvoiceListSettings";
 import InvoiceStageTabs from "./InvoiceStageTabs";
+import InvoicingPhoneTitle from "./InvoicingPhoneTitle";
 import InvoiceResultsSummary from "./InvoiceResultsSummary";
 import { summarizeInvoiceResults } from "./invoice-results-summary";
 import WorkspaceEmptyState, { invoiceEmptyKind } from "./WorkspaceEmptyState";
@@ -55,7 +55,6 @@ export default function InvoicingPreview({ currency }: { currency: RecordsCurren
 function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: string; business: string; variant: string; startCurrency: RecordsCurrency }) {
   const { word, locale } = useInvoiceWords();
   const { openPanel } = useBusiness();
-  const { isBelowTablet: phone } = useResponsiveLayout();
   const [invoices, dispatch] = useReducer(invoiceReducer, scope, key => sessionInvoices.get(key)?.invoices ?? invoicePreviewSeed(variant, word("fixture_correction_reason")).map(invoice => ({ ...invoice, items: invoice.items.map(item => ({ ...item, description: word("sample_item") })) })));
   const [customers, dispatchCustomer] = useReducer(customerReducer, scope, key => sessionInvoices.get(key)?.customers ?? seedCustomers(invoices));
   const [schedules, dispatchSchedule] = useReducer(scheduleReducer, scope, key => sessionInvoices.get(key)?.schedules ?? []);
@@ -65,9 +64,10 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
   const [customerQuery, setCustomerQuery] = useState("");
   const [customerStatus, setCustomerStatus] = useState<BusinessCustomer["status"]>("active");
   const [customerLayout, setCustomerLayout] = useState(() => customerColumnLayout(SAMPLE_CUSTOMER_COLUMNS));
-  const customerWork = useLeaveQuestion(() => setCustomerPanel(null));
   const [editing, setEditing] = useState<InvoicePreview | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [invoicePanel, setInvoicePanel] = useState<{ id: string; view: InvoiceDossierView } | null>(null);
+  const selectedId = invoicePanel?.id ?? null;
+  const work = useLeaveQuestion(() => { setCustomerPanel(null); setInvoicePanel(open => open && { ...open, view: "detail" }); });
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<InvoiceFilter>("all");
   const [overdueOnly, setOverdueOnly] = useState(false);
@@ -106,10 +106,11 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
   const customerRows = section === "customers" ? customers.filter(customer => customer.status === customerStatus && matchesCustomer(customer, customerQuery)).sort((a, b) => a.name.localeCompare(b.name, locale)).map(customer => sampleCustomerRow({ customer, invoices, schedules }, word)) : [];
   const countCustomers = (status: BusinessCustomer["status"]) => customers.filter(customer => customer.status === status).length;
   const scheduleSelected = schedulePanel && ("draft" in schedulePanel ? schedulePanel.draft : schedules.find(schedule => schedule.id === schedulePanel.id));
-  const addCustomer = () => customerWork.leave(() => { setSelectedId(null); setCustomerPanel({ draft: blankCustomer(crypto.randomUUID()) }); });
-  const openCustomer = (id: string) => { if (id !== customerTray?.id) customerWork.leave(() => { setSelectedId(null); setCustomerPanel({ id, editing: false }); }); };
+  const addCustomer = () => work.leave(() => { setInvoicePanel(null); setCustomerPanel({ draft: blankCustomer(crypto.randomUUID()) }); });
+  const openCustomer = (id: string) => { if (id !== customerTray?.id) work.leave(() => { setInvoicePanel(null); setCustomerPanel({ id, editing: false }); }); };
+  const openInvoice = (id: string) => { if (id !== selectedId) work.leave(() => { setCustomerPanel(null); setInvoicePanel({ id, view: "detail" }); }); };
   const saveCustomer = (customer: BusinessCustomer) => { dispatchCustomer({ type: "save", customer }); setSection("customers"); setCustomerPanel({ id: customer.id, editing: false }); };
-  const create = () => { setCustomerPanel(null); setSelectedId(null); setEditing(newInvoice(crypto.randomUUID(), `M-${String(invoices.length + 1).padStart(3, "0")}`)); };
+  const create = () => work.leave(() => { setCustomerPanel(null); setInvoicePanel(null); setEditing(newInvoice(crypto.randomUUID(), `M-${String(invoices.length + 1).padStart(3, "0")}`)); });
   const setupCards = [
     { key: "setup_business", icon: BriefcaseBusiness, action: () => openPanel({ kind: "business", tab: "datos" }) },
     { key: "setup_customer", icon: UserPlus, action: addCustomer },
@@ -120,24 +121,24 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
     setSchedulePanel({ draft: { id: crypto.randomUUID(), name: "", customerId: template.customer.id, template: structuredClone(template), frequency: "monthly", anchorDate: businessDay(), status: "active", mode: "draft" } });
   };
   return <section className={styles.workspace} data-testid="invoicing-preview">
-    {phone ? <h2 className="mb-5 font-display text-[26px] font-medium tracking-tight text-black dark:text-white">{word("title")}</h2> : null}
-    <div className={styles.workspaceSwitch}><SegmentedControl label={word("title")} value={section} disabled={!!editing || !!schedulePanel} onChange={value => { if (value !== section) customerWork.leave(() => { setCustomerPanel(null); setSelectedId(null); setSection(value); }); }} segments={[{ key: "invoices", label: word("invoices_tab") }, { key: "customers", label: word("customers_tab") }, { key: "schedules", label: word("schedules_tab") }]} /></div>
+    <InvoicingPhoneTitle />
+    <div className={styles.workspaceSwitch}><SegmentedControl label={word("title")} value={section} disabled={!!editing || !!schedulePanel} onChange={value => { if (value !== section) work.leave(() => { setCustomerPanel(null); setInvoicePanel(null); setSection(value); }); }} segments={[{ key: "invoices", label: word("invoices_tab") }, { key: "customers", label: word("customers_tab") }, { key: "schedules", label: word("schedules_tab") }]} /></div>
     {section === "schedules" ? <SchedulesView panelOpen={!!schedulePanel} schedules={schedules} customers={customers} onCreate={createSchedule} onSelect={id => setSchedulePanel({ id })} onStatus={(id, status) => dispatchSchedule({ type: "status", id, status })} /> : section === "customers" ? <CustomersView rows={customerRows} query={customerQuery} onQuery={setCustomerQuery} status={customerStatus} onStatus={setCustomerStatus} counts={{ active: countCustomers("active"), archived: countCustomers("archived") }} layout={customerLayout} onLayout={setCustomerLayout} onRestoreLayout={() => setCustomerLayout(customerColumnLayout(SAMPLE_CUSTOMER_COLUMNS))} selectedId={customerTray?.id ?? null} onSelect={openCustomer} onAdd={addCustomer} /> : <>
     <InvoiceStageTabs value={filter} invoices={listed} onChange={choose} />
     <div role="tabpanel" id="invoice-stage-results" aria-labelledby={`invoice-stage-${filter}`} tabIndex={0}>
     {invoices.length ? <>
-    <div className={styles.toolbar}>
+    <div className={`${styles.toolbar} ${styles.listToolbar}`}>
       {searchInBar ? null : <label className={styles.search}><Search size={17} aria-hidden="true" /><input ref={search} type="search" value={query} placeholder={word("search")} aria-label={word("search")} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>}
       <RecordsDatePreview period={period} value={period} onChange={value => { setPeriod(value); setPage(1); }} />
       <RecordsCurrencyPicker value={currency} onChange={value => { setCurrency(value); setPage(1); }} />
-      <button className={`${primaryButtonClass} ${styles.create}`} aria-label={word("create")} onClick={create}><Plus size={18} /><span>{word("create")}</span></button>
+      <span className={styles.toolbarEnd}><button className={primaryButtonClass} onClick={create}><Plus size={18} />{word("create")}</button></span>
       <InvoiceListSettings density={density} onDensity={setDensity} sort={sort} sorts={["newest", "oldest", "customer"]} onSort={value => { setSort(value); setPage(1); }} />
     </div>
     {filter === "outstanding" ? <div className={styles.chips}><button aria-pressed={overdueOnly} onClick={() => { setOverdueOnly(!overdueOnly); setPage(1); }}>{word("overdue")} <span>{listed.filter(invoice => matchesInvoice(invoice, "overdue")).length}</span>{overdueOnly ? <X size={14} aria-hidden="true" /> : null}</button></div> : null}
     {filter === "all" ? <InvoiceResultsSummary key={summary.currencies.map(group => group.currency).join(",")} currencies={summary.currencies} /> : null}
     <div className={styles.tableFrame} data-density={density} style={{ "--row-height": `${DENSITY_ROW_PX[density]}px` } as CSSProperties}>
-      <table className={styles.table}><thead><tr><th>{word("invoice")}</th><th><button onClick={() => { setSort("customer"); setPage(1); }}>{word("customer")}{sort === "customer" ? <ArrowDown size={13} /> : null}</button></th><th><button onClick={() => { setSort(sort === "newest" ? "oldest" : "newest"); setPage(1); }}>{word("issue_date")}{sort !== "customer" ? <ArrowDown size={13} className={sort === "oldest" ? "rotate-180" : ""} /> : null}</button></th><th>{word("due_date")}</th><th>{word("currency")}</th><th className={styles.numeric}>{word("document_total")}</th><th className={styles.numeric}>{word("balance")}</th><th>{word("status")}</th></tr></thead><tbody>{rows.map(invoice => { const amount = invoiceSettlement(invoice); return <tr key={invoice.id} data-selected={selectedId === invoice.id} tabIndex={-1} onClick={() => setSelectedId(invoice.id)} onKeyDown={event => { if (event.key === "Enter" && event.target === event.currentTarget) setSelectedId(invoice.id); }}><td><button className={styles.rowLink} onClick={() => setSelectedId(invoice.id)}>{invoice.reference}</button></td><td title={invoice.customer.name}>{invoice.customer.name || "-"}</td><td><InvoiceDate date={invoice.issuedOn} /></td><td><InvoiceDate date={invoice.dueOn} /></td><td>{currencySymbol(invoice.currency)}</td><td className={styles.numeric}>{amount ? <InvoiceMoney numberOnly amount={amount.total} currency={invoice.currency} /> : "-"}</td><td className={styles.numeric}>{invoice.issuance === "issued" && amount ? <InvoiceMoney numberOnly amount={amount.balance} currency={invoice.currency} /> : "-"}</td><td><span className={styles.badge} data-state={invoiceState(invoice)}>{word(`state_${invoiceState(invoice)}`)}</span></td></tr>; })}</tbody></table>
-      <div className={styles.phoneList}>{rows.map(invoice => { const amount = invoiceSettlement(invoice); return <button key={invoice.id} onClick={() => setSelectedId(invoice.id)}><strong>{invoice.customer.name || word("customer_placeholder")}</strong><span>{amount ? <InvoiceMoney amount={amount.total} currency={invoice.currency} /> : "-"}</span><span><span className={styles.badge} data-state={invoiceState(invoice)}>{word(`state_${invoiceState(invoice)}`)}</span></span><small>{word("due_short")} <InvoiceDate date={invoice.dueOn} /></small></button>; })}</div>
+      <table className={styles.table}><thead><tr><th>{word("invoice")}</th><th><button onClick={() => { setSort("customer"); setPage(1); }}>{word("customer")}{sort === "customer" ? <ArrowDown size={13} /> : null}</button></th><th><button onClick={() => { setSort(sort === "newest" ? "oldest" : "newest"); setPage(1); }}>{word("issue_date")}{sort !== "customer" ? <ArrowDown size={13} className={sort === "oldest" ? "rotate-180" : ""} /> : null}</button></th><th>{word("due_date")}</th><th>{word("currency")}</th><th className={styles.numeric}>{word("document_total")}</th><th className={styles.numeric}>{word("balance")}</th><th>{word("status")}</th></tr></thead><tbody>{rows.map(invoice => { const amount = invoiceSettlement(invoice); return <tr key={invoice.id} data-selected={selectedId === invoice.id} tabIndex={-1} onClick={() => openInvoice(invoice.id)} onKeyDown={event => { if (event.key === "Enter" && event.target === event.currentTarget) openInvoice(invoice.id); }}><td><button className={styles.rowLink} onClick={() => openInvoice(invoice.id)}>{invoice.reference}</button></td><td title={invoice.customer.name}>{invoice.customer.name || "-"}</td><td><InvoiceDate date={invoice.issuedOn} /></td><td><InvoiceDate date={invoice.dueOn} /></td><td>{currencySymbol(invoice.currency)}</td><td className={styles.numeric}>{amount ? <InvoiceMoney numberOnly amount={amount.total} currency={invoice.currency} /> : "-"}</td><td className={styles.numeric}>{invoice.issuance === "issued" && amount ? <InvoiceMoney numberOnly amount={amount.balance} currency={invoice.currency} /> : "-"}</td><td><span className={styles.badge} data-state={invoiceState(invoice)}>{word(`state_${invoiceState(invoice)}`)}</span></td></tr>; })}</tbody></table>
+      <div className={styles.phoneList}>{rows.map(invoice => { const amount = invoiceSettlement(invoice); return <button key={invoice.id} onClick={() => openInvoice(invoice.id)}><strong>{invoice.customer.name || word("customer_placeholder")}</strong><span>{amount ? <InvoiceMoney amount={amount.total} currency={invoice.currency} /> : "-"}</span><span><span className={styles.badge} data-state={invoiceState(invoice)}>{word(`state_${invoiceState(invoice)}`)}</span></span><small>{word("due_short")} <InvoiceDate date={invoice.dueOn} /></small></button>; })}</div>
       {!rows.length ? <WorkspaceEmptyState compact art="invoice" title={word(emptyKind === "stage" ? `empty_stage_${filter}` : "no_results")} description={word(emptyKind === "stage" ? `empty_stage_${filter}_help` : "no_results_help")} action={emptyKind === "filtered" && (query || overdueOnly || currency !== startCurrency || period.key !== "all") ? <button className={quietButtonClass} onClick={() => { setQuery(""); setCurrency(startCurrency); setOverdueOnly(false); setPage(1); setPeriod(periodRange("all")); }}>{word("clear_filters")}</button> : undefined} /> : null}
     </div>
       <RecordsPaginationControls count={results.length} page={shownPage} pages={pages} pageSize={size} rangeLabel={word("result_count", { from: results.length ? (shownPage - 1) * size + 1 : 0, to: Math.min(shownPage * size, results.length), count: results.length })} onPageChange={setPage} onPageSizeChange={value => { setSize(value); setPage(1); }} label={word("pages")} pageSizeLabel={word("page_size")} />
@@ -153,13 +154,13 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
     </>}
     </div>
     </>}
-    {customerPanel && "draft" in customerPanel ? <CustomerDialog initial={customerPanel.draft} onDirty={customerWork.setDirty} onSave={saveCustomer} onClose={() => customerWork.leave(() => setCustomerPanel(null))} /> : null}
-    {customerSelected && customerTray ? <CustomerTray key={customerSelected.id} customer={customerSelected} editing={customerTray.editing} onEditing={editing => customerWork.leave(() => setCustomerPanel({ id: customerSelected.id, editing }))} onDirty={customerWork.setDirty} onSave={saveCustomer} onStatus={status => dispatchCustomer({ type: "status", id: customerSelected.id, status })} onClose={() => customerWork.leave(() => setCustomerPanel(null))}>
-      <CustomerActivity customer={customerSelected} invoices={invoices} schedules={schedules} onSchedule={id => { setCustomerPanel(null); setSection("schedules"); setSchedulePanel({ id }); }} onInvoice={id => { setCustomerPanel(null); setSelectedId(id); }} />
+    {customerPanel && "draft" in customerPanel ? <CustomerDialog initial={customerPanel.draft} onDirty={work.setDirty} onSave={saveCustomer} onClose={() => work.leave(() => setCustomerPanel(null))} /> : null}
+    {customerSelected && customerTray ? <CustomerTray key={customerSelected.id} customer={customerSelected} editing={customerTray.editing} onEditing={editing => work.leave(() => setCustomerPanel({ id: customerSelected.id, editing }))} onDirty={work.setDirty} onSave={saveCustomer} onStatus={status => dispatchCustomer({ type: "status", id: customerSelected.id, status })} onClose={() => work.leave(() => setCustomerPanel(null))}>
+      <CustomerActivity customer={customerSelected} invoices={invoices} schedules={schedules} onSchedule={id => { setCustomerPanel(null); setSection("schedules"); setSchedulePanel({ id }); }} onInvoice={openInvoice} />
     </CustomerTray> : null}
-    {customerWork.question}
+    {work.question}
     {scheduleSelected ? <ScheduleDossier key={scheduleSelected.id} initial={scheduleSelected} isNew={!!schedulePanel && "draft" in schedulePanel} customers={customers} invoices={invoices} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} onClose={() => setSchedulePanel(null)} onSave={schedule => { dispatchSchedule({ type: "save", schedule }); setSchedulePanel(null); }} /> : null}
-    {editing ? <InvoiceEditor initial={editing} customers={customers} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} business={business} onClose={() => setEditing(null)} onSave={invoice => { dispatch({ type: "save", invoice }); setEditing(null); setSelectedId(invoice.id); }} /> : null}
-    {selected ? <InvoiceDossier key={selected.id} invoice={selected} business={business} dispatch={dispatch} onClose={() => setSelectedId(null)} onEdit={() => { setEditing(selected); setSelectedId(null); }} /> : null}
+    {editing ? <InvoiceEditor initial={editing} customers={customers} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} business={business} onClose={() => setEditing(null)} onSave={invoice => { dispatch({ type: "save", invoice }); setEditing(null); setInvoicePanel({ id: invoice.id, view: "detail" }); }} /> : null}
+    {selected && invoicePanel ? <InvoiceDossier key={selected.id} invoice={selected} business={business} view={invoicePanel.view} onView={view => setInvoicePanel({ id: selected.id, view })} onDirty={work.setDirty} leave={work.leave} dispatch={dispatch} onClose={() => setInvoicePanel(null)} onEdit={() => { setEditing(selected); setInvoicePanel(null); }} /> : null}
   </section>;
 }

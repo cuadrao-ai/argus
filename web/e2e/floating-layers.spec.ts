@@ -238,6 +238,54 @@ test("the question over a typed customer takes the pointer, from the dialog and 
   await expectTopLayer(question);
 });
 
+test("system back over typed work asks every time, and closes a sheet opened again after its X", async ({ page }) => {
+  await openCustomers(page);
+  const question = page.getByRole("alertdialog", { name: "¿Descartar los cambios?" });
+  const name = page.getByRole("textbox", { name: "Nombre del cliente" });
+  const add = page.getByRole("button", { name: "Agregar cliente", exact: true });
+  const x = page.getByRole("dialog", { name: "Agregar cliente" }).getByRole("button", { name: "Cerrar", exact: true });
+  await add.click();
+  await name.fill("Cliente sin guardar");
+  for (let press = 1; press <= 3; press++) {
+    await page.evaluate(() => history.back());
+    await expectTopLayer(question);
+    await question.getByRole("button", { name: "Seguir editando" }).click();
+    await expect(question).toBeHidden();
+    await expect(name).toHaveValue("Cliente sin guardar");
+  }
+  await page.evaluate(() => history.back());
+  await question.getByRole("button", { name: "Descartar cambios" }).click();
+  await expect(name).toBeHidden();
+
+  for (const rest of [0, 500]) {
+    await add.click();
+    await expect(name).toBeVisible();
+    await x.click();
+    await expect(name).toBeHidden();
+    await page.waitForTimeout(rest);
+    await add.click();
+    await expect(name).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(name).toBeHidden();
+  }
+  await expect(page).toHaveURL(/view=invoicing/);
+});
+
+test("a phone shows three even tabs, and a fourth for Facturación only when the server offers it", async ({ page }) => {
+  test.skip(test.info().project.name !== "phone", "the tabs belong to a phone");
+  const tabs = page.getByTestId("business-bottom-tabs").getByRole("button");
+  const measure = () => tabs.evaluateAll((nodes) => nodes.map((node) => { const box = node.getBoundingClientRect(); return { width: Math.round(box.width), height: Math.round(box.height), lines: Math.round(node.lastElementChild!.getBoundingClientRect().height / 16) }; }));
+  await installReceiptBusiness(page);
+  await page.goto("/biz");
+  await expect(tabs).toHaveText([/Inicio$/, /Bandeja$/, /Registros$/]);
+  expect(await measure()).toEqual(Array(3).fill({ width: 125, height: 64, lines: 1 }));
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await openCustomers(page);
+  await expect(tabs).toHaveText([/Inicio$/, /Bandeja$/, /Registros$/, /Facturación$/]);
+  await expect(tabs.nth(3)).toHaveAttribute("aria-current", "page");
+  expect(await measure()).toEqual(Array(4).fill({ width: 94, height: 64, lines: 1 }));
+});
+
 test("a wrong type opens Más on its Venta row", async ({ page }) => {
   await open(page, dossierFixtureIds.ready, { override: whose(dossierFixtureIds.ready, "looks_like_sale", { field: "document_type" }) });
   await page.getByTestId("dossier-reason").press("Enter");
