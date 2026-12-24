@@ -682,6 +682,7 @@ test("Personal invitation evidence matrix", async ({ browser, baseURL }) => {
       await capture("sending");
       releaseSend(); sendGate = null;
       await expect(invitationContent(page).getByTestId("referral-sent-count")).toHaveText("2");
+      await expect(page.getByText("Invitación enviada a new-person@example.test.", { exact: true })).toBeVisible();
       await capture("sent");
       await invitationContent(page).getByRole("button", { name: "Historial de invitaciones" }).click();
       await expect(invitationContent(page).getByText("negocio@example.test")).toBeVisible();
