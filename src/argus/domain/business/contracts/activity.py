@@ -70,6 +70,11 @@ ActivityAction = Literal[
     "receipt_reading_enabled",
     "receipt_reading_disabled",
     "expire_document",
+    "invoice_setup_saved",
+    "invoice_certificate_saved",
+    "invoice_range_added",
+    "invoice_sent",
+    "invoice_accepted",
     "other",
 ]
 ObjectKind = Literal["draft", "receipt", "grant", "invite"]

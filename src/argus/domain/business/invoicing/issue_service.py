@@ -1,0 +1,257 @@
+"""Send once, then settle anything uncertain by reading, never by sending again."""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
+
+import segno
+from lxml import etree
+
+from argus.domain.business.contracts.authority import TrustedActor
+from argus.domain.business.contracts.invoice_issuance import (
+    InvoiceIssue,
+    PrintVerification,
+)
+from argus.domain.business.contracts.invoicing import Invoice
+from argus.domain.ingestion.documents.ecf_checks import read_ecf
+
+from .artifacts import verify_pdf, verify_xml
+from .issuance_policy import ACCEPTED, CLOSED, TEMPORARY_REFUSAL
+from .issue_store import ANSWER_TIME, IssueRow, IssueStore
+from .provider_client import (
+    FiscalProvider,
+    FiscalProviderError,
+    ProviderDocument,
+    emission_hint,
+)
+from .store import Store
+
+_LEGAL_ACCEPTED = frozenset({"ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS"})
+
+
+@dataclass(frozen=True)
+class ArtifactIdentity:
+    issuer: str
+    number: str
+    payload: dict[str, Any]
+
+
+def _identity(row: IssueRow) -> ArtifactIdentity:
+    return ArtifactIdentity(row["issuer"], row["number"], row["payload"])
+
+
+def _verification(doc: ProviderDocument) -> PrintVerification | None:
+    if not (doc.security_code and doc.qr_url and doc.signed_at):
+        return None
+    return PrintVerification(
+        qr_url=doc.qr_url,
+        qr_data_url=segno.make_qr(doc.qr_url).png_data_uri(scale=6),
+        security_code=doc.security_code,
+        signed_on=doc.signed_at.isoformat(),
+    )
+
+
+def _args(row: IssueRow) -> tuple[str, str, str, str]:
+    return row["company_id"], row["issuer"], row["kind"], row["number"]
+
+
+def _accepted_one(
+    row: IssueRow, matches: tuple[ProviderDocument, ...]
+) -> ProviderDocument | None:
+    """The one accepted document that no other attempt holds. Two are ambiguous."""
+    accepted = [
+        doc
+        for doc in matches
+        if doc.legal in _LEGAL_ACCEPTED
+        and doc.document_id not in row["earlier_documents"]
+    ]
+    return accepted[0] if len(accepted) == 1 else None
+
+
+class IssueService:
+    def __init__(
+        self, store: IssueStore, provider: FiscalProvider, callback_secret: str
+    ) -> None:
+        self.store, self.provider, self._secret = store, provider, callback_secret
+
+    async def _invoice(
+        self, actor: TrustedActor, grant: UUID | None, invoice_id: UUID
+    ) -> Invoice:
+        return await asyncio.to_thread(
+            Store(self.store.pool).invoice, actor, grant, invoice_id
+        )
+
+    async def issue(
+        self,
+        actor: TrustedActor,
+        grant: UUID | None,
+        invoice_id: UUID,
+        body: InvoiceIssue,
+    ) -> Invoice:
+        claim = await asyncio.to_thread(self.store.claim, actor, grant, invoice_id, body)
+        if claim is not None:
+            await self._send(claim)
+        return await self._invoice(actor, grant, invoice_id)
+
+    async def _send(self, claim: IssueRow) -> None:
+        first = claim["first_contact"]
+        try:
+            try:
+                doc = await self.provider.create(*_args(claim), claim["payload"])
+            except FiscalProviderError as refusal:
+                if refusal.code != TEMPORARY_REFUSAL or not refusal.no_document:
+                    raise
+                first = False
+                doc = await self.provider.create(*_args(claim), claim["payload"])
+            await self._observe(claim, doc)
+        except asyncio.CancelledError:
+            await asyncio.shield(
+                asyncio.to_thread(self.store.unknown, claim, "send_interrupted")
+            )
+            raise
+        except FiscalProviderError as error:
+            await asyncio.to_thread(self.store.failed, claim, error, first=first)
+
+    async def reconcile(
+        self, actor: TrustedActor, grant: UUID | None, invoice_id: UUID
+    ) -> Invoice:
+        """Read what became of the last attempt. A failed read changes nothing."""
+        row = await asyncio.to_thread(self.store.latest, actor, grant, invoice_id)
+        if (
+            row is not None
+            and row["state"] not in CLOSED
+            and not (row["state"] in ACCEPTED and row["artifacts_ready"])
+        ):
+            try:
+                if row["provider_document_id"]:
+                    await self._observe(
+                        row,
+                        await self.provider.get(*_args(row), row["provider_document_id"]),
+                    )
+                elif datetime.now(timezone.utc) - row["created_at"] > ANSWER_TIME:
+                    found = _accepted_one(row, await self.provider.find(*_args(row)))
+                    if found is None or not await self._attach(row, found):
+                        await asyncio.to_thread(
+                            self.store.unknown, row, "awaiting_confirmation"
+                        )
+            except FiscalProviderError:
+                pass
+        return await self._invoice(actor, grant, invoice_id)
+
+    def authenticate(self, supplied: str) -> None:
+        if (
+            not self._secret
+            or len(supplied) > 1024
+            or not hmac.compare_digest(self._secret.encode(), supplied.encode())
+        ):
+            raise PermissionError("invoice_callback_authentication")
+
+    async def callback(self, raw: bytes) -> bool:
+        """A callback only says which document to read. False for a test message."""
+        hint = emission_hint(raw)
+        if hint is None:
+            return False
+        for row in await asyncio.to_thread(self.store.named_by, hint):
+            known = row["provider_document_id"] is not None
+            if known and row["artifacts_ready"]:
+                return True
+            try:
+                doc = await self.provider.get(*_args(row), hint.document_id)
+            except FiscalProviderError as error:
+                if error.code == "not_found":
+                    continue
+                raise
+            if known:
+                await self._observe(row, doc)
+                return True
+            if await self._attach(row, doc):
+                return True
+        return True
+
+    async def _attach(self, row: IssueRow, doc: ProviderDocument) -> bool:
+        """Give an unanswered attempt its document. A shared number proves nothing:
+        the signed original must carry this attempt's own reference."""
+        if doc.legal not in _LEGAL_ACCEPTED or not doc.xml_url:
+            return False
+        xml = await self.provider.artifact(doc, "xml")
+        try:
+            await self._check_xml(row, doc, xml)
+        except (ValueError, etree.XMLSyntaxError):
+            return False
+        await self._observe(row, doc, checked_xml=xml)
+        return True
+
+    async def _observe(
+        self, row: IssueRow, doc: ProviderDocument, *, checked_xml: bytes | None = None
+    ) -> None:
+        if (doc.company_id, doc.issuer, doc.kind, doc.number) != _args(row):
+            raise FiscalProviderError("identity_mismatch")
+        failed = doc.processing == "FAILED" and doc.legal == "unreported"
+        state = await asyncio.to_thread(
+            self.store.observe,
+            row,
+            provider_id=doc.document_id,
+            legal="unconfirmed" if failed else doc.legal,
+            consumed=doc.sequence_consumed,
+            evidence={
+                "document_id": doc.document_id,
+                "legal": doc.legal,
+                "processing": doc.processing,
+                "sequence_consumed": doc.sequence_consumed,
+                "reasons": doc.reason_codes,
+            },
+            diagnostic=doc.reason_codes[0] if doc.reason_codes else None,
+            verification=_verification(doc),
+        )
+        if (
+            state in ACCEPTED
+            and doc.legal in _LEGAL_ACCEPTED
+            and doc.pdf_url
+            and doc.xml_url
+        ):
+            try:
+                await self._archive(row, doc, checked_xml)
+            except (
+                FiscalProviderError,
+                ValueError,
+                OSError,
+                etree.XMLSyntaxError,
+                asyncio.TimeoutError,
+            ):
+                # The invoice is accepted. A later read can still save its originals.
+                return
+
+    async def _check_xml(self, row: IssueRow, doc: ProviderDocument, xml: bytes) -> None:
+        identity = _identity(row)
+        parsed = await asyncio.to_thread(read_ecf, xml)
+        if (
+            parsed is None
+            or parsed.encf != identity.number
+            or parsed.rnc_emisor != identity.issuer
+            or parsed.signature.state != "verified"
+        ):
+            raise ValueError("invoice_xml_signature")
+        if not doc.security_code or parsed.signature.security_code != doc.security_code:
+            raise ValueError("invoice_xml_security_code")
+        verify_xml(
+            etree.fromstring(
+                xml, etree.XMLParser(resolve_entities=False, no_network=True)
+            ),
+            identity,
+        )
+
+    async def _archive(
+        self, row: IssueRow, doc: ProviderDocument, checked_xml: bytes | None
+    ) -> None:
+        xml = checked_xml
+        if xml is None:
+            xml = await self.provider.artifact(doc, "xml")
+            await self._check_xml(row, doc, xml)
+        pdf = await self.provider.artifact(doc, "pdf")
+        await verify_pdf(pdf, _identity(row))
+        await asyncio.to_thread(self.store.archive, row, doc.document_id, pdf, xml)
