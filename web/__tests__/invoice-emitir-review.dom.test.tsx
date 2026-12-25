@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { supportEmail } from "@/lib/support-email";
 import { reviewDigest, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
-import { EDITOR, LINE, OWNER, comesDown, held, invoiceEmitirFixture, lost, mount, movedClock, onRevisar, refusal, unmount, type Page } from "./fixtures/invoice-emitir-page";
+import { EDITOR, LINE, OWNER, comesDown, heardAs, held, invoiceEmitirFixture, lost, mount, movedClock, onRevisar, refusal, unmount, type Page } from "./fixtures/invoice-emitir-page";
 
 await invoiceEmitirFixture();
 
@@ -56,7 +56,7 @@ test("while the server checks, Emitir and Guardar borrador are off and the scree
   const review = held();
   const page = await onRevisar({}, page => page.on("review", () => review.answer));
   assert.equal(page.heading(), "Revisar");
-  assert.ok(page.has("Comprobando…"));
+  assert.equal(heardAs("Comprobando…"), "status");
   assert.deepEqual([page.buttons("Emitir factura").map(button => button.disabled), page.buttons("Guardar borrador").map(button => button.disabled)], [[true], [true]]);
   await page.click("Volver");
   assert.equal(page.heading(), "Condiciones");
@@ -122,14 +122,14 @@ test.each<[string, (page: Page) => Promise<void>]>([
   ["a change after the review", async page => { page.on("issue", (_, count) => count === 0 ? refusal(409, "invoice_review_changed") : undefined); await page.emitir(); }],
   ["a send that did not go out", async page => { page.on("issue", (_, count) => count === 0 ? (page.server.record = sentInvoice("not_sent", { diagnostic: "service_unreachable" })) : undefined); await page.emitir(); }],
   ["a status read that found no send", async page => { page.on("issue", (_, count) => count === 0 ? lost() : undefined); page.on("read", (_, count) => count === 1 ? lost() : undefined); await page.emitir(); await page.pass(3); await page.click("Consultar estado"); }],
-])("after %s the copy shows at once, and Emitir is off with «Comprobando…» until it has shown for 600 ms", async (_, arrive) => {
+])("after %s the copy shows at once, and Emitir is off with nothing under it until it has shown for 600 ms", async (_, arrive) => {
   const page = await onRevisar(); await arrive(page);
   const sends = () => page.routes().filter(route => route === "issue").length, before = sends();
   const emitir = () => [page.buttons("Emitir factura").map(button => button.disabled), page.has("Comprobando…")];
   assert.equal(page.heading(), "Tu factura está lista"); assert.ok(page.documentText().includes("RD$ 1,770.00"), "the copy is here");
-  assert.deepEqual(emitir(), [[true], true]);
+  assert.deepEqual(emitir(), [[true], false], "«Comprobando…» is said only while the server checks, so nothing moves when Emitir turns on");
   await page.click("Emitir factura"); await page.pass(0.59); await page.click("Emitir factura");
-  assert.deepEqual([sends(), emitir()], [before, [[true], true]], "a tap before the wait ends is not counted");
+  assert.deepEqual([sends(), emitir()], [before, [[true], false]], "a tap before the wait ends is not counted");
   await page.pass(0.01);
   assert.deepEqual(emitir(), [[false], false]);
   await page.click("Emitir factura");

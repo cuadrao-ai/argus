@@ -2825,14 +2825,15 @@ the stage the server names: «Emitida» is green and «Rechazada» is red. «Tod
 invoice.
 
 A tap on «Emitir factura» counts only after the button has shown, ready, for 600 ms.
-Until then the button is off with «Comprobando…» under it, so a tap meant for the
+Until then the button is off with nothing written under it, so a tap meant for the
 button that was in its place sends nothing. Only that button sends: the Enter key in a
 field of Revisar does nothing. When a tap gets no answer, Revisar keeps «Emitiendo…»
 for 3 seconds and then reads the invoice. Closing the editor after such a tap goes to
 the list, which is read again. When something changed since the review,
 Revisar shows the new copy with the line that says so and asks for a new tap. The copy
 keeps the name that the Business had when the server made it. A line that asks to edit
-or to issue shows only to a person who may issue.
+or to issue shows only to a person who may issue. «Comprobando…» shows under the button
+only while the server checks, so nothing moves when the button turns on.
 
 `invoice-hidden-pieces.ts` lists the pieces that do nothing yet, and the connected
 screen does not draw them: «Para», «Cc» and «Mensaje» on Revisar, «Cobros»,

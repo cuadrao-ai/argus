@@ -54,7 +54,7 @@ export function ReviewPrimary({ view, canManage, onBusiness, onIssue, onCheck }:
   if (view.kind === "issuing") return <button type="button" className={shape} aria-busy="true" aria-disabled="true"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t("business.invoicing.issuing")}</button>;
   if (view.kind === "lost") return <button type="button" className={`${secondaryButtonClass} ${styles.editorPrimary}`} disabled={view.reading} onClick={onCheck}>{word("check_status")}</button>;
   if (view.kind !== "checking" && view.kind !== "ready") return null;
-  // Off, the button says why, so a tap that does not count is never lost in silence.
+  // The line shows only while the server checks. After that the button is off with nothing under it, so nothing moves when it turns on.
   const off = view.kind !== "ready" || !view.tappable;
-  return <><button type="button" className={shape} disabled={off} onClick={onIssue}>{t("business.invoicing.submit")}</button>{off ? <p role="status" className={styles.muted}>{t("workspace_setup_preview.checking_short")}</p> : null}</>;
+  return <><button type="button" className={shape} disabled={off} onClick={onIssue}>{t("business.invoicing.submit")}</button>{view.kind === "checking" ? <p role="status" className={styles.muted}>{t("workspace_setup_preview.checking_short")}</p> : null}</>;
 }

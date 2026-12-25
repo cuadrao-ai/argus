@@ -288,7 +288,6 @@ test("a draft that someone else changed says so, and Recargar datos reads the cu
 });
 
 test.each<[string, string, "alert" | "status", (page: Page) => Promise<void>]>([
-  ["the wait before a tap counts", "Comprobando…", "status", async () => {}],
   ["a change after the review", LINE.changed, "alert", async page => { page.on("issue", (_, count) => count === 0 ? refusal(409, "invoice_review_changed") : undefined); await page.emitir(); }],
   ["an invoice that did not go out", LINE.notIssued, "alert", async page => { page.on("issue", () => (page.server.record = sentInvoice("not_sent", { diagnostic: "service_unreachable" }))); await page.emitir(); }],
   ["a tap that nobody answered", LINE.unknown, "alert", async page => { page.on("issue", lost); page.on("read", lost); await page.emitir(); await page.pass(3); }],
