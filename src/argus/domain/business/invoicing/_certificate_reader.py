@@ -13,8 +13,8 @@ def main() -> int:
     size = int.from_bytes(sys.stdin.buffer.read(2), "big")
     password, file = sys.stdin.buffer.read(size), sys.stdin.buffer.read()
     try:
-        key, certificate, _ = pkcs12.load_key_and_certificates(file, password)
-        if key is None or certificate is None:
+        _, certificate, _ = pkcs12.load_key_and_certificates(file, password)
+        if certificate is None:  # The library gives one only with its private key.
             return CANNOT_SIGN
         starts, ends = certificate.not_valid_before_utc, certificate.not_valid_after_utc
     except BaseException as error:  # A zero byte in the password makes it panic.
