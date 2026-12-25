@@ -8,13 +8,16 @@ import base64
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from signal import SIGKILL, SIGXCPU
+from uuid import UUID, uuid4
 
 import pytest
+from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.invoicing import certificate_file
 from argus.domain.business.invoicing.certificate import forward_certificate
 from argus.domain.business.invoicing.store import InvoiceError
+from cryptography import x509
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.serialization import PrivateFormat, pkcs12
+from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, pkcs12
 from loguru import logger
 from pydantic import SecretStr
 
@@ -58,18 +61,25 @@ nNTdeHikKP9q0EEAeXJwbJfOfTmTC06AFyGjECAggA
 )
 
 
+def signer(starts: datetime = NOW - DAY, ends: datetime = LAST) -> x509.Certificate:
+    return fake_certificate(KEY, not_before=starts, not_after=ends)
+
+
+def in_the_year_0() -> x509.Certificate:
+    """The certificate can say it, and no date of ours can."""
+    raw = signer().public_bytes(Encoding.DER)
+    return x509.load_der_x509_certificate(raw.replace(b"20991231", b"00001231"))
+
+
 def file(
+    certificate: x509.Certificate | None,
     *,
     key=KEY,
-    certified: bool = True,
     password: str = PASSWORD,
     encryption=PBES.PBESv2SHA256AndAES256CBC,
     check=hashes.SHA256,
-    starts: datetime = NOW - DAY,
-    ends: datetime = LAST,
     issuers=None,
 ) -> bytes:
-    signer = fake_certificate(KEY, not_before=starts, not_after=ends)
     locked = (
         PrivateFormat.PKCS12.encryption_builder()
         .kdf_rounds(2048)
@@ -77,9 +87,7 @@ def file(
         .hmac_hash(check())
         .build(password.encode())
     )
-    return pkcs12.serialize_key_and_certificates(
-        None, key, signer if certified else None, issuers, locked
-    )
+    return pkcs12.serialize_key_and_certificates(None, key, certificate, issuers, locked)
 
 
 def der(tag: int, *parts: bytes) -> bytes:
@@ -100,12 +108,24 @@ def asks_for(rounds: int) -> bytes:
     return der(0x30, b"\x02\x01\x03", content, check)
 
 
+GOOD = file(signer())
 #: About a minute of work, and more on a small server.
 HOSTILE = asks_for(2**31 - 1)
 
 
-async def expiry(raw: bytes) -> date:
-    return await certificate_file.certificate_expiry(raw, SecretStr(PASSWORD))
+async def expiry(raw: bytes, password: str = PASSWORD) -> date:
+    return await certificate_file.certificate_expiry(raw, SecretStr(password), uuid4())
+
+
+async def refusal(raw: bytes, person: UUID | None = None) -> tuple[str, str]:
+    """Why an upload ends before it reaches the database and the service."""
+    actor = TrustedActor(
+        actor_id=person or uuid4(), actor_kind="member", space_id=uuid4()
+    )
+    pool = service = Untouched()
+    with pytest.raises(InvoiceError) as refused:
+        await forward_certificate(pool, actor, None, service, raw, SecretStr(PASSWORD))
+    return refused.value.result.outcome, refused.value.code
 
 
 @pytest.fixture
@@ -131,9 +151,13 @@ def logs() -> Iterator[list[str]]:
 
 
 KINDS = {
-    "AES-256": (file(), {AES_256}),
+    "AES-256": (GOOD, {AES_256}),
     "3DES with SHA-1": (
-        file(encryption=PBES.PBESv1SHA1And3KeyTripleDESCBC, check=hashes.SHA1),
+        file(
+            signer(),
+            encryption=PBES.PBESv1SHA1And3KeyTripleDESCBC,
+            check=hashes.SHA1,
+        ),
         {TRIPLE_DES},
     ),
     "RC2-40 and 3DES with SHA-1": (OLD_FILE, {RC2_40, TRIPLE_DES}),
@@ -145,23 +169,24 @@ async def test_modern_and_old_files_say_when_they_end(raw, encryption):
     assert {kind for kind in (AES_256, TRIPLE_DES, RC2_40) if kind in raw} == encryption
     assert await expiry(raw) == LAST.date()
     with pytest.raises(InvoiceError, match="certificate_password"):
-        await certificate_file.certificate_expiry(raw, SecretStr("otra"))
+        await expiry(raw, "otra")
 
 
 async def test_the_day_is_the_one_in_santo_domingo_and_of_the_certificate_that_signs():
     issuer = fake_certificate(OTHER_KEY, not_after=LAST)
-    ends = datetime(2098, 1, 1, 3, 59, tzinfo=timezone.utc)
-    assert await expiry(file(ends=ends, issuers=[issuer])) == date(2097, 12, 31)
+    signs = signer(ends=datetime(2098, 1, 1, 3, 59, tzinfo=timezone.utc))
+    assert await expiry(file(signs, issuers=[issuer])) == date(2097, 12, 31)
 
 
 UNUSABLE = {
-    "another password": (file(password="otra"), "certificate_password"),
+    "another password": (file(signer(), password="otra"), "certificate_password"),
     "not a certificate": (b"synthetic file", "certificate_format"),
-    "cut short": (file()[:-40], "certificate_format"),
-    "no private key": (file(key=None), "certificate_invalid"),
-    "no certificate": (file(certified=False), "certificate_invalid"),
-    "over": (file(ends=NOW - timedelta(minutes=1)), "certificate_expired"),
-    "not valid yet": (file(starts=NOW + DAY), "certificate_invalid"),
+    "cut short": (GOOD[:-40], "certificate_format"),
+    "no private key": (file(signer(), key=None), "certificate_invalid"),
+    "no certificate": (file(None), "certificate_invalid"),
+    "over": (file(signer(ends=NOW - timedelta(minutes=1))), "certificate_expired"),
+    "not valid yet": (file(signer(starts=NOW + DAY)), "certificate_invalid"),
+    "in the year 0": (file(in_the_year_0()), "certificate_format"),
 }
 
 
@@ -169,15 +194,14 @@ UNUSABLE = {
 async def test_a_file_that_cannot_sign_reaches_neither_the_database_nor_the_service(
     raw, code
 ):
-    nobody = Untouched()
-    with pytest.raises(InvoiceError) as refusal:
-        await forward_certificate(nobody, nobody, None, nobody, raw, SecretStr(PASSWORD))
-    assert (refusal.value.result.outcome, refusal.value.code) == ("invalid_input", code)
+    assert await refusal(raw) == ("invalid_input", code)
 
 
-async def test_a_password_that_the_library_cannot_take_is_refused():
+async def test_a_password_that_the_library_cannot_take_is_refused_in_silence(capfd):
+    """The library prints such a password on its error stream."""
     with pytest.raises(InvoiceError, match="certificate_format"):
-        await certificate_file.certificate_expiry(file(), SecretStr("a\0b"))
+        await expiry(GOOD, "a\0b")
+    assert not capfd.readouterr().err
 
 
 async def test_a_hostile_file_is_stopped_while_the_server_goes_on(monkeypatch, children):
@@ -197,32 +221,60 @@ async def test_a_slow_server_stops_the_work_and_does_not_blame_the_file(
     monkeypatch, children
 ):
     monkeypatch.setattr(certificate_file, "WALL_SECONDS", 0.2)
-    with pytest.raises(InvoiceError) as refusal:
-        await expiry(HOSTILE)
-    assert refusal.value.result.outcome == "stale_version"
-    assert refusal.value.code == "invoice_certificate_pending"
+    assert await refusal(HOSTILE) == ("stale_version", "invoice_certificate_pending")
     ((process, *_),) = children
     assert process.returncode == -SIGKILL
 
 
-async def test_only_two_files_are_open_at_once(children):
-    raw = file()
-    results = await asyncio.gather(
-        *(expiry(raw) for _ in range(5)), return_exceptions=True
+async def test_an_upload_that_is_given_up_leaves_no_process(children):
+    opening = asyncio.create_task(expiry(HOSTILE))
+    while not (children or opening.done()):
+        await asyncio.sleep(0.01)
+    opening.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await opening
+    ((process, *_),) = children
+    assert process.returncode == -SIGKILL
+
+
+async def test_a_process_that_the_system_kills_does_not_blame_the_file(
+    monkeypatch, tmp_path, logs
+):
+    killed = tmp_path / "killed.py"
+    killed.write_text(f"import os; os.kill(os.getpid(), {SIGKILL:d})")
+    monkeypatch.setattr(certificate_file.reader, "__file__", str(killed))
+    with pytest.raises(InvoiceError, match="invoice_certificate_pending"):
+        await expiry(GOOD)
+    assert "the file was not read (exit -9)" in " ".join(logs)
+
+
+@pytest.mark.parametrize(
+    ("people", "opened"),
+    [("ABCDE", "AB"), ("AAAB", "AB")],
+    ids=["two in all", "one each, so another person gets in"],
+)
+async def test_few_files_are_open_at_once_and_the_next_one_does_not_wait(
+    children, people, opened
+):
+    ids = {person: uuid4() for person in people}
+    ends = await asyncio.gather(*(refusal(b"no file", ids[person]) for person in people))
+    was_read, busy = (
+        ("invalid_input", "certificate_format"),
+        ("stale_version", "invoice_certificate_pending"),
     )
-    codes = [getattr(result, "code", result) for result in results]
-    assert codes == [LAST.date()] * 2 + ["invoice_certificate_pending"] * 3
-    assert len(children) == 2
-    assert await expiry(raw) == LAST.date()
+    assert set(ends) == {was_read, busy}
+    read = [who for who, end in zip(people, ends, strict=True) if end == was_read]
+    assert ("".join(read), len(children)) == (opened, 2)
+    assert await refusal(b"no file", ids["A"]) == was_read
 
 
 async def test_only_the_pipe_carries_the_file_and_its_password(
     monkeypatch, children, logs
 ):
     """No command and no log has them, and the process gets no setting of ours."""
-    await expiry(file())
+    await expiry(GOOD)
     with pytest.raises(InvoiceError):
-        await expiry(file(password="otra"))
+        await expiry(GOOD, "otra")
     monkeypatch.setattr(certificate_file, "WALL_SECONDS", 0.2)
     with pytest.raises(InvoiceError):
         await expiry(HOSTILE)
