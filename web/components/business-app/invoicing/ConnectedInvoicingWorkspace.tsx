@@ -137,6 +137,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
     issue: (id, version, digest, signal) => transport.issueInvoice(scope, id, version, digest, signal),
     read: (id, signal) => transport.getInvoice(scope, id, signal),
     onSent: record => { setSelected(record); setEditing(null); setSession({ id: record.id, origin: "issue", alreadySent: false }); setRefresh(value => value + 1); },
+    onKept: record => setSelected(current => current?.id === record.id ? record : current),
     onRead: record => { work.current.stale = true; setSelected(record); setEditing(current => current && { ...current, data: record.data, version: record.version, adopted: current.adopted + 1 }); },
     onRefused: (refusal, record) => {
       if (refusal === "access") setAccessLost(true);
@@ -251,10 +252,10 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
     else { reviewer.awaitSave(); work.current.reviewing = true; saveDraft(draft, options); }
   };
   const closeEditor = () => {
-    const lost = reviewer.view.kind === "lost", doubted = lost || reviewer.tapUnanswered;
+    const doubted = reviewer.view.kind === "lost" || reviewer.tapUnanswered;
     awaiting.current = null; work.current.reviewing = false; reviewer.clear(); setPendingInvoice(null); setCreatedCustomer(null); setEditing(null);
     // After a send that got no answer nobody here knows what the draft is, so the list says it.
-    if (lost) setSelected(null);
+    if (doubted) setSelected(null);
     if (doubted || work.current.stale) setRefresh(value => value + 1);
   };
   // An editor opens with no review, and an invoice that was still loading never takes its place.

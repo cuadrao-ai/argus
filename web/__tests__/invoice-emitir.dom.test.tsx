@@ -328,7 +328,7 @@ test("the review itself counts no tap before 600 ms, whatever the button does", 
   const time = movedClock(), draft = sentInvoice(), sent: number[] = [];
   let review!: ReturnType<typeof useInvoiceReview>;
   function Probe() {
-    review = useInvoiceReview({ review: async () => ({ digest: reviewDigest, representation: serverCopy() }), issue: async (_, version) => { sent.push(version); return { invoice: sentInvoice("accepted") }; }, read: async () => draft, onSent: () => {}, onRead: () => {}, onRefused: () => {} }, time.clock);
+    review = useInvoiceReview({ review: async () => ({ digest: reviewDigest, representation: serverCopy() }), issue: async (_, version) => { sent.push(version); return { invoice: sentInvoice("accepted") }; }, read: async () => draft, onSent: () => {}, onKept: () => {}, onRead: () => {}, onRefused: () => {} }, time.clock);
     return null;
   }
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
@@ -428,10 +428,10 @@ test("a tap with no answer keeps «Emitiendo…» and reads only 3 s later, so a
   assert.deepEqual([page.buttons("Emitir factura").length, page.has(LINE.notIssued)], [0, false]);
 });
 
-test.each<[string, (page: Page) => void, string, boolean]>([
-  ["found no send", () => {}, LINE.notIssued, true],
-  ["failed", page => page.on("read", lost), LINE.unknown, false],
-])("closing after a tap with no answer reads the list again, also when the read %s", async (_, script, line, record) => {
+test.each<[string, (page: Page) => void, string]>([
+  ["found no send", () => {}, LINE.notIssued],
+  ["failed", page => page.on("read", lost), LINE.unknown],
+])("closing after a tap with no answer goes to the list and reads it again, also when the read %s", async (_, script, line) => {
   const page = await onRevisar({}, page => page.on("issue", lost));
   script(page);
   await page.emitir(); await page.pass(3);
@@ -440,7 +440,16 @@ test.each<[string, (page: Page) => void, string, boolean]>([
   const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')];
   await page.act(async () => x.click()); await page.settle();
   assert.deepEqual([page.editorOpen(), page.routes().filter(route => route === "list").length], [false, lists + 1]);
-  assert.equal(page.badge() !== null, record, "only a read that answered leaves the draft open");
+  assert.equal(page.badge(), null, "the draft that was open before the tap does not come back: the list says what it is now");
+});
+
+test("after a send that did not go out, the open invoice says why when the editor closes", async () => {
+  const page = await onRevisar({}, page => page.on("issue", () => (page.server.record = sentInvoice("not_sent", { diagnostic: "service_unreachable" }))));
+  await page.emitir();
+  const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')];
+  await page.act(async () => x.click()); await page.settle();
+  assert.deepEqual([page.editorOpen(), page.badge()], [false, ["Borrador", "draft"]]);
+  assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment)], [true, true], "the open invoice shows what the tap found, as it does after a reload");
 });
 
 test("a lost answer with no attempt offers Emitir again, and with a failed read only Consultar estado", async () => {

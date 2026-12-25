@@ -28,6 +28,8 @@ type Calls = {
   issue: (id: string, version: number, digest: string, signal: AbortSignal) => Promise<{ invoice: SavedInvoice; reference?: string }>;
   read: (id: string, signal: AbortSignal) => Promise<SavedInvoice>;
   onSent: (record: SavedInvoice) => void;
+  /** The invoice as the server holds it after a tap that sent nothing. */
+  onKept: (record: SavedInvoice) => void;
   onRead: (record: SavedInvoice) => void;
   onRefused: (refusal: Extract<Refusal, "sent" | "totals" | "access" | "off">, record: Reviewed) => void;
 };
@@ -74,6 +76,7 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
   const settle = (record: SavedInvoice, before: SavedInvoice["issuance"], copy: PrintedInvoice, none: NotSent) => {
     const now = record.issuance, mine = now !== null && !(before && now.state === before.state && now.number === before.number);
     if (mine && countedSend(record)) { show({ kind: "idle" }); live.current.onSent(record); return; }
+    live.current.onKept(record);
     offer(copy, mine ? { diagnostic: now.diagnostic, reference: none.reference } : none);
   };
   const readOutcome = async (at: Reviewed, copy: PrintedInvoice, none: NotSent, byPerson: boolean) => {
