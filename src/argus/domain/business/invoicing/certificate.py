@@ -32,8 +32,8 @@ FILE_LIMIT = 1024 * 1024
 PASSWORD_LIMIT = 512
 #: The longest time to read the service's list of companies.
 LOOKUP_TIME = timedelta(seconds=30)
-#: The longest time for that read and one send together. Another upload waits for
-#: it, so the list it then reads shows any company that this one made.
+#: The longest time to open the file, read that list and send, all together. Another
+#: upload waits for it, so the list it then reads shows any company that this one made.
 UPLOAD_TIME = timedelta(minutes=3)
 
 
@@ -190,11 +190,11 @@ async def forward_certificate(
     content: bytes,
     password: SecretStr,
 ) -> InvoiceCertificate:
-    expires_on = await certificate_expiry(content, password, actor.actor_id)
     claim = await asyncio.to_thread(claim_certificate, pool, actor, grant)
     upload = (pool, actor.space_id, claim)
     company_id = claim.company_id
     try:
+        expires_on = await certificate_expiry(content, password, actor.actor_id)
         if company_id is None:
             companies = await _companies(provider, claim)
             if companies:
