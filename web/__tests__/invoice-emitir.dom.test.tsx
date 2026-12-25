@@ -16,7 +16,11 @@ await keepOwnListSearch();
 beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 let close = async () => {};
-afterEach(async () => { await close(); close = async () => {}; (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
+/** Takes the screen down now, so that a test can mount another one. */
+const unmount = async () => { await close(); close = async () => {}; };
+/** A test that mounts by itself says how its screen comes down. */
+const comesDown = (down: () => Promise<void>) => { close = down; };
+afterEach(async () => { await unmount(); (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
 
 const OWNER: BusinessPermission[] = ["read", "prepare", "approve", "manage", "download", "export"], EDITOR: BusinessPermission[] = ["read", "prepare", "download", "export"], READER: BusinessPermission[] = ["read"];
 type Route = "list" | "customers" | "customer" | "read" | "save" | "review" | "issue" | "reconcile" | "amounts" | "file";
@@ -94,7 +98,7 @@ async function mount(options: { record?: SavedInvoice | null; permissions?: Busi
   const settle = async () => { for (let turn = 0; turn < 4; turn += 1) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
   await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: may("prepare"), download: may("download") }} currency="DOP" clock={time?.clock} />}</BusinessContext.Provider></I18nextProvider></StrictMode>); });
   await settle();
-  close = async () => { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; HTMLAnchorElement.prototype.click = anchorClick; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2"); };
+  comesDown(async () => { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; HTMLAnchorElement.prototype.click = anchorClick; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2"); });
   const buttons = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter(node => node.textContent?.trim() === text);
   const click = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => found.click()); await settle(); };
   const fill = async (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement>(selector); assert.ok(input, `missing field ${selector}`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); };
@@ -277,7 +281,7 @@ test("missing Business data names what is missing, and only a person who may cha
   assert.deepEqual([owner.green(), owner.buttons("Emitir factura").length, owner.buttons("Guardar borrador").length, owner.buttons("Volver").length], [["Revisar datos del negocio"], 0, 1, 1]);
   await owner.click("Revisar datos del negocio");
   assert.deepEqual(owner.opened, [{ kind: "business", tab: "datos" }]);
-  await close(); close = async () => {};
+  await unmount();
   const editor = await onRevisar({ permissions: EDITOR }, refuse);
   assert.ok(editor.has("Solo el dueño o un administrador puede cambiar estos datos."));
   assert.deepEqual([editor.green(), editor.buttons("Revisar datos del negocio").length, editor.buttons("Emitir factura").length, editor.buttons("Guardar borrador").length], [[], 0, 0, 1]);
@@ -343,7 +347,7 @@ test("the review itself counts no tap before 600 ms, whatever the button does", 
     return null;
   }
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  close = async () => { await act(async () => root.unmount()); host.remove(); };
+  comesDown(async () => { await act(async () => root.unmount()); host.remove(); });
   await act(async () => root.render(<Probe />));
   await act(async () => { await review.start(draft); });
   await act(async () => { await review.issue(); time.pass(0.599); await review.issue(); });
@@ -558,7 +562,7 @@ test("totals from an older calculation are saved and reviewed once more without 
   assert.deepEqual(page.routes().slice(-3), ["review", "save", "review"]);
   assert.equal(page.heading(), "Tu factura está lista");
   assert.deepEqual([page.has(LINE.conflict), page.has(LINE.changed)], [false, false], "the person had seen no copy yet, so nothing changed for them");
-  await close(); close = async () => {};
+  await unmount();
   const stuck = await onRevisar({}, page => page.on("review", () => refusal(409, "invoice_totals_version_changed")));
   assert.equal(stuck.routes().filter(route => route === "save").length, 1);
   assert.ok(stuck.has(LINE.conflict)); assert.deepEqual([stuck.buttons("Recargar datos").length, stuck.buttons("Emitir factura").length], [1, 0]);
@@ -644,7 +648,7 @@ test("a new invoice starts with the choices that can go out, and a Lector gets n
   for (const step of ["items", "terms"]) { await page.click("Siguiente"); if (step === "items") { assert.equal(document.querySelectorAll('[data-testid="invoice-editor"] fieldset[data-expanded="true"]').length, 1, "the first line is open"); assert.equal(document.querySelector<HTMLInputElement>('input[aria-label="Cantidad 1"]')?.value, "1"); } }
   for (const text of ["Contado", "01 · Ingresos por operaciones (no financieros)", "ITBIS no incluido"]) assert.equal(page.buttons(text).length, 1, `Condiciones starts with «${text}»`);
   assert.deepEqual([...document.querySelectorAll<HTMLInputElement>("#invoice-issuedOn, #invoice-dueOn")].map(input => input.value), ["31 Oct 2026", "31 Oct 2026"]);
-  await close(); close = async () => {};
+  await unmount();
   const reader = await mount({ record: null, permissions: READER });
   assert.ok(reader.has("Todavía no hay facturas guardadas."));
   assert.deepEqual(["Crear factura", "Añade un cliente", "Prepara tu primera factura"].map(text => [...document.querySelectorAll("button")].filter(button => button.textContent?.includes(text)).length), [0, 0, 0]);
@@ -989,7 +993,7 @@ test("when the code of Facturación does not load, the screen says so and Reinte
   const reload = window.location.reload, log = console.error, logged: unknown[] = []; let reloads = 0;
   window.location.reload = () => { reloads += 1; }; console.error = (...said: unknown[]) => { logged.push(said.at(-1)); };
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  close = async () => { await act(async () => root.unmount()); host.remove(); window.location.reload = reload; console.error = log; };
+  comesDown(async () => { await act(async () => root.unmount()); host.remove(); window.location.reload = reload; console.error = log; });
   await act(async () => { root.render(<I18nextProvider i18n={i18n}><Suspense fallback={null}><Part /></Suspense></I18nextProvider>); });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   assert.equal(host.querySelector('[role="alert"] p')?.textContent, "No pudimos cargar estos datos.");
