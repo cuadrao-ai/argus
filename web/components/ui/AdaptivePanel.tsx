@@ -7,7 +7,7 @@ import { ChevronLeft, Maximize2, Minimize2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { useModalSurface } from "@/components/layout/useModalSurface";
-import { FOCUSABLE_SELECTOR, focusableWithin, nextFocusIndex } from "@/components/layout/overlayFocus";
+import { FOCUSABLE_SELECTOR, focusableWithin, focusByTab, nextFocusIndex } from "@/components/layout/overlayFocus";
 import { hasOpenOverlay } from "@/components/layout/overlayStack";
 import BottomSheet, { type SheetSnap } from "@/components/ui/BottomSheet";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
@@ -324,7 +324,7 @@ function holdTabInside(event: React.KeyboardEvent<HTMLDivElement>, title: HTMLEl
   const leaving = event.shiftKey ? at <= 0 : at === stops.length - 1;
   if (!stops.length || !leaving) return;
   event.preventDefault();
-  stops[nextFocusIndex({ count: stops.length, currentIndex: at, direction: event.shiftKey ? "focus-previous" : "focus-next" })]?.focus();
+  focusByTab(stops[nextFocusIndex({ count: stops.length, currentIndex: at, direction: event.shiftKey ? "focus-previous" : "focus-next" })]);
 }
 
 function DrawerPanel({
