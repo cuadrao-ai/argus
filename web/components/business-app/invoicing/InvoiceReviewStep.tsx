@@ -34,7 +34,7 @@ export default function InvoiceReviewStep({ view, invoice, links, document, canM
     {view.kind === "lost" ? <div ref={said} tabIndex={-1} role="alert" className={styles.notice}><p>{t("business.invoicing.unknown_help")}</p>{view.failed ? <p>{t("common.refresh_failed")}</p> : null}</div> : null}
     {notice === "changed" ? <div ref={said} tabIndex={-1} role="alert" className={styles.notice}>{t("business.invoicing.review_changed")}</div> : null}
     {failure ? <div ref={said} tabIndex={-1} role="alert" className={styles.notice}>
-      {failure.lines.map(line => <p key={line}>{line}</p>)}
+      {[...failure.lines, ...(failure.ask ? [failure.ask] : [])].map(line => <p key={line}>{line}</p>)}
       {failure.help === "support" ? <SupportLine /> : failure.help === "mistake" ? <><p>{t("auth.business_unavailable.body", { supportEmail })}</p>{failure.reference ? <ReferenceCode reference={failure.reference} /> : null}</> : null}
     </div> : null}
     {document}
@@ -46,12 +46,14 @@ export default function InvoiceReviewStep({ view, invoice, links, document, canM
   </>;
 }
 
-export function ReviewPrimary({ view, canManage, onBusiness, onCheck }: { view: OpenReview; canManage: boolean; onBusiness: () => void; onCheck: () => void }) {
+export function ReviewPrimary({ view, canManage, onBusiness, onIssue, onCheck }: { view: OpenReview; canManage: boolean; onBusiness: () => void; onIssue: () => void; onCheck: () => void }) {
   const { word, t } = useInvoiceWords();
   const shape = `${primaryButtonClass} ${styles.editorPrimary}`;
   if (view.kind === "issuer") return canManage ? <button type="button" className={shape} onClick={onBusiness}>{word("readiness_settings")}</button> : null;
-  if (view.kind === "issuing") return <button type="submit" className={shape} aria-busy="true" aria-disabled="true"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t("business.invoicing.issuing")}</button>;
-  if (view.kind === "checking") return <><button type="submit" className={shape} disabled>{t("business.invoicing.submit")}</button><p role="status" className={styles.muted}>{t("workspace_setup_preview.checking_short")}</p></>;
+  if (view.kind === "issuing") return <button type="button" className={shape} aria-busy="true" aria-disabled="true"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t("business.invoicing.issuing")}</button>;
   if (view.kind === "lost") return <button type="button" className={`${secondaryButtonClass} ${styles.editorPrimary}`} disabled={view.reading} onClick={onCheck}>{word("check_status")}</button>;
-  return view.kind === "ready" ? <button type="submit" className={shape}>{t("business.invoicing.submit")}</button> : null;
+  if (view.kind !== "checking" && view.kind !== "ready") return null;
+  // Off, the button says why, so a tap that does not count is never lost in silence.
+  const off = view.kind !== "ready" || !view.tappable;
+  return <><button type="button" className={shape} disabled={off} onClick={onIssue}>{t("business.invoicing.submit")}</button>{off ? <p role="status" className={styles.muted}>{t("workspace_setup_preview.checking_short")}</p> : null}</>;
 }

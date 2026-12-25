@@ -30,7 +30,7 @@ const attemptSchema = z.object({ state: z.enum(["sending", "waiting", "unknown",
 /** The copy the server prints for a review and for a send: the fields the screen shows. */
 const printedSchema = z.object({
   document_type: z.enum(["E31", "E32"]), number: z.string().nullable(), issued_on: z.string(), due_on: z.string().nullable(),
-  seller: z.object({ rnc: z.string(), legal_name: z.string() }), buyer: z.object({ name: z.string(), tax_id: z.string(), address: z.string() }),
+  seller: z.object({ rnc: z.string(), legal_name: z.string(), trade_name: z.string() }), buyer: z.object({ name: z.string(), tax_id: z.string(), address: z.string() }),
   payment_type: z.enum(["cash", "credit"]), income_type: invoiceDraftSchema.shape.income_type.unwrap(),
   lines: z.array(z.object({ description: z.string(), quantity: z.string(), unit_price: amount, net: amount })), totals: totalsSchema,
 });
@@ -67,6 +67,10 @@ export const customerWriteSchema = z.strictObject({ data: customerInputSchema, a
 export const invoiceWriteSchema = z.strictObject({ data: invoiceDraftSchema, expected_version: z.number().int().positive().nullable() });
 export type InvoiceWrite = z.infer<typeof invoiceWriteSchema>;
 export type CustomerWrite = z.infer<typeof customerWriteSchema>;
+/** The send that counts. The server says it with the stage: a draft has none, also when its last send did not go out. An invoice of the earlier flow has a stage and no send. */
+export function countedSend<Attempt>(invoice: { stage: InvoiceStage; issuance: Attempt | null }): Attempt | null {
+  return invoice.stage === "draft" ? null : invoice.issuance;
+}
 export class InvoiceProblem extends Error {
   constructor(readonly status: number, readonly code: string, readonly fieldErrors: Record<string, string> = {}, readonly requestId?: string, readonly context?: unknown) { super(code); }
 }

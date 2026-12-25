@@ -2,7 +2,7 @@
 
 import type { PrintedInvoice, SavedInvoice } from "@/lib/business-invoices-api";
 import { useTranslation } from "react-i18next";
-import { formatAmount, formatDate } from "../business-format";
+import { formatAmount, formatBusinessName, formatDate } from "../business-format";
 import { currencySymbol } from "@/lib/money-entry";
 import { SavedIdentityMark } from "@/components/identity/IdentityMark";
 import { useBusiness } from "../BusinessWorkspace";
@@ -24,11 +24,12 @@ export function InvoiceDate({ date }: { date: string }) {
   const { locale } = useInvoiceWords();
   return <>{validIsoDate(date) ? formatDate(new Date(`${date}T12:00:00Z`), locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "-"}</>;
 }
-/** A real invoice shows the server's amounts, and `seller` once the server printed its copy. */
+/** A real invoice shows the server's amounts, and `seller` once the server printed its copy: that copy has the name that goes out. */
 export type DocumentConnection = { amounts: SavedInvoice["amounts"]; lines?: readonly { id: string; net: string }[]; seller?: PrintedInvoice["seller"] };
 export default function InvoiceDocument({ invoice, business, activeSection, connection }: { connection?: DocumentConnection; invoice: InvoicePreview; business: string; activeSection?: "customer" | "items" | "terms" | "review" }) {
-  const { word } = useInvoiceWords();
+  const { word, t } = useInvoiceWords();
   const { chosen } = useBusiness();
+  const name = connection?.seller ? formatBusinessName(connection.seller.trade_name, t("business.overview.title")) : business;
   const amount = connection ? null : invoiceSettlement(invoice);
   const taxId = invoice.customer.taxId.trim();
   const taxKind = domesticTaxIdKind(taxId);
@@ -36,7 +37,7 @@ export default function InvoiceDocument({ invoice, business, activeSection, conn
   const taxDisplay = taxLabel ? word(taxLabel, { id: formatCustomerTaxId(taxId) }) : invoice.customer.taxId;
 
   return <article className={styles.document} data-editing={activeSection === "review" || undefined} data-testid="invoice-customer-document">
-    <header className={styles.documentHeader}><div><div className={styles.issuer}><SavedIdentityMark scope={`business:${chosen?.space_id ?? ""}`} name={business} business fallback={<BusinessMark />} /><h2>{business}</h2></div>{connection ? connection.seller ? <><p>{connection.seller.legal_name}</p><p>{word("document_customer_rnc", { id: formatCustomerTaxId(connection.seller.rnc) })}</p></> : null : <p>{word("sample_document")}</p>}</div><div><strong>{word("invoice")}</strong><p>{invoice.reference}</p></div></header>
+    <header className={styles.documentHeader}><div><div className={styles.issuer}><SavedIdentityMark scope={`business:${chosen?.space_id ?? ""}`} name={name} business fallback={<BusinessMark />} /><h2>{name}</h2></div>{connection ? connection.seller ? <><p>{connection.seller.legal_name}</p><p>{word("document_customer_rnc", { id: formatCustomerTaxId(connection.seller.rnc) })}</p></> : null : <p>{word("sample_document")}</p>}</div><div><strong>{word("invoice")}</strong><p>{invoice.reference}</p></div></header>
     <section className={styles.documentFacts}><div className={styles.documentCustomer} data-editing={activeSection === "customer" || undefined}>
       <p className={styles.documentLabel}>{word("bill_to")}</p>
       <strong>{invoice.customer.name || word("customer_placeholder")}</strong>

@@ -136,7 +136,6 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   }, email);
   const updateEmail = (key: keyof typeof email, value: string) => setDraft(current => ({ ...current, emailDraft: { ...invoiceEmailDraft(current), [key]: value } }));
   const prepareEmail = () => {
-    if (connection) { connection.onIssue(); return; }
     setReviewView("email");
     if (!emailChecks.submit()) { requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()); return; }
     if (validDraft(draft)) onSave({ ...draft, emailDraft: email });
@@ -204,7 +203,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     {connection?.status}
     {review ? null : <div className={styles.editorSwitch}><SegmentedControl label={word("editor_view")} value={view} onChange={setView} fill segments={[{ key: "edit", label: word("edit") }, { key: "preview", label: word("preview") }]} /></div>}
     <div className={styles.editorGrid}>
-      <form ref={form} noValidate className={styles.formCard} onSubmit={event => { event.preventDefault(); if (step === "review") prepareEmail(); else next(); }}>
+      <form ref={form} noValidate className={styles.formCard} onSubmit={event => { event.preventDefault(); if (step !== "review") next(); else if (!connection) prepareEmail(); }}>
         <fieldset className="contents" disabled={connection?.busy || connection?.blocked}>
         <div className={styles.editorStepHeader}>
           <p className={styles.muted}>{word("editor_step_count", { current: STEPS.indexOf(step) + 1, total: STEPS.length })}</p>
@@ -271,7 +270,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         </> : null}
         {attempted.has(step) && Object.keys(errors).some(key => stepForField(key) === step) ? <p role="alert" className={styles.error}>{word("editor_check_step")}</p> : null}
         <div className={styles.footer}>
-          {review ? <ReviewPrimary view={review} canManage={connection!.canManage} onBusiness={connection!.onBusiness} onCheck={connection!.onCheck} /> : step !== "review" ? <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word("next")}</button> : null}
+          {review ? <ReviewPrimary view={review} canManage={connection!.canManage} onBusiness={connection!.onBusiness} onIssue={connection!.onIssue} onCheck={connection!.onCheck} /> : step !== "review" ? <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word("next")}</button> : null}
           <div className={styles.editorActions}>
             <button className={quietButtonClass} type="button" disabled={sending || review?.kind === "checking"} onClick={save}>{word("save_draft")}</button>
             {step !== "customer" ? <button type="button" className={quietButtonClass} disabled={sending} onClick={() => goTo(STEPS[STEPS.indexOf(step) - 1])}>{t("common.back")}</button> : null}

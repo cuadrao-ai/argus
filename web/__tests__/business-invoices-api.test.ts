@@ -75,7 +75,7 @@ test("an invoice carries its stage and its last attempt, a sent one has its line
   expect([invoice.stage, invoice.issuance?.state, invoice.issuance?.artifacts_ready]).toEqual(["issued", "accepted_conditional", true]);
   expect(invoice.issuance?.authority_reason).toEqual({ code: "2", message: "" });
   expect([invoice.line_amounts, invoice.issuance?.representation.lines.map(line => line.net)]).toEqual([[], ["1500.00"]]);
-  expect(invoice.issuance?.representation.seller).toEqual({ rnc: "131000001", legal_name: "Comercial Sintética SRL" });
+  expect(invoice.issuance?.representation.seller).toEqual({ rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "Colmado Sintético" });
   serve(() => Response.json(sentInvoice("rejected")));
   expect((await getInvoice(invoiceScope, invoiceId)).line_amounts).toEqual([{ id: "line-1", net: "1500.00", total: "1770.00" }]);
   const { issuance, ...row } = sentInvoice("waiting");

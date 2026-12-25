@@ -87,16 +87,17 @@ test("the missing Business details are named as Negocio names them", () => {
 
 // Note section 3.4, "Why it was not sent": always line 16 first.
 const first = "No pudimos emitir esta factura. Sigue como borrador.";
-const NOT_SENT: [diagnostic: string | null | undefined, lines: string[], help: string | null][] = [
-  ["temporary_authority_error", [first, "Inténtalo de nuevo en un momento."], null],
-  ["service_unreachable", [first, "Inténtalo de nuevo en un momento."], null],
-  ["number_already_used", [first, "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente."], null],
-  ["number_in_progress", [first, "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente."], null],
-  ...["certificate_invalid", "certificate_required", "certificate_expired", "certificate_password", "certificate_format"].map((code): [string, string[], string] => [code, [first, "Falta un certificado digital vigente para emitir."], "support"]),
-  ["a_reason_from_tomorrow", [first], "mistake"],
-  [null, [first], "mistake"],
-  [undefined, [first, "Inténtalo de nuevo en un momento."], null],
+const again = "Inténtalo de nuevo en un momento.", nextNumber = "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente.";
+const NOT_SENT: [diagnostic: string | null | undefined, lines: string[], ask: string | null, help: string | null][] = [
+  ["temporary_authority_error", [first], again, null],
+  ["service_unreachable", [first], again, null],
+  ["number_already_used", [first], nextNumber, null],
+  ["number_in_progress", [first], nextNumber, null],
+  ...["certificate_invalid", "certificate_required", "certificate_expired", "certificate_password", "certificate_format"].map((code): [string, string[], null, string] => [code, [first, "Falta un certificado digital vigente para emitir."], null, "support"]),
+  ["a_reason_from_tomorrow", [first], null, "mistake"],
+  [null, [first], null, "mistake"],
+  [undefined, [first], again, null],
 ];
-test.each(NOT_SENT)("an invoice that did not go out for %s says why", (diagnostic, lines, help) => {
-  expect(notSentWords(t, diagnostic)).toEqual({ lines, help });
+test.each(NOT_SENT)("an invoice that did not go out for %s says why, and the line that asks to issue again stands apart", (diagnostic, lines, ask, help) => {
+  expect(notSentWords(t, diagnostic)).toEqual({ lines, ask, help });
 });

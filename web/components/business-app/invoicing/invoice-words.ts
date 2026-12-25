@@ -98,12 +98,11 @@ const NOT_SENT: Record<string, "moment" | "number" | "certificate"> = {
   number_already_used: "number", number_in_progress: "number",
   certificate_invalid: "certificate", certificate_required: "certificate", certificate_expired: "certificate", certificate_password: "certificate", certificate_format: "certificate",
 };
-/** `support`: the support line follows. `mistake`: a refusal with no words of its own. */
-export type NotSentWords = { lines: string[]; help: "support" | "mistake" | null };
+/** `ask`: what a person who may issue does next. `support`: the support line follows. `mistake`: a refusal with no words of its own. */
+export type NotSentWords = { lines: string[]; ask: string | null; help: "support" | "mistake" | null };
 /** Why an invoice did not go out. `diagnostic` is the attempt's own reason; `undefined` means no answer came and no attempt exists. */
 export function notSentWords(t: TFunction, diagnostic: string | null | undefined): NotSentWords {
   const why = diagnostic === undefined ? "moment" : NOT_SENT[diagnostic ?? ""], first = t(`${FISCAL}not_issued`);
-  if (why === "moment") return { lines: [first, t(`${FISCAL}try_in_a_moment`)], help: null };
-  if (why === "number") return { lines: [first, t(`${FISCAL}number_used`)], help: null };
-  return why === "certificate" ? { lines: [first, t(`${FISCAL}certificate_missing`)], help: "support" } : { lines: [first], help: "mistake" };
+  if (why === "moment" || why === "number") return { lines: [first], ask: t(`${FISCAL}${why === "moment" ? "try_in_a_moment" : "number_used"}`), help: null };
+  return why === "certificate" ? { lines: [first, t(`${FISCAL}certificate_missing`)], ask: null, help: "support" } : { lines: [first], ask: null, help: "mistake" };
 }

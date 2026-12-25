@@ -11,7 +11,7 @@ function FiscalChoice<T extends string | number>({ name, value, values, label, o
   const { t, i18n } = useTranslation();
   return <div className={fieldLabelClass}>
     <span>{t(`business.invoicing.${name}`)}</span>
-    <ToolbarPicker label={t(`business.invoicing.${name}`)} value={value === null ? t("business.invoicing.unset") : label(value)}>{close => values.map(option => <button type="button" key={option} className={styles.option} aria-pressed={value === option} onClick={() => { onChange(option); close(); }}>{label(option)}</button>)}</ToolbarPicker>
+    <ToolbarPicker label={t(`business.invoicing.${name}`)} value={value === null ? t("business.invoicing.unset") : label(value)}>{close => values.map(option => <button type="button" key={option} className={styles.option} aria-pressed={value === option} onClick={() => { if (option !== value) onChange(option); close(); }}>{label(option)}</button>)}</ToolbarPicker>
     {error ? <p role="alert" className={styles.error}>{fieldReason(t, name, error, i18n.language)}</p> : null}
   </div>;
 }

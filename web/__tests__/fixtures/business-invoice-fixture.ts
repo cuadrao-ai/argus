@@ -19,7 +19,7 @@ export function readyInvoice(): InvoiceDraft {
 export function serverCopy(number: string | null = null) {
   return {
     document_type: "E32" as const, currency: "DOP", number, issued_on: "2026-12-25", due_on: null, sequence_expires_on: null,
-    seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "", branch: "", address: "Calle Uno 1", province_code: "01", municipality_code: "0101", province_name: "Distrito Nacional", municipality_name: "Santo Domingo de Guzmán" },
+    seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "Colmado Sintético", branch: "", address: "Calle Uno 1", province_code: "01", municipality_code: "0101", province_name: "Distrito Nacional", municipality_name: "Santo Domingo de Guzmán" },
     buyer: { name: "Taller sintético", tax_id: "", address: "" }, payment_type: "cash" as const, income_type: 1 as const,
     lines: [{ description: "Servicio mensual", quantity: "1", unit_price: "1500.00", subtotal: "1500.00", discount: "0.00", net: "1500.00", rate: "18", tax: "270.00", indicator: 1 }],
     totals: { subtotal: "1500.00", taxable: "1500.00", exempt: "0.00", discount: "0.00", tax: "270.00", total: "1770.00" },

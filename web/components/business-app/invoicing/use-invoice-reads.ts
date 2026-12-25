@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { InvoiceProblem, type SavedInvoice } from "@/lib/business-invoices-api";
+import { InvoiceProblem, countedSend, type SavedInvoice } from "@/lib/business-invoices-api";
 
 /** When the open invoice is read again, in seconds from the answer to Emitir or from the moment it opens from the list. */
 const SCHEDULES = { issue: [5, 10, 15, 25, 45, 90], list: [0, 5, 10, 20, 40, 85] } as const;
@@ -10,11 +10,11 @@ export type ReadsSession = { id: string; origin: keyof typeof SCHEDULES };
 export type Clock = { now: () => number; setTimeout: (run: () => void, ms: number) => unknown; clearTimeout: (timer: unknown) => void };
 export const systemClock: Clock = { now: () => Date.now(), setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: timer => clearTimeout(timer as ReturnType<typeof setTimeout>) };
 
-/** A sent invoice whose state or files can still change. */
+/** A sent invoice whose state can still change, or whose files are not here yet, which the stage does not say. */
 export function awaitsAnswer(record: SavedInvoice | null): boolean {
-  const attempt = record?.issuance;
-  if (!attempt) return false;
-  return attempt.state === "sending" || attempt.state === "waiting" || attempt.state === "unknown" || (attempt.state === "accepted" || attempt.state === "accepted_conditional") && !attempt.artifacts_ready;
+  const sent = record && countedSend(record);
+  if (!record || !sent) return false;
+  return record.stage === "processing" || record.stage === "uncertain" || record.stage === "issued" && !sent.artifacts_ready;
 }
 const endsReads = (error: unknown) => error instanceof InvoiceProblem && [401, 403, 404].includes(error.status);
 

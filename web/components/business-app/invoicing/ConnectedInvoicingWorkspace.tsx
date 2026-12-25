@@ -116,9 +116,10 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const [customerPanel, setCustomerPanel] = useState<CustomerPanel | null>(null);
   const [customerLayout, setCustomerLayout] = useState(() => customerColumnLayout(SERVER_CUSTOMER_COLUMNS));
   const [commandState, setCommandState] = useState<CommandState>({ kind: "idle" });
-  const [conflictReviewed, setConflictReviewed] = useState(false), [downloadFailed, setDownloadFailed] = useState(false);
+  // `downloadFailed`: the invoice whose file did not come.
+  const [conflictReviewed, setConflictReviewed] = useState(false), [downloadFailed, setDownloadFailed] = useState<string | null>(null);
   const controller = useRef<InvoiceCommandController | null>(null);
-  const readAbort = useRef<AbortController | null>(null);
+  const readAbort = useRef<AbortController | null>(null), fileAborts = useRef<Partial<Record<"xml" | "pdf", AbortController>>>({});
   // `reviewing`: the save in flight comes before a review. `stale`: the list is older than the open draft.
   const work = useRef({ reviewing: false, stale: false, openings: 0 });
   const flow = useRef<{ start: (record: api.SavedInvoice) => void; clear: () => void; open: (id: string, alreadySent: boolean) => void }>(null);
@@ -128,7 +129,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   useEffect(() => { awaiting.current = pendingInvoice; });
   const openInvoice = async (id: string, alreadySent = false) => {
     const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
-    try { const record = await transport.getInvoice(scope, id, abort.signal); if (!abort.signal.aborted) { setSelected(record); setEditing(null); setDownloadFailed(false); setSession({ id, origin: "list", alreadySent }); if (record.stage !== invoices?.items.find(item => item.id === id)?.stage) setRefresh(value => value + 1); } }
+    try { const record = await transport.getInvoice(scope, id, abort.signal); if (!abort.signal.aborted) { setSelected(record); setEditing(null); setDownloadFailed(null); setSession({ id, origin: "list", alreadySent }); if (record.stage !== invoices?.items.find(item => item.id === id)?.stage) setRefresh(value => value + 1); } }
     catch (error) { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
   };
   const reviewer = useInvoiceReview({
@@ -143,10 +144,13 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
       // Totals from an older calculation: the same data is saved once more, and the review follows.
       else if (refusal === "totals") { work.current.reviewing = true; void controller.current?.submit({ kind: "invoice", id: record.id, key: crypto.randomUUID(), body: { data: record.data, expected_version: record.version } }); }
     },
-  });
+  }, clock);
+  // Once the screen says that access is lost, nothing here asks again.
+  const closed = !scopeActive || accessLost;
+  useEffect(() => { if (closed) flow.current?.clear(); }, [closed]);
   // Only a person who may issue asks the service, and only for the invoice that is open.
   const reads = useInvoiceReads({
-    session: capabilities.prepare && selected && !editing && session?.id === selected.id ? session : null, record: selected, clock,
+    session: !closed && capabilities.prepare && selected && !editing && session?.id === selected.id ? session : null, record: selected, clock,
     read: (id, signal) => transport.reconcileInvoice(scope, id, signal),
     onRecord: record => { setSelected(current => current?.id === record.id ? record : current); if (record.stage !== selected?.stage) setRefresh(value => value + 1); },
     onRefused: error => { if (refusalOf(error) === "access") setAccessLost(true); },
@@ -185,7 +189,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
       const { data, archived, expected_version } = restored.command.body;
       openInCustomers({ id: restored.command.id, version: expected_version, data, archived, editing: true });
     }
-    return () => { unsubscribe(); commands.dispose(); readAbort.current?.abort(); };
+    return () => { unsubscribe(); commands.dispose(); readAbort.current?.abort(); fileAborts.current.xml?.abort(); fileAborts.current.pdf?.abort(); };
   }, [scope, transport]);
   useEffect(() => {
     const abort = new AbortController();
@@ -208,7 +212,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
     }
     return () => abort.abort();
   }, [scope, scopeActive, picking, customerSearch, transport, refresh]);
-  const blocked = !scopeActive || accessLost || commandState.kind === "disposed" || commandState.kind === "failed" && (commandState.retryable || commandState.failure === "access" || commandState.failure === "storage" || commandState.failure === "conflict" && !conflictReviewed);
+  const blocked = closed || commandState.kind === "disposed" || commandState.kind === "failed" && (commandState.retryable || commandState.failure === "access" || commandState.failure === "storage" || commandState.failure === "conflict" && !conflictReviewed);
   const busy = commandState.kind === "pending";
   const reload = async () => {
     if (customerPanel?.id) {
@@ -247,11 +251,11 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
     else { reviewer.awaitSave(); work.current.reviewing = true; saveDraft(draft, options); }
   };
   const closeEditor = () => {
-    const lost = reviewer.view.kind === "lost";
+    const lost = reviewer.view.kind === "lost", doubted = lost || reviewer.tapUnanswered;
     awaiting.current = null; work.current.reviewing = false; reviewer.clear(); setPendingInvoice(null); setCreatedCustomer(null); setEditing(null);
     // After a send that got no answer nobody here knows what the draft is, so the list says it.
     if (lost) setSelected(null);
-    if (lost || work.current.stale) setRefresh(value => value + 1);
+    if (doubted || work.current.stale) setRefresh(value => value + 1);
   };
   // An editor opens with no review, and an invoice that was still loading never takes its place.
   const edit = (id: string | null, version: number | null, data: api.InvoiceDraft) => { readAbort.current?.abort(); reviewer.clear(); work.current.openings += 1; setEditing({ id, version, data, opened: work.current.openings, adopted: 0 }); };
@@ -266,15 +270,16 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   // A save in flight answers into the panel that sent it, so the panel stays until it does.
   const leaveCustomer = (proceed: () => void) => { if (!busy) customerWork.leave(proceed); };
   const openCustomer = (panel: CustomerPanel) => leaveCustomer(() => { controller.current?.settle(); setCustomerPanel(panel); });
-  const download = async (record: api.SavedInvoice, kind: "xml" | "pdf") => {
-    setDownloadFailed(false); const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
+  /** Each file has its own request, so one never ends the other, and neither ends a read. */
+  const download = async (record: api.SavedInvoice, number: string, kind: "xml" | "pdf") => {
+    setDownloadFailed(null); const abort = new AbortController(); fileAborts.current[kind]?.abort(); fileAborts.current = { ...fileAborts.current, [kind]: abort };
     try {
       const blob = await transport.downloadInvoiceArtifact(scope, record.id, kind, abort.signal);
       if (abort.signal.aborted || getChosenGrant() !== scope.grantId || browserAuthGeneration() !== generation) return;
-      const url = URL.createObjectURL(blob), anchor = document.createElement("a"); anchor.href = url; anchor.download = `fiscal.${kind}`; anchor.click(); URL.revokeObjectURL(url);
-    } catch (error) { if (!abort.signal.aborted) { setDownloadFailed(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
+      const url = URL.createObjectURL(blob), anchor = document.createElement("a"); anchor.href = url; anchor.download = `${number}.${kind}`; anchor.click(); URL.revokeObjectURL(url);
+    } catch (error) { if (!abort.signal.aborted) { setDownloadFailed(record.id); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
   };
-  if (!scopeActive || accessLost || commandState.kind === "disposed") return <p role="alert">{t("business.invoicing.access")}</p>;
+  if (closed || commandState.kind === "disposed") return <p role="alert">{t("business.invoicing.access")}</p>;
   if (commandState.kind === "failed" && commandState.failure === "access") return status;
   const count = section === "invoices" ? invoices?.total ?? null : section === "customers" ? customers?.total ?? null : null;
   const page = section === "invoices" ? query.page : customerQuery.page;
@@ -316,7 +321,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
       : null}
     {customerWork.question}
     {selected && !editing ? <InvoiceRecordPanel record={selected} reference={invoiceReference(selected, t, locale)} business={business} may={capabilities} reads={reads} locked={blocked || busy}
-      notes={commandState.kind !== "idle" || alreadySent || downloadFailed ? <>{status}{alreadySent ? <p>{t("business.invoicing.already_sent")}</p> : null}{downloadFailed ? <p role="alert">{t("business.invoicing.download_failed")}</p> : null}</> : null}
-      onClose={() => setSelected(null)} onEdit={() => edit(selected.id, selected.version, selected.data)} onReview={() => { edit(selected.id, selected.version, selected.data); void reviewer.start(selected); }} onDownload={kind => void download(selected, kind)} /> : null}
+      notes={commandState.kind !== "idle" || alreadySent || downloadFailed === selected.id ? <>{status}{alreadySent ? <p>{t("business.invoicing.already_sent")}</p> : null}{downloadFailed === selected.id ? <p role="alert">{t("business.invoicing.download_failed")}</p> : null}</> : null}
+      onClose={() => setSelected(null)} onEdit={() => edit(selected.id, selected.version, selected.data)} onReview={() => { edit(selected.id, selected.version, selected.data); void reviewer.start(selected); }} onDownload={(number, kind) => void download(selected, number, kind)} /> : null}
   </section>;
 }
