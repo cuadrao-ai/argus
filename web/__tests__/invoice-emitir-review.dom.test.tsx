@@ -161,6 +161,19 @@ test("a press that is still down when the 600 ms end is not a tap: the wait star
   assert.equal(page.routes().includes("issue"), false);
 });
 
+test("the wait of a copy that the person left counts nothing for the next copy", async () => {
+  const page = await onRevisar();
+  await page.pass(0.3);
+  await page.click("Volver"); await page.click("Siguiente");
+  assert.equal(page.heading(), "Tu factura está lista");
+  await page.pass(0.386);
+  assert.deepEqual(page.off("Emitir factura"), [true], "686 ms after the first copy showed, and 386 ms after the second");
+  await page.click("Emitir factura");
+  assert.equal(page.routes().includes("issue"), false);
+  await page.emitir();
+  assert.equal(page.routes().filter(route => route === "issue").length, 1);
+});
+
 test("a double tap on Siguiente opens Revisar and sends nothing", async () => {
   const page = await mount();
   await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente"); await page.click("Siguiente");

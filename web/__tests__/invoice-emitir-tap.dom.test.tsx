@@ -130,6 +130,29 @@ test("after a send that did not go out, the open invoice says why when the edito
   assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment)], [true, true], "the open invoice shows what the tap found, as it does after a reload");
 });
 
+/** The X of the panel, and how many times the list was read. */
+const closeX = async (page: Page) => { const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')]; await page.act(async () => x.click()); await page.settle(); };
+const listReads = (page: Page) => page.routes().filter(route => route === "list").length;
+
+test("closing after a refusal with no name whose read failed goes to the list and reads it again", async () => {
+  const page = await onRevisar({}, page => { page.on("issue", () => refusal(409, "invoice_version_invalid")); page.on("read", (_, count) => count === 1 ? lost() : undefined); });
+  await page.emitir();
+  assert.deepEqual([page.has(LINE.unknown), page.buttons("Consultar estado").length], [true, 1]);
+  const lists = listReads(page);
+  await closeX(page);
+  assert.deepEqual([page.editorOpen(), listReads(page) - lists, page.badge()], [false, 1, null], "nobody here knows what the draft is now, so the list says it");
+});
+
+test("the next editor forgets a tap that got no answer: it closes to its invoice and reads no list", async () => {
+  const page = await onRevisar({}, page => page.on("issue", lost));
+  await page.emitir(); await page.pass(3);
+  await closeX(page);
+  await page.openRow(); await page.click("Editar borrador");
+  const lists = listReads(page);
+  await closeX(page);
+  assert.deepEqual([page.editorOpen(), listReads(page) - lists, page.badge()], [false, 0, ["Borrador", "draft"]]);
+});
+
 test("a lost answer with no attempt offers Emitir again, and with a failed read only Consultar estado", async () => {
   const page = await onRevisar({}, page => page.on("issue", lost));
   await page.emitir(); await page.pass(3);

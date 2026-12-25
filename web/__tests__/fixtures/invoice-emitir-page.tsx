@@ -85,6 +85,8 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input)), method = init?.method ?? "GET", route = routeOf(method, url.pathname), body = init?.body ? JSON.parse(String(init.body)) : {};
     if (!route) return new Response(null, { status: 404 });
+    // A screen that asks in a loop never lets a test end, so the stand-in stops answering, and the test fails by what it then sees.
+    if (calls.length >= 200) throw new Error("the screen asked the stand-in 200 times");
     const count = calls.filter(call => call.route === route).length; calls.push({ route, method, body, cut: () => init?.signal?.aborted === true });
     const scripted = await script[route]?.(body, count, url.pathname), answer = scripted === undefined ? own[route](body, url.pathname) : scripted;
     return answer instanceof Response ? answer : Response.json(answer, { status: route === "issue" ? 202 : 200, headers: { "X-Request-Id": "synthetic-answer-0001" } });
