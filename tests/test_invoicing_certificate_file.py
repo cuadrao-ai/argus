@@ -11,6 +11,7 @@ from signal import SIGKILL, SIGXCPU
 from uuid import UUID, uuid4
 
 import pytest
+from argus.domain import clock
 from argus.domain.business.invoicing import certificate_file
 from argus.domain.business.invoicing.store import InvoiceError
 from cryptography import x509
@@ -63,10 +64,11 @@ def signer(starts: datetime = NOW - DAY, ends: datetime = LAST) -> x509.Certific
     return fake_certificate(KEY, not_before=starts, not_after=ends)
 
 
-def in_the_year_0() -> x509.Certificate:
-    """The certificate can say it, and no date of ours can."""
+def ends_in(year: bytes) -> x509.Certificate:
+    """The first second of a year that a certificate can say, and not a date of ours."""
     raw = signer().public_bytes(Encoding.DER)
-    return x509.load_der_x509_certificate(raw.replace(b"20991231", b"00001231"))
+    odd = raw.replace(b"20991231120000Z", year + b"0101000000Z")
+    return x509.load_der_x509_certificate(odd)
 
 
 def file(
@@ -175,6 +177,16 @@ async def test_the_day_is_the_one_in_santo_domingo_and_of_the_certificate_that_s
     assert await expiry(file(signs, issuers=[issuer])) == date(2097, 12, 31)
 
 
+async def test_a_certificate_does_not_count_on_its_last_day(monkeypatch):
+    """It can end at any hour of that day, which is the one in Santo Domingo."""
+    noon = datetime(2098, 6, 15, 16, tzinfo=timezone.utc)
+    monkeypatch.setattr(clock, "new_york_now", lambda: noon)
+    midnight = noon + timedelta(hours=12)
+    today = file(signer(ends=midnight - timedelta(seconds=1)))
+    assert await refusal(today) == ("invalid_input", "certificate_expired")
+    assert await expiry(file(signer(ends=midnight))) == date(2098, 6, 16)
+
+
 UNUSABLE = {
     "another password": (file(signer(), password="otra"), "certificate_password"),
     "not a certificate": (b"synthetic file", "certificate_format"),
@@ -183,7 +195,8 @@ UNUSABLE = {
     "no certificate": (file(None), "certificate_invalid"),
     "over": (file(signer(ends=NOW - timedelta(minutes=1))), "certificate_expired"),
     "not valid yet": (file(signer(starts=NOW + DAY)), "certificate_invalid"),
-    "in the year 0": (file(in_the_year_0()), "certificate_format"),
+    "in the year 0": (file(ends_in(b"0000")), "certificate_format"),
+    "in the year 1": (file(ends_in(b"0001")), "certificate_expired"),
 }
 
 
