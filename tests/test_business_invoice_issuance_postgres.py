@@ -210,6 +210,126 @@ async def test_a_late_answer_counts_as_unknown(desk, monkeypatch):
     assert (row["state"], row["ever_unknown"]) == ("unknown", True)
 
 
+@pytest.fixture
+def slow(monkeypatch):
+    """Every answer to a send comes too late."""
+    for module in (issue_service, issue_store):
+        monkeypatch.setattr(module, "ANSWER_TIME", timedelta(0))
+
+
+async def send_and_read_meanwhile(desk, provider):
+    """Before each answer a person looks at the invoice, and the list has nothing yet."""
+    saved = desk.save()
+
+    async def look():
+        await desk.service(provider).reconcile(desk.owner, None, saved.id)
+        assert desk.latest(saved)["state"] == "unknown"
+
+    provider.before_answer = look
+    await send(desk, provider, saved)
+    provider.before_answer = None
+    return saved, desk.latest(saved)
+
+
+@pytest.mark.parametrize(
+    "answer", [REJECTED, TAKEN, UNSURE], ids=["rejected", "number taken", "unsure"]
+)
+async def test_an_answer_after_a_read_that_found_nothing_leaves_the_send_unknown(
+    desk, slow, answer
+):
+    """So late, a taken number can be the one that this same send took."""
+    _, row = await send_and_read_meanwhile(desk, FakeFiscalService(answer))
+    assert (row["state"], row["ever_unknown"]) == ("unknown", True)
+
+
+async def test_a_document_that_came_late_is_never_closed_as_rejected(desk, slow):
+    provider = FakeFiscalService()
+    saved, row = await send_and_read_meanwhile(desk, provider)
+    assert (row["state"], row["ever_unknown"]) == ("waiting", True)
+    provider.settle(**REJECTED)
+    await desk.service(provider).reconcile(desk.owner, None, saved.id)
+    assert desk.latest(saved)["state"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [(REFUSED,), (TEMPORARY, REFUSED), (TEMPORARY, TEMPORARY)],
+    ids=["refused", "refused at the second try", "refused twice for now"],
+)
+async def test_a_refusal_after_a_read_that_found_nothing_gives_the_number_back(
+    desk, slow, answers
+):
+    provider = FakeFiscalService(*answers, ACCEPTED)
+    saved, row = await send_and_read_meanwhile(desk, provider)
+    assert (row["state"], row["sequence_consumed"]) == ("not_sent", False)
+    assert row["diagnostic"] == answers[-1].code
+    _, again = await send(desk, provider, saved)
+    assert (again["state"], again["number"]) == ("accepted", row["number"])
+
+
+async def test_a_refusal_never_undoes_what_a_read_found(desk, slow):
+    provider, saved = FakeFiscalService(REFUSED), desk.save()
+
+    async def find():
+        number, payload = provider.sent[0]
+        made = provider.document(desk.company, desk.issuer, "E32", number)
+        provider.sign(made.document_id, payload)
+        await desk.service(provider).reconcile(desk.owner, None, saved.id)
+
+    provider.before_answer = find
+    _, row = await send(desk, provider, saved)
+    assert row["state"] == "accepted" and row["artifacts_ready"]
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        "state='unknown',ever_unknown=true",
+        "state='unknown',provider_document_id='document'",
+        "state='not_sent',sequence_consumed=false",
+    ],
+    ids=["the answer was lost", "a document is known", "closed"],
+)
+async def test_a_refusal_settles_only_an_open_send_without_a_document(desk, facts):
+    saved = desk.save()
+    claim = desk.claim(saved)
+    with desk.pool.connection() as db:
+        db.execute(
+            f"update public.business_invoice_issues set {facts} where id=%s",
+            (claim["id"],),
+        )
+    before = desk.latest(saved)
+    desk.issues.failed(claim, REFUSED, first=True)
+    assert desk.latest(saved) == before
+
+
+@pytest.mark.parametrize(
+    ("answer", "state"), [({}, "waiting"), (REFUSED, "not_sent")], ids=["sent", "refused"]
+)
+async def test_a_read_that_found_nothing_never_hides_an_answer(desk, slow, answer, state):
+    """The answer is saved while the read still looks in the list."""
+    provider, saved = FakeFiscalService(answer), desk.save()
+    service = desk.service(provider)
+    arrived, looks = asyncio.Event(), asyncio.Event()
+
+    async def answer_later():
+        arrived.set()
+        await looks.wait()
+
+    async def find(*_):
+        looks.set()
+        await sent
+        return ()
+
+    provider.before_answer, provider.find = answer_later, find
+    sent = asyncio.create_task(
+        service.issue(desk.owner, None, saved.id, desk.reviewed(saved))
+    )
+    await asyncio.wait_for(arrived.wait(), 10)
+    await service.reconcile(desk.owner, None, saved.id)
+    assert desk.latest(saved)["state"] == state
+
+
 async def test_the_temporary_refusal_sends_the_same_bytes_once_more(desk):
     provider = FakeFiscalService(TEMPORARY, ACCEPTED)
     _, row = await send(desk, provider)
