@@ -22,7 +22,7 @@ from argus.domain.business.contracts.invoicing import Invoice
 from argus.domain.ingestion.documents.ecf_checks import read_ecf
 
 from .artifacts import ArtifactError, verify_pdf, verify_xml
-from .issuance_policy import ACCEPTED, CLOSED, TEMPORARY_REFUSAL
+from .issuance_policy import ACCEPTED, CLOSED, TEMPORARY_REFUSAL, decision
 from .issue_store import ANSWER_TIME, IssueRow, IssueStore
 from .provider_client import (
     FiscalProvider,
@@ -32,7 +32,6 @@ from .provider_client import (
 )
 from .store import Store
 
-_LEGAL_ACCEPTED = frozenset({"ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS"})
 #: An original that is not the one that was sent, or that cannot be read.
 _BAD_ORIGINAL = (ValueError, ArithmeticError, etree.XMLSyntaxError)
 
@@ -71,11 +70,15 @@ def _trace(step: str, row: IssueRow, error: Exception) -> None:
     logger.warning("business_invoice_{}_failed code={} attempt={}", step, code, row["id"])
 
 
+def _accepted(doc: ProviderDocument) -> bool:
+    return decision(doc.legal, doc.processing) in ACCEPTED
+
+
 def _accepted_one(
     row: IssueRow, matches: tuple[ProviderDocument, ...]
 ) -> ProviderDocument | None:
     """The one accepted document of the number. Two are left to a person."""
-    accepted = [doc for doc in matches if doc.legal in _LEGAL_ACCEPTED]
+    accepted = [doc for doc in matches if _accepted(doc)]
     if len(accepted) > 1:
         _trace("lookup", row, FiscalProviderError("number_accepted_twice"))
     return accepted[0] if len(accepted) == 1 else None
@@ -189,7 +192,7 @@ class IssueService:
     async def _attach(self, row: IssueRow, doc: ProviderDocument) -> bool:
         """Give an unanswered attempt its document. A shared number proves nothing:
         the signed original must carry this attempt's own reference."""
-        if doc.legal not in _LEGAL_ACCEPTED or not doc.xml_url:
+        if not _accepted(doc) or not doc.xml_url:
             return False
         xml = await self.provider.artifact(doc, "xml")
         try:
@@ -205,15 +208,13 @@ class IssueService:
     ) -> None:
         if (doc.company_id, doc.issuer, doc.kind, doc.number) != _args(row):
             raise FiscalProviderError("identity_mismatch")
-        decided = doc.legal != "unreported"
-        failed = doc.processing == "FAILED" and not decided
         state = await asyncio.to_thread(
             self.store.observe,
             row,
             provider_id=doc.document_id,
-            legal="unconfirmed" if failed else doc.legal,
-            # Until it decides, the service reports the number as free, then as used.
-            consumed=doc.sequence_consumed if decided else None,
+            legal=doc.legal,
+            processing=doc.processing,
+            consumed=doc.sequence_consumed,
             evidence={
                 "document_id": doc.document_id,
                 "legal": doc.legal,

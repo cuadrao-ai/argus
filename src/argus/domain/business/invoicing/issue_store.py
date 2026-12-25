@@ -27,7 +27,14 @@ from argus.domain.business.ledger import today
 from argus.domain.idempotency import canonical_digest
 
 from .calculation import invoice_amounts
-from .issuance_policy import ACCEPTED, CLOSED, SendState, failed_state, observed_state
+from .issuance_policy import (
+    ACCEPTED,
+    CLOSED,
+    SendState,
+    decision,
+    failed_state,
+    observed_state,
+)
 from .issue_payload import issue_payload
 from .issue_review import review
 from .issue_rows import ISSUE, IssueRow, latest_issue, live
@@ -281,12 +288,16 @@ class IssueStore:
         *,
         provider_id: str,
         legal: str,
+        processing: str,
         consumed: bool | None,
         evidence: dict[str, Any],
         diagnostic: str | None,
         verification: PrintVerification | None,
     ) -> SendState:
         """Apply what the service says about the attempt's own document."""
+        if decision(legal, processing) is None:
+            # Until then the service reports the number as free, and then as used.
+            consumed = None
         with self._outcome(row) as (db, current):
             if current["provider_document_id"] not in (None, provider_id):
                 raise InvoiceError("stale_version", "invoice_observation_conflict")
@@ -301,7 +312,7 @@ class IssueStore:
             late = current["ever_unknown"] or (
                 current["state"] == "sending" and current["age"] > ANSWER_TIME
             )
-            state = observed_state(current["state"], legal, ever_unknown=late)
+            state = observed_state(current["state"], legal, processing, ever_unknown=late)
             printed = InvoiceRepresentation.model_validate(current["representation"])
             add_proof = (
                 state in ACCEPTED

@@ -29,6 +29,8 @@ pytestmark = [
 
 ACCEPTED = {"processing": "FINISHED", "legal": "ACCEPTED", "sequence_consumed": True}
 REJECTED = {"processing": "FINISHED", "legal": "REJECTED", "sequence_consumed": False}
+#: The service can still send this document again.
+REJECTED_SO_FAR = {**REJECTED, "processing": "WAITING_RESPONSE"}
 TEMPORARY = FiscalProviderError("temporary_authority_error", no_document=True)
 REFUSED = FiscalProviderError("provider_refused", no_document=True)
 UNSURE = FiscalProviderError("transport_uncertain")
@@ -138,6 +140,67 @@ async def test_a_rejection_after_an_unknown_answer_never_frees_the_number(desk):
             "update public.business_invoice_issues set ever_unknown=false where id=%s",
             (row["id"],),
         )
+
+
+@pytest.mark.parametrize("lost", [False, True], ids=["answered", "answer lost first"])
+@pytest.mark.parametrize("read", ["reconcile", "callback"])
+async def test_a_rejection_that_is_still_open_can_end_as_accepted(desk, lost, read):
+    """Nobody can edit or send the invoice again while its document can be accepted."""
+    provider = FakeFiscalService({} if lost else REJECTED_SO_FAR)
+    service = desk.service(provider)
+    saved, row = await send(desk, provider)
+    if lost:
+        desk.issues.unknown(row, "send_interrupted")
+
+    async def look():
+        if read == "callback":
+            assert await service.callback(
+                notice(provider.documents[row["provider_document_id"]])
+            )
+        else:
+            await service.reconcile(desk.owner, None, saved.id)
+        return desk.latest(saved)
+
+    provider.settle(**REJECTED_SO_FAR)
+    row = await look()
+    assert (row["state"], row["sequence_consumed"]) == ("waiting", None)
+    body = InvoiceIssue(expected_version=saved.version, digest=row["review_digest"])
+    await service.issue(desk.owner, None, saved.id, body)
+    with pytest.raises(InvoiceError, match="invoice_already_prepared"):
+        desk.save(invoice_draft(notes="Corregida"), saved)
+    _, other = await send(desk, provider)
+    assert numbers(provider) == [row["number"], other["number"]]
+    assert other["number"] == after(row["number"])
+    provider.settle(**ACCEPTED)
+    row = await look()
+    assert (row["state"], row["sequence_consumed"]) == ("accepted", True)
+
+
+async def test_a_finished_rejection_ignores_a_later_answer(desk):
+    provider = FakeFiscalService(REJECTED_SO_FAR)
+    service = desk.service(provider)
+    saved, row = await send(desk, provider)
+    provider.settle(**REJECTED)
+    await service.reconcile(desk.owner, None, saved.id)
+    assert desk.latest(saved)["state"] == "rejected"
+    provider.settle(**ACCEPTED)
+    document = provider.documents[row["provider_document_id"]]
+    assert await service.callback(notice(document))
+    await service.reconcile(desk.owner, None, saved.id)
+    assert desk.latest(saved)["state"] == "rejected"
+
+
+async def test_a_finished_rejection_after_a_lost_answer_stays_unknown(desk):
+    provider = FakeFiscalService()
+    service = desk.service(provider)
+    saved, row = await send(desk, provider)
+    desk.issues.unknown(row, "send_interrupted")
+    states = []
+    for facts in (REJECTED_SO_FAR, REJECTED, ACCEPTED):
+        provider.settle(**facts)
+        await service.reconcile(desk.owner, None, saved.id)
+        states.append(desk.latest(saved)["state"])
+    assert states == ["waiting", "unknown", "accepted"]
 
 
 async def test_a_late_answer_counts_as_unknown(desk, monkeypatch):
