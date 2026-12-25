@@ -3589,7 +3589,8 @@ the access changes,
 `ownership_transferred`, `receipt_reading_enabled`, `receipt_reading_disabled`); `invoicing`
 (`invoice_setup_saved`, `invoice_certificate_saved`, `invoice_range_added`,
 `invoice_sent`, `invoice_accepted`), written only by the invoice sending routes. `invoice_sent` is
-written when the fiscal service returned a document. `group` is the server catalog's
+written when the fiscal service returned a document. An answer that already accepts the
+invoice writes only `invoice_accepted`. `group` is the server catalog's
 value for the `action_group` filter below. Both fields are `null` on `other`.
 `restricted` is `true` for access changes, Business settings changes and
 `other`. Only owners and admins receive these rows, and the client marks them
@@ -3716,14 +3717,15 @@ Only an Owner can submit the existing fiscal operation.
 | `PUT /business/customers/{customer_id}` | `{data,archived,expected_version}` plus `Idempotency-Key` | Versioned customer, including archive/restore |
 | `GET /business/invoices` | `page`, `page_size`, `search`, `currency`, `stage`, `date_from`, `date_to`, `sort` | Rows, matching total, period stage counts, per-currency billed sums, query version and `issuance_available` |
 | `POST /business/invoices` | `{data}` plus `Idempotency-Key` | 201 saved incomplete draft and immutable revision |
-| `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, exact amounts, field errors and optional operation |
+| `POST /business/invoices/amounts` | `{items,tax_inclusion}` of a draft | `{amounts,line_amounts}` of a draft that is not saved. Prepare permission; it writes nothing |
+| `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, `stage`, exact totals, `line_amounts`, field errors and optional operation |
 | `PUT /business/invoices/{invoice_id}` | `{data,expected_version}` plus `Idempotency-Key` | New immutable revision, or 409 with attempted input and current version |
 | `POST /business/invoices/{invoice_id}/prepare` | `{expected_version}` | Same invoice with one immutable existing fiscal operation |
 | `GET /business/invoices/setup` | none | Issuer profile, certificate expiry, number ranges, what is ready and what this person may do |
 | `PUT /business/invoices/setup` | `{branch}`, at most 20 characters | Updated setup; Owner or Admin |
 | `PUT /business/invoices/certificate` | multipart `file` (at most 1 MiB) and `password` | Expiry date only; Owner or Admin; the file and password are never stored |
 | `POST /business/invoices/ranges` | `{kind,authorization_number,first_number,last_number,expires_on}` | 201 range with its next number and how many remain; Owner or Admin |
-| `POST /business/invoices/{invoice_id}/review` | `{expected_version}` | What would be sent, and its digest. It takes no number and sends nothing |
+| `POST /business/invoices/{invoice_id}/review` | `{expected_version}` | What would be sent and its digest, or what the invoice still needs. It takes no number and sends nothing |
 | `POST /business/invoices/{invoice_id}/issue` | `{expected_version,digest}` | 202 invoice after one send. A repeated confirmation reads the saved result and sends nothing |
 | `POST /business/invoices/{invoice_id}/reconcile` | none | Invoice after a read of what became of the last send. It never sends |
 | `GET /business/invoices/{invoice_id}/artifacts/{pdf\|xml}` | none | Saved original of an accepted invoice; download permission |
@@ -3760,7 +3762,12 @@ contact from default selection and blocks new preparation while preserving histo
 
 Decimal arithmetic rounds each line subtotal half-up to two places and the tax once
 per rate, on the sum of its lines after their discounts. A draft and the invoice that
-is sent share this calculation. Numeric API values are decimal strings. Invalid partial
+is sent share this calculation. `line_amounts` is `{id, net, total}` for each line: its
+amount after the discount, before the tax and with it. The line totals add up to the
+invoice total. A line with no amount yet is not in the list, and then `amounts` is null.
+While a send can count, the list is empty: the lines that were sent are in
+`issuance.representation`, and only there.
+A list item has no `line_amounts`. Numeric API values are decimal strings. Invalid partial
 numbers retain their original strings and produce null totals plus field errors.
 Idempotency binds Business plus key to the entire command independently from version
 checks. Duplicate retries return the saved command result. A different command with
@@ -3821,27 +3828,51 @@ complete, the certificate is valid, a range has a number left and this person ma
 issue. Owners, admins and editors review and issue. Owners and admins save the setup,
 load ranges and upload the certificate. Viewers only read.
 
-`review` answers the exact document and a digest of it. `issue` needs the same digest,
-so an invoice that changed since the review answers 409 `invoice_review_changed`. An
-invoice has one live send. Each send ends as `accepted`, `accepted_conditional`,
-`rejected` or `not_sent`, or waits as `sending`, `waiting` or `unknown`. A send that
-was ever `unknown` never becomes `rejected` or `not_sent`, and its number is never
-given out again. A `rejected` send keeps its number too, whatever the service says
-about it, and the corrected invoice takes the next one. Only a `not_sent` number that
-was surely not used returns, and only to the same invoice. The one refusal that the
-service calls temporary is followed by one more send of the same bytes, never with a
-new number.
+`review` answers the exact document and a digest of it. When the invoice cannot go out,
+it answers the first of these that applies. A new `issue` makes the same checks:
+
+1. 409 `invoice_version_conflict`, or 409 `invoice_already_prepared` while an earlier
+   send can still count.
+2. 422 `invoice_issuer_incomplete`. `context.field_errors` names each Business fact that
+   is missing or wrong: `legal_name`, `rnc`, `address` or `email`.
+3. 422 `invoice_not_ready`. `context.field_errors` names every field to correct, or only
+   `customer_id: archived`, which comes before the Business facts.
+4. 409 `invoice_totals_version_changed`, when the saved totals differ from the
+   calculation. Saving the draft again corrects them.
+5. 422 `invoice_certificate_required`, then 422 `invoice_range_unavailable`. They name no
+   field, and the second one has no `context`.
+
+A consumer invoice of RD$250,000 or more without the buyer's tax ID has the field error
+`customer_input.tax_id: required_from_250000`. Terms of at most 15 characters go out as
+the payment term. Longer terms are printed in the note, between the note and the payment
+instructions, at most 250 characters together. A wrong delivery address stops nothing.
+
+`issue` needs the same digest, so an invoice that changed since the review answers 409
+`invoice_review_changed`. An invoice has at most one live send. While there is one,
+`issue` contacts nobody: it answers the invoice as it is, or the same 409 for another
+digest. Each send ends as `accepted`, `accepted_conditional`, `rejected` or `not_sent`,
+or waits as `sending`, `waiting` or `unknown`. An acceptance is final at once. A
+rejection is final only when the service has finished with the document: until then the
+send waits. A send that was ever `unknown` never becomes `rejected` or `not_sent`, and
+its number is never given out again. A `rejected` send keeps its number too, whatever
+the service says about it, and the corrected invoice takes the next one. Only a
+`not_sent` number that was surely not used returns, and only to the same invoice. The
+one refusal that the service calls temporary is followed by one more send of the same
+bytes, never with a new number.
 
 The invoice response adds `issuance`, the latest send, or null when there is none:
-`{state, number, diagnostic, representation, artifacts_ready}`. `representation` is the
-printed copy that was reviewed. `artifacts_ready` is true once both originals are saved.
-While an accepted invoice lacks one, the next `reconcile` or callback fetches it. A list
-item carries only `state`, `number` and `diagnostic`. The last send decides the stage:
+`{state, number, diagnostic, representation, artifacts_ready, authority_reason}`.
+`representation` is the printed copy that was reviewed. `artifacts_ready` is true once
+both originals are saved. While an accepted invoice lacks one, the next `reconcile` or
+callback fetches it. `authority_reason` is `{code, message}`, the first reason that the
+tax authority gave for a rejection or for an acceptance with observations, else null.
+`message` is its own sentence, at most 200 characters, and can be empty. A list
+item carries only `state`, `number` and `diagnostic`. The last send decides the `stage`
+that every invoice and list item carries, one of the values of the list filter:
 `accepted` and `accepted_conditional` are issued, `sending` and `waiting` are processing,
 `unknown` is uncertain and `rejected` is rejected until the corrected invoice is sent. A
 `not_sent` invoice is a draft again. Search, billed sums and `last_invoice` read the same
-number and stage. A draft whose saved totals differ from the calculation answers 409
-`invoice_totals_version_changed` at review and issue; saving it again corrects them.
+number and stage.
 
 A Business has one certificate upload at a time. While another one can still be
 running, at most three minutes, the answer is 409 `invoice_certificate_pending`. The

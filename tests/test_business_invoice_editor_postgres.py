@@ -157,7 +157,9 @@ def test_read_snapshot_survives_concurrent_committed_save(
             if target == "operation_list"
             else editor.invoice(lane.owner, lane.grant, saved.id)
         )
-        assert observed.model_dump() == saved.model_dump()
+        # A list row has fewer fields than one opened invoice.
+        shared_fields = set(type(observed).model_fields)
+        assert observed.model_dump() == saved.model_dump(include=shared_fields)
         latest = Store(lane.store.pool).invoice(lane.owner, lane.grant, saved.id)
         if target == "invoice":
             assert latest.version == 2
@@ -524,6 +526,7 @@ async def test_conflicting_legal_evidence_is_excluded_from_billed_summary(
     lane.store.record(operation.id, lane.provider.event("callback", legal="REJECTED"))
     page = invoices(editor, lane.owner, lane.grant, Query(), issuance_available=False)
     assert page.stage_counts == {"uncertain": 1}
+    assert page.items[0].stage == "uncertain"
     assert page.summaries == ()
     assert page.items[0].operation.state.legal == "ACCEPTED"
     assert page.items[0].operation.state.needs_review

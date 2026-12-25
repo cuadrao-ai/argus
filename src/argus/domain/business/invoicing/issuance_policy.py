@@ -16,21 +16,49 @@ ACCEPTED = frozenset({"accepted", "accepted_conditional"})
 CLOSED = frozenset({"rejected", "not_sent"})
 TERMINAL = ACCEPTED | CLOSED
 
+Stage = Literal["draft", "issued", "processing", "rejected", "uncertain"]
+#: The one tab and badge of an invoice, from its last send.
+STAGES: dict[SendState, Stage] = {
+    "sending": "processing",
+    "waiting": "processing",
+    "unknown": "uncertain",
+    "accepted": "issued",
+    "accepted_conditional": "issued",
+    "rejected": "rejected",
+    "not_sent": "draft",
+}
+
 #: The one refusal that is worth sending the same bytes again at once.
 TEMPORARY_REFUSAL = "temporary_authority_error"
 _NUMBER_TAKEN = frozenset({"number_already_used", "number_in_progress"})
+_DECISIONS: dict[str, SendState] = {
+    "ACCEPTED": "accepted",
+    "ACCEPTED_WITH_OBSERVATIONS": "accepted_conditional",
+    "REJECTED": "rejected",
+}
 
 
-def observed_state(current: SendState, legal: str, *, ever_unknown: bool) -> SendState:
+def decision(legal: str, processing: str) -> SendState | None:
+    """What the authority decided for good, or None. Until the service has finished,
+    it can send a rejected document again, and that one can still be accepted."""
+
+    if legal == "REJECTED" and processing != "FINISHED":
+        return None
+    return _DECISIONS.get(legal)
+
+
+def observed_state(
+    current: SendState, legal: str, processing: str, *, ever_unknown: bool
+) -> SendState:
     if current in TERMINAL:
         return current
-    if legal == "ACCEPTED":
-        return "accepted"
-    if legal == "ACCEPTED_WITH_OBSERVATIONS":
-        return "accepted_conditional"
-    if legal == "REJECTED":
-        return "unknown" if ever_unknown else "rejected"
-    return "waiting" if legal == "unreported" else "unknown"
+    decided = decision(legal, processing)
+    if decided == "rejected" and ever_unknown:
+        return "unknown"
+    if decided is not None:
+        return decided
+    failed = legal == "unreported" and processing == "FAILED"
+    return "unknown" if failed else "waiting"
 
 
 def failed_state(

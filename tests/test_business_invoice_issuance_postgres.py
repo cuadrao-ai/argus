@@ -12,6 +12,7 @@ import pytest
 from argus.domain.business import ledger
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.invoice_issuance import InvoiceIssue
+from argus.domain.business.contracts.invoicing import CustomerWrite
 from argus.domain.business.invoicing import issue_service, issue_store
 from argus.domain.business.invoicing.provider_client import FiscalProviderError
 from argus.domain.business.invoicing.store import InvoiceError
@@ -29,6 +30,8 @@ pytestmark = [
 
 ACCEPTED = {"processing": "FINISHED", "legal": "ACCEPTED", "sequence_consumed": True}
 REJECTED = {"processing": "FINISHED", "legal": "REJECTED", "sequence_consumed": False}
+#: The service can still send this document again.
+REJECTED_SO_FAR = {**REJECTED, "processing": "WAITING_RESPONSE"}
 TEMPORARY = FiscalProviderError("temporary_authority_error", no_document=True)
 REFUSED = FiscalProviderError("provider_refused", no_document=True)
 UNSURE = FiscalProviderError("transport_uncertain")
@@ -140,6 +143,67 @@ async def test_a_rejection_after_an_unknown_answer_never_frees_the_number(desk):
         )
 
 
+@pytest.mark.parametrize("lost", [False, True], ids=["answered", "answer lost first"])
+@pytest.mark.parametrize("read", ["reconcile", "callback"])
+async def test_a_rejection_that_is_still_open_can_end_as_accepted(desk, lost, read):
+    """Nobody can edit or send the invoice again while its document can be accepted."""
+    provider = FakeFiscalService({} if lost else REJECTED_SO_FAR)
+    service = desk.service(provider)
+    saved, row = await send(desk, provider)
+    if lost:
+        desk.issues.unknown(row, "send_interrupted")
+
+    async def look():
+        if read == "callback":
+            assert await service.callback(
+                notice(provider.documents[row["provider_document_id"]])
+            )
+        else:
+            await service.reconcile(desk.owner, None, saved.id)
+        return desk.latest(saved)
+
+    provider.settle(**REJECTED_SO_FAR)
+    row = await look()
+    assert (row["state"], row["sequence_consumed"]) == ("waiting", None)
+    body = InvoiceIssue(expected_version=saved.version, digest=row["review_digest"])
+    await service.issue(desk.owner, None, saved.id, body)
+    with pytest.raises(InvoiceError, match="invoice_already_prepared"):
+        desk.save(invoice_draft(notes="Corregida"), saved)
+    _, other = await send(desk, provider)
+    assert numbers(provider) == [row["number"], other["number"]]
+    assert other["number"] == after(row["number"])
+    provider.settle(**ACCEPTED)
+    row = await look()
+    assert (row["state"], row["sequence_consumed"]) == ("accepted", True)
+
+
+async def test_a_finished_rejection_ignores_a_later_answer(desk):
+    provider = FakeFiscalService(REJECTED_SO_FAR)
+    service = desk.service(provider)
+    saved, row = await send(desk, provider)
+    provider.settle(**REJECTED)
+    await service.reconcile(desk.owner, None, saved.id)
+    assert desk.latest(saved)["state"] == "rejected"
+    provider.settle(**ACCEPTED)
+    document = provider.documents[row["provider_document_id"]]
+    assert await service.callback(notice(document))
+    await service.reconcile(desk.owner, None, saved.id)
+    assert desk.latest(saved)["state"] == "rejected"
+
+
+async def test_a_finished_rejection_after_a_lost_answer_stays_unknown(desk):
+    provider = FakeFiscalService()
+    service = desk.service(provider)
+    saved, row = await send(desk, provider)
+    desk.issues.unknown(row, "send_interrupted")
+    states = []
+    for facts in (REJECTED_SO_FAR, REJECTED, ACCEPTED):
+        provider.settle(**facts)
+        await service.reconcile(desk.owner, None, saved.id)
+        states.append(desk.latest(saved)["state"])
+    assert states == ["waiting", "unknown", "accepted"]
+
+
 async def test_a_late_answer_counts_as_unknown(desk, monkeypatch):
     monkeypatch.setattr(issue_store, "ANSWER_TIME", timedelta(0))
     _, row = await send(desk, FakeFiscalService(REJECTED))
@@ -185,6 +249,16 @@ async def test_a_number_used_elsewhere_moves_this_invoice_to_the_next_one(desk):
     assert (row["state"], row["sequence_consumed"]) == ("not_sent", True)
     _, again = await send(desk, provider, saved)
     assert again["number"] == after(FIRST["E32"])
+
+
+async def test_a_number_that_this_invoice_sent_before_never_moves_it_on(desk):
+    """The refused send can have left a document, whatever its code said."""
+    provider = FakeFiscalService(REFUSED, TAKEN)
+    saved, refused = await send(desk, provider)
+    _, row = await send(desk, provider, saved)
+    assert (row["number"], row["state"]) == (refused["number"], "unknown")
+    with pytest.raises(InvoiceError, match="invoice_already_prepared"):
+        await send(desk, provider, saved)
 
 
 @pytest.mark.parametrize("consumed", [False, True, None], ids=str)
@@ -444,29 +518,131 @@ async def test_who_may_send(desk, role):
         assert row["actor"]["actor_id"] == str(person.actor_id)
 
 
-@pytest.mark.parametrize(
-    ("change", "code"),
-    [
-        ("certificate_expires_on=current_date-2", "invoice_certificate_required"),
-        ("certificate_claim=gen_random_uuid()", "invoice_certificate_required"),
-        (
-            "company_id=null,certificate_rnc=null,certificate_expires_on=null",
-            "invoice_certificate_required",
+SETUP = "update public.business_invoice_setup set {} where space_id=%s"
+SPACE = "update public.spaces set {} where id=%s"
+DETAILS = "business_provided_details=business_provided_details"
+#: What a send needs, how it goes away, and how the review and the send say it.
+MISSING = {
+    "expired certificate": (
+        SETUP.format("certificate_expires_on=current_date-2"),
+        "invoice_certificate_required",
+        {},
+    ),
+    "certificate being replaced": (
+        SETUP.format("certificate_claim=gen_random_uuid()"),
+        "invoice_certificate_required",
+        {},
+    ),
+    "no certificate": (
+        SETUP.format("company_id=null,certificate_rnc=null,certificate_expires_on=null"),
+        "invoice_certificate_required",
+        {},
+    ),
+    "certificate of another tax ID": (
+        SETUP.format("certificate_rnc='131111222'"),
+        "invoice_certificate_required",
+        {},
+    ),
+    "no numbers of the type": (
+        "delete from argus_private.business_invoice_ranges where space_id=%s and kind='E32'",
+        "invoice_range_unavailable",
+        {},
+    ),
+    "expired numbers": (
+        "update argus_private.business_invoice_ranges set expires_on=current_date-2"
+        " where space_id=%s",
+        "invoice_range_unavailable",
+        {},
+    ),
+    "no email": (
+        SPACE.format(DETAILS + "-'email'"),
+        "invoice_issuer_incomplete",
+        {"email": "required"},
+    ),
+    "wrong email": (
+        SPACE.format(DETAILS + """||'{"email":"negocio"}'"""),
+        "invoice_issuer_incomplete",
+        {"email": "email"},
+    ),
+    "legal name too long": (
+        SPACE.format("business_legal_name=repeat('N',151)"),
+        "invoice_issuer_incomplete",
+        {"legal_name": "provider_max_150"},
+    ),
+    "no legal name": (
+        SPACE.format("business_legal_name=null,business_legal_name_confirmed_at=null"),
+        "invoice_issuer_incomplete",
+        {"legal_name": "required"},
+    ),
+    "nothing about the Business": (
+        SPACE.format(
+            "business_legal_name=null,business_legal_name_confirmed_at=null,"
+            "business_rnc=null,business_tax_id_type=null,business_provided_details='{}'"
         ),
-    ],
-)
-async def test_no_usable_certificate_means_no_number_and_no_contact(desk, change, code):
+        "invoice_issuer_incomplete",
+        dict.fromkeys(("legal_name", "rnc", "address", "email"), "required"),
+    ),
+}
+
+
+@pytest.mark.parametrize("missing", MISSING)
+async def test_the_review_and_the_send_name_the_same_missing_thing(desk, missing):
+    """The person learns it before the tap, and no number is taken."""
+    change, code, fields = MISSING[missing]
     saved = desk.save()
     body = desk.reviewed(saved)
     with desk.pool.connection() as db:
+        db.execute(change, (desk.owner.space_id,))
+    provider = FakeFiscalService()
+    for attempt in (
+        lambda: asyncio.to_thread(desk.reviewed, saved),
+        lambda: desk.service(provider).issue(desk.owner, None, saved.id, body),
+    ):
+        with pytest.raises(ActionError) as refusal:
+            await attempt()
+        assert refusal.value.code == code
+        assert getattr(refusal.value, "field_errors", {}) == fields
+    assert provider.sent == [] and desk.latest(saved) is None
+
+
+async def test_an_archived_customer_is_named_before_the_business_facts(desk):
+    person = CustomerWrite(data=invoice_draft().customer_input)
+    customer = desk.store.save_customer(desk.owner, None, None, person, "new")
+    saved = desk.save(invoice_draft(customer_id=customer.id))
+    body = desk.reviewed(saved)
+    archived = person.model_copy(update={"expected_version": 1, "archived": True})
+    desk.store.save_customer(desk.owner, None, customer.id, archived, "archive")
+    change, code, _ = MISSING["nothing about the Business"]
+    with desk.pool.connection() as db:
+        db.execute(change, (desk.owner.space_id,))
+    with pytest.raises(ActionError, match=code):
+        desk.reviewed(desk.save())
+    provider = FakeFiscalService()
+    for attempt in (
+        lambda: asyncio.to_thread(desk.reviewed, saved),
+        lambda: desk.service(provider).issue(desk.owner, None, saved.id, body),
+    ):
+        with pytest.raises(InvoiceError, match="invoice_not_ready") as refusal:
+            await attempt()
+        assert refusal.value.field_errors == {"customer_id": "archived"}
+    assert provider.sent == []
+
+
+async def test_a_review_counts_the_number_that_this_invoice_can_use_again(desk):
+    """The last number of the range is held by an invoice that was never sent."""
+    with desk.pool.connection() as db:
         db.execute(
-            f"update public.business_invoice_setup set {change} where space_id=%s",
+            "update argus_private.business_invoice_ranges set last_seq=first_seq"
+            " where space_id=%s and kind='E32'",
             (desk.owner.space_id,),
         )
-    provider = FakeFiscalService()
-    with pytest.raises(InvoiceError, match=code):
-        await desk.service(provider).issue(desk.owner, None, saved.id, body)
-    assert provider.sent == [] and desk.latest(saved) is None
+    provider = FakeFiscalService(REFUSED, ACCEPTED)
+    other = desk.save()
+    saved, _ = await send(desk, provider)
+    with pytest.raises(ActionError, match="invoice_range_unavailable"):
+        desk.reviewed(other)
+    _, row = await send(desk, provider, saved)
+    assert (row["state"], row["number"]) == ("accepted", FIRST["E32"])
 
 
 async def test_a_large_consumer_invoice_needs_a_buyer_tax_id_before_anything(desk):
@@ -494,33 +670,43 @@ async def test_a_large_consumer_invoice_needs_a_buyer_tax_id_before_anything(des
     ):
         with pytest.raises(InvoiceError, match="invoice_not_ready") as refusal:
             await attempt()
-        assert refusal.value.field_errors == {"customer_input.tax_id": "required"}
+        assert refusal.value.field_errors == {
+            "customer_input.tax_id": "required_from_250000"
+        }
     assert provider.sent == [] and desk.latest(saved) is None
     _, other = await send(desk, provider)
     assert other["number"] == FIRST["E32"]
 
 
+def events(desk) -> list[str]:
+    """What the activity of the Business says about its invoices."""
+    with desk.pool.connection() as db:
+        return [
+            row[0]
+            for row in db.execute(
+                "select command->>'action' from public.business_action_receipts"
+                " where space_id=%s and command->>'action' like 'invoice%%' order by created_at",
+                (desk.owner.space_id,),
+            )
+        ]
+
+
 async def test_the_feed_says_sent_and_accepted_once_and_nothing_for_a_refusal(desk):
     provider = FakeFiscalService(REFUSED, {})
     saved, _ = await send(desk, provider)
-
-    def events():
-        with desk.pool.connection() as db:
-            return [
-                row[0]
-                for row in db.execute(
-                    "select command->>'action' from public.business_action_receipts"
-                    " where space_id=%s and command->>'action' like 'invoice%%' order by created_at",
-                    (desk.owner.space_id,),
-                )
-            ]
-
-    assert events() == []
+    assert events(desk) == []
     await send(desk, provider, saved)
     provider.settle(**ACCEPTED)
     for _ in range(2):
         await desk.service(provider).reconcile(desk.owner, None, saved.id)
-    assert events() == ["invoice_sent", "invoice_accepted"]
+    assert events(desk) == ["invoice_sent", "invoice_accepted"]
+
+
+async def test_one_answer_that_accepts_the_invoice_is_one_line_in_the_feed(desk):
+    provider = FakeFiscalService(ACCEPTED)
+    saved, _ = await send(desk, provider)
+    await desk.service(provider).reconcile(desk.owner, None, saved.id)
+    assert events(desk) == ["invoice_accepted"]
 
 
 async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
@@ -528,6 +714,9 @@ async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
     saved, _ = await send(desk, provider)
     edited = desk.save(invoice_draft(notes="Corregida"), saved)
     _, row = await send(desk, provider, edited)
+    assert numbers(provider) == [FIRST["E32"]] * 2
+    notes = [payload["config"]["pdf"]["note"] for _, payload in provider.sent]
+    assert notes == ["", "Corregida"]
     for statement in (
         "update public.business_invoices set version=version+1 where id=%s",
         "update public.business_invoice_issues set number='E320000009999' where invoice_id=%s and state='accepted'",
@@ -543,6 +732,27 @@ async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
         ):
             db.execute(statement, (saved.id,))
     assert desk.latest(saved) == row
+
+
+@pytest.mark.parametrize(
+    ("answer", "can_change"),
+    [
+        (REFUSED, True),
+        (REJECTED, True),
+        (REJECTED_SO_FAR, False),
+        (UNSURE, False),
+        (ACCEPTED, False),
+    ],
+    ids=["refused", "rejected", "rejected so far", "unsure", "accepted"],
+)
+async def test_the_lines_of_a_sent_invoice_are_only_in_its_printed_copy(
+    desk, answer, can_change
+):
+    saved, _ = await send(desk, FakeFiscalService(answer))
+    shown = desk.store.invoice(desk.owner, None, saved.id)
+    assert shown.line_amounts == (saved.line_amounts if can_change else ())
+    printed = [line.net for line in shown.issuance.representation.lines]
+    assert printed == [line.net for line in saved.line_amounts]
 
 
 @pytest.mark.parametrize("role", ["anon", "authenticated"])

@@ -14,7 +14,7 @@ from argus.domain.business.invoicing.provider_client import (
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
-from tests.fiscal_wire_support import Document, FiscalWire
+from tests.fiscal_wire_support import DECISIONS, Document, FiscalWire
 from tests.invoice_issuance_support import (
     invoice_draft,
     large_draft,
@@ -53,12 +53,14 @@ def says_only(line: str, code: str, desk, wire, row) -> None:
         assert value not in line
 
 
+@pytest.mark.parametrize("terms", ["", "Total a pagar: 25,000.00"])
 async def test_a_small_consumer_invoice_is_accepted_by_the_answer_to_its_send(
-    desk, traces
+    desk, traces, terms
 ):
     wire = FiscalWire()
-    _, row = await issued(desk, wire)
+    _, row = await issued(desk, wire, invoice_draft(terms=terms))
     (sent,) = wire.sent
+    assert sent.payload["config"]["pdf"]["note"] == terms
     assert (row["state"], row["provider_document_id"]) == ("accepted", sent.ident)
     assert row["sequence_consumed"] and row["artifacts_ready"]
     printed = row["representation"]["verification"]
@@ -137,6 +139,67 @@ async def test_only_the_decision_says_whether_the_number_was_used(
         assert desk.latest(saved)["sequence_consumed"] is False
         await service.issue(desk.owner, None, saved.id, desk.reviewed(saved))
         assert int(desk.latest(saved)["number"][3:]) == int(row["number"][3:]) + 1
+
+
+@pytest.mark.parametrize(
+    ("legal", "status", "code"),
+    [
+        ("REJECTED", "FINISHED", 145),
+        ("ACCEPTED_WITH_OBSERVATIONS", "FINISHED", 1385),
+        ("REJECTED", "WAITING_RESPONSE", None),
+        ("ACCEPTED", "FINISHED", None),
+        (None, "TO_SEND", None),
+    ],
+)
+async def test_the_invoice_shows_the_reason_that_the_authority_gave(
+    desk, traces, legal, status, code
+):
+    """Its own words, only once it has decided, and never in our log."""
+    wire = FiscalWire()
+    saved, _ = await issued(desk, wire, invoice_draft("E31"))
+    if legal != "REJECTED":
+        # An earlier rejection that was still open is not the decision.
+        wire.decide("REJECTED", "WAITING_RESPONSE")
+        await read_again(desk, wire, saved)
+    wire.decide(legal, status)
+    await read_again(desk, wire, saved)
+    if code == 145:
+        # What the service says after the end changes nothing.
+        wire.decide("ACCEPTED_WITH_OBSERVATIONS")
+        await desk.service(FiscalProvider(wire)).callback(wire.sent[0].notice())
+    shown = desk.store.invoice(desk.owner, None, saved.id).issuance.authority_reason
+    if code is None:
+        assert shown is None
+    else:
+        (given,) = DECISIONS[legal]["value"]
+        assert (shown.code, shown.message) == (str(code), given["valor"])
+        assert not any(given["valor"] in line for line in traces)
+
+
+def rejection(*reasons: tuple[int, str]) -> dict:
+    return {"value": [{"codigo": c, "valor": text} for c, text in reasons], "code": 2}
+
+
+async def test_the_reason_is_shown_in_the_last_words_of_the_authority(desk, monkeypatch):
+    wire = FiscalWire()
+    saved, _ = await issued(desk, wire, invoice_draft("E31"))
+    for words, status in (("Primera.", "WAITING_RESPONSE"), ("Última.", "FINISHED")):
+        monkeypatch.setitem(DECISIONS, "REJECTED", rejection((145, words)))
+        wire.decide("REJECTED", status)
+        await read_again(desk, wire, saved)
+    shown = desk.store.invoice(desk.owner, None, saved.id).issuance.authority_reason
+    assert (shown.code, shown.message) == ("145", "Última.")
+
+
+async def test_a_rejection_with_very_many_reasons_is_still_a_rejection(desk, monkeypatch):
+    """What is kept of an answer has a limit, and so does its row."""
+    reasons = [(code, "Rechazo de prueba.") for code in range(1, 901)]
+    monkeypatch.setitem(DECISIONS, "REJECTED", rejection(*reasons))
+    wire = FiscalWire()
+    saved, _ = await issued(desk, wire, invoice_draft("E31"))
+    wire.decide("REJECTED")
+    row = await read_again(desk, wire, saved)
+    assert (row["state"], row["diagnostic"]) == ("rejected", "1")
 
 
 async def test_a_read_that_failed_leaves_its_code(desk, traces):

@@ -22,6 +22,7 @@ INVOICING_ROUTES = (
     ("PUT", "/business/customers/{customer_id}"),
     ("GET", "/business/invoices"),
     ("POST", "/business/invoices"),
+    ("POST", "/business/invoices/amounts"),
     ("GET", "/business/invoices/{invoice_id}"),
     ("PUT", "/business/invoices/{invoice_id}"),
     ("POST", "/business/invoices/{invoice_id}/prepare"),

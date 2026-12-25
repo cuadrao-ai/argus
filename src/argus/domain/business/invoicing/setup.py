@@ -18,7 +18,7 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceSetupWrite,
 )
 from argus.domain.business.ledger import today
-from argus.domain.business.workspace import DETAIL_LIMITS, BusinessDetails
+from argus.domain.business.workspace import BusinessDetails
 from argus.domain.email_address import email_valid
 from argus.domain.idempotency import canonical_digest
 
@@ -102,24 +102,29 @@ def issuer_view(row: dict[str, Any]) -> InvoiceIssuer:
     )
 
 
-def _email_configured(row: dict[str, Any]) -> bool:
-    return email_valid(_details(row).email)
-
-
-def _issuer_ready(row: dict[str, Any], seller: InvoiceIssuer) -> bool:
-    return (
-        row["country"] == "DO"
-        and bool(seller.rnc)
-        and 1 <= len(seller.legal_name) <= NAME_LIMIT
-        and 1 <= len(seller.address) <= DETAIL_LIMITS["address"]
-        and _email_configured(row)
-    )
+def _issuer_errors(row: dict[str, Any], seller: InvoiceIssuer) -> dict[str, str]:
+    """Each fact of the Business that a send still needs, and why."""
+    email = _details(row).email
+    facts = {
+        "legal_name": seller.legal_name,
+        "rnc": seller.rnc if row["country"] == "DO" else "",
+        "address": seller.address,
+        "email": email,
+    }
+    errors = {name: "required" for name, value in facts.items() if not value}
+    if len(seller.legal_name) > NAME_LIMIT:
+        errors["legal_name"] = f"provider_max_{NAME_LIMIT}"
+    if email and not email_valid(email):
+        errors["email"] = "email"
+    return errors
 
 
 def require_issuer(row: dict[str, Any]) -> InvoiceIssuer:
     seller = issuer_view(row)
-    if not _issuer_ready(row, seller):
-        raise InvoiceError("invalid_input", "invoice_issuer_incomplete")
+    if errors := _issuer_errors(row, seller):
+        raise InvoiceError(
+            "invalid_input", "invoice_issuer_incomplete", field_errors=errors
+        )
     return seller
 
 
@@ -138,25 +143,30 @@ def certificate_usable(row: dict[str, Any]) -> bool:
     )
 
 
+def require_certificate(row: dict[str, Any]) -> None:
+    if not certificate_usable(row):
+        raise InvoiceError("invalid_input", "invoice_certificate_required")
+
+
 def setup_view(
     db: Cursor, auth: Authorization, row: dict[str, Any], *, provider_ready: bool
 ) -> InvoiceSetup:
     seller = issuer_view(row)
-    issuer_ready = _issuer_ready(row, seller)
+    errors = _issuer_errors(row, seller)
     allowed = permissions(auth)
     ranges = (
         list_ranges(db, auth.context.actor.space_id, seller.rnc) if seller.rnc else ()
     )
     return InvoiceSetup(
         profile=seller,
-        issuer_ready=issuer_ready,
-        email_configured=_email_configured(row),
+        issuer_ready=not errors,
+        email_configured="email" not in errors,
         certificate=certificate_on(row),
         ranges=ranges,
         provider_ready=provider_ready,
         permissions=allowed,
         dispatch_available=provider_ready
-        and issuer_ready
+        and not errors
         and certificate_usable(row)
         and any(grant.next_number for grant in ranges)
         and allowed.issue,

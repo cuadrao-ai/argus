@@ -8,8 +8,8 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from argus.domain.business.contracts.invoicing import CustomerWrite
-from argus.domain.business.invoicing.issuance_policy import SendState
+from argus.domain.business.contracts.invoicing import CustomerWrite, InvoiceWrite
+from argus.domain.business.invoicing.issuance_policy import STAGES, SendState, Stage
 from argus.domain.business.invoicing.issue_store import IssueStore
 from argus.domain.business.invoicing.provider_client import FiscalProviderError
 from argus.domain.business.invoicing.queries import Query, customers, invoices
@@ -40,8 +40,10 @@ SENDS = {
 LIVE = ("sending", "waiting", "accepted", "accepted_conditional", "unknown")
 
 
-async def test_every_state_has_a_stage():
+async def test_every_state_has_one_stage():
     assert set(SENDS) == set(get_args(SendState))
+    assert {state: stage for state, (_, stage) in SENDS.items()} == STAGES
+    assert set(STAGES.values()) == set(get_args(Stage))
 
 
 def listed(desk, **query):
@@ -77,6 +79,7 @@ async def test_the_list_and_the_editor_show_the_last_send(desk, state):
     saved = desk.save(invoice_draft(customer_id=customer.id))
     before = listed(desk)
     assert (before.items[0].issuance, before.stage_counts) == (None, {"draft": 1})
+    assert saved.stage == before.items[0].stage == "draft"
     await sent(desk, state, saved)
     stage = SENDS[state][1]
     page = listed(desk)
@@ -93,6 +96,7 @@ async def test_the_list_and_the_editor_show_the_last_send(desk, state):
     )
     opened = desk.store.invoice(desk.owner, None, saved.id)
     assert (opened.issuance.state, opened.issuance.number) == (state, FIRST["E32"])
+    assert opened.stage == item.stage == stage
     assert opened.issuance.representation.totals.total == saved.amounts.total
 
 
@@ -119,6 +123,20 @@ async def test_the_list_shows_the_newest_send_of_a_corrected_invoice(desk):
     assert page.items[0].issuance.number == f"E32{int(FIRST['E32'][3:]) + 1:010d}"
 
 
+async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(desk):
+    """Its saved answer can be older than the facts that an invoice has now."""
+    key, body = uuid4().hex, InvoiceWrite(data=invoice_draft())
+    saved = desk.store.save_invoice(desk.owner, None, None, body, key)
+    with psycopg.connect(shared.DSN) as db:
+        db.execute("set local session_replication_role=replica")
+        db.execute(
+            "update public.business_invoice_commands set result=result-'stage'"
+            " where command_key=%s",
+            (key,),
+        )
+    assert desk.store.save_invoice(desk.owner, None, None, body, key) == saved
+
+
 TRIED = """
 with made as (
   insert into public.business_fiscal_operations(space_id,document_key,account_key,
@@ -140,9 +158,9 @@ update public.business_invoices i set operation_id=made.id,issue_snapshot='{}'
 """
 
 
-def tried(desk, number: str):
+def tried(desk, number: str, saved=None):
     """An invoice that the first trial sent."""
-    saved = desk.save()
+    saved = saved or desk.save()
     with desk.pool.connection() as db:
         db.execute(TRIED, (desk.company, desk.issuer, number, saved.id))
     return saved
@@ -198,7 +216,15 @@ async def test_the_operations_of_the_first_trial_are_one_read(desk, statements):
         assert states == ["ACCEPTED"] * rows + [None]
         opened = desk.store.invoice(desk.owner, None, saved.id)
         assert opened.operation == page.items[0].operation
+        assert opened.stage == "issued"
+        assert [item.stage for item in page.items] == ["issued"] * rows + ["draft"]
         assert page.stage_counts == {"draft": 1, "issued": rows}
+
+
+async def test_a_refused_send_does_not_hide_what_the_first_trial_sent(desk):
+    saved = tried(desk, "E320000000001", await sent(desk, "not_sent"))
+    assert listed(desk).stage_counts == {"issued": 1}
+    assert desk.store.invoice(desk.owner, None, saved.id).stage == "issued"
 
 
 async def test_a_draft_saved_with_other_totals_is_saved_again_before_it_is_sent(desk):

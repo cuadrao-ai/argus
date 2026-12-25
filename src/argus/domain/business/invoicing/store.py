@@ -19,13 +19,15 @@ from argus.domain.business.contracts.invoicing import (
     Invoice,
     InvoiceAmounts,
     InvoiceDraft,
+    InvoiceDraftAmounts,
     InvoiceWrite,
 )
 from argus.domain.idempotency import canonical_digest
 
-from .calculation import invoice_amounts
+from .calculation import draft_amounts, invoice_amounts
 from .issue_rows import issuance_view, latest_issue, live
 from .operations import operations
+from .queries import CURRENT, STAGE
 from .validation import customer_to_save, draft_errors, fiscal_blockers
 
 
@@ -213,14 +215,19 @@ class Store:
 
     @staticmethod
     def invoice_view(db: Cursor, row: dict) -> Invoice:
-        revision = db.execute(
-            "select id as revision_id,data,amounts from public.business_invoice_revisions"
-            " where invoice_id=%s and version=%s",
-            (row["id"], row["version"]),
+        current = db.execute(
+            f"select r.id as revision_id,r.data,r.amounts,{STAGE} as stage"
+            f" from {CURRENT} where i.id=%s",
+            (row["id"],),
         ).fetchone()
         issue = latest_issue(db, row["space_id"], row["id"])
+        fields = Store.invoice_fields({**row, **current}, operations(db, [row]))
         return Invoice(
-            **Store.invoice_fields({**row, **revision}, operations(db, [row])),
+            **fields,
+            # What was sent has its lines in the printed copy, and only there.
+            line_amounts=()
+            if live(issue)
+            else draft_amounts(fields["data"]).line_amounts,
             issuance=issuance_view(issue) if issue else None,
         )
 
@@ -233,6 +240,7 @@ class Store:
             "business_id": row["space_id"],
             "version": row["version"],
             "revision_id": row["revision_id"],
+            "stage": row["stage"],
             "data": data,
             "field_errors": draft_errors(data),
             "fiscal_blockers": fiscal_blockers(data),
@@ -252,6 +260,13 @@ class Store:
                 db, self.invoice_row(db, actor.space_id, invoice_id, lock=False)
             )
 
+    def draft_amounts(
+        self, actor: TrustedActor, grant: UUID | None, data: InvoiceDraft
+    ) -> InvoiceDraftAmounts:
+        """For a person who may prepare an invoice. It saves nothing."""
+        with self.transaction(actor, grant, write=True):
+            return draft_amounts(data)
+
     def save_invoice(
         self,
         actor: TrustedActor,
@@ -264,7 +279,8 @@ class Store:
         with self.transaction(actor, grant, write=True) as db:
             replay = self.replay(db, actor.space_id, key, request)
             if replay:
-                return Invoice.model_validate(replay)
+                # An answer saved before the stage existed is about a draft.
+                return Invoice.model_validate({"stage": "draft", **replay})
             if body.data.customer_id:
                 self.customer_row(db, actor.space_id, body.data.customer_id)
             if invoice_id is None:

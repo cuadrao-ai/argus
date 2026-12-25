@@ -5298,6 +5298,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/amounts:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      description: The amounts of a draft while a person writes it. It saves nothing.
+      parameters:
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceDraft'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceDraftAmounts'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/invoices/certificate:
     put:
       tags:
@@ -10652,6 +10699,18 @@ components:
       - filename
       - media_type
       - preview_media_type
+    AuthorityReason:
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - message
+      description: The code of a decision and its sentence, as the authority wrote them.
     AvatarAppearance:
       properties:
         kind:
@@ -15597,6 +15656,14 @@ components:
         revision_id:
           type: string
           format: uuid
+        stage:
+          type: string
+          enum:
+          - draft
+          - issued
+          - processing
+          - rejected
+          - uncertain
         data:
           $ref: '#/components/schemas/InvoiceDraft'
         field_errors:
@@ -15639,6 +15706,11 @@ components:
         updated_at:
           type: string
           format: date-time
+        line_amounts:
+          items:
+            $ref: '#/components/schemas/InvoiceLineAmounts'
+          type: array
+          default: []
       additionalProperties: false
       type: object
       required:
@@ -15646,6 +15718,7 @@ components:
       - business_id
       - version
       - revision_id
+      - stage
       - data
       - field_errors
       - amounts
@@ -15813,6 +15886,22 @@ components:
           - type: 'null'
       additionalProperties: false
       type: object
+    InvoiceDraftAmounts:
+      properties:
+        amounts:
+          anyOf:
+          - $ref: '#/components/schemas/InvoiceAmounts'
+          - type: 'null'
+        line_amounts:
+          items:
+            $ref: '#/components/schemas/InvoiceLineAmounts'
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - amounts
+      - line_amounts
+      description: The amounts of a draft. A line with no amount yet is not in the list.
     InvoiceIssuance:
       properties:
         state:
@@ -15836,6 +15925,10 @@ components:
         artifacts_ready:
           type: boolean
           default: false
+        authority_reason:
+          anyOf:
+          - $ref: '#/components/schemas/AuthorityReason'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -15931,6 +16024,21 @@ components:
       type: object
       required:
       - id
+    InvoiceLineAmounts:
+      properties:
+        id:
+          type: string
+        net:
+          type: string
+        total:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - net
+      - total
+      description: 'One line after its discount: before its tax, and with it.'
     InvoicePage:
       properties:
         items:
@@ -16836,6 +16944,14 @@ components:
         revision_id:
           type: string
           format: uuid
+        stage:
+          type: string
+          enum:
+          - draft
+          - issued
+          - processing
+          - rejected
+          - uncertain
         data:
           $ref: '#/components/schemas/InvoiceDraft'
         field_errors:
@@ -16885,6 +17001,7 @@ components:
       - business_id
       - version
       - revision_id
+      - stage
       - data
       - field_errors
       - amounts

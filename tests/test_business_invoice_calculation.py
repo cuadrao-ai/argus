@@ -9,11 +9,13 @@ import pytest
 from argus.domain.business.contracts.invoice_issuance import InvoiceIssuer
 from argus.domain.business.contracts.invoicing import (
     CustomerInput,
+    DeliveryPreparation,
     InvoiceDraft,
     InvoiceItem,
 )
 from argus.domain.business.invoicing.calculation import (
     calculate_invoice,
+    draft_amounts,
     invoice_amounts,
 )
 from argus.domain.business.invoicing.issue_payload import (
@@ -21,6 +23,7 @@ from argus.domain.business.invoicing.issue_payload import (
     issue_payload,
 )
 from argus.domain.business.invoicing.issue_review import review
+from argus.domain.business.invoicing.setup import require_issuer
 from argus.domain.business.invoicing.store import InvoiceError
 from argus.domain.business.ledger import today
 
@@ -122,6 +125,58 @@ def test_tax_is_rounded_once_per_rate_and_the_lines_add_up_to_it(seller):
     ]
 
 
+def shown(data):
+    return [(line.id, line.net, line.total) for line in draft_amounts(data).line_amounts]
+
+
+def test_the_amounts_of_the_lines_add_up_to_the_totals():
+    data = draft(
+        item("a", price="0.03"),
+        item("b", price="0.04", discount="0.01"),
+        item("c", price="4.10", quantity="2.5", rate="16", discount="0.25"),
+        item("d", price="3.00", rate="0", treatment="exempt"),
+        # A rate that cannot be sent still has its amounts, like the totals.
+        item("e", price="10.00", rate="10"),
+    )
+    assert shown(data) == [
+        ("a", "0.03", "0.04"),
+        ("b", "0.03", "0.03"),
+        ("c", "10.00", "11.60"),
+        ("d", "3.00", "3.00"),
+        ("e", "10.00", "11.00"),
+    ]
+    amounts = draft_amounts(data).amounts
+    assert amounts == invoice_amounts(data)
+    assert str(sum(Decimal(total) for _, _, total in shown(data))) == amounts.total
+
+
+def test_each_rate_is_rounded_on_its_own_base():
+    data = draft(item("a", price="0.03"), item("b", price="0.03", rate="16"))
+    assert shown(data) == [("a", "0.03", "0.04"), ("b", "0.03", "0.03")]
+    assert invoice_amounts(data).tax == "0.01"
+
+
+@pytest.mark.parametrize(
+    "incomplete",
+    [
+        item(price=""),
+        item(quantity="0"),
+        item(rate=""),
+        item(price="1", discount="2"),
+    ],
+)
+def test_a_line_with_no_amount_yet_hides_the_totals_and_not_the_other_lines(incomplete):
+    data = draft(incomplete, item("b"))
+    assert draft_amounts(data).amounts is None
+    assert shown(data) == [("b", "100.00", "118.00")]
+
+
+@pytest.mark.parametrize("inclusion", [None, "included"])
+def test_no_amount_shows_before_the_person_says_that_the_tax_is_not_included(inclusion):
+    data = draft(tax_inclusion=inclusion)
+    assert (draft_amounts(data).amounts, shown(data)) == (None, [])
+
+
 def test_the_order_of_the_lines_never_changes_the_total():
     items = (
         item("a", quantity="0.50", price="0.01"),
@@ -178,8 +233,9 @@ def test_a_zero_rate_line_is_taxed_at_zero_and_not_exempt(seller):
         ({"payment_type": None}, {"payment_type"}),
         ({"income_type": None}, {"income_type"}),
         ({"tax_inclusion": "included"}, {"tax_inclusion"}),
-        ({"terms": "x" * 16}, {"terms"}),
         ({"notes": "x" * 200, "instructions": "x" * 50}, {"notes", "instructions"}),
+        ({"notes": "x" * 200, "terms": "x" * 50}, {"notes", "terms"}),
+        ({"terms": "x" * 251}, {"terms"}),
         ({"items": ()}, {"items"}),
         ({"items": (item(rate="10"),)}, {"items.1.tax"}),
         ({"items": (item(treatment="exempt"),)}, {"items.1.tax_treatment"}),
@@ -200,30 +256,60 @@ def test_every_reason_a_draft_cannot_be_sent_is_named(changes, errors):
     assert set(refusal.value.field_errors) == errors
 
 
+def test_an_address_to_send_the_invoice_to_does_not_stop_it():
+    """Nothing goes to it yet, and the person can no longer see the field."""
+    delivery = DeliveryPreparation(to="sin arroba", cc=("tampoco",))
+    assert checked_calculation(draft(delivery=delivery))
+
+
 @pytest.mark.parametrize(
-    ("kind", "price", "named"),
+    ("texts", "term", "note"),
     [
-        ("E31", "0.01", True),
-        ("E32", "249999.99", False),
-        ("E32", "250000", True),
-        ("E32", "250000.01", True),
+        ({"terms": "x" * 15}, "x" * 15, ""),
+        ({"terms": "Pago dentro de 15 días"}, None, "Pago dentro de 15 días"),
+        (
+            {"notes": "Nota", "terms": "Pago dentro de 15 días", "instructions": "Pagar"},
+            None,
+            "Nota\n\nPago dentro de 15 días\n\nPagar",
+        ),
+        ({"notes": "x" * 250, "terms": "Contado"}, "Contado", "x" * 250),
+    ],
+)
+def test_terms_that_do_not_fit_their_field_are_printed_in_the_note(
+    seller, texts, term, note
+):
+    _, sent = outgoing(draft(**texts), seller)
+    assert sent["idDoc"].get("paymentTerm") == term
+    assert sent["config"]["pdf"]["note"] == note
+
+
+@pytest.mark.parametrize(
+    ("kind", "price", "reason"),
+    [
+        ("E31", "0.01", "required"),
+        ("E31", "250000", "required"),
+        ("E32", "249999.99", None),
+        ("E32", "250000", "required_from_250000"),
+        ("E32", "250000.01", "required_from_250000"),
     ],
 )
 def test_the_buyer_is_identified_when_the_type_or_the_total_asks_for_it(
-    seller, kind, price, named
+    seller, kind, price, reason
 ):
     data = draft(item(price=price, rate="0", treatment="exempt"), document_type=kind)
     number, expiry = f"{kind}0000000123", today()
-    if named:
-        with pytest.raises(InvoiceError) as refusal:
-            checked_calculation(data)
-        assert refusal.value.field_errors == {"customer_input.tax_id": "required"}
+    if reason:
+        wrong = CustomerInput(name="Cliente de prueba", tax_id="123")
+        for buyer, why in ((data.customer_input, reason), (wrong, "tax_id")):
+            with pytest.raises(InvoiceError) as refusal:
+                checked_calculation(data.model_copy(update={"customer_input": buyer}))
+            assert refusal.value.field_errors == {"customer_input.tax_id": why}
         buyer = CustomerInput(name="Cliente de prueba", tax_id="131111222")
         data = data.model_copy(update={"customer_input": buyer})
     _, sent = outgoing(data, seller, number, expiry)
     assert sent["buyer"] == {
         "companyName": "Cliente de prueba",
-        **({"rnc": "131111222"} if named else {}),
+        **({"rnc": "131111222"} if reason else {}),
     }
 
 
@@ -280,6 +366,31 @@ def test_a_tax_credit_invoice_needs_a_number_that_is_still_valid(seller, expiry)
     with pytest.raises(InvoiceError) as refusal:
         outgoing(data, seller, "E310000000123", expiry)
     assert refusal.value.field_errors == {"document_type": "sequence_expiry"}
+
+
+@pytest.mark.parametrize("country", ["DO", "US"])
+def test_only_a_dominican_business_can_send(faker, country):
+    row = {
+        "country": country,
+        "name": "Comercio de prueba",
+        "business_rnc": faker.numerify("1########"),
+        "business_tax_id_type": "rnc",
+        "business_legal_name": faker.company(),
+        "business_legal_name_confirmed_at": faker.date_time(),
+        "business_provided_details": {
+            "address": "Dirección de prueba",
+            "email": faker.ascii_safe_email(),
+        },
+        "branch": None,
+        "province_name": None,
+        "municipality_name": None,
+    }
+    if country == "DO":
+        assert require_issuer(row).rnc == row["business_rnc"]
+        return
+    with pytest.raises(InvoiceError) as refusal:
+        require_issuer(row)
+    assert refusal.value.field_errors == {"rnc": "required"}
 
 
 def test_the_digest_names_this_revision_and_what_was_shown(seller):

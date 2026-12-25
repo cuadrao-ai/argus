@@ -219,6 +219,7 @@ def printed_lines(payload: dict) -> tuple[str, ...]:
         f"RNC {sender['rnc']}",
         f"Factura No. {sender['internalInvoiceNumber']}",
         f"e-NCF {payload['idDoc']['encf']}",
+        *payload["config"]["pdf"]["note"].splitlines(),
         f"Subtotal   RD${totals.get('totalTaxedAmount', 0):,.2f}",
         f"ITBIS   RD${totals.get('itbisTotal', 0):,.2f}",
         f"Total factura   RD${totals['totalAmount']:,.2f}",
