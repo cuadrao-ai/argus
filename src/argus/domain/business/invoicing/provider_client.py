@@ -119,7 +119,7 @@ class FiscalProvider:
         rows = obj.get("documents") if isinstance(obj, dict) else None
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise FiscalProviderError("invalid_provider_response")
-        # A full page can leave a document out, and the pages after it lose rows.
+        # A full page can leave a document out, so it proves nothing.
         if len(rows) >= _PAGE_SIZE:
             raise FiscalProviderError("lookup_incomplete")
         named = dict.fromkeys(
