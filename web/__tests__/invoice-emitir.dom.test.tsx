@@ -258,6 +258,17 @@ test("missing invoice data shows one row for each field with its reason, takes t
   assert.equal(page.heading(), "Detalles");
 });
 
+test.each([
+  ["customer_input.tax_id", "required_from_250000", "Las facturas de consumo de RD$ 250,000.00 o más llevan el RNC o la cédula del cliente."],
+  ["items.line-1.tax_treatment", "exempt_requires_zero", "Un concepto exento lleva 0% de impuesto."],
+  ["notes", "provider_combined_max_250", "La nota, las condiciones y las instrucciones de pago suman más de 250 caracteres. Acórtalas."],
+])("Revisar gives the reason that the server gave for %s (%s)", async (field, reason, line) => {
+  const page = await onRevisar({}, page => page.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { [field]: reason } })));
+  assert.equal(page.heading(), "Revisar");
+  assert.ok(page.has(line), `Revisar shows «${line}»`);
+  assert.equal(page.buttons("Emitir factura").length, 0);
+});
+
 test("missing Business data names what is missing, and only a person who may change it gets the green way out", async () => {
   const refuse = (page: Awaited<ReturnType<typeof mount>>) => page.on("review", () => refusal(422, "invoice_issuer_incomplete", { field_errors: { address: "required", email: "required" } }));
   const owner = await onRevisar({ permissions: OWNER }, refuse);
@@ -865,6 +876,20 @@ test("a new state is heard: the badge of the open invoice is a status, and it ta
   page.server.record = sentInvoice("accepted");
   await page.pass(5);
   assert.deepEqual([badge(), page.focused(), document.activeElement?.getAttribute("role")], ["Emitida", "Emitida", "status"]);
+});
+
+test("an invoice that may be at the DGII and that a read finds as a draft says that it did not go out, and is read no more", async () => {
+  const page = await mount({ record: sentInvoice("unknown") });
+  await page.openRow();
+  const count = (route: string) => page.routes().filter(name => name === route).length, lists = count("list");
+  page.server.record = sentInvoice("not_sent", { diagnostic: "service_unreachable" });
+  await page.pass(5);
+  assert.deepEqual(page.badge(), ["Borrador", "draft"]);
+  assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment), page.has(LINE.unknown)], [true, true, false]);
+  assert.ok(page.focused().includes(LINE.notIssued), "the new state has the focus");
+  const reads = count("reconcile");
+  for (const seconds of [5, 10, 20, 45]) await page.pass(seconds);
+  assert.deepEqual([count("reconcile"), count("list")], [reads, lists + 1], "a draft is not read again, and the list was read once for the new stage");
 });
 
 test.each<[string, string, "alert" | "status", (page: Page) => Promise<void>]>([
