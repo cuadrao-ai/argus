@@ -7,7 +7,10 @@ from decimal import Decimal
 
 import pytest
 from argus.domain.business.invoicing import artifacts, issue_service
-from argus.domain.business.invoicing.provider_client import FiscalProvider
+from argus.domain.business.invoicing.provider_client import (
+    FiscalProvider,
+    FiscalProviderError,
+)
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
@@ -142,6 +145,20 @@ async def test_a_read_that_failed_leaves_its_code(desk, traces):
     assert await read_again(desk, wire, saved) == before
     (line,) = traces
     says_only(line, "transport_uncertain", desk, wire, before)
+
+
+async def test_a_callback_whose_original_is_down_is_asked_for_again(desk, traces):
+    wire = FiscalWire(lost=True, down=("xml",))
+    saved, row = await issued(desk, wire)
+    service, notice = desk.service(FiscalProvider(wire)), wire.sent[0].notice()
+    with pytest.raises(FiscalProviderError, match="artifact_unavailable"):
+        await service.callback(notice)
+    says_only(traces[-1], "artifact_unavailable", desk, wire, row)
+    assert desk.latest(saved) == row
+    wire.down.clear()
+    assert await service.callback(notice)
+    row = desk.latest(saved)
+    assert (row["state"], row["artifacts_ready"]) == ("accepted", True)
 
 
 def no_total(document, _) -> None:

@@ -39,6 +39,7 @@ class Document:
     status: str = "REGISTERED"
     legal: str | None = None
     ident: str = field(default_factory=lambda: uuid4().hex[:26].upper())
+    storage: str = TEST_STORAGE
 
     @property
     def number(self) -> str:
@@ -71,7 +72,7 @@ class Document:
     def link(self, kind: str) -> str:
         folder = SECTIONS[self.number[:3]] + ("/pdf" if kind == "pdf" else "")
         return (
-            f"https://{TEST_STORAGE}/users/00000000-0000-4000-8000-000000000000"
+            f"https://{self.storage}/users/00000000-0000-4000-8000-000000000000"
             f"/companies/{self.company}/{folder}/{self.ident}.{kind}?signature=synthetic"
         )
 
@@ -151,10 +152,15 @@ class FiscalWire:
     """The service behind the real client. ``down`` names the steps that answer 503.
     ``lost`` keeps the document but loses the answer to its send."""
 
-    origin, storage = TEST_ORIGIN, TEST_STORAGE
-
-    def __init__(self, *, lost: bool = False, down: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self,
+        *,
+        lost: bool = False,
+        down: tuple[str, ...] = (),
+        hosts: tuple[str, str] = (TEST_ORIGIN, TEST_STORAGE),
+    ) -> None:
         self.lost, self.down = lost, set(down)
+        self.origin, self.storage = hosts
         self.sent: list[Document] = []
         #: Every document of the account, in the order of the lookup.
         self.held: list[Document] = []
@@ -208,7 +214,7 @@ class FiscalWire:
         names = parts.path.split("/")
         if method == "POST":
             company = body.pop("company")["id"]
-            made = Document(company, body)
+            made = Document(company, body, storage=self.storage)
             if made.decided_at_once:
                 made.status, made.legal = "FINISHED", "ACCEPTED"
             self.sent.append(made)

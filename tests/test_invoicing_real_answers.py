@@ -6,6 +6,11 @@ import json
 
 import pytest
 from argus.domain.business.invoicing.artifacts import verify_pdf_text
+from argus.domain.business.invoicing.config import (
+    LIVE_ORIGIN,
+    TEST_ORIGIN,
+    TEST_STORAGE,
+)
 from argus.domain.business.invoicing.issue_service import ArtifactIdentity
 from argus.domain.business.invoicing.provider_client import (
     FiscalProvider,
@@ -17,6 +22,10 @@ from tests.fiscal_wire_support import FiscalWire
 from tests.invoice_issuance_support import printed_lines
 
 COMPANY, RNC = "SYNTHETIC01", "130000001"
+HOSTS = {
+    "test service": (TEST_ORIGIN, TEST_STORAGE),
+    "live service": (LIVE_ORIGIN, "originals.invalid"),
+}
 
 
 def request(kind: str = "E31", total: float = 1180.0) -> tuple:
@@ -34,8 +43,9 @@ def request(kind: str = "E31", total: float = 1180.0) -> tuple:
     [("E32", 1180.0), ("E32", 250000.0), ("E31", 1180.0)],
     ids=["small consumer", "large consumer", "tax credit"],
 )
-async def test_every_answer_about_the_sent_document_is_understood(kind, total):
-    wire = FiscalWire()
+@pytest.mark.parametrize("hosts", HOSTS.values(), ids=HOSTS)
+async def test_every_answer_about_the_sent_document_is_understood(kind, total, hosts):
+    wire = FiscalWire(hosts=hosts)
     provider, (*scope, payload) = FiscalProvider(wire), request(kind, total)
     doc = await provider.create(*scope, payload)
     (sent,) = wire.sent
@@ -50,6 +60,8 @@ async def test_every_answer_about_the_sent_document_is_understood(kind, total):
         doc = await provider.get(*scope, sent.ident)
         assert (doc.processing, doc.legal) == (status, legal or "unreported")
         assert (doc.document_id, doc.issuer) == (sent.ident, RNC)
+    for original, raw in sent.originals.items():
+        assert await provider.artifact(doc, original) == raw
 
 
 @pytest.mark.asyncio
