@@ -523,8 +523,8 @@ SPACE = "update public.spaces set {} where id=%s"
 DETAILS = "business_provided_details=business_provided_details"
 #: What a send needs, how it goes away, and how the review and the send say it.
 MISSING = {
-    "expired certificate": (
-        SETUP.format("certificate_expires_on=current_date-2"),
+    "certificate on its last day": (
+        SETUP.format(f"certificate_expires_on='{ledger.today()}'"),
         "invoice_certificate_required",
         {},
     ),

@@ -1,6 +1,7 @@
 import io
 import signal
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -198,6 +199,13 @@ def test_out_of_memory_kernel_kills_the_child_before_the_api(monkeypatch):
     assert rebuilt.image_pixels(png(), "image/png") == 1000
     with open("/proc/self/oom_score_adj") as api:
         assert api.read() == api_score
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux crash dumps only")
+def test_a_crash_dump_holds_no_memory_of_the_child():
+    """A host that hands dumps to a program ignores their size limit."""
+    command = rebuilt.capped_command(["cat", "/proc/self/coredump_filter"], 1)
+    assert int(subprocess.check_output(command), 16) == 0
 
 
 @pytest.mark.parametrize("signal_number", [9, 15], ids=["SIGKILL", "SIGTERM"])

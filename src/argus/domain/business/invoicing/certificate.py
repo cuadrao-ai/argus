@@ -1,5 +1,5 @@
-"""The certificate goes straight to the fiscal service. Only its company and
-expiry date stay here, never the file or its password."""
+"""The certificate file is opened here and then goes to the fiscal service. Only its
+company and expiry date stay here, never the file or its password."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 from loguru import logger
@@ -23,7 +23,8 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceIssuer,
 )
 
-from .provider_client import CertificateResult, FiscalProvider, FiscalProviderError
+from .certificate_file import certificate_expiry
+from .provider_client import FiscalProvider, FiscalProviderError
 from .setup import activity, require_issuer, require_setup, setup_row
 from .store import InvoiceError
 
@@ -31,8 +32,8 @@ FILE_LIMIT = 1024 * 1024
 PASSWORD_LIMIT = 512
 #: The longest time to read the service's list of companies.
 LOOKUP_TIME = timedelta(seconds=30)
-#: The longest time for that read and one send together. Another upload waits for
-#: it, so the list it then reads shows any company that this one made.
+#: The longest time to open the file, read that list and send, all together. Another
+#: upload waits for it, so the list it then reads shows any company that this one made.
 UPLOAD_TIME = timedelta(minutes=3)
 
 
@@ -150,7 +151,8 @@ def finish_certificate(
     pool: ConnectionPool,
     space_id: UUID,
     claim: CertificateClaim,
-    result: CertificateResult,
+    company_id: str,
+    expires_on: date,
 ) -> InvoiceCertificate:
     with _cursor(pool) as db:
         _own_row(db, space_id, claim)
@@ -158,10 +160,10 @@ def finish_certificate(
             "update public.business_invoice_setup set company_id=%s,certificate_rnc=%s,"
             " certificate_expires_on=%s,certificate_claim=null,certificate_busy_until=null,"
             " certificate_create_rnc=null where space_id=%s",
-            (result.company_id, claim.issuer.rnc, result.expires_on, space_id),
+            (company_id, claim.issuer.rnc, expires_on, space_id),
         )
         activity(db, space_id, claim.actor, "invoice_certificate_saved", claim.id)
-        return InvoiceCertificate(expires_on=result.expires_on)
+        return InvoiceCertificate(expires_on=expires_on)
 
 
 async def _companies(
@@ -192,20 +194,21 @@ async def forward_certificate(
     upload = (pool, actor.space_id, claim)
     company_id = claim.company_id
     try:
+        expires_on = await certificate_expiry(content, password, actor.actor_id)
         if company_id is None:
             companies = await _companies(provider, claim)
             if companies:
                 company_id = await asyncio.to_thread(own_company, *upload, companies)
             else:
                 await asyncio.to_thread(note_create, *upload)
-        result = await provider.certificate(
+        saved_in = await provider.certificate(
             company_id,
             claim.issuer.rnc,
             {"name": claim.issuer.legal_name, "address": claim.issuer.address},
             content,
             password,
         )
-        return await asyncio.to_thread(finish_certificate, *upload, result)
+        return await asyncio.to_thread(finish_certificate, *upload, saved_in, expires_on)
     except FiscalProviderError as error:
         # A create with no clear answer keeps its time: the company may still appear.
         if error.no_document or company_id is not None:

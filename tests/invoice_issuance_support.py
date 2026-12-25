@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -29,10 +29,15 @@ from argus.domain.business.invoicing.provider_client import (
 from argus.domain.business.invoicing.store import Store
 from argus.domain.business.ledger import today
 from argus.domain.ingestion.documents.ecf_checks import read_ecf
+from cryptography.hazmat.primitives.serialization import (
+    BestAvailableEncryption,
+    pkcs12,
+)
 from faker import Faker
 from loguru import logger
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
+from pydantic import SecretStr
 
 from tests import test_financial_accounts_postgres as shared
 from tests.ecf_signing_support import fake_certificate, fake_key, hand_signed_ecf
@@ -44,6 +49,8 @@ FIRST = {"E31": "E310000000001", "E32": "E320000008001"}
 KEY = fake_key()
 #: A real original is signed with the certificate of a person.
 SIGNER = fake_certificate(KEY, rnc="IDCDO-99999999999")
+#: The password of a certificate file.
+PASSWORD = SecretStr("synthetic-pass")
 
 
 def invoice_draft(kind: str = "E32", **changes) -> InvoiceDraft:
@@ -93,6 +100,13 @@ def traces() -> Iterator[list[str]]:
     sink = logger.add(lambda line: lines.append(line.record["message"]), level="WARNING")
     yield lines
     logger.remove(sink)
+
+
+class Untouched:
+    """Fails the test when anything reads it."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"read {name}")
 
 
 class FakeFiscalService:
@@ -170,7 +184,8 @@ class FakeFiscalService:
 
 
 class FakeCertificateService:
-    """Lists the ``known`` companies, and answers each upload with ``answer``."""
+    """Lists the ``known`` companies, and answers each upload with ``answer``, the
+    company that got the certificate or an error to raise."""
 
     def __init__(self, answer, known: tuple[str, ...] | Exception = ()) -> None:
         self.answer, self.known = answer, known
@@ -186,12 +201,23 @@ class FakeCertificateService:
 
     async def certificate(self, company_id, issuer, company, content, password):
         self.received.append((company_id, issuer, company, content))
-        assert password.get_secret_value() == "synthetic-pass"
+        assert password == PASSWORD
         if self.before_answer is not None:
             await self.before_answer()
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
+
+
+def certificate_file(last_day: date) -> bytes:
+    """What a person uploads: a key and its certificate, usable since yesterday."""
+    signer = fake_certificate(
+        KEY,
+        not_before=datetime.now(timezone.utc) - timedelta(days=1),
+        not_after=datetime.combine(last_day, time(12), timezone.utc),
+    )
+    locked = BestAvailableEncryption(PASSWORD.get_secret_value().encode())
+    return pkcs12.serialize_key_and_certificates(None, KEY, signer, None, locked)
 
 
 def signed_original(issuer: str, payload: dict) -> bytes:

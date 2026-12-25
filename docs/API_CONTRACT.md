@@ -3860,6 +3860,10 @@ the service says about it, and the corrected invoice takes the next one. Only a
 one refusal that the service calls temporary is followed by one more send of the same
 bytes, never with a new number.
 
+A document that fails at the service before the authority decides leaves the send
+`unknown`. When the service gives no code for it, `diagnostic` is `certificate_invalid`
+if the reason is the certificate, else `processing_failed`.
+
 The invoice response adds `issuance`, the latest send, or null when there is none:
 `{state, number, diagnostic, representation, artifacts_ready, authority_reason}`.
 `representation` is the printed copy that was reviewed. `artifacts_ready` is true once
@@ -3880,6 +3884,15 @@ first upload for a tax ID reads the service's list of companies before it sends
 anything. A new company is made only when the complete list has none with that tax ID.
 When the list cannot be read, nothing is sent and the answer is the same 409, which the
 client may try again at once.
+
+The server checks the person and the Business first, then opens the file, and only then
+contacts the service. A file that cannot sign answers 422 with `certificate_password`,
+`certificate_format`, `certificate_invalid` or `certificate_expired`. Nothing is sent or
+saved, and the next upload can start at once. When two files are already open, or one of
+the same person, or the server cannot read the file now, the answer is the same 409,
+which the client may try again at once. The end date that is saved is the one in the
+file. A certificate can end at any hour of that day, so it no longer counts on it: a send
+answers `invoice_certificate_required` and an upload answers `certificate_expired`.
 
 A company that is already in the list gets the certificate only when this Business's own
 earlier create for the same tax ID had no clear answer, exactly one company has the tax

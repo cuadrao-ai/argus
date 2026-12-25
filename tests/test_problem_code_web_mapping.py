@@ -152,7 +152,7 @@ PINNED: dict[str, str] = {
     "business_typed_notes_unavailable": "manual capture notes: no web words yet",
     "business_unavailable": "decided in BusinessApp.tsx, BusinessLifecycleControls.tsx, BusinessLifecycleEntry.tsx, BusinessTransferEntry.tsx, business-lifecycle-api.ts, failure-screen.ts, auth.{code}.title, business.lifecycle.errors.{code}",
     "business_workspace_stale": "Business spaces: no web words yet",
-    "certificate_expiry_unavailable": "invoice certificate upload, switched off: no web words yet",
+    "certificate_expired": "invoice certificate upload, switched off: no web words yet",
     "customer_invalid": "decided in ConnectedInvoicingWorkspace.tsx, InvoiceEditor.tsx",
     "destination_denied": "fiscal service client: kept as the diagnostic of a send, no web words yet",
     "document_already_prepared": "document service: no web words yet",

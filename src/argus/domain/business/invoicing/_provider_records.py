@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -37,16 +37,13 @@ ERROR_CODES = {
     "AP3001": "number_already_used",
     "AP3011": "number_in_progress",
     "AEP2009": "temporary_authority_error",
+    "AEP2018": "certificate_invalid",
 }
+#: Codes that speak of a document which the service already has or sent.
+_DOCUMENT_EXISTS = frozenset({"AP3005", "AP3009", "AP3010"})
 #: Refusals that do not say whether the request was handled.
 _UNSETTLED_STATUS = frozenset({408, 409, 425})
 _SENTENCE_LIMIT = 200
-
-
-@dataclass(frozen=True)
-class CertificateResult:
-    company_id: str
-    expires_on: date
 
 
 @dataclass(frozen=True)
@@ -156,23 +153,22 @@ def _error_codes(raw: bytes) -> list[str]:
     if not isinstance(data, dict):
         return []
     errors = data.get("errors")
-    entries = [
-        data,
-        data.get("error"),
-        *(errors[:16] if isinstance(errors, list) else []),
-    ]
+    entries = [data, data.get("error"), *(errors if isinstance(errors, list) else [])]
     codes = (entry.get("code") for entry in entries if isinstance(entry, dict))
     return [code for code in codes if isinstance(code, str)]
 
 
 def provider_error(status: int, raw: bytes) -> FiscalProviderError:
-    """An authority code says that the invoice may have gone past the service.
-    Only the temporary one is known to leave no document."""
+    """A refusal leaves no document. A code that speaks of one, or an authority
+    code that is not known here, says that there may be one."""
     codes = _error_codes(raw)
     refused = (
         400 <= status < 500
         and status not in _UNSETTLED_STATUS
-        and not any(c.startswith("AEP") and c not in ERROR_CODES for c in codes)
+        and not any(
+            c in _DOCUMENT_EXISTS or (c.startswith("AEP") and c not in ERROR_CODES)
+            for c in codes
+        )
     )
     known = next((ERROR_CODES[c] for c in codes if c in ERROR_CODES), None)
     refusal = "not_found" if status == 404 else "provider_refused"
@@ -202,6 +198,12 @@ def _authority_reasons(entries: Any) -> list[AuthorityReason]:
         for entry in (entries[:16] if isinstance(entries, list) else [])
         if isinstance(entry, dict) and (code := safe_code(entry.get("codigo")))
     ]
+
+
+def _failure(sentence: Any) -> str:
+    """The code for a failed document that has at most a sentence and no code."""
+    about = sentence.lower() if isinstance(sentence, str) else ""
+    return "certificate_invalid" if "certificado" in about else "processing_failed"
 
 
 def parse_document(
@@ -269,14 +271,17 @@ def parse_document(
         value = obj.get(name)
         return value if isinstance(value, str) and value in allowed else "unreported"
 
+    processing, legal = state("status", PROCESSING), state("legalStatus", LEGAL)
+    if not any(codes) and (processing, legal) == ("FAILED", "unreported"):
+        codes = [_failure(government.get("error"))]
     return ProviderDocument(
         issuer,
         number,
         ident,
         kind,
         company_id,
-        state("status", PROCESSING),
-        state("legalStatus", LEGAL),
+        processing,
+        legal,
         obj["sequenceConsumed"]
         if isinstance(obj.get("sequenceConsumed"), bool)
         else None,

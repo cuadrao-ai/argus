@@ -56,11 +56,13 @@ _RESOURCE_WRAPPER = f"""
 import os, resource, sys
 if sys.platform == "linux":
     resource.setrlimit(resource.RLIMIT_AS, ({MEMORY_LIMIT_BYTES}, {MEMORY_LIMIT_BYTES}))
-    try:
-        with open("/proc/self/oom_score_adj", "w") as score:
-            score.write("1000")
-    except OSError:
-        pass
+    # A host that hands crash dumps to a program ignores RLIMIT_CORE.
+    for name, value in (("oom_score_adj", "1000"), ("coredump_filter", "0")):
+        try:
+            with open("/proc/self/" + name, "w") as setting:
+                setting.write(value)
+        except OSError:
+            pass
 # With equal limits Linux sends a plain kill, never the CPU signal.
 cpu = int(sys.argv[1])
 resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
@@ -317,6 +319,11 @@ def _interrupted(reason: str) -> DocumentExtractionError:
     return error
 
 
+def capped_command(args: list[str], cpu_seconds: int) -> list[str]:
+    """The command that runs ``args`` in a child under these limits."""
+    return [sys.executable, "-c", _RESOURCE_WRAPPER, str(cpu_seconds), *args]
+
+
 def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     if not shutil.which(args[0]):
         raise DocumentExtractionError("document_tools_unavailable")
@@ -325,7 +332,7 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     )
     try:
         with subprocess.Popen(
-            [sys.executable, "-c", _RESOURCE_WRAPPER, str(cpu_seconds), *args],
+            capped_command(args, cpu_seconds),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env={"PATH": os.environ.get("PATH", ""), "LC_ALL": "C"},
