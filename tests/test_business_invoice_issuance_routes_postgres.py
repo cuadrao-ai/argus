@@ -6,8 +6,9 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import sys
 import threading
-from datetime import date, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -19,7 +20,6 @@ from argus.api.routers import business_invoice_issuance as routes
 from argus.api.routers import business_invoices
 from argus.domain.business import ledger
 from argus.domain.business.invoicing.provider_client import (
-    CertificateResult,
     FiscalProvider,
     FiscalProviderError,
 )
@@ -34,8 +34,11 @@ from tests import test_request_access_log as real_server
 from tests.fiscal_wire_support import FiscalWire
 from tests.invoice_issuance_support import (
     FIRST,
+    PASSWORD,
     FakeCertificateService,
     FakeFiscalService,
+    Untouched,
+    certificate_file,
     invoice_draft,
 )
 from tests.tax_id_support import business_rnc
@@ -61,14 +64,9 @@ ROUTES = (
 )
 IDS = {"invoice_id": UUID(int=2), "kind": "pdf"}
 ISSUE = {"expected_version": 1, "digest": "0" * 64}
-CERTIFICATE = {"file": ("c.p12", b"synthetic file"), "password": (None, "synthetic-pass")}
-
-
-class Untouched:
-    """Fails the test when anything reads it."""
-
-    def __getattr__(self, name):
-        raise AssertionError(f"read {name}")
+LAST_DAY = ledger.today() + timedelta(days=90)
+FILE = certificate_file(LAST_DAY)
+CERTIFICATE = {"file": ("c.p12", FILE), "password": (None, PASSWORD.get_secret_value())}
 
 
 @pytest.fixture(autouse=True)
@@ -353,12 +351,11 @@ def upload(client, desk, answer):
 
 def test_a_certificate_leaves_only_its_company_and_expiry_here(client, desk):
     desk.without_certificate()
-    expires = ledger.today() + timedelta(days=90)
-    service, response = upload(client, desk, CertificateResult("company-1", expires))
+    service, response = upload(client, desk, "company-1")
     assert response.status_code == 200, response.text
-    assert response.json() == {"expires_on": expires.isoformat()}
+    assert response.json() == {"expires_on": LAST_DAY.isoformat()}
     ((company_id, issuer, company, content),) = service.received
-    assert (company_id, issuer, content) == (None, desk.issuer, b"synthetic file")
+    assert (company_id, issuer, content) == (None, desk.issuer, FILE)
     assert set(company) == {"name", "address"}
     stored = desk.one(
         "select to_jsonb(s)::text from public.business_invoice_setup s where space_id=%s",
@@ -384,7 +381,7 @@ def test_only_an_unsure_first_upload_keeps_its_hold(
     _, response = upload(client, desk, error)
     assert response.status_code == 422
     assert error.code in response.text and "synthetic" not in response.text
-    _, again = upload(client, desk, CertificateResult(desk.company, date(2030, 1, 2)))
+    _, again = upload(client, desk, desk.company)
     assert again.status_code == (409 if still_held else 200)
 
 
@@ -396,7 +393,7 @@ def test_an_upload_cut_off_by_a_restart_gives_way_after_its_time(
     if first_upload:
         desk.without_certificate()
     desk.hold_certificate(seconds)
-    _, response = upload(client, desk, CertificateResult(desk.company, date(2030, 1, 2)))
+    _, response = upload(client, desk, desk.company)
     assert response.status_code == status, response.text
     assert ("invoice_certificate_pending" in response.text) is (status == 409)
     ready = client.get("/business/invoices/setup").json()
@@ -421,6 +418,22 @@ def test_a_bad_certificate_upload_reaches_nobody(client, desk, changes, status):
     response = client.put("/business/invoices/certificate", files=CERTIFICATE | changes)
     assert response.status_code == status
     assert service.received == []
+
+
+def test_an_upload_whose_reader_cannot_start_can_be_tried_again_at_once(
+    client, desk, monkeypatch, traces
+):
+    """The server had no process to give, which says nothing about the file."""
+    desk.without_certificate()
+    with monkeypatch.context() as patched:
+        patched.setattr(sys, "executable", "/nowhere/python")
+        service, response = upload(client, desk, "company-1")
+    assert (response.status_code, service.received) == (409, [])
+    assert "invoice_certificate_pending" in response.text
+    (line,) = traces
+    assert "no process: No such file or directory" in line
+    _, again = upload(client, desk, "company-1")
+    assert again.status_code == 200
 
 
 def test_an_allowed_certificate_file_never_reaches_the_disk():

@@ -17,6 +17,7 @@ from argus.domain.business.invoicing.provider_client import (
     FiscalProviderError,
     emission_hint,
 )
+from pydantic import SecretStr
 
 from tests.fiscal_wire_support import FiscalWire
 from tests.invoice_issuance_support import printed_lines
@@ -66,26 +67,74 @@ async def test_every_answer_about_the_sent_document_is_understood(kind, total, h
 
 
 @pytest.mark.asyncio
-async def test_the_lookup_reads_only_the_documents_of_this_taxpayer_on_every_page():
+async def test_a_number_is_looked_for_only_in_the_company_that_sent_it():
     wire = FiscalWire()
     provider, (*scope, payload) = FiscalProvider(wire), request()
     await provider.create(*scope, payload)
+    wire.strangers()
+    assert await provider.find(*scope) == ()
     wire.decide("ACCEPTED")
-    wire.strangers(30)
     (doc,) = await provider.find(*scope)
     assert (doc.document_id, doc.legal) == (wire.sent[0].ident, "ACCEPTED")
     assert wire.calls == ["create", "find", "find", "read"]
 
 
 @pytest.mark.asyncio
-async def test_a_lookup_that_never_ends_is_not_an_answer():
+async def test_a_company_that_the_service_does_not_have_is_an_error_and_not_an_answer():
+    *scope, _ = request()
+    with pytest.raises(FiscalProviderError, match="not_found"):
+        await FiscalProvider(FiscalWire()).find(*scope)
+
+
+@pytest.mark.asyncio
+async def test_a_full_page_is_not_an_answer():
     wire = FiscalWire()
     provider, (*scope, payload) = FiscalProvider(wire), request()
     await provider.create(*scope, payload)
-    wire.strangers(500)
+    for _ in range(100):
+        wire.another()
     with pytest.raises(FiscalProviderError, match="lookup_incomplete"):
         await provider.find(*scope)
-    assert wire.calls.count("find") == 20
+    assert wire.calls == ["create", "find"]
+
+
+@pytest.mark.asyncio
+async def test_a_company_gets_its_certificate_from_answers_that_never_mention_it():
+    wire = FiscalWire()
+    provider = FiscalProvider(wire)
+    upload = {"name": "Ejemplo SRL", "address": "Calle Uno 1"}, b"file", SecretStr("x")
+    company = await provider.certificate(None, RNC, *upload)
+    assert await provider.associated_companies(RNC) == (company,)
+    assert await provider.certificate(company, RNC, *upload) == company
+    assert wire.calls == ["register", "companies", "company", "renew"]
+
+
+@pytest.mark.asyncio
+async def test_a_send_with_an_unsupported_certificate_is_surely_refused():
+    wire = FiscalWire(unsupported=True)
+    *scope, payload = request("E32")
+    with pytest.raises(FiscalProviderError) as refusal:
+        await FiscalProvider(wire).create(*scope, payload)
+    assert (refusal.value.code, refusal.value.no_document) == (
+        "certificate_invalid",
+        True,
+    )
+    assert wire.held == []
+
+
+@pytest.mark.asyncio
+async def test_a_document_that_failed_says_why_and_is_in_no_list():
+    wire = FiscalWire(unsupported=True)
+    provider, (*scope, payload) = FiscalProvider(wire), request("E31")
+    sent = await provider.create(*scope, payload)
+    seen = []
+    for status in ("REGISTERED", "TO_SEND", "FAILED"):
+        wire.decide(None, status)
+        doc = await provider.get(*scope, sent.document_id)
+        assert (doc.processing, doc.legal) == (status, "unreported")
+        seen.append((doc.sequence_consumed, doc.reason_codes))
+    assert seen == [(False, ()), (True, ()), (False, ("certificate_invalid",))]
+    assert await provider.find(*scope) == ()
 
 
 def test_the_printed_total_is_found_on_the_line_of_the_service():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -134,11 +135,16 @@ def certificate_on(row: dict[str, Any]) -> InvoiceCertificate | None:
     return InvoiceCertificate(expires_on=row["certificate_expires_on"])
 
 
+def certificate_over(last_day: date) -> bool:
+    """It can end at any hour of its last day, so that day does not count."""
+    return last_day <= today()
+
+
 def certificate_usable(row: dict[str, Any]) -> bool:
     certificate = certificate_on(row)
     return (
         certificate is not None
-        and certificate.expires_on >= today()
+        and not certificate_over(certificate.expires_on)
         and row["certificate_claim"] is None
     )
 

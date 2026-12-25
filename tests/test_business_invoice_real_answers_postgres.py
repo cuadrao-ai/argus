@@ -7,15 +7,22 @@ from decimal import Decimal
 
 import pytest
 from argus.domain.business.invoicing import artifacts, issue_service
+from argus.domain.business.invoicing.certificate import forward_certificate
+from argus.domain.business.invoicing.numbering import RangeInput, add_range
 from argus.domain.business.invoicing.provider_client import (
     FiscalProvider,
     FiscalProviderError,
 )
+from argus.domain.business.invoicing.store import InvoiceError
+from argus.domain.business.ledger import today
+from psycopg.rows import dict_row
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
 from tests.fiscal_wire_support import DECISIONS, Document, FiscalWire
 from tests.invoice_issuance_support import (
+    PASSWORD,
+    certificate_file,
     invoice_draft,
     large_draft,
     printed_lines,
@@ -68,13 +75,34 @@ async def test_a_small_consumer_invoice_is_accepted_by_the_answer_to_its_send(
     assert wire.calls == ["create", "xml", "pdf"] and traces == []
 
 
+async def test_a_customer_uploads_its_certificate_and_gets_a_lost_invoice_back(
+    desk, monkeypatch
+):
+    monkeypatch.setattr(issue_service, "ANSWER_TIME", timedelta(0))
+    desk.without_certificate()
+    wire, last_day = FiscalWire(lost=True), today() + timedelta(days=90)
+    provider, file = FiscalProvider(wire), certificate_file(last_day)
+    kept = await forward_certificate(
+        desk.pool, desk.owner, None, provider, file, PASSWORD
+    )
+    assert kept.expires_on == last_day
+    saved, row = await issued(desk, wire)
+    assert row["state"] == "unknown"
+    wire.strangers()
+    row = await read_again(desk, wire, saved)
+    assert (row["state"], row["company_id"]) == ("accepted", wire.sent[0].company)
+    sent, settled = wire.calls[:3], wire.calls[3:]
+    assert sent == ["companies", "register", "create"]
+    assert settled == ["find", "read", "xml", "pdf"]
+
+
 async def test_a_lost_answer_is_settled_by_its_own_document(desk, monkeypatch, traces):
     monkeypatch.setattr(issue_service, "ANSWER_TIME", timedelta(0))
     wire = FiscalWire(lost=True)
     saved, row = await issued(desk, wire)
     assert (row["state"], row["provider_document_id"]) == ("unknown", None)
     wire.another("REJECTED")
-    wire.strangers(30)
+    wire.strangers()
     row = await read_again(desk, wire, saved)
     assert (row["state"], row["ever_unknown"]) == ("accepted", True)
     assert row["provider_document_id"] == wire.sent[0].ident and row["artifacts_ready"]
@@ -95,6 +123,67 @@ async def test_two_accepted_documents_of_a_number_are_left_to_a_person(
     assert (row["state"], row["diagnostic"]) == ("unknown", "awaiting_confirmation")
     assert row["provider_document_id"] is None
     says_only(traces[-1], "number_accepted_twice", desk, wire, row)
+
+
+async def test_an_invoice_refused_for_its_certificate_goes_out_with_the_next_one(desk):
+    wire = FiscalWire(unsupported=True)
+    saved, row = await issued(desk, wire)
+    assert (row["state"], row["diagnostic"]) == ("not_sent", "certificate_invalid")
+    wire.unsupported = False
+    service = desk.service(FiscalProvider(wire))
+    await service.issue(desk.owner, None, saved.id, desk.reviewed(saved))
+    again = desk.latest(saved)
+    assert (again["state"], again["number"]) == ("accepted", row["number"])
+
+
+def another_type(desk, saved) -> None:
+    with pytest.raises(InvoiceError, match="invoice_already_prepared"):
+        desk.save(invoice_draft("E32"), saved)
+
+
+def another_range(desk, _) -> None:
+    fresh = RangeInput(
+        kind="E31",
+        authorization_number="NUEVA",
+        first_number="E310000005001",
+        last_number="E310000005050",
+        expires_on=today() + timedelta(days=90),
+    )
+    with desk.pool.connection() as conn, conn.cursor(row_factory=dict_row) as db:
+        db.execute(
+            "update argus_private.business_invoice_ranges set expires_on=%s"
+            " where space_id=%s and kind='E31'",
+            (today() - timedelta(days=1), desk.owner.space_id),
+        )
+        add_range(db, desk.owner.space_id, desk.issuer, fresh)
+
+
+def another_tax_id(desk, _) -> None:
+    desk.change_tax_id()
+    with desk.pool.connection() as db:
+        db.execute(
+            "update public.business_invoice_setup set certificate_rnc=%s where space_id=%s",
+            (desk.issuer, desk.owner.space_id),
+        )
+
+
+@pytest.mark.parametrize("change", [another_type, another_range, another_tax_id])
+async def test_nothing_sends_an_invoice_again_after_its_document_failed(desk, change):
+    """Each of these changes would give it another number: two invoices for one sale."""
+    wire = FiscalWire(unsupported=True)
+    saved = desk.save(invoice_draft("E31"))
+    reviewed, service = desk.reviewed(saved), desk.service(FiscalProvider(wire))
+    await service.issue(desk.owner, None, saved.id, reviewed)
+    wire.decide(None, "FAILED")
+    failed = await read_again(desk, wire, saved)
+    assert (failed["state"], failed["diagnostic"]) == ("unknown", "certificate_invalid")
+    wire.unsupported = False
+    change(desk, saved)
+    with pytest.raises(InvoiceError, match="invoice_already_prepared"):
+        desk.reviewed(saved)
+    await service.issue(desk.owner, None, saved.id, reviewed)
+    assert await read_again(desk, wire, saved) == failed
+    assert wire.calls.count("create") == 1
 
 
 async def test_a_document_that_is_not_ours_says_why_it_was_refused(

@@ -3,7 +3,7 @@
 import base64
 import json
 import socket
-from datetime import date
+from dataclasses import asdict
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +26,7 @@ RNC = "000000001"
 NUMBER = "E310000000001"
 DOC = "SYNTHETICDOC1"
 BODY = {"idDoc": {"encf": NUMBER}, "sender": {"rnc": RNC}}
+OURS = {"id": BIZ, "identification": RNC}
 
 
 def answer(**extra):
@@ -140,6 +141,25 @@ async def test_the_reason_of_the_authority_is_its_first_coded_sentence(entries, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("said", "reasons"),
+    [
+        ({"governmentResponse": {"error": "El CERTIFICADO."}}, ("certificate_invalid",)),
+        ({"governmentResponse": {"error": "Otra causa."}}, ("processing_failed",)),
+        ({"governmentResponse": {"error": ["certificado"]}}, ("processing_failed",)),
+        ({"governmentResponse": None}, ("processing_failed",)),
+        ({"error": {"code": "AP3012", "message": "Otra causa."}}, ("AP3012",)),
+        ({"legalStatus": "REJECTED"}, ()),
+    ],
+)
+async def test_a_failed_document_gives_a_reason_and_never_its_sentence(said, reasons):
+    failed = answer(status="FAILED") | {"legalStatus": None} | said
+    doc = await FiscalProvider(Script((200, failed))).get(BIZ, RNC, "E31", NUMBER, DOC)
+    assert doc.reason_codes == reasons
+    assert not any(word in str(asdict(doc)) for word in ("CERTIFICADO", "causa"))
+
+
+@pytest.mark.asyncio
 async def test_provider_diagnostic_is_bounded_and_never_confuses_http_error_with_legal_status():
     transport = Script(
         (400, {"errors": [{"code": "AEP2009", "message": "private info"}]})
@@ -152,29 +172,21 @@ async def test_provider_diagnostic_is_bounded_and_never_confuses_http_error_with
 
 
 @pytest.mark.asyncio
-async def test_certificate_has_safe_fields_and_no_email_or_secret_in_result():
+async def test_certificate_leaves_with_safe_fields_and_no_email():
     raw = b"not a real PKCS12"
-    record = {
-        "company": {
-            "id": BIZ,
-            "identification": RNC,
-            "certificate": {"endDate": "2030-01-02"},
-        }
-    }
-    transport = Script((201, record))
-    result = await FiscalProvider(transport).certificate(
+    transport = Script((201, OURS))
+    company_id = await FiscalProvider(transport).certificate(
         None,
         RNC,
         {"name": "Ejemplo", "address": "Prueba"},
         raw,
         SecretStr("fake-private"),
     )
-    assert (result.company_id, result.expires_on) == (BIZ, date(2030, 1, 2))
+    assert company_id == BIZ
     sent = transport.calls[0][2]
     assert sent["type"] == "associated"
     assert sent["certificate"]["content"] == base64.b64encode(raw).decode()
     assert not any("email" in key.lower() for key in sent)
-    assert "fake-private" not in repr(result)
 
 
 @pytest.mark.asyncio
@@ -221,19 +233,15 @@ async def test_provider_signing_clock_not_machine_timezone(raw, iso):
     assert doc.signed_at.isoformat() == iso
 
 
+OFF = {"id": "OFF", "documentNumber": "E310000000003"}
+
+
 @pytest.mark.asyncio
-async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
-    other = {
-        "id": "OTHER",
-        "companyIdentification": "000000003",
-        "documentNumber": NUMBER,
-    }
-    off_num = {"id": "OFF", "documentNumber": "E310000000003"}
-    first = [other, answer()] + [off_num] * 23
+async def test_find_asks_the_company_once_and_confirms_every_candidate_there():
+    rows = [answer(), OFF, answer(id="LAST"), answer(), *[OFF] * 95]
     transport = Script(
-        (200, {"documents": first}),
+        (200, {"documents": rows}),
         (200, answer(legalStatus="REJECTED")),
-        (200, {"documents": [answer(id="LAST")]}),
         (200, answer(id="LAST")),
     )
     docs = await FiscalProvider(transport).find(BIZ, RNC, "E31", NUMBER)
@@ -241,52 +249,104 @@ async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
         (DOC, "REJECTED"),
         ("LAST", "ACCEPTED"),
     ]
-    assert [url.split("?")[-1] for _, url, _, _ in transport.calls[::2]] == [
-        f"documentNumber={NUMBER}&limit=25&page=1",
-        f"documentNumber={NUMBER}&limit=25&page=2",
+    documents = TEST_ORIGIN + "/fiscal-invoices"
+    assert [(method, url) for method, url, _, _ in transport.calls] == [
+        (
+            "GET",
+            f"{documents}/idCompany/{BIZ}?documentNumber={NUMBER}&limit=100&page=1",
+        ),
+        ("GET", f"{documents}/{DOC}/idCompany/{BIZ}"),
+        ("GET", f"{documents}/LAST/idCompany/{BIZ}"),
     ]
-    assert all("/idCompany/" + BIZ in call[1] for call in transport.calls[1::2])
+
+
+LISTED = (200, {"documents": [answer()]})
+NO_ANSWER = {
+    "unknown shape": ([(200, {"data": []})], "invalid_provider_response"),
+    "bare list": ([(200, [])], "invalid_provider_response"),
+    "no row": ([(200, {"documents": [None]})], "invalid_provider_response"),
+    "no id": ([(200, {"documents": [answer(id=None)]})], "invalid_provider_id"),
+    "a full page": ([(200, {"documents": [OFF] * 100})], "lookup_incomplete"),
+    "no such company": ([(404, {"code": "AP1002"})], "not_found"),
+    "a listed document that is gone": ([LISTED, (404, {})], "not_found"),
+    "a read that failed": ([LISTED, (503, {})], "transport_uncertain"),
+    "another issuer": (
+        [LISTED, (200, answer(companyIdentification="000000003"))],
+        "identity_mismatch",
+    ),
+}
 
 
 @pytest.mark.asyncio
-async def test_find_passes_over_a_document_of_another_company():
-    unnamed = {"id": "OTHER", "documentNumber": NUMBER}
-    listed = (200, {"documents": [unnamed, answer()]})
-    docs = await FiscalProvider(Script(listed, (404, {}), (200, answer()))).find(
-        BIZ, RNC, "E31", NUMBER
-    )
-    assert [doc.document_id for doc in docs] == [DOC]
-    with pytest.raises(FiscalProviderError, match="transport_uncertain"):
-        await FiscalProvider(Script(listed, (503, {}))).find(BIZ, RNC, "E31", NUMBER)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("answers", "code"),
-    [
-        ([{"unknown_shape": []}], "invalid_provider_response"),
-        ([{"data": []}], "invalid_provider_response"),
-        ([[]], "invalid_provider_response"),
-        ([{"documents": [None]}], "invalid_provider_response"),
-        ([{"documents": [answer()] * 26}], "invalid_provider_response"),
-        ([{"documents": [{"id": "OFF"}] * 25}] * 2, "lookup_incomplete"),
-    ],
-    ids=["unknown", "data", "bare list", "no row", "too many", "the same page twice"],
-)
-async def test_an_incomplete_lookup_is_never_read_as_none(answers, code):
-    transport = Script(*((200, obj) for obj in answers))
+@pytest.mark.parametrize(("answers", "code"), NO_ANSWER.values(), ids=NO_ANSWER)
+async def test_a_lookup_that_proves_nothing_is_never_read_as_none(answers, code):
+    transport = Script(*answers)
     with pytest.raises(FiscalProviderError, match=code):
         await FiscalProvider(transport).find(BIZ, RNC, "E31", NUMBER)
+    assert transport.responses == []
+
+
+UNVERIFIED = {
+    "another id": ({**OURS, "id": "OTHER"}, "identity_mismatch"),
+    "another tax ID": ({**OURS, "identification": "000000002"}, "identity_mismatch"),
+    "two companies": ({**OURS, "company": OURS}, "identity_mismatch"),
+    "no company": ({"company": None}, "identity_mismatch"),
+    "sends email": (
+        {**OURS, "notificationByEmail": {"enabled": True}},
+        "provider_delivery_enabled",
+    ),
+}
 
 
 @pytest.mark.asyncio
-async def test_no_certificate_is_sent_if_company_binding_changed():
-    transport = Script((200, {"company": {"id": BIZ, "identification": "000000002"}}))
-    with pytest.raises(FiscalProviderError, match="identity_mismatch"):
+@pytest.mark.parametrize(("company", "code"), UNVERIFIED.values(), ids=UNVERIFIED)
+async def test_no_certificate_leaves_for_a_company_that_is_not_verified(company, code):
+    transport = Script((200, company))
+    with pytest.raises(FiscalProviderError, match=code):
         await FiscalProvider(transport).certificate(
             BIZ, RNC, {}, b"unused", SecretStr("fake")
         )
     assert [(m, b) for m, _, b, _ in transport.calls] == [("GET", None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("company", "code"), UNVERIFIED.values(), ids=UNVERIFIED)
+async def test_an_upload_counts_only_when_its_own_answer_shows_our_company(company, code):
+    """The read before it showed the right one."""
+    transport = Script((200, OURS), (200, company))
+    with pytest.raises(FiscalProviderError, match=code):
+        await FiscalProvider(transport).certificate(
+            BIZ, RNC, {}, b"unused", SecretStr("fake")
+        )
+    assert [call[0] for call in transport.calls] == ["GET", "PATCH"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrong", ["another tax ID", "sends email"])
+async def test_a_new_company_counts_only_when_its_answer_shows_our_tax_id(wrong):
+    company, code = UNVERIFIED[wrong]
+    with pytest.raises(FiscalProviderError, match=code):
+        await FiscalProvider(Script((201, company))).certificate(
+            None, RNC, {}, b"unused", SecretStr("fake")
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrapped", [False, True])
+async def test_a_new_certificate_goes_to_the_verified_company(wrapped):
+    """One read before it and none after it."""
+    row = {**OURS, "notificationByEmail": {"enabled": False}}
+    shown = (200, {"company": row} if wrapped else row)
+    transport = Script(shown, shown)
+    company_id = await FiscalProvider(transport).certificate(
+        BIZ, RNC, {}, b"new file", SecretStr("fake")
+    )
+    assert company_id == BIZ
+    company = f"{TEST_ORIGIN}/company/{BIZ}"
+    assert [call[:2] for call in transport.calls] == [
+        ("GET", company),
+        ("PATCH", company),
+    ]
 
 
 def listed(ident, rnc="000000002", **extra):
@@ -443,6 +503,12 @@ async def test_safe_documented_error_code_keeps_no_raw_diagnostic(data):
             "transport_uncertain",
             False,
         ),
+        (
+            400,
+            {"errors": [{"code": "AP1001"}] * 16 + [{"code": "AP3009"}]},
+            "certificate_invalid",
+            False,
+        ),
         (408, {}, "transport_uncertain", False),
         (409, {}, "transport_uncertain", False),
         (429, {}, "provider_refused", True),
@@ -456,6 +522,43 @@ def test_only_a_known_refusal_says_that_no_document_exists(
     error = provider_error(status, json.dumps(body).encode())
     assert (error.code, error.no_document) == (code, no_document)
     assert str(error) == code
+
+
+#: What the public codes of the service do to a send: our own code for each, and
+#: whether nothing was surely made. The codes for the shape of a field and for the
+#: certification test are left out. No public list has AEP2018: an answer had it.
+PUBLIC_CODES = [
+    (400, "AP1001 AP1007 AEP2018", "certificate_invalid", True),
+    (400, "AP1003", "certificate_required", True),
+    (400, "AP1005 AP1013", "certificate_expired", True),
+    (400, "AP1010", "certificate_password", True),
+    (400, "AP1011 AP1012", "certificate_format", True),
+    (400, "AP1016", "identity_mismatch", True),
+    (404, "AP1002", "not_found", True),
+    (400, "AP1004 AP1006 AP1008 AP1009 AP1014 AP1015", "provider_refused", True),
+    (400, "AP3001", "number_already_used", True),
+    (400, "AP3011", "number_in_progress", True),
+    (400, "AP3002 AP3003 AP3004 AP3006 AP3007 AP3008", "provider_refused", True),
+    (400, "AP3012 AP3013 AP3014 AP3015 AP3016", "provider_refused", True),
+    (400, "AP9002 AP9003", "provider_refused", True),
+    (400, "AEP2009", "temporary_authority_error", True),
+    # These can come once the document is out, or say that there is one.
+    (400, "AP3005 AP3010 AEP2003", "transport_uncertain", False),
+    (404, "AP3009 AEP2001 AEP2002 AEP2008", "transport_uncertain", False),
+    (401, "AEP2010", "transport_uncertain", False),
+    (502, "AEP2004 AEP2005 AEP2011 AEP2012 AEP2013", "transport_uncertain", False),
+    (504, "AEP2006 AEP2007", "transport_uncertain", False),
+    (500, "EPR500", "transport_uncertain", False),
+]
+
+
+@pytest.mark.parametrize(("status", "codes", "ours", "no_document"), PUBLIC_CODES)
+def test_each_public_code_says_whether_the_invoice_can_go_out_again(
+    status, codes, ours, no_document
+):
+    for code in codes.split():
+        error = provider_error(status, json.dumps({"errors": [{"code": code}]}).encode())
+        assert (code, error.code, error.no_document) == (code, ours, no_document)
 
 
 @pytest.mark.asyncio
@@ -485,7 +588,7 @@ async def test_a_lost_connection_is_unsure_only_once_the_request_was_written(
             pass
 
     tls = SimpleNamespace(
-        load_default_certs=lambda: None, wrap_socket=lambda sock, server_hostname: sock
+        load_default_certs=lambda: None, wrap_socket=lambda sock, **_: sock
     )
     monkeypatch.setattr(
         _provider_wire,
@@ -522,84 +625,3 @@ async def test_no_email_field_leaves_with_a_certificate_either():
     with pytest.raises(FiscalProviderError, match="payload_disallowed"):
         await FiscalProvider(transport)._json("POST", "/company", {"replyEmail": "x"})
     assert not transport.calls
-
-
-@pytest.mark.asyncio
-async def test_rotation_cannot_use_a_company_with_provider_delivery_enabled():
-    transport = Script(
-        (
-            200,
-            {
-                "company": {
-                    "id": BIZ,
-                    "identification": RNC,
-                    "notificationByEmail": {"enabled": True},
-                }
-            },
-        )
-    )
-    with pytest.raises(FiscalProviderError, match="provider_delivery_enabled"):
-        await FiscalProvider(transport).certificate(
-            BIZ, RNC, {}, b"unused", SecretStr("test")
-        )
-    assert len(transport.calls) == 1
-
-
-def company_record():
-    return {
-        "id": BIZ,
-        "identification": RNC,
-        "certificate": {
-            "endDate": "2030-01-02 15:36:00",
-            "content": "fake-private-certificate",
-        },
-        "notificationByEmail": {"enabled": False},
-    }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("wrapped", [False, True])
-async def test_read_company_returns_only_verified_company_id_and_certificate_expiry(
-    wrapped,
-):
-    record = company_record()
-    script = Script((200, {"company": record} if wrapped else record))
-    result = await FiscalProvider(script).company(BIZ, RNC)
-    assert (result.company_id, result.expires_on) == (BIZ, date(2030, 1, 2))
-    assert not hasattr(result, "certificate")
-    assert script.calls[0][0] == "GET"
-    assert script.calls[0][1].endswith("/company/" + BIZ)
-    assert script.calls[0][2] is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("override", "error"),
-    [
-        ({"id": "OTHER"}, "identity_mismatch"),
-        ({"identification": "000000002"}, "identity_mismatch"),
-        ({"notificationByEmail": {"enabled": True}}, "provider_delivery_enabled"),
-        ({"certificate": {}}, "certificate_expiry_unavailable"),
-    ],
-)
-async def test_read_company_refuses_unverified_binding_or_configuration(override, error):
-    script = Script((200, {**company_record(), **override}))
-    with pytest.raises(FiscalProviderError, match=error):
-        await FiscalProvider(script).company(BIZ, RNC)
-
-
-@pytest.mark.asyncio
-async def test_rotation_accepts_verified_direct_company_and_response():
-    script = Script((200, company_record()), (200, company_record()))
-    result = await FiscalProvider(script).certificate(
-        BIZ, RNC, {}, b"not a real cert", SecretStr("fake")
-    )
-    assert (result.company_id, result.expires_on) == (BIZ, date(2030, 1, 2))
-    assert [call[0] for call in script.calls] == ["GET", "PATCH"]
-
-
-@pytest.mark.asyncio
-async def test_company_mixed_identity_shapes_are_refused():
-    response = {**company_record(), "company": {"id": "OTHER", "identification": RNC}}
-    with pytest.raises(FiscalProviderError, match="identity_mismatch"):
-        await FiscalProvider(Script((200, response))).company(BIZ, RNC)

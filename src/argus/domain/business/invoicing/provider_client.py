@@ -4,7 +4,6 @@ only by reading, never by sending again."""
 from __future__ import annotations
 
 import base64
-from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import urlencode
 
@@ -13,13 +12,11 @@ from pydantic import SecretStr
 from ._provider_artifacts import artifact_bytes
 from ._provider_records import (
     TYPES,
-    CertificateResult,
     EmissionHint,
     Kind,
     ProviderDocument,
     document_number,
     emission_hint,
-    names_another,
     parse_document,
     provider_error,
     scope,
@@ -35,7 +32,6 @@ from ._provider_wire import (
 from .config import ProviderAccess
 
 __all__ = [
-    "CertificateResult",
     "EmissionHint",
     "FiscalProvider",
     "FiscalProviderError",
@@ -44,9 +40,7 @@ __all__ = [
 ]
 
 _COMPANY_FIELDS = frozenset({"name", "tradeName", "address", "province", "municipality"})
-_PAGE_SIZE = 25
-_MAX_PAGES = 20
-_COMPANY_PAGE_SIZE = 100
+_PAGE_SIZE = 100
 
 
 def _no_email(value: Any) -> None:
@@ -116,53 +110,30 @@ class FiscalProvider:
     async def find(
         self, company_id: str, issuer: str, kind: Kind, number: str
     ) -> tuple[ProviderDocument, ...]:
-        """Every document of the number. The list only names candidates, and each
-        one must pass a read inside the company."""
+        """Every finished document of the number in this company. The list only
+        names candidates, and each one must pass a read inside the company."""
         valid_id(company_id)
         scope(issuer, kind, number)
-        confirmed = {}
-        seen_pages = set()
-        for page in range(1, _MAX_PAGES + 1):
-            query = urlencode(
-                {"documentNumber": number, "limit": _PAGE_SIZE, "page": page}
-            )
-            obj = await self._json("GET", "/" + TYPES[kind][0] + "?" + query)
-            rows = obj.get("documents") if isinstance(obj, dict) else None
-            if not isinstance(rows, list) or len(rows) > _PAGE_SIZE:
-                raise FiscalProviderError("invalid_provider_response")
-            ids = []
-            for row in rows:
-                if not isinstance(row, dict):
-                    raise FiscalProviderError("invalid_provider_response")
-                ident = valid_id(row.get("id"))
-                ids.append(ident)
-                if (
-                    document_number(row) != number
-                    or names_another(row, issuer)
-                    or ident in confirmed
-                ):
-                    continue
-                try:
-                    confirmed[ident] = await self.get(
-                        company_id, issuer, kind, number, ident
-                    )
-                except FiscalProviderError as error:
-                    # The list can name a document of another company.
-                    if error.code != "not_found":
-                        raise
-            if len(rows) < _PAGE_SIZE:
-                return tuple(confirmed.values())
-            fingerprint = tuple(ids)
-            if fingerprint in seen_pages:
-                break
-            seen_pages.add(fingerprint)
-        raise FiscalProviderError("lookup_incomplete")
+        query = urlencode({"documentNumber": number, "limit": _PAGE_SIZE, "page": 1})
+        obj = await self._json("GET", f"/{TYPES[kind][0]}/idCompany/{company_id}?{query}")
+        rows = obj.get("documents") if isinstance(obj, dict) else None
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise FiscalProviderError("invalid_provider_response")
+        # A full page can leave a document out, so it proves nothing.
+        if len(rows) >= _PAGE_SIZE:
+            raise FiscalProviderError("lookup_incomplete")
+        named = dict.fromkeys(
+            valid_id(row.get("id")) for row in rows if document_number(row) == number
+        )
+        return tuple(
+            [await self.get(company_id, issuer, kind, number, ident) for ident in named]
+        )
 
     async def associated_companies(self, issuer: str) -> tuple[str, ...]:
         """Every company with this tax ID, after a complete read. The account's
         own company is never one that a Business can take."""
         valid_issuer(issuer)
-        query: dict[str, Any] = {"limit": _COMPANY_PAGE_SIZE}
+        query: dict[str, Any] = {"limit": _PAGE_SIZE}
         found: list[str] = []
         cursors: set[str] = set()
         while True:
@@ -180,17 +151,6 @@ class FiscalProvider:
             cursors.add(cursor)
             query["from"] = cursor
 
-    async def _read_company(self, company_id: str, issuer: str) -> dict:
-        valid_id(company_id)
-        valid_issuer(issuer)
-        return _company(
-            await self._json("GET", "/company/" + company_id), issuer, company_id
-        )
-
-    async def company(self, company_id: str, issuer: str) -> CertificateResult:
-        """The verified company and the expiry of its certificate."""
-        return _certificate_result(await self._read_company(company_id, issuer))
-
     async def certificate(
         self,
         company_id: str | None,
@@ -198,12 +158,12 @@ class FiscalProvider:
         company: dict,
         p12: bytes,
         password: SecretStr,
-    ) -> CertificateResult:
+    ) -> str:
+        """Gives the certificate to this company, or to a new one when there is
+        none, and answers which company has it."""
         valid_issuer(issuer)
         if set(company) - _COMPANY_FIELDS or not p12 or not password.get_secret_value():
             raise FiscalProviderError("payload_disallowed", no_document=True)
-        if company_id is not None:
-            await self._read_company(company_id, issuer)
         body = {
             "certificate": {
                 "name": "certificate",
@@ -219,12 +179,10 @@ class FiscalProvider:
                 {**company, "type": "associated", "identification": issuer, **body},
             )
         else:
-            obj = await self._json("PATCH", "/company/" + company_id, body)
-        company_row = _company(obj, issuer, company_id)
-        end = _certificate_end(company_row)
-        if not end:
-            return await self.company(valid_id(company_row.get("id")), issuer)
-        return _certificate_result(company_row)
+            path = "/company/" + valid_id(company_id)
+            _company(await self._json("GET", path), issuer, company_id)
+            obj = await self._json("PATCH", path, body)
+        return _company(obj, issuer, company_id)
 
     async def artifact(
         self, document: ProviderDocument, kind: Literal["xml", "pdf"]
@@ -232,7 +190,8 @@ class FiscalProvider:
         return await artifact_bytes(self._transport, document, kind)
 
 
-def _company(obj: Any, issuer: str, company_id: str | None) -> dict:
+def _company(obj: Any, issuer: str, company_id: str | None) -> str:
+    """The id of the company that an answer shows, once it is the expected one."""
     if not isinstance(obj, dict):
         raise FiscalProviderError("identity_mismatch")
     if "company" in obj and ({"id", "identification"} & obj.keys()):
@@ -249,7 +208,7 @@ def _company(obj: Any, issuer: str, company_id: str | None) -> dict:
         not isinstance(notifications, dict) or notifications.get("enabled") is not False
     ):
         raise FiscalProviderError("provider_delivery_enabled")
-    return value
+    return valid_id(value.get("id"))
 
 
 def _company_page(obj: Any) -> tuple[list[dict], str | None]:
@@ -270,17 +229,3 @@ def _company_page(obj: Any) -> tuple[list[dict], str | None]:
     if metadata.get("results_count", len(rows)) != len(rows):
         raise FiscalProviderError("lookup_incomplete")
     return rows, None if metadata["to"] is None else valid_id(metadata["to"])
-
-
-def _certificate_end(company: dict) -> Any:
-    certificate = company.get("certificate")
-    return certificate.get("endDate") if isinstance(certificate, dict) else None
-
-
-def _certificate_result(company: dict) -> CertificateResult:
-    end = _certificate_end(company)
-    try:
-        expiry = datetime.fromisoformat(end.replace("Z", "+00:00")).date()
-    except (TypeError, ValueError, AttributeError):
-        raise FiscalProviderError("certificate_expiry_unavailable") from None
-    return CertificateResult(valid_id(company.get("id")), expiry)

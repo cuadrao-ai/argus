@@ -27,6 +27,10 @@ DECISIONS = {
     },
     "REJECTED": {"value": [{"valor": "Rechazo de prueba.", "codigo": 145}], "code": 2},
 }
+#: An answer to a request that names a company, when the service has no such company.
+NO_COMPANY = 404, {"errors": [{"code": "AP1002", "message": "Empresa de prueba."}]}
+#: The authority does not accept this type of certificate.
+UNSUPPORTED = 400, {"errors": [{"code": "AEP2018", "message": "Tipo de prueba."}]}
 
 
 @dataclass
@@ -114,8 +118,8 @@ class Document:
         }
 
     def read(self) -> dict:
-        """A later read. Just after a slow send it names no issuer either, and
-        before the decision it already reports the number as used."""
+        """A later read. Just after a slow send it names no issuer either. It
+        reports the number as used before the decision, and as free after a failure."""
         answer = {
             "id": self.ident,
             "status": self.status,
@@ -130,6 +134,16 @@ class Document:
                 "governmentResponse": None,
                 "xml": self.link("xml"),
                 "pdf": self.link("pdf"),
+            }
+        if self.status == "FAILED":
+            return answer | {
+                "stampDate": "2026-12-24T14:15:30.000Z",
+                "companyIdentification": self.issuer,
+                "trackId": None,
+                "sequenceConsumed": False,
+                "signatureDate": SIGNED,
+                "securityCode": self.security,
+                "governmentResponse": {"error": "Certificado de prueba no aceptado."},
             }
         return answer | {
             "stampDate": "2026-12-24T14:15:30.000Z",
@@ -150,19 +164,24 @@ class Document:
 
 class FiscalWire:
     """The service behind the real client. ``down`` names the steps that answer 503.
-    ``lost`` keeps the document but loses the answer to its send."""
+    ``lost`` keeps the document but loses the answer to its send. ``unsupported``:
+    every company signs with a certificate that the authority does not accept."""
 
     def __init__(
         self,
         *,
         lost: bool = False,
+        unsupported: bool = False,
         down: tuple[str, ...] = (),
         hosts: tuple[str, str] = (TEST_ORIGIN, TEST_STORAGE),
     ) -> None:
-        self.lost, self.down = lost, set(down)
+        self.lost, self.unsupported, self.down = lost, unsupported, set(down)
         self.origin, self.storage = hosts
+        self.companies: dict[str, dict] = {}
+        #: The company of our own account. A path that names no company means it.
+        self.main = self._company(business_rnc(), type="main")["id"]
         self.sent: list[Document] = []
-        #: Every document of the account, in the order of the lookup.
+        #: Every document of every company, in the order of a list.
         self.held: list[Document] = []
         self.calls: list[str] = []
 
@@ -170,12 +189,12 @@ class FiscalWire:
         for document in self.sent:
             document.legal, document.status = legal, status
 
-    def another(self, legal: str = "ACCEPTED", **sender) -> Document:
+    def another(self, legal: str = "ACCEPTED", company: str = "", **sender) -> Document:
         """One more document with the number that was sent. It comes first."""
         first = self.sent[0]
         made = replace(
             first,
-            company=uuid4().hex if "rnc" in sender else first.company,
+            company=company or first.company,
             payload={**first.payload, "sender": {**first.payload["sender"], **sender}},
             status="FINISHED",
             legal=legal,
@@ -184,10 +203,11 @@ class FiscalWire:
         self.held.insert(0, made)
         return made
 
-    def strangers(self, count: int) -> None:
-        """Other taxpayers of the account that used the same number."""
-        for _ in range(count):
-            self.another(rnc=business_rnc())
+    def strangers(self) -> None:
+        """The same number, used by our own account and by another customer."""
+        customer = self._company(business_rnc())["id"]
+        for company in (self.main, customer):
+            self.another(company=company, rnc=self.companies[company]["identification"])
 
     async def request(self, method, url, *, json_body=None, authenticated=True):
         parts = urlsplit(url)
@@ -197,43 +217,95 @@ class FiscalWire:
         if not authenticated:
             ident, step = parts.path.rsplit("/", 1)[1].split(".")
             (answer,) = (d.originals[step] for d in self.held if d.ident == ident)
+            status = 200
         else:
-            step, answer = self._answer(method, parts, json_body)
+            path = url.removeprefix(f"{self.origin}/").partition("?")[0]
+            asked = {name: value for name, (value,) in parse_qs(parts.query).items()}
+            step, (status, answer) = self._answer(method, path, asked, json_body)
         self.calls.append(step)
         if step in self.down:
             return 503, "text/html", b"<h1>unavailable</h1>"
         if isinstance(answer, bytes):
-            return 200, f"application/{step}", answer
+            return status, f"application/{step}", answer
         if step == "create" and self.lost:
             raise FiscalProviderError("transport_uncertain")
-        status = 404 if answer is None else 201 if step == "create" else 200
-        answer = answer or {"message": "Invoice with id SYNTHETIC is not registered"}
         return status, "application/json", json.dumps(answer).encode()
 
-    def _answer(self, method, parts, body) -> tuple[str, dict | None]:
-        names = parts.path.split("/")
-        if method == "POST":
-            company = body.pop("company")["id"]
-            made = Document(company, body, storage=self.storage)
-            if made.decided_at_once:
-                made.status, made.legal = "FINISHED", "ACCEPTED"
-            self.sent.append(made)
-            self.held.append(made)
-            return "create", made.created()
-        if "idCompany" in names:
-            named = (
-                d for d in self.held if (d.ident, d.company) == (names[-3], names[-1])
-            )
-            return "read", next((document.read() for document in named), None)
-        query = {name: value for name, (value,) in parse_qs(parts.query).items()}
-        page, limit = int(query["page"]), int(query["limit"])
-        rows = [d.read() for d in self.held if d.number == query["documentNumber"]]
-        start = (page - 1) * limit
-        shown = rows[start : start + limit]
-        metadata = {
-            "current_page": page,
-            "limit": limit,
-            "from": start + 1,
-            "to": start + len(shown),
+    def _answer(self, method, path, asked, body) -> tuple[str, tuple[int, dict]]:
+        match method, *path.split("/"):
+            case "GET", "companies", "associated":
+                rows = [c for c in self.companies.values() if c["type"] == "associated"]
+                page = {"from": None, "to": None, "results_count": len(rows)}
+                answer = {"metadata": page, "associatedCompanies": rows}
+                return "companies", (200, answer)
+            case "POST", "company":
+                facts = {name: body[name] for name in ("name", "address", "type")}
+                return "register", (201, self._company(body["identification"], **facts))
+            case "GET", "company", company:
+                return "company", self._known(company)
+            case "PATCH", "company", company:
+                # The one answer that was never seen. A read answers like this.
+                return "renew", self._known(company)
+            case "POST", _:
+                return "create", self._create(body)
+            case "GET", _:
+                return "find", self._list(self.main, asked)
+            case "GET", _, "idCompany", company:
+                return "find", self._list(company, asked)
+            case "GET", _, ident:
+                return "read", self._read(self.main, ident)
+            case "GET", _, ident, "idCompany", company:
+                return "read", self._read(company, ident)
+        raise AssertionError(f"no such route: {method} {path}")
+
+    def _company(self, issuer: str, ident: str = "", **facts) -> dict:
+        """A company as every answer shows it. None says anything of its certificate."""
+        row = {
+            "id": ident or uuid4().hex[:26].upper(),
+            "name": "Empresa de prueba",
+            "identification": issuer,
+            "address": "Calle Uno 1",
+            "type": "associated",
+            "certificationStep": 0,
+            "webhooks": {},
+            "companyUrls": {},
+            **facts,
         }
-        return "find", {"metadata": metadata, "documents": shown}
+        return self.companies.setdefault(row["id"], row)
+
+    def _known(self, company: str) -> tuple[int, dict]:
+        return (200, self.companies[company]) if company in self.companies else NO_COMPANY
+
+    def _create(self, body: dict) -> tuple[int, dict]:
+        company = body.pop("company")["id"]
+        # The Business of a test already has its company here.
+        self._company(body["sender"]["rnc"], company)
+        made = Document(company, body, storage=self.storage)
+        if made.decided_at_once:
+            if self.unsupported:
+                return UNSUPPORTED
+            made.status, made.legal = "FINISHED", "ACCEPTED"
+        self.sent.append(made)
+        self.held.append(made)
+        return 201, made.created()
+
+    def _read(self, company: str, ident: str) -> tuple[int, dict]:
+        for document in self.held:
+            if (document.company, document.ident) == (company, ident):
+                return 200, document.read()
+        return 404, {"message": "Invoice with id SYNTHETIC is not registered"}
+
+    def _list(self, company: str, asked: dict) -> tuple[int, dict]:
+        """The first page of what this company finished. A failure is in no list."""
+        if company not in self.companies:
+            return NO_COMPANY
+        rows = [
+            document.read()
+            for document in self.held
+            if (document.company, document.status) == (company, "FINISHED")
+            and document.number == asked["documentNumber"]
+        ]
+        limit = int(asked.get("limit", 25))
+        shown = rows[:limit]
+        page = {"current_page": 1, "limit": limit, "from": 1, "to": len(shown)}
+        return 200, {"metadata": page, "documents": shown}
