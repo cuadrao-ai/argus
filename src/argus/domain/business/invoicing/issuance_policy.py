@@ -16,6 +16,18 @@ ACCEPTED = frozenset({"accepted", "accepted_conditional"})
 CLOSED = frozenset({"rejected", "not_sent"})
 TERMINAL = ACCEPTED | CLOSED
 
+Stage = Literal["draft", "issued", "processing", "rejected", "uncertain"]
+#: The one tab and badge of an invoice, from its last send.
+STAGES: dict[SendState, Stage] = {
+    "sending": "processing",
+    "waiting": "processing",
+    "unknown": "uncertain",
+    "accepted": "issued",
+    "accepted_conditional": "issued",
+    "rejected": "rejected",
+    "not_sent": "draft",
+}
+
 #: The one refusal that is worth sending the same bytes again at once.
 TEMPORARY_REFUSAL = "temporary_authority_error"
 _NUMBER_TAKEN = frozenset({"number_already_used", "number_in_progress"})

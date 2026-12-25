@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from uuid import UUID
 
 from pydantic import BeforeValidator, Field
@@ -15,9 +15,12 @@ from argus.domain.business.contracts.invoicing import (
     ListedInvoice,
 )
 
+from .issuance_policy import STAGES, Stage
 from .issue_rows import LAST_ATTEMPT
 from .operations import operations
-from .store import Store
+
+if TYPE_CHECKING:
+    from .store import Store
 
 
 def _query_integer(value: object) -> object:
@@ -34,19 +37,18 @@ class CustomerQuery(Contract):
 
 class Query(CustomerQuery):
     currency: Literal["DOP", "USD", "EUR"] | None = None
-    stage: Literal["all", "draft", "issued", "processing", "rejected", "uncertain"] = (
-        "all"
-    )
+    stage: Literal["all", Stage] = "all"
     date_from: date | None = None
     date_to: date | None = None
     sort: Literal["newest", "oldest"] = "newest"
 
 
-# An attempt that was not sent leaves a draft.
-_STAGE = """case when f.state in ('accepted','accepted_conditional') then 'issued'
-        when f.state='unknown' then 'uncertain'
-        when f.state='rejected' then 'rejected'
-        when f.state in ('sending','waiting') then 'processing'
+_SENT = " ".join(
+    f"when f.state='{state}' then '{stage}'"
+    for state, stage in STAGES.items()
+    if stage != "draft"
+)
+STAGE = f"""case {_SENT}
         when o.id is null then 'draft'
         when exists(select 1 from public.business_fiscal_observations e where e.operation_id=o.id
           and (e.source='conflict' or (e.evidence->>'legal'<>'unreported' and e.evidence->>'legal'<>legal.value))) then 'uncertain'
@@ -58,7 +60,7 @@ _STAGE = """case when f.state in ('accepted','accepted_conditional') then 'issue
 _NUMBER = "coalesce(f.number,o.number)"
 
 # Each invoice with its current revision, its last attempt, its sandbox operation and that one's first legal answer.
-_CURRENT = f"""public.business_invoices i
+CURRENT = f"""public.business_invoices i
  join public.business_invoice_revisions r on r.invoice_id=i.id and r.version=i.version
  {LAST_ATTEMPT}
  left join public.business_fiscal_operations o on o.id=i.operation_id
@@ -69,9 +71,9 @@ _BASE = f"""
 with base as (
  select i.*,r.id as revision_id,r.data,r.amounts,{_NUMBER} as number,
    case when f.state is not null then jsonb_build_object('state',f.state,'number',f.number,'diagnostic',f.diagnostic) end as issuance,
-   {_STAGE} as stage,
+   {STAGE} as stage,
    coalesce((select max(e.id) from public.business_fiscal_observations e where e.operation_id=o.id),0) as evidence_version
- from {_CURRENT}
+ from {CURRENT}
  where i.space_id=%s
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'>=%s))
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'<=%s))
@@ -143,8 +145,8 @@ def invoices(
 # A bare "stage = 'issued'" is estimated at 0.5%, so Postgres would read every invoice instead of stopping at one.
 _LAST_INVOICE = f""" left join lateral (
  select jsonb_build_object('number',{_NUMBER},'issued_on',r.data->>'issued_on') as last_invoice
- from {_CURRENT}
- where r.customer_id=page.id and i.space_id=page.space_id and coalesce({_STAGE}='issued',false)
+ from {CURRENT}
+ where r.customer_id=page.id and i.space_id=page.space_id and coalesce({STAGE}='issued',false)
  order by r.data->>'issued_on' desc,{_NUMBER} desc limit 1
 ) last on true"""
 

@@ -26,6 +26,7 @@ from argus.domain.idempotency import canonical_digest
 from .calculation import invoice_amounts
 from .issue_rows import issuance_view, latest_issue, live
 from .operations import operations
+from .queries import CURRENT, STAGE
 from .validation import customer_to_save, draft_errors, fiscal_blockers
 
 
@@ -213,14 +214,14 @@ class Store:
 
     @staticmethod
     def invoice_view(db: Cursor, row: dict) -> Invoice:
-        revision = db.execute(
-            "select id as revision_id,data,amounts from public.business_invoice_revisions"
-            " where invoice_id=%s and version=%s",
-            (row["id"], row["version"]),
+        current = db.execute(
+            f"select r.id as revision_id,r.data,r.amounts,{STAGE} as stage"
+            f" from {CURRENT} where i.id=%s",
+            (row["id"],),
         ).fetchone()
         issue = latest_issue(db, row["space_id"], row["id"])
         return Invoice(
-            **Store.invoice_fields({**row, **revision}, operations(db, [row])),
+            **Store.invoice_fields({**row, **current}, operations(db, [row])),
             issuance=issuance_view(issue) if issue else None,
         )
 
@@ -233,6 +234,7 @@ class Store:
             "business_id": row["space_id"],
             "version": row["version"],
             "revision_id": row["revision_id"],
+            "stage": row["stage"],
             "data": data,
             "field_errors": draft_errors(data),
             "fiscal_blockers": fiscal_blockers(data),
@@ -264,7 +266,8 @@ class Store:
         with self.transaction(actor, grant, write=True) as db:
             replay = self.replay(db, actor.space_id, key, request)
             if replay:
-                return Invoice.model_validate(replay)
+                # An answer saved before the stage existed is about a draft.
+                return Invoice.model_validate({"stage": "draft", **replay})
             if body.data.customer_id:
                 self.customer_row(db, actor.space_id, body.data.customer_id)
             if invoice_id is None:

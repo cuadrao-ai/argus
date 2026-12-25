@@ -12,6 +12,7 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceAttempt,
     InvoiceIssuance,
 )
+from argus.domain.business.invoicing.issuance_policy import Stage
 from argus.domain.email_address import MAX_EMAIL_LENGTH
 
 Currency = Literal["DOP", "USD", "EUR"]
@@ -179,6 +180,7 @@ class ListedInvoice(Contract):
     business_id: UUID
     version: int
     revision_id: UUID
+    stage: Stage
     data: InvoiceDraft
     field_errors: dict[str, str]
     # Why issue is refused while the draft itself stays valid and saved.
