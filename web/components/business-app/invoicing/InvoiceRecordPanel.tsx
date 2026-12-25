@@ -3,7 +3,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Download, Loader2 } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import { countedSend, type InvoiceStage, type SavedInvoice } from "@/lib/business-invoices-api";
+import { countedSend, editableStage, type InvoiceStage, type SavedInvoice } from "@/lib/business-invoices-api";
 import { supportEmail } from "@/lib/support-email";
 import { primaryButtonClass, secondaryButtonClass } from "../business-ui";
 import DossierDocument from "../dossier/DossierDocument";
@@ -49,7 +49,7 @@ export default function InvoiceRecordPanel({ record, reference, business, may, r
     // While it asks, the button is off with `aria-disabled`: a disabled button drops the keyboard focus.
     : reads.ended ? <button type="button" className={`${secondaryButtonClass} aria-disabled:opacity-40`} aria-disabled={reads.checking || undefined} onClick={reads.check}>{word("check_status")}</button> : null;
   // While a send can count, the document is the copy that went out. A rejected invoice shows what is saved, which the person may have corrected.
-  const base = invoiceForEditor(record.data, record.id, null, reference), printed = sent && !rejected ? printedInvoice(base, sent.representation) : null;
+  const base = invoiceForEditor(record.data, record.id, null, reference), printed = sent && !editableStage(record.stage) ? printedInvoice(base, sent.representation) : null;
   return <AdaptivePanel title={sent?.number ?? record.operation?.number ?? word("draft_title")} summary={<span ref={more ? undefined : hold} tabIndex={-1} role="status"><StageBadge stage={record.stage} /></span>} width="record" snaps={["full"]} initialSnap="full" initialFocusRef={said} onClose={onClose} closeLabel={t("common.close")} footer={actions ? <div className="flex flex-wrap justify-end gap-2 max-desktop:[&>button]:flex-1">{actions}</div> : undefined}>
     <div className={styles.record} data-testid="invoice-record">
       {more ? <div ref={hold} tabIndex={-1} role="status" className={styles.recordState}>

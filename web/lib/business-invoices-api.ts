@@ -71,6 +71,8 @@ export type CustomerWrite = z.infer<typeof customerWriteSchema>;
 export function countedSend<Attempt>(invoice: { stage: InvoiceStage; issuance: Attempt | null }): Attempt | null {
   return invoice.stage === "draft" ? null : invoice.issuance;
 }
+/** A draft can be edited, and so can an invoice that the DGII rejected. In every other stage a send can still count, and nothing changes. */
+export const editableStage = (stage: InvoiceStage): boolean => stage === "draft" || stage === "rejected";
 export class InvoiceProblem extends Error {
   constructor(readonly status: number, readonly code: string, readonly fieldErrors: Record<string, string> = {}, readonly requestId?: string, readonly context?: unknown) { super(code); }
 }
