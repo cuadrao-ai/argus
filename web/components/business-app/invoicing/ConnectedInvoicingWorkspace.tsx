@@ -38,7 +38,7 @@ import { InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceRecordPanel, { StageBadge } from "./InvoiceRecordPanel";
 import InvoiceListSettings from "./InvoiceListSettings";
 import InvoicingPhoneTitle from "./InvoicingPhoneTitle";
-import { invoiceReference } from "./invoice-reference";
+import { draftReference, invoiceReference } from "./invoice-reference";
 import { createInvoiceCommandController, type CommandState, type InvoiceCommandController } from "./invoice-command-controller";
 import { customerForEditor, draftFromEditor, invoiceForEditor, linkedDraftFromEditor, newInvoiceDraft, type CustomerRecord } from "./invoice-editor-adapter";
 import { invoicePieceShown } from "./invoice-hidden-pieces";
@@ -248,7 +248,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
     void controller.current?.submit({ kind: "invoice", id: pending.id, key: crypto.randomUUID(), body: { data: linkedDraftFromEditor(draft, pending.base, pickerCustomers, created), expected_version: pending.version } });
   };
   const saved = selected && editing?.id === selected.id ? selected : null;
-  const savedInput = saved ? invoiceForEditor(saved.data, saved.id, null, invoiceReference(saved, t, locale)) : null;
+  const savedInput = saved ? invoiceForEditor(saved.data, saved.id, null, draftReference(saved, t, locale)) : null;
   /** Revisar reviews only a saved version. */
   const review = (draft: InvoicePreview, options: { newCustomer: boolean }) => {
     if (!editing || blocked || busy) return;
@@ -295,7 +295,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const pages = count === null ? 1 : pageCount(count, pageSize);
   const invoiceHasFilters = Boolean(query.search || query.currency !== startCurrency || query.date_from || query.date_to);
   const invoiceFirstEmpty = !loading && !loadError && invoices?.total === 0 && query.stage === "all" && !invoiceHasFilters && query.page === 1;
-  const editingReference = editing?.id && selected?.id === editing.id ? invoiceReference(selected, t, locale) : "";
+  const editingReference = editing?.id && selected?.id === editing.id ? draftReference(selected, t, locale) : "";
   const alreadySent = session?.alreadySent === true && session.id === selected?.id;
   const startCustomer = () => openCustomer({ id: null, version: null, data: newInvoiceDraft().customer_input, archived: false, editing: true });
   const startInvoice = () => { awaiting.current = null; setPendingInvoice(null); setCreatedCustomer(null); setSelected(null); edit(null, null, newInvoiceDraft()); };

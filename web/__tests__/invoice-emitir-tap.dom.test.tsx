@@ -164,6 +164,18 @@ test.each<[string, SavedInvoice, (page: Page) => void, (page: Page) => Promise<v
   assert.deepEqual([page.rowBadge(), lists() - asked], [badge, reads]);
 });
 
+test("after a second send that did not go out, closing the editor of a rejected invoice asks nothing, saves nothing, and the list was read once", async () => {
+  const page = await mount({ record: sentInvoice("rejected", REJECTION) });
+  await page.openRow(); await page.click("Editar"); for (let step = 0; step < 3; step += 1) await page.click("Siguiente");
+  page.on("issue", () => (page.server.record = NOT_SENT));
+  const count = (route: "list" | "save") => page.routes().filter(called => called === route).length, lists = count("list");
+  await page.emitir();
+  const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')];
+  await page.act(async () => x.click()); await page.settle();
+  assert.deepEqual([page.editorOpen(), page.has("Descartar cambios"), count("save"), count("list") - lists], [false, false, 0, 1]);
+  assert.deepEqual([page.badge(), page.rowBadge()], [["Borrador", "draft"], "Borrador"]);
+});
+
 test("a lost answer never moves the tap to a version that this screen did not review", async () => {
   const page = await onRevisar({}, page => page.on("issue", (body, count) => {
     if (count === 0) { page.server.record = { ...sentInvoice(), version: 2, data: { ...sentInvoice().data, notes: "Nota de otra pestaña" } }; return lost(); }

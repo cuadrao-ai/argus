@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice } from "@/lib/business-invoices-api";
+import { sentInvoice } from "./fixtures/business-invoice-fixture";
 import { READER, held, invoiceEmitirFixture, lost, mount, onRevisar, unmount } from "./fixtures/invoice-emitir-page";
 
 await invoiceEmitirFixture();
@@ -20,6 +21,17 @@ test("an editor that opens after a record took the screen starts on its first st
   assert.equal(page.editorOpen(), false);
   await page.click("Editar borrador");
   assert.deepEqual([page.editorOpen(), page.heading() === "Tu factura está lista", page.buttons("Emitir factura").length], [true, false, 0]);
+});
+
+test("the editor of a rejected invoice has the draft's own name under its title and on the paper, because the next send takes another number", async () => {
+  const page = await mount({ record: sentInvoice("rejected") });
+  await page.openRow();
+  assert.equal(page.title(), "E320000000001", "the open invoice keeps the number that the DGII rejected");
+  await page.click("Editar");
+  const named = () => [document.querySelector('[data-testid="side-drawer"] h2')?.nextElementSibling?.textContent, page.documentText().includes("Borrador · 27 Oct 2026"), document.querySelector('[data-testid="invoice-editor"]')?.textContent?.includes("E320000000001")];
+  assert.deepEqual(named(), ["Negocio sintético · Borrador · 27 Oct 2026", true, false]);
+  for (let step = 0; step < 3; step += 1) await page.click("Siguiente");
+  assert.deepEqual([page.heading(), ...named()], ["Tu factura está lista", "Negocio sintético · Borrador · 27 Oct 2026", true, false], "Revisar shows the copy of the server under the same name");
 });
 
 test("a new invoice starts with the choices that can go out, and a Lector gets no way to make one", async () => {
