@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import sys
 import threading
 from datetime import timedelta
 from types import SimpleNamespace
@@ -417,6 +418,22 @@ def test_a_bad_certificate_upload_reaches_nobody(client, desk, changes, status):
     response = client.put("/business/invoices/certificate", files=CERTIFICATE | changes)
     assert response.status_code == status
     assert service.received == []
+
+
+def test_an_upload_whose_reader_cannot_start_can_be_tried_again_at_once(
+    client, desk, monkeypatch, traces
+):
+    """The server had no process to give, which says nothing about the file."""
+    desk.without_certificate()
+    with monkeypatch.context() as patched:
+        patched.setattr(sys, "executable", "/nowhere/python")
+        service, response = upload(client, desk, "company-1")
+    assert (response.status_code, service.received) == (409, [])
+    assert "invoice_certificate_pending" in response.text
+    (line,) = traces
+    assert "no process: No such file or directory" in line
+    _, again = upload(client, desk, "company-1")
+    assert again.status_code == 200
 
 
 def test_an_allowed_certificate_file_never_reaches_the_disk():
