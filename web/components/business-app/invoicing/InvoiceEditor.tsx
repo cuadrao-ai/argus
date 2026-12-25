@@ -84,7 +84,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const live = useLiveAmounts({ key: amountsKey(draft), saved: connection?.savedInput && connection.amounts ? { key: amountsKey(connection.savedInput), amounts: connection.amounts } : null, paused: !connection || step === "review", ask: signal => connection!.askAmounts(draft, signal), clock: connection?.clock });
   const [attempted, setAttempted] = useState<ReadonlySet<EditorStep>>(() => new Set());
   const [validationAttempt, setValidationAttempt] = useState(0);
-  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const top = useRef<HTMLElement>(null), stepHeading = useRef<HTMLHeadingElement>(null);
   const values: Record<string, string> = { ...draft.customer, issuedOn: draft.issuedOn, dueOn: draft.dueOn, items: String(draft.items.length) };
   for (const item of draft.items) for (const key of ["description", "quantity", "price", "tax", "discount"] as const) values[`${item.id}-${key}`] = item[key] ?? "";
   const errors = connection ? {} : invoiceDraftErrors(draft);
@@ -101,7 +101,8 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const errorOf = (key: string) => serverError(key) || checks.errorOf(key) || ((attempted.has(stepForField(key)) || draft.items.some(item => checkedItems.has(item.id) && key.startsWith(`${item.id}-`))) && errors[key] ? invoicingErrorText(t, errors[key]) : null);
   const feedback = (key: string) => ({ id: `invoice-${key}`, error: errorOf(key), onBlur: () => checks.blur(key), reserveMessages: [word(`error_${errors[key] ?? (key === "name" || key.endsWith("description") ? "required" : "date")}`)] });
   const goTo = (next: EditorStep) => { if (review) connection?.onLeaveReview(); setStep(next); setView("edit"); };
-  useEffect(() => { stepHeading.current?.focus(); }, [step]);
+  // A step starts at the top of the panel, which scrolls the editor. Only a new step moves the page.
+  useEffect(() => { const panel = top.current?.parentElement; if (panel) panel.scrollTop = 0; stepHeading.current?.focus({ preventScroll: true }); }, [step]);
   useEffect(() => { if (validationAttempt) (form.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? stepHeading.current)?.focus(); }, [validationAttempt]);
   useEffect(() => {
     if (!itemFocus || step !== "items") return;
@@ -199,7 +200,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const paper = (marked: boolean) => <InvoiceDocument invoice={printed?.invoice ?? draft} business={business} activeSection={marked ? step : undefined} connection={connection ? printed?.connection ?? { amounts: live?.amounts ?? null, lines: live?.line_amounts } : undefined} />;
   return <>
   <AdaptivePanel title={word("draft_title")} summary={draft.reference ? `${business} · ${draft.reference}` : business} width="lg" snaps={["full"]} initialSnap="full" dismissible={!connection?.busy && review?.kind !== "issuing"} closeLabel={t("common.close")} onClose={() => changed ? setLeaving(true) : onClose()} expansion={{ expanded, onToggle: () => setExpanded(value => !value), expandLabel: word("expand_editor"), collapseLabel: word("collapse_editor") }}>
-  <section data-testid="invoice-editor" data-invoice-source={connection ? "connected" : "preview"} className={styles.editor} data-expanded={expanded} data-view={view} aria-busy={connection?.busy}>
+  <section ref={top} data-testid="invoice-editor" data-invoice-source={connection ? "connected" : "preview"} className={styles.editor} data-expanded={expanded} data-view={view} aria-busy={connection?.busy}>
     {connection?.status}
     {review ? null : <div className={styles.editorSwitch}><SegmentedControl label={word("editor_view")} value={view} onChange={setView} fill segments={[{ key: "edit", label: word("edit") }, { key: "preview", label: word("preview") }]} /></div>}
     <div className={styles.editorGrid}>

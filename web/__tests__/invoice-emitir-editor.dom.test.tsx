@@ -23,6 +23,27 @@ test("an editor that opens after a record took the screen starts on its first st
   assert.deepEqual([page.editorOpen(), page.heading() === "Tu factura está lista", page.buttons("Emitir factura").length], [true, false, 0]);
 });
 
+test.each([["a phone", true], ["a computer", false]] as const)("on %s every step starts at the top of its panel with the focus on its heading, and the tap on Emitir moves nothing", async (_, phone) => {
+  const { BELOW_DESKTOP_QUERY, BELOW_TABLET_QUERY } = await import("@/lib/responsive-layout");
+  const wide = window.matchMedia;
+  if (phone) window.matchMedia = ((query: string) => ({ matches: query === BELOW_DESKTOP_QUERY || query === BELOW_TABLET_QUERY, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+  try {
+    const page = await mount(), issue = held();
+    page.on("issue", () => issue.answer);
+    await page.openRow(); await page.click("Editar borrador");
+    // The box that scrolls the editor: the body of the sheet on a phone, and of the drawer on a computer.
+    const box = () => document.querySelector('[data-testid="invoice-editor"]')!.closest<HTMLElement>(".overflow-y-auto")!;
+    const starts: [string, number][] = [];
+    for (const button of ["Siguiente", "Siguiente", "Siguiente", "Detalles", "Volver"]) { box().scrollTop = 320; await page.click(button); starts.push([page.focused(), box().scrollTop]); }
+    assert.deepEqual(starts, [["Detalles", 0], ["Condiciones", 0], ["Tu factura está lista", 0], ["Detalles", 0], ["¿Para quién es esta factura?", 0]]);
+    await page.click("Siguiente"); await page.click("Siguiente"); await page.click("Siguiente");
+    box().scrollTop = 480;
+    await page.emitir();
+    assert.deepEqual([page.buttons("Emitiendo…").length, box().scrollTop], [1, 480], "the page stays where the person tapped");
+    issue.release(sentInvoice("accepted")); await page.settle();
+  } finally { window.matchMedia = wide; }
+});
+
 test("the editor of a rejected invoice has the draft's own name under its title and on the paper, because the next send takes another number", async () => {
   const page = await mount({ record: sentInvoice("rejected") });
   await page.openRow();
