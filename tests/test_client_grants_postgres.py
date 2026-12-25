@@ -146,6 +146,8 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "argus_private.business_document_purges",
         "argus_private.business_invite_sends",
         "argus_private.business_invitation_commands",
+        "argus_private.business_invoice_ranges",
+        "argus_private.business_invoice_series",
         "argus_private.business_purge_objects",
         "argus_private.business_purge_runs",
         "argus_private.business_report_view_commands",
@@ -154,6 +156,7 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "argus_private.business_workspace_assets",
         "argus_private.business_workspace_commands",
         "argus_private.invite_code_digests",
+        "argus_private.personal_invitations",
         "public.apple_sign_in_credentials",
         "public.argus_memory_vectors",
         "public.beta_admissions",
@@ -184,8 +187,12 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "public.business_fiscal_observations",
         "public.business_fiscal_observations_id_seq",
         "public.business_fiscal_operations",
+        "public.business_invoice_archive",
         "public.business_invoice_commands",
+        "public.business_invoice_issue_observations",
+        "public.business_invoice_issues",
         "public.business_invoice_revisions",
+        "public.business_invoice_setup",
         "public.business_invoices",
         "public.business_lifecycle_commands",
         "public.business_ownership_transfers",
@@ -274,9 +281,6 @@ CLIENT_EXECUTABLE_FUNCTIONS: dict[str, frozenset[str]] = {
     "argus_private.business_custody_client_allowed()": frozenset({"authenticated"}),
     "argus_private.conversation_is_personal(uuid)": frozenset({"authenticated"}),
     "argus_private.financial_activity_is_personal(uuid)": frozenset({"authenticated"}),
-    "public.argus_search_symbol_casefold(text)": frozenset({"anon", "authenticated"}),
-    # The historical staging adoption retains this existing helper grant.
-    "public.set_updated_at()": frozenset({"anon", "authenticated"}),
 }
 
 # (schema or "*" for every schema, object type, grantee, privilege) entries the

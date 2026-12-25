@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -118,3 +119,61 @@ def signed_ecf(
         certificate.public_bytes(serialization.Encoding.DER)
     ).decode("ascii")
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def hand_signed_ecf(
+    body: str,
+    *,
+    key: rsa.RSAPrivateKey,
+    certificate: x509.Certificate,
+    c14n: str = C14N,
+    transforms: tuple[str, ...] = (ENVELOPED,),
+    prefix: str = "",
+    names: str = "",
+    leading: str = "",
+    note: str = "",
+) -> bytes:
+    """An e-CF in the shape that signing services deliver: an unprefixed
+    signature with inclusive canonicalization. Both signed texts are written out
+    here by hand, so the library that the check uses never vouches for itself.
+
+    ``body`` is canonical text. ``names`` are declarations on the root, sorted.
+    Inclusive canonicalization prints them all; the exclusive one drops them,
+    because nothing uses them. ``leading`` is a processing instruction before the
+    root. ``note`` is a comment inside SignedInfo."""
+
+    def printed(algorithm: str) -> str:
+        return "" if algorithm.startswith(EXCLUSIVE_C14N) else names
+
+    own = f' xmlns:{prefix[:-1]}="{DS}"' if prefix else f' xmlns="{DS}"'
+    document_c14n = next((name for name in transforms if name != ENVELOPED), C14N)
+    document = f"<ECF{printed(document_c14n)}>{body}</ECF>"
+    if leading:
+        document = f"{leading}\n{document}"
+    digest = base64.b64encode(hashlib.sha256(document.encode()).digest()).decode()
+    listed = "".join(
+        f'<{prefix}Transform Algorithm="{name}"></{prefix}Transform>'
+        for name in transforms
+    )
+    info = (
+        f'\n<{prefix}CanonicalizationMethod Algorithm="{c14n}">'
+        f"</{prefix}CanonicalizationMethod>{note}\n"
+        f'<{prefix}SignatureMethod Algorithm="{RSA_SHA256}"></{prefix}SignatureMethod>'
+        f'<{prefix}Reference URI=""><{prefix}Transforms>{listed}</{prefix}Transforms>'
+        f'<{prefix}DigestMethod Algorithm="{SHA256}"></{prefix}DigestMethod>'
+        f"<{prefix}DigestValue>{digest}</{prefix}DigestValue></{prefix}Reference>\n"
+    )
+    kept = info if c14n.endswith("WithComments") else info.replace(note, "")
+    signed_info = f"<{prefix}SignedInfo{own}{printed(c14n)}>{kept}</{prefix}SignedInfo>"
+    value = key.sign(signed_info.encode(), padding.PKCS1v15(), hashes.SHA256())
+    shown = certificate.public_bytes(serialization.Encoding.DER)
+    delivered = re.sub(r"></[\w:]*(?:Method|Transform)>", "/>", info)
+    return (
+        f'<?xml version="1.0" encoding="UTF-8"?>{leading}<ECF{names}>{body}'
+        f"<{prefix}Signature{own}><{prefix}SignedInfo>{delivered}</{prefix}SignedInfo>"
+        f"<{prefix}SignatureValue>{base64.b64encode(value).decode()}</{prefix}SignatureValue>"
+        f"<{prefix}KeyInfo><{prefix}X509Data><{prefix}X509Certificate>"
+        f"{base64.b64encode(shown).decode()}"
+        f"</{prefix}X509Certificate></{prefix}X509Data></{prefix}KeyInfo>"
+        f"</{prefix}Signature></ECF>"
+    ).encode()

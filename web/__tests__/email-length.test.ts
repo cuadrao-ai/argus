@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "bun:test";
 import emailAddress from "@cuadrao/shared/email-address.json";
+import emailCases from "@cuadrao/shared/email-address-cases.json";
+import { emailAddressValid } from "../lib/email-address";
 import { customerInputSchema, invoiceDraftSchema } from "../lib/business-invoices-api";
 import { invoiceEmailErrors, CC_LINE_LENGTH } from "../components/business-app/invoicing/invoice-preview-model";
 import { RecoveryAttemptLimiter, handleRecoveryRequest } from "../lib/recovery-request";
@@ -39,6 +41,13 @@ test("invoice forms use the shared email length", () => {
   for (const field of [customerInputSchema.shape.email, to, cc.element]) {
     assert.equal(field.maxLength, emailAddress.max_length);
   }
+});
+
+// The server's test reads the same cases: tests/test_business_customer_rules.py.
+test("the web and the server agree on every shared address", () => {
+  for (const [value, valid] of Object.entries(emailCases)) assert.equal(emailAddressValid(value), valid, value);
+  assert.equal(emailAddressValid(address(emailAddress.max_length)), true);
+  assert.equal(emailAddressValid(address(emailAddress.max_length + 1)), false);
 });
 
 test("a full copy line holds as many addresses as it accepts", () => {

@@ -4,8 +4,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
-from argus.api.business_invoicing import require_invoicing
-from argus.api.fiscal_operations import fiscal_service, require_fiscal
+from argus.api.business_invoicing import issuance_available, require_invoicing
+from argus.api.fiscal_operations import require_fiscal
 from argus.api.routers.business_customers import Context, Key, invoice_problem
 from argus.api.routers.business_drafts import _key
 from argus.api.routers.business_fiscal_operations import _actor
@@ -32,7 +32,6 @@ def list_invoices(
     request: Request,
     context: Context,
     query: Annotated[Query, Depends()],
-    fiscal: Annotated[Service | None, Depends(fiscal_service)],
 ) -> InvoicePage:
     try:
         return invoices(
@@ -40,7 +39,7 @@ def list_invoices(
             _actor(context),
             context.grant_id,
             query,
-            issuance_available=fiscal is not None,
+            issuance_available=issuance_available(request),
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None
@@ -96,7 +95,7 @@ async def prepare_invoice(
     context: Context,
     service: Annotated[Service, Depends(require_fiscal)],
 ) -> Invoice:
-    from argus.domain.business.invoicing.preparation import prepare
+    from argus.domain.business.fiscal_sandbox.preparation import prepare
 
     try:
         return await asyncio.to_thread(

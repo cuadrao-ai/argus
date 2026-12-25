@@ -1,9 +1,10 @@
 "use client";
 
 import { businessDay } from "@/lib/business-day";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Download, Mail, Link2, Plus } from "lucide-react";
 import emailAddress from "@cuadrao/shared/email-address.json";
+import { emailAddressValid } from "@/lib/email-address";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
@@ -16,23 +17,25 @@ import InvoiceDateField from "./InvoiceDateField";
 import { validDraft, hundredths, invoiceSettlement, isInvoiceVoid, invoiceState, validIsoDate, type InvoiceCommand, type InvoicePayment, type InvoicePreview } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";
 
-export default function InvoiceDossier({ invoice, business, dispatch, onClose, onEdit }: { invoice: InvoicePreview; business: string; dispatch: (action: InvoiceCommand) => void; onClose: () => void; onEdit: () => void }) {
+export type InvoiceDossierView = "detail" | "customer" | "delivery" | "payment" | "correction";
+
+/** `leave` runs a way out, asking first while the open form holds typed work; a save goes back by `onView` alone. */
+export default function InvoiceDossier({ invoice, business, view, onView, onDirty, leave, dispatch, onClose, onEdit }: { invoice: InvoicePreview; business: string; view: InvoiceDossierView; onView: (view: InvoiceDossierView) => void; onDirty: (dirty: boolean) => void; leave: (proceed: () => void) => void; dispatch: (action: InvoiceCommand) => void; onClose: () => void; onEdit: () => void }) {
   const { word, t } = useInvoiceWords();
-  const [view, setView] = useState<"detail" | "customer" | "delivery" | "payment" | "correction">("detail");
   const amount = invoiceSettlement(invoice);
   const [printError, setPrintError] = useState(false);
   const title = view === "detail" ? invoice.reference : word(view === "customer" ? "customer_preview" : view === "payment" ? "record_payment" : view === "correction" ? "correct_invoice" : "prepare_delivery");
-  return <AdaptivePanel title={title} summary={`${invoice.customer.name || word("customer_placeholder")} · ${business}`} width="record" modal={false} snaps={["full"]} initialSnap="full" closeLabel={t("common.close")} onClose={onClose} onBack={view === "detail" ? undefined : () => setView("detail")} backLabel={word("back_invoice")}>
+  return <AdaptivePanel title={title} summary={`${invoice.customer.name || word("customer_placeholder")} · ${business}`} width="record" modal={false} snaps={["full"]} initialSnap="full" closeLabel={t("common.close")} onClose={() => leave(onClose)} onBack={view === "detail" ? undefined : () => leave(() => onView("detail"))} backLabel={word("back_invoice")}>
     {view === "customer" ? <><div className={styles.panelBody}><p className={styles.muted}>{word("customer_notice")}</p></div><DossierDocument><InvoiceDocument invoice={invoice} business={business} /><button className={secondaryButtonClass} onClick={() => setPrintError(!printInvoiceDocument(invoice.reference))}><Download size={17} />{word("pdf")}</button>{printError ? <p role="alert" className={styles.error}>{word("print_blocked")}</p> : null}</DossierDocument></> : null}
-    {view === "delivery" ? <Delivery invoice={invoice} onPrepare={preparation => { dispatch({ type: "prepare", id: invoice.id, preparation }); setView("detail"); }} /> : null}
-    {view === "payment" ? <Payment invoice={invoice} onSave={payment => { dispatch({ type: "pay", id: invoice.id, payment }); setView("detail"); }} /> : null}
-    {view === "correction" ? <InvoiceCorrectionForm invoice={invoice} onSave={correction => { dispatch({ type: "correct", id: invoice.id, correction }); setView("detail"); }} /> : null}
+    {view === "delivery" ? <Delivery invoice={invoice} onDirty={onDirty} onPrepare={preparation => { dispatch({ type: "prepare", id: invoice.id, preparation }); onView("detail"); }} /> : null}
+    {view === "payment" ? <Payment invoice={invoice} onDirty={onDirty} onSave={payment => { dispatch({ type: "pay", id: invoice.id, payment }); onView("detail"); }} /> : null}
+    {view === "correction" ? <InvoiceCorrectionForm invoice={invoice} onDirty={onDirty} onSave={correction => { dispatch({ type: "correct", id: invoice.id, correction }); onView("detail"); }} /> : null}
     {view === "detail" ? <div className={styles.panelBody}>
       <div className={styles.balance}><span>{word(invoice.issuance === "issued" ? amount && amount.balance < 0 ? "credit_balance" : "balance" : "document_total")}</span><strong>{amount ? <InvoiceMoney amount={invoice.issuance === "issued" ? Math.abs(amount.balance) : amount.total} currency={invoice.currency} /> : "-"}</strong><span className={styles.badge} data-state={invoiceState(invoice)}>{word(`state_${invoiceState(invoice)}`)}</span></div>
       <dl className={styles.facts}><div><dt>{word("original_total")}</dt><dd>{amount ? <InvoiceMoney amount={amount.total} currency={invoice.currency} /> : "-"}</dd></div>{invoice.issuance === "issued" ? <div><dt>{word("collected")}</dt><dd>{amount ? <InvoiceMoney amount={amount.paid} currency={invoice.currency} /> : "-"}</dd></div> : null}{amount && (amount.credited > 0 || amount.debited > 0) ? <><div><dt>{word("confirmed_credits")}</dt><dd><InvoiceMoney amount={amount.credited} currency={invoice.currency} /></dd></div><div><dt>{word("confirmed_debits")}</dt><dd><InvoiceMoney amount={amount.debited} currency={invoice.currency} /></dd></div><div><dt>{word("adjusted_total")}</dt><dd><InvoiceMoney amount={amount.total + amount.debited - amount.credited} currency={invoice.currency} /></dd></div></> : null}<div><dt>{t("business.comprobante_type.title")}</dt><dd>{t(`business.comprobante_type.${invoice.documentType}`)}</dd></div><div><dt>{word("fiscal_status")}</dt><dd>{word(`fiscal_${invoice.fiscal.status}`)}</dd></div><div><dt>{word("due_date")}</dt><dd><InvoiceDate date={invoice.dueOn} /></dd></div><div><dt>{word("issuance")}</dt><dd>{word(`issuance_${invoice.issuance}`)}</dd></div><div><dt>{word("delivery")}</dt><dd>{word(`delivery_${invoice.delivery}`)}</dd></div></dl>
-      <div className={styles.actions}><button className={secondaryButtonClass} onClick={() => setView("customer")}><ArrowUpRight size={17} />{word("customer_preview")}</button>{invoice.issuance === "draft" ? <button className={quietButtonClass} onClick={onEdit}>{word("edit_draft")}</button> : null}</div>
-      {invoice.issuance === "uncertain" ? <div className={styles.notice}><strong>{word("uncertain")}</strong><p>{word("uncertain_help")}</p><button className={secondaryButtonClass} disabled>{word("check_status")}</button><p className={styles.muted}>{word("status_dependency")}</p></div> : invoice.issuance === "draft" ? <div className={styles.footer}><p className={styles.muted}>{word(validDraft(invoice) ? "issue_help" : "invalid_draft")}</p><button className={`${primaryButtonClass} ${styles.formSubmit}`} disabled={!validDraft(invoice)} onClick={() => dispatch({ type: "issue", id: invoice.id })}>{word("issue_sample")}</button></div> : <div className={styles.actions}><button className={secondaryButtonClass} onClick={() => setView("delivery")}><Mail size={17} />{word(invoice.delivery === "failed" ? "review_delivery" : "prepare_delivery")}</button>{amount && amount.balance > 0 && !isInvoiceVoid(invoice) ? <button className={primaryButtonClass} onClick={() => setView("payment")}><Plus size={17} />{word("record_payment")}</button> : null}</div>}
-      {invoice.issuance === "issued" && !isInvoiceVoid(invoice) ? <button className={quietButtonClass} onClick={() => setView("correction")} disabled={invoice.corrections.some(correction => correction.attempts.at(-1)?.status === "pending")}>{word("correct_invoice")}</button> : null}
+      <div className={styles.actions}><button className={secondaryButtonClass} onClick={() => onView("customer")}><ArrowUpRight size={17} />{word("customer_preview")}</button>{invoice.issuance === "draft" ? <button className={quietButtonClass} onClick={onEdit}>{word("edit_draft")}</button> : null}</div>
+      {invoice.issuance === "uncertain" ? <div className={styles.notice}><strong>{word("uncertain")}</strong><p>{word("uncertain_help")}</p><button className={secondaryButtonClass} disabled>{word("check_status")}</button><p className={styles.muted}>{word("status_dependency")}</p></div> : invoice.issuance === "draft" ? <div className={styles.footer}><p className={styles.muted}>{word(validDraft(invoice) ? "issue_help" : "invalid_draft")}</p><button className={`${primaryButtonClass} ${styles.formSubmit}`} disabled={!validDraft(invoice)} onClick={() => dispatch({ type: "issue", id: invoice.id })}>{word("issue_sample")}</button></div> : <div className={styles.actions}><button className={secondaryButtonClass} onClick={() => onView("delivery")}><Mail size={17} />{word(invoice.delivery === "failed" ? "review_delivery" : "prepare_delivery")}</button>{amount && amount.balance > 0 && !isInvoiceVoid(invoice) ? <button className={primaryButtonClass} onClick={() => onView("payment")}><Plus size={17} />{word("record_payment")}</button> : null}</div>}
+      {invoice.issuance === "issued" && !isInvoiceVoid(invoice) ? <button className={quietButtonClass} onClick={() => onView("correction")} disabled={invoice.corrections.some(correction => correction.attempts.at(-1)?.status === "pending")}>{word("correct_invoice")}</button> : null}
       <InvoiceCorrectionHistory invoice={invoice} dispatch={dispatch} />
       <section className={styles.footer}><h3>{word("official_evidence")}</h3><p className={styles.muted}>{word("evidence_unavailable")}</p><dl className={styles.facts}>{(["xml", "pdf", "verification"] as const).map(kind => <div key={kind}><dt>{word(`official_${kind}`)}</dt><dd>{word("not_available")}</dd></div>)}</dl></section>
       {invoice.delivery === "failed" ? <p className={styles.notice}>{word("delivery_help")}</p> : null}
@@ -42,12 +45,15 @@ export default function InvoiceDossier({ invoice, business, dispatch, onClose, o
   </AdaptivePanel>;
 }
 
-function Payment({ invoice, onSave }: { invoice: InvoicePreview; onSave: (payment: InvoicePayment) => void }) {
+function Payment({ invoice, onDirty, onSave }: { invoice: InvoicePreview; onDirty: (dirty: boolean) => void; onSave: (payment: InvoicePayment) => void }) {
   const { word } = useInvoiceWords();
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(businessDay());
+  const [today] = useState(businessDay);
+  const [date, setDate] = useState(today);
   const [method, setMethod] = useState<InvoicePayment["method"]>("transfer");
   const [reference, setReference] = useState("");
+  const dirty = amount !== "" || date !== today || method !== "transfer" || reference !== "";
+  useLayoutEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   const form = useRef<HTMLFormElement>(null);
   const balance = invoiceSettlement(invoice)?.balance ?? 0;
   const minor = hundredths(amount);
@@ -64,12 +70,15 @@ function Payment({ invoice, onSave }: { invoice: InvoicePreview; onSave: (paymen
   </form>;
 }
 
-function Delivery({ invoice, onPrepare }: { invoice: InvoicePreview; onPrepare: (preparation: NonNullable<InvoicePreview["deliveryPreparation"]>) => void }) {
+function Delivery({ invoice, onDirty, onPrepare }: { invoice: InvoicePreview; onDirty: (dirty: boolean) => void; onPrepare: (preparation: NonNullable<InvoicePreview["deliveryPreparation"]>) => void }) {
   const { word } = useInvoiceWords();
-  const [channel, setChannel] = useState<"email" | "link">(invoice.deliveryPreparation?.channel ?? "email");
-  const [email, setEmail] = useState(invoice.deliveryPreparation?.email ?? invoice.customer.email);
+  const saved = { channel: invoice.deliveryPreparation?.channel ?? "email", email: invoice.deliveryPreparation?.email ?? invoice.customer.email };
+  const [channel, setChannel] = useState(saved.channel);
+  const [email, setEmail] = useState(saved.email);
+  const dirty = channel !== saved.channel || email !== saved.email;
+  useLayoutEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   const form = useRef<HTMLFormElement>(null);
-  const checks = useFieldChecks({ email: () => channel === "link" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? null : word("error_email") }, { email });
+  const checks = useFieldChecks({ email: () => channel === "link" || emailAddressValid(email) ? null : word("error_email") }, { email });
   useEffect(() => { if (checks.attempt) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [checks.attempt]);
   return <form ref={form} noValidate className={styles.panelBody} onSubmit={event => { event.preventDefault(); if (checks.submit()) onPrepare({ channel, email: email.trim() }); }}>
     <SegmentedControl label={word("delivery")} value={channel} onChange={setChannel} fill segments={[{ key: "email", label: word("email"), icon: Mail }, { key: "link", label: word("link"), icon: Link2 }]} />

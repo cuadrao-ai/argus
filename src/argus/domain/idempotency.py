@@ -42,9 +42,13 @@ def canonical_json(value: Any) -> str:
     )
 
 
+def canonical_digest(value: Any) -> str:
+    """The bare digest, as the database columns for digests hold it."""
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
 def canonical_hash(value: Any) -> str:
-    digest = hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
-    return f"sha256:{digest}"
+    return f"sha256:{canonical_digest(value)}"
 
 
 KeyState = Literal["ok", "missing", "invalid"]

@@ -416,7 +416,8 @@ def get_consent(
     person: BusinessPerson = Depends(require_business_person),  # noqa: B008
 ) -> dict[str, Any]:
     """Whether the caller accepted this wording of the consent screen. It is
-    the person's, so a chosen client grant does not change the answer."""
+    the person's, so a chosen client grant does not change the answer. A
+    wording the screen never had is a 422, here and when it is accepted."""
 
     return {
         "version": version,

@@ -28,6 +28,7 @@ from argus.api.ingestion import IngestionContext, ingestion_hub, require_ingesti
 from argus.domain.business import analytics as business_analytics
 from argus.domain.business.access import AccessStore, GrantedSpace, PostgresAccessStore
 from argus.domain.business.contracts.dgii import TaxId
+from argus.domain.business.people import mail_name
 from argus.domain.business.spaces import SpaceStore
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
 from argus.domain.ingestion.documents.models import DocumentExtractionError
@@ -440,7 +441,9 @@ def start_whatsapp(app: object) -> None:
 
             store = PostgresWhatsAppStore(pool)
         else:
-            store = InMemoryWhatsAppStore(documents.hub.connections, access, eligible_sender_businesses)
+            store = InMemoryWhatsAppStore(
+                documents.hub.connections, access, eligible_sender_businesses, _memory_account_name
+            )
         configure_whatsapp(
             build_whatsapp(
                 settings,
@@ -580,6 +583,11 @@ class WhatsAppSenderContext:
 def _memory_tax_id(space_id: str) -> TaxId | None:
     # Fiscal profiles are stored only in Postgres.
     return None
+
+
+def _memory_account_name(person_id: str) -> str | None:
+    user = api_state.store.users.get(person_id)
+    return mail_name(user.display_name, user.email) if user else None
 
 
 def eligible_sender_businesses(person_id: str) -> tuple[GrantedSpace, ...]:

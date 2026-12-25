@@ -11,9 +11,11 @@ from uuid import UUID
 
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.authority import TrustedActor
+from argus.domain.business.contracts.invoicing import FiscalOperation, Observation
+from argus.domain.idempotency import canonical_digest as digest
 
 from .config import Settings
-from .contracts import Case, FiscalOperation, Observation, digest
+from .contracts import Case
 from .provider import Provider, ProviderError, observation
 from .store import Store
 

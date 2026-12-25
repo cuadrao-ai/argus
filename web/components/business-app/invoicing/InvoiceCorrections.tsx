@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
@@ -10,11 +10,13 @@ import styles from "./invoicing-preview.module.css";
 
 type CorrectionInput = Pick<InvoiceCorrection, "id" | "kind" | "reason" | "amount">;
 
-export default function InvoiceCorrectionForm({ invoice, onSave }: { invoice: InvoicePreview; onSave: (correction: CorrectionInput) => void }) {
+export default function InvoiceCorrectionForm({ invoice, onDirty, onSave }: { invoice: InvoicePreview; onDirty: (dirty: boolean) => void; onSave: (correction: CorrectionInput) => void }) {
   const { word } = useInvoiceWords();
   const [kind, setKind] = useState<InvoiceCorrectionKind>("full_cancellation");
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
+  const dirty = kind !== "full_cancellation" || reason !== "";
+  useLayoutEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   const form = useRef<HTMLFormElement>(null);
   const submitted = useRef(false);
   const settlement = invoiceSettlement(invoice);

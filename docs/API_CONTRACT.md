@@ -479,6 +479,9 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   `en` or `es-419`. Every syntactically valid new, duplicate, approved,
   disabled, or concurrent request returns HTTP `202` with
   `{"accepted":true}`; it must not reveal allowlist state.
+  Optional `invitation_code` is an opaque code; only a new request can credit
+  it, whichever address the person asks with. Unknown codes are silently
+  ignored. The answer is identical, and approval remains independent of an invitation.
 - Access-request failures use RFC 9457 Problem Details: untrusted browser
   origins return `403` / `csrf_origin_rejected`, rate limiting returns `429` /
   `too_many_requests` with `Retry-After`, and unavailable persistence returns
@@ -510,6 +513,26 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   An unconfirmed attempt reuses its send identity within the bounded
   idempotency window. No address appears in the link, and no invitation
   grants Business access or admits a person automatically.
+- `GET /api/v1/me` also returns `personal_invitations_enabled`, the one effective
+  flag for the heart and account-menu entry. The flag is false when the personal
+  invitations switch is off or public signup is open.
+- `GET /api/v1/personal-invitations/available` is public and returns
+  `{"enabled":true}` when on; otherwise 404. It reads no invitation code.
+- `GET /api/v1/personal-invitations` is signed-in only, no-store, and returns
+  `{link,sent,joined,history,next_cursor}`. The stable opaque link is made
+  on first open. The history contains accepted mail only, 20 newest first,
+  with `id,email,created_at,status` (pending or joined); use the returned opaque
+  cursor for the next page. Copying does not count as a send.
+- `POST /api/v1/personal-invitations` takes `email,language,idempotency_key`
+  (UUID) and returns the first page after accepted mail. The reservation commits
+  before transport. A replay of an accepted command returns the same live
+  result without delivery. A definite refusal permits a new command; an
+  ambiguous result cannot send again. An accepted address is a duplicate
+  regardless of account existence. Invalid address: 422 `personal_invite_email_invalid`;
+  duplicate: 409 `personal_invite_email_duplicate`; sender limit: 429
+  `personal_invite_sender_limit`; other limits or mail refusal/ambiguity use
+  `personal_invite_send_failed` (429, 502 or 503). Both new routes answer 404
+  when off, before identity or data access.
 - `POST /internal/canary/requested-signup-denial` is an ops-token-protected,
   non-product operation excluded from the public OpenAPI artifact by exact
   method and path. It reports whether a supplied email would be denied by the
@@ -1901,7 +1924,8 @@ reply, even when the text looks like a link code. The owner can unlink through
 `DELETE /api/v1/whatsapp/link`. For an unlinked sender, the webhook looks up
 at most four code-shaped tokens (eight characters from the code alphabet) by
 digest. A code can receive a linked or expired-code reply, at most once per
-Santo Domingo day. Other unlinked text is silent.
+Santo Domingo day. The linked reply names the account by its profile name, else
+its sign-in email. Other unlinked text is silent.
 
 - GET `/api/v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…`
   answers 200 `text/plain` with the challenge when the verify token matches,
@@ -3539,7 +3563,9 @@ person appearance.
 `receipt_confirm`, `set_business_rnc`, `set_business_legal_name`,
 `business_propose_activity`, `business_attach_source`,
 `business_propose_allocation`, `business_ask`, `owner_grant`, `grant_access`, `invite_access`, `accept_invite`,
-`revoke_grant`, `revoke_invite`, `change_role`), three events read from other
+`revoke_grant`, `revoke_invite`, `change_role`, `invoice_setup_saved`,
+`invoice_certificate_saved`, `invoice_range_added`, `invoice_sent`,
+`invoice_accepted`), three events read from other
 tables (`ownership_transferred`: an accepted ownership transfer, the new owner
 as actor at its acceptance; `receipt_reading_enabled`: the consenting member turning
 Business receipt reading on, at its consent; `receipt_reading_disabled`: the
@@ -3559,8 +3585,10 @@ command carried the consent's `revoked_at`, because the person is not provable.
 `receipt_confirm`, `business_propose_activity`, `business_propose_allocation`,
 `business_ask`), `business` (`set_business_rnc`, `set_business_legal_name`,
 the access changes,
-`ownership_transferred`, `receipt_reading_enabled`, `receipt_reading_disabled`); `invoicing` is reserved
-and empty until invoice events carry an actor. `group` is the server catalog's
+`ownership_transferred`, `receipt_reading_enabled`, `receipt_reading_disabled`); `invoicing`
+(`invoice_setup_saved`, `invoice_certificate_saved`, `invoice_range_added`,
+`invoice_sent`, `invoice_accepted`), written only by the invoice sending routes. `invoice_sent` is
+written when the fiscal service returned a document. `group` is the server catalog's
 value for the `action_group` filter below. Both fields are `null` on `other`.
 `restricted` is `true` for access changes, Business settings changes and
 `other`. Only owners and admins receive these rows, and the client marks them
@@ -3607,9 +3635,10 @@ approvals, `receipt_confirm`, `decide_606`; `edits` for `capture_note`,
 `business_propose_activity`, `business_propose_allocation`; `files` for
 `rebind_attachment`, `append_supporting_file`, `unlink_supporting_file`,
 `restore_supporting_file`, `business_attach_source`;
-`invoices`, reserved and empty; `access` for the access changes and
+`invoices` for `invoice_sent` and `invoice_accepted`; `access` for the access changes and
 `ownership_transferred`; `settings` for `set_business_rnc`,
-`set_business_legal_name`, `receipt_reading_enabled` and `receipt_reading_disabled`). Values of one filter are OR'ed and the filters are
+`set_business_legal_name`, `receipt_reading_enabled`, `receipt_reading_disabled`,
+`invoice_setup_saved`, `invoice_certificate_saved` and `invoice_range_added`). Values of one filter are OR'ed and the filters are
 AND'ed. An unknown value is 422 `validation_error`. An `area` or
 `action_group` filter matches catalog actions only, so `other` never matches
 a filter, for any reader.
@@ -3647,7 +3676,8 @@ the feed names it. The access changes (`owner_grant`, `grant_access`,
 `invite_access`, `accept_invite`, `revoke_grant`, `revoke_invite`,
 `change_role`), `ownership_transferred`, the Business settings changes
 (`set_business_rnc`, `set_business_legal_name`, `receipt_reading_enabled`,
-`receipt_reading_disabled`) and
+`receipt_reading_disabled`), the invoicing settings changes (`invoice_setup_saved`,
+`invoice_certificate_saved`, `invoice_range_added`) and
 `other` list only for a reader whose live grant allows `manage`, the same rule
 as `GET /business/access`, in rows, in `actors` and under every filter. The
 page is scoped to one Business; a cursor from another Business positions
@@ -3679,7 +3709,7 @@ Only an Owner can submit the existing fiscal operation.
 
 | Method and path | Request | Result |
 | --- | --- | --- |
-| `GET /business/customers` | `page`, `page_size`, `search`, `archived` | Business-scoped customer page |
+| `GET /business/customers` | `page`, `page_size`, `search`, `archived` | Business-scoped customer page; each item adds `last_invoice` |
 | `POST /business/customers` | `{data,archived}` plus `Idempotency-Key` | 201 customer; incomplete identity is 422 |
 | `GET /business/customers/{customer_id}` | none | Customer with version and timestamps |
 | `PUT /business/customers/{customer_id}` | `{data,archived,expected_version}` plus `Idempotency-Key` | Versioned customer, including archive/restore |
@@ -3688,6 +3718,29 @@ Only an Owner can submit the existing fiscal operation.
 | `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, exact amounts, field errors and optional operation |
 | `PUT /business/invoices/{invoice_id}` | `{data,expected_version}` plus `Idempotency-Key` | New immutable revision, or 409 with attempted input and current version |
 | `POST /business/invoices/{invoice_id}/prepare` | `{expected_version}` | Same invoice with one immutable existing fiscal operation |
+| `GET /business/invoices/setup` | none | Issuer profile, certificate expiry, number ranges, what is ready and what this person may do |
+| `PUT /business/invoices/setup` | `{branch}`, at most 20 characters | Updated setup; Owner or Admin |
+| `PUT /business/invoices/certificate` | multipart `file` (at most 1 MiB) and `password` | Expiry date only; Owner or Admin; the file and password are never stored |
+| `POST /business/invoices/ranges` | `{kind,authorization_number,first_number,last_number,expires_on}` | 201 range with its next number and how many remain; Owner or Admin |
+| `POST /business/invoices/{invoice_id}/review` | `{expected_version}` | What would be sent, and its digest. It takes no number and sends nothing |
+| `POST /business/invoices/{invoice_id}/issue` | `{expected_version,digest}` | 202 invoice after one send. A repeated confirmation reads the saved result and sends nothing |
+| `POST /business/invoices/{invoice_id}/reconcile` | none | Invoice after a read of what became of the last send. It never sends |
+| `GET /business/invoices/{invoice_id}/artifacts/{pdf\|xml}` | none | Saved original of an accepted invoice; download permission |
+| `POST /business/invoices/{invoice_id}/deliver` | `{email}` | 204 after both originals reach a mail catcher on the same machine; `.test` and `.example` recipients only |
+| `POST /webhooks/fiscal/emission` | shared secret header, at most 32 KiB | 202 after the document it names was read from the fiscal service, 200 for a test message, 422 for a body that is not a notice and 503 when the document could not be read. The body is never the verdict |
+
+`last_invoice` is the customer's issued invoice with the latest issue date, as
+`{number, issued_on}`, or null when none is issued. It uses the invoice list's
+`issued` stage. Only the list carries it.
+
+A customer save checks each value against its owner: `phone` against the Business
+phone rule, `email` against the shared email rule, and `tax_id` as a 9-digit RNC or
+an 11-digit cédula, with or without dashes. The response holds the saved form:
+`+1 809 555 0142` and digits only. A refusal is 422 `customer_invalid`, with
+`context.field_errors` naming `required`, `email`, `tax_id`, `phone_empty`,
+`phone_length`, `phone_format` or `phone_region` per field. A value equal to the
+stored one is never refused, so a customer saved before a rule keeps saving. An
+invoice draft also accepts a `tax_id` with dashes, and preparation sends its digits.
 
 Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring
@@ -3704,14 +3757,16 @@ refresh existing draft or issued snapshots implicitly; the client must explicitl
 save the selected contact values into a new draft revision. Archive hides the
 contact from default selection and blocks new preparation while preserving history.
 
-Decimal arithmetic rounds each line subtotal and tax half-up to two places, with
-line discount before tax. Numeric API values are decimal strings. Invalid partial
+Decimal arithmetic rounds each line subtotal half-up to two places and the tax once
+per rate, on the sum of its lines after their discounts. A draft and the invoice that
+is sent share this calculation. Numeric API values are decimal strings. Invalid partial
 numbers retain their original strings and produce null totals plus field errors.
 Idempotency binds Business plus key to the entire command independently from version
 checks. Duplicate retries return the saved command result. A different command with
 the same key returns 409. A stale save returns 409 `invoice_version_conflict` with
 `context.attempted` and `context.current_version`; the current revision is unchanged.
 Prepared invoices refuse further draft saves, including when submission is uncertain.
+So does an invoice with a live send: both answer 409 `invoice_already_prepared`.
 
 Preparation uses the configured sandbox manifest only for its authorized issuer,
 account/company and reserved E31/E32 number. The saved revision supplies line items,
@@ -3741,11 +3796,71 @@ share the same filters and database snapshot. Stage counts omit search/currency/
 filters. Stages are draft, issued, processing, rejected and uncertain. Payment-based
 stages are unavailable until shared allocations exist. Only the first confirmed
 accepted/accepted-with-observations fiscal outcome enters billed sums. Query version
-changes with saved revisions and fiscal observations; clients refresh explicitly.
-`issuance_available` is true only when the fiscal operation service is wired in the
-serving process, the same condition that lets `prepare` and submit answer instead of
-404 `fiscal_sandbox_unavailable`. Clients disable preparation and issuance when it is
+changes with saved revisions, sends and fiscal observations; clients refresh explicitly.
+`issuance_available` is true only when the sending service or the fiscal operation
+service is wired in the serving process. Without the second one, `prepare` and submit
+answer 404 `fiscal_sandbox_unavailable`. Clients disable preparation and issuance when it is
 false. It names no provider, configuration or credential.
+
+#### Sending an invoice
+
+The setup, range, review, issue, reconcile, original, delivery and callback routes
+need only `CUADRAO_BUSINESS_INVOICING_ENABLED`. While it is off each one answers 404
+`business_invoicing_unavailable`, reads no table and makes no outside call. The fiscal
+service is wired when `CUADRAO_FISCAL_PROVIDER_ORIGIN`,
+`CUADRAO_FISCAL_PROVIDER_ARTIFACT_HOST`, `CUADRAO_FISCAL_PROVIDER_TOKEN` and
+`CUADRAO_FISCAL_CALLBACK_SECRET` are all set. Production accepts only the live service and
+every other environment only the test one: a setting of the wrong one stops the start. It
+is never wired beside the manifest adapter. With none wired, the certificate, issue,
+reconcile, delivery and callback routes answer the same 404, and
+`GET /business/invoices/setup` says `provider_ready: false`.
+
+`dispatch_available` is true when the service is wired, the issuer details are
+complete, the certificate is valid, a range has a number left and this person may
+issue. Owners, admins and editors review and issue. Owners and admins save the setup,
+load ranges and upload the certificate. Viewers only read.
+
+`review` answers the exact document and a digest of it. `issue` needs the same digest,
+so an invoice that changed since the review answers 409 `invoice_review_changed`. An
+invoice has one live send. Each send ends as `accepted`, `accepted_conditional`,
+`rejected` or `not_sent`, or waits as `sending`, `waiting` or `unknown`. A send that
+was ever `unknown` never becomes `rejected` or `not_sent`, and its number is never
+given out again. A `rejected` send keeps its number too, whatever the service says
+about it, and the corrected invoice takes the next one. Only a `not_sent` number that
+was surely not used returns, and only to the same invoice. The one refusal that the
+service calls temporary is followed by one more send of the same bytes, never with a
+new number.
+
+The invoice response adds `issuance`, the latest send, or null when there is none:
+`{state, number, diagnostic, representation, artifacts_ready}`. `representation` is the
+printed copy that was reviewed. `artifacts_ready` is true once both originals are saved.
+While an accepted invoice lacks one, the next `reconcile` or callback fetches it. A list
+item carries only `state`, `number` and `diagnostic`. The last send decides the stage:
+`accepted` and `accepted_conditional` are issued, `sending` and `waiting` are processing,
+`unknown` is uncertain and `rejected` is rejected until the corrected invoice is sent. A
+`not_sent` invoice is a draft again. Search, billed sums and `last_invoice` read the same
+number and stage. A draft whose saved totals differ from the calculation answers 409
+`invoice_totals_version_changed` at review and issue; saving it again corrects them.
+
+A Business has one certificate upload at a time. While another one can still be
+running, at most three minutes, the answer is 409 `invoice_certificate_pending`. The
+first upload for a tax ID reads the service's list of companies before it sends
+anything. A new company is made only when the complete list has none with that tax ID.
+When the list cannot be read, nothing is sent and the answer is the same 409, which the
+client may try again at once.
+
+A company that is already in the list gets the certificate only when this Business's own
+earlier create for the same tax ID had no clear answer, exactly one company has the tax
+ID and no Business is linked to it. In every other case nothing is sent or replaced and
+the answer is 422 `invoice_company_link_required`: trying again does not help, because a
+person must link the company. A Business that changes its tax ID starts again with a first
+upload for the new one. Until that upload is saved it cannot send, and the invoices that
+it sent before keep their company and number.
+
+The callback carries the shared secret in `X-Cuadrao-Fiscal-Callback`, which is
+checked before the body is read. No buyer or Business email is sent to the fiscal
+service. Each invoice carries its own payment type and income type; there is no saved
+default for either.
 
 ### Business fiscal sandbox operations
 
@@ -4232,8 +4347,11 @@ person starts their space, every route below except POST `/space` answers 404
   Business of their own; the web starts one (`POST
   /business/space`) only after that 404. The web derives the
   version from the words the screen shows in both languages, so an edited
-  wording asks everyone again. A version that is not 16 lowercase hex
-  characters is 422.
+  wording asks everyone again. `shared/cuadrao_shared/business_consent_versions.json`
+  lists every version the screen has had. Any other value is 422, on both routes.
+  A new wording adds its version at the end, and none is ever removed: people
+  accepted it, and an older open tab still sends it. Deploy the API before the web
+  when the list grows.
 - Access (Owner or Admin management). `business_client_grants.business_role`
   is the canonical authority. Starting a Business creates its Owner grant in
   the same transaction. A revoked or demoted Owner is never healed from
@@ -5028,10 +5146,15 @@ accept path recorded.
   `network_not_in_tier_a`: nothing proves DGII accepted the invoice),
   `security_code` (the expected code, the first six characters of the
   signature value, kept in `detail` for a person; `no_printed_code` since the
-  read carries none) and `subject_rnc`. Caps on certificate, signature and
-  SignedInfo size, one signature and one enveloped reference are read before
-  any canonicalization; RSA with SHA-256 only, so SHA-1 and any other key or
-  algorithm are `not_checked`, never trusted. Nesting past 32 levels, a
+  read carries none) and `subject_rnc` (the RNC the certificate names against
+  the issuer's: another RNC is `failed` with `subject_rnc_differs`; people sign
+  for their company, so a certificate that names a person, by cédula or another
+  document, is `not_checked` with `subject_names_no_rnc`). Caps on certificate,
+  signature and SignedInfo size, one signature and one enveloped reference are
+  read before any canonicalization; RSA with SHA-256 only, so SHA-1 and any
+  other key or algorithm are `not_checked`, never trusted. So are an exclusive
+  canonicalization with a prefix list and a second canonicalization of the same
+  reference (`unsupported_transform`). Nesting past 32 levels, a
   non-finite or oversized number, an over-long field or any failure while
   reading means no checks or an unreadable check, never a blocked capture. A
   later document beside the e-CF keeps its verification. A failed

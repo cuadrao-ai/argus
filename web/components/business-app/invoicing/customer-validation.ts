@@ -1,27 +1,40 @@
-import emailAddress from "@cuadrao/shared/email-address.json";
+import type { TFunction } from "i18next";
+import filerTaxIdLength from "@cuadrao/shared/filer-tax-id.json";
+import { customerInputLimits } from "@/lib/business-invoices-api";
+import { emailAddressValid } from "@/lib/email-address";
 import { formatRnc } from "@/lib/rnc-status";
 import type { InvoiceCustomer } from "./invoice-preview-model";
 
-export const CUSTOMER_FIELD_LIMITS = { name: 120, email: emailAddress.max_length, taxId: 120, address: 240 } as const;
-
-function domesticTaxId(value: string): boolean {
+/** Which Dominican id a value is, dashes and spaces aside; null for anything else. */
+export function domesticTaxIdKind(value: string): "rnc" | "cedula" | null {
   const digits = value.replace(/[ -]/g, "");
-  return /^(?:[0-9]{9}|[0-9]{11})$/.test(digits) && !/^0+$/.test(digits);
+  if (!/^[0-9]+$/.test(digits) || /^0+$/.test(digits)) return null;
+  return digits.length === filerTaxIdLength.rnc ? "rnc" : digits.length === filerTaxIdLength.cedula ? "cedula" : null;
 }
 
 export function formatCustomerTaxId(value: string): string {
-  return domesticTaxId(value.trim()) ? formatRnc(value) : value;
+  return domesticTaxIdKind(value) ? formatRnc(value) : value;
 }
 
-export function customerErrors(customer: InvoiceCustomer, requireDomesticTaxId = false, limits: { [K in keyof typeof CUSTOMER_FIELD_LIMITS]: number | undefined } = CUSTOMER_FIELD_LIMITS): Record<string, string> {
+export function customerErrors(customer: InvoiceCustomer, requireDomesticTaxId = false): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!customer.name.trim()) errors.name = "required";
-  else if (customer.name.length > (limits.name ?? Infinity)) errors.name = "name_length";
-  if (customer.email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email) || customer.email.length > (limits.email ?? Infinity))) errors.email = "email";
+  else if (customer.name.length > customerInputLimits.name) errors.name = "name_length";
+  if (customer.email.trim() && !emailAddressValid(customer.email)) errors.email = "email";
   const taxId = customer.taxId.trim();
   if (requireDomesticTaxId || taxId && /^[0-9 -]+$/.test(taxId)) {
-    if (!domesticTaxId(taxId)) errors.taxId = "tax_id";
-  } else if (taxId.length > (limits.taxId ?? Infinity)) errors.taxId = "tax_id_length";
-  if (customer.address.length > (limits.address ?? Infinity)) errors.address = "address_length";
+    if (!domesticTaxIdKind(taxId)) errors.taxId = "tax_id";
+  } else if (taxId.length > customerInputLimits.taxId) errors.taxId = "tax_id_length";
+  if (customer.address.length > customerInputLimits.address) errors.address = "address_length";
   return errors;
+}
+
+const LENGTHS: Record<string, number> = { name_length: customerInputLimits.name, tax_id_length: customerInputLimits.taxId, address_length: customerInputLimits.address };
+
+/** The words for one error of a customer or an invoice, whichever side found it. */
+export function invoicingErrorText(t: TFunction, code: string): string {
+  if (code in LENGTHS) return t("business.settings.profile_error_length", { count: LENGTHS[code] });
+  if (code === "phone_region") return t("business.settings.profile_error_phone_region");
+  if (code === "invalid") return t("business.invoicing.invalid");
+  return t(`business.invoicing_preview.error_${code === "phone_empty" ? "phone_length" : code}`);
 }

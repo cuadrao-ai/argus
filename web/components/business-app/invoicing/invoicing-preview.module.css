@@ -5,7 +5,7 @@
 .search { display:flex; align-items:center; gap:8px; min-height:44px; flex:1 1 180px; max-width:280px; padding:0 12px; border:1px solid #7d8a84; border-radius:999px; background:var(--cuadrao-menu-surface); }
 .search input { background:transparent; width:100%; min-width:0; outline:none; font-size:14px; }
 .search:focus-within { outline:2px solid var(--cuadrao-green); outline-offset:2px; }
-.create { margin-left:auto; }
+.toolbarEnd { margin-left:auto; }
 .option { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:44px; padding:8px 12px; border-radius:8px; text-align:left; font-size:15px; }
 .option:hover { background:color-mix(in srgb,var(--fg) 6%,transparent); }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
@@ -33,6 +33,11 @@
 .editorHeading > span { margin-left:auto; font-size:13px; opacity:.65; }
 .editorGrid { display:grid; grid-template-columns:minmax(0,1fr); gap:34px; align-items:start; }
 .formCard { display:flex; flex-direction:column; gap:16px; padding:0; }
+.customerDialog { padding-block:10px; }
+.customerForm { gap:8px; }
+.customerTray { display:flex; flex-direction:column; gap:20px; padding-block:20px; }
+.customerTray h3 { font-weight:500; }
+.customerTray button:focus-visible { outline:2px solid var(--cuadrao-green); outline-offset:2px; }
 .formCard h2 { font-family:var(--font-display); font-size:24px; }
 .formCard h3,.panelBody h3,.document h3 { font-weight:500; }
 .sectionHeading { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; }
@@ -122,7 +127,6 @@
 :global(.dark) .badge[data-state="overdue"],:global(.dark) .badge[data-state="uncertain"] { color:#f8b69f; background:#50382f; }
 :global(.dark) .badge[data-state="draft"],:global(.dark) .badge[data-state="partial"] { color:#f8e28b; background:#49412a; }
 :global(.dark) .error { color:#ec9aa0; }
-@container(max-width:850px) { .create span { display:none; } .create { padding:0 16px; } }
 @container(max-width:700px) {
   .table { display:none; }
   .phoneList { display:block; }
@@ -197,7 +201,7 @@
 .customerSubmit { width:100%; border-radius:8px; }
 @container(max-width:700px) { .customerTax { display:none; } .customerRow { padding:13px; } }
 
-.customerToolbar .search input { font-size:16px; }
+.listToolbar .search input { font-size:16px; }
 .setupCards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
 .setupCard { display:flex; flex-direction:column; align-items:flex-start; gap:8px; padding:21px; border:1px solid color-mix(in srgb,var(--fg) 12%,transparent); border-radius:16px; background:var(--cuadrao-menu-surface); text-align:left; color:var(--fg); }
 .setupCard svg { margin-bottom:8px; color:color-mix(in srgb,var(--fg) 65%,transparent); }
@@ -216,7 +220,8 @@
 .workspaceEmpty p { max-width:380px; font-size:15px; line-height:1.5; color:color-mix(in srgb,var(--fg) 65%,transparent); }
 .workspaceEmpty[data-compact="true"] { padding:32px 21px; gap:12px; }
 .workspaceEmpty[data-compact="true"] h3 { font-family:inherit; font-size:18px; }
-.customerTableIdentity { display:flex; align-items:center; gap:12px; text-align:left; min-height:44px; max-width:280px; }
+/* A track that may shrink to nothing: the column takes its whole name when it fits and cuts it only when the table is full. */
+.customerTableIdentity { display:grid; grid-template-columns:40px minmax(0,max-content); align-items:center; gap:12px; text-align:left; min-width:240px; min-height:44px; }
 .customerTableIdentity .customerIdentity { white-space:nowrap; overflow:hidden; }
 .customerTableIdentity strong,.customerTableIdentity small { display:block; overflow:hidden; text-overflow:ellipsis; }
 .customerTable td { height:72px; }
@@ -242,7 +247,6 @@
 @container(max-width:700px) {
   .customerPhone,.schedulePhone { display:block; }
   .workspaceSwitch { max-width:100%; overflow-x:auto; }
-  .customerToolbar .create { margin-left:0; }
 }
 
 .editorStepHeader { display: grid; gap: 8px; }

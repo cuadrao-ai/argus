@@ -127,3 +127,15 @@ def test_dismiss_saves_for_the_signed_in_person_and_me_reads_it(me, faker):
     assert state.dismissed is True
     assert pool.rows == [(ana, "registros-intro")]
     assert me(pool, ana) == ["registros-intro"]
+
+
+@pytest.mark.parametrize("on,public,expected", [(True, False, True), (False, False, False), (True, True, False)])
+def test_me_personal_invitation_capability_uses_no_extra_query(monkeypatch, me, faker, on, public, expected):
+    monkeypatch.setenv("CUADRAO_PERSONAL_INVITATIONS_ENABLED", str(on).lower())
+    monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", str(public).lower())
+    person = faker.uuid4()
+    pool = Dismissals([])
+    user = api_state.store.get_or_create_dev_user().model_copy(update={"id": person})
+    answer = profile.get_me(_request(pool), user).model_dump()
+    assert answer["personal_invitations_enabled"] is expected
+    assert [params for _, params in pool.statements] == [(person,)]

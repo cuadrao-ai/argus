@@ -1,0 +1,216 @@
+"""What a send shows in the invoice list, the customer list and the editor."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import get_args
+from uuid import uuid4
+
+import psycopg
+import pytest
+from argus.domain.business.contracts.invoicing import CustomerWrite
+from argus.domain.business.invoicing.issuance_policy import SendState
+from argus.domain.business.invoicing.issue_store import IssueStore
+from argus.domain.business.invoicing.provider_client import FiscalProviderError
+from argus.domain.business.invoicing.queries import Query, customers, invoices
+from argus.domain.business.invoicing.store import InvoiceError
+
+from tests import invoice_issuance_support as support
+from tests import test_financial_accounts_postgres as shared
+from tests.invoice_issuance_support import FIRST, FakeFiscalService, invoice_draft
+
+desk = support.desk
+users = shared.users
+pytestmark = [
+    pytest.mark.skipif(not shared.DSN, reason="Disposable database required"),
+    pytest.mark.asyncio,
+]
+
+LEGAL = {"processing": "FINISHED", "sequence_consumed": True}
+#: What the service answers, and the state and stage that the send then has.
+SENDS = {
+    "sending": (None, "processing"),
+    "waiting": ({}, "processing"),
+    "accepted": (LEGAL | {"legal": "ACCEPTED"}, "issued"),
+    "accepted_conditional": (LEGAL | {"legal": "ACCEPTED_WITH_OBSERVATIONS"}, "issued"),
+    "rejected": (LEGAL | {"legal": "REJECTED"}, "rejected"),
+    "unknown": (FiscalProviderError("transport_uncertain"), "uncertain"),
+    "not_sent": (FiscalProviderError("provider_refused", no_document=True), "draft"),
+}
+LIVE = ("sending", "waiting", "accepted", "accepted_conditional", "unknown")
+
+
+async def test_every_state_has_a_stage():
+    assert set(SENDS) == set(get_args(SendState))
+
+
+def listed(desk, **query):
+    return invoices(desk.store, desk.owner, None, Query(**query), issuance_available=True)
+
+
+async def sent(desk, state, saved=None):
+    saved = saved or desk.save()
+    answer, _ = SENDS[state]
+    if answer is None:
+        desk.claim(saved)
+    else:
+        await desk.service(FakeFiscalService(answer)).issue(
+            desk.owner, None, saved.id, desk.reviewed(saved)
+        )
+    assert desk.latest(saved)["state"] == state
+    return saved
+
+
+def buyer(desk):
+    return desk.store.save_customer(
+        desk.owner,
+        None,
+        None,
+        CustomerWrite(data=invoice_draft().customer_input),
+        uuid4().hex,
+    )
+
+
+@pytest.mark.parametrize("state", SENDS)
+async def test_the_list_and_the_editor_show_the_last_send(desk, state):
+    customer = buyer(desk)
+    saved = desk.save(invoice_draft(customer_id=customer.id))
+    before = listed(desk)
+    assert (before.items[0].issuance, before.stage_counts) == (None, {"draft": 1})
+    await sent(desk, state, saved)
+    stage = SENDS[state][1]
+    page = listed(desk)
+    (item,) = page.items
+    assert (item.issuance.state, item.issuance.number) == (state, FIRST["E32"])
+    assert page.stage_counts == {stage: 1}
+    assert page.query_version != before.query_version
+    billed = [(row.currency, row.billed) for row in page.summaries]
+    assert billed == ([("DOP", saved.amounts.total)] if stage == "issued" else [])
+    assert listed(desk, stage=stage, search=FIRST["E32"]).total == 1
+    (row,) = customers(desk.store, desk.owner, None, Query()).items
+    assert (row.last_invoice and row.last_invoice.number) == (
+        FIRST["E32"] if stage == "issued" else None
+    )
+    opened = desk.store.invoice(desk.owner, None, saved.id)
+    assert (opened.issuance.state, opened.issuance.number) == (state, FIRST["E32"])
+    assert opened.issuance.representation.totals.total == saved.amounts.total
+
+
+@pytest.mark.parametrize("state", SENDS)
+async def test_only_an_invoice_with_no_live_send_can_be_edited(desk, state):
+    saved = await sent(desk, state)
+    if state not in LIVE:
+        assert desk.save(invoice_draft(notes="Corregida"), saved).version == 2
+        return
+    with pytest.raises(InvoiceError) as refusal:
+        desk.save(invoice_draft(notes="Corregida"), saved)
+    assert refusal.value.code == "invoice_already_prepared"
+    assert refusal.value.current_version == 1
+    assert listed(desk).items[0].version == 1
+
+
+async def test_the_list_shows_the_newest_send_of_a_corrected_invoice(desk):
+    saved = await sent(desk, "rejected")
+    corrected = desk.save(invoice_draft(notes="Corregida"), saved)
+    assert listed(desk).stage_counts == {"rejected": 1}
+    await sent(desk, "accepted", corrected)
+    page = listed(desk)
+    assert page.stage_counts == {"issued": 1}
+    assert page.items[0].issuance.number == f"E32{int(FIRST['E32'][3:]) + 1:010d}"
+
+
+TRIED = """
+with made as (
+  insert into public.business_fiscal_operations(space_id,document_key,account_key,
+    company_id,issuer,kind,number,case_data,payload_digest,prepared_actor,approved_actor,
+    contact_token,contacted_at,provider_id)
+  select space_id,'invoice:'||id,'synthetic',%s,%s,'E32',%s,
+    jsonb_build_object('case_id','synthetic','invoice_id',id),repeat('b',64),'{}','{}',
+    gen_random_uuid(),clock_timestamp(),md5(id::text)
+  from public.business_invoices where id=%s returning id,space_id,case_data
+), evidence as (
+  insert into public.business_fiscal_observations(space_id,operation_id,event_digest,
+    source,disposition,evidence)
+  select space_id,id,encode(sha256((id::text||n)::bytea),'hex'),'poll','applied',
+    jsonb_build_object('source','poll','processing','FINISHED','legal','ACCEPTED')
+  from made cross join generate_series(1,2) n
+)
+update public.business_invoices i set operation_id=made.id,issue_snapshot='{}'
+ from made where i.id=(made.case_data->>'invoice_id')::uuid
+"""
+
+
+def tried(desk, number: str):
+    """An invoice that the first trial sent."""
+    saved = desk.save()
+    with desk.pool.connection() as db:
+        db.execute(TRIED, (desk.company, desk.issuer, number, saved.id))
+    return saved
+
+
+@pytest.fixture
+def statements(desk, monkeypatch):
+    """Every statement that a list sends."""
+    statements = []
+    transaction = type(desk.store).transaction
+
+    class Counted:
+        def __init__(self, db):
+            self.db = db
+
+        def execute(self, *args):
+            statements.append(args[0])
+            return self.db.execute(*args)
+
+    @contextmanager
+    def counted(*args, **kwargs):
+        with transaction(*args, **kwargs) as db:
+            yield Counted(db)
+
+    monkeypatch.setattr(type(desk.store), "transaction", counted)
+    return statements
+
+
+async def test_neither_list_reads_once_per_row(desk, statements):
+    customer = buyer(desk)
+    states = iter(("accepted", "rejected", "unknown", "not_sent", "waiting"))
+    for rows in (1, 5):
+        while listed(desk).total < rows:
+            await sent(
+                desk, next(states), desk.save(invoice_draft(customer_id=customer.id))
+            )
+        statements.clear()
+        assert len(listed(desk).items) == rows
+        assert len(statements) == 2
+        statements.clear()
+        assert customers(desk.store, desk.owner, None, Query()).total == 1
+        assert len(statements) == 2
+
+
+async def test_the_operations_of_the_first_trial_are_one_read(desk, statements):
+    desk.save()
+    for rows in range(1, 4):
+        saved = tried(desk, f"E32{rows:010d}")
+        statements.clear()
+        page = listed(desk)
+        assert len(statements) == 3
+        states = [item.operation and item.operation.state.legal for item in page.items]
+        assert states == ["ACCEPTED"] * rows + [None]
+        opened = desk.store.invoice(desk.owner, None, saved.id)
+        assert opened.operation == page.items[0].operation
+        assert page.stage_counts == {"draft": 1, "issued": rows}
+
+
+async def test_a_draft_saved_with_other_totals_is_saved_again_before_it_is_sent(desk):
+    saved = desk.save()
+    with psycopg.connect(shared.DSN) as db:
+        db.execute("set local session_replication_role=replica")
+        db.execute(
+            "update public.business_invoice_revisions"
+            ' set amounts=amounts||\'{"total":"35.41"}\' where invoice_id=%s',
+            (saved.id,),
+        )
+    with pytest.raises(InvoiceError) as refusal:
+        IssueStore(desk.pool).review(desk.owner, None, saved.id, saved.version)
+    assert refusal.value.code == "invoice_totals_version_changed"
+    assert desk.reviewed(desk.save(saved=saved)).expected_version == 2

@@ -1,7 +1,8 @@
 import pytest
 from argus.domain.business.contracts.invoicing import CustomerInput
-from argus.domain.business.fiscal_sandbox.contracts import Case, digest
+from argus.domain.business.fiscal_sandbox.contracts import Case
 from argus.domain.business.invoicing.validation import customer_errors
+from argus.domain.idempotency import canonical_digest
 from pydantic import ValidationError
 
 
@@ -30,7 +31,7 @@ def test_fiscal_case_issuer_requires_ascii_digits(case_factory, digits):
     data = case_factory().model_dump()
     data["issuer"] = convert(data["issuer"])
     data["payload"]["sender"]["rnc"] = data["issuer"]
-    data["payload_digest"] = digest(data["payload"])
+    data["payload_digest"] = canonical_digest(data["payload"])
     if accepted:
         assert Case.model_validate(data).issuer == data["issuer"]
     else:
@@ -43,7 +44,7 @@ def test_fiscal_case_number_requires_ascii_digits(case_factory, digits):
     data = case_factory().model_dump()
     data["number"] = data["kind"] + convert(data["number"][3:])
     data["payload"]["idDoc"]["encf"] = data["number"]
-    data["payload_digest"] = digest(data["payload"])
+    data["payload_digest"] = canonical_digest(data["payload"])
     if accepted:
         assert Case.model_validate(data).number == data["number"]
     else:

@@ -332,14 +332,14 @@ async def test_english_link_gets_english_only(pool, users) -> None:  # noqa: ANN
 @pytest.mark.asyncio
 async def test_link_language_wins_over_the_default_english_profile(pool, users) -> None:  # noqa: ANN001
     with pool.connection() as connection:
-        [profile_language] = connection.execute(
-            "select language from public.profiles where id = %s", (users["owner"],)
+        profile_language, email = connection.execute(
+            "select language, email from public.profiles where id = %s", (users["owner"],)
         ).fetchone()
     assert profile_language == "en"
     world = _world(pool, users)
     await world.link(world.alice, cases.ALICE_PHONE, "es-419")
     assert world.transport.bodies() == [
-        "Listo, este WhatsApp quedó conectado. "
+        f"Listo, este WhatsApp quedó conectado a la cuenta de {email}. "
         "Envía aquí la foto o el PDF de tus facturas."
     ]
     with pool.connection() as connection:

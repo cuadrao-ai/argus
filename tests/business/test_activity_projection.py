@@ -43,6 +43,7 @@ from argus.domain.business.contracts.activity import (
     Area,
 )
 from argus.domain.business.contracts.facts import BusinessFacts
+from argus.domain.business.contracts.invoice_issuance import InvoiceLedgerAction
 from argus.domain.business.contracts.parts import (
     AddPartCommand,
     JoinPartsCommand,
@@ -78,6 +79,9 @@ MANAGER_ONLY = ACCESS_CHANGES | {
     "receipt_reading_disabled",
     "set_business_legal_name",
     "set_business_rnc",
+    "invoice_setup_saved",
+    "invoice_certificate_saved",
+    "invoice_range_added",
 }
 NONE = ActivityFilters()
 
@@ -115,11 +119,10 @@ def test_every_action_has_a_catalog_area_and_group():
     assert {spec.area for spec in ACTIONS.values()} == {
         "documents",
         "records",
+        "invoicing",
         "business",
     }
-    assert {spec.group for spec in ACTIONS.values()} == set(get_args(ActionGroup)) - {
-        "invoices"
-    }
+    assert {spec.group for spec in ACTIONS.values()} == set(get_args(ActionGroup))
     assert {name for name, spec in ACTIONS.items() if spec.audience == "manager"} == (
         MANAGER_ONLY
     )
@@ -162,7 +165,9 @@ def test_an_area_or_group_filter_is_or_within_and_and_across():
         "purge_document",
         "expire_document",
     }
-    assert selected(ActivityFilters(areas=("invoicing",))) == set()
+    assert selected(ActivityFilters(areas=("invoicing",))) == set(
+        get_args(InvoiceLedgerAction)
+    )
     assert selected(NONE) == set(ACTIONS)
 
 
@@ -198,6 +203,7 @@ TYPED_LEDGER_ACTIONS = (
     | _action_names(SupportingCommand)
     | _action_names(SupportingLinkCommand)
     | _action_names(LegacyAction)
+    | _action_names(InvoiceLedgerAction)
 )
 #: Stored ledger commands with no current Python write type.
 UNTYPED_LEDGER_ACTIONS = frozenset({"email_ai_consent_declined", "reopen_draft"})

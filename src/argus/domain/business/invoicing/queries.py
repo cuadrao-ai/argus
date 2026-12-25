@@ -7,8 +7,16 @@ from uuid import UUID
 from pydantic import BeforeValidator, Field
 
 from argus.domain.business.contracts.authority import TrustedActor
-from argus.domain.business.contracts.invoicing import CustomerPage, InvoicePage, Strict
+from argus.domain.business.contracts.facts import Contract
+from argus.domain.business.contracts.invoicing import (
+    CustomerPage,
+    InvoicePage,
+    ListedCustomer,
+    ListedInvoice,
+)
 
+from .issue_rows import LAST_ATTEMPT
+from .operations import operations
 from .store import Store
 
 
@@ -18,7 +26,7 @@ def _query_integer(value: object) -> object:
     return value
 
 
-class CustomerQuery(Strict):
+class CustomerQuery(Contract):
     page: int = Field(default=1, ge=1, le=1000000)
     page_size: Annotated[Literal[25, 50, 100], BeforeValidator(_query_integer)] = 25
     search: str = Field(default="", max_length=200)
@@ -34,22 +42,36 @@ class Query(CustomerQuery):
     sort: Literal["newest", "oldest"] = "newest"
 
 
-_BASE = """
-with base as (
- select i.*,r.data,r.amounts,o.number,
-   case when o.id is null then 'draft'
+# An attempt that was not sent leaves a draft.
+_STAGE = """case when f.state in ('accepted','accepted_conditional') then 'issued'
+        when f.state='unknown' then 'uncertain'
+        when f.state='rejected' then 'rejected'
+        when f.state in ('sending','waiting') then 'processing'
+        when o.id is null then 'draft'
         when exists(select 1 from public.business_fiscal_observations e where e.operation_id=o.id
           and (e.source='conflict' or (e.evidence->>'legal'<>'unreported' and e.evidence->>'legal'<>legal.value))) then 'uncertain'
         when legal.value in ('ACCEPTED','ACCEPTED_WITH_OBSERVATIONS') then 'issued'
         when legal.value='REJECTED' then 'rejected'
         when o.contact_token is not null and o.provider_id is null then 'uncertain'
-        else 'processing' end as stage,
-   coalesce((select max(e.id) from public.business_fiscal_observations e where e.operation_id=o.id),0) as evidence_version
- from public.business_invoices i
+        else 'processing' end"""
+
+_NUMBER = "coalesce(f.number,o.number)"
+
+# Each invoice with its current revision, its last attempt, its sandbox operation and that one's first legal answer.
+_CURRENT = f"""public.business_invoices i
  join public.business_invoice_revisions r on r.invoice_id=i.id and r.version=i.version
+ {LAST_ATTEMPT}
  left join public.business_fiscal_operations o on o.id=i.operation_id
  left join lateral (select e.evidence->>'legal' as value from public.business_fiscal_observations e
-   where e.operation_id=o.id and e.evidence->>'legal'<>'unreported' order by e.id limit 1) legal on true
+   where e.operation_id=o.id and e.evidence->>'legal'<>'unreported' order by e.id limit 1) legal on true"""
+
+_BASE = f"""
+with base as (
+ select i.*,r.id as revision_id,r.data,r.amounts,{_NUMBER} as number,
+   case when f.state is not null then jsonb_build_object('state',f.state,'number',f.number,'diagnostic',f.diagnostic) end as issuance,
+   {_STAGE} as stage,
+   coalesce((select max(e.id) from public.business_fiscal_observations e where e.operation_id=o.id),0) as evidence_version
+ from {_CURRENT}
  where i.space_id=%s
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'>=%s))
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'<=%s))
@@ -100,17 +122,31 @@ def invoices(
   select data->>'currency' as currency,to_char(sum((amounts->>'total')::numeric),'FM999999999999999999990.00') as billed
   from filtered where stage='issued' group by data->>'currency' order by data->>'currency'
  ) s),'[]'::jsonb) as summaries,
- coalesce((select md5(string_agg(id::text||':'||version::text||':'||coalesce(operation_id::text,'')||':'||evidence_version::text,',' order by id)) from base),md5('')) as query_version
+ coalesce((select md5(string_agg(id::text||':'||version::text||':'||coalesce(operation_id::text,'')||':'||evidence_version::text||':'||coalesce(issuance::text,''),',' order by id)) from base),md5('')) as query_version
  """,
             args,
         ).fetchone()
+        sent = operations(db, rows)
         return InvoicePage(
-            items=tuple(store.invoice_view(db, row, lock=False) for row in rows),
+            items=tuple(
+                ListedInvoice(**store.invoice_fields(row, sent), issuance=row["issuance"])
+                for row in rows
+            ),
             page=query.page,
             page_size=query.page_size,
             issuance_available=issuance_available,
             **metadata,
         )
+
+
+# One lookup per customer on the page; business_invoice_revisions_customer_issued_idx reads the newest first.
+# A bare "stage = 'issued'" is estimated at 0.5%, so Postgres would read every invoice instead of stopping at one.
+_LAST_INVOICE = f""" left join lateral (
+ select jsonb_build_object('number',{_NUMBER},'issued_on',r.data->>'issued_on') as last_invoice
+ from {_CURRENT}
+ where r.customer_id=page.id and i.space_id=page.space_id and coalesce({_STAGE}='issued',false)
+ order by r.data->>'issued_on' desc,{_NUMBER} desc limit 1
+) last on true"""
 
 
 def customers(
@@ -125,11 +161,21 @@ def customers(
         args = (actor.space_id, archived, query.search, query.search)
         total = db.execute("select count(*) as n" + where, args).fetchone()["n"]
         rows = db.execute(
-            "select *" + where + " order by lower(data->>'name'),id limit %s offset %s",
+            "with page as materialized (select *"
+            + where
+            + " order by lower(data->>'name'),id limit %s offset %s)"
+            + " select page.*,last.last_invoice from page"
+            + _LAST_INVOICE
+            + " order by lower(page.data->>'name'),page.id",
             (*args, query.page_size, (query.page - 1) * query.page_size),
         ).fetchall()
         return CustomerPage(
-            items=tuple(store.customer_view(row) for row in rows),
+            items=tuple(
+                ListedCustomer(
+                    **store.customer_fields(row), last_invoice=row["last_invoice"]
+                )
+                for row in rows
+            ),
             total=total,
             page=query.page,
             page_size=query.page_size,

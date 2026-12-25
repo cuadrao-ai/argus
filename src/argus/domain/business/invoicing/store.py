@@ -13,16 +13,20 @@ from argus.domain.business.authority import ActionError, authorize
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.invoicing import (
     Customer,
+    CustomerInput,
     CustomerWrite,
+    FiscalOperation,
     Invoice,
     InvoiceAmounts,
     InvoiceDraft,
     InvoiceWrite,
 )
-from argus.domain.business.fiscal_sandbox.contracts import digest
-from argus.domain.business.fiscal_sandbox.store import Store as FiscalStore
+from argus.domain.idempotency import canonical_digest
 
-from .validation import amounts, customer_errors, draft_errors, fiscal_blockers
+from .calculation import invoice_amounts
+from .issue_rows import issuance_view, latest_issue, live
+from .operations import operations
+from .validation import customer_to_save, draft_errors, fiscal_blockers
 
 
 class InvoiceError(ActionError):
@@ -76,7 +80,7 @@ class Store:
             "select * from public.business_invoice_commands where space_id=%s and command_key=%s",
             (business, key),
         ).fetchone()
-        if row and row["request_digest"] != digest(request):
+        if row and row["request_digest"] != canonical_digest(request):
             raise ActionError("idempotency_conflict", "invoice_idempotency_conflict")
         return row["result"] if row else None
 
@@ -84,20 +88,29 @@ class Store:
     def remember(db: Cursor, business: UUID, key: str, request: Any, result: Any) -> None:
         db.execute(
             "insert into public.business_invoice_commands(space_id,command_key,request_digest,result) values(%s,%s,%s,%s)",
-            (business, key, digest(request), Jsonb(result.model_dump(mode="json"))),
+            (
+                business,
+                key,
+                canonical_digest(request),
+                Jsonb(result.model_dump(mode="json")),
+            ),
         )
 
     @staticmethod
     def customer_view(row: dict) -> Customer:
-        return Customer(
-            id=row["id"],
-            business_id=row["space_id"],
-            version=row["version"],
-            data=row["data"],
-            archived=row["archived"],
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
-        )
+        return Customer(**Store.customer_fields(row))
+
+    @staticmethod
+    def customer_fields(row: dict) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "business_id": row["space_id"],
+            "version": row["version"],
+            "data": row["data"],
+            "archived": row["archived"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
 
     @staticmethod
     def customer_row(
@@ -133,36 +146,40 @@ class Store:
             replay = self.replay(db, actor.space_id, key, request)
             if replay:
                 return Customer.model_validate(replay)
-            errors = customer_errors(body.data)
+            stored = None
+            if customer_id is not None:
+                stored = db.execute(
+                    "select * from public.business_customers where id=%s and space_id=%s for update",
+                    (customer_id, actor.space_id),
+                ).fetchone()
+                if not stored:
+                    raise ActionError("not_found", "business_record_not_found")
+                self.check_version(
+                    stored, body.expected_version, body.model_dump(mode="json")
+                )
+            data, errors = customer_to_save(
+                body.data, CustomerInput(**stored["data"]) if stored else None
+            )
             if errors:
                 raise InvoiceError(
                     "invalid_input", "customer_invalid", field_errors=errors
                 )
-            if customer_id is None:
+            if stored is None:
                 if body.expected_version is not None:
                     raise ActionError("invalid_input", "invoice_version_invalid")
                 row = db.execute(
                     "insert into public.business_customers(space_id,data,archived) values(%s,%s,%s) returning *",
                     (
                         actor.space_id,
-                        Jsonb(body.data.model_dump(mode="json")),
+                        Jsonb(data.model_dump(mode="json")),
                         body.archived,
                     ),
                 ).fetchone()
             else:
                 row = db.execute(
-                    "select * from public.business_customers where id=%s and space_id=%s for update",
-                    (customer_id, actor.space_id),
-                ).fetchone()
-                if not row:
-                    raise ActionError("not_found", "business_record_not_found")
-                self.check_version(
-                    row, body.expected_version, body.model_dump(mode="json")
-                )
-                row = db.execute(
                     "update public.business_customers set version=version+1,data=%s,archived=%s,updated_at=clock_timestamp() where id=%s returning *",
                     (
-                        Jsonb(body.data.model_dump(mode="json")),
+                        Jsonb(data.model_dump(mode="json")),
                         body.archived,
                         customer_id,
                     ),
@@ -195,41 +212,44 @@ class Store:
         return row
 
     @staticmethod
-    def invoice_view(db: Cursor, row: dict, *, lock: bool = True) -> Invoice:
+    def invoice_view(db: Cursor, row: dict) -> Invoice:
         revision = db.execute(
-            "select * from public.business_invoice_revisions where invoice_id=%s and version=%s",
+            "select id as revision_id,data,amounts from public.business_invoice_revisions"
+            " where invoice_id=%s and version=%s",
             (row["id"], row["version"]),
         ).fetchone()
-        data = InvoiceDraft.model_validate(revision["data"])
-        operation = None
-        if row["operation_id"]:
-            operation = FiscalStore._view(
-                db, FiscalStore._row(db, row["operation_id"], row["space_id"], lock=lock)
-            )
+        issue = latest_issue(db, row["space_id"], row["id"])
         return Invoice(
-            id=row["id"],
-            business_id=row["space_id"],
-            version=row["version"],
-            revision_id=revision["id"],
-            data=data,
-            field_errors=draft_errors(data),
-            fiscal_blockers=fiscal_blockers(data),
-            amounts=InvoiceAmounts.model_validate(revision["amounts"])
-            if revision["amounts"]
-            else None,
-            operation=operation,
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
+            **Store.invoice_fields({**row, **revision}, operations(db, [row])),
+            issuance=issuance_view(issue) if issue else None,
         )
+
+    @staticmethod
+    def invoice_fields(row: dict, sent: dict[UUID, FiscalOperation]) -> dict[str, Any]:
+        """The facts of an invoice whose row carries its current revision."""
+        data = InvoiceDraft.model_validate(row["data"])
+        return {
+            "id": row["id"],
+            "business_id": row["space_id"],
+            "version": row["version"],
+            "revision_id": row["revision_id"],
+            "data": data,
+            "field_errors": draft_errors(data),
+            "fiscal_blockers": fiscal_blockers(data),
+            "amounts": InvoiceAmounts.model_validate(row["amounts"])
+            if row["amounts"]
+            else None,
+            "operation": sent.get(row["operation_id"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
 
     def invoice(
         self, actor: TrustedActor, grant: UUID | None, invoice_id: UUID
     ) -> Invoice:
         with self.transaction(actor, grant) as db:
             return self.invoice_view(
-                db,
-                self.invoice_row(db, actor.space_id, invoice_id, lock=False),
-                lock=False,
+                db, self.invoice_row(db, actor.space_id, invoice_id, lock=False)
             )
 
     def save_invoice(
@@ -259,7 +279,9 @@ class Store:
                 self.check_version(
                     row, body.expected_version, body.model_dump(mode="json")
                 )
-                if row["operation_id"]:
+                if row["operation_id"] or live(
+                    latest_issue(db, actor.space_id, invoice_id)
+                ):
                     raise InvoiceError(
                         "stale_version",
                         "invoice_already_prepared",
@@ -270,7 +292,7 @@ class Store:
                     "update public.business_invoices set version=version+1,updated_at=clock_timestamp() where id=%s returning *",
                     (invoice_id,),
                 ).fetchone()
-            total = amounts(body.data)
+            total = invoice_amounts(body.data)
             db.execute(
                 "insert into public.business_invoice_revisions(id,space_id,invoice_id,version,customer_id,data,amounts) values(%s,%s,%s,%s,%s,%s,%s)",
                 (

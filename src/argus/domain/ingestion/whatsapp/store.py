@@ -241,6 +241,10 @@ class WhatsAppStore(Protocol):
 
     def eligible_businesses(self, person_id: str) -> tuple[GrantedSpace, ...]: ...
 
+    def account_name(self, person_id: str) -> str | None:
+        """The name a reply gives this account; ``None`` when it cannot be read."""
+        ...
+
     def sender_link(self, *, sender_hash: bytes) -> SenderLink | None: ...
 
     def destination_link(self, *, destination_owner_id: str) -> SenderLink | None: ...
@@ -284,9 +288,11 @@ class InMemoryWhatsAppStore:
     def __init__(
         self, connections: ConnectionRepository, access: InMemoryAccessStore,
         eligible_businesses: Callable[[str], tuple[GrantedSpace, ...]],
+        account_name: Callable[[str], str | None] = lambda _person: None,
     ) -> None:
         self._connections = connections
         self.eligible_businesses = eligible_businesses
+        self.account_name = account_name
         self._lock = access._lock
         self._inbound: dict[bytes, InboundRecord] = {}
         self._codes: dict[bytes, _Code] = {}

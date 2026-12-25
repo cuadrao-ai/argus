@@ -289,6 +289,46 @@
           }
         },
         {
+          "name": "CUADRAO_FISCAL_CALLBACK_SECRET",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "a new random value, also set as the callback header at the fiscal service: python3 -c 'import secrets; print(secrets.token_urlsafe(48))'",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_FISCAL_PROVIDER_ARTIFACT_HOST",
+          "kind": "plain",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the host name of the fiscal service's live download links, without https://",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_FISCAL_PROVIDER_ORIGIN",
+          "kind": "plain",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "LIVE_ORIGIN in src/argus/domain/business/invoicing/config.py",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_FISCAL_PROVIDER_TOKEN",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the live API token of the fiscal service",
+            "optional": true
+          }
+        },
+        {
           "name": "CUADRAO_FISCAL_SANDBOX_API_TOKEN",
           "kind": "secret",
           "keep_current": true,
