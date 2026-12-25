@@ -40,7 +40,7 @@ export default function InvoiceRecordPanel({ record, reference, business, may, r
   ];
   const more = Boolean(notes || lines.length || answer || reads.failed || !may.prepare);
   // The focus is on what the invoice says: its lines, or its state alone. When the lines go while they hold it, the state takes it.
-  useEffect(() => { if (!more && !document.activeElement?.closest("[role='dialog']")) said.current?.focus(); }, [more]);
+  useEffect(() => { const at = document.activeElement; if (!more && (!at?.isConnected || at === document.body)) said.current?.focus(); }, [more]);
   const download = (kind: "xml" | "pdf") => <button type="button" className={secondaryButtonClass} key={kind} onClick={() => onDownload(kind)}><Download size={17} aria-hidden="true" />{word(`official_${kind}`)}</button>;
   const actions = !sent ? may.prepare && !record.operation ? <><button type="button" className={secondaryButtonClass} disabled={locked} onClick={onEdit}>{word("edit_draft")}</button><button type="button" className={primaryButtonClass} disabled={locked} onClick={onReview}>{word("editor_step_review")}</button></> : null
     : state === "rejected" ? may.prepare ? <button type="button" className={primaryButtonClass} disabled={locked} onClick={onEdit}>{word("edit")}</button> : null
