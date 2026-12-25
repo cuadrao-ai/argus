@@ -270,18 +270,14 @@ class IssueStore:
                 current["id"],
             ),
         )
-        if provider_id is not None and current["provider_document_id"] is None:
-            activity(
-                db, current["space_id"], current["actor"], "invoice_sent", current["id"]
-            )
-        if current["state"] not in ACCEPTED and state in ACCEPTED:
-            activity(
-                db,
-                current["space_id"],
-                current["actor"],
-                "invoice_accepted",
-                current["id"],
-            )
+        # One answer is one line in the feed, and an acceptance includes the send.
+        if state in ACCEPTED and current["state"] not in ACCEPTED:
+            event = "invoice_accepted"
+        elif provider_id is not None and current["provider_document_id"] is None:
+            event = "invoice_sent"
+        else:
+            return
+        activity(db, current["space_id"], current["actor"], event, current["id"])
 
     def failed(self, claim: IssueRow, error: FiscalProviderError, *, first: bool) -> None:
         """A send that returned no document."""

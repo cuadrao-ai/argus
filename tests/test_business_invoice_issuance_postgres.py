@@ -644,27 +644,35 @@ async def test_a_large_consumer_invoice_needs_a_buyer_tax_id_before_anything(des
     assert other["number"] == FIRST["E32"]
 
 
+def events(desk) -> list[str]:
+    """What the activity of the Business says about its invoices."""
+    with desk.pool.connection() as db:
+        return [
+            row[0]
+            for row in db.execute(
+                "select command->>'action' from public.business_action_receipts"
+                " where space_id=%s and command->>'action' like 'invoice%%' order by created_at",
+                (desk.owner.space_id,),
+            )
+        ]
+
+
 async def test_the_feed_says_sent_and_accepted_once_and_nothing_for_a_refusal(desk):
     provider = FakeFiscalService(REFUSED, {})
     saved, _ = await send(desk, provider)
-
-    def events():
-        with desk.pool.connection() as db:
-            return [
-                row[0]
-                for row in db.execute(
-                    "select command->>'action' from public.business_action_receipts"
-                    " where space_id=%s and command->>'action' like 'invoice%%' order by created_at",
-                    (desk.owner.space_id,),
-                )
-            ]
-
-    assert events() == []
+    assert events(desk) == []
     await send(desk, provider, saved)
     provider.settle(**ACCEPTED)
     for _ in range(2):
         await desk.service(provider).reconcile(desk.owner, None, saved.id)
-    assert events() == ["invoice_sent", "invoice_accepted"]
+    assert events(desk) == ["invoice_sent", "invoice_accepted"]
+
+
+async def test_one_answer_that_accepts_the_invoice_is_one_line_in_the_feed(desk):
+    provider = FakeFiscalService(ACCEPTED)
+    saved, _ = await send(desk, provider)
+    await desk.service(provider).reconcile(desk.owner, None, saved.id)
+    assert events(desk) == ["invoice_accepted"]
 
 
 async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
