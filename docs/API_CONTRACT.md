@@ -3890,7 +3890,9 @@ contacts the service. A file that cannot sign answers 422 with `certificate_pass
 `certificate_format`, `certificate_invalid` or `certificate_expired`. Nothing is sent or
 saved, and the next upload can start at once. When two files are already open, or one of
 the same person, or the file is not read in time, the answer is the same 409, which the
-client may try again at once. The end date that is saved is the one in the file.
+client may try again at once. The end date that is saved is the one in the file. A
+certificate can end at any hour of that day, so it no longer counts on it: a send answers
+`invoice_certificate_required` and an upload answers `certificate_expired`.
 
 A company that is already in the list gets the certificate only when this Business's own
 earlier create for the same tax ID had no clear answer, exactly one company has the tax

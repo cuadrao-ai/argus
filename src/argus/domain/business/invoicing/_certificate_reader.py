@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives.serialization import pkcs12
 
-WRONG_PASSWORD, UNREADABLE, CANNOT_SIGN, EXPIRED = 10, 11, 12, 13
+WRONG_PASSWORD, UNREADABLE, CANNOT_SIGN = 10, 11, 12
 
 
 def main() -> int:
@@ -19,11 +19,8 @@ def main() -> int:
         starts, ends = certificate.not_valid_before_utc, certificate.not_valid_after_utc
     except BaseException as error:  # A zero byte in the password makes it panic.
         return WRONG_PASSWORD if "password" in str(error) else UNREADABLE
-    now = datetime.now(timezone.utc)
-    if now < starts:
+    if datetime.now(timezone.utc) < starts:
         return CANNOT_SIGN
-    if ends < now:
-        return EXPIRED
     print(ends.isoformat())
     return 0
 

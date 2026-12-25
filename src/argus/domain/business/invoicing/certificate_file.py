@@ -18,6 +18,7 @@ from argus.domain.business.ledger import business_day
 from argus.domain.ingestion.documents.rebuilt import capped_command
 
 from . import _certificate_reader as reader
+from .setup import certificate_over
 from .store import InvoiceError
 
 #: The cost of the file itself. A good one takes a small part of it.
@@ -28,7 +29,6 @@ _VERDICTS = {
     reader.WRONG_PASSWORD: "certificate_password",
     reader.UNREADABLE: "certificate_format",
     reader.CANNOT_SIGN: "certificate_invalid",
-    reader.EXPIRED: "certificate_expired",
     -SIGXCPU: "certificate_format",
 }
 #: The files that this server opens at once.
@@ -55,7 +55,13 @@ async def certificate_expiry(file: bytes, password: SecretStr, person: UUID) -> 
         raise InvoiceError("invalid_input", _VERDICTS[code])
     if code:
         raise _try_again(f"exit {code}")
-    return business_day(datetime.fromisoformat(ends))
+    try:
+        last_day = business_day(datetime.fromisoformat(ends))
+    except OverflowError:  # The first hours of the calendar.
+        last_day = date.min
+    if certificate_over(last_day):
+        raise InvoiceError("invalid_input", "certificate_expired")
+    return last_day
 
 
 async def _open(file: bytes, password: bytes) -> tuple[int, str]:
