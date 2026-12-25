@@ -37,7 +37,10 @@ ERROR_CODES = {
     "AP3001": "number_already_used",
     "AP3011": "number_in_progress",
     "AEP2009": "temporary_authority_error",
+    "AEP2018": "certificate_invalid",
 }
+#: Codes that speak of a document which the service already has or sent.
+_DOCUMENT_EXISTS = frozenset({"AP3005", "AP3009", "AP3010"})
 #: Refusals that do not say whether the request was handled.
 _UNSETTLED_STATUS = frozenset({408, 409, 425})
 _SENTENCE_LIMIT = 200
@@ -160,13 +163,16 @@ def _error_codes(raw: bytes) -> list[str]:
 
 
 def provider_error(status: int, raw: bytes) -> FiscalProviderError:
-    """An authority code says that the invoice may have gone past the service.
-    Only the temporary one is known to leave no document."""
+    """A refusal leaves no document. A code that speaks of one, or an authority
+    code that is not known here, says that there may be one."""
     codes = _error_codes(raw)
     refused = (
         400 <= status < 500
         and status not in _UNSETTLED_STATUS
-        and not any(c.startswith("AEP") and c not in ERROR_CODES for c in codes)
+        and not any(
+            c in _DOCUMENT_EXISTS or (c.startswith("AEP") and c not in ERROR_CODES)
+            for c in codes
+        )
     )
     known = next((ERROR_CODES[c] for c in codes if c in ERROR_CODES), None)
     refusal = "not_found" if status == 404 else "provider_refused"
