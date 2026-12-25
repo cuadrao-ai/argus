@@ -3,7 +3,6 @@
 import base64
 import json
 import socket
-from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +25,7 @@ RNC = "000000001"
 NUMBER = "E310000000001"
 DOC = "SYNTHETICDOC1"
 BODY = {"idDoc": {"encf": NUMBER}, "sender": {"rnc": RNC}}
+OURS = {"id": BIZ, "identification": RNC}
 
 
 def answer(**extra):
@@ -152,29 +152,21 @@ async def test_provider_diagnostic_is_bounded_and_never_confuses_http_error_with
 
 
 @pytest.mark.asyncio
-async def test_certificate_has_safe_fields_and_no_email_or_secret_in_result():
+async def test_certificate_leaves_with_safe_fields_and_no_email():
     raw = b"not a real PKCS12"
-    record = {
-        "company": {
-            "id": BIZ,
-            "identification": RNC,
-            "certificate": {"endDate": "2030-01-02"},
-        }
-    }
-    transport = Script((201, record))
-    result = await FiscalProvider(transport).certificate(
+    transport = Script((201, OURS))
+    company_id = await FiscalProvider(transport).certificate(
         None,
         RNC,
         {"name": "Ejemplo", "address": "Prueba"},
         raw,
         SecretStr("fake-private"),
     )
-    assert (result.company_id, result.expires_on) == (BIZ, date(2030, 1, 2))
+    assert company_id == BIZ
     sent = transport.calls[0][2]
     assert sent["type"] == "associated"
     assert sent["certificate"]["content"] == base64.b64encode(raw).decode()
     assert not any("email" in key.lower() for key in sent)
-    assert "fake-private" not in repr(result)
 
 
 @pytest.mark.asyncio
@@ -274,14 +266,45 @@ async def test_a_lookup_that_proves_nothing_is_never_read_as_none(answers, code)
     assert transport.responses == []
 
 
+UNVERIFIED = {
+    "another id": ({**OURS, "id": "OTHER"}, "identity_mismatch"),
+    "another tax ID": ({**OURS, "identification": "000000002"}, "identity_mismatch"),
+    "two companies": ({**OURS, "company": OURS}, "identity_mismatch"),
+    "no company": ({"company": None}, "identity_mismatch"),
+    "sends email": (
+        {**OURS, "notificationByEmail": {"enabled": True}},
+        "provider_delivery_enabled",
+    ),
+}
+
+
 @pytest.mark.asyncio
-async def test_no_certificate_is_sent_if_company_binding_changed():
-    transport = Script((200, {"company": {"id": BIZ, "identification": "000000002"}}))
-    with pytest.raises(FiscalProviderError, match="identity_mismatch"):
+@pytest.mark.parametrize(("company", "code"), UNVERIFIED.values(), ids=UNVERIFIED)
+async def test_no_certificate_leaves_for_a_company_that_is_not_verified(company, code):
+    transport = Script((200, company))
+    with pytest.raises(FiscalProviderError, match=code):
         await FiscalProvider(transport).certificate(
             BIZ, RNC, {}, b"unused", SecretStr("fake")
         )
     assert [(m, b) for m, _, b, _ in transport.calls] == [("GET", None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrapped", [False, True])
+async def test_a_new_certificate_goes_to_the_verified_company(wrapped):
+    """One read before it and none after it."""
+    row = {**OURS, "notificationByEmail": {"enabled": False}}
+    shown = (200, {"company": row} if wrapped else row)
+    transport = Script(shown, shown)
+    company_id = await FiscalProvider(transport).certificate(
+        BIZ, RNC, {}, b"new file", SecretStr("fake")
+    )
+    assert company_id == BIZ
+    company = f"{TEST_ORIGIN}/company/{BIZ}"
+    assert [call[:2] for call in transport.calls] == [
+        ("GET", company),
+        ("PATCH", company),
+    ]
 
 
 def listed(ident, rnc="000000002", **extra):
@@ -517,84 +540,3 @@ async def test_no_email_field_leaves_with_a_certificate_either():
     with pytest.raises(FiscalProviderError, match="payload_disallowed"):
         await FiscalProvider(transport)._json("POST", "/company", {"replyEmail": "x"})
     assert not transport.calls
-
-
-@pytest.mark.asyncio
-async def test_rotation_cannot_use_a_company_with_provider_delivery_enabled():
-    transport = Script(
-        (
-            200,
-            {
-                "company": {
-                    "id": BIZ,
-                    "identification": RNC,
-                    "notificationByEmail": {"enabled": True},
-                }
-            },
-        )
-    )
-    with pytest.raises(FiscalProviderError, match="provider_delivery_enabled"):
-        await FiscalProvider(transport).certificate(
-            BIZ, RNC, {}, b"unused", SecretStr("test")
-        )
-    assert len(transport.calls) == 1
-
-
-def company_record():
-    return {
-        "id": BIZ,
-        "identification": RNC,
-        "certificate": {
-            "endDate": "2030-01-02 15:36:00",
-            "content": "fake-private-certificate",
-        },
-        "notificationByEmail": {"enabled": False},
-    }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("wrapped", [False, True])
-async def test_read_company_returns_only_verified_company_id_and_certificate_expiry(
-    wrapped,
-):
-    record = company_record()
-    script = Script((200, {"company": record} if wrapped else record))
-    result = await FiscalProvider(script).company(BIZ, RNC)
-    assert (result.company_id, result.expires_on) == (BIZ, date(2030, 1, 2))
-    assert not hasattr(result, "certificate")
-    assert script.calls[0][0] == "GET"
-    assert script.calls[0][1].endswith("/company/" + BIZ)
-    assert script.calls[0][2] is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("override", "error"),
-    [
-        ({"id": "OTHER"}, "identity_mismatch"),
-        ({"identification": "000000002"}, "identity_mismatch"),
-        ({"notificationByEmail": {"enabled": True}}, "provider_delivery_enabled"),
-        ({"certificate": {}}, "certificate_expiry_unavailable"),
-    ],
-)
-async def test_read_company_refuses_unverified_binding_or_configuration(override, error):
-    script = Script((200, {**company_record(), **override}))
-    with pytest.raises(FiscalProviderError, match=error):
-        await FiscalProvider(script).company(BIZ, RNC)
-
-
-@pytest.mark.asyncio
-async def test_rotation_accepts_verified_direct_company_and_response():
-    script = Script((200, company_record()), (200, company_record()))
-    result = await FiscalProvider(script).certificate(
-        BIZ, RNC, {}, b"not a real cert", SecretStr("fake")
-    )
-    assert (result.company_id, result.expires_on) == (BIZ, date(2030, 1, 2))
-    assert [call[0] for call in script.calls] == ["GET", "PATCH"]
-
-
-@pytest.mark.asyncio
-async def test_company_mixed_identity_shapes_are_refused():
-    response = {**company_record(), "company": {"id": "OTHER", "identification": RNC}}
-    with pytest.raises(FiscalProviderError, match="identity_mismatch"):
-        await FiscalProvider(Script((200, response))).company(BIZ, RNC)

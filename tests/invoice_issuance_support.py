@@ -102,6 +102,13 @@ def traces() -> Iterator[list[str]]:
     logger.remove(sink)
 
 
+class Untouched:
+    """Fails the test when anything reads it."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"read {name}")
+
+
 class FakeFiscalService:
     """Answers each send from a script: a document state, or an error to raise."""
 
@@ -177,7 +184,8 @@ class FakeFiscalService:
 
 
 class FakeCertificateService:
-    """Lists the ``known`` companies, and answers each upload with ``answer``."""
+    """Lists the ``known`` companies, and answers each upload with ``answer``, the
+    company that got the certificate or an error to raise."""
 
     def __init__(self, answer, known: tuple[str, ...] | Exception = ()) -> None:
         self.answer, self.known = answer, known
@@ -193,7 +201,7 @@ class FakeCertificateService:
 
     async def certificate(self, company_id, issuer, company, content, password):
         self.received.append((company_id, issuer, company, content))
-        assert password.get_secret_value() == "synthetic-pass"
+        assert password == PASSWORD
         if self.before_answer is not None:
             await self.before_answer()
         if isinstance(self.answer, Exception):

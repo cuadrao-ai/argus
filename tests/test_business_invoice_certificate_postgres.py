@@ -4,24 +4,23 @@ service's list, and takes one from it only to finish its own create."""
 from __future__ import annotations
 
 import asyncio
-from datetime import date, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 import pytest
 from argus.domain.business.invoicing import certificate
-from argus.domain.business.invoicing.provider_client import (
-    CertificateResult,
-    FiscalProviderError,
-)
+from argus.domain.business.invoicing.provider_client import FiscalProviderError
 from argus.domain.business.invoicing.store import InvoiceError
-from pydantic import SecretStr
+from argus.domain.business.ledger import today
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
 from tests.invoice_issuance_support import (
     FIRST,
+    PASSWORD,
     FakeCertificateService,
     FakeFiscalService,
+    certificate_file,
 )
 from tests.test_business_spaces_migration_postgres import owned_space
 
@@ -32,8 +31,9 @@ pytestmark = [
     pytest.mark.asyncio,
 ]
 
-KNOWN = CertificateResult("company-known", date(2030, 1, 2))
-MADE = CertificateResult("company-made", date(2031, 1, 2))
+KNOWN, MADE = "company-known", "company-made"
+LAST_DAY = today() + timedelta(days=90)
+FILE = certificate_file(LAST_DAY)
 UNSURE = FiscalProviderError("transport_uncertain")
 WRONG_PASSWORD = FiscalProviderError("certificate_password", no_document=True)
 LINK_BY_HAND = "invoice_company_link_required"
@@ -41,12 +41,7 @@ LINK_BY_HAND = "invoice_company_link_required"
 
 async def upload(desk, service, person=None):
     return await certificate.forward_certificate(
-        desk.pool,
-        person or desk.owner,
-        None,
-        service,
-        b"synthetic file",
-        SecretStr("synthetic-pass"),
+        desk.pool, person or desk.owner, None, service, FILE, PASSWORD
     )
 
 
@@ -74,7 +69,7 @@ def running(desk) -> bool:
 
 @pytest.fixture
 def lists_known():
-    return FakeCertificateService(KNOWN, known=(KNOWN.company_id,))
+    return FakeCertificateService(KNOWN, known=(KNOWN,))
 
 
 async def test_our_unfinished_create_gets_its_company_and_the_new_certificate(
@@ -83,10 +78,10 @@ async def test_our_unfinished_create_gets_its_company_and_the_new_certificate(
     desk.without_certificate()
     desk.hold_certificate(-1, created_for=desk.issuer)
     saved = await upload(desk, lists_known)
-    assert saved.expires_on == KNOWN.expires_on
+    assert saved.expires_on == LAST_DAY
     assert lists_known.lookups == [desk.issuer]
-    assert companies_sent(lists_known) == [KNOWN.company_id]
-    assert setup(desk, "company_id") == KNOWN.company_id
+    assert companies_sent(lists_known) == [KNOWN]
+    assert setup(desk, "company_id") == KNOWN
     assert (running(desk), setup(desk, "certificate_create_rnc")) == (False, None)
 
 
@@ -120,7 +115,7 @@ async def test_the_company_of_a_closed_business_is_never_taken(
             "insert into public.business_invoice_setup"
             "(space_id,company_id,certificate_rnc,certificate_expires_on)"
             " values(%s,%s,%s,%s)",
-            (closed, KNOWN.company_id, desk.issuer, KNOWN.expires_on),
+            (closed, KNOWN, desk.issuer, LAST_DAY),
         )
         db.execute(
             "update public.spaces set closed_at=clock_timestamp() where id=%s", (closed,)
@@ -163,7 +158,7 @@ async def test_the_create_is_noted_before_it_goes_out(desk):
     await upload(desk, service)
     assert noted == [(desk.issuer, True)]
     assert (service.lookups, companies_sent(service)) == ([desk.issuer], [None])
-    assert setup(desk, "company_id") == MADE.company_id
+    assert setup(desk, "company_id") == MADE
     assert (running(desk), setup(desk, "certificate_create_rnc")) == (False, None)
 
 
@@ -174,7 +169,7 @@ async def test_an_unsure_create_waits_and_then_finds_its_company(desk, lists_kno
     assert lists_known.lookups == []
     desk.hold_certificate(-1, created_for=setup(desk, "certificate_create_rnc"))
     await upload(desk, lists_known)
-    assert companies_sent(lists_known) == [KNOWN.company_id]
+    assert companies_sent(lists_known) == [KNOWN]
 
 
 @pytest.mark.parametrize("earlier_unsure_create", [False, True])
@@ -198,11 +193,11 @@ async def test_a_wrong_file_for_our_own_company_can_be_corrected_at_once(
 ):
     desk.without_certificate()
     desk.hold_certificate(-1, created_for=desk.issuer)
-    wrong = FakeCertificateService(WRONG_PASSWORD, known=(KNOWN.company_id,))
+    wrong = FakeCertificateService(WRONG_PASSWORD, known=(KNOWN,))
     await refused(desk, wrong, "certificate_password")
     assert (setup(desk, "company_id"), running(desk)) == (None, False)
     await upload(desk, lists_known)
-    assert setup(desk, "company_id") == KNOWN.company_id
+    assert setup(desk, "company_id") == KNOWN
 
 
 @pytest.mark.parametrize("code", ["service_unreachable", "lookup_incomplete"])
@@ -216,7 +211,7 @@ async def test_a_failed_read_sends_nothing_and_the_next_try_reads_again(
     assert refusal.result.outcome == "stale_version"
     assert failing.received == []
     await upload(desk, lists_known)
-    assert companies_sent(lists_known) == [KNOWN.company_id]
+    assert companies_sent(lists_known) == [KNOWN]
 
 
 async def test_a_read_that_takes_too_long_counts_as_failed(desk, monkeypatch):
@@ -250,7 +245,7 @@ async def test_two_people_at_once_make_one_company(desk, earlier_unsure_create):
     codes = sorted(getattr(result, "code", "saved") for result in results)
     assert codes == ["invoice_certificate_pending"] * 5 + ["saved"]
     assert (service.lookups, companies_sent(service)) == ([desk.issuer], [None])
-    assert setup(desk, "company_id") == MADE.company_id
+    assert setup(desk, "company_id") == MADE
 
 
 async def test_an_upload_that_gave_way_cannot_save_its_late_answer(desk, lists_known):
@@ -263,7 +258,7 @@ async def test_an_upload_that_gave_way_cannot_save_its_late_answer(desk, lists_k
 
     slow.before_answer = meanwhile
     await refused(desk, slow, "invoice_certificate_pending")
-    assert setup(desk, "company_id") == KNOWN.company_id
+    assert setup(desk, "company_id") == KNOWN
 
 
 @pytest.mark.parametrize("during", ["the list read", "the create"])
@@ -307,7 +302,7 @@ async def test_a_new_tax_id_needs_its_own_company_and_never_sends_with_the_old_o
     assert (service.lookups, companies_sent(service)) == ([new], [None])
     await desk.service(provider).issue(desk.owner, None, second.id, desk.reviewed(second))
     after = desk.latest(second)
-    assert (after["company_id"], after["issuer"]) == (MADE.company_id, new)
+    assert (after["company_id"], after["issuer"]) == (MADE, new)
     assert after["number"] == FIRST["E32"]
 
     provider.settle(processing="FINISHED", legal="ACCEPTED", sequence_consumed=True)
