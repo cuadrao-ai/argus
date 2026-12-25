@@ -118,59 +118,66 @@ def priced_lines(data: InvoiceDraft) -> list[PricedLine]:
         return []
     lines: list[PricedLine] = []
     bases: dict[Decimal, Decimal] = {}
+    taxes: dict[Decimal, Decimal] = {}
     for item in data.items:
-        base = line_base(item)
-        if base is None:
+        line = line_base(item)
+        if line is None:
             continue
-        subtotal, discount = base
+        subtotal, discount = line
         rate = decimal_input(item.tax)
-        before = bases.get(rate, Decimal(0))
-        bases[rate] = before + subtotal - discount
-        tax = rate_tax(bases[rate], rate) - rate_tax(before, rate)
-        lines.append(PricedLine(item.id, subtotal, discount, rate, tax))
+        before = taxes.get(rate, Decimal(0))
+        bases[rate] = bases.get(rate, Decimal(0)) + subtotal - discount
+        taxes[rate] = rate_tax(bases[rate], rate)
+        lines.append(PricedLine(item.id, subtotal, discount, rate, taxes[rate] - before))
     return lines
 
 
-def draft_amounts(data: InvoiceDraft) -> InvoiceDraftAmounts:
-    """The totals of a draft and of its lines, also while a line has a rate or
-    treatment that cannot be sent. No totals while a line has no amount."""
-
-    lines = priced_lines(data)
-    totals = None
-    if lines and len(lines) == len(data.items):
-        discount = sum((line.discount for line in lines), Decimal(0))
-        net = sum((line.net for line in lines), Decimal(0))
-        tax = sum((line.tax for line in lines), Decimal(0))
-        totals = InvoiceAmounts(
-            subtotal=money(net + discount),
-            discount=money(discount),
-            tax=money(tax),
-            total=money(net + tax),
-        )
-    return InvoiceDraftAmounts(
-        amounts=totals,
-        line_amounts=tuple(
-            InvoiceLineAmounts(
-                id=line.id, net=money(line.net), total=money(line.net + line.tax)
-            )
-            for line in lines
-        ),
+def _totals(data: InvoiceDraft, priced: list[PricedLine]) -> InvoiceAmounts | None:
+    if not priced or len(priced) < len(data.items):
+        return None
+    discount = sum((line.discount for line in priced), Decimal(0))
+    net = sum((line.net for line in priced), Decimal(0))
+    tax = sum((line.tax for line in priced), Decimal(0))
+    return InvoiceAmounts(
+        subtotal=money(net + discount),
+        discount=money(discount),
+        tax=money(tax),
+        total=money(net + tax),
     )
 
 
 def invoice_amounts(data: InvoiceDraft) -> InvoiceAmounts | None:
-    return draft_amounts(data).amounts
+    """The totals of a draft, also while a line has a rate or treatment that
+    cannot be sent. None while a line has no amount."""
+
+    return _totals(data, priced_lines(data))
+
+
+def draft_amounts(data: InvoiceDraft) -> InvoiceDraftAmounts:
+    """The totals of a draft, and the amounts of each line that has one."""
+
+    priced = priced_lines(data)
+    return InvoiceDraftAmounts(
+        amounts=_totals(data, priced),
+        line_amounts=tuple(
+            InvoiceLineAmounts(
+                id=line.id, net=money(line.net), total=money(line.net + line.tax)
+            )
+            for line in priced
+        ),
+    )
 
 
 def calculate_invoice(data: InvoiceDraft) -> InvoiceCalculation | None:
     """None while a line has no amount, or a rate or treatment that cannot be sent."""
 
-    amounts = invoice_amounts(data)
+    priced = priced_lines(data)
+    amounts = _totals(data, priced)
     if amounts is None:
         return None
     lines: list[CalculatedLine] = []
     bases: dict[tuple[int, Decimal], Decimal] = {}
-    for item, line in zip(data.items, priced_lines(data), strict=True):
+    for item, line in zip(data.items, priced, strict=True):
         code = indicator(item)
         if code is None:
             return None
