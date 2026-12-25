@@ -8,6 +8,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from argus.domain.business.contracts.invoice_issuance import AuthorityReason
 from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 
 from ._provider_wire import FiscalProviderError, read_json
@@ -39,6 +40,7 @@ ERROR_CODES = {
 }
 #: Refusals that do not say whether the request was handled.
 _UNSETTLED_STATUS = frozenset({408, 409, 425})
+_SENTENCE_LIMIT = 200
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class ProviderDocument:
     signed_at: datetime | None = None
     qr_url: str | None = field(default=None, repr=False)
     reason_codes: tuple[str, ...] = ()
+    authority_reason: AuthorityReason | None = field(default=None, repr=False)
     xml_url: str | None = field(default=None, repr=False)
     pdf_url: str | None = field(default=None, repr=False)
 
@@ -186,6 +189,21 @@ def safe_code(value: Any) -> str | None:
     return None
 
 
+def _sentence(value: Any) -> str:
+    """Text of the authority as one bounded line that can be stored and shown."""
+    words = value.split() if isinstance(value, str) else []
+    line = "".join(char for char in " ".join(words) if char.isprintable())
+    return line if len(line) <= _SENTENCE_LIMIT else line[: _SENTENCE_LIMIT - 1] + "…"
+
+
+def _authority_reasons(entries: Any) -> list[AuthorityReason]:
+    return [
+        AuthorityReason(code=code, message=_sentence(entry.get("valor")))
+        for entry in (entries[:16] if isinstance(entries, list) else [])
+        if isinstance(entry, dict) and (code := safe_code(entry.get("codigo")))
+    ]
+
+
 def parse_document(
     obj: Any,
     company_id: str,
@@ -235,16 +253,8 @@ def parse_document(
             raise FiscalProviderError("invalid_provider_response") from None
     response = obj.get("governmentResponse")
     government = response if isinstance(response, dict) else {}
-    entries = government.get("value", [])
-    codes = (
-        [
-            safe_code(entry.get("codigo"))
-            for entry in entries[:16]
-            if isinstance(entry, dict)
-        ]
-        if isinstance(entries, list)
-        else []
-    )
+    reasons = _authority_reasons(government.get("value"))
+    codes = [reason.code for reason in reasons]
     codes.append(safe_code(government.get("code")))
     if isinstance(obj.get("error"), dict):
         codes.append(safe_code(obj["error"].get("code")))
@@ -274,6 +284,7 @@ def parse_document(
         signed or None,
         qr.url if qr else None,
         tuple(dict.fromkeys(c for c in codes if c)),
+        reasons[0] if reasons else None,
         link("xml"),
         link("pdf"),
     )

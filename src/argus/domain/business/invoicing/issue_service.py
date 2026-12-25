@@ -221,6 +221,7 @@ class IssueService:
                 "processing": doc.processing,
                 "sequence_consumed": doc.sequence_consumed,
                 "reasons": doc.reason_codes,
+                "authority": doc.authority_reason and doc.authority_reason.model_dump(),
             },
             diagnostic=doc.reason_codes[0] if doc.reason_codes else None,
             verification=_verification(doc),

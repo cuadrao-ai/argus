@@ -111,11 +111,20 @@ class InvoiceAttempt(Contract):
     diagnostic: str | None = None
 
 
+class AuthorityReason(Contract):
+    """The code of a decision and its sentence, as the authority wrote them."""
+
+    code: str
+    message: str
+
+
 class InvoiceIssuance(InvoiceAttempt):
     """The latest attempt, with the printed copy of what was sent."""
 
     representation: InvoiceRepresentation
     artifacts_ready: bool = False
+    #: Only of a rejection, or of an acceptance with observations.
+    authority_reason: AuthorityReason | None = None
 
 
 class InvoiceSetupWrite(Contract):

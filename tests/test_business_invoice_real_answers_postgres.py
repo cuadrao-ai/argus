@@ -14,7 +14,7 @@ from argus.domain.business.invoicing.provider_client import (
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
-from tests.fiscal_wire_support import Document, FiscalWire
+from tests.fiscal_wire_support import DECISIONS, Document, FiscalWire
 from tests.invoice_issuance_support import (
     invoice_draft,
     large_draft,
@@ -137,6 +137,41 @@ async def test_only_the_decision_says_whether_the_number_was_used(
         assert desk.latest(saved)["sequence_consumed"] is False
         await service.issue(desk.owner, None, saved.id, desk.reviewed(saved))
         assert int(desk.latest(saved)["number"][3:]) == int(row["number"][3:]) + 1
+
+
+@pytest.mark.parametrize(
+    ("legal", "status", "code"),
+    [
+        ("REJECTED", "FINISHED", 145),
+        ("ACCEPTED_WITH_OBSERVATIONS", "FINISHED", 1385),
+        ("REJECTED", "WAITING_RESPONSE", None),
+        ("ACCEPTED", "FINISHED", None),
+        (None, "TO_SEND", None),
+    ],
+)
+async def test_the_invoice_shows_the_reason_that_the_authority_gave(
+    desk, traces, legal, status, code
+):
+    """Its own words, only once it has decided, and never in our log."""
+    wire = FiscalWire()
+    saved, _ = await issued(desk, wire, invoice_draft("E31"))
+    if legal != "REJECTED":
+        # An earlier rejection that was still open is not the decision.
+        wire.decide("REJECTED", "WAITING_RESPONSE")
+        await read_again(desk, wire, saved)
+    wire.decide(legal, status)
+    await read_again(desk, wire, saved)
+    if code == 145:
+        # What the service says after the end changes nothing.
+        wire.decide("ACCEPTED_WITH_OBSERVATIONS")
+        await desk.service(FiscalProvider(wire)).callback(wire.sent[0].notice())
+    shown = desk.store.invoice(desk.owner, None, saved.id).issuance.authority_reason
+    if code is None:
+        assert shown is None
+    else:
+        (given,) = DECISIONS[legal]["value"]
+        assert (shown.code, shown.message) == (str(code), given["valor"])
+        assert not any(given["valor"] in line for line in traces)
 
 
 async def test_a_read_that_failed_leaves_its_code(desk, traces):

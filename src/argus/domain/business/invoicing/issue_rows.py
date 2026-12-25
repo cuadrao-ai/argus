@@ -15,7 +15,11 @@ IssueRow = dict[str, Any]
 
 ISSUE = """
 select i.*,
- exists(select 1 from public.business_invoice_archive a where a.issue_id=i.id) as artifacts_ready
+ exists(select 1 from public.business_invoice_archive a where a.issue_id=i.id) as artifacts_ready,
+ case when i.state in ('rejected','accepted_conditional') then
+  (select e.evidence->'authority' from public.business_invoice_issue_observations e
+    where e.issue_id=i.id and e.evidence->'authority'->>'code'=i.diagnostic
+    order by e.observed_at desc limit 1) end as authority_reason
 from public.business_invoice_issues i
 """
 #: The last attempt ``f`` of invoice ``i``, one index lookup for each invoice.
@@ -43,4 +47,5 @@ def issuance_view(row: IssueRow) -> InvoiceIssuance:
         diagnostic=row["diagnostic"],
         representation=row["representation"],
         artifacts_ready=row["artifacts_ready"],
+        authority_reason=row["authority_reason"],
     )

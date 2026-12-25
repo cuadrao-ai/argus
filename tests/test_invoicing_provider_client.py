@@ -105,6 +105,41 @@ async def test_stamp_url_must_match_issuer_number_and_public_host():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("entries", "reason"),
+    [
+        (
+            [{"codigo": 145, "valor": " El RNC\n no es   válido. "}],
+            ("145", "El RNC no es válido."),
+        ),
+        (
+            [{"codigo": 145, "valor": "uno"}, {"codigo": 2, "valor": "dos"}],
+            ("145", "uno"),
+        ),
+        (
+            [{"codigo": "<b>", "valor": "uno"}, {"codigo": 2, "valor": "dos"}],
+            ("2", "dos"),
+        ),
+        ([{"codigo": 145, "valor": "a\x00b\ud800c"}], ("145", "abc")),
+        ([{"codigo": 145, "valor": "x" * 200}], ("145", "x" * 200)),
+        ([{"codigo": 145, "valor": "x" * 201}], ("145", "x" * 199 + "…")),
+        ([{"codigo": 145, "valor": {"text": "uno"}}], ("145", "")),
+        ([{"codigo": 145}], ("145", "")),
+        ([{"valor": "sin código"}], None),
+        (["145"], None),
+        ({"codigo": 145, "valor": "uno"}, None),
+        ([], None),
+    ],
+)
+async def test_the_reason_of_the_authority_is_its_first_coded_sentence(entries, reason):
+    transport = Script((200, answer(governmentResponse={"value": entries, "code": 2})))
+    doc = await FiscalProvider(transport).get(BIZ, RNC, "E31", NUMBER, DOC)
+    given = doc.authority_reason
+    assert (given and (given.code, given.message)) == reason
+    assert "uno" not in repr(doc)
+
+
+@pytest.mark.asyncio
 async def test_provider_diagnostic_is_bounded_and_never_confuses_http_error_with_legal_status():
     transport = Script(
         (400, {"errors": [{"code": "AEP2009", "message": "private info"}]})
