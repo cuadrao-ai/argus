@@ -60,14 +60,17 @@ async def certificate_expiry(file: bytes, password: SecretStr, person: UUID) -> 
 
 async def _open(file: bytes, password: bytes) -> tuple[int, str]:
     """How the process ended, and what it printed."""
-    process = await asyncio.create_subprocess_exec(
-        *capped_command([sys.executable, "-I", reader.__file__], CPU_SECONDS),
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        # The library can print the password here.
-        stderr=asyncio.subprocess.DEVNULL,
-        env={"LC_ALL": "C"},
-    )
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *capped_command([sys.executable, "-I", reader.__file__], CPU_SECONDS),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            # The library can print the password here.
+            stderr=asyncio.subprocess.DEVNULL,
+            env={"LC_ALL": "C"},
+        )
+    except OSError as error:
+        raise _try_again(f"no process: {error.strerror}") from None
     try:
         printed, _ = await asyncio.wait_for(
             process.communicate(len(password).to_bytes(2, "big") + password + file),
