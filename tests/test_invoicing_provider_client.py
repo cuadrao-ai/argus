@@ -221,19 +221,15 @@ async def test_provider_signing_clock_not_machine_timezone(raw, iso):
     assert doc.signed_at.isoformat() == iso
 
 
+OFF = {"id": "OFF", "documentNumber": "E310000000003"}
+
+
 @pytest.mark.asyncio
-async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
-    other = {
-        "id": "OTHER",
-        "companyIdentification": "000000003",
-        "documentNumber": NUMBER,
-    }
-    off_num = {"id": "OFF", "documentNumber": "E310000000003"}
-    first = [other, answer()] + [off_num] * 23
+async def test_find_asks_the_company_once_and_confirms_every_candidate_there():
+    rows = [answer(), OFF, answer(id="LAST"), answer(), *[OFF] * 95]
     transport = Script(
-        (200, {"documents": first}),
+        (200, {"documents": rows}),
         (200, answer(legalStatus="REJECTED")),
-        (200, {"documents": [answer(id="LAST")]}),
         (200, answer(id="LAST")),
     )
     docs = await FiscalProvider(transport).find(BIZ, RNC, "E31", NUMBER)
@@ -241,42 +237,41 @@ async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
         (DOC, "REJECTED"),
         ("LAST", "ACCEPTED"),
     ]
-    assert [url.split("?")[-1] for _, url, _, _ in transport.calls[::2]] == [
-        f"documentNumber={NUMBER}&limit=25&page=1",
-        f"documentNumber={NUMBER}&limit=25&page=2",
+    documents = TEST_ORIGIN + "/fiscal-invoices"
+    assert [(method, url) for method, url, _, _ in transport.calls] == [
+        (
+            "GET",
+            f"{documents}/idCompany/{BIZ}?documentNumber={NUMBER}&limit=100&page=1",
+        ),
+        ("GET", f"{documents}/{DOC}/idCompany/{BIZ}"),
+        ("GET", f"{documents}/LAST/idCompany/{BIZ}"),
     ]
-    assert all("/idCompany/" + BIZ in call[1] for call in transport.calls[1::2])
+
+
+LISTED = (200, {"documents": [answer()]})
+NO_ANSWER = {
+    "unknown shape": ([(200, {"data": []})], "invalid_provider_response"),
+    "bare list": ([(200, [])], "invalid_provider_response"),
+    "no row": ([(200, {"documents": [None]})], "invalid_provider_response"),
+    "no id": ([(200, {"documents": [answer(id=None)]})], "invalid_provider_id"),
+    "a full page": ([(200, {"documents": [OFF] * 100})], "lookup_incomplete"),
+    "no such company": ([(404, {"code": "AP1002"})], "not_found"),
+    "a listed document that is gone": ([LISTED, (404, {})], "not_found"),
+    "a read that failed": ([LISTED, (503, {})], "transport_uncertain"),
+    "another issuer": (
+        [LISTED, (200, answer(companyIdentification="000000003"))],
+        "identity_mismatch",
+    ),
+}
 
 
 @pytest.mark.asyncio
-async def test_find_passes_over_a_document_of_another_company():
-    unnamed = {"id": "OTHER", "documentNumber": NUMBER}
-    listed = (200, {"documents": [unnamed, answer()]})
-    docs = await FiscalProvider(Script(listed, (404, {}), (200, answer()))).find(
-        BIZ, RNC, "E31", NUMBER
-    )
-    assert [doc.document_id for doc in docs] == [DOC]
-    with pytest.raises(FiscalProviderError, match="transport_uncertain"):
-        await FiscalProvider(Script(listed, (503, {}))).find(BIZ, RNC, "E31", NUMBER)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("answers", "code"),
-    [
-        ([{"unknown_shape": []}], "invalid_provider_response"),
-        ([{"data": []}], "invalid_provider_response"),
-        ([[]], "invalid_provider_response"),
-        ([{"documents": [None]}], "invalid_provider_response"),
-        ([{"documents": [answer()] * 26}], "invalid_provider_response"),
-        ([{"documents": [{"id": "OFF"}] * 25}] * 2, "lookup_incomplete"),
-    ],
-    ids=["unknown", "data", "bare list", "no row", "too many", "the same page twice"],
-)
-async def test_an_incomplete_lookup_is_never_read_as_none(answers, code):
-    transport = Script(*((200, obj) for obj in answers))
+@pytest.mark.parametrize(("answers", "code"), NO_ANSWER.values(), ids=NO_ANSWER)
+async def test_a_lookup_that_proves_nothing_is_never_read_as_none(answers, code):
+    transport = Script(*answers)
     with pytest.raises(FiscalProviderError, match=code):
         await FiscalProvider(transport).find(BIZ, RNC, "E31", NUMBER)
+    assert transport.responses == []
 
 
 @pytest.mark.asyncio
