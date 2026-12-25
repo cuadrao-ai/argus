@@ -212,8 +212,7 @@ async def test_a_password_that_the_library_cannot_take_is_refused_in_silence(cap
     assert not capfd.readouterr().err
 
 
-async def test_a_hostile_file_is_stopped_while_the_server_goes_on(monkeypatch, children):
-    monkeypatch.setattr(certificate_file, "CPU_SECONDS", 1)
+async def test_a_hostile_file_is_stopped_while_the_server_goes_on(children):
     opening, turns = asyncio.create_task(expiry(HOSTILE)), 0
     while not opening.done():
         await asyncio.sleep(0.01)

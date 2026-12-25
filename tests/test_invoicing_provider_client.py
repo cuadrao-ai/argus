@@ -310,6 +310,28 @@ async def test_no_certificate_leaves_for_a_company_that_is_not_verified(company,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("company", "code"), UNVERIFIED.values(), ids=UNVERIFIED)
+async def test_an_upload_counts_only_when_its_own_answer_shows_our_company(company, code):
+    """The read before it showed the right one."""
+    transport = Script((200, OURS), (200, company))
+    with pytest.raises(FiscalProviderError, match=code):
+        await FiscalProvider(transport).certificate(
+            BIZ, RNC, {}, b"unused", SecretStr("fake")
+        )
+    assert [call[0] for call in transport.calls] == ["GET", "PATCH"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrong", ["another tax ID", "sends email"])
+async def test_a_new_company_counts_only_when_its_answer_shows_our_tax_id(wrong):
+    company, code = UNVERIFIED[wrong]
+    with pytest.raises(FiscalProviderError, match=code):
+        await FiscalProvider(Script((201, company))).certificate(
+            None, RNC, {}, b"unused", SecretStr("fake")
+        )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("wrapped", [False, True])
 async def test_a_new_certificate_goes_to_the_verified_company(wrapped):
     """One read before it and none after it."""
