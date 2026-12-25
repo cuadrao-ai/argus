@@ -19,6 +19,7 @@ from psycopg_pool import ConnectionPool
 from tests import test_financial_accounts_postgres as shared
 
 NOW = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+POSTGRES_ONLY = pytest.mark.parametrize("queue", ["postgres"], indirect=True)
 
 
 class Queue:
@@ -185,9 +186,8 @@ def test_capture_replay_does_not_change_the_person(queue: Queue) -> None:
     assert queue.pull(2) == a2
 
 
+@POSTGRES_ONLY
 def test_a_locked_head_cannot_hide_other_ready_files(queue: Queue) -> None:
-    if queue.pool is None:
-        pytest.skip("Postgres row locks")
     from concurrent.futures import ThreadPoolExecutor
 
     a = queue.people[0]
@@ -203,11 +203,10 @@ def test_a_locked_head_cannot_hide_other_ready_files(queue: Queue) -> None:
     assert queue.pull(1) == head
 
 
+@POSTGRES_ONLY
 def test_an_erased_person_does_not_block_other_turns_and_leaves_no_identity(
     queue: Queue,
 ) -> None:
-    if queue.pool is None:
-        pytest.skip("Postgres foreign keys")
     from concurrent.futures import ThreadPoolExecutor
 
     sender, custodian, other = queue.people[:3]
@@ -263,17 +262,18 @@ def test_a_person_shares_one_turn_across_custodians_including_live_leases(
     assert queue.pull(2) == same_person
 
 
+@POSTGRES_ONLY
 def test_real_account_delete_erases_turn_without_losing_retained_receipts(queue: Queue) -> None:
     import os
 
-    if queue.pool is None or not all(
+    if not all(
         os.getenv(key) for key in (
             "ARGUS_LOCAL_SUPABASE_URL",
             "ARGUS_LOCAL_SUPABASE_ANON_KEY",
             "ARGUS_LOCAL_SUPABASE_SERVICE_ROLE_KEY",
         )
     ):
-        pytest.skip("Disposable PostgreSQL and local Auth required")
+        pytest.skip("Local Auth required")
 
     from argus.domain.account_deletion.auth_admin import SupabaseAuthAdmin
     from argus.domain.account_deletion.connections import DeletionConnections
