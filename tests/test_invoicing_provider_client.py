@@ -496,8 +496,9 @@ def test_only_a_known_refusal_says_that_no_document_exists(
     assert str(error) == code
 
 
-#: What each code of the service's public list does to a send: our own code for it,
-#: and whether nothing was surely made. That list has no AEP2018: an answer had it.
+#: What the public codes of the service do to a send: our own code for each, and
+#: whether nothing was surely made. The codes for the shape of a field and for the
+#: certification test are left out. No public list has AEP2018: an answer had it.
 PUBLIC_CODES = [
     (400, "AP1001 AP1007 AEP2018", "certificate_invalid", True),
     (400, "AP1003", "certificate_required", True),
