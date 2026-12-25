@@ -55,7 +55,7 @@ export type ConnectedInvoiceEditor = {
   adopted: number;
   /** Step 4 shows exactly while the review is not `idle`: the screen around the editor owns it. */
   review: ReviewView; canManage: boolean;
-  onReview: (invoice: InvoicePreview, options: { newCustomer: boolean }) => void; onLeaveReview: () => void; onPress: () => void; onIssue: () => void; onCheck: () => void; onBusiness: () => void;
+  onReview: (invoice: InvoicePreview, options: { newCustomer: boolean }) => void; onLeaveReview: () => void; onPress: () => void; onIssue: (byPointer: boolean) => void; onCheck: () => void; onBusiness: () => void;
 };
 
 export default function InvoiceEditor({ initial, business, customers, onAddCustomer, onSave, onClose, connection }: { connection?: ConnectedInvoiceEditor; initial: InvoicePreview; business: string; customers: BusinessCustomer[]; onAddCustomer: (customer: BusinessCustomer) => void; onSave: (invoice: InvoicePreview, options?: { newCustomer: boolean }) => void; onClose: () => void }) {

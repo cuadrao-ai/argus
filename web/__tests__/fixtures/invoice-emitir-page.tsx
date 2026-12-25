@@ -106,11 +106,12 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
   const buttons = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter(node => node.textContent?.trim() === text);
   const click = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => found.click()); await settle(); };
   const press = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); }); };
+  const release = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); }); await settle(); };
   const fill = async (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement>(selector); assert.ok(input, `missing field ${selector}`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); };
   const panel = () => document.querySelector('[data-testid="side-drawer"]');
   const pass = async (seconds: number) => { await act(async () => { if (time) time.pass(seconds); else await new Promise(resolve => setTimeout(resolve, seconds * 1000)); }); await settle(); };
   return {
-    act, settle, click, press, fill, buttons, server, calls, reloads, opened, files, pass,
+    act, settle, click, press, release, fill, buttons, server, calls, reloads, opened, files, pass,
     leave: () => act(async () => root.unmount()),
     off: (text: string) => buttons(text).map(button => button.disabled || button.getAttribute("aria-disabled") === "true"),
     emitir: async (text = "Emitir factura") => { await pass(0.6); await click(text); },

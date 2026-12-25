@@ -6,7 +6,7 @@ import { referenceCode } from "@/lib/failure-screen";
 import { refusalOf, type Refusal } from "./invoice-words";
 import { systemClock, type Clock } from "./use-invoice-reads";
 
-/** How long Emitir shows before a tap on it counts, so a tap meant for the button that was in its place sends nothing. A press on it before that starts the wait again, so someone who keeps clicking there sends nothing. */
+/** How long Emitir shows before a tap on it counts, so a tap meant for the button that was in its place sends nothing. A press on it before that starts the wait again, so someone who keeps clicking there sends nothing. The click of such a press never counts, however late the person lets go. */
 const SHOWN_MS = 600;
 /** After a tap with no answer the server can still be recording the send, so the screen reads this much later. */
 const UNANSWERED_MS = 3000;
@@ -40,7 +40,7 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
   const [view, setView] = useState<ReviewView>({ kind: "idle" }), [tapUnanswered, setTapUnanswered] = useState(false), [presses, setPresses] = useState(0);
   // The reasons of the last review stay on their fields after the person leaves Revisar to fix them.
   const [fieldErrors, setFieldErrors] = useState(NONE);
-  const shown = useRef(view), live = useRef(calls), run = useRef<AbortController | null>(null);
+  const shown = useRef(view), live = useRef(calls), run = useRef<AbortController | null>(null), pressedWhileOff = useRef(false);
   // `resaved`: who found the totals old, while the same data is saved once more.
   const asked = useRef<Reviewed | null>(null), target = useRef<{ record: Reviewed; digest: string } | null>(null), resaved = useRef<"review" | "tap" | null>(null);
   useEffect(() => { live.current = calls; });
@@ -88,10 +88,12 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
       settle(record, at.issuance, copy, none);
     } catch (error) { if (!abort.signal.aborted && !refuse(error, at)) show({ kind: "lost", copy, none, reading: false, failed: byPerson }); }
   };
-  const press = () => { const now = shown.current; if (now.kind === "ready" && !now.tappable) setPresses(count => count + 1); };
-  const issue = async () => {
-    const at = target.current, ready = shown.current;
-    if (!at || ready.kind !== "ready" || !ready.tappable) { press(); return; }
+  const restart = () => { const now = shown.current; if (now.kind === "ready" && !now.tappable) setPresses(count => count + 1); };
+  const press = () => { const now = shown.current; pressedWhileOff.current = now.kind !== "ready" || !now.tappable; restart(); };
+  const issue = async (byPointer = false) => {
+    const at = target.current, ready = shown.current, early = byPointer && pressedWhileOff.current;
+    pressedWhileOff.current = false;
+    if (!at || ready.kind !== "ready" || !ready.tappable || early) { restart(); return; }
     const abort = begin();
     show({ kind: "issuing", copy: ready.copy, notice: null, unanswered: false });
     try {

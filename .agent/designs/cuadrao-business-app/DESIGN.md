@@ -2835,7 +2835,8 @@ keeps the name that the Business had when the server made it. A line that asks t
 or to issue shows only to a person who may issue. «Comprobando…» shows under the button
 only while the server checks, so nothing moves when the button turns on. A press on the
 button while it is off starts the 600 ms again, so a person who keeps clicking where
-another button was sends nothing.
+another button was sends nothing. The click of such a press never sends, however long
+the person holds it.
 
 Each step of the editor starts at the top of its panel, with the focus on its heading.
 In Detalles, «Tipo de concepto» and «Tratamiento del ITBIS» sit side by side only where

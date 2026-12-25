@@ -139,7 +139,7 @@ test.each<[string, (page: Page) => Promise<void>]>([
 });
 
 test.each<[string, (page: Page) => Promise<void>]>([
-  ["the mouse or a finger", async page => { await page.press("Emitir factura"); await page.click("Emitir factura"); }],
+  ["the mouse or a finger", async page => { await page.press("Emitir factura"); await page.release("Emitir factura"); }],
   ["a click with no press before it, as from the keyboard", async page => { await page.click("Emitir factura"); }],
 ])("someone who keeps clicking where Siguiente was sends nothing: a press on Emitir while it is off starts the 600 ms again, with %s", async (_, tap) => {
   const page = await onRevisar();
@@ -157,8 +157,29 @@ test("a press that is still down when the 600 ms end is not a tap: the wait star
   const page = await onRevisar();
   await page.pass(0.59); await page.press("Emitir factura"); await page.pass(0.02);
   assert.deepEqual(page.off("Emitir factura"), [true]);
-  await page.click("Emitir factura");
+  await page.release("Emitir factura");
   assert.equal(page.routes().includes("issue"), false);
+});
+
+test("a press that began while Emitir was off never sends, however long the person holds it: the next tap sends once", async () => {
+  const page = await onRevisar();
+  const sends = () => page.routes().filter(route => route === "issue").length;
+  await page.pass(0.1); await page.press("Emitir factura"); await page.pass(0.9);
+  assert.deepEqual(page.off("Emitir factura"), [false], "600 ms after the press the button is on, and the finger is still down");
+  await page.release("Emitir factura");
+  assert.equal(sends(), 0);
+  await page.press("Emitir factura"); await page.release("Emitir factura");
+  assert.equal(sends(), 1);
+});
+
+test.each<[string, (page: Page) => Promise<void>]>([
+  ["the keyboard", async page => { await page.click("Emitir factura"); }],
+  ["more than the next click of a pointer", async page => { await page.release("Emitir factura"); await page.release("Emitir factura"); }],
+])("a press that left Emitir with no click does not stop %s", async (_, later) => {
+  const page = await onRevisar();
+  await page.pass(0.1); await page.press("Emitir factura"); await page.pass(0.6);
+  await later(page);
+  assert.equal(page.routes().filter(route => route === "issue").length, 1);
 });
 
 test("the wait of a copy that the person left counts nothing for the next copy", async () => {
