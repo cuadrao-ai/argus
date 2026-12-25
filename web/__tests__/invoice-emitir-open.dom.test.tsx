@@ -70,6 +70,22 @@ test("an open invoice in process is read on its schedule, then asked only by the
   assert.deepEqual([page.buttons("Consultar estado").length, page.buttons("PDF oficial").length], [0, 1]);
 });
 
+test("a row that opens in another stage than the list says reads the list once, and a row that left the tab of the list reads it only when its stage changes", async () => {
+  const page = await mount();
+  const lists = () => page.routes().filter(route => route === "list").length;
+  page.server.record = sentInvoice("waiting");
+  await page.openRow();
+  assert.deepEqual([page.badge()?.[0], page.rowBadge(), lists()], ["En proceso", "En proceso", 2]);
+  page.on("list", () => ({ items: [], total: 0, page: 1, page_size: 25, stage_counts: { [page.server.record!.stage]: 1 }, summaries: [], query_version: "synthetic" }));
+  await page.act(async () => document.querySelector<HTMLButtonElement>('[role="tab"]:nth-of-type(2)')!.click()); await page.settle();
+  assert.deepEqual([page.rowBadge(), lists()], [null, 3], "the tab «Borradores» has no row for an invoice in process");
+  for (const seconds of [5, 5, 10]) await page.pass(seconds);
+  assert.equal(lists(), 3, "reads that find the same stage read no list");
+  page.server.record = sentInvoice("accepted");
+  await page.pass(20);
+  assert.deepEqual([page.badge()?.[0], lists()], ["Emitida", 4]);
+});
+
 test.each<[SendState | null, Partial<NonNullable<SavedInvoice["issuance"]>>, string[], string[], string[]]>([
   [null, {}, [], ["Editar borrador", "Revisar"], ["Revisar"]],
   ["sending", {}, ["Emitiendo…"], [], []],

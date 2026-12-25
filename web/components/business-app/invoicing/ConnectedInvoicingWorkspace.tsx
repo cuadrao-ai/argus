@@ -127,9 +127,14 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const [createdCustomer, setCreatedCustomer] = useState<{ localId: string; record: api.SavedCustomer } | null>(null);
   const awaiting = useRef(pendingInvoice);
   useEffect(() => { awaiting.current = pendingInvoice; });
+  // The list follows the stage: a record that arrives with another stage than the screen had for that invoice asks for the list again.
+  const followStage = (record: api.SavedInvoice) => {
+    const had = selected?.id === record.id ? selected : invoices?.items.find(item => item.id === record.id);
+    if (record.stage !== had?.stage) setRefresh(value => value + 1);
+  };
   const openInvoice = async (id: string, alreadySent = false) => {
     const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
-    try { const record = await transport.getInvoice(scope, id, abort.signal); if (!abort.signal.aborted) { setSelected(record); setEditing(null); setDownloadFailed(null); setSession({ id, origin: "list", alreadySent }); if (record.stage !== invoices?.items.find(item => item.id === id)?.stage) setRefresh(value => value + 1); } }
+    try { const record = await transport.getInvoice(scope, id, abort.signal); if (!abort.signal.aborted) { followStage(record); setSelected(record); setEditing(null); setDownloadFailed(null); setSession({ id, origin: "list", alreadySent }); } }
     catch (error) { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
   };
   const reviewer = useInvoiceReview({
@@ -137,8 +142,8 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
     issue: (id, version, digest, signal) => transport.issueInvoice(scope, id, version, digest, signal),
     read: (id, signal) => transport.getInvoice(scope, id, signal),
     onSent: record => { setSelected(record); setEditing(null); setSession({ id: record.id, origin: "issue", alreadySent: false }); setRefresh(value => value + 1); },
-    onKept: record => setSelected(current => current?.id === record.id ? record : current),
-    onRead: record => { work.current.stale = true; setSelected(record); setEditing(current => current && { ...current, data: record.data, version: record.version, adopted: current.adopted + 1 }); },
+    onKept: record => { followStage(record); setSelected(current => current?.id === record.id ? record : current); },
+    onRead: record => { followStage(record); work.current.stale = true; setSelected(record); setEditing(current => current && { ...current, data: record.data, version: record.version, adopted: current.adopted + 1 }); },
     onRefused: (refusal, record) => {
       if (refusal === "access") setAccessLost(true);
       else if (refusal === "sent") void openInvoice(record.id, true);
@@ -153,7 +158,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const reads = useInvoiceReads({
     session: !closed && capabilities.prepare && selected && !editing && session?.id === selected.id ? session : null, record: selected, clock,
     read: (id, signal) => transport.reconcileInvoice(scope, id, signal),
-    onRecord: record => { setSelected(current => current?.id === record.id ? record : current); if (record.stage !== selected?.stage) setRefresh(value => value + 1); },
+    onRecord: record => { followStage(record); setSelected(current => current?.id === record.id ? record : current); },
     onRefused: error => { if (refusalOf(error) === "access") setAccessLost(true); },
   });
   useEffect(() => { flow.current = { start: reviewer.start, clear: reviewer.clear, open: openInvoice }; });

@@ -147,6 +147,23 @@ test.each<[string, SavedInvoice, SavedInvoice, string[] | null]>([
   assert.deepEqual([page.buttons("Emitir factura").length, page.has(LINE.rejected), page.has("Código de la DGII")], [1, false, false], "the older send is not the answer to this tap");
 });
 
+const NOT_SENT = sentInvoice("not_sent", { number: "E320000000002", diagnostic: "service_unreachable" });
+test.each<[string, SavedInvoice, (page: Page) => void, (page: Page) => Promise<void>, [string, number]]>([
+  ["a rejected invoice, by the answer to the tap", sentInvoice("rejected", REJECTION), page => page.on("issue", () => (page.server.record = NOT_SENT)), async () => {}, ["Borrador", 1]],
+  ["a rejected invoice, by the read after a refusal with no name", sentInvoice("rejected", REJECTION), page => page.on("issue", () => { page.server.record = NOT_SENT; return refusal(409, "invoice_version_invalid"); }), async () => {}, ["Borrador", 1]],
+  ["a rejected invoice, by «Consultar estado» when that read failed", sentInvoice("rejected", REJECTION), page => { page.on("issue", () => { page.server.record = NOT_SENT; return refusal(409, "invoice_version_invalid"); }); page.on("read", (_, count) => count === 1 ? lost() : undefined); }, async page => { await page.click("Consultar estado"); }, ["Borrador", 1]],
+  ["a first draft, which was a draft already", sentInvoice(), page => page.on("issue", () => (page.server.record = NOT_SENT)), async () => {}, ["Borrador", 0]],
+])("a send that did not go out leaves a draft, and the list says so: %s", async (_, before, script, then, [badge, reads]) => {
+  const page = await mount({ record: before });
+  await page.openRow();
+  if (before.stage === "rejected") { await page.click("Editar"); for (let step = 0; step < 3; step += 1) await page.click("Siguiente"); } else await page.click("Revisar");
+  script(page);
+  const lists = () => page.routes().filter(route => route === "list").length, asked = lists();
+  await page.emitir(); await then(page);
+  assert.ok(page.has(LINE.notIssued));
+  assert.deepEqual([page.rowBadge(), lists() - asked], [badge, reads]);
+});
+
 test("a lost answer never moves the tap to a version that this screen did not review", async () => {
   const page = await onRevisar({}, page => page.on("issue", (body, count) => {
     if (count === 0) { page.server.record = { ...sentInvoice(), version: 2, data: { ...sentInvoice().data, notes: "Nota de otra pestaña" } }; return lost(); }
@@ -220,6 +237,17 @@ test("totals that the tap finds old are saved and reviewed again, and the new co
   await page.emitir();
   assert.deepEqual(page.calls.filter(call => call.route === "issue").map(call => call.body.digest), [reviewDigest, "e".repeat(64)]);
   assert.deepEqual(page.badge(), ["Emitida", "confirmed"]);
+});
+
+test("Recargar datos that finds the invoice sent from another tab opens its record with the reason, and the list says its state", async () => {
+  const review = held();
+  const page = await onRevisar({}, page => page.on("review", (_, count) => count === 0 ? refusal(409, "invoice_version_conflict") : review.answer));
+  page.server.record = sentInvoice("waiting");
+  const lists = () => page.routes().filter(route => route === "list").length, asked = lists();
+  await page.click("Recargar datos");
+  review.release(refusal(409, "invoice_already_prepared")); await page.settle();
+  assert.equal(page.editorOpen(), false); assert.ok(page.has(LINE.sent));
+  assert.deepEqual([page.badge()?.[0], page.rowBadge(), lists() - asked], ["En proceso", "En proceso", 1]);
 });
 
 test("a draft that someone else changed says so, and Recargar datos reads the current version, which is the one reviewed and sent", async () => {
