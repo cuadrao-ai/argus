@@ -304,7 +304,8 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const invoiceHasFilters = Boolean(query.search || query.currency !== startCurrency || query.date_from || query.date_to);
   const invoiceFirstEmpty = !loading && !loadError && invoices?.total === 0 && query.stage === "all" && !invoiceHasFilters && query.page === 1;
   const editingReference = editing?.id && selected?.id === editing.id ? draftReference(selected, t, locale) : "";
-  const alreadySent = session?.alreadySent === true && session.id === selected?.id;
+  // «Ya se envió. No se puede cambiar.» is true only while the send can count: a rejected invoice and a draft can change again.
+  const alreadySent = session?.alreadySent === true && session.id === selected?.id && selected.stage !== "rejected" && selected.stage !== "draft";
   const fileFailed = downloadFailed !== null && downloadFailed === selected?.id;
   const startCustomer = () => openCustomer({ id: null, version: null, data: newInvoiceDraft().customer_input, archived: false, editing: true });
   const startInvoice = () => { awaiting.current = null; setPendingInvoice(null); setCreatedCustomer(null); setSelected(null); edit(null, null, newInvoiceDraft()); };

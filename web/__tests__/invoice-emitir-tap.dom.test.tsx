@@ -35,6 +35,17 @@ test.each(["review", "save"] as const)("an invoice already sent from another tab
   assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Editar borrador").length, page.buttons("Revisar").length], [0, 0, 0]);
 });
 
+test.each<[string, () => SavedInvoice, string]>([
+  ["rejects it", () => sentInvoice("rejected", REJECTION), LINE.rejected],
+  ["never got it", () => sentInvoice("not_sent", { diagnostic: "service_unreachable" }), LINE.notIssued],
+])("the line that says the invoice cannot change goes when the DGII %s, because then it can", async (_, later, line) => {
+  const page = await onRevisar({}, page => page.on("review", () => { page.server.record = sentInvoice("waiting"); return refusal(409, "invoice_already_prepared"); }));
+  assert.deepEqual([page.has(LINE.sent), page.has(LINE.waiting)], [true, true]);
+  page.server.record = later();
+  await page.pass(5);
+  assert.deepEqual([page.has(line), page.has(LINE.sent)], [true, false]);
+});
+
 test.each(["review", "save"] as const)("when the %s says that the invoice was already sent and its read fails, the editor closes and the list says so, with Reintentar", async route => {
   const page = await mount();
   await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
