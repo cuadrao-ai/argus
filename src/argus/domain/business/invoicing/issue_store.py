@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 from hashlib import sha256
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,6 +18,8 @@ from argus.domain.business.authority import ActionError, Authorization, authoriz
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.invoice_issuance import (
     InvoiceIssue,
+    InvoiceIssuer,
+    InvoiceKind,
     InvoiceRepresentation,
     InvoiceReview,
     PrintVerification,
@@ -38,11 +40,11 @@ from .issuance_policy import (
 from .issue_payload import issue_payload
 from .issue_review import review
 from .issue_rows import ISSUE, IssueRow, latest_issue, live
-from .numbering import reclaim_number, reserve_number
+from .numbering import next_number, reclaim_number, reserve_number
 from .provider_client import EmissionHint, FiscalProviderError
 from .setup import (
     activity,
-    certificate_usable,
+    require_certificate,
     require_issue,
     require_issuer,
     setup_row,
@@ -61,8 +63,21 @@ select i.* from public.business_invoice_issues i
  and not exists(select 1 from public.business_invoice_issues o
    where o.issuer=i.issuer and o.number=i.number and o.id<>i.id
      and not (o.state='not_sent' and o.sequence_consumed is false))
- order by i.created_at desc limit 1 for update
+ order by i.created_at desc limit 1
 """
+
+
+def _own_number(
+    db: Cursor, invoice: IssueRow, seller: InvoiceIssuer, kind: InvoiceKind, day: date
+) -> tuple[IssueRow, str, date | None] | None:
+    """The attempt whose number this invoice can use again, with that number and
+    its expiry. The caller of a send holds the invoice's lock."""
+    space_id = invoice["space_id"]
+    freed = db.execute(_FREED, (space_id, invoice["id"], seller.rnc, kind)).fetchone()
+    if freed is None:
+        return None
+    open_number = reclaim_number(db, space_id, seller.rnc, freed["number"], day)
+    return None if open_number is None else (freed, *open_number)
 
 
 def _reviewed(
@@ -123,7 +138,13 @@ class IssueStore:
             Store.check_version(row, version, {})
             if row["operation_id"] or live(latest_issue(db, actor.space_id, invoice_id)):
                 raise InvoiceError("stale_version", "invoice_already_prepared")
-            return _reviewed(db, row, setup_row(db, actor.space_id))[0]
+            settings = setup_row(db, actor.space_id)
+            checked, data, _ = _reviewed(db, row, settings)
+            require_certificate(settings)
+            seller, kind, day = checked.representation.seller, data.document_type, today()
+            if _own_number(db, row, seller, kind, day) is None:
+                next_number(db, actor.space_id, seller.rnc, kind, day)
+            return checked
 
     def claim(
         self,
@@ -148,17 +169,12 @@ class IssueStore:
             checked, data, revision_id = _reviewed(db, row, settings)
             if checked.digest != body.digest:
                 raise InvoiceError("stale_version", "invoice_review_changed")
-            if not certificate_usable(settings):
-                raise InvoiceError("invalid_input", "invoice_certificate_required")
+            require_certificate(settings)
             seller, kind, day = checked.representation.seller, data.document_type, today()
-            freed = db.execute(
-                _FREED, (actor.space_id, invoice_id, seller.rnc, kind)
-            ).fetchone()
-            again = freed and reclaim_number(
-                db, actor.space_id, seller.rnc, freed["number"], day
-            )
-            number, expiry = again or reserve_number(
-                db, actor.space_id, seller.rnc, kind, day
+            own = _own_number(db, row, seller, kind, day)
+            freed, number, expiry = own or (
+                None,
+                *reserve_number(db, actor.space_id, seller.rnc, kind, day),
             )
             invoice = checked.representation.model_copy(
                 update={"number": number, "sequence_expires_on": expiry}
@@ -166,7 +182,7 @@ class IssueStore:
             # An unchanged invoice goes out again as the same bytes.
             payload = (
                 freed["payload"]
-                if again and freed["review_digest"] == checked.digest
+                if freed and freed["review_digest"] == checked.digest
                 else issue_payload(invoice, data, reference=uuid4().hex[:20])
             )
             claimed = db.execute(
@@ -188,7 +204,7 @@ class IssueStore:
                     Jsonb(auth.provenance.model_dump(mode="json")),
                 ),
             ).fetchone()
-        return {**claimed, "first_contact": not again}
+        return {**claimed, "first_contact": freed is None}
 
     def latest(
         self, actor: TrustedActor, grant: UUID | None, invoice_id: UUID

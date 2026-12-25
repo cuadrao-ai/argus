@@ -138,25 +138,33 @@ def list_ranges(db: Cursor, space_id: UUID, issuer: str) -> tuple[NumberRange, .
     return tuple(_view(row) for row in rows)
 
 
+def next_number(
+    db: Cursor, space_id: UUID, issuer: str, kind: InvoiceKind, today: date
+) -> tuple[int, date | None]:
+    """The next free number and its expiry, or a refusal. It reserves nothing."""
+    # When another workspace holds the lowest open range, this one is refused.
+    row = db.execute(
+        _WINDOW + " where kind=%s and space_id=%s and next_seq is not null",
+        (today, _issuer_key(issuer), kind, space_id),
+    ).fetchone()
+    if row is None:
+        raise ActionError("invalid_input", "invoice_range_unavailable")
+    return row["next_seq"], row["expires_on"]
+
+
 def reserve_number(
     db: Cursor, space_id: UUID, issuer: str, kind: InvoiceKind, today: date
 ) -> tuple[str, date | None]:
     """The next number and its expiry. The lock ends with the caller's transaction."""
     key = _issuer_key(issuer)
     _lock(db, key, kind)
-    # When another workspace holds the lowest open range, this one is refused.
-    row = db.execute(
-        _WINDOW + " where kind=%s and space_id=%s and next_seq is not null",
-        (today, key, kind, space_id),
-    ).fetchone()
-    if row is None:
-        raise ActionError("invalid_input", "invoice_range_unavailable")
+    seq, expires_on = next_number(db, space_id, issuer, kind, today)
     db.execute(
         "update argus_private.business_invoice_series set last_reserved=%s"
         " where issuer_key=%s and kind=%s",
-        (row["next_seq"], key, kind),
+        (seq, key, kind),
     )
-    return f"{kind}{row['next_seq']:010d}", row["expires_on"]
+    return f"{kind}{seq:010d}", expires_on
 
 
 def reclaim_number(

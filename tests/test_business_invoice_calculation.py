@@ -21,6 +21,7 @@ from argus.domain.business.invoicing.issue_payload import (
     issue_payload,
 )
 from argus.domain.business.invoicing.issue_review import review
+from argus.domain.business.invoicing.setup import require_issuer
 from argus.domain.business.invoicing.store import InvoiceError
 from argus.domain.business.ledger import today
 
@@ -280,6 +281,31 @@ def test_a_tax_credit_invoice_needs_a_number_that_is_still_valid(seller, expiry)
     with pytest.raises(InvoiceError) as refusal:
         outgoing(data, seller, "E310000000123", expiry)
     assert refusal.value.field_errors == {"document_type": "sequence_expiry"}
+
+
+@pytest.mark.parametrize("country", ["DO", "US"])
+def test_only_a_dominican_business_can_send(faker, country):
+    row = {
+        "country": country,
+        "name": "Comercio de prueba",
+        "business_rnc": faker.numerify("1########"),
+        "business_tax_id_type": "rnc",
+        "business_legal_name": faker.company(),
+        "business_legal_name_confirmed_at": faker.date_time(),
+        "business_provided_details": {
+            "address": "Dirección de prueba",
+            "email": faker.ascii_safe_email(),
+        },
+        "branch": None,
+        "province_name": None,
+        "municipality_name": None,
+    }
+    if country == "DO":
+        assert require_issuer(row).rnc == row["business_rnc"]
+        return
+    with pytest.raises(InvoiceError) as refusal:
+        require_issuer(row)
+    assert refusal.value.field_errors == {"rnc": "required"}
 
 
 def test_the_digest_names_this_revision_and_what_was_shown(seller):

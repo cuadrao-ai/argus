@@ -299,15 +299,13 @@ async def test_a_new_tax_id_needs_its_own_company_and_never_sends_with_the_old_o
 
     new = desk.change_tax_id()
     second = desk.save()
-    body = desk.reviewed(second)
     with pytest.raises(InvoiceError, match="invoice_certificate_required"):
-        await desk.service(provider).issue(desk.owner, None, second.id, body)
-    assert len(provider.sent) == 1 and desk.latest(second) is None
+        desk.reviewed(second)
 
     service = FakeCertificateService(MADE)
     await upload(desk, service)
     assert (service.lookups, companies_sent(service)) == ([new], [None])
-    await desk.service(provider).issue(desk.owner, None, second.id, body)
+    await desk.service(provider).issue(desk.owner, None, second.id, desk.reviewed(second))
     after = desk.latest(second)
     assert (after["company_id"], after["issuer"]) == (MADE.company_id, new)
     assert after["number"] == FIRST["E32"]
@@ -330,8 +328,5 @@ async def test_a_refused_upload_after_a_change_never_brings_the_old_company_back
         desk.company,
         old,
     )
-    saved = desk.save()
     with pytest.raises(InvoiceError, match="invoice_certificate_required"):
-        await desk.service(FakeFiscalService()).issue(
-            desk.owner, None, saved.id, desk.reviewed(saved)
-        )
+        desk.reviewed(desk.save())

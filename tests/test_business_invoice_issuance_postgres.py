@@ -507,29 +507,108 @@ async def test_who_may_send(desk, role):
         assert row["actor"]["actor_id"] == str(person.actor_id)
 
 
-@pytest.mark.parametrize(
-    ("change", "code"),
-    [
-        ("certificate_expires_on=current_date-2", "invoice_certificate_required"),
-        ("certificate_claim=gen_random_uuid()", "invoice_certificate_required"),
-        (
-            "company_id=null,certificate_rnc=null,certificate_expires_on=null",
-            "invoice_certificate_required",
+SETUP = "update public.business_invoice_setup set {} where space_id=%s"
+SPACE = "update public.spaces set {} where id=%s"
+DETAILS = "business_provided_details=business_provided_details"
+#: What a send needs, how it goes away, and how the review and the send say it.
+MISSING = {
+    "expired certificate": (
+        SETUP.format("certificate_expires_on=current_date-2"),
+        "invoice_certificate_required",
+        {},
+    ),
+    "certificate being replaced": (
+        SETUP.format("certificate_claim=gen_random_uuid()"),
+        "invoice_certificate_required",
+        {},
+    ),
+    "no certificate": (
+        SETUP.format("company_id=null,certificate_rnc=null,certificate_expires_on=null"),
+        "invoice_certificate_required",
+        {},
+    ),
+    "certificate of another tax ID": (
+        SETUP.format("certificate_rnc='131111222'"),
+        "invoice_certificate_required",
+        {},
+    ),
+    "no numbers of the type": (
+        "delete from argus_private.business_invoice_ranges where space_id=%s and kind='E32'",
+        "invoice_range_unavailable",
+        {},
+    ),
+    "expired numbers": (
+        "update argus_private.business_invoice_ranges set expires_on=current_date-2"
+        " where space_id=%s",
+        "invoice_range_unavailable",
+        {},
+    ),
+    "no email": (
+        SPACE.format(DETAILS + "-'email'"),
+        "invoice_issuer_incomplete",
+        {"email": "required"},
+    ),
+    "wrong email": (
+        SPACE.format(DETAILS + """||'{"email":"negocio"}'"""),
+        "invoice_issuer_incomplete",
+        {"email": "email"},
+    ),
+    "legal name too long": (
+        SPACE.format("business_legal_name=repeat('N',151)"),
+        "invoice_issuer_incomplete",
+        {"legal_name": "provider_max_150"},
+    ),
+    "no legal name": (
+        SPACE.format("business_legal_name=null,business_legal_name_confirmed_at=null"),
+        "invoice_issuer_incomplete",
+        {"legal_name": "required"},
+    ),
+    "nothing about the Business": (
+        SPACE.format(
+            "business_legal_name=null,business_legal_name_confirmed_at=null,"
+            "business_rnc=null,business_tax_id_type=null,business_provided_details='{}'"
         ),
-    ],
-)
-async def test_no_usable_certificate_means_no_number_and_no_contact(desk, change, code):
+        "invoice_issuer_incomplete",
+        dict.fromkeys(("legal_name", "rnc", "address", "email"), "required"),
+    ),
+}
+
+
+@pytest.mark.parametrize("missing", MISSING)
+async def test_the_review_and_the_send_name_the_same_missing_thing(desk, missing):
+    """The person learns it before the tap, and no number is taken."""
+    change, code, fields = MISSING[missing]
     saved = desk.save()
     body = desk.reviewed(saved)
     with desk.pool.connection() as db:
+        db.execute(change, (desk.owner.space_id,))
+    provider = FakeFiscalService()
+    for attempt in (
+        lambda: asyncio.to_thread(desk.reviewed, saved),
+        lambda: desk.service(provider).issue(desk.owner, None, saved.id, body),
+    ):
+        with pytest.raises(ActionError) as refusal:
+            await attempt()
+        assert refusal.value.code == code
+        assert getattr(refusal.value, "field_errors", {}) == fields
+    assert provider.sent == [] and desk.latest(saved) is None
+
+
+async def test_a_review_counts_the_number_that_this_invoice_can_use_again(desk):
+    """The last number of the range is held by an invoice that was never sent."""
+    with desk.pool.connection() as db:
         db.execute(
-            f"update public.business_invoice_setup set {change} where space_id=%s",
+            "update argus_private.business_invoice_ranges set last_seq=first_seq"
+            " where space_id=%s and kind='E32'",
             (desk.owner.space_id,),
         )
-    provider = FakeFiscalService()
-    with pytest.raises(InvoiceError, match=code):
-        await desk.service(provider).issue(desk.owner, None, saved.id, body)
-    assert provider.sent == [] and desk.latest(saved) is None
+    provider = FakeFiscalService(REFUSED, ACCEPTED)
+    other = desk.save()
+    saved, _ = await send(desk, provider)
+    with pytest.raises(ActionError, match="invoice_range_unavailable"):
+        desk.reviewed(other)
+    _, row = await send(desk, provider, saved)
+    assert (row["state"], row["number"]) == ("accepted", FIRST["E32"])
 
 
 async def test_a_large_consumer_invoice_needs_a_buyer_tax_id_before_anything(desk):
