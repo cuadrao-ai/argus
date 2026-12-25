@@ -844,7 +844,9 @@ def test_the_final_check_reads_every_field_that_can_name_a_person():
             assert {
                 name
                 for name, kind in columns
-                if name in keys or kind in {"uuid", "json", "jsonb"}
+                if (name in keys or kind in {"uuid", "json", "jsonb"})
+                # The catalog test above proves these leave or clear at Auth deletion.
+                and f"public.{table}.{name}" not in SETTLED_BY_AUTH
             } <= set(read)
             assert not {name for name, kind in columns if kind == "bytea"} & set(read)
 
