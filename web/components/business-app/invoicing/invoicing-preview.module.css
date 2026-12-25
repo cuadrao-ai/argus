@@ -43,7 +43,7 @@
 .sectionHeading { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; }
 .fields { display:grid; grid-template-columns:minmax(0,1fr); gap:13px; }
 .itemList { min-width:0; }
-.item { display:grid; grid-template-columns:minmax(0,1fr) 40px; align-items:start; gap:13px 8px; min-width:0; padding:16px 0; border-bottom:1px solid color-mix(in srgb,var(--fg) 12%,transparent); }
+.item { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:13px 8px; min-width:0; padding:16px 0; border-bottom:1px solid color-mix(in srgb,var(--fg) 12%,transparent); }
 .item:first-child { padding-top:0; }
 .itemFields { display:grid; grid-template-columns:minmax(0,1fr) 68px 132px; align-items:start; gap:8px; min-width:0; }
 .itemFields > div,.itemAdjustment > div { min-width:0; }
