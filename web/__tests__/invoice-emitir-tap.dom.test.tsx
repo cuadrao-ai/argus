@@ -130,10 +130,13 @@ test("a lost answer with no attempt offers Emitir again, and with a failed read 
   for (const text of ["Cliente", "Detalles", "Condiciones", "Guardar borrador", "Volver"]) assert.deepEqual(page.buttons(text).map(button => button.disabled), [true], `«${text}» is off`);
   const read = held(), reads = () => page.routes().filter(route => route === "read").length, asked = reads();
   page.on("read", () => read.answer);
+  const [button] = page.buttons("Consultar estado"); button.focus();
   await page.click("Consultar estado"); await page.click("Consultar estado");
-  assert.deepEqual([reads(), page.buttons("Consultar estado").map(button => button.disabled)], [asked + 1, [true]], "«Consultar estado» asks once at a time");
+  assert.deepEqual([reads(), page.off("Consultar estado")], [asked + 1, [true]], "«Consultar estado» asks once at a time");
+  assert.deepEqual([button.disabled, document.activeElement === button], [false, true], "a disabled button drops the keyboard focus, so it is off another way and the focus stays");
   read.release(Response.error()); await page.settle();
   assert.ok(page.has("No pudimos actualizar.")); assert.equal(page.buttons("Emitir factura").length, 0, "a failed read changes nothing");
+  assert.deepEqual([page.off("Consultar estado"), document.activeElement === button], [[false], true], "the person can ask again from the keyboard");
   page.on("read", () => (page.server.record = sentInvoice("waiting")));
   await page.click("Consultar estado");
   assert.equal(page.editorOpen(), false); assert.deepEqual(page.badge(), ["En proceso", "processing"]);

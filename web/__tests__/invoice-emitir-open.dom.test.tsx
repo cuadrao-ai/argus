@@ -154,12 +154,14 @@ test("«Consultar estado» is off while it asks, and when nothing changed it com
   const heard = new MutationObserver(changes => { for (const change of changes) for (const node of change.addedNodes) if (node.textContent) said.push(node.textContent); });
   heard.observe(state, { childList: true, subtree: true });
   const asked = page.routes().filter(route => route === "reconcile").length;
+  const [button] = page.buttons("Consultar estado"); button.focus();
   await page.click("Consultar estado"); await page.click("Consultar estado");
-  assert.deepEqual([page.buttons("Consultar estado").map(button => button.disabled), state.querySelectorAll("svg").length, said], [[true], 1, []], "off and turning while it asks, with nothing said yet");
+  assert.deepEqual([page.off("Consultar estado"), state.querySelectorAll("svg").length, said], [[true], 1, []], "off and turning while it asks, with nothing said yet");
+  assert.deepEqual([button.disabled, document.activeElement === button], [false, true], "a disabled button drops the keyboard focus, so it is off another way and the focus stays");
   assert.equal(page.routes().filter(route => route === "reconcile").length, asked + 1, "a second tap asks nothing while the first is open");
   check.release(sentInvoice("waiting")); await page.settle();
   heard.disconnect();
-  assert.deepEqual([page.buttons("Consultar estado").map(button => button.disabled), state.querySelectorAll("svg").length], [[false], 0]);
+  assert.deepEqual([page.off("Consultar estado"), state.querySelectorAll("svg").length, document.activeElement === button], [[false], 0, true]);
   assert.deepEqual(said, [LINE.waiting], "a screen reader hears the state again");
   assert.deepEqual(page.badge(), ["En proceso", "processing"]);
 });
