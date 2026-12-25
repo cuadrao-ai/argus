@@ -3,6 +3,7 @@
 import base64
 import json
 import socket
+from dataclasses import asdict
 from types import SimpleNamespace
 
 import pytest
@@ -137,6 +138,25 @@ async def test_the_reason_of_the_authority_is_its_first_coded_sentence(entries, 
     given = doc.authority_reason
     assert (given and (given.code, given.message)) == reason
     assert "uno" not in repr(doc)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("said", "reasons"),
+    [
+        ({"governmentResponse": {"error": "El CERTIFICADO."}}, ("certificate_invalid",)),
+        ({"governmentResponse": {"error": "Otra causa."}}, ("processing_failed",)),
+        ({"governmentResponse": {"error": ["certificado"]}}, ("processing_failed",)),
+        ({"governmentResponse": None}, ("processing_failed",)),
+        ({"error": {"code": "AP3012", "message": "Otra causa."}}, ("AP3012",)),
+        ({"legalStatus": "REJECTED"}, ()),
+    ],
+)
+async def test_a_failed_document_gives_a_reason_and_never_its_sentence(said, reasons):
+    failed = answer(status="FAILED") | {"legalStatus": None} | said
+    doc = await FiscalProvider(Script((200, failed))).get(BIZ, RNC, "E31", NUMBER, DOC)
+    assert doc.reason_codes == reasons
+    assert not any(word in str(asdict(doc)) for word in ("CERTIFICADO", "causa"))
 
 
 @pytest.mark.asyncio
