@@ -309,6 +309,7 @@
 .reviewEditLinks button { font-size:14px; }
 
 .formCard .editorPrimary { width:100%; border-radius:8px; min-height:44px; }
+.formCard .editorPrimary[aria-disabled="true"]:not([aria-busy="true"]) { opacity:.4; }
 .reviewSubmit { display:grid; gap:8px; padding-top:16px; border-top:1px solid color-mix(in srgb,var(--fg) 12%,transparent); }
 .reviewSubmit .muted { font-size:13px; }
 

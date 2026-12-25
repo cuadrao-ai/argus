@@ -104,11 +104,15 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
   comesDown(async () => { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; HTMLAnchorElement.prototype.click = anchorClick; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2"); });
   const buttons = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter(node => node.textContent?.trim() === text);
   const click = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => found.click()); await settle(); };
+  /** The start of a tap by mouse or finger, with no click yet. */
+  const press = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); }); };
   const fill = async (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement>(selector); assert.ok(input, `missing field ${selector}`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); };
   const panel = () => document.querySelector('[data-testid="side-drawer"]');
   const pass = async (seconds: number) => { await act(async () => { if (time) time.pass(seconds); else await new Promise(resolve => setTimeout(resolve, seconds * 1000)); }); await settle(); };
   return {
-    act, settle, click, fill, buttons, server, calls, reloads, opened, files, pass,
+    act, settle, click, press, fill, buttons, server, calls, reloads, opened, files, pass,
+    /** Whether each button with these words is off: `disabled`, or `aria-disabled`, which keeps the focus and still gets the press. */
+    off: (text: string) => buttons(text).map(button => button.disabled || button.getAttribute("aria-disabled") === "true"),
     /** The person waits until the button counts a tap, and taps it. */
     emitir: async (text = "Emitir factura") => { await pass(0.6); await click(text); },
     on: (route: Route, handler: Handler) => { script[route] = handler; },

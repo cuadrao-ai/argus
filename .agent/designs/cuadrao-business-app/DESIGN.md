@@ -2833,7 +2833,9 @@ the list, which is read again. When something changed since the review,
 Revisar shows the new copy with the line that says so and asks for a new tap. The copy
 keeps the name that the Business had when the server made it. A line that asks to edit
 or to issue shows only to a person who may issue. «Comprobando…» shows under the button
-only while the server checks, so nothing moves when the button turns on.
+only while the server checks, so nothing moves when the button turns on. A press on the
+button while it is off starts the 600 ms again, so a person who keeps clicking where
+another button was sends nothing.
 
 `invoice-hidden-pieces.ts` lists the pieces that do nothing yet, and the connected
 screen does not draw them: «Para», «Cc» and «Mensaje» on Revisar, «Cobros»,

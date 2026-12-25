@@ -88,9 +88,11 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
       settle(record, at.issuance, copy, none);
     } catch (error) { if (!abort.signal.aborted && !refuse(error, at)) show({ kind: "lost", copy, none, reading: false, failed: byPerson }); }
   };
+  /** A press on Emitir before it counts a tap starts the wait again, so a person who keeps clicking where another button was sends nothing. */
+  const press = () => { const now = shown.current; if (now.kind === "ready" && !now.tappable) show({ ...now }); };
   const issue = async () => {
     const at = target.current, ready = shown.current;
-    if (!at || ready.kind !== "ready" || !ready.tappable) return;
+    if (!at || ready.kind !== "ready" || !ready.tappable) { press(); return; }
     const abort = begin();
     show({ kind: "issuing", copy: ready.copy, notice: null, unanswered: false });
     try {
@@ -133,7 +135,7 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
   const leave = () => { run.current?.abort(); target.current = null; resaved.current = null; show({ kind: "idle" }); };
   return {
     /** `tapUnanswered`: a tap of this editor got no answer at all. */
-    view, fieldErrors, tapUnanswered, start, issue, reload, leave,
+    view, fieldErrors, tapUnanswered, start, press, issue, reload, leave,
     awaitSave: () => { run.current?.abort(); target.current = null; setFieldErrors(NONE); show({ kind: "checking" }); },
     check: () => { const lost = shown.current, at = target.current; if (at && lost.kind === "lost" && !lost.reading) void readOutcome(at.record, lost.copy, lost.none, true); },
     clear: () => { leave(); asked.current = null; setFieldErrors(NONE); setTapUnanswered(false); },

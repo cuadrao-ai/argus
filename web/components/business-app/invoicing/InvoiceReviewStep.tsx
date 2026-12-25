@@ -47,7 +47,7 @@ export default function InvoiceReviewStep({ view, invoice, links, document, canM
   </>;
 }
 
-export function ReviewPrimary({ view, canManage, onBusiness, onIssue, onCheck }: { view: OpenReview; canManage: boolean; onBusiness: () => void; onIssue: () => void; onCheck: () => void }) {
+export function ReviewPrimary({ view, canManage, onBusiness, onPress, onIssue, onCheck }: { view: OpenReview; canManage: boolean; onBusiness: () => void; onPress: () => void; onIssue: () => void; onCheck: () => void }) {
   const { word, t } = useInvoiceWords();
   const shape = `${primaryButtonClass} ${styles.editorPrimary}`;
   if (view.kind === "issuer") return canManage ? <button type="button" className={shape} onClick={onBusiness}>{word("readiness_settings")}</button> : null;
@@ -55,6 +55,7 @@ export function ReviewPrimary({ view, canManage, onBusiness, onIssue, onCheck }:
   if (view.kind === "lost") return <button type="button" className={`${secondaryButtonClass} ${styles.editorPrimary}`} disabled={view.reading} onClick={onCheck}>{word("check_status")}</button>;
   if (view.kind !== "checking" && view.kind !== "ready") return null;
   // The line shows only while the server checks. After that the button is off with nothing under it, so nothing moves when it turns on.
+  // Off is `aria-disabled`, never `disabled`: every browser still gives the button the press that starts the wait again.
   const off = view.kind !== "ready" || !view.tappable;
-  return <><button type="button" className={shape} disabled={off} onClick={onIssue}>{t("business.invoicing.submit")}</button>{view.kind === "checking" ? <p role="status" className={styles.muted}>{t("workspace_setup_preview.checking_short")}</p> : null}</>;
+  return <><button type="button" className={shape} aria-disabled={off || undefined} onPointerDown={onPress} onClick={onIssue}>{t("business.invoicing.submit")}</button>{view.kind === "checking" ? <p role="status" className={styles.muted}>{t("workspace_setup_preview.checking_short")}</p> : null}</>;
 }

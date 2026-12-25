@@ -55,7 +55,7 @@ export type ConnectedInvoiceEditor = {
   adopted: number;
   /** Step 4 shows exactly while the review is not `idle`: the screen around the editor owns it. */
   review: ReviewView; canManage: boolean;
-  onReview: (invoice: InvoicePreview, options: { newCustomer: boolean }) => void; onLeaveReview: () => void; onIssue: () => void; onCheck: () => void; onBusiness: () => void;
+  onReview: (invoice: InvoicePreview, options: { newCustomer: boolean }) => void; onLeaveReview: () => void; onPress: () => void; onIssue: () => void; onCheck: () => void; onBusiness: () => void;
 };
 
 export default function InvoiceEditor({ initial, business, customers, onAddCustomer, onSave, onClose, connection }: { connection?: ConnectedInvoiceEditor; initial: InvoicePreview; business: string; customers: BusinessCustomer[]; onAddCustomer: (customer: BusinessCustomer) => void; onSave: (invoice: InvoicePreview, options?: { newCustomer: boolean }) => void; onClose: () => void }) {
@@ -271,7 +271,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         </> : null}
         {attempted.has(step) && Object.keys(errors).some(key => stepForField(key) === step) ? <p role="alert" className={styles.error}>{word("editor_check_step")}</p> : null}
         <div className={styles.footer}>
-          {review ? <ReviewPrimary view={review} canManage={connection!.canManage} onBusiness={connection!.onBusiness} onIssue={connection!.onIssue} onCheck={connection!.onCheck} /> : step !== "review" ? <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word("next")}</button> : null}
+          {review ? <ReviewPrimary view={review} canManage={connection!.canManage} onBusiness={connection!.onBusiness} onPress={connection!.onPress} onIssue={connection!.onIssue} onCheck={connection!.onCheck} /> : step !== "review" ? <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word("next")}</button> : null}
           <div className={styles.editorActions}>
             <button className={quietButtonClass} type="button" disabled={sending || review?.kind === "checking"} onClick={save}>{word("save_draft")}</button>
             {step !== "customer" ? <button type="button" className={quietButtonClass} disabled={sending} onClick={() => goTo(STEPS[STEPS.indexOf(step) - 1])}>{t("common.back")}</button> : null}

@@ -15,7 +15,7 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   for (const text of ["Comercial Sintética SRL", "RNC: 1-31-00000-1", "1 × 1,500.00", "RD$ 1,500.00", "RD$ 270.00", "RD$ 1,770.00"]) assert.ok(page.documentText().includes(text), `the document shows the server's «${text}»`);
   assert.deepEqual(page.green(), ["Emitir factura"], "one green button");
   await page.pass(0.6);
-  assert.deepEqual(["Emitir factura", "Guardar borrador", "Volver"].map(text => page.buttons(text).map(button => button.disabled)), [[false], [false], [false]]);
+  assert.deepEqual(["Emitir factura", "Guardar borrador", "Volver"].map(page.off), [[false], [false], [false]]);
   assert.ok(document.querySelector("#invoice-email-to, #invoice-email-cc, #invoice-email-message") === null, "Para, Cc and Mensaje are hidden");
   await page.click("Emitir factura");
   assert.deepEqual(page.calls.find(call => call.route === "issue")?.body, { expected_version: 1, digest: reviewDigest });
@@ -57,7 +57,9 @@ test("while the server checks, Emitir and Guardar borrador are off and the scree
   const page = await onRevisar({}, page => page.on("review", () => review.answer));
   assert.equal(page.heading(), "Revisar");
   assert.equal(heardAs("Comprobando…"), "status");
-  assert.deepEqual([page.buttons("Emitir factura").map(button => button.disabled), page.buttons("Guardar borrador").map(button => button.disabled)], [[true], [true]]);
+  assert.deepEqual([page.off("Emitir factura"), page.off("Guardar borrador")], [[true], [true]]);
+  await page.click("Emitir factura");
+  assert.equal(page.routes().includes("issue"), false, "a tap while the server checks sends nothing");
   await page.click("Volver");
   assert.equal(page.heading(), "Condiciones");
   review.release({ digest: reviewDigest, representation: serverCopy() }); await page.settle();
@@ -125,15 +127,38 @@ test.each<[string, (page: Page) => Promise<void>]>([
 ])("after %s the copy shows at once, and Emitir is off with nothing under it until it has shown for 600 ms", async (_, arrive) => {
   const page = await onRevisar(); await arrive(page);
   const sends = () => page.routes().filter(route => route === "issue").length, before = sends();
-  const emitir = () => [page.buttons("Emitir factura").map(button => button.disabled), page.has("Comprobando…")];
+  const emitir = () => [page.off("Emitir factura"), page.has("Comprobando…")];
   assert.equal(page.heading(), "Tu factura está lista"); assert.ok(page.documentText().includes("RD$ 1,770.00"), "the copy is here");
   assert.deepEqual(emitir(), [[true], false], "«Comprobando…» is said only while the server checks, so nothing moves when Emitir turns on");
-  await page.click("Emitir factura"); await page.pass(0.59); await page.click("Emitir factura");
-  assert.deepEqual([sends(), emitir()], [before, [[true], false]], "a tap before the wait ends is not counted");
+  await page.pass(0.59);
+  assert.deepEqual(emitir(), [[true], false]);
   await page.pass(0.01);
   assert.deepEqual(emitir(), [[false], false]);
   await page.click("Emitir factura");
   assert.equal(sends(), before + 1, "one tap after the wait sends once");
+});
+
+test.each<[string, (page: Page) => Promise<void>]>([
+  ["the mouse or a finger", async page => { await page.press("Emitir factura"); await page.click("Emitir factura"); }],
+  ["a click with no press before it, as from the keyboard", async page => { await page.click("Emitir factura"); }],
+])("someone who keeps clicking where Siguiente was sends nothing: a press on Emitir while it is off starts the 600 ms again, with %s", async (_, tap) => {
+  const page = await onRevisar();
+  const sends = () => page.routes().filter(route => route === "issue").length;
+  for (const gap of [0.15, 0.45, 0.3, 0.45, 0.2, 0.45, 0.45, 0.15]) { await page.pass(gap); await tap(page); }
+  assert.deepEqual([sends(), page.off("Emitir factura")], [0, [true]], "2.6 s of clicks, each less than 600 ms after the one before");
+  await page.pass(0.59);
+  assert.deepEqual(page.off("Emitir factura"), [true]);
+  await page.pass(0.01);
+  await tap(page);
+  assert.equal(sends(), 1, "600 ms after the last press, one tap sends once");
+});
+
+test("a press that is still down when the 600 ms end is not a tap: the wait starts again at the press", async () => {
+  const page = await onRevisar();
+  await page.pass(0.59); await page.press("Emitir factura"); await page.pass(0.02);
+  assert.deepEqual(page.off("Emitir factura"), [true]);
+  await page.click("Emitir factura");
+  assert.equal(page.routes().includes("issue"), false);
 });
 
 test("a double tap on Siguiente opens Revisar and sends nothing", async () => {
@@ -148,7 +173,7 @@ test("a double tap on Siguiente opens Revisar and sends nothing", async () => {
   assert.deepEqual([page.heading(), page.routes().includes("issue")], ["Tu factura está lista", false]);
 });
 
-test("the review itself counts no tap before 600 ms, whatever the button does", async () => {
+test("the review itself counts no tap before 600 ms, and a tap that comes earlier starts them again, whatever the button does", async () => {
   const { act } = await import("react"), { createRoot } = await import("react-dom/client");
   const { useInvoiceReview } = await import("@/components/business-app/invoicing/use-invoice-review");
   const time = movedClock(), draft = sentInvoice(), sent: number[] = [];
@@ -161,9 +186,14 @@ test("the review itself counts no tap before 600 ms, whatever the button does", 
   comesDown(async () => { await act(async () => root.unmount()); host.remove(); });
   await act(async () => root.render(<Probe />));
   await act(async () => { await review.start(draft); });
-  await act(async () => { await review.issue(); time.pass(0.599); await review.issue(); });
+  await act(async () => { time.pass(0.599); await review.issue(); });
+  await act(async () => { time.pass(0.599); await review.issue(); });
   assert.deepEqual([review.view.kind, sent], ["ready", []]);
-  await act(async () => time.pass(0.001));
+  await act(async () => time.pass(0.599));
+  await act(async () => { review.press(); });
+  await act(async () => { time.pass(0.599); await review.issue(); });
+  assert.deepEqual(sent, [], "a press with no click starts the wait again too");
+  await act(async () => time.pass(0.6));
   await act(async () => { await review.issue(); });
   assert.deepEqual(sent, [1]);
 });
