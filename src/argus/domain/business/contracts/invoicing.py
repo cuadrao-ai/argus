@@ -130,6 +130,21 @@ class InvoiceAmounts(Contract):
     total: str
 
 
+class InvoiceLineAmounts(Contract):
+    """One line after its discount: before its tax, and with it."""
+
+    id: str
+    net: str
+    total: str
+
+
+class InvoiceDraftAmounts(Contract):
+    """The amounts of a draft. A line with no amount yet is not in the list."""
+
+    amounts: InvoiceAmounts | None
+    line_amounts: tuple[InvoiceLineAmounts, ...]
+
+
 class Observation(Contract):
     source: Literal["response", "callback", "poll", "artifact", "unknown", "conflict"]
     provider_id: str | None = Field(
@@ -197,6 +212,7 @@ class ListedInvoice(Contract):
 
 
 class Invoice(ListedInvoice):
+    line_amounts: tuple[InvoiceLineAmounts, ...] = ()
     issuance: InvoiceIssuance | None = None
 
 

@@ -11,7 +11,9 @@ from argus.domain.business.contracts.dgii import to_cents
 from argus.domain.business.contracts.invoicing import (
     InvoiceAmounts,
     InvoiceDraft,
+    InvoiceDraftAmounts,
     InvoiceItem,
+    InvoiceLineAmounts,
 )
 
 #: The e-CF code of each rate and treatment a line can state.
@@ -22,6 +24,22 @@ INDICATORS = {
     (Decimal(0), "exempt"): 4,
 }
 EXEMPT = 4
+
+
+@dataclass(frozen=True)
+class PricedLine:
+    """The exact amounts of one line. The taxes of the lines of one rate add up
+    to the tax on their whole base."""
+
+    id: str
+    subtotal: Decimal
+    discount: Decimal
+    rate: Decimal
+    tax: Decimal
+
+    @property
+    def net(self) -> Decimal:
+        return self.subtotal - self.discount
 
 
 @dataclass(frozen=True)
@@ -93,30 +111,55 @@ def rate_tax(base: Decimal, rate: Decimal) -> Decimal:
     return to_cents(base * rate / 100)
 
 
-def invoice_amounts(data: InvoiceDraft) -> InvoiceAmounts | None:
-    """The totals of a draft, also while a line has a rate or treatment that
-    cannot be sent. None while a line has no amount."""
+def priced_lines(data: InvoiceDraft) -> list[PricedLine]:
+    """The lines that have an amount."""
 
-    if not data.items or data.tax_inclusion != "excluded":
-        return None
+    if data.tax_inclusion != "excluded":
+        return []
+    lines: list[PricedLine] = []
     bases: dict[Decimal, Decimal] = {}
-    discounts = Decimal(0)
     for item in data.items:
-        line = line_base(item)
-        if line is None:
-            return None
-        subtotal, discount = line
+        base = line_base(item)
+        if base is None:
+            continue
+        subtotal, discount = base
         rate = decimal_input(item.tax)
-        bases[rate] = bases.get(rate, Decimal(0)) + subtotal - discount
-        discounts += discount
-    net = sum(bases.values(), Decimal(0))
-    tax = sum((rate_tax(base, rate) for rate, base in bases.items()), Decimal(0))
-    return InvoiceAmounts(
-        subtotal=money(net + discounts),
-        discount=money(discounts),
-        tax=money(tax),
-        total=money(net + tax),
+        before = bases.get(rate, Decimal(0))
+        bases[rate] = before + subtotal - discount
+        tax = rate_tax(bases[rate], rate) - rate_tax(before, rate)
+        lines.append(PricedLine(item.id, subtotal, discount, rate, tax))
+    return lines
+
+
+def draft_amounts(data: InvoiceDraft) -> InvoiceDraftAmounts:
+    """The totals of a draft and of its lines, also while a line has a rate or
+    treatment that cannot be sent. No totals while a line has no amount."""
+
+    lines = priced_lines(data)
+    totals = None
+    if lines and len(lines) == len(data.items):
+        discount = sum((line.discount for line in lines), Decimal(0))
+        net = sum((line.net for line in lines), Decimal(0))
+        tax = sum((line.tax for line in lines), Decimal(0))
+        totals = InvoiceAmounts(
+            subtotal=money(net + discount),
+            discount=money(discount),
+            tax=money(tax),
+            total=money(net + tax),
+        )
+    return InvoiceDraftAmounts(
+        amounts=totals,
+        line_amounts=tuple(
+            InvoiceLineAmounts(
+                id=line.id, net=money(line.net), total=money(line.net + line.tax)
+            )
+            for line in lines
+        ),
     )
+
+
+def invoice_amounts(data: InvoiceDraft) -> InvoiceAmounts | None:
+    return draft_amounts(data).amounts
 
 
 def calculate_invoice(data: InvoiceDraft) -> InvoiceCalculation | None:
@@ -127,25 +170,20 @@ def calculate_invoice(data: InvoiceDraft) -> InvoiceCalculation | None:
         return None
     lines: list[CalculatedLine] = []
     bases: dict[tuple[int, Decimal], Decimal] = {}
-    for item in data.items:
+    for item, line in zip(data.items, priced_lines(data), strict=True):
         code = indicator(item)
         if code is None:
             return None
-        subtotal, discount = line_base(item)
-        rate = decimal_input(item.tax)
-        net = subtotal - discount
-        before = bases.get((code, rate), Decimal(0))
-        bases[code, rate] = before + net
+        bases[code, line.rate] = bases.get((code, line.rate), Decimal(0)) + line.net
         lines.append(
             CalculatedLine(
                 quantity=format(decimal_input(item.quantity), "f"),
                 unit_price=money(decimal_input(item.price)),
-                subtotal=money(subtotal),
-                discount=money(discount),
-                net=money(net),
-                rate=str(int(rate)),
-                # The lines of one rate add up to the tax on their whole base.
-                tax=money(rate_tax(before + net, rate) - rate_tax(before, rate)),
+                subtotal=money(line.subtotal),
+                discount=money(line.discount),
+                net=money(line.net),
+                rate=str(int(line.rate)),
+                tax=money(line.tax),
                 indicator=code,
             )
         )

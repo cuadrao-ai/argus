@@ -15,6 +15,7 @@ from argus.domain.business.contracts.invoicing import (
 )
 from argus.domain.business.invoicing.calculation import (
     calculate_invoice,
+    draft_amounts,
     invoice_amounts,
 )
 from argus.domain.business.invoicing.issue_payload import (
@@ -122,6 +123,58 @@ def test_tax_is_rounded_once_per_rate_and_the_lines_add_up_to_it(seller):
     assert sent["itemDetails"][1]["subDiscounts"] == [
         {"subDiscountRate": "$", "subDiscountAmount": 0.01}
     ]
+
+
+def shown(data):
+    return [(line.id, line.net, line.total) for line in draft_amounts(data).line_amounts]
+
+
+def test_the_amounts_of_the_lines_add_up_to_the_totals():
+    data = draft(
+        item("a", price="0.03"),
+        item("b", price="0.04", discount="0.01"),
+        item("c", price="4.10", quantity="2.5", rate="16", discount="0.25"),
+        item("d", price="3.00", rate="0", treatment="exempt"),
+        # A rate that cannot be sent still has its amounts, like the totals.
+        item("e", price="10.00", rate="10"),
+    )
+    assert shown(data) == [
+        ("a", "0.03", "0.04"),
+        ("b", "0.03", "0.03"),
+        ("c", "10.00", "11.60"),
+        ("d", "3.00", "3.00"),
+        ("e", "10.00", "11.00"),
+    ]
+    amounts = draft_amounts(data).amounts
+    assert amounts == invoice_amounts(data)
+    assert str(sum(Decimal(total) for _, _, total in shown(data))) == amounts.total
+
+
+def test_each_rate_is_rounded_on_its_own_base():
+    data = draft(item("a", price="0.03"), item("b", price="0.03", rate="16"))
+    assert shown(data) == [("a", "0.03", "0.04"), ("b", "0.03", "0.03")]
+    assert invoice_amounts(data).tax == "0.01"
+
+
+@pytest.mark.parametrize(
+    "incomplete",
+    [
+        item(price=""),
+        item(quantity="0"),
+        item(rate=""),
+        item(price="1", discount="2"),
+    ],
+)
+def test_a_line_with_no_amount_yet_hides_the_totals_and_not_the_other_lines(incomplete):
+    data = draft(incomplete, item("b"))
+    assert draft_amounts(data).amounts is None
+    assert shown(data) == [("b", "100.00", "118.00")]
+
+
+@pytest.mark.parametrize("inclusion", [None, "included"])
+def test_no_amount_shows_before_the_person_says_that_the_tax_is_not_included(inclusion):
+    data = draft(tax_inclusion=inclusion)
+    assert (draft_amounts(data).amounts, shown(data)) == (None, [])
 
 
 def test_the_order_of_the_lines_never_changes_the_total():

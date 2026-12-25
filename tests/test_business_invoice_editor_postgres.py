@@ -157,7 +157,9 @@ def test_read_snapshot_survives_concurrent_committed_save(
             if target == "operation_list"
             else editor.invoice(lane.owner, lane.grant, saved.id)
         )
-        assert observed.model_dump() == saved.model_dump()
+        # A list row has fewer fields than one opened invoice.
+        shared_fields = set(type(observed).model_fields)
+        assert observed.model_dump() == saved.model_dump(include=shared_fields)
         latest = Store(lane.store.pool).invoice(lane.owner, lane.grant, saved.id)
         if target == "invoice":
             assert latest.version == 2

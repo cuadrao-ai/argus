@@ -118,6 +118,19 @@ def client(desk, monkeypatch):
         yield client
 
 
+def everything(desk) -> list[int]:
+    """How many rows each table that a save writes has."""
+    return [
+        desk.one(f"select count(*) from public.{table}")
+        for table in (
+            "business_invoices",
+            "business_invoice_revisions",
+            "business_invoice_commands",
+            "business_action_receipts",
+        )
+    ]
+
+
 def body(path: str) -> dict:
     return ISSUE if path.endswith("/issue") else {"email": "persona@example.test"}
 
@@ -267,6 +280,29 @@ def test_who_may_set_up_and_who_may_only_read(client, desk, role, configures, is
     else:
         assert answers[0].json()["profile"]["branch"] == "Norte"
         assert answers[1].json()["remaining"] == 10
+
+
+@pytest.mark.parametrize(
+    ("role", "status"),
+    [("owner", 200), ("admin", 200), ("editor", 200), ("viewer", 403)],
+)
+def test_the_amounts_of_a_draft_are_the_ones_its_save_keeps(client, desk, role, status):
+    """It asks for the lines alone, saves nothing and contacts no service."""
+    client.app.state.invoice_issuer = desk.service(Untouched())
+    client.context.actor_id = desk.role(role).actor_id
+    data = invoice_draft().model_dump(mode="json")
+    asked = {field: data[field] for field in ("items", "tax_inclusion")}
+    before = everything(desk)
+    answer = client.post("/business/invoices/amounts", json=asked)
+    assert answer.status_code == status, answer.text
+    assert everything(desk) == before
+    if status == 200:
+        saved = client.post(
+            "/business/invoices", json={"data": data}, headers={"Idempotency-Key": "k"}
+        ).json()
+        kept = {field: saved[field] for field in ("amounts", "line_amounts")}
+        assert answer.json() == kept
+        assert len(kept["line_amounts"]) == len(data["items"]) and kept["amounts"]
 
 
 def test_a_setup_write_takes_only_the_branch(client):

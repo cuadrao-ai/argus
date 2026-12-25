@@ -12,6 +12,8 @@ from argus.api.routers.business_fiscal_operations import _actor
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.invoicing import (
     Invoice,
+    InvoiceDraft,
+    InvoiceDraftAmounts,
     InvoicePage,
     InvoicePrepare,
     InvoiceWrite,
@@ -62,6 +64,19 @@ def create_invoice(
     try:
         return Store(context.service.authority.pool).save_invoice(
             _actor(context), context.grant_id, None, body, _key(request, idempotency_key)
+        )
+    except ActionError as error:
+        raise invoice_problem(request, error) from None
+
+
+@router.post("/amounts", response_model=InvoiceDraftAmounts)
+def draft_amounts(
+    request: Request, body: InvoiceDraft, context: Context
+) -> InvoiceDraftAmounts:
+    """The amounts of a draft while a person writes it. It saves nothing."""
+    try:
+        return Store(context.service.authority.pool).draft_amounts(
+            _actor(context), context.grant_id, body
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None

@@ -19,11 +19,12 @@ from argus.domain.business.contracts.invoicing import (
     Invoice,
     InvoiceAmounts,
     InvoiceDraft,
+    InvoiceDraftAmounts,
     InvoiceWrite,
 )
 from argus.domain.idempotency import canonical_digest
 
-from .calculation import invoice_amounts
+from .calculation import draft_amounts, invoice_amounts
 from .issue_rows import issuance_view, latest_issue, live
 from .operations import operations
 from .queries import CURRENT, STAGE
@@ -220,8 +221,10 @@ class Store:
             (row["id"],),
         ).fetchone()
         issue = latest_issue(db, row["space_id"], row["id"])
+        fields = Store.invoice_fields({**row, **current}, operations(db, [row]))
         return Invoice(
-            **Store.invoice_fields({**row, **current}, operations(db, [row])),
+            **fields,
+            line_amounts=draft_amounts(fields["data"]).line_amounts,
             issuance=issuance_view(issue) if issue else None,
         )
 
@@ -253,6 +256,13 @@ class Store:
             return self.invoice_view(
                 db, self.invoice_row(db, actor.space_id, invoice_id, lock=False)
             )
+
+    def draft_amounts(
+        self, actor: TrustedActor, grant: UUID | None, data: InvoiceDraft
+    ) -> InvoiceDraftAmounts:
+        """For a person who may prepare an invoice. It saves nothing."""
+        with self.transaction(actor, grant, write=True):
+            return draft_amounts(data)
 
     def save_invoice(
         self,
