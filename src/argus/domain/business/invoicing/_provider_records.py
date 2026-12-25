@@ -204,6 +204,12 @@ def _authority_reasons(entries: Any) -> list[AuthorityReason]:
     ]
 
 
+def _failure(sentence: Any) -> str:
+    """The code for a failed document that has at most a sentence and no code."""
+    about = sentence.lower() if isinstance(sentence, str) else ""
+    return "certificate_invalid" if "certificado" in about else "processing_failed"
+
+
 def parse_document(
     obj: Any,
     company_id: str,
@@ -269,14 +275,17 @@ def parse_document(
         value = obj.get(name)
         return value if isinstance(value, str) and value in allowed else "unreported"
 
+    processing, legal = state("status", PROCESSING), state("legalStatus", LEGAL)
+    if not any(codes) and (processing, legal) == ("FAILED", "unreported"):
+        codes = [_failure(government.get("error"))]
     return ProviderDocument(
         issuer,
         number,
         ident,
         kind,
         company_id,
-        state("status", PROCESSING),
-        state("legalStatus", LEGAL),
+        processing,
+        legal,
         obj["sequenceConsumed"]
         if isinstance(obj.get("sequenceConsumed"), bool)
         else None,
