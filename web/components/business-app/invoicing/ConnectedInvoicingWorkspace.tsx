@@ -127,7 +127,6 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const [createdCustomer, setCreatedCustomer] = useState<{ localId: string; record: api.SavedCustomer } | null>(null);
   const awaiting = useRef(pendingInvoice);
   useEffect(() => { awaiting.current = pendingInvoice; });
-  // The list follows the stage: a record that arrives with another stage than the screen had for that invoice asks for the list again.
   const followStage = (record: api.SavedInvoice) => {
     const had = selected?.id === record.id ? selected : invoices?.items.find(item => item.id === record.id);
     if (record.stage !== had?.stage) setRefresh(value => value + 1);
@@ -138,7 +137,6 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
     catch (error) {
       if (abort.signal.aborted) return;
       setLoadError(true);
-      // A draft that was already sent can no longer be saved, so its editor closes, and the list says that the read failed.
       if (alreadySent) { setEditing(null); setSelected(null); }
       if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true);
     }
@@ -282,7 +280,6 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   // A save in flight answers into the panel that sent it, so the panel stays until it does.
   const leaveCustomer = (proceed: () => void) => { if (!busy) customerWork.leave(proceed); };
   const openCustomer = (panel: CustomerPanel) => leaveCustomer(() => { controller.current?.settle(); setCustomerPanel(panel); });
-  /** Each file of each invoice has its own request: only a second tap on the same file ends it, never another file, another invoice or a read. */
   const download = async (record: api.SavedInvoice, number: string, kind: "xml" | "pdf") => {
     const file = `${record.id}:${kind}`, abort = new AbortController();
     setDownloadFailed(null); fileAborts.current.get(file)?.abort(); fileAborts.current.set(file, abort);
