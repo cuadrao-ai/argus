@@ -49,7 +49,7 @@ export default function InvoiceRecordPanel({ record, reference, business, may, r
     <div className={styles.record} data-testid="invoice-record">
       {notes || lines.length || answer || reads.failed || !may.prepare ? <div ref={said} tabIndex={-1} role="status" className={styles.recordState}>
         {notes}
-        {lines.map((line, index) => <p key={`${reads.checked}:${line}`} className="flex items-center gap-2">{index === 0 && (reads.reading || reads.checking) ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--cuadrao-green)] motion-reduce:animate-none" aria-hidden="true" /> : null}<span>{line}</span></p>)}
+        {lines.map((line, index) => <p key={`${reads.checked}:${line}`} className="flex items-start gap-2">{index === 0 && (reads.reading || reads.checking) ? <Loader2 className="mt-[3px] h-4 w-4 shrink-0 animate-spin text-[var(--cuadrao-green)] motion-reduce:animate-none" aria-hidden="true" /> : null}<span>{line}</span></p>)}
         {why?.help === "support" ? <SupportLine /> : why?.help === "mistake" ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
         {answer ? <div className={styles.dgiiAnswer}><p>{t("business.invoicing.dgii_code", { code: answer.code })}</p>{answer.message ? <p>{answer.message}</p> : null}</div> : null}
         {state === "unknown" && reads.ended ? <SupportLine /> : null}

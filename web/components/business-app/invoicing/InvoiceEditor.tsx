@@ -196,7 +196,8 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const taxId = taxIdLabel(draft.documentType, reportedErrors["customer_input.tax_id"]), tabbed = step === "review" && !connection;
   const links = <nav className={styles.reviewEditLinks} aria-label={word("edit")}>{STEPS.filter(candidate => candidate !== "review").map(candidate => <button type="button" className={quietButtonClass} key={candidate} disabled={sending} onClick={() => goTo(candidate)}>{word(`editor_step_${candidate}`)}</button>)}</nav>;
   const printed = review && "copy" in review ? printedInvoice(draft, review.copy) : null;
-  const paper = <InvoiceDocument invoice={printed?.invoice ?? draft} business={business} activeSection={step} connection={connection ? printed?.connection ?? { amounts: live?.amounts ?? null, lines: live?.line_amounts } : undefined} />;
+  // The corner marks point at the part a step edits, in the preview beside the form only.
+  const paper = (marked: boolean) => <InvoiceDocument invoice={printed?.invoice ?? draft} business={business} activeSection={marked ? step : undefined} connection={connection ? printed?.connection ?? { amounts: live?.amounts ?? null, lines: live?.line_amounts } : undefined} />;
   return <>
   <AdaptivePanel title={word("draft_title")} summary={draft.reference ? `${business} · ${draft.reference}` : business} width="lg" snaps={["full"]} initialSnap="full" dismissible={!connection?.busy && review?.kind !== "issuing"} closeLabel={t("common.close")} onClose={() => changed ? setLeaving(true) : onClose()} expansion={{ expanded, onToggle: () => setExpanded(value => !value), expandLabel: word("expand_editor"), collapseLabel: word("collapse_editor") }}>
   <section data-testid="invoice-editor" data-invoice-source={connection ? "connected" : "preview"} className={styles.editor} data-expanded={expanded} data-view={view} aria-busy={connection?.busy}>
@@ -257,7 +258,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         <label className={fieldLabelClass}>{word("notes")}<textarea rows={2} className={fieldClass} maxLength={500} value={draft.notes} placeholder={word("placeholder_notes")} onChange={event => field("notes", event.target.value)} /><span className={styles.counter}>{draft.notes.length}/500</span></label>
         </> : null}
         {step === "review" ? <>
-        {review ? <InvoiceReviewStep view={review} invoice={draft} links={links} document={isBelowDesktop || !expanded ? <div className={styles.reviewDocument}>{paper}</div> : null} canManage={connection!.canManage} onStep={goTo} onRetry={() => connection!.onReview(draft, { newCustomer: addingCustomer })} /> : links}
+        {review ? <InvoiceReviewStep view={review} invoice={draft} links={links} document={isBelowDesktop || !expanded ? <div className={styles.reviewDocument}>{paper(false)}</div> : null} canManage={connection!.canManage} onStep={goTo} onRetry={() => connection!.onReview(draft, { newCustomer: addingCustomer })} /> : links}
         {!connection || invoicePieceShown("email") ? <>
         <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={emailAddress.max_length} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />
         <FormField id="invoice-email-cc" label={word("email_cc")} value={email.cc} autoComplete="off" maxLength={CC_LINE_LENGTH} placeholder={word("email_cc_placeholder")} error={emailChecks.errorOf("cc")} onBlur={() => emailChecks.blur("cc")} reserveMessages={[word("error_email_cc")]} onChange={event => updateEmail("cc", event.target.value)} />
@@ -286,7 +287,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
           setReviewView(next);
           document.getElementById(`review-tab-${next}`)?.focus();
         }}>{word(tab === "invoice" ? "invoice" : "email_preview")}</button>)}
-      </div> : <p className={styles.muted}>{word(connection ? "preview" : "live_preview")}</p>}<div id="invoice-review-preview" role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `review-tab-${reviewView}` : undefined}>{tabbed && reviewView === "email" ? <InvoiceEmailPreview invoice={draft} business={business} /> : paper}</div></DossierDocument></aside>
+      </div> : <p className={styles.muted}>{word(connection ? "preview" : "live_preview")}</p>}<div id="invoice-review-preview" role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `review-tab-${reviewView}` : undefined}>{tabbed && reviewView === "email" ? <InvoiceEmailPreview invoice={draft} business={business} /> : paper(true)}</div></DossierDocument></aside>
     </div>
   </section>
   </AdaptivePanel>

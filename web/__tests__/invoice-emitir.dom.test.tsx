@@ -125,6 +125,28 @@ async function onRevisar(options: Parameters<typeof mount>[0] = {}, before?: (pa
   return page;
 }
 
+/** Text that reads as money outside the mark that «Ocultar montos» blurs. */
+function readableAmounts(): string[] {
+  const found: string[] = [];
+  const visit = (node: Node): void => {
+    if (node.nodeType !== 3) return node.childNodes.forEach(visit);
+    const text = node.textContent ?? "";
+    if (/\d[.,]\d{2}(?!\d)/.test(text) && !node.parentElement?.closest(".cuadrao-amount")) found.push(text.trim());
+  };
+  visit(document.body);
+  return found;
+}
+
+test("hiding amounts hides every amount of an invoice: in the list, in the open invoice and on Revisar", async () => {
+  const page = await mount({ billed: [["DOP", "1770.00"]] });
+  assert.deepEqual(readableAmounts(), [], "the list");
+  await page.openRow();
+  assert.deepEqual(readableAmounts(), [], "the open invoice");
+  await page.click("Revisar");
+  assert.ok(page.documentText().includes("1 × 1,500.00"));
+  assert.deepEqual(readableAmounts(), [], "Revisar");
+});
+
 test("an Editor issues with one tap on the screen that shows what goes out, in four requests", async () => {
   const page = await mount({ entry: true, permissions: EDITOR });
   const start = page.calls.length;
@@ -161,6 +183,7 @@ test("on a phone Revisar has the invoice, the facts and the button on one page, 
     const before = (first: Element | null | undefined, second: Element | null | undefined) => !!first && !!second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     assert.deepEqual([before(paper, fact), before(fact, emitir)], [true, true], "the invoice, then the facts, then the button");
     assert.ok(emitir.closest("form") === paper?.closest("form"), "the button is on the page of the invoice");
+    assert.equal(paper?.hasAttribute("data-editing"), false, "the corner marks of the preview stay off the invoice on the page");
   } finally { window.matchMedia = wide; }
 });
 

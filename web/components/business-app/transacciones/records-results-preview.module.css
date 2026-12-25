@@ -11,6 +11,7 @@
 .currencyRow + .currencyRow { margin-top:12px; padding-top:12px; border-top:1px solid rgb(23 43 38 / 10%); font-size:clamp(18px,2cqi,22px); }
 .symbol { margin-right:7px; font-family:var(--font-sans); font-size:14px; font-weight:400; letter-spacing:0; color:#56635e; }
 .breakdown { display:flex; align-items:center; justify-content:center; gap:6px; margin:6px 0 0 auto; min-height:44px; padding:0 10px; border-radius:8px; background:transparent; border:0; color:inherit; font-size:13px; cursor:pointer; }
+.cards:has(> :only-child) + .breakdown { width:calc((100% - 32px) / 3); margin-left:0; justify-content:flex-end; }
 .breakdown:hover { background:color-mix(in srgb,var(--fg) 5%,transparent); }
 .breakdown:focus-visible { outline:2px solid var(--cuadrao-green); outline-offset:2px; }
 .currencyList { display:flex; flex-direction:column; gap:16px; padding:20px; }
@@ -39,4 +40,5 @@
   .currencyRow { font-size:24px; text-align:right; }
   .currencyRow + .currencyRow { margin-top:8px; padding-top:8px; font-size:20px; }
   .symbol { font-size:12px; }
+  .cards:has(> :only-child) + .breakdown { width:100%; }
 }
