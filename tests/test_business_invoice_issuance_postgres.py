@@ -12,6 +12,7 @@ import pytest
 from argus.domain.business import ledger
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.invoice_issuance import InvoiceIssue
+from argus.domain.business.contracts.invoicing import CustomerWrite
 from argus.domain.business.invoicing import issue_service, issue_store
 from argus.domain.business.invoicing.provider_client import FiscalProviderError
 from argus.domain.business.invoicing.store import InvoiceError
@@ -248,6 +249,16 @@ async def test_a_number_used_elsewhere_moves_this_invoice_to_the_next_one(desk):
     assert (row["state"], row["sequence_consumed"]) == ("not_sent", True)
     _, again = await send(desk, provider, saved)
     assert again["number"] == after(FIRST["E32"])
+
+
+async def test_a_number_that_this_invoice_sent_before_never_moves_it_on(desk):
+    """The refused send can have left a document, whatever its code said."""
+    provider = FakeFiscalService(REFUSED, TAKEN)
+    saved, refused = await send(desk, provider)
+    _, row = await send(desk, provider, saved)
+    assert (row["number"], row["state"]) == (refused["number"], "unknown")
+    with pytest.raises(InvoiceError, match="invoice_already_prepared"):
+        await send(desk, provider, saved)
 
 
 @pytest.mark.parametrize("consumed", [False, True, None], ids=str)
@@ -594,6 +605,29 @@ async def test_the_review_and_the_send_name_the_same_missing_thing(desk, missing
     assert provider.sent == [] and desk.latest(saved) is None
 
 
+async def test_an_archived_customer_is_named_before_the_business_facts(desk):
+    person = CustomerWrite(data=invoice_draft().customer_input)
+    customer = desk.store.save_customer(desk.owner, None, None, person, "new")
+    saved = desk.save(invoice_draft(customer_id=customer.id))
+    body = desk.reviewed(saved)
+    archived = person.model_copy(update={"expected_version": 1, "archived": True})
+    desk.store.save_customer(desk.owner, None, customer.id, archived, "archive")
+    change, code, _ = MISSING["nothing about the Business"]
+    with desk.pool.connection() as db:
+        db.execute(change, (desk.owner.space_id,))
+    with pytest.raises(ActionError, match=code):
+        desk.reviewed(desk.save())
+    provider = FakeFiscalService()
+    for attempt in (
+        lambda: asyncio.to_thread(desk.reviewed, saved),
+        lambda: desk.service(provider).issue(desk.owner, None, saved.id, body),
+    ):
+        with pytest.raises(InvoiceError, match="invoice_not_ready") as refusal:
+            await attempt()
+        assert refusal.value.field_errors == {"customer_id": "archived"}
+    assert provider.sent == []
+
+
 async def test_a_review_counts_the_number_that_this_invoice_can_use_again(desk):
     """The last number of the range is held by an invoice that was never sent."""
     with desk.pool.connection() as db:
@@ -680,6 +714,9 @@ async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
     saved, _ = await send(desk, provider)
     edited = desk.save(invoice_draft(notes="Corregida"), saved)
     _, row = await send(desk, provider, edited)
+    assert numbers(provider) == [FIRST["E32"]] * 2
+    notes = [payload["config"]["pdf"]["note"] for _, payload in provider.sent]
+    assert notes == ["", "Corregida"]
     for statement in (
         "update public.business_invoices set version=version+1 where id=%s",
         "update public.business_invoice_issues set number='E320000009999' where invoice_id=%s and state='accepted'",
@@ -695,6 +732,27 @@ async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
         ):
             db.execute(statement, (saved.id,))
     assert desk.latest(saved) == row
+
+
+@pytest.mark.parametrize(
+    ("answer", "can_change"),
+    [
+        (REFUSED, True),
+        (REJECTED, True),
+        (REJECTED_SO_FAR, False),
+        (UNSURE, False),
+        (ACCEPTED, False),
+    ],
+    ids=["refused", "rejected", "rejected so far", "unsure", "accepted"],
+)
+async def test_the_lines_of_a_sent_invoice_are_only_in_its_printed_copy(
+    desk, answer, can_change
+):
+    saved, _ = await send(desk, FakeFiscalService(answer))
+    shown = desk.store.invoice(desk.owner, None, saved.id)
+    assert shown.line_amounts == (saved.line_amounts if can_change else ())
+    printed = [line.net for line in shown.issuance.representation.lines]
+    assert printed == [line.net for line in saved.line_amounts]
 
 
 @pytest.mark.parametrize("role", ["anon", "authenticated"])

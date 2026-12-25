@@ -224,7 +224,10 @@ class Store:
         fields = Store.invoice_fields({**row, **current}, operations(db, [row]))
         return Invoice(
             **fields,
-            line_amounts=draft_amounts(fields["data"]).line_amounts,
+            # What was sent has its lines in the printed copy, and only there.
+            line_amounts=()
+            if live(issue)
+            else draft_amounts(fields["data"]).line_amounts,
             issuance=issuance_view(issue) if issue else None,
         )
 
