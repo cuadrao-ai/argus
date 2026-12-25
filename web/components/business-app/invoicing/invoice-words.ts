@@ -1,0 +1,109 @@
+import type { TFunction } from "i18next";
+import { InvoiceProblem } from "@/lib/business-invoices-api";
+import { formatMoney } from "../business-format";
+
+/** `unanswered`: no usable answer, so nobody knows what the server did. */
+export type Refusal = "fields" | "issuer" | "certificate" | "numbers" | "changed" | "sent" | "totals" | "conflict" | "file" | "stale" | "missing" | "access" | "off" | "other" | "unanswered";
+const REFUSALS: Record<string, Refusal> = {
+  invoice_not_ready: "fields",
+  invoice_issuer_incomplete: "issuer",
+  invoice_certificate_required: "certificate",
+  invoice_range_unavailable: "numbers",
+  invoice_review_changed: "changed",
+  invoice_already_prepared: "sent",
+  invoice_totals_version_changed: "totals",
+  invoice_version_conflict: "conflict",
+  invoice_artifact_unavailable: "file",
+  invoice_observation_conflict: "stale",
+  business_record_not_found: "missing",
+  business_permission_denied: "access",
+  business_invoicing_unavailable: "off",
+};
+export function refusalOf(error: unknown): Refusal {
+  if (!(error instanceof InvoiceProblem) || error.status >= 500) return "unanswered";
+  return REFUSALS[error.code] ?? (error.status === 401 || error.status === 403 ? "access" : "other");
+}
+
+export type EditorStep = "customer" | "items" | "terms";
+export type FieldRow = { field: string; label: string; reason: string; step: EditorStep };
+type InvoiceShape = { documentType: "E31" | "E32"; currency: string; items: readonly { id: string }[] };
+const PREVIEW = "business.invoicing_preview.", FISCAL = "business.invoicing.";
+const FIELDS: Record<string, [label: string, step: EditorStep]> = {
+  customer_id: [`${PREVIEW}customer`, "customer"],
+  "customer_input.name": [`${PREVIEW}customer_name`, "customer"],
+  "customer_input.email": [`${PREVIEW}customer_email`, "customer"],
+  "customer_input.tax_id": [`${PREVIEW}customer_taxId`, "customer"],
+  "customer_input.address": [`${PREVIEW}customer_address`, "customer"],
+  "customer_input.phone": [`${PREVIEW}customer_phone`, "customer"],
+  items: [`${PREVIEW}items`, "items"],
+  currency: [`${PREVIEW}currency`, "items"],
+  notes: [`${PREVIEW}notes`, "items"],
+  issued_on: [`${PREVIEW}issue_date`, "terms"],
+  due_on: [`${PREVIEW}due_date`, "terms"],
+  payment_type: [`${FISCAL}payment_type`, "terms"],
+  income_type: [`${FISCAL}income_type`, "terms"],
+  tax_inclusion: [`${FISCAL}tax_inclusion`, "terms"],
+  terms: [`${PREVIEW}terms`, "terms"],
+  instructions: [`${PREVIEW}instructions`, "terms"],
+};
+const ITEM_FIELDS: Record<string, string> = { description: `${PREVIEW}description`, quantity: `${PREVIEW}quantity`, price: `${PREVIEW}price`, tax: `${PREVIEW}tax`, discount: `${PREVIEW}item_discount`, classification: `${FISCAL}classification`, tax_treatment: `${FISCAL}tax_treatment` };
+const REASONS: Record<string, string> = {
+  required: `${PREVIEW}error_required`,
+  tax_id: `${PREVIEW}error_tax_id`,
+  email: `${PREVIEW}error_email`,
+  date: `${PREVIEW}error_date`,
+  due_date: `${PREVIEW}error_due_date`,
+  quantity: `${PREVIEW}error_quantity`,
+  amount: `${PREVIEW}error_discount`,
+  total: `${PREVIEW}error_total`,
+  tax: `${FISCAL}error_tax_rate`,
+  unsupported_tax_rate: `${FISCAL}error_tax_rate`,
+  exempt_requires_zero: `${FISCAL}error_exempt_tax`,
+  excluded_required: `${FISCAL}included_help`,
+  unsupported_payment_type: `${FISCAL}field_unsupported`,
+  archived: `${PREVIEW}schedules_archived_customer`,
+  foreign_currency_pending_rate: `${FISCAL}foreign_save_only`,
+};
+const COUNTED: [pattern: RegExp, words: (t: TFunction, count: string, locale: string) => string][] = [
+  [/^provider_max_(\d+)$/, (t, count) => t("business.settings.profile_error_length", { count: Number(count) })],
+  [/^provider_combined_max_(\d+)$/, (t, count) => t(`${FISCAL}error_texts_length`, { replace: { count } })],
+  [/^required_from_(\d+)$/, (t, count, locale) => t(`${FISCAL}error_buyer_id_limit`, { amount: formatMoney(count, "DOP", locale) })],
+];
+const namesTheBuyer = (reason: string) => reason === "required" || reason.startsWith("required_from_");
+
+export function fieldReason(t: TFunction, field: string, reason: string, locale: string): string {
+  for (const [pattern, words] of COUNTED) { const count = pattern.exec(reason)?.[1]; if (count) return words(t, count, locale); }
+  if (reason === "required" && field === "items") return t(`${PREVIEW}error_items`);
+  if (reason === "decimal") return t(field.endsWith(".quantity") ? `${PREVIEW}error_quantity` : field.endsWith(".tax") ? `${FISCAL}error_tax_rate` : `${PREVIEW}error_price`);
+  return t(REASONS[reason] ?? `${FISCAL}field_unsupported`);
+}
+/** The label a customer's tax ID has: the server's reason can make an optional field a needed one. */
+export const taxIdLabel = (documentType: "E31" | "E32", reason?: string) => `${PREVIEW}${documentType === "E31" || reason && namesTheBuyer(reason) ? "customer_taxId_required" : "customer_taxId"}`;
+
+export function fieldRows(t: TFunction, errors: Record<string, string>, invoice: InvoiceShape, locale: string): FieldRow[] {
+  return Object.entries(errors).map(([field, reason]) => {
+    const item = /^items\.(.+)\.([a-z_]+)$/.exec(field), index = item ? invoice.items.findIndex(candidate => candidate.id === item[1]) : -1;
+    const known = FIELDS[field], step: EditorStep = known?.[1] ?? (item || field === "items" ? "items" : field.startsWith("customer_") ? "customer" : "terms");
+    const label = item && ITEM_FIELDS[item[2]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[item[2]], { currency: invoice.currency })].filter(Boolean).join(" · ")
+      : t(field === "customer_input.tax_id" ? taxIdLabel(invoice.documentType, reason) : known?.[0] ?? `${PREVIEW}editor_step_${step}`);
+    return { field, label, reason: fieldReason(t, field, reason, locale), step };
+  });
+}
+
+const ISSUER: Record<string, string> = { legal_name: "business.dgii.legal_name.label", rnc: "business.dgii.tax_id_rnc", address: "business.settings.profile_address", email: "business.settings.profile_email" };
+export const issuerNames = (t: TFunction, errors: Record<string, string>): string[] => Object.keys(errors).filter(key => key in ISSUER).map(key => t(ISSUER[key]));
+
+const NOT_SENT: Record<string, "moment" | "number" | "certificate"> = {
+  temporary_authority_error: "moment", service_unreachable: "moment",
+  number_already_used: "number", number_in_progress: "number",
+  certificate_invalid: "certificate", certificate_required: "certificate", certificate_expired: "certificate", certificate_password: "certificate", certificate_format: "certificate",
+};
+/** `support`: the support line follows. `mistake`: a refusal with no words of its own. */
+export type NotSentWords = { lines: string[]; help: "support" | "mistake" | null };
+/** Why an invoice did not go out. `diagnostic` is the attempt's own reason; `undefined` means no answer came and no attempt exists. */
+export function notSentWords(t: TFunction, diagnostic: string | null | undefined): NotSentWords {
+  const why = diagnostic === undefined ? "moment" : NOT_SENT[diagnostic ?? ""], first = t(`${FISCAL}not_issued`);
+  if (why === "moment") return { lines: [first, t(`${FISCAL}try_in_a_moment`)], help: null };
+  if (why === "number") return { lines: [first, t(`${FISCAL}number_used`)], help: null };
+  return why === "certificate" ? { lines: [first, t(`${FISCAL}certificate_missing`)], help: "support" } : { lines: [first], help: "mistake" };
+}

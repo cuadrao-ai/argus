@@ -17,7 +17,7 @@ await keepOwnListSearch();
 let cleanup = async () => {};
 const chosenGrant = getChosenGrant();
 beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing&invoicePreview=seeded" }); (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
-afterEach(async () => { await cleanup(); cleanup = async () => {}; (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; setChosenGrant(chosenGrant); removeSessionStored("cuadrao:invoice_commands:v1"); });
+afterEach(async () => { await cleanup(); cleanup = async () => {}; (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; setChosenGrant(chosenGrant); removeSessionStored("cuadrao:invoice_commands:v2"); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const customer = (n: number, data: Partial<CustomerInput> = {}, last_invoice: ListedCustomer["last_invoice"] = null): ListedCustomer => ({ ...savedCustomer(), id: `50000000-0000-4000-8000-${String(n).padStart(12, "0")}`, data: { ...savedCustomer().data, name: `Cliente ${n}`, ...data }, last_invoice });
@@ -60,7 +60,7 @@ async function mount(screen: "sample" | "connected", { width = 1440, server = fa
   setChosenGrant(invoiceScope.grantId);
   let guard: PanelGuard | null = null;
   const context = { chosen: { space_id: crypto.randomUUID(), name: "Negocio de muestra" }, panel: { kind: "invoicing" }, openPanel: () => undefined, guardPanel: (next: PanelGuard) => { guard = next; return () => { guard = null; }; } } as unknown as BusinessContextValue;
-  const view: ReactNode = screen === "sample" ? <InvoicingPreview currency="DOP" /> : <Connected scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: true }} currency="DOP" transport={server.transport} />;
+  const view: ReactNode = screen === "sample" ? <InvoicingPreview currency="DOP" /> : <Connected scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: true }} currency="DOP" transport={server.transport} />;
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   await act(async () => { root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}>{view}</BusinessContext.Provider></I18nextProvider>); });

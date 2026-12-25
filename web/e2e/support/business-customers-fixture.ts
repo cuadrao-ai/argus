@@ -29,7 +29,7 @@ export async function openCustomers(page: Page, { theme = "light", empty = false
         const items = records.filter(record => record.archived === archived);
         return { items, total: items.length, page: 1, page_size: 25 };
       }
-      if (refuse) { await route.fulfill({ status: 422, json: { detail: { code: "customer_invalid", context: { field_errors: refuse } } } }); return null; }
+      if (refuse) { await route.fulfill({ status: 422, json: { type: "https://api.argus.app/problems/customer-invalid", title: "customer_invalid", status: 422, detail: "customer_invalid", code: "customer_invalid", request_id: "customers-fixture", context: { field_errors: refuse } } }); return null; }
       const { data, archived } = request.postDataJSON() as CustomerWrite;
       const index = records.findIndex(record => record.id === parts[1]);
       const saved = index < 0

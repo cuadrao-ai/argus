@@ -57,7 +57,7 @@ export const STORAGE_REGISTRY = {
   "cuadrao:business_creation:v1": "temporary",
   // The Business invitation an email link pointed at, until it is answered.
   "cuadrao:pending_invite:v1": "temporary",
-  "cuadrao:invoice_commands:v1": "temporary",
+  "cuadrao:invoice_commands:v2": "temporary",
   "cuadrao:receipt_rotations:v1": "layout",
   // Which Bandeja columns show, their order and the row height.
   "cuadrao:bandeja_columns:v1": "layout",

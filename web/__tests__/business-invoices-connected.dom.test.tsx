@@ -3,7 +3,7 @@ import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import type { FiscalOperation, InvoiceDraft, SavedInvoice, SavedCustomer } from "@/lib/business-invoices-api";
-import { invoiceId, invoiceScope, incompleteInvoice, savedInvoice, savedCustomer } from "./fixtures/business-invoice-fixture";
+import { invoiceId, invoiceScope, incompleteInvoice, savedInvoice, savedCustomer, sentInvoice } from "./fixtures/business-invoice-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { removeSessionStored } from "@/lib/browser-storage";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
@@ -12,7 +12,7 @@ await keepOwnListSearch();
 
 beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
-async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoice; loseCreate?: boolean; losePrepare?: boolean; holdCreate?: boolean; entry?: boolean; selectedGrant?: string | null; missingActor?: boolean; missingPermissions?: boolean; directory?: "loading" | "failed"; checkTaxId?: boolean; customerRecords?: SavedCustomer[]; rejectCustomerTax?: boolean; holdReads?: boolean; readFailure?: number; noPrepare?: boolean; refuse?: "prepare" | "customer"; issuanceOff?: boolean; issue?: boolean; fiscalOff?: boolean; loseCustomerCreate?: boolean; rejectFirstInvoiceCreate?: boolean; /** The list holds this many invoices until a search is typed, which matches none. */ total?: number } = {}) {
+async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoice; loseCreate?: boolean; holdCreate?: boolean; entry?: boolean; selectedGrant?: string | null; missingActor?: boolean; missingPermissions?: boolean; directory?: "loading" | "failed"; checkTaxId?: boolean; customerRecords?: SavedCustomer[]; rejectCustomerTax?: boolean; holdReads?: boolean; readFailure?: number; noPrepare?: boolean; refuse?: "customer"; loseCustomerCreate?: boolean; rejectFirstInvoiceCreate?: boolean; /** The list holds this many invoices until a search is typed, which matches none. */ total?: number } = {}) {
   const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
@@ -26,8 +26,8 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
   const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
   const i18n = i18next.createInstance(); await i18n.init({ lng: options.language ?? "en", resources: { en: { translation: english }, "es-419": { translation: spanish } } });
   const previousFetch = globalThis.fetch, previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH, previousGrant = getChosenGrant();
-  process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(options.selectedGrant === undefined ? invoiceScope.grantId : options.selectedGrant); removeSessionStored("cuadrao:invoice_commands:v1");
-  let record = options.record ?? null, creates = 0, prepareEffects = 0, loseCreate = options.loseCreate, losePrepare = options.losePrepare;
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(options.selectedGrant === undefined ? invoiceScope.grantId : options.selectedGrant); removeSessionStored("cuadrao:invoice_commands:v2");
+  let record = options.record ?? null, creates = 0, loseCreate = options.loseCreate;
   const calls: { path: string; query: string; method: string; body: unknown; key: string | null }[] = [];
   let releaseCreate: (() => void) | undefined; let heldSignal: AbortSignal | null | undefined;
   const createdCustomers: SavedCustomer[] = structuredClone(options.customerRecords ?? []), customerByKey = new Map<string, SavedCustomer>();
@@ -40,10 +40,9 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
       if (options.readFailure) return Response.json({ code: "synthetic_read_failure" }, { status: options.readFailure });
     }
     const listed = options.total !== undefined && url.searchParams.get("search") ? null : record;
-    if (url.pathname.endsWith("/business/invoices") && method === "GET") return Response.json({ items: listed ? [listed] : [], total: listed ? options.total ?? 1 : 0, page: 1, page_size: 25, stage_counts: { draft: record && !record.operation ? 1 : 0, issued: record?.operation?.state.legal === "ACCEPTED" ? 1 : 0, uncertain: record?.operation?.state.submission === "unknown" ? 1 : 0 }, summaries: [], query_version: "synthetic-version", issuance_available: !options.issuanceOff });
+    if (url.pathname.endsWith("/business/invoices") && method === "GET") return Response.json({ items: listed ? [listed] : [], total: listed ? options.total ?? 1 : 0, page: 1, page_size: 25, stage_counts: record ? { [record.stage]: 1 } : {}, summaries: [], query_version: "synthetic-version" });
     if (url.pathname.endsWith("/business/customers") && method === "GET") return Response.json({ items: createdCustomers, total: createdCustomers.length, page: 1, page_size: 25 });
     if (options.refuse === "customer" && url.pathname.includes("/business/customers") && method === "POST") return Response.json({ code: "business_unavailable", request_id: "customer-ref-0001" }, { status: 404 });
-    if (options.refuse === "prepare" && url.pathname.endsWith("/prepare")) return Response.json({ code: "business_record_not_found", request_id: "prepare-ref-0001" }, { status: 404 });
     if (url.pathname.includes("/business/customers") && ["POST", "PUT"].includes(method)) {
       if (options.rejectCustomerTax && !/^(?:[0-9]{9}|[0-9]{11})$/.test(body.data.tax_id)) return Response.json({ code: "customer_invalid", request_id: "tax-id-error", context: { field_errors: { tax_id: "tax_id" } } }, { status: 422 });
       if (method === "PUT") { const index = createdCustomers.findIndex(customer => url.pathname.endsWith(`/${customer.id}`)); assert.ok(index >= 0); assert.equal(body.expected_version, createdCustomers[index].version); createdCustomers[index] = { ...createdCustomers[index], data: body.data, version: createdCustomers[index].version + 1 }; return Response.json(createdCustomers[index]); }
@@ -61,13 +60,7 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
       return Response.json(record);
     }
     if (url.pathname.endsWith(`/business/invoices/${invoiceId}`) && method === "PUT" && record) { record = { ...record, version: record.version + 1, data: body.data, field_errors: options.checkTaxId ? /^(?:[0-9]{9}|[0-9]{11})$/.test(body.data.customer_input.tax_id) ? {} : { "customer_input.tax_id": "tax_id" } : record.field_errors, amounts: body.data.tax_inclusion === "included" ? null : record.amounts }; return Response.json(record); }
-    if (options.fiscalOff && ["/prepare", "/submit"].some(suffix => url.pathname.endsWith(suffix))) return Response.json({ type: "https://api.argus.app/problems/http-error", title: "Request Failed", status: 404, detail: "fiscal_sandbox_unavailable", code: "http_error", request_id: "synthetic-request" }, { status: 404 });
-    if (url.pathname.endsWith("/prepare") && record) {
-      if (record.data.tax_inclusion === "included") return Response.json({ code: "invoice_not_ready", context: { field_errors: { tax_inclusion: "unsupported" } } }, { status: 422 });
-      if (!record.operation) { record = { ...record, operation: preparedOperation() }; prepareEffects++; }
-      if (losePrepare) { losePrepare = false; throw new TypeError("synthetic prepare response lost"); }
-      return Response.json(record);
-    }
+    if (url.pathname.endsWith(`/business/invoices/${invoiceId}/reconcile`) && record) return Response.json(record);
     if (url.pathname.endsWith(`/business/invoices/${invoiceId}`) && record) return Response.json(record);
     return new Response(null, { status: 404 });
   };
@@ -75,7 +68,7 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
   const context: BusinessContextValue = { invoicing: "available", userId: options.missingActor ? null : invoiceScope.userId, source, records: { workspace: await source.workspace(), inbox: [], notes: [], notesTruncated: false, emails: [], error: false }, spaces: [], chosen: { space_id: invoiceScope.businessId, grant_id: invoiceScope.grantId!, name: "Synthetic Business", role: "owner", capabilities: ["read", "prepare", "approve"], permissions: options.missingPermissions ? undefined : ["read", "prepare", "approve", "download"], access_seen: true }, chooseBusiness: () => undefined, markAccessSeen: async () => undefined, revision: 0, reload: () => undefined, refresh: async () => "updated", period: periodRange("all"), setPeriod: () => undefined, panel: { kind: "invoicing" }, openPanel: () => undefined, guardPanel: () => () => undefined, actions: { create: [], composer: [], starterEntries: [] }, bridge: null, attachedReceipt: null, clearAttachedReceipt: () => undefined, emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false }, retrySources: () => undefined };
   let currentContext: BusinessContextValue = options.directory ? { ...context, chosen: null, directoryStatus: options.directory } : context;
   const host = document.createElement("div"); document.body.append(host); let root = createRoot(host);
-  const render = async () => { await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={currentContext}>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Synthetic Business" capabilities={{ prepare: !options.noPrepare, issue: Boolean(options.issue), download: true }} currency="DOP" />}</BusinessContext.Provider></I18nextProvider></StrictMode>); }); };
+  const render = async () => { await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={currentContext}>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Synthetic Business" capabilities={{ prepare: !options.noPrepare, download: true }} currency="DOP" />}</BusinessContext.Provider></I18nextProvider></StrictMode>); }); };
   await render();
   const button = (text: string) => { const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(node => node.textContent?.trim() === text && !node.closest("[hidden]")); assert.ok(found, `missing button ${text}`); return found; };
   const click = async (text: string) => { await act(async () => button(text).click()); };
@@ -83,17 +76,17 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
   const openRow = async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button"); assert.ok(link, "missing invoice row link"); await act(async () => link.click()); };
   const reopen = async () => { await act(async () => root.unmount()); root = createRoot(host); await render(); };
   const openCustomer = async (name: string) => { const row = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="customers-view"] tbody button')].find(node => node.textContent?.includes(name)); assert.ok(row, `missing customer ${name}`); await act(async () => row.click()); };
-  return { calls, click, fill, button, openCustomer, act, reopen, openRow, customerRecords: () => createdCustomers, advanceAccepted: () => { if (record?.operation) record = { ...record, operation: { ...record.operation, state: { ...record.operation.state, submission: "identified", processing: "FINISHED", legal: "ACCEPTED", xml: "available", pdf: "available" } } }; }, resolveDirectory: async () => { currentContext = { ...context, directoryStatus: "ready" }; await render(); }, release: () => releaseCreate?.(), signal: () => heldSignal, record: () => record, creates: () => creates, prepareEffects: () => prepareEffects, async close() { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v1"); } };
+  return { calls, click, fill, button, openCustomer, act, reopen, openRow, customerRecords: () => createdCustomers, serverHas: (next: SavedInvoice) => { record = next; }, resolveDirectory: async () => { currentContext = { ...context, directoryStatus: "ready" }; await render(); }, release: () => releaseCreate?.(), signal: () => heldSignal, record: () => record, creates: () => creates, async close() { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2"); } };
 }
 function preparedOperation(): FiscalOperation {
   return { id: "60000000-0000-4000-8000-000000000006", invoice_id: invoiceId, invoice_revision_id: savedInvoice().revision_id, business_id: invoiceScope.businessId, case_id: "synthetic-saved-revision", kind: "E32", number: "E320000000001", payload_digest: "a".repeat(64), provider_id: null, state: { submission: "prepared", processing: "unreported", legal: "unreported", xml: "unreported", pdf: "unreported", delivery: "not_requested", reconciliation: "not_needed", diagnostics: [], needs_review: false } };
 }
-test("real editor Save draft saves an empty draft with unknown fiscal fields and no customer creation", async () => {
+test("real editor Save draft saves a new draft with its starting choices and no customer creation", async () => {
   const page = await mount(); try {
     await page.click("Create invoice"); await page.click("Save draft");
-    assert.equal(page.creates(), 1); assert.equal(page.record()?.data.payment_type, null); assert.deepEqual(page.record()?.data.items, []);
+    assert.equal(page.creates(), 1); assert.equal(page.record()?.data.payment_type, "cash"); assert.equal(page.record()?.data.income_type, 1); assert.equal(page.record()?.data.tax_inclusion, "excluded");
     assert.equal(page.calls.filter(call => call.method === "POST" && call.path.endsWith("/customers")).length, 0);
-    assert.equal(page.calls.some(call => call.path.endsWith("/prepare") || call.path.endsWith("/submit")), false);
+    assert.equal(page.calls.some(call => call.path.endsWith("/review") || call.path.endsWith("/issue")), false);
     assert.ok(document.body.textContent?.includes("Saved to this Business."));
   } finally { await page.close(); }
 });
@@ -119,30 +112,18 @@ test("customer contact is posted only through explicit customer Save", async () 
     assert.equal(page.calls.filter(call => call.method === "POST" && call.path.endsWith("/customers")).length, 1); assert.equal(page.creates(), 0);
   } finally { await page.close(); }
 });
-test("lost prepare response retries the same saved revision and never submits or reports issued", async () => {
-  const data: InvoiceDraft = { ...incompleteInvoice(), customer_input: { ...incompleteInvoice().customer_input, name: "Saved customer input" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded", issued_on: "2026-10-27", due_on: "2026-10-27", items: [{ id: "item-one", description: "Service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services", tax_treatment: "exempt" }] };
-  const page = await mount({ record: { ...savedInvoice(data), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } }, losePrepare: true }); try {
-    await page.openRow(); assert.ok(document.body.textContent?.includes("Preparing this invoice locks its details.")); await page.click("Prepare issuance"); await page.click("Retry the same request");
-    const prepares = page.calls.filter(call => call.path.endsWith("/prepare")); assert.equal(prepares.length, 2); assert.deepEqual(prepares[1], prepares[0]); assert.equal(page.prepareEffects(), 1);
-    assert.equal(page.calls.some(call => call.path.endsWith("/submit")), false); assert.ok(document.body.textContent?.includes("Prepared, not issued")); assert.equal(page.record()?.payment_state, "unknown"); assert.equal(page.record()?.delivery_state, "not_sent");
-  } finally { await page.close(); }
-});
 
-test("saved decimal totals disappear after local price edits and included-tax save remains unknown", async () => {
+test("a price keeps its exact text through edit, Save and reload, and an included-tax save has no amounts", async () => {
   const data = { ...incompleteInvoice(), customer_input: { ...incompleteInvoice().customer_input, name: "Saved contact snapshot" }, issued_on: "2026-10-27", due_on: "2026-10-27", payment_type: "cash" as const, income_type: 1 as const, tax_inclusion: "excluded" as const, items: [{ id: "price-item", description: "Saved service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services" as const, tax_treatment: "exempt" as const }] };
   const page = await mount({ record: { ...savedInvoice(data), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } } });
   try {
     await page.openRow(); await page.click("Edit draft"); await page.click("Next");
-    const totals = () => document.querySelector('[data-testid="invoice-editor"] [data-testid="invoice-customer-document"] [class*="documentTotals"]')?.textContent;
-    assert.ok(totals()?.includes("100.01")); await page.fill('#invoice-price-item-price', "200.020");
+    await page.fill('#invoice-price-item-price', "200.020");
     await page.act(async () => { const input = document.querySelector<HTMLInputElement>("#invoice-price-item-price")!; input.focus(); input.blur(); });
-    assert.ok(!totals()?.includes("100.01")); assert.ok(!totals()?.includes("200.02"));
     await page.click("Next");
     const taxLabel = [...document.querySelectorAll("span")].find(node => node.textContent === "Prices and tax"); assert.ok(taxLabel);
     const choice = taxLabel.parentElement?.querySelector("button"); assert.ok(choice); await page.act(async () => choice.click()); await page.click("Tax included"); await page.click("Save draft");
     assert.equal(page.record()?.data.items[0].price, "200.020"); assert.equal(page.record()?.data.tax_inclusion, "included"); assert.equal(page.record()?.amounts, null);
-    await page.click("Prepare issuance"); assert.ok(document.body.textContent?.includes("Review the marked fields")); assert.equal(page.record()?.operation, null);
-    await page.click("Edit draft"); assert.ok(document.body.textContent?.includes("not supported for issuing"));
     await page.reopen(); await page.openRow(); await page.click("Edit draft"); await page.click("Next"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-price-item-price")?.value, "200.020");
   } finally { await page.close(); }
 });
@@ -153,7 +134,7 @@ test("the five fiscal choices remain blank until explicit selection and incomple
   try {
     await page.openRow(); await page.click("Edit draft");
     assert.equal(page.record()?.data.payment_type, null); assert.equal(page.record()?.data.income_type, null); assert.equal(page.record()?.data.tax_inclusion, null);
-    await choose("Fiscal payment terms", "Credit"); assert.ok(!document.body.textContent?.includes("Complete this field before preparing issuance.")); await choose("Income type", "Other income"); await choose("Prices and tax", "Tax included"); await page.click("Save draft");
+    await choose("Fiscal payment terms", "Credit"); await choose("Income type", "Other income"); await choose("Prices and tax", "Tax included"); await page.click("Save draft");
     assert.equal(page.record()?.data.payment_type, "credit"); assert.equal(page.record()?.data.income_type, 6); assert.equal(page.record()?.data.tax_inclusion, "included"); assert.equal(page.record()?.payment_state, "unknown");
     await page.click("Edit draft"); await page.click("Back"); await page.click("Add product");
     assert.equal(page.record()?.data.items.length, 0);
@@ -175,8 +156,8 @@ test("session replay keeps independent frozen commands for each account, Busines
   const { createInvoiceCommandController, sessionInvoiceJournal } = await import("@/components/business-app/invoicing/invoice-command-controller");
   const { readSessionStored } = await import("@/lib/browser-storage");
   const scopes = [invoiceScope, { ...invoiceScope, businessId: "70000000-0000-4000-8000-000000000007", grantId: "80000000-0000-4000-8000-000000000008" }, { ...invoiceScope, userId: "another-account" }];
-  const previousGrant = getChosenGrant(); removeSessionStored("cuadrao:invoice_commands:v1");
-  const wire = { invoice: async () => { throw new TypeError("lost after commit"); }, customer: async () => savedCustomer(), prepare: async () => savedInvoice(), submit: async () => savedInvoice() };
+  const previousGrant = getChosenGrant(); removeSessionStored("cuadrao:invoice_commands:v2");
+  const wire = { invoice: async () => { throw new TypeError("lost after commit"); }, customer: async () => savedCustomer() };
   try {
     for (const [index, scope] of scopes.entries()) {
       setChosenGrant(scope.grantId);
@@ -193,11 +174,11 @@ test("session replay keeps independent frozen commands for each account, Busines
       assert.equal(state.command.key, `original-key-${index}`); assert.equal(state.command.body.data.notes, `Account-private draft ${index}`);
       reopened.dispose();
     }
-    const raw = JSON.parse(readSessionStored("cuadrao:invoice_commands:v1")!);
+    const raw = JSON.parse(readSessionStored("cuadrao:invoice_commands:v2")!);
     assert.equal(raw.length, 3); assert.deepEqual(Object.keys(raw[0].scope).sort(), ["businessId", "grantId", "userId"]);
     assert.deepEqual(Object.keys(raw[0].command).sort(), ["body", "id", "key", "kind"]);
     sessionInvoiceJournal.clear(scopes[1]); assert.equal(sessionInvoiceJournal.read(scopes[0])?.kind, "invoice"); assert.equal(sessionInvoiceJournal.read(scopes[2])?.kind, "invoice");
-  } finally { removeSessionStored("cuadrao:invoice_commands:v1"); setChosenGrant(previousGrant); }
+  } finally { removeSessionStored("cuadrao:invoice_commands:v2"); setChosenGrant(previousGrant); }
 });
 
 test("actual parent entry blocks all invoice requests while Business context and selected grant disagree", async () => {
@@ -213,7 +194,7 @@ test("actual parent entry uses the server Owner grant and permits incomplete sav
   try {
     await page.click("Create invoice"); await page.click("Save draft");
     assert.equal(page.creates(), 1); assert.equal(page.record()?.business_id, invoiceScope.businessId);
-    assert.equal(page.record()?.data.payment_type, null);
+    assert.equal(page.record()?.data.customer_id, null);
   } finally { await page.close(); }
 });
 
@@ -256,28 +237,26 @@ test("a new connected draft does not display the internal English new reference"
   finally { await page.close(); }
 });
 
-test("confirmed fiscal refresh requeries the list counts and rows without closing detail or resetting query", async () => {
-  const operation = preparedOperation(); operation.state.submission = "unknown";
-  const page = await mount({ record: { ...savedInvoice(), operation } });
+test("an invoice whose state changed when it opens requeries the list counts and rows without closing it or resetting the search", async () => {
+  const page = await mount({ record: sentInvoice("unknown") });
   try {
-    await page.fill('input[type="search"]', "E32"); await page.click(operation.number); const before = page.calls.filter(call => call.path.endsWith("/invoices") && call.method === "GET").length;
-    page.advanceAccepted(); await page.click("Check fiscal status");
-    assert.ok(page.calls.filter(call => call.path.endsWith("/invoices") && call.method === "GET").length > before);
-    const issuedTab = [...document.querySelectorAll('[role="tab"]')].find(node => node.textContent?.startsWith("Issued")); assert.equal(issuedTab?.textContent, "Issued1");
+    const lists = () => page.calls.filter(call => call.path.endsWith("/invoices") && call.method === "GET").length;
+    await page.fill('input[type="search"]', "E32"); assert.equal(document.querySelector('tbody tr td:last-child')?.textContent, "Uncertain"); const before = lists();
+    page.serverHas(sentInvoice("accepted")); await page.click("E320000000001");
+    assert.equal(lists(), before + 1);
+    assert.deepEqual([...document.querySelectorAll('[role="tab"]')].map(node => node.textContent), ["All", "Drafts0", "Issued1"]);
     assert.equal(document.querySelector('tbody tr td:last-child')?.textContent, "Issued"); assert.ok(document.querySelector('[role="dialog"]')); assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')?.value, "E32");
   } finally { await page.close(); }
 });
 
-test("connected fiscal customer digits survive blur, Save and immutable prepare without preview formatting", async () => {
+test("connected fiscal customer digits survive blur and Save without preview formatting", async () => {
   for (const digits of ["131793891", "00101234567"]) {
     const data: InvoiceDraft = { ...incompleteInvoice(), document_type: "E31", customer_input: { ...incompleteInvoice().customer_input, name: "Fiscal customer" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded", issued_on: "2026-10-27", due_on: "2026-10-27", items: [{ id: "fiscal-item", description: "Service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services", tax_treatment: "exempt" }] };
     const page = await mount({ record: { ...savedInvoice(data), field_errors: { "customer_input.tax_id": "required" } }, checkTaxId: true });
     try {
       await page.openRow(); await page.click("Edit draft"); await page.fill("#invoice-taxId", digits);
       await page.act(async () => { const input = document.querySelector<HTMLInputElement>("#invoice-taxId")!; input.focus(); input.blur(); });
-      await page.click("Save draft"); assert.equal(page.record()?.data.customer_input.tax_id, digits); await page.click("Prepare issuance");
-      assert.equal(page.prepareEffects(), 1); assert.equal(page.record()?.data.customer_input.tax_id, digits);
-      const prepared = page.calls.find(call => call.path.endsWith("/prepare")); assert.deepEqual(prepared?.body, { expected_version: 2 });
+      await page.click("Save draft"); assert.equal(page.record()?.data.customer_input.tax_id, digits); assert.equal(page.record()?.version, 2);
     } finally { await page.close(); }
   }
 });
@@ -286,7 +265,7 @@ test("manually formatted fiscal ID remains an exact incomplete draft with a visi
   const page = await mount({ record: { ...savedInvoice(), field_errors: { "customer_input.tax_id": "required" } }, checkTaxId: true });
   try {
     await page.openRow(); await page.click("Edit draft"); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add customer · Draft customer"); await page.fill("#invoice-taxId", "131-79389-1"); await page.click("Save draft");
-    assert.equal(page.record()?.data.customer_input.tax_id, "131-79389-1"); assert.equal(page.button("Prepare issuance").disabled, true);
+    assert.equal(page.record()?.data.customer_input.tax_id, "131-79389-1");
     await page.click("Edit draft"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389-1"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
   } finally { await page.close(); }
 });
@@ -334,11 +313,11 @@ test("connected empty customer directory reuses its approved illustration and ex
   } finally { await page.close(); }
 });
 
-test("illustrated connected empty state keeps prepare permission and does not mask pending or failed reads", async () => {
+test("a connected empty list gives a reader no create button and never masks pending or failed reads", async () => {
   const denied = await mount({ noPrepare: true });
   try {
-    assert.ok(denied.button("Create invoice").disabled);
-    assert.ok(document.querySelector('img[width="144"]'));
+    assert.equal([...document.querySelectorAll("button")].some(button => button.textContent?.trim() === "Create invoice"), false);
+    assert.ok(document.body.textContent?.includes("There are no saved invoices yet."));
   } finally { await denied.close(); }
   for (const options of [{ holdReads: true }, { readFailure: 503 }, { readFailure: 403 }]) {
     const page = await mount(options);
@@ -430,46 +409,41 @@ test("customer no-match reset clears search while retaining archived selection",
   } finally { await page.close(); }
 });
 
-test("connected populated rows reuse approved status badges without turning fiscal acceptance into payment", async () => {
-  const prepared = preparedOperation();
+test("connected populated rows show the server's stage with the approved badges and never turn acceptance into payment", async () => {
   const cases = [
-    { operation: null, state: "draft", label: "Draft" },
-    { operation: prepared, state: "prepare_state", label: "Prepared, not issued" },
-    { operation: { ...prepared, state: { ...prepared.state, submission: "unknown" } }, state: "uncertain", label: "Uncertain" },
-    { operation: { ...prepared, state: { ...prepared.state, submission: "identified", legal: "ACCEPTED" } }, state: "issued", label: "Issued" },
-    { operation: { ...prepared, state: { ...prepared.state, submission: "identified", legal: "REJECTED" } }, state: "rejected", label: "Rejected" },
-    { operation: { ...prepared, state: { ...prepared.state, submission: "identified" } }, state: "processing", label: "Processing" },
-  ] satisfies { operation: SavedInvoice["operation"]; state: string; label: string }[];
+    { record: savedInvoice(), tone: "draft", label: "Draft" },
+    { record: sentInvoice("waiting"), tone: "processing", label: "Processing" },
+    { record: sentInvoice("unknown"), tone: "uncertain", label: "Uncertain" },
+    { record: sentInvoice("accepted"), tone: "confirmed", label: "Issued" },
+    { record: sentInvoice("rejected"), tone: "failed", label: "Rejected" },
+  ];
   for (const item of cases) {
-    const data = incompleteInvoice(); data.customer_input.name = "A long synthetic customer name that needs the approved full-name tooltip";
-    const record = { ...savedInvoice(data), operation: item.operation, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } };
-    const page = await mount({ record });
+    const data = { ...item.record.data, customer_input: { ...item.record.data.customer_input, name: "A long synthetic customer name that needs the approved full-name tooltip" } };
+    const page = await mount({ record: { ...item.record, data, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } } });
     try {
       const row = document.querySelector("tbody tr"); assert.ok(row);
+      assert.equal(row.children.length, 7, "no column for the amount still owed");
       const badge = row.querySelector('td:last-child > span[class*="badge"]');
-      assert.ok(badge, `desktop ${item.state} badge`); assert.equal(badge.getAttribute("data-state"), item.state); assert.equal(badge.textContent, item.label);
+      assert.ok(badge, `desktop ${item.label} badge`); assert.equal(badge.getAttribute("data-state"), item.tone); assert.equal(badge.textContent, item.label);
       assert.equal(row.children[1].getAttribute("title"), data.customer_input.name);
-      assert.equal(row.children[5].textContent, "100.01"); assert.equal(row.children[6].textContent, "-");
+      assert.equal(row.children[5].textContent, "100.01");
       const mobile = document.querySelector('[class*="phoneList"] > button'); assert.ok(mobile);
       const wrapper = mobile.children[2]; assert.equal(wrapper.tagName, "SPAN"); assert.equal(wrapper.className.includes("badge"), false);
-      const mobileBadge = wrapper.querySelector('span[class*="badge"]'); assert.ok(mobileBadge); assert.equal(mobileBadge.getAttribute("data-state"), item.state); assert.equal(mobileBadge.textContent, item.label);
+      const mobileBadge = wrapper.querySelector('span[class*="badge"]'); assert.ok(mobileBadge); assert.equal(mobileBadge.getAttribute("data-state"), item.tone); assert.equal(mobileBadge.textContent, item.label);
       assert.equal(page.record()?.payment_state, "unknown"); assert.equal(page.record()?.outstanding_amount, null);
     } finally { await page.close(); }
   }
 });
 
 test("one invoice says its status in the singular, in the list and when opened, while the filters stay plural", async () => {
-  const prepared = preparedOperation();
-  const legal = (value: "ACCEPTED" | "REJECTED"): FiscalOperation => ({ ...prepared, state: { ...prepared.state, submission: "identified", legal: value } });
-  for (const [operation, word] of [[null, "Borrador"], [legal("ACCEPTED"), "Emitida"], [legal("REJECTED"), "Rechazada"], [prepared, "Preparada, sin emitir"]] as const) {
-    const page = await mount({ language: "es-419", record: { ...savedInvoice(), operation } });
+  for (const [record, word, filter] of [[savedInvoice(), "Borrador", null], [sentInvoice("accepted"), "Emitida", null], [sentInvoice("rejected"), "Rechazada", "Rechazadas"]] as const) {
+    const page = await mount({ language: "es-419", record });
     try {
       assert.deepEqual([...document.querySelectorAll('span[class*="badge"]')].map(node => node.textContent), [word, word]);
       const filters = [...document.querySelectorAll('[role="tab"]')].map(node => node.firstChild?.textContent);
-      assert.deepEqual(filters, ["Todas", "Borradores", "Emitidas", "En proceso", "Rechazadas", "Por confirmar"]);
+      assert.deepEqual(filters, ["Todas", "Borradores", "Emitidas", ...(filter ? [filter] : [])]);
       await page.openRow();
-      const tray = document.querySelector('[data-testid="side-drawer"]'); assert.ok(tray);
-      assert.ok([...tray.querySelectorAll("p")].some(node => node.textContent === word), `the opened invoice says ${word}`);
+      assert.equal(document.querySelector('[data-testid="side-drawer"] [data-state]')?.textContent, word, `the opened invoice says ${word}`);
     } finally { await page.close(); }
   }
 });
@@ -495,65 +469,7 @@ test("connected invoice rows and their nested buttons open one authoritative dos
 });
 
 const readyDraft = (): InvoiceDraft => ({ ...incompleteInvoice(), customer_input: { ...incompleteInvoice().customer_input, name: "Synthetic ready customer" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded", issued_on: "2026-10-27", due_on: "2026-10-27", items: [{ id: "item-one", description: "Service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services", tax_treatment: "exempt" }] });
-test("with fiscal issuance off, Prepare issuance becomes a disabled note and editing stays usable across reload", async () => {
-  const page = await mount({ record: { ...savedInvoice(readyDraft()), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } }, fiscalOff: true }); try {
-    await page.openRow(); await page.click("Prepare issuance");
-    assert.equal(page.calls.filter(call => call.path.endsWith("/prepare")).length, 1);
-    assert.ok(document.body.textContent?.includes("Fiscal issuance is not available yet."));
-    assert.equal(document.body.textContent?.includes("Retry the same request"), false);
-    assert.equal(document.body.textContent?.includes("We could not confirm whether it was saved"), false);
-    assert.equal(page.button("Prepare issuance").disabled, true);
-    assert.ok(document.body.textContent?.includes("Issuance is not available yet."));
-    assert.equal(document.body.textContent?.includes("If you think this is a mistake"), false);
-    assert.equal(document.querySelector('[data-testid="error-reference"]')?.textContent?.includes("Ref. syntheti"), true, "the unavailable state shows its reference");
-    assert.equal(sessionStorage.getItem("cuadrao:invoice_commands:v1"), null);
-    await page.click("Edit draft"); await page.click("Save draft");
-    assert.equal(page.calls.filter(call => call.method === "PUT" && call.path.endsWith(`/business/invoices/${invoiceId}`)).length, 1, "a later save reaches the server");
-    assert.ok(document.body.textContent?.includes("Saved to this Business."));
-    await page.reopen(); await page.openRow(); await page.click("Edit draft"); await page.click("Save draft");
-    assert.equal(page.calls.filter(call => call.method === "PUT").length, 2, "a reload leaves saving usable");
-  } finally { await page.close(); }
-});
 
-const preparable = () => ({ ...savedInvoice(readyDraft()), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } });
-test("when the page reports issuance unavailable, Prepare issuance is disabled with a note before any click", async () => {
-  const page = await mount({ record: preparable(), issuanceOff: true }); try {
-    await page.openRow();
-    assert.equal(page.button("Prepare issuance").disabled, true);
-    assert.ok(document.body.textContent?.includes("Issuance is not available yet."));
-    assert.equal(page.button("Edit draft").disabled, false, "editing stays usable");
-    await page.click("Prepare issuance");
-    assert.equal(page.calls.filter(call => call.method !== "GET").length, 0, "no request is sent");
-  } finally { await page.close(); }
-});
-test("when the page reports issuance available, Prepare issuance is enabled and sends the prepare request", async () => {
-  const page = await mount({ record: preparable() }); try {
-    await page.openRow();
-    assert.equal(page.button("Prepare issuance").disabled, false);
-    assert.equal(document.body.textContent?.includes("Issuance is not available yet."), false);
-    await page.click("Prepare issuance");
-    assert.equal(page.calls.filter(call => call.path.endsWith("/prepare")).length, 1);
-  } finally { await page.close(); }
-});
-test("Issue invoice follows the page's issuance availability before any click", async () => {
-  for (const issuanceOff of [true, false]) {
-    const page = await mount({ record: { ...preparable(), operation: preparedOperation() }, issue: true, issuanceOff }); try {
-      await page.openRow();
-      assert.equal(page.button("Issue invoice").disabled, issuanceOff);
-      assert.equal(document.body.textContent?.includes("Issuance is not available yet."), issuanceOff);
-    } finally { await page.close(); }
-  }
-});
-test("a refused prepare keeps its reference without offering contact or Retry", async () => {
-  const page = await mount({ record: { ...savedInvoice(readyDraft()), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } }, refuse: "prepare" }); try {
-    await page.openRow(); await page.click("Prepare issuance");
-    const text = document.body.textContent ?? "";
-    assert.ok(text.includes("Cuadrao refused to prepare this invoice. Your draft is kept;"));
-    assert.equal(text.includes("If you think this is a mistake"), false);
-    assert.ok(document.querySelector('[data-testid="error-reference"]')?.textContent?.includes("Ref. prepare-"));
-    assert.equal(text.includes("Retry the same request"), false); assert.equal(sessionStorage.getItem("cuadrao:invoice_commands:v1"), null);
-  } finally { await page.close(); }
-});
 test("a refused customer save keeps draft wording out of the Customer form and still names a way out", async () => {
   const page = await mount({ refuse: "customer" }); try {
     await page.click("Customers"); await page.click("Add customer"); await page.fill("#customer-name", "Refused customer"); await page.click("Save customer");
@@ -584,18 +500,6 @@ test("a prepared invoice keeps its fiscal number as identity", async () => {
     assert.equal(uuidText.test(document.body.textContent ?? ""), false);
   } finally { await page.close(); }
 });
-test("the invoice dossier lists payments, corrections and delivery as static unavailable blocks and the editor review says nothing is sent", async () => {
-  const page = await mount({ record: { ...savedInvoice(readyDraft()), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } } }); try {
-    await page.openRow();
-    const blocks = document.querySelector('[data-testid="invoice-unavailable-blocks"]'); assert.ok(blocks);
-    for (const text of ["Payments", "Corrections", "Delivery", "Payments cannot be recorded here yet.", "Not available yet.", "Sending is not available yet."]) assert.ok(blocks.textContent?.includes(text), text);
-    assert.equal(blocks.querySelectorAll("button, a, input").length, 0, "blocks are static");
-    await page.click("Edit draft"); await page.click("Next"); await page.click("Next"); await page.click("Next");
-    assert.ok(document.querySelector('[data-testid="invoice-editor"]')?.textContent?.includes("Saved only; nothing is sent."));
-    assert.equal(document.body.textContent?.includes("Saved for this session"), false);
-    assert.equal(page.calls.filter(call => call.method !== "GET").length, 0);
-  } finally { await page.close(); }
-});
 test("the connected first-use state offers the three setup cards as navigation only, with no readiness marks", async () => {
   const page = await mount(); try {
     const cards = document.querySelector('[data-testid="invoice-setup-cards"]'); assert.ok(cards);
@@ -606,8 +510,7 @@ test("the connected first-use state offers the three setup cards as navigation o
   } finally { await page.close(); }
   const filtered = await mount({ record: savedInvoice() }); try { assert.ok(document.querySelector('[data-testid="invoice-setup-cards"]') === null, "populated list has no setup cards"); } finally { await filtered.close(); }
   const readOnly = await mount({ noPrepare: true }); try {
-    const guarded = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="invoice-setup-cards"] button')].map(node => node.disabled);
-    assert.deepEqual(guarded, [false, true, true]);
+    assert.ok(document.querySelector('[data-testid="invoice-setup-cards"]') === null, "a reader gets no setup cards");
   } finally { await readOnly.close(); }
 });
 test("Settings sets row height on the table and sends the newest or oldest sort to the server", async () => {

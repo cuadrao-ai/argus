@@ -1,4 +1,5 @@
-import type { InvoiceDraft, SavedInvoice, SavedCustomer } from "@/lib/business-invoices-api";
+import type { InvoiceDraft, PrintedInvoice, SavedInvoice, SavedCustomer } from "@/lib/business-invoices-api";
+import { businessDay } from "@/lib/business-day";
 import type { InvoicePreview } from "./invoice-preview-model";
 import type { BusinessCustomer } from "./customer-preview-model";
 
@@ -34,6 +35,14 @@ export function draftFromEditor(draft: InvoicePreview, base: InvoiceDraft, custo
 export function linkedDraftFromEditor(draft: InvoicePreview, base: InvoiceDraft, customers: SavedCustomer[], linked: SavedCustomer | null): InvoiceDraft {
   return draftFromEditor(linked ? { ...draft, customer: { ...draft.customer, id: linked.id } } : draft, base, linked ? [linked, ...customers] : customers);
 }
-export function blankInvoiceDraft(): InvoiceDraft {
-  return { customer_id: null, customer_input: { name: "", email: "", tax_id: "", address: "", phone: "", notes: "" }, currency: "DOP", document_type: "E32", issued_on: "", due_on: "", items: [], terms: "", instructions: "", notes: "", delivery: { to: "", cc: [], message: "" }, payment_type: null, income_type: null, tax_inclusion: null };
+export function newInvoiceDraft(): InvoiceDraft {
+  const today = businessDay();
+  return { customer_id: null, customer_input: { name: "", email: "", tax_id: "", address: "", phone: "", notes: "" }, currency: "DOP", document_type: "E32", issued_on: today, due_on: today, items: [{ id: crypto.randomUUID(), description: "", quantity: "1", price: "", tax: "0", discount: "", classification: null, tax_treatment: null }], terms: "", instructions: "", notes: "", delivery: { to: "", cc: [], message: "" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded" };
+}
+export function printedInvoice(saved: InvoicePreview, copy: PrintedInvoice) {
+  const items = copy.lines.map((line, index) => ({ id: String(index), description: line.description, quantity: line.quantity, price: line.unit_price, tax: "" }));
+  return {
+    invoice: { ...saved, reference: copy.number ?? saved.reference, documentType: copy.document_type, issuedOn: copy.issued_on, dueOn: copy.due_on ?? saved.dueOn, customer: { ...saved.customer, name: copy.buyer.name, taxId: copy.buyer.tax_id, address: copy.buyer.address }, items },
+    connection: { amounts: copy.totals, lines: copy.lines.map((line, index) => ({ id: String(index), net: line.net })), seller: copy.seller },
+  };
 }

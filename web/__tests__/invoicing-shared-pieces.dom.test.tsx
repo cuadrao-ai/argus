@@ -128,7 +128,7 @@ test("the invoice list has the Registros date and currency pills and shows one c
 test("Facturación opens in the currency Registros opens in, the workspace answer's", async () => {
   const entry = async () => {
     const { default: InvoiceWorkspaceEntry } = await import("@/components/business-app/invoicing/InvoiceWorkspaceEntry");
-    return <InvoiceWorkspaceEntry sample scope={null} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} />;
+    return <InvoiceWorkspaceEntry sample scope={null} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} />;
   };
   const waiting = await mount(entry, { workspace: null, error: false });
   try {
@@ -145,7 +145,7 @@ test("Facturación opens in the currency Registros opens in, the workspace answe
 test("the connected invoice list asks the server for one currency and shows only its answer", async () => {
   const asked: InvoiceQuery[] = [];
   const previousGrant = getChosenGrant();
-  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v2");
   const page = await mount(async () => {
     const api = await import("@/lib/business-invoices-api");
     const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
@@ -154,7 +154,7 @@ test("the connected invoice list asks the server for one currency and shows only
       listInvoices: async (_scope, query) => { asked.push(query); return { items: [savedInvoice()], total: 1, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: query.currency ? [{ currency: query.currency, billed: "100.00", collected: null, outstanding: null }] : [], query_version: "synthetic-version", issuance_available: false }; },
       listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
     };
-    return <><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} currency="DOP" transport={transport} />{await registrosToolbar()}</>;
+    return <><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} currency="DOP" transport={transport} />{await registrosToolbar()}</>;
   });
   try {
     await page.act(async () => {});
@@ -175,13 +175,13 @@ test("the connected invoice list asks the server for one currency and shows only
     assert.deepEqual([asked.at(-1)?.currency, asked.at(-1)?.page], ["USD", 1]);
     assert.equal(pill()?.getAttribute("aria-label"), "Moneda: USD");
     assert.deepEqual(summary(), ["USD"], "the cards show the server's sums for the asked currency");
-  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
+  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v2"); }
 });
 
 test("the invoice list pages with the Registros footer: its count, its page sizes and its page links", async () => {
   const asked: InvoiceQuery[] = [];
   const previousGrant = getChosenGrant();
-  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v2");
   const page = await mount(async () => {
     const InvoicingPreview = await sample();
     const api = await import("@/lib/business-invoices-api");
@@ -191,7 +191,7 @@ test("the invoice list pages with the Registros footer: its count, its page size
       listInvoices: async (_scope, query) => { asked.push(query); return { items: [savedInvoice()], total: 60, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }; },
       listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
     };
-    return <><InvoicingPreview currency="DOP" /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} currency="DOP" transport={transport} /></>;
+    return <><InvoicingPreview currency="DOP" /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} currency="DOP" transport={transport} /></>;
   });
   try {
     const footer = (workspace: string) => document.querySelector<HTMLElement>(`[data-testid="${workspace}"] [data-testid="records-pagination"]`);
@@ -216,7 +216,7 @@ test("the invoice list pages with the Registros footer: its count, its page size
     await page.act(async () => {});
     assert.deepEqual([asked.at(-1)?.page, asked.at(-1)?.page_size], [1, 50]);
     assert.deepEqual(state(connected), { count: "1–50 de 60 facturas", page: "1", sizes: 1, pages: "Páginas" });
-  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
+  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v2"); }
 });
 
 test("the currency pill carries the text size of the other filter pills", async () => {
@@ -236,7 +236,7 @@ test("the currency pill carries the text size of the other filter pills", async 
 
 test("Facturación's settings are the Registros settings button and menu, with row height and order", async () => {
   const previousGrant = getChosenGrant();
-  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v2");
   const page = await mount(async () => {
     const InvoicingPreview = await sample();
     const api = await import("@/lib/business-invoices-api");
@@ -248,7 +248,7 @@ test("Facturación's settings are the Registros settings button and menu, with r
       listInvoices: async (_scope, query) => ({ items: [savedInvoice()], total: 1, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }),
       listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
     };
-    return <><InvoicingPreview currency="DOP" /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} currency="DOP" transport={transport} /><div id="registros-settings"><RecordsSettingsPreview value={sampleRecordsPreferences()} onChange={() => undefined} onRestore={() => undefined} /></div></>;
+    return <><InvoicingPreview currency="DOP" /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} currency="DOP" transport={transport} /><div id="registros-settings"><RecordsSettingsPreview value={sampleRecordsPreferences()} onChange={() => undefined} onRestore={() => undefined} /></div></>;
   });
   try {
     await page.act(async () => {});
@@ -281,17 +281,17 @@ test("Facturación's settings are the Registros settings button and menu, with r
     assert.deepEqual([...menu()!.querySelectorAll("label")].map(label => label.textContent), ["Recientes", "Antiguas", "Cliente"]);
     await choose("Cliente");
     assert.deepEqual([...document.querySelectorAll(`${sampleList} tbody tr td:first-child`)].map(cell => cell.textContent), ["M-004", "M-002", "M-003", "M-001"], "ordered by customer");
-  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
+  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v2"); }
 });
 
 test("a workspace read that failed on the server shows the failure and Reintentar, never Cargando", async () => {
   const retries: string[] = [];
   const previousGrant = getChosenGrant();
-  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v2");
   for (const shown of ["sample", "connected"] as const) {
     const page = await mount(async () => {
       const { default: InvoiceWorkspaceEntry } = await import("@/components/business-app/invoicing/InvoiceWorkspaceEntry");
-      return <InvoiceWorkspaceEntry sample={shown === "sample"} scope={shown === "sample" ? null : invoiceScope} directoryStatus="ready" onRetry={() => retries.push(shown)} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} />;
+      return <InvoiceWorkspaceEntry sample={shown === "sample"} scope={shown === "sample" ? null : invoiceScope} directoryStatus="ready" onRetry={() => retries.push(shown)} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} />;
     }, { workspace: null, error: false, serverReference: "synthetic-server-ref" });
     try {
       assert.ok(document.querySelector('[role="status"]') === null, `${shown}: no Cargando after the read finished`);
@@ -300,14 +300,14 @@ test("a workspace read that failed on the server shows the failure and Reintenta
       assert.deepEqual(retries.at(-1), shown, `${shown}: Reintentar reloads the workspace`);
     } finally { await page.unmount(); }
   }
-  setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1");
+  setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v2");
 });
 
 test("a connected list whose total shrinks below its page moves to the last page and reads it", async () => {
   const asked: { list: string; page: number }[] = [];
   const total = { invoices: 26, customers: 26 };
   const previousGrant = getChosenGrant();
-  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v1");
+  setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v2");
   const page = await mount(async () => {
     const api = await import("@/lib/business-invoices-api");
     const { savedCustomer } = await import("./fixtures/business-invoice-fixture");
@@ -319,7 +319,7 @@ test("a connected list whose total shrinks below its page moves to the last page
       listInvoices: async (_scope, query) => ({ ...rows("invoices", query, savedInvoice), stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }),
       listCustomers: async (_scope, query) => rows("customers", query, savedCustomer),
     };
-    return <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, issue: false, download: false }} currency="DOP" transport={transport} />;
+    return <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} currency="DOP" transport={transport} />;
   });
   try {
     await page.act(async () => {});
@@ -339,5 +339,5 @@ test("a connected list whose total shrinks below its page moves to the last page
       assert.equal(footer()?.getAttribute("data-page"), "1", `${list}: the footer shows page 1`);
       assert.equal(document.querySelectorAll("tbody tr").length, 1, `${list}: the last page's rows show`);
     }
-  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v1"); }
+  } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v2"); }
 });

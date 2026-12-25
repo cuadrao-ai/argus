@@ -84,6 +84,7 @@ const APPROVED_GEOMETRY: Record<string, readonly string[]> = {
     ".customerFieldChevron | border-radius | 8px",
     ".customerFieldMenu | border-radius | 16px",
     ".formCard .editorPrimary | border-radius | 8px",
+    ".dgiiAnswer | border-radius | 8px",
   ],
   "components/ui/adaptive-panel.module.css": [
     ".expandButton | border-radius | 999px",
