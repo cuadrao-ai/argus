@@ -172,6 +172,21 @@ test("a press that began while Emitir was off never sends, however long the pers
   assert.equal(sends(), 1);
 });
 
+test.each<[string, string, (page: Page) => Promise<() => void>]>([
+  ["«Emitiendo…», and the send did not go out", "Emitiendo…", async page => { const send = held(); page.on("issue", (_, count) => count === 0 ? send.answer : undefined); await page.emitir(); return () => send.release(page.server.record = sentInvoice("not_sent", { diagnostic: "service_unreachable" })); }],
+  ["«Consultar estado» while it asked, and the read found no send", "Consultar estado", async page => { const read = held(); page.on("issue", (_, count) => count === 0 ? lost() : undefined); page.on("read", (_, count) => count === 1 ? lost() : count === 2 ? read.answer : undefined); await page.emitir(); await page.pass(3); await page.click("Consultar estado"); return () => read.release(undefined); }],
+])("a press that began on %s never sends when Emitir takes that place, however long the person holds it: the next tap sends once", async (_, shown, arrive) => {
+  const page = await onRevisar(), answer = await arrive(page);
+  const sends = () => page.routes().filter(route => route === "issue").length, before = sends();
+  await page.press(shown); answer(); await page.settle();
+  await page.pass(0.6);
+  assert.deepEqual(page.off("Emitir factura"), [false], "Emitir is on, and the finger is still down");
+  await page.release("Emitir factura");
+  assert.equal(sends(), before);
+  await page.press("Emitir factura"); await page.release("Emitir factura");
+  assert.equal(sends(), before + 1);
+});
+
 test.each<[string, (page: Page) => Promise<void>]>([
   ["the keyboard", async page => { await page.click("Emitir factura"); }],
   ["more than the next click of a pointer", async page => { await page.release("Emitir factura"); await page.release("Emitir factura"); }],

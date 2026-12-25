@@ -47,12 +47,13 @@ export default function InvoiceReviewStep({ view, invoice, links, document, canM
   </>;
 }
 
+/** «Emitiendo…», «Consultar estado» and «Emitir factura» are one button on the page, so a press that began on one can end as a click on another. Each records its press. */
 export function ReviewPrimary({ view, canManage, onBusiness, onPress, onIssue, onCheck }: { view: OpenReview; canManage: boolean; onBusiness: () => void; onPress: () => void; onIssue: (byPointer: boolean) => void; onCheck: () => void }) {
   const { word, t } = useInvoiceWords();
   const shape = `${primaryButtonClass} ${styles.editorPrimary}`;
   if (view.kind === "issuer") return canManage ? <button type="button" className={shape} onClick={onBusiness}>{word("readiness_settings")}</button> : null;
-  if (view.kind === "issuing") return <button type="button" className={shape} aria-busy="true" aria-disabled="true"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t("business.invoicing.issuing")}</button>;
-  if (view.kind === "lost") return <button type="button" className={`${secondaryButtonClass} ${styles.editorPrimary}`} aria-disabled={view.reading || undefined} onClick={onCheck}>{word("check_status")}</button>;
+  if (view.kind === "issuing") return <button type="button" className={shape} aria-busy="true" aria-disabled="true" onPointerDown={onPress}><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t("business.invoicing.issuing")}</button>;
+  if (view.kind === "lost") return <button type="button" className={`${secondaryButtonClass} ${styles.editorPrimary}`} aria-disabled={view.reading || undefined} onPointerDown={onPress} onClick={onCheck}>{word("check_status")}</button>;
   if (view.kind !== "checking" && view.kind !== "ready") return null;
   const off = view.kind !== "ready" || !view.tappable;
   return <><button type="button" className={shape} aria-disabled={off || undefined} onPointerDown={onPress} onClick={event => onIssue(event.detail > 0)}>{t("business.invoicing.submit")}</button>{view.kind === "checking" ? <p role="status" className={styles.muted}>{t("workspace_setup_preview.checking_short")}</p> : null}</>;
