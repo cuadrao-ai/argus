@@ -111,6 +111,8 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
   const pass = async (seconds: number) => { await act(async () => { if (time) time.pass(seconds); else await new Promise(resolve => setTimeout(resolve, seconds * 1000)); }); await settle(); };
   return {
     act, settle, click, press, fill, buttons, server, calls, reloads, opened, files, pass,
+    /** The person leaves the screen. The stand-in server stays, so the test still sees what the screen stopped. */
+    leave: () => act(async () => root.unmount()),
     /** Whether each button with these words is off: `disabled`, or `aria-disabled`, which keeps the focus and still gets the press. */
     off: (text: string) => buttons(text).map(button => button.disabled || button.getAttribute("aria-disabled") === "true"),
     /** The person waits until the button counts a tap, and taps it. */

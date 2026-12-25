@@ -235,20 +235,84 @@ test("XML and PDF tapped one after the other both arrive, each named after the n
   assert.equal(page.has("No pudimos descargar el archivo."), false);
 });
 
-test("a file that fails says so on its own invoice, never on another that is open by then", async () => {
+/** Two issued invoices in the list, each opened by its row. */
+async function twoIssued() {
   const first = sentInvoice("accepted"), second = { ...sentInvoice("accepted", { number: "E320000000002" }), id: "10000000-0000-4000-8000-000000000009" };
   const page = await mount({ record: first, permissions: EDITOR });
   page.on("list", () => ({ items: [first, second], total: 2, page: 1, page_size: 25, stage_counts: { issued: 2 }, summaries: [], query_version: "synthetic" }));
   page.on("read", (_, __, path) => path.endsWith(second.id) ? second : first);
   await page.act(async () => document.querySelectorAll<HTMLButtonElement>('[role="tab"]')[2].click()); await page.settle();
-  const open = async (row: number) => { await page.act(async () => document.querySelectorAll<HTMLButtonElement>("tbody tr td:first-child button")[row].click()); await page.settle(); };
+  const row = (index: number) => page.act(async () => document.querySelectorAll<HTMLButtonElement>("tbody tr td:first-child button")[index].click());
+  const cuts = () => page.calls.filter(call => call.route === "file").map(call => call.cut());
+  return { page, second, row, open: async (index: number) => { await row(index); await page.settle(); }, cuts };
+}
+const FILE_FAILED = "No pudimos descargar el archivo.";
+
+test("a file that fails says so on its own invoice, never on another that is open by then, and only until the invoice opens again", async () => {
+  const { page, open } = await twoIssued();
   await open(0);
   const file = held(); page.on("file", () => file.answer);
   await page.click("PDF oficial");
   await open(1);
   file.release(refusal(409, "invoice_artifact_unavailable")); await page.settle();
-  assert.deepEqual([page.title(), page.has("No pudimos descargar el archivo.")], ["E320000000002", false]);
+  assert.deepEqual([page.title(), page.has(FILE_FAILED), document.querySelector('[data-testid="invoice-record"] [role="status"]') === null], ["E320000000002", false, true], "the other invoice says nothing, and has no empty place for it");
   page.on("file", () => refusal(409, "invoice_artifact_unavailable"));
   await page.click("PDF oficial");
-  assert.equal(heardAs("No pudimos descargar el archivo."), "alert", "its own file that fails says so, as an alert");
+  assert.equal(heardAs(FILE_FAILED), "alert", "its own file that fails says so, as an alert");
+  await open(0);
+  assert.deepEqual([page.title(), page.has(FILE_FAILED)], ["E320000000001", false]);
+  await open(1);
+  assert.deepEqual([page.title(), page.has(FILE_FAILED)], ["E320000000002", false], "the line was for that visit");
+});
+
+test("the line of a failed file goes when the file is asked again", async () => {
+  const page = await mount({ record: sentInvoice("accepted"), permissions: EDITOR });
+  await page.openRow();
+  page.on("file", (_, count) => count === 0 ? refusal(409, "invoice_artifact_unavailable") : undefined);
+  await page.click("PDF oficial");
+  assert.ok(page.has(FILE_FAILED));
+  await page.click("PDF oficial");
+  assert.deepEqual([page.has(FILE_FAILED), page.files], [false, ["E320000000001.pdf"]]);
+});
+
+test("the same file asked on one invoice and then on another arrives for both", async () => {
+  const { page, open, cuts } = await twoIssued();
+  await open(0);
+  const files = [held(), held()]; page.on("file", (_, count) => files[count].answer);
+  await page.click("XML oficial"); await open(1); await page.click("XML oficial");
+  assert.deepEqual(cuts(), [false, false], "the second invoice does not stop the file of the first");
+  files[0].release(undefined); files[1].release(undefined); await page.settle();
+  assert.deepEqual([...page.files].sort(), ["E320000000001.xml", "E320000000002.xml"]);
+});
+
+test("a second tap on the same file stops the first, so one file arrives", async () => {
+  const { page, open, cuts } = await twoIssued();
+  await open(0);
+  const files = [held(), held()]; page.on("file", (_, count) => files[count].answer);
+  await page.click("PDF oficial"); await page.click("PDF oficial");
+  assert.deepEqual(cuts(), [true, false]);
+  files[0].release(undefined); files[1].release(undefined); await page.settle();
+  assert.deepEqual(page.files, ["E320000000001.pdf"]);
+});
+
+test("a download never ends the read of the invoice that is opening, and that read never ends the download", async () => {
+  const { page, second, open, row, cuts } = await twoIssued();
+  await open(0);
+  const read = held(), file = held();
+  page.on("read", () => read.answer); page.on("file", () => file.answer);
+  await row(1);
+  await page.click("PDF oficial");
+  assert.deepEqual([page.calls.findLast(call => call.route === "read")?.cut(), cuts()], [false, [false]]);
+  read.release(second); file.release(undefined); await page.settle();
+  assert.deepEqual([page.title(), page.files], ["E320000000002", ["E320000000001.pdf"]]);
+});
+
+test("leaving the screen stops the files that are on their way", async () => {
+  const { page, open, cuts } = await twoIssued();
+  await open(0);
+  const files = [held(), held()]; page.on("file", (_, count) => files[count].answer);
+  await page.click("XML oficial"); await open(1); await page.click("PDF oficial");
+  assert.deepEqual(cuts(), [false, false]);
+  await page.leave();
+  assert.deepEqual(cuts(), [true, true], "the file of each invoice");
 });
