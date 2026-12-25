@@ -74,6 +74,7 @@ _PDF_TOTAL = re.compile(
     r"(?:RD\$|DOP)?[ \t]*([0-9.,]+)[ \t]*$",
     re.MULTILINE | re.IGNORECASE,
 )
+_NOTED = re.compile(r"E[0-9]{12}|[0-9.,]+", re.IGNORECASE)
 
 
 def verify_pdf_text(text: str, case: ArtifactCase) -> None:
@@ -83,9 +84,16 @@ def verify_pdf_text(text: str, case: ArtifactCase) -> None:
         v.translate(str.maketrans({",": ".", ".": ","})) for v in list(representations)
     }
     if case.payload["sender"].get("internalInvoiceNumber"):
+        # The page also prints the person's note, which can name other figures.
+        noted = set(_NOTED.findall(case.payload["config"]["pdf"]["note"]))
         headers = set(_PDF_NUMBER.findall(text))
         totals = set(_PDF_TOTAL.findall(text))
-        if headers != {case.number} or not totals or not totals <= representations:
+        if (
+            case.number not in headers
+            or not totals & representations
+            or headers - noted - {case.number}
+            or totals - noted - representations
+        ):
             raise ArtifactError("invoice_pdf_identity")
     identities = {
         value.replace("-", "")

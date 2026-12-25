@@ -28,8 +28,9 @@ HOSTS = {
 }
 
 
-def request(kind: str = "E31", total: float = 1180.0) -> tuple:
+def request(kind: str = "E31", total: float = 1180.0, note: str = "") -> tuple:
     payload = {
+        "config": {"pdf": {"type": "generic", "note": note}},
         "idDoc": {"encf": kind + "0000000007"},
         "sender": {"rnc": RNC, "internalInvoiceNumber": "REF0001"},
         "totals": {"totalAmount": total, "totalTaxedAmount": 1000, "itbisTotal": 180},
@@ -112,6 +113,47 @@ def test_another_amount_or_another_line_is_not_the_printed_total(totals):
     text = "\n".join((*printed_lines(payload)[:-1], *totals))
     with pytest.raises(ValueError, match="invoice_pdf_identity"):
         verify_pdf_text(text, case)
+
+
+def test_a_page_that_also_names_another_invoice_is_not_the_original():
+    *_, payload = request()
+    case = ArtifactIdentity(RNC, payload["idDoc"]["encf"], payload)
+    page = (*printed_lines(payload), "e-NCF E310000000008")
+    with pytest.raises(ValueError, match="invoice_pdf_identity"):
+        verify_pdf_text("\n".join(page), case)
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Total a pagar: 25,000.00",
+        "Total a pagar: RD$1,180.00",
+        "e-NCF: E310000000005",
+        "Gracias por su compra\n\nNCF E310000000005\nTotal 2.500,00",
+    ],
+)
+def test_what_a_person_writes_in_the_note_does_not_hide_the_originals(note):
+    *_, payload = request(note=note)
+    case = ArtifactIdentity(RNC, payload["idDoc"]["encf"], payload)
+    page = printed_lines(payload)
+    assert set(note.splitlines()) <= set(page)
+    verify_pdf_text("\n".join(page), case)
+
+
+@pytest.mark.parametrize(
+    ("line", "instead"),
+    [
+        ("e-NCF E310000000007", "Referencia E310000000007"),
+        ("Total factura   RD$1,180.00", "Pagado   RD$1,180.00"),
+    ],
+)
+def test_a_note_never_says_what_the_page_itself_must_say(line, instead):
+    *_, payload = request(note="NCF E310000000005\nTotal 2,500.00")
+    case = ArtifactIdentity(RNC, payload["idDoc"]["encf"], payload)
+    text = "\n".join(printed_lines(payload))
+    assert line in text
+    with pytest.raises(ValueError, match="invoice_pdf_identity"):
+        verify_pdf_text(text.replace(line, instead), case)
 
 
 NAMED = {"id": "DOC1", "documentNumber": "E310000000007", "companyIdentification": RNC}

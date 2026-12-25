@@ -53,12 +53,14 @@ def says_only(line: str, code: str, desk, wire, row) -> None:
         assert value not in line
 
 
+@pytest.mark.parametrize("terms", ["", "Total a pagar: 25,000.00"])
 async def test_a_small_consumer_invoice_is_accepted_by_the_answer_to_its_send(
-    desk, traces
+    desk, traces, terms
 ):
     wire = FiscalWire()
-    _, row = await issued(desk, wire)
+    _, row = await issued(desk, wire, invoice_draft(terms=terms))
     (sent,) = wire.sent
+    assert sent.payload["config"]["pdf"]["note"] == terms
     assert (row["state"], row["provider_document_id"]) == ("accepted", sent.ident)
     assert row["sequence_consumed"] and row["artifacts_ready"]
     printed = row["representation"]["verification"]
@@ -172,6 +174,32 @@ async def test_the_invoice_shows_the_reason_that_the_authority_gave(
         (given,) = DECISIONS[legal]["value"]
         assert (shown.code, shown.message) == (str(code), given["valor"])
         assert not any(given["valor"] in line for line in traces)
+
+
+def rejection(*reasons: tuple[int, str]) -> dict:
+    return {"value": [{"codigo": c, "valor": text} for c, text in reasons], "code": 2}
+
+
+async def test_the_reason_is_shown_in_the_last_words_of_the_authority(desk, monkeypatch):
+    wire = FiscalWire()
+    saved, _ = await issued(desk, wire, invoice_draft("E31"))
+    for words, status in (("Primera.", "WAITING_RESPONSE"), ("Última.", "FINISHED")):
+        monkeypatch.setitem(DECISIONS, "REJECTED", rejection((145, words)))
+        wire.decide("REJECTED", status)
+        await read_again(desk, wire, saved)
+    shown = desk.store.invoice(desk.owner, None, saved.id).issuance.authority_reason
+    assert (shown.code, shown.message) == ("145", "Última.")
+
+
+async def test_a_rejection_with_very_many_reasons_is_still_a_rejection(desk, monkeypatch):
+    """What is kept of an answer has a limit, and so does its row."""
+    reasons = [(code, "Rechazo de prueba.") for code in range(1, 901)]
+    monkeypatch.setitem(DECISIONS, "REJECTED", rejection(*reasons))
+    wire = FiscalWire()
+    saved, _ = await issued(desk, wire, invoice_draft("E31"))
+    wire.decide("REJECTED")
+    row = await read_again(desk, wire, saved)
+    assert (row["state"], row["diagnostic"]) == ("rejected", "1")
 
 
 async def test_a_read_that_failed_leaves_its_code(desk, traces):
