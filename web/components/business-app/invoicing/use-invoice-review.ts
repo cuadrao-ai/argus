@@ -6,7 +6,7 @@ import { referenceCode } from "@/lib/failure-screen";
 import { refusalOf, type Refusal } from "./invoice-words";
 import { systemClock, type Clock } from "./use-invoice-reads";
 
-/** How long Emitir shows before a tap on it counts, so a tap meant for the button that was in its place sends nothing. */
+/** How long Emitir shows before a tap on it counts, so a tap meant for the button that was in its place sends nothing. A press on it before that starts the wait again, so someone who keeps clicking there sends nothing. */
 const SHOWN_MS = 600;
 /** After a tap with no answer the server can still be recording the send, so the screen reads this much later. */
 const UNANSWERED_MS = 3000;
@@ -37,7 +37,7 @@ const NONE: Record<string, string> = {};
 
 /** `issue` runs only from a `ready` that is `tappable`, with the version and the digest of that review. While a tap has no answer, nothing here offers another. */
 export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
-  const [view, setView] = useState<ReviewView>({ kind: "idle" }), [tapUnanswered, setTapUnanswered] = useState(false);
+  const [view, setView] = useState<ReviewView>({ kind: "idle" }), [tapUnanswered, setTapUnanswered] = useState(false), [presses, setPresses] = useState(0);
   // The reasons of the last review stay on their fields after the person leaves Revisar to fix them.
   const [fieldErrors, setFieldErrors] = useState(NONE);
   const shown = useRef(view), live = useRef(calls), run = useRef<AbortController | null>(null);
@@ -88,8 +88,7 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
       settle(record, at.issuance, copy, none);
     } catch (error) { if (!abort.signal.aborted && !refuse(error, at)) show({ kind: "lost", copy, none, reading: false, failed: byPerson }); }
   };
-  /** A press on Emitir before it counts a tap starts the wait again, so a person who keeps clicking where another button was sends nothing. */
-  const press = () => { const now = shown.current; if (now.kind === "ready" && !now.tappable) show({ ...now }); };
+  const press = () => { const now = shown.current; if (now.kind === "ready" && !now.tappable) setPresses(count => count + 1); };
   const issue = async () => {
     const at = target.current, ready = shown.current;
     if (!at || ready.kind !== "ready" || !ready.tappable) { press(); return; }
@@ -108,7 +107,7 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
       else { setTapUnanswered(true); show({ kind: "issuing", copy: ready.copy, notice: null, unanswered: true }); }
     }
   };
-  // What the view waits for on the clock, from the moment it shows.
+  // What the view waits for on the clock, from the moment it shows or from the last press.
   const waited = useEffectEvent(() => {
     const now = shown.current, at = target.current;
     if (now.kind === "ready") show({ ...now, tappable: true });
@@ -119,7 +118,7 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
     if (waits === null) return;
     const timer = clock.setTimeout(waited, waits);
     return () => clock.clearTimeout(timer);
-  }, [view, waits, clock]);
+  }, [view, waits, clock, presses]);
   const reload = async () => {
     const at = asked.current;
     if (!at) return;
