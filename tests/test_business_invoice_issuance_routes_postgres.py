@@ -3,13 +3,17 @@ only while no fiscal service is wired, and open to the right people."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
+import threading
 from datetime import date, timedelta
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import pytest
+from argus.api.app_setup import add_core_middleware_and_handlers
 from argus.api.business_drafts import require_drafts
 from argus.api.routers import business_invoice_issuance as routes
 from argus.api.routers import business_invoices
@@ -26,6 +30,7 @@ from starlette.routing import Match
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
+from tests import test_request_access_log as real_server
 from tests.fiscal_wire_support import FiscalWire
 from tests.invoice_issuance_support import (
     FIRST,
@@ -75,19 +80,24 @@ def no_outside_call(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
-def app_for(context) -> TestClient:
+def mounted(context) -> FastAPI:
     app = FastAPI()
     # The order the product mounts them in.
     app.include_router(routes.router)
     app.include_router(routes.webhook)
     app.include_router(business_invoices.router)
+    app.dependency_overrides[require_drafts] = lambda: context
+    return app
+
+
+def app_for(context) -> TestClient:
+    app = mounted(context)
 
     @app.middleware("http")
     async def request_id(request, call_next):
         request.state.request_id = "request-1"
         return await call_next(request)
 
-    app.dependency_overrides[require_drafts] = lambda: context
     return TestClient(app)
 
 
@@ -436,6 +446,44 @@ def test_an_invoice_is_reviewed_sent_and_downloaded_over_http(client, desk):
     assert download.headers["cache-control"] == "no-store"
     assert b"<eNCF>" + FIRST["E32"].encode() in download.content
     assert client.get("/business/invoices/setup").json()["ranges"][1]["remaining"] == 49
+
+
+def test_a_send_finishes_after_the_page_that_asked_for_it_closes(client, desk):
+    """The connection drops while the service works, on a real server."""
+    working, answer = threading.Event(), threading.Event()
+    provider = FakeFiscalService({"processing": "FINISHED", "legal": "ACCEPTED"})
+
+    async def work():
+        working.set()
+        await asyncio.to_thread(answer.wait, 10)
+
+    provider.before_answer = work
+    app = mounted(client.context)
+    add_core_middleware_and_handlers(app)
+    app.state.invoice_issuer = desk.service(provider)
+    saved = desk.save()
+    path = f"/business/invoices/{saved.id}"
+
+    def ask(method: str, path: str, body: str = "") -> socket.socket:
+        page = socket.socket()
+        page.connect(("127.0.0.1", urlsplit(base).port))
+        page.sendall(
+            f"{method} {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n"
+            "Content-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n{body}".encode()
+        )
+        return page
+
+    with real_server._served(app) as base:
+        page = ask("POST", path + "/issue", desk.reviewed(saved).model_dump_json())
+        assert working.wait(10)
+        page.close()
+        # The server has handled the hang-up when it answers the next page.
+        with ask("GET", path) as reloaded, reloaded.makefile() as shown:
+            assert '"state":"sending"' in shown.read()
+        answer.set()
+    assert desk.latest(saved)["state"] == "accepted"
+    assert len(provider.sent) == 1
 
 
 def issued(client, desk, wire, draft=None):
