@@ -342,6 +342,7 @@ class PostgresDocumentStore:
         draft: DocumentDraft,
         content: bytes,
         on_capture: CaptureHook | None = None,
+        read_person_id: str | None = None,
     ) -> bool:
         connection_id = draft.connection_id
         digest = hashlib.sha256(content).hexdigest()
@@ -355,8 +356,10 @@ class PostgresDocumentStore:
                 return False
             kept = connection.execute(
                 "insert into public.financial_document_extractions "
-                "(connection_id,user_id,draft,created_at) values (%s,%s,%s,%s) "
+                "(connection_id,user_id,draft,created_at,read_person_id) values (%s,%s,%s,%s,%s) "
                 "on conflict (connection_id) do update set "
+                "read_person_id=case when financial_document_extractions.draft is null "
+                "then excluded.read_person_id else financial_document_extractions.read_person_id end, "
                 "draft=coalesce(financial_document_extractions.draft, case "
                 "when financial_document_extractions.batch is not null then "
                 'excluded.draft || \'{"status":"review_ready"}\'::jsonb else excluded.draft end) '
@@ -370,6 +373,7 @@ class PostgresDocumentStore:
                         )
                     ),
                     draft.created_at,
+                    read_person_id,
                 ),
             ).fetchone()
             keep_named_type(kept[0], draft.document_type)
@@ -418,6 +422,7 @@ class PostgresDocumentStore:
         user_id: str,
         draft: DocumentDraft,
         rebuilt: RebuiltCopy | None,
+        read_person_id: str | None = None,
     ) -> None:
         """A document's row on the caller's transaction, unavailable until a copy
         inside the bucket supplies its bytes."""
@@ -425,8 +430,8 @@ class PostgresDocumentStore:
             "insert into public.financial_document_extractions (connection_id,user_id,"
             "draft,created_at,source_bucket,source_path,source_media_type,"
             "source_size_bytes,source_sha256,rebuilt_bucket,rebuilt_path,"
-            "rebuilt_media_type,rebuilt_size_bytes,rebuilt_sha256)"
-            " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            "rebuilt_media_type,rebuilt_size_bytes,rebuilt_sha256,read_person_id)"
+            " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (
                 draft.connection_id,
                 user_id,
@@ -448,6 +453,7 @@ class PostgresDocumentStore:
                 rebuilt.media_type if rebuilt else None,
                 rebuilt.size_bytes if rebuilt else None,
                 rebuilt.sha256 if rebuilt else None,
+                read_person_id,
             ),
         )
 
@@ -460,6 +466,7 @@ class PostgresDocumentStore:
         holder: str | None = None,
         claim: str | None = None,
         unstarted: bool = False,
+        read_person_id: str | None = None,
     ) -> bool:
         with self._pool.connection() as connection, connection.transaction():
             row = connection.execute(
@@ -495,12 +502,14 @@ class PostgresDocumentStore:
                 ).fetchone()
                 return changed is not None
             changed = connection.execute(
-                "update public.financial_document_extractions set draft=%s "
+                "update public.financial_document_extractions set draft=%s, "
+                "read_person_id=coalesce(%s::uuid,read_person_id) "
                 "where connection_id=%s and user_id=%s and (draft->>'version')::integer=%s "
                 "and (not %s or (preparation_job->>'draft_version')::integer "
                 "is distinct from %s) returning connection_id",
                 (
                     Jsonb(draft.model_dump(mode="json")),
+                    read_person_id,
                     draft.connection_id,
                     user_id,
                     expected_version,
@@ -662,37 +671,14 @@ class PostgresDocumentStore:
         return [(row[0], row[1], row[2]) for row in rows]
 
     def pull(self, *, now: datetime, cap: int) -> tuple[str, str] | None:
+        from argus.domain.ingestion.documents.pull_postgres import PULL
+
         with self._pool.connection() as connection, connection.transaction():
-            # One puller at a time, so the count still holds when the row is taken.
             connection.execute(
                 "select pg_advisory_xact_lock(hashtextextended('document_read_pull',0))"
             )
-            reading = connection.execute(
-                f"select count(*) from {_LIVE_DOCUMENTS} "
-                "and d.draft->>'status' in ('queued','preparing') "
-                "and (c.lease_until > %s or (d.draft->>'status'='queued' "
-                "and (d.preparation_job->>'dispatched_at')::timestamptz > %s))",
-                (now, now - DEFAULT_LEASE),
-            ).fetchone()[0]
-            if reading >= cap:
-                return None
             row = connection.execute(
-                "update public.financial_document_extractions pulled set preparation_job="
-                "pulled.preparation_job || jsonb_build_object('dispatched_at', "
-                "%s::timestamptz) where pulled.connection_id=("
-                f"select d.connection_id from {_LIVE_DOCUMENTS} "
-                "and (c.lease_until is null or c.lease_until <= %s) "
-                "and (d.draft->>'source_available')::boolean "
-                "and d.draft->>'status'='queued' "
-                "and d.preparation_job->>'dispatched_at' is null "
-                "and coalesce((d.preparation_job->>'not_before')::timestamptz <= %s, true) "
-                "and (d.preparation_job->>'draft_version')::integer="
-                "(d.draft->>'version')::integer "
-                "order by d.created_at, d.connection_id limit 1 "
-                "for update of d skip locked) "
-                "returning pulled.connection_id::text, "
-                "pulled.preparation_job->>'attempt_id'",
-                (now, now, now),
+                PULL, {"now": now, "cap": cap, "fresh": now - DEFAULT_LEASE}
             ).fetchone()
         return (row[0], row[1]) if row else None
 

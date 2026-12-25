@@ -299,5 +299,5 @@ async def test_document_worker_paces_idle_whatsapp_sql(
         if due:
             expected["due"] = interval
             expected["reactions"] += interval
-        assert counts.pop("documents") == {5: 44, 60: 324}[interval] - held_resumes
+        assert counts.pop("documents") == {5: 34, 60: 259}[interval] - held_resumes
         assert counts == expected

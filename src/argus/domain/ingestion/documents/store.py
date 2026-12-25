@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 from argus.domain.document_geometry import ReceiptDocumentCrop
@@ -93,6 +94,7 @@ class DocumentStore(Protocol):
         draft: DocumentDraft,
         content: bytes,
         on_capture: CaptureHook | None = None,
+        read_person_id: str | None = None,
     ) -> bool: ...
     def update(
         self,
@@ -103,6 +105,7 @@ class DocumentStore(Protocol):
         holder: str | None = None,
         claim: str | None = None,
         unstarted: bool = False,
+        read_person_id: str | None = None,
     ) -> bool:
         """With ``claim``, the same write requires that attempt to be current
         and records that it claimed the draft. With ``unstarted``, it requires
@@ -141,7 +144,8 @@ class DocumentStore(Protocol):
         ...
 
     def pull(self, *, now: datetime, cap: int) -> tuple[str, str] | None:
-        """Dispatch the oldest waiting attempt to the caller and return its
+        """Dispatch a waiting attempt to the person with the fewest active reads,
+        longest since their waiting head or last turn on a tie, and return its
         connection and attempt ids, or ``None`` when nothing waits or ``cap``
         reads already run. An attempt whose ``not_before`` is still ahead is
         not waiting yet. A read is any live lease on a queued or preparing
@@ -208,6 +212,8 @@ class InMemoryDocumentStore:
         self._sources: dict[tuple[str, str], str] = {}
         self._rebuilt: dict[tuple[str, str], tuple[str, str, str]] = {}
         self._jobs: dict[tuple[str, str], str] = {}
+        self._read_people: dict[tuple[str, str], str] = {}
+        self._last_turn: dict[str, datetime] = {}
         #: The files read together with another, set by whoever joins them.
         self.pairs: dict[tuple[str, str], PairRead] = {}
         self._pair_rows: dict[tuple[str, str], tuple[str, str]] = {}
@@ -320,6 +326,7 @@ class InMemoryDocumentStore:
         draft: DocumentDraft,
         content: bytes,
         on_capture: CaptureHook | None = None,
+        read_person_id: str | None = None,
     ) -> bool:
         # The in-memory store keeps no transaction and no ledger: the hook is
         # the Postgres store's.
@@ -344,6 +351,8 @@ class InMemoryDocumentStore:
                 self.objects.put(path, content, draft.media_type)
                 self._drafts[key] = draft.model_dump_json()
                 self._sources[key] = path
+                if read_person_id is not None:
+                    self._read_people[key] = read_person_id
             return True
 
     def download_source(
@@ -397,6 +406,7 @@ class InMemoryDocumentStore:
         holder: str | None = None,
         claim: str | None = None,
         unstarted: bool = False,
+        read_person_id: str | None = None,
     ) -> bool:
         key = (user_id, draft.connection_id)
         with self.connections._lock, self._lock:
@@ -428,6 +438,8 @@ class InMemoryDocumentStore:
                     update={"claimed": True}
                 ).model_dump_json()
             self._drafts[key] = draft.model_dump_json()
+            if read_person_id is not None:
+                self._read_people[key] = read_person_id
             return True
 
     def save(
@@ -471,6 +483,7 @@ class InMemoryDocumentStore:
             self._sources.pop(key, None)
             self._rebuilt.pop(key, None)
             self._jobs.pop(key, None)
+            self._read_people.pop(key, None)
 
     def owner(self, *, connection_id: str) -> str | None:
         with self.connections._lock, self._lock:
@@ -541,13 +554,15 @@ class InMemoryDocumentStore:
 
     def pull(self, *, now: datetime, cap: int) -> tuple[str, str] | None:
         with self.connections._lock, self._lock:
-            reading, waiting = 0, []
+            reading: Counter[str] = Counter()
+            heads: dict[str, tuple[datetime, tuple[str, str], PreparationJob, datetime]] = {}
             for key, raw in self._drafts.items():
                 draft = DocumentDraft.model_validate_json(raw)
                 if draft.status not in {"queued", "preparing"} or not self._live(*key):
                     continue
                 stored = self._jobs.get(key)
                 job = PreparationJob.model_validate_json(stored) if stored else None
+                person = self._read_people.get(key, key[0])
                 taken = job.dispatched_at if job else None
                 lease = self.connections._rows[key[1]].lease_until
                 if (lease is not None and lease > now) or (
@@ -555,7 +570,7 @@ class InMemoryDocumentStore:
                     and taken is not None
                     and taken > now - DEFAULT_LEASE
                 ):
-                    reading += 1
+                    reading[person] += 1
                 elif (
                     draft.status == "queued"
                     and draft.source_available
@@ -564,10 +579,24 @@ class InMemoryDocumentStore:
                     and job.draft_version == draft.version
                     and (job.not_before is None or job.not_before <= now)
                 ):
-                    waiting.append((draft.created_at, key, job))
-            if reading >= cap or not waiting:
+                    head = (draft.created_at, key, job, draft.updated_at)
+                    old = heads.get(person)
+                    if old is None or (head[0], key[1]) < (old[0], old[1][1]):
+                        heads[person] = head
+            if sum(reading.values()) >= cap or not heads:
                 return None
-            _, key, job = min(waiting, key=lambda row: row[:2])
+
+            def priority(person: str) -> tuple[int, datetime, str]:
+                _, _, job, updated = heads[person]
+                asked = job.asked_at or updated
+                return reading[person], max(
+                    asked, job.not_before or asked, self._last_turn.get(person, asked)
+                ), person
+
+            person = min(heads, key=priority)
+            _, key, job, _ = heads[person]
+            last = max(self._last_turn.values(), default=now - timedelta(microseconds=1))
+            self._last_turn[person] = max(now, last + timedelta(microseconds=1))
             self._jobs[key] = job.model_copy(
                 update={"dispatched_at": now}
             ).model_dump_json()

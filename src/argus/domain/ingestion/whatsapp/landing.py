@@ -93,6 +93,7 @@ def assign(
     service.store.stage(
         db,
         user_id=owner,
+        read_person_id=row.user_id,
         draft=DocumentDraft(
             connection_id=target,
             filename=original.filename,

@@ -552,4 +552,7 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
     # The minute re-check and the initial owed-landing list add one query each time due.
     expected = 1 + 4 + 60 + 120 * int(outbound) if intake_on else 0
     assert whatsapp == expected + 7 * int(intake_on and not before)
-    assert sum(pool.statements.values()) == 324 + expected + int(intake_on and not before)
+    from argus.domain.ingestion.documents.pull_postgres import PULL
+
+    assert pool.statements[PULL] == 65
+    assert sum(pool.statements.values()) == 259 + expected + int(intake_on and not before)

@@ -108,6 +108,10 @@ def prior_documents(
 def isolated_queue(
     pool: ConnectionPool, prior_documents: tuple[DocumentsService, str, str, str] | None
 ) -> None:
+    clear_waiting_queue(pool)
+
+
+def clear_waiting_queue(pool: ConnectionPool) -> None:
     with pool.connection() as connection:
         unfinished = connection.execute(
             "select d.user_id::text,d.connection_id::text "
