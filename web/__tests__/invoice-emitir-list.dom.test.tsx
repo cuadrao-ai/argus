@@ -31,18 +31,11 @@ test("the list shows the three tabs that always show, the others only while they
   assert.equal(document.querySelectorAll("tbody tr:first-child td").length, 7);
 });
 
-test.each([1, 2, 3])("with %i currencies the list has one card, Facturado, and never Cobrado, Por cobrar or Programadas", async count => {
+test.each([1, 2, 3])("with sums in %i currencies the list has no card and no section for one, and never Programadas", async count => {
   const page = await mount({ record: sentInvoice("accepted"), billed: ([["DOP", "1770.00"], ["USD", "250.00"], ["EUR", "90.00"]] as [string, string][]).slice(0, count) });
-  const texts = (selector: string) => [...document.querySelectorAll(selector)].map(node => node.textContent);
-  assert.deepEqual(texts('[data-testid="invoice-results-summary"] dt'), ["Facturado"]);
-  assert.deepEqual(texts('[data-testid="invoice-results-summary"] [data-currency]'), ["RD$1,770.00", "US$250.00"].slice(0, count), "the card has the server's sum of each currency, two at most");
-  assert.deepEqual(texts('[data-testid="connected-invoicing-workspace"] [data-segment]'), ["Facturas", "Clientes"]);
-  for (const hidden of ["Cobrado", "Por cobrar", "Programadas"]) assert.equal(page.has(hidden), false, `«${hidden}» is hidden`);
-  assert.equal(page.buttons("Ver las 3 monedas").length, count === 3 ? 1 : 0);
-  if (count < 3) return;
-  await page.click("Ver las 3 monedas");
-  assert.deepEqual(texts('[data-testid="invoice-currency-breakdown"] dt'), ["Facturado", "Facturado", "Facturado"]);
-  assert.deepEqual(texts('[data-testid="invoice-currency-breakdown"] dd'), ["RD$ 1,770.00", "US$ 250.00", "€ 90.00"]);
+  assert.ok(document.querySelector('[data-testid="invoice-results-summary"]') === null, "no section for the cards");
+  assert.deepEqual([...document.querySelectorAll('[data-testid="connected-invoicing-workspace"] [data-segment]')].map(node => node.textContent), ["Facturas", "Clientes"]);
+  for (const hidden of ["Facturado", "Cobrado", "Por cobrar", "Programadas", "Ver las 3 monedas"]) assert.equal(page.has(hidden), false, `«${hidden}» is hidden`);
 });
 
 test("when Facturación is switched off while the page is open, the page reads its offer again once and stops", async () => {

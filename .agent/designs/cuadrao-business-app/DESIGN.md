@@ -2840,8 +2840,10 @@ another button was sends nothing.
 `invoice-hidden-pieces.ts` lists the pieces that do nothing yet, and the connected
 screen does not draw them: «Para», «Cc» and «Mensaje» on Revisar, «Cobros»,
 «Correcciones» and «Envío» in the open invoice, the column «Por cobrar», the cards
-«Cobrado» and «Por cobrar», and the section «Programadas». The card «Facturado» stays.
-They are hidden, never deleted. A Lector reads and has no buttons.
+«Cobrado» and «Por cobrar», and the section «Programadas». The card «Facturado» hides
+with them: the three cards are one piece that comes back with payments, and until then
+the list draws no section for them. They are hidden, never deleted. A Lector reads and
+has no buttons.
 
 ### Bandeja working direction, 26 October 2026
 

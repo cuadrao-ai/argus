@@ -161,12 +161,11 @@ test("the connected invoice list asks the server for one currency and shows only
     const here = '[data-testid="connected-invoicing-workspace"]';
     const workspace = document.querySelector(here)!;
     const pill = () => currencyPill(here);
-    const summary = () => [...workspace.querySelectorAll('[data-testid="invoice-results-summary"] [data-tone="total"] [data-currency]')].map(row => row.getAttribute("data-currency"));
     assert.ok(datePill(here)?.outerHTML === datePill("#registros")?.outerHTML, "the same date pill as Registros");
     assert.equal(workspace.querySelectorAll("svg.lucide-calendar-days").length, 1, "one date pill");
     assert.ok(pill()?.outerHTML === currencyPill("#registros")?.outerHTML, "the same currency pill as Registros");
     assert.deepEqual(asked.map(query => query.currency), ["DOP"], "the first list is asked in one currency");
-    assert.deepEqual(summary(), ["DOP"]);
+    assert.ok(workspace.querySelector('[data-testid="invoice-results-summary"]') === null, "the cards wait for payments");
 
     await page.press(pill(), "Moneda");
     assert.deepEqual(currencyChoices(here).map(choice => choice.textContent), ["DOP", "USD", "EUR"], "no choice of every currency");
@@ -174,7 +173,6 @@ test("the connected invoice list asks the server for one currency and shows only
     await page.act(async () => {});
     assert.deepEqual([asked.at(-1)?.currency, asked.at(-1)?.page], ["USD", 1]);
     assert.equal(pill()?.getAttribute("aria-label"), "Moneda: USD");
-    assert.deepEqual(summary(), ["USD"], "the cards show the server's sums for the asked currency");
   } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v2"); }
 });
 
