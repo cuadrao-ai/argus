@@ -6,6 +6,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
+import { focusByTab } from "@/components/layout/overlayFocus";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 
 export type AccessRoleOption = {value:string;label:string;description:string;disabled?:boolean};
@@ -52,7 +53,7 @@ export default function AccessRolePicker({options,value,onChange,label,disabled=
         event.preventDefault(); setOpen(false);
         const controls = Array.from(sourceDocument?.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]') ?? []).filter(node => node.tabIndex >= 0 && node.getClientRects().length > 0 && !list.current?.contains(node));
         const current = controls.indexOf(trigger.current!);
-        controls[current + (event.shiftKey ? -1 : 1)]?.focus();
+        focusByTab(controls[current + (event.shiftKey ? -1 : 1)]);
       }
     },
   });
