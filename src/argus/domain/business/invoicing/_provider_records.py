@@ -153,11 +153,7 @@ def _error_codes(raw: bytes) -> list[str]:
     if not isinstance(data, dict):
         return []
     errors = data.get("errors")
-    entries = [
-        data,
-        data.get("error"),
-        *(errors[:16] if isinstance(errors, list) else []),
-    ]
+    entries = [data, data.get("error"), *(errors if isinstance(errors, list) else [])]
     codes = (entry.get("code") for entry in entries if isinstance(entry, dict))
     return [code for code in codes if isinstance(code, str)]
 
