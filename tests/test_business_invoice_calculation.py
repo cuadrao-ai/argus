@@ -9,6 +9,7 @@ import pytest
 from argus.domain.business.contracts.invoice_issuance import InvoiceIssuer
 from argus.domain.business.contracts.invoicing import (
     CustomerInput,
+    DeliveryPreparation,
     InvoiceDraft,
     InvoiceItem,
 )
@@ -179,8 +180,9 @@ def test_a_zero_rate_line_is_taxed_at_zero_and_not_exempt(seller):
         ({"payment_type": None}, {"payment_type"}),
         ({"income_type": None}, {"income_type"}),
         ({"tax_inclusion": "included"}, {"tax_inclusion"}),
-        ({"terms": "x" * 16}, {"terms"}),
         ({"notes": "x" * 200, "instructions": "x" * 50}, {"notes", "instructions"}),
+        ({"notes": "x" * 200, "terms": "x" * 50}, {"notes", "terms"}),
+        ({"terms": "x" * 251}, {"terms"}),
         ({"items": ()}, {"items"}),
         ({"items": (item(rate="10"),)}, {"items.1.tax"}),
         ({"items": (item(treatment="exempt"),)}, {"items.1.tax_treatment"}),
@@ -201,30 +203,60 @@ def test_every_reason_a_draft_cannot_be_sent_is_named(changes, errors):
     assert set(refusal.value.field_errors) == errors
 
 
+def test_an_address_to_send_the_invoice_to_does_not_stop_it():
+    """Nothing goes to it yet, and the person can no longer see the field."""
+    delivery = DeliveryPreparation(to="sin arroba", cc=("tampoco",))
+    assert checked_calculation(draft(delivery=delivery))
+
+
 @pytest.mark.parametrize(
-    ("kind", "price", "named"),
+    ("texts", "term", "note"),
     [
-        ("E31", "0.01", True),
-        ("E32", "249999.99", False),
-        ("E32", "250000", True),
-        ("E32", "250000.01", True),
+        ({"terms": "x" * 15}, "x" * 15, ""),
+        ({"terms": "Pago dentro de 15 días"}, None, "Pago dentro de 15 días"),
+        (
+            {"notes": "Nota", "terms": "Pago dentro de 15 días", "instructions": "Pagar"},
+            None,
+            "Nota\n\nPago dentro de 15 días\n\nPagar",
+        ),
+        ({"notes": "x" * 250, "terms": "Contado"}, "Contado", "x" * 250),
+    ],
+)
+def test_terms_that_do_not_fit_their_field_are_printed_in_the_note(
+    seller, texts, term, note
+):
+    _, sent = outgoing(draft(**texts), seller)
+    assert sent["idDoc"].get("paymentTerm") == term
+    assert sent["config"]["pdf"]["note"] == note
+
+
+@pytest.mark.parametrize(
+    ("kind", "price", "reason"),
+    [
+        ("E31", "0.01", "required"),
+        ("E31", "250000", "required"),
+        ("E32", "249999.99", None),
+        ("E32", "250000", "required_from_250000"),
+        ("E32", "250000.01", "required_from_250000"),
     ],
 )
 def test_the_buyer_is_identified_when_the_type_or_the_total_asks_for_it(
-    seller, kind, price, named
+    seller, kind, price, reason
 ):
     data = draft(item(price=price, rate="0", treatment="exempt"), document_type=kind)
     number, expiry = f"{kind}0000000123", today()
-    if named:
-        with pytest.raises(InvoiceError) as refusal:
-            checked_calculation(data)
-        assert refusal.value.field_errors == {"customer_input.tax_id": "required"}
+    if reason:
+        wrong = CustomerInput(name="Cliente de prueba", tax_id="123")
+        for buyer, why in ((data.customer_input, reason), (wrong, "tax_id")):
+            with pytest.raises(InvoiceError) as refusal:
+                checked_calculation(data.model_copy(update={"customer_input": buyer}))
+            assert refusal.value.field_errors == {"customer_input.tax_id": why}
         buyer = CustomerInput(name="Cliente de prueba", tax_id="131111222")
         data = data.model_copy(update={"customer_input": buyer})
     _, sent = outgoing(data, seller, number, expiry)
     assert sent["buyer"] == {
         "companyName": "Cliente de prueba",
-        **({"rnc": "131111222"} if named else {}),
+        **({"rnc": "131111222"} if reason else {}),
     }
 
 

@@ -636,7 +636,9 @@ async def test_a_large_consumer_invoice_needs_a_buyer_tax_id_before_anything(des
     ):
         with pytest.raises(InvoiceError, match="invoice_not_ready") as refusal:
             await attempt()
-        assert refusal.value.field_errors == {"customer_input.tax_id": "required"}
+        assert refusal.value.field_errors == {
+            "customer_input.tax_id": "required_from_250000"
+        }
     assert provider.sent == [] and desk.latest(saved) is None
     _, other = await send(desk, provider)
     assert other["number"] == FIRST["E32"]

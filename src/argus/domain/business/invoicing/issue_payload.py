@@ -11,6 +11,7 @@ from argus.domain.business.contracts.invoice_issuance import (
 )
 from argus.domain.business.contracts.invoicing import InvoiceDraft
 from argus.domain.business.fiscal_identity import (
+    CONSUMER_FINAL_LIMIT,
     normalized_taxpayer_id,
     type_requires_client,
 )
@@ -45,24 +46,35 @@ def _not_ready(errors: dict[str, str]) -> InvoiceError:
     return InvoiceError("invalid_input", "invoice_not_ready", field_errors=errors)
 
 
+def _printed_texts(data: InvoiceDraft) -> dict[str, str]:
+    """The texts of the printed note. Terms too long for their own field are one."""
+    terms = data.terms if len(data.terms) > TERMS_LIMIT else ""
+    texts = {"notes": data.notes, "terms": terms, "instructions": data.instructions}
+    return {field: text for field, text in texts.items() if text}
+
+
 def _printed_note(data: InvoiceDraft) -> str:
-    return "\n\n".join(text for text in (data.notes, data.instructions) if text)
+    return "\n\n".join(_printed_texts(data).values())
 
 
 def checked_calculation(data: InvoiceDraft) -> InvoiceCalculation:
     """The totals to send, or every reason the draft cannot be sent yet."""
 
-    errors = draft_errors(data)
+    errors = {
+        field: reason
+        for field, reason in draft_errors(data).items()
+        # Nothing is emailed yet, so an address for it stops nothing.
+        if not field.startswith("delivery.")
+    }
     for blocker in fiscal_blockers(data):
         errors["currency"] = blocker
     if data.tax_inclusion == "included":
         errors["tax_inclusion"] = "excluded_required"
     if data.payment_type == "free":
         errors["payment_type"] = "unsupported_payment_type"
-    if len(data.terms) > TERMS_LIMIT:
-        errors["terms"] = f"provider_max_{TERMS_LIMIT}"
     if len(_printed_note(data)) > NOTE_LIMIT:
-        errors["notes"] = errors["instructions"] = f"provider_combined_max_{NOTE_LIMIT}"
+        reason = f"provider_combined_max_{NOTE_LIMIT}"
+        errors |= dict.fromkeys(_printed_texts(data), reason)
     if len(data.customer_input.name) > NAME_LIMIT:
         errors["customer_input.name"] = f"provider_max_{NAME_LIMIT}"
     if len(data.customer_input.address) > DETAIL_LIMITS["address"]:
@@ -82,7 +94,9 @@ def checked_calculation(data: InvoiceDraft) -> InvoiceCalculation:
         and type_requires_client(data.document_type, calculated.amounts.total)
         and normalized_taxpayer_id(data.customer_input.tax_id) is None
     ):
-        errors["customer_input.tax_id"] = "required"
+        # A tax credit invoice, and an ID with a mistake, already have a reason.
+        reason = f"required_from_{CONSUMER_FINAL_LIMIT}"
+        errors.setdefault("customer_input.tax_id", reason)
     if errors or calculated is None:
         raise _not_ready(errors)
     return calculated
@@ -154,7 +168,7 @@ def issue_payload(
     }
     if invoice.payment_type == "credit":
         id_doc["paymentDeadline"] = invoice.due_on
-    if data.terms:
+    if 0 < len(data.terms) <= TERMS_LIMIT:
         id_doc["paymentTerm"] = data.terms
     if invoice.document_type == "E31":
         expiry = invoice.sequence_expires_on
