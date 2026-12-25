@@ -24,7 +24,7 @@ from tests.invoice_issuance_support import KEY, Untouched
 pytestmark = pytest.mark.asyncio
 
 NOW = datetime.now(timezone.utc)
-HOUR, DAY = timedelta(hours=1), timedelta(days=1)
+DAY = timedelta(days=1)
 LAST = datetime(2099, 12, 31, 12, tzinfo=timezone.utc)
 PASSWORD = "contraseña-1"
 OTHER_KEY = fake_key()
@@ -160,8 +160,8 @@ UNUSABLE = {
     "cut short": (file()[:-40], "certificate_format"),
     "no private key": (file(key=None), "certificate_invalid"),
     "no certificate": (file(certified=False), "certificate_invalid"),
-    "over": (file(ends=NOW - HOUR), "certificate_expired"),
-    "not valid yet": (file(starts=NOW + HOUR), "certificate_invalid"),
+    "over": (file(ends=NOW - timedelta(minutes=1)), "certificate_expired"),
+    "not valid yet": (file(starts=NOW + DAY), "certificate_invalid"),
 }
 
 
