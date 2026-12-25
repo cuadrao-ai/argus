@@ -95,7 +95,7 @@ async def prepare_invoice(
     context: Context,
     service: Annotated[Service, Depends(require_fiscal)],
 ) -> Invoice:
-    from argus.domain.business.invoicing.preparation import prepare
+    from argus.domain.business.fiscal_sandbox.preparation import prepare
 
     try:
         return await asyncio.to_thread(

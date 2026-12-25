@@ -1,12 +1,11 @@
-"""Whether sending invoices is wired in this process. It can only be wired on a
-developer's own machine."""
+"""Whether sending invoices is wired in this process."""
 
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
 
 from argus.api.dependencies import _production_like_environment
-from argus.domain.business.invoicing.config import LocalProviderSettings, Settings
+from argus.domain.business.invoicing.config import ProviderSettings, Settings
 from argus.domain.business.invoicing.issue_service import IssueService
 from argus.domain.business.invoicing.issue_store import IssueStore
 from argus.domain.business.invoicing.provider_client import FiscalProvider
@@ -24,26 +23,21 @@ def local_mail_port(request: Request) -> int | None:
 def start_issuance(app: FastAPI) -> None:
     if not Settings().enabled:
         return
-    settings = LocalProviderSettings()
-    if not settings.fiscal_provider_origin:
+    settings = ProviderSettings()
+    access = settings.access()
+    if access is None:
         return
-    if (
-        settings.environment.lower() not in {"dev", "local"}
-        or _production_like_environment()
-    ):
-        raise RuntimeError("invoice_sandbox_local_only")
+    if settings.invoice_local_smtp_port and _production_like_environment():
+        raise RuntimeError("CUADRAO_INVOICE_LOCAL_SMTP_PORT is local only.")
     if getattr(app.state, "fiscal_sandbox", None) is not None:
         raise RuntimeError("invoice_adapter_conflict")
     pool = getattr(app.state, "financial_accounts_pool", None)
     if pool is None:
         raise RuntimeError("invoice_durable_store_required")
-    provider = FiscalProvider.sandbox(
-        settings.fiscal_provider_origin,
-        settings.fiscal_provider_token,
-        settings.fiscal_provider_artifact_host,
-    )
     app.state.invoice_issuer = IssueService(
-        IssueStore(pool), provider, settings.fiscal_callback_secret.get_secret_value()
+        IssueStore(pool),
+        FiscalProvider.connect(access),
+        settings.fiscal_callback_secret.get_secret_value(),
     )
     app.state.invoice_local_smtp_port = settings.invoice_local_smtp_port
 

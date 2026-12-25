@@ -23,7 +23,6 @@ from .calculation import (
     decimal_input,
 )
 from .geography import fiscal_location
-from .preparation import number
 from .store import InvoiceError
 from .validation import draft_errors, fiscal_blockers
 
@@ -32,6 +31,14 @@ DESCRIPTION_LIMIT = 80
 TERMS_LIMIT = 15
 NOTE_LIMIT = 250
 _RATES = frozenset({Decimal(0), Decimal(16), Decimal(18)})
+
+
+def number(value: str | Decimal) -> int | float:
+    exact = Decimal(value)
+    wire = float(exact)
+    if Decimal(str(wire)) != exact:
+        raise InvoiceError("invalid_input", "invoice_amount_precision")
+    return int(exact) if exact == exact.to_integral_value() else wire
 
 
 def _not_ready(errors: dict[str, str]) -> InvoiceError:

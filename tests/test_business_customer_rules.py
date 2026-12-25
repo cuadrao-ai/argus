@@ -6,7 +6,7 @@ from pathlib import Path
 import cuadrao_shared
 import pytest
 from argus.domain.business.contracts.invoicing import CustomerInput, InvoiceDraft
-from argus.domain.business.invoicing.preparation import payload
+from argus.domain.business.fiscal_sandbox.preparation import payload
 from argus.domain.business.invoicing.validation import customer_to_save, draft_errors
 from argus.domain.business.workspace import BusinessDetailsInput
 from argus.domain.email_address import email_valid

@@ -17,10 +17,10 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceSetupPermissions,
     InvoiceSetupWrite,
 )
-from argus.domain.business.fiscal_sandbox.contracts import digest
 from argus.domain.business.ledger import today
 from argus.domain.business.workspace import DETAIL_LIMITS, BusinessDetails
 from argus.domain.email_address import email_valid
+from argus.domain.idempotency import canonical_digest
 
 from .issue_payload import NAME_LIMIT
 from .numbering import NumberRange, list_ranges
@@ -180,7 +180,7 @@ def activity(
             actor["actor_id"],
             Jsonb(actor),
             f"invoice:{action}:{subject}",
-            digest(command),
+            canonical_digest(command),
             Jsonb(command),
         ),
     )

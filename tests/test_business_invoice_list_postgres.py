@@ -119,7 +119,38 @@ async def test_the_list_shows_the_newest_send_of_a_corrected_invoice(desk):
     assert page.items[0].issuance.number == f"E32{int(FIRST['E32'][3:]) + 1:010d}"
 
 
-async def test_neither_list_reads_once_per_row(desk, monkeypatch):
+TRIED = """
+with made as (
+  insert into public.business_fiscal_operations(space_id,document_key,account_key,
+    company_id,issuer,kind,number,case_data,payload_digest,prepared_actor,approved_actor,
+    contact_token,contacted_at,provider_id)
+  select space_id,'invoice:'||id,'synthetic',%s,%s,'E32',%s,
+    jsonb_build_object('case_id','synthetic','invoice_id',id),repeat('b',64),'{}','{}',
+    gen_random_uuid(),clock_timestamp(),md5(id::text)
+  from public.business_invoices where id=%s returning id,space_id,case_data
+), evidence as (
+  insert into public.business_fiscal_observations(space_id,operation_id,event_digest,
+    source,disposition,evidence)
+  select space_id,id,encode(sha256((id::text||n)::bytea),'hex'),'poll','applied',
+    jsonb_build_object('source','poll','processing','FINISHED','legal','ACCEPTED')
+  from made cross join generate_series(1,2) n
+)
+update public.business_invoices i set operation_id=made.id,issue_snapshot='{}'
+ from made where i.id=(made.case_data->>'invoice_id')::uuid
+"""
+
+
+def tried(desk, number: str):
+    """An invoice that the first trial sent."""
+    saved = desk.save()
+    with desk.pool.connection() as db:
+        db.execute(TRIED, (desk.company, desk.issuer, number, saved.id))
+    return saved
+
+
+@pytest.fixture
+def statements(desk, monkeypatch):
+    """Every statement that a list sends."""
     statements = []
     transaction = type(desk.store).transaction
 
@@ -137,6 +168,10 @@ async def test_neither_list_reads_once_per_row(desk, monkeypatch):
             yield Counted(db)
 
     monkeypatch.setattr(type(desk.store), "transaction", counted)
+    return statements
+
+
+async def test_neither_list_reads_once_per_row(desk, statements):
     customer = buyer(desk)
     states = iter(("accepted", "rejected", "unknown", "not_sent", "waiting"))
     for rows in (1, 5):
@@ -150,6 +185,20 @@ async def test_neither_list_reads_once_per_row(desk, monkeypatch):
         statements.clear()
         assert customers(desk.store, desk.owner, None, Query()).total == 1
         assert len(statements) == 2
+
+
+async def test_the_operations_of_the_first_trial_are_one_read(desk, statements):
+    desk.save()
+    for rows in range(1, 4):
+        saved = tried(desk, f"E32{rows:010d}")
+        statements.clear()
+        page = listed(desk)
+        assert len(statements) == 3
+        states = [item.operation and item.operation.state.legal for item in page.items]
+        assert states == ["ACCEPTED"] * rows + [None]
+        opened = desk.store.invoice(desk.owner, None, saved.id)
+        assert opened.operation == page.items[0].operation
+        assert page.stage_counts == {"draft": 1, "issued": rows}
 
 
 async def test_a_draft_saved_with_other_totals_is_saved_again_before_it_is_sent(desk):

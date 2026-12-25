@@ -19,6 +19,7 @@ from ._provider_records import (
     ProviderDocument,
     document_number,
     emission_hint,
+    names_another,
     parse_document,
     provider_error,
     scope,
@@ -26,12 +27,12 @@ from ._provider_records import (
     valid_issuer,
 )
 from ._provider_wire import (
-    API_ORIGIN,
     FiscalProviderError,
-    SandboxTransport,
+    HttpsTransport,
     Transport,
     read_json,
 )
+from .config import ProviderAccess
 
 __all__ = [
     "CertificateResult",
@@ -66,15 +67,13 @@ class FiscalProvider:
         self._transport = transport
 
     @classmethod
-    def sandbox(
-        cls, api_origin: str, token: SecretStr, artifact_host: str
-    ) -> FiscalProvider:
-        return cls(SandboxTransport(api_origin, token, artifact_host))
+    def connect(cls, access: ProviderAccess) -> FiscalProvider:
+        return cls(HttpsTransport(access))
 
     async def _json(self, method: str, path: str, body: dict | None = None) -> Any:
         _no_email(body)
         status, mime, raw = await self._transport.request(
-            method, API_ORIGIN + path, json_body=body
+            method, self._transport.origin + path, json_body=body
         )
         if not 200 <= status < 300:
             raise provider_error(status, raw)
@@ -128,13 +127,7 @@ class FiscalProvider:
                 {"documentNumber": number, "limit": _PAGE_SIZE, "page": page}
             )
             obj = await self._json("GET", "/" + TYPES[kind][0] + "?" + query)
-            rows = (
-                obj
-                if isinstance(obj, list)
-                else obj.get("data")
-                if isinstance(obj, dict)
-                else None
-            )
+            rows = obj.get("documents") if isinstance(obj, dict) else None
             if not isinstance(rows, list) or len(rows) > _PAGE_SIZE:
                 raise FiscalProviderError("invalid_provider_response")
             ids = []
@@ -143,12 +136,11 @@ class FiscalProvider:
                     raise FiscalProviderError("invalid_provider_response")
                 ident = valid_id(row.get("id"))
                 ids.append(ident)
-                if document_number(row) != number or (
-                    row.get("companyIdentification") is not None
-                    and str(row["companyIdentification"]) != issuer
+                if (
+                    document_number(row) != number
+                    or names_another(row, issuer)
+                    or ident in confirmed
                 ):
-                    continue
-                if ident in confirmed:
                     continue
                 try:
                     confirmed[ident] = await self.get(

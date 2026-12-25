@@ -12,21 +12,20 @@ from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.invoicing import Invoice, InvoiceDraft
 from argus.domain.business.fiscal_identity import client_required, normalized_taxpayer_id
-from argus.domain.business.fiscal_sandbox.contracts import Case, digest
-from argus.domain.business.fiscal_sandbox.service import Service
+from argus.domain.business.invoicing.calculation import (
+    decimal_input,
+    invoice_amounts,
+    line_base,
+    rate_tax,
+)
+from argus.domain.business.invoicing.issue_payload import number
+from argus.domain.business.invoicing.store import InvoiceError, Store
+from argus.domain.business.invoicing.validation import draft_errors, fiscal_blockers
 from argus.domain.business.workspace import DETAIL_LIMITS
+from argus.domain.idempotency import canonical_digest as digest
 
-from .calculation import decimal_input, invoice_amounts, line_base, rate_tax
-from .store import InvoiceError, Store
-from .validation import draft_errors, fiscal_blockers
-
-
-def number(value: str | Decimal) -> int | float:
-    exact = Decimal(value)
-    wire = float(exact)
-    if Decimal(str(wire)) != exact:
-        raise InvoiceError("invalid_input", "invoice_amount_precision")
-    return int(exact) if exact == exact.to_integral_value() else wire
+from .contracts import Case
+from .service import Service
 
 
 def payload(

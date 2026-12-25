@@ -14,9 +14,9 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceDraft,
     InvoiceWrite,
 )
+from argus.domain.business.fiscal_sandbox.preparation import prepare
 from argus.domain.business.fiscal_sandbox.service import Service
 from argus.domain.business.fiscal_sandbox.store import Store as FiscalStore
-from argus.domain.business.invoicing.preparation import prepare
 from argus.domain.business.invoicing.queries import Query, customers, invoices
 from argus.domain.business.invoicing.store import InvoiceError, Store
 from psycopg.errors import CheckViolation, InsufficientPrivilege

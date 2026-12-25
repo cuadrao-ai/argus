@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from argus.api.business_drafts import require_drafts
 from argus.api.routers.business_fiscal_operations import router
-from argus.domain.business.fiscal_sandbox.contracts import FiscalOperation, FiscalState
+from argus.domain.business.contracts.invoicing import FiscalOperation, FiscalState
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 

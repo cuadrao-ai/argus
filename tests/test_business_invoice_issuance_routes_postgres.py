@@ -5,19 +5,18 @@ from __future__ import annotations
 
 import json
 import socket
-import threading
 from datetime import date, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from argus.api import invoice_issuance
 from argus.api.business_drafts import require_drafts
 from argus.api.routers import business_invoice_issuance as routes
 from argus.api.routers import business_invoices
 from argus.domain.business import ledger
 from argus.domain.business.invoicing.provider_client import (
     CertificateResult,
+    FiscalProvider,
     FiscalProviderError,
 )
 from fastapi import FastAPI
@@ -27,13 +26,17 @@ from starlette.routing import Match
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
+from tests.fiscal_wire_support import FiscalWire
 from tests.invoice_issuance_support import (
     FIRST,
     FakeCertificateService,
     FakeFiscalService,
+    invoice_draft,
 )
+from tests.tax_id_support import business_rnc
 
 desk = support.desk
+traces = support.traces
 users = shared.users
 SWITCH = "CUADRAO_BUSINESS_INVOICING_ENABLED"
 NO_SERVICE = (
@@ -191,51 +194,6 @@ def test_the_product_mounts_every_route_and_setup_is_not_an_invoice(monkeypatch)
         is Match.FULL
     )
     assert first.endpoint is routes.read_setup
-
-
-def started(monkeypatch, *, enabled="true", pool=None, sandbox=None, **settings):
-    for name in ("APP_ENV", "ARGUS_ENV", "ARGUS_APP_ENV", "ENVIRONMENT"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv(SWITCH, enabled)
-    for name, value in settings.items():
-        monkeypatch.setenv(name, value)
-    app = SimpleNamespace(
-        state=SimpleNamespace(financial_accounts_pool=pool, fiscal_sandbox=sandbox)
-    )
-    invoice_issuance.start_issuance(app)
-    return invoice_issuance.issue_service(SimpleNamespace(app=app))
-
-
-ORIGIN = {"CUADRAO_FISCAL_PROVIDER_ORIGIN": "https://fiscal.invalid"}
-
-
-def test_nothing_is_wired_unless_the_switch_and_an_origin_are_set(monkeypatch):
-    threads = threading.active_count()
-    assert started(monkeypatch, enabled="false", pool=Untouched(), **ORIGIN) is None
-    assert threading.active_count() == threads
-    assert started(monkeypatch, CUADRAO_FISCAL_PROVIDER_ORIGIN="") is None
-
-
-@pytest.mark.parametrize(
-    ("environment", "error"),
-    [
-        ({}, "invoice_sandbox_local_only"),
-        ({"ENVIRONMENT": "staging"}, "invoice_sandbox_local_only"),
-        ({"ENVIRONMENT": "production"}, "invoice_sandbox_local_only"),
-        ({"ENVIRONMENT": "dev", "APP_ENV": "staging"}, "invoice_sandbox_local_only"),
-        ({"ENVIRONMENT": "dev"}, "invoice_durable_store_required"),
-    ],
-)
-def test_only_a_developers_machine_can_wire_it(monkeypatch, environment, error):
-    with pytest.raises(RuntimeError, match=error):
-        started(monkeypatch, **ORIGIN, **environment)
-
-
-def test_the_two_adapters_never_run_together_and_another_host_is_refused(monkeypatch):
-    with pytest.raises(RuntimeError, match="invoice_adapter_conflict"):
-        started(monkeypatch, sandbox=object(), **ORIGIN, ENVIRONMENT="dev")
-    with pytest.raises(FiscalProviderError, match="sandbox_configuration_invalid"):
-        started(monkeypatch, pool=object(), **ORIGIN, ENVIRONMENT="dev")
 
 
 def test_setup_says_what_is_missing_and_that_no_service_is_wired(client, desk):
@@ -444,6 +402,40 @@ def test_an_invoice_is_reviewed_sent_and_downloaded_over_http(client, desk):
     assert client.get("/business/invoices/setup").json()["ranges"][1]["remaining"] == 49
 
 
+def issued(client, desk, wire, draft=None):
+    client.app.state.invoice_issuer = desk.service(FiscalProvider(wire))
+    saved = desk.save(draft)
+    path = f"/business/invoices/{saved.id}"
+    body = desk.reviewed(saved).model_dump(mode="json")
+    return path, client.post(path + "/issue", json=body)
+
+
+@pytest.mark.parametrize("missing", ["xml", "pdf"])
+def test_an_original_that_did_not_arrive_is_reported_and_fetched_on_the_next_read(
+    client, desk, traces, missing
+):
+    wire = FiscalWire(down=(missing,))
+    path, answer = issued(client, desk, wire)
+    assert answer.status_code == 202
+    issuance = answer.json()["issuance"]
+    assert (issuance["state"], issuance["artifacts_ready"]) == ("accepted", False)
+    assert client.get(path + "/artifacts/pdf").status_code == 404
+    (line,) = traces
+    (sent,) = wire.sent
+    assert "code=artifact_unavailable" in line
+    for private in (desk.issuer, desk.company, sent.number, sent.ident, "http"):
+        assert private not in line
+    wire.down.clear()
+    again = client.post(path + "/reconcile")
+    assert again.json()["issuance"]["artifacts_ready"] is True
+    for kind, original in sent.originals.items():
+        assert client.get(f"{path}/artifacts/{kind}").content == original
+    assert (wire.calls.count("create"), len(traces)) == (1, 1)
+    calls = list(wire.calls)
+    assert client.post(path + "/reconcile").status_code == 200
+    assert wire.calls == calls
+
+
 def test_delivery_only_reaches_a_mail_catcher_on_this_machine(client, desk, monkeypatch):
     sent = []
 
@@ -486,10 +478,37 @@ def test_the_callback_checks_its_secret_before_it_reads_the_body(client, desk):
     path, header = "/webhooks/fiscal/emission", "X-Cuadrao-Fiscal-Callback"
     assert client.post(path, content=b"not json").status_code == 401
     known = {header: "synthetic"}
-    assert client.post(path, content=b"not json", headers=known).status_code == 503
+    assert client.post(path, content=b"not json", headers=known).status_code == 422
     assert client.post(path, content=b"[]", headers=known).status_code == 422
     test_message = b'{"message":"Test message"}'
     assert client.post(path, content=test_message, headers=known).status_code == 200
     unknown = b'{"id":"abc","documentNumber":"E320000000999"}'
     assert client.post(path, content=unknown, headers=known).status_code == 202
     assert client.post(path, content=b"x" * 40000, headers=known).status_code == 413
+
+
+def test_only_a_fault_of_the_callback_itself_refuses_it(client, desk):
+    """After a 503 the next delivery of the same callback can still be applied."""
+    wire = FiscalWire()
+    path, _ = issued(client, desk, wire, invoice_draft("E31"))
+    (sent,) = wire.sent
+    wire.decide("ACCEPTED")
+    known = {"X-Cuadrao-Fiscal-Callback": "synthetic"}
+
+    def deliver(body: bytes = sent.notice()) -> int:
+        return client.post(
+            "/webhooks/fiscal/emission", content=body, headers=known
+        ).status_code
+
+    issuer = sent.payload["sender"]["rnc"]
+    assert deliver(sent.notice(id="a/b")) == 422
+    wire.down = {"read"}
+    assert deliver() == 503
+    wire.down.clear()
+    sent.payload["sender"]["rnc"] = business_rnc()
+    assert deliver() == 503
+    sent.payload["sender"]["rnc"] = issuer
+    assert deliver() == 202
+    invoice = client.get(path).json()
+    assert invoice["issuance"]["state"] == "accepted"
+    assert invoice["issuance"]["artifacts_ready"] is True

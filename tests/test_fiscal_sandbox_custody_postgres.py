@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 from argus.domain.business.authority import ActionError
-from argus.domain.business.fiscal_sandbox.contracts import Observation
+from argus.domain.business.contracts.invoicing import Observation
 from argus.domain.business.fiscal_sandbox.store import Store
 
 from tests import test_business_account_deletion_postgres as deletion

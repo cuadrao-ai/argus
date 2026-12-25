@@ -15,16 +15,17 @@ from argus.domain.business.contracts.invoicing import (
     Customer,
     CustomerInput,
     CustomerWrite,
+    FiscalOperation,
     Invoice,
     InvoiceAmounts,
     InvoiceDraft,
     InvoiceWrite,
 )
-from argus.domain.business.fiscal_sandbox.contracts import digest
-from argus.domain.business.fiscal_sandbox.store import Store as FiscalStore
+from argus.domain.idempotency import canonical_digest
 
 from .calculation import invoice_amounts
 from .issue_rows import issuance_view, latest_issue, live
+from .operations import operations
 from .validation import customer_to_save, draft_errors, fiscal_blockers
 
 
@@ -79,7 +80,7 @@ class Store:
             "select * from public.business_invoice_commands where space_id=%s and command_key=%s",
             (business, key),
         ).fetchone()
-        if row and row["request_digest"] != digest(request):
+        if row and row["request_digest"] != canonical_digest(request):
             raise ActionError("idempotency_conflict", "invoice_idempotency_conflict")
         return row["result"] if row else None
 
@@ -87,7 +88,12 @@ class Store:
     def remember(db: Cursor, business: UUID, key: str, request: Any, result: Any) -> None:
         db.execute(
             "insert into public.business_invoice_commands(space_id,command_key,request_digest,result) values(%s,%s,%s,%s)",
-            (business, key, digest(request), Jsonb(result.model_dump(mode="json"))),
+            (
+                business,
+                key,
+                canonical_digest(request),
+                Jsonb(result.model_dump(mode="json")),
+            ),
         )
 
     @staticmethod
@@ -206,7 +212,7 @@ class Store:
         return row
 
     @staticmethod
-    def invoice_view(db: Cursor, row: dict, *, lock: bool = True) -> Invoice:
+    def invoice_view(db: Cursor, row: dict) -> Invoice:
         revision = db.execute(
             "select id as revision_id,data,amounts from public.business_invoice_revisions"
             " where invoice_id=%s and version=%s",
@@ -214,19 +220,14 @@ class Store:
         ).fetchone()
         issue = latest_issue(db, row["space_id"], row["id"])
         return Invoice(
-            **Store.invoice_fields(db, {**row, **revision}, lock=lock),
+            **Store.invoice_fields({**row, **revision}, operations(db, [row])),
             issuance=issuance_view(issue) if issue else None,
         )
 
     @staticmethod
-    def invoice_fields(db: Cursor, row: dict, *, lock: bool) -> dict[str, Any]:
+    def invoice_fields(row: dict, sent: dict[UUID, FiscalOperation]) -> dict[str, Any]:
         """The facts of an invoice whose row carries its current revision."""
         data = InvoiceDraft.model_validate(row["data"])
-        operation = None
-        if row["operation_id"]:
-            operation = FiscalStore._view(
-                db, FiscalStore._row(db, row["operation_id"], row["space_id"], lock=lock)
-            )
         return {
             "id": row["id"],
             "business_id": row["space_id"],
@@ -238,7 +239,7 @@ class Store:
             "amounts": InvoiceAmounts.model_validate(row["amounts"])
             if row["amounts"]
             else None,
-            "operation": operation,
+            "operation": sent.get(row["operation_id"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -248,9 +249,7 @@ class Store:
     ) -> Invoice:
         with self.transaction(actor, grant) as db:
             return self.invoice_view(
-                db,
-                self.invoice_row(db, actor.space_id, invoice_id, lock=False),
-                lock=False,
+                db, self.invoice_row(db, actor.space_id, invoice_id, lock=False)
             )
 
     def save_invoice(

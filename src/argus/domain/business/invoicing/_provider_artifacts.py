@@ -9,21 +9,17 @@ from urllib.parse import urlsplit
 from lxml import etree
 
 from ._provider_records import TYPES, ProviderDocument, scope, valid_id
-from ._provider_wire import MAX_BODY, STORAGE_HOST, FiscalProviderError, Transport
+from ._provider_wire import MAX_BODY, FiscalProviderError, Transport
 
 
-def _target(doc: ProviderDocument, kind: Literal["xml", "pdf"]) -> str:
-    if kind not in ("xml", "pdf") or doc.legal not in {
-        "ACCEPTED",
-        "ACCEPTED_WITH_OBSERVATIONS",
-    }:
+def _target(storage: str, doc: ProviderDocument, kind: Literal["xml", "pdf"]) -> str:
+    url = {"xml": doc.xml_url, "pdf": doc.pdf_url}.get(kind)
+    if not url or doc.legal not in {"ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS"}:
         raise FiscalProviderError("artifact_not_available")
     scope(doc.issuer, doc.kind, doc.number)
     valid_id(doc.document_id)
-    url = doc.xml_url if kind == "xml" else doc.pdf_url
     if (
-        not url
-        or len(url) > 8192
+        len(url) > 8192
         or not url.isascii()
         or any(ord(c) < 33 or ord(c) == 127 for c in url)
     ):
@@ -43,7 +39,7 @@ def _target(doc: ProviderDocument, kind: Literal["xml", "pdf"]) -> str:
     stem = p.path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
     if (
         p.scheme != "https"
-        or p.netloc != STORAGE_HOST
+        or p.netloc != storage
         or p.fragment
         or not re.fullmatch(path, p.path)
         or not re.search(
@@ -57,7 +53,7 @@ def _target(doc: ProviderDocument, kind: Literal["xml", "pdf"]) -> str:
 async def artifact_bytes(
     transport: Transport, doc: ProviderDocument, kind: Literal["xml", "pdf"]
 ) -> bytes:
-    url = _target(doc, kind)
+    url = _target(transport.storage, doc, kind)
     status, mime, raw = await transport.request("GET", url, authenticated=False)
     if status != 200 or not raw or len(raw) > MAX_BODY:
         raise FiscalProviderError("artifact_unavailable")

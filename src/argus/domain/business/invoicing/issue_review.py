@@ -16,7 +16,7 @@ from argus.domain.business.contracts.invoice_issuance import (
 )
 from argus.domain.business.contracts.invoicing import InvoiceDraft
 from argus.domain.business.fiscal_identity import normalized_taxpayer_id
-from argus.domain.business.fiscal_sandbox.contracts import digest
+from argus.domain.idempotency import canonical_digest
 
 from .issue_payload import checked_calculation
 
@@ -52,7 +52,7 @@ def review(
         ),
     )
     return InvoiceReview(
-        digest=digest(
+        digest=canonical_digest(
             {
                 "invoice": str(invoice_id),
                 "revision": str(revision_id),

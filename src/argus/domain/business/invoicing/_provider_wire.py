@@ -12,10 +12,7 @@ from time import monotonic
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr
-
-from argus.domain.business.fiscal_sandbox.config import API_ORIGIN
-from argus.domain.business.fiscal_sandbox.provider import STORAGE_HOST
+from .config import ProviderAccess
 
 MAX_BODY = 8 * 1024 * 1024
 
@@ -33,6 +30,9 @@ class FiscalProviderError(Exception):
 
 
 class Transport(Protocol):
+    origin: str
+    storage: str
+
     async def request(
         self,
         method: str,
@@ -43,17 +43,10 @@ class Transport(Protocol):
     ) -> tuple[int, str, bytes]: ...
 
 
-class SandboxTransport:
-    def __init__(self, api_origin: str, token: SecretStr, artifact_host: str) -> None:
-        if (
-            api_origin.rstrip("/") != API_ORIGIN
-            or artifact_host != STORAGE_HOST
-            or not token.get_secret_value()
-            or not token.get_secret_value().isascii()
-            or any(ord(c) < 33 or ord(c) == 127 for c in token.get_secret_value())
-        ):
-            raise FiscalProviderError("sandbox_configuration_invalid")
-        self._token = token
+class HttpsTransport:
+    def __init__(self, access: ProviderAccess) -> None:
+        self.origin, self.storage = access.origin, access.storage
+        self._token = access.token
 
     async def request(
         self,
@@ -74,13 +67,13 @@ class SandboxTransport:
         if not (
             (
                 authenticated
-                and url.startswith(API_ORIGIN + "/")
+                and url.startswith(self.origin + "/")
                 and method in {"GET", "PATCH", "POST"}
             )
             or (
                 not authenticated
                 and method == "GET"
-                and url.startswith("https://" + STORAGE_HOST + "/")
+                and url.startswith("https://" + self.storage + "/")
             )
         ):
             raise FiscalProviderError("destination_denied", no_document=True)

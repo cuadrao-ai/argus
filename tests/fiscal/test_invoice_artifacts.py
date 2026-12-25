@@ -4,9 +4,10 @@ from uuid import uuid4
 import pytest
 from argus.domain.business.fiscal_sandbox import provider as transport
 from argus.domain.business.fiscal_sandbox.config import Settings
-from argus.domain.business.fiscal_sandbox.contracts import Case, digest
+from argus.domain.business.fiscal_sandbox.contracts import Case
+from argus.domain.business.fiscal_sandbox.preparation import payload
 from argus.domain.business.fiscal_sandbox.provider import Provider, ProviderError
-from argus.domain.business.invoicing.preparation import payload
+from argus.domain.idempotency import canonical_digest
 
 from tests import test_business_invoice_editor as fixtures
 
@@ -49,10 +50,10 @@ async def test_saved_revision_artifacts_are_bound_to_expected_values(
         {
             **allocation.model_dump(mode="json"),
             "payload": prepared,
-            "payload_digest": digest(prepared),
+            "payload_digest": canonical_digest(prepared),
             "invoice_id": uuid4(),
             "invoice_revision_id": uuid4(),
-            "manifest_digest": digest(allocation.model_dump(mode="json")),
+            "manifest_digest": canonical_digest(allocation.model_dump(mode="json")),
         }
     )
     provider_id = "synthetic-provider-id"

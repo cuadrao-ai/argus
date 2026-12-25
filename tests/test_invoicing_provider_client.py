@@ -9,6 +9,11 @@ from types import SimpleNamespace
 import pytest
 from argus.domain.business.invoicing import _provider_wire
 from argus.domain.business.invoicing._provider_records import provider_error
+from argus.domain.business.invoicing.config import (
+    TEST_ORIGIN,
+    TEST_STORAGE,
+    ProviderAccess,
+)
 from argus.domain.business.invoicing.provider_client import (
     FiscalProvider,
     FiscalProviderError,
@@ -36,6 +41,8 @@ def answer(**extra):
 
 
 class Script:
+    origin, storage = TEST_ORIGIN, TEST_STORAGE
+
     def __init__(self, *responses):
         self.responses = list(responses)
         self.calls = []
@@ -189,9 +196,9 @@ async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
     off_num = {"id": "OFF", "documentNumber": "E310000000003"}
     first = [other, answer()] + [off_num] * 23
     transport = Script(
-        (200, {"data": first}),
+        (200, {"documents": first}),
         (200, answer(legalStatus="REJECTED")),
-        (200, [answer(id="LAST")]),
+        (200, {"documents": [answer(id="LAST")]}),
         (200, answer(id="LAST")),
     )
     docs = await FiscalProvider(transport).find(BIZ, RNC, "E31", NUMBER)
@@ -209,7 +216,7 @@ async def test_find_pages_and_confirms_every_candidate_in_its_own_company():
 @pytest.mark.asyncio
 async def test_find_passes_over_a_document_of_another_company():
     unnamed = {"id": "OTHER", "documentNumber": NUMBER}
-    listed = (200, {"data": [unnamed, answer()]})
+    listed = (200, {"documents": [unnamed, answer()]})
     docs = await FiscalProvider(Script(listed, (404, {}), (200, answer()))).find(
         BIZ, RNC, "E31", NUMBER
     )
@@ -219,9 +226,21 @@ async def test_find_passes_over_a_document_of_another_company():
 
 
 @pytest.mark.asyncio
-async def test_find_does_not_silently_return_incomplete_results():
-    transport = Script((200, {"unknown_shape": []}))
-    with pytest.raises(FiscalProviderError, match="invalid_provider_response"):
+@pytest.mark.parametrize(
+    ("answers", "code"),
+    [
+        ([{"unknown_shape": []}], "invalid_provider_response"),
+        ([{"data": []}], "invalid_provider_response"),
+        ([[]], "invalid_provider_response"),
+        ([{"documents": [None]}], "invalid_provider_response"),
+        ([{"documents": [answer()] * 26}], "invalid_provider_response"),
+        ([{"documents": [{"id": "OFF"}] * 25}] * 2, "lookup_incomplete"),
+    ],
+    ids=["unknown", "data", "bare list", "no row", "too many", "the same page twice"],
+)
+async def test_an_incomplete_lookup_is_never_read_as_none(answers, code):
+    transport = Script(*((200, obj) for obj in answers))
+    with pytest.raises(FiscalProviderError, match=code):
         await FiscalProvider(transport).find(BIZ, RNC, "E31", NUMBER)
 
 
@@ -292,15 +311,6 @@ async def test_an_incomplete_company_list_is_never_read_as_none(answers, code):
         await FiscalProvider(Script(*answers)).associated_companies(RNC)
 
 
-def test_live_client_must_be_explicit_and_sandbox_pinned():
-    with pytest.raises(FiscalProviderError, match="sandbox_configuration_invalid"):
-        FiscalProvider.sandbox(
-            "https://not-the-sandbox.invalid",
-            SecretStr("fake"),
-            "not-a-storage-host.invalid",
-        )
-
-
 @pytest.mark.asyncio
 async def test_callback_rejects_conflicting_numbers_without_fetch():
     with pytest.raises(FiscalProviderError):
@@ -308,6 +318,8 @@ async def test_callback_rejects_conflicting_numbers_without_fetch():
 
 
 class ArtifactWire:
+    origin, storage = TEST_ORIGIN, TEST_STORAGE
+
     def __init__(self, raw, status=200, mime="application/xml"):
         self.raw, self.status, self.mime = raw, status, mime
         self.calls = []
@@ -318,9 +330,7 @@ class ArtifactWire:
 
 
 def xml_url():
-    from argus.domain.business.fiscal_sandbox.provider import STORAGE_HOST
-
-    return f"https://{STORAGE_HOST}/users/00000000-0000-4000-8000-000000000000/companies/COMPANY/fiscalInvoice/{DOC}.xml?signature=fake"
+    return f"https://{TEST_STORAGE}/users/00000000-0000-4000-8000-000000000000/companies/COMPANY/fiscalInvoice/{DOC}.xml?signature=fake"
 
 
 def xml_bytes(issuer=RNC):
@@ -456,11 +466,11 @@ async def test_a_lost_connection_is_unsure_only_once_the_request_was_written(
             SOCK_STREAM=socket.SOCK_STREAM,
         ),
     )
-    transport = _provider_wire.SandboxTransport(
-        _provider_wire.API_ORIGIN, SecretStr("fake"), _provider_wire.STORAGE_HOST
+    transport = _provider_wire.HttpsTransport(
+        ProviderAccess(TEST_ORIGIN, TEST_STORAGE, SecretStr("fake"))
     )
     with pytest.raises(FiscalProviderError) as error:
-        await transport.request("GET", _provider_wire.API_ORIGIN + "/company/" + BIZ)
+        await transport.request("GET", TEST_ORIGIN + "/company/" + BIZ)
     assert (error.value.code, error.value.no_document) == (code, no_document)
 
 

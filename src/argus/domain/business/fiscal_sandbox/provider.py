@@ -12,10 +12,13 @@ import socket
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from .config import API_ORIGIN, Settings
-from .contracts import Case, Observation
+from argus.domain.business.contracts.invoicing import Observation
+from argus.domain.business.invoicing.config import TEST_ORIGIN as API_ORIGIN
+from argus.domain.business.invoicing.config import TEST_STORAGE as STORAGE_HOST
 
-STORAGE_HOST = "api-alanube-e-provider-dom-sand.s3.us-east-1.amazonaws.com"
+from .config import Settings
+from .contracts import Case
+
 _MAX = 8 * 1024 * 1024
 
 
