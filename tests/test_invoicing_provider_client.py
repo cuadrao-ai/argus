@@ -481,6 +481,12 @@ async def test_safe_documented_error_code_keeps_no_raw_diagnostic(data):
             "transport_uncertain",
             False,
         ),
+        (
+            400,
+            {"errors": [{"code": "AP1001"}] * 16 + [{"code": "AP3009"}]},
+            "certificate_invalid",
+            False,
+        ),
         (408, {}, "transport_uncertain", False),
         (409, {}, "transport_uncertain", False),
         (429, {}, "provider_refused", True),
