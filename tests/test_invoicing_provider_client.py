@@ -476,6 +476,42 @@ def test_only_a_known_refusal_says_that_no_document_exists(
     assert str(error) == code
 
 
+#: What each code of the service's public list does to a send: our own code for it,
+#: and whether nothing was surely made. That list has no AEP2018: an answer had it.
+PUBLIC_CODES = [
+    (400, "AP1001 AP1007 AEP2018", "certificate_invalid", True),
+    (400, "AP1003", "certificate_required", True),
+    (400, "AP1005 AP1013", "certificate_expired", True),
+    (400, "AP1010", "certificate_password", True),
+    (400, "AP1011 AP1012", "certificate_format", True),
+    (400, "AP1016", "identity_mismatch", True),
+    (404, "AP1002", "not_found", True),
+    (400, "AP1004 AP1006 AP1008 AP1009 AP1014 AP1015", "provider_refused", True),
+    (400, "AP3001", "number_already_used", True),
+    (400, "AP3011", "number_in_progress", True),
+    (400, "AP3002 AP3003 AP3004 AP3006 AP3007 AP3008", "provider_refused", True),
+    (400, "AP3012 AP3013 AP3014 AP3015 AP3016", "provider_refused", True),
+    (400, "AP9002 AP9003", "provider_refused", True),
+    (400, "AEP2009", "temporary_authority_error", True),
+    # These can come once the document is out, or say that there is one.
+    (400, "AP3005 AP3010 AEP2003", "transport_uncertain", False),
+    (404, "AP3009 AEP2001 AEP2002 AEP2008", "transport_uncertain", False),
+    (401, "AEP2010", "transport_uncertain", False),
+    (502, "AEP2004 AEP2005 AEP2011 AEP2012 AEP2013", "transport_uncertain", False),
+    (504, "AEP2006 AEP2007", "transport_uncertain", False),
+    (500, "EPR500", "transport_uncertain", False),
+]
+
+
+@pytest.mark.parametrize(("status", "codes", "ours", "no_document"), PUBLIC_CODES)
+def test_each_public_code_says_whether_the_invoice_can_go_out_again(
+    status, codes, ours, no_document
+):
+    for code in codes.split():
+        error = provider_error(status, json.dumps({"errors": [{"code": code}]}).encode())
+        assert (code, error.code, error.no_document) == (code, ours, no_document)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("connects", "code", "no_document"),
