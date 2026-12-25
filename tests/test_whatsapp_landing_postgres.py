@@ -941,3 +941,21 @@ def test_held_reads_ignore_a_column_they_do_not_know(sender):
     finally:
         with psycopg.connect(shared.DSN, autocommit=True) as db:
             db.execute("alter table public.whatsapp_held_files drop column added_later")
+
+
+def test_an_unread_assignment_joins_the_senders_turn_not_the_custodians(sender):
+    from tests.test_document_worker_postgres import clear_waiting_queue
+
+    clear_waiting_queue(sender.pool)
+    first = upload_to_business(sender, b"%PDF-" + uuid4().bytes)
+    sender.now += timedelta(seconds=1)
+    second = upload_to_business(sender, b"%PDF-" + uuid4().bytes)
+    sender.now += timedelta(seconds=1)
+    row = adopt.capture(sender)
+    target = answer(sender, row)
+    assert landing.land(sender.service, sender.owner, target.connection_id)
+    taken = [sender.service.store.pull(now=sender.now, cap=2) for _ in range(2)]
+    assert [connection for connection, _ in taken] == [
+        first.connection_id, target.connection_id
+    ]
+    assert second.connection_id not in {connection for connection, _ in taken}

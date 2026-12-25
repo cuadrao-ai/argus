@@ -6757,7 +6757,8 @@ paths:
       - business
       description: 'The receipt''s identity is its bytes, so a retry returns the same receipt.
 
-        The Business receipt-reading setting decides whether it is read.'
+        The Business receipt-reading setting decides whether it is read. A queued read
+        takes the uploading person''s turn, without changing Business authority.'
       parameters:
       - name: X-Document-Filename
         in: header
@@ -7079,6 +7080,7 @@ paths:
       tags:
       - financial-accounts
       - business
+      description: A new explicit read takes the requesting person's turn. Retries retain that person.
       parameters:
       - name: receipt_id
         in: path

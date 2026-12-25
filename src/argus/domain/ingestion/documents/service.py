@@ -403,6 +403,7 @@ class DocumentsService:
         *,
         holder: str | None = None,
         claim: str | None = None,
+        read_person_id: str | None = None,
         **changes: object,
     ) -> DocumentDraft:
         updated = self.revise(draft, **changes)
@@ -412,6 +413,7 @@ class DocumentsService:
             expected_version=draft.version,
             holder=holder,
             claim=claim,
+            read_person_id=read_person_id,
         ):
             raise DocumentServiceError("document_version_conflict", retryable=True)
         return updated
@@ -498,6 +500,7 @@ class DocumentsService:
         document_type: DocumentType | None = None,
         defer_capture: bool = False,
         namespace: str | None = None,
+        read_person_id: str | None = None,
     ) -> DocumentOutcome:
         """Save the bytes, or leave publication to a delivery's settlement."""
         consent_id = None
@@ -524,6 +527,7 @@ class DocumentsService:
                 document_type=document_type,
                 defer_capture=defer_capture,
                 namespace=namespace,
+                read_person_id=read_person_id,
             )
         )
 
@@ -576,6 +580,7 @@ class DocumentsService:
         document_type: DocumentType | None = None,
         namespace: str | None = None,
         defer_capture: bool = False,
+        read_person_id: str | None = None,
     ) -> DocumentOutcome:
         validate_source(content, media_type)
         digest = hashlib.sha256(content).hexdigest()
@@ -619,7 +624,8 @@ class DocumentsService:
         )
         try:
             captured = self.store.capture(
-                user_id=user_id, draft=draft, content=content, on_capture=on_capture
+                user_id=user_id, draft=draft, content=content, on_capture=on_capture,
+                read_person_id=read_person_id or user_id,
             )
         except SourceStorageUnavailable:
             raise DocumentServiceError(
@@ -765,6 +771,7 @@ class DocumentsService:
         consent: bool,
         scope: OwnerScope,
         expected_version: int | None = None,
+        read_person_id: str | None = None,
     ) -> DocumentOutcome:
         """``expected_version`` queues only the draft its caller chose: one
         that moved since is someone else's, and is left to them."""
@@ -794,7 +801,10 @@ class DocumentsService:
                 draft = self._update(
                     user_id, draft, business_reading_consent_id=permission["consent_id"]
                 )
-            self._update(user_id, draft, status="queued", consent=True, error_code=None)
+            self._update(
+                user_id, draft, status="queued", consent=True, error_code=None,
+                read_person_id=read_person_id if draft.status != "queued" else None,
+            )
         return self.outcome(
             user_id=user_id,
             connection_id=connection_id,
@@ -1872,7 +1882,7 @@ class DocumentsService:
                 if batch is not None:
                     self._settle_held_charge(db, connection, draft, business_id, now)
                 destination = self.for_sender(user, scope)
-                result = destination._receive_held(scope, owner, draft, source, rebuilt, batch)
+                result = destination._receive_held(scope, owner, draft, source, rebuilt, batch, sender=user)
                 if not result.replayed:
                     try:
                         sender = whatsapp_uploader(db, user, business_id)
@@ -2004,6 +2014,8 @@ class DocumentsService:
         source: bytes,
         rebuilt: tuple[str, bytes] | None,
         batch: ExtractionBatch | None,
+        *,
+        sender: str,
     ) -> DocumentOutcome:
         from argus.api.documents import record_dispatch_preparation
         from argus.domain.business.actions.mutations import read_refusal
@@ -2025,6 +2037,7 @@ class DocumentsService:
             source_text=original.source_text,
             scope=scope,
             on_capture=None,
+            read_person_id=sender,
         )
         target = result.connection_id
         if result.replayed and result.status in (

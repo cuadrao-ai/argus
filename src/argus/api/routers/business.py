@@ -1042,7 +1042,7 @@ async def set_receipt_reading(
             for receipt_id in await run_in_threadpool(unread_backlog, context):
                 try:
                     await run_in_threadpool(
-                        context.service.queue, context.scope, receipt_id
+                        context.service.queue, context.scope, receipt_id, manual=False
                     )
                     await dispatch_preparation(
                         context.service.documents,

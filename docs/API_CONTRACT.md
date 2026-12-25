@@ -1802,8 +1802,9 @@ the same draft.
 There is one read path and no setting turns it off. Capture and `/prepare`
 record one attempt before responding and leave the draft `queued` on
 its row. The API never reads it: `python -m workflows.document_worker` is the
-only reader, and it takes the oldest waiting attempt from the database; two
-workers never take one attempt. At most
+only reader. It gives a free slot to the person with the fewest active reads,
+then the person waiting longest for a turn; within that person it takes the
+oldest eligible receipt. Two workers never take one attempt. At most
 `CUADRAO_DOCUMENT_JOBS_MAX_READS` (default 3) reads run at once across every
 worker. A waiting attempt costs nothing and never expires: it
 counts as lost only after a puller took it. Before an attempt can reach the

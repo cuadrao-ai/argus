@@ -451,6 +451,15 @@ asked by every dispatch and by the sweep before a first attempt). Each is
 charged before the provider call: the Business read budget, or the held daily
 cap. The archived Personal document routes are not mounted. Business receipt
 reads, held-file access and saved-source erasure stay on their existing paths.
+The pull gives a free slot to the person with the fewest active reads, then
+the person waiting longest for a turn. Within that person the oldest receipt
+comes first. A person uploading for several Businesses shares one turn order;
+one person alone can fill the existing cap. Uploads retain the submitting
+person even if reading is off; a new explicit read counts for its requester,
+and a retry keeps that read's person. A document without a known requester
+counts under its storage account. Time spent waiting for a retry is not a
+turn. The pull owns dispatch and the last granted turn in one transaction;
+the existing lease, preparation attempt and paid-call checks remain unchanged.
 
 **Year check.** The reader often writes the wrong year. An issue date is a year
 to check when the reader wrote it (origin `extracted`) and its year is not the

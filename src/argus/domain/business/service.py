@@ -266,6 +266,7 @@ class BusinessService:
             scope=scope.owner,
             on_capture=on_capture,
             document_type=document_type,
+            read_person_id=scope.acting_person_id,
         )
         if not outcome.replayed:
             business_analytics.document_received(
@@ -281,7 +282,7 @@ class BusinessService:
             replayed=outcome.replayed,
         )
 
-    def queue(self, scope: BusinessScope, receipt_id: str) -> None:
+    def queue(self, scope: BusinessScope, receipt_id: str, *, manual: bool = True) -> None:
         """The owner chose AI preparation for a saved receipt."""
 
         self._require_receipt(receipt_id)
@@ -290,6 +291,7 @@ class BusinessService:
             connection_id=receipt_id,
             consent=True,
             scope=scope.owner,
+            read_person_id=scope.acting_person_id if manual else None,
         )
 
     def source(
