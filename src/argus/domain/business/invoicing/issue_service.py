@@ -148,9 +148,7 @@ class IssueService:
                 elif datetime.now(timezone.utc) - row["created_at"] > ANSWER_TIME:
                     found = _accepted_one(row, await self.provider.find(*_args(row)))
                     if found is None or not await self._attach(row, found):
-                        await asyncio.to_thread(
-                            self.store.unknown, row, "awaiting_confirmation"
-                        )
+                        await asyncio.to_thread(self.store.unconfirmed, row)
             except FiscalProviderError as error:
                 _trace("read", row, error)
         return await self._invoice(actor, grant, invoice_id)

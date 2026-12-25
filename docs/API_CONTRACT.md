@@ -3853,8 +3853,10 @@ instructions, at most 250 characters together. A wrong delivery address stops no
 digest. Each send ends as `accepted`, `accepted_conditional`, `rejected` or `not_sent`,
 or waits as `sending`, `waiting` or `unknown`. An acceptance is final at once. A
 rejection is final only when the service has finished with the document: until then the
-send waits. A send that was ever `unknown` never becomes `rejected` or `not_sent`, and
-its number is never given out again. A `rejected` send keeps its number too, whatever
+send waits. A send that was ever `unknown` never becomes `rejected`. It becomes
+`not_sent` only when a read had found no document yet, and the answer to the send then
+says that none was made and that the number is free. In every other case its number is
+never given out again. A `rejected` send keeps its number too, whatever
 the service says about it, and the corrected invoice takes the next one. Only a
 `not_sent` number that was surely not used returns, and only to the same invoice. The
 one refusal that the service calls temporary is followed by one more send of the same

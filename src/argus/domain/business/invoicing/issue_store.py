@@ -51,7 +51,8 @@ from .setup import (
 )
 from .store import InvoiceError, Store
 
-#: After this long with no answer, a send is unknown whatever comes later.
+#: After this long with no answer a read can show the send as unknown, and a
+#: rejection that still comes no longer closes it.
 ANSWER_TIME = timedelta(seconds=30)
 
 #: The invoice's last number that was never sent and that no later attempt holds.
@@ -282,17 +283,36 @@ class IssueStore:
     def failed(self, claim: IssueRow, error: FiscalProviderError, *, first: bool) -> None:
         """A send that returned no document."""
         with self._outcome(claim) as (db, current):
-            if current["state"] != "sending":
+            if (
+                current["state"] not in ("sending", "unknown")
+                or current["provider_document_id"] is not None
+                or current["ever_unknown"]
+            ):
                 return
             state, consumed = failed_state(
-                error.code, no_document=error.no_document, first_contact=first
+                error.code,
+                no_document=error.no_document,
+                # After a read marked the send, a taken number can be its own.
+                first_contact=first and current["state"] == "sending",
             )
             self._settle(db, current, state, diagnostic=error.code, consumed=consumed)
 
     def unknown(self, row: IssueRow, reason: str) -> None:
+        """The answer to the send is lost."""
         with self._outcome(row) as (db, current):
             if current["state"] in ("sending", "waiting", "unknown"):
                 self._settle(db, current, "unknown", diagnostic=reason)
+
+    def unconfirmed(self, row: IssueRow) -> None:
+        """A read found no document yet. The answer to the send can still come, so
+        ``ever_unknown`` stays as it is."""
+        with self._cursor() as db:
+            db.execute(
+                "update public.business_invoice_issues"
+                " set state='unknown',diagnostic='awaiting_confirmation' where id=%s"
+                " and state in ('sending','unknown') and provider_document_id is null",
+                (row["id"],),
+            )
 
     def observe(
         self,
@@ -321,8 +341,10 @@ class IssueStore:
             if current["state"] in CLOSED:
                 self._number_used(db, current, consumed)
                 return current["state"]
-            late = current["ever_unknown"] or (
-                current["state"] == "sending" and current["age"] > ANSWER_TIME
+            late = (
+                current["ever_unknown"]
+                or current["state"] == "unknown"
+                or (current["state"] == "sending" and current["age"] > ANSWER_TIME)
             )
             state = observed_state(current["state"], legal, processing, ever_unknown=late)
             printed = InvoiceRepresentation.model_validate(current["representation"])
