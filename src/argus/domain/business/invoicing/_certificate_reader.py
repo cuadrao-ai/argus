@@ -14,14 +14,17 @@ def main() -> int:
     password, file = sys.stdin.buffer.read(size), sys.stdin.buffer.read()
     try:
         key, certificate, _ = pkcs12.load_key_and_certificates(file, password)
+        if key is None or certificate is None:
+            return CANNOT_SIGN
+        starts, ends = certificate.not_valid_before_utc, certificate.not_valid_after_utc
     except BaseException as error:  # A zero byte in the password makes it panic.
         return WRONG_PASSWORD if "password" in str(error) else UNREADABLE
     now = datetime.now(timezone.utc)
-    if key is None or certificate is None or now < certificate.not_valid_before_utc:
+    if now < starts:
         return CANNOT_SIGN
-    if certificate.not_valid_after_utc < now:
+    if ends < now:
         return EXPIRED
-    print(certificate.not_valid_after_utc.isoformat())
+    print(ends.isoformat())
     return 0
 
 

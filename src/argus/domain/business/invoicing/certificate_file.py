@@ -9,6 +9,7 @@ import asyncio
 import sys
 from datetime import date, datetime
 from signal import SIGXCPU
+from uuid import UUID
 
 from loguru import logger
 from pydantic import SecretStr
@@ -30,8 +31,10 @@ _VERDICTS = {
     reader.EXPIRED: "certificate_expired",
     -SIGXCPU: "certificate_format",
 }
-#: The files open at once in this server. The next one does not wait.
-_opening = asyncio.Semaphore(2)
+#: The files that this server opens at once.
+AT_ONCE = 2
+#: Who has a file open here now. One each, so no one person keeps the others out.
+_opening: set[UUID] = set()
 
 
 def _try_again(reason: str) -> InvoiceError:
@@ -39,32 +42,41 @@ def _try_again(reason: str) -> InvoiceError:
     return InvoiceError("stale_version", "invoice_certificate_pending")
 
 
-async def certificate_expiry(file: bytes, password: SecretStr) -> date:
-    """The last day of a certificate that can sign now."""
-    if _opening.locked():
+async def certificate_expiry(file: bytes, password: SecretStr, person: UUID) -> date:
+    """The last day of a certificate that can sign now. Nobody waits for a place."""
+    if person in _opening or len(_opening) >= AT_ONCE:
         raise _try_again("busy")
-    secret = password.get_secret_value().encode()
-    async with _opening:
-        process = await asyncio.create_subprocess_exec(
-            *capped_command([sys.executable, "-I", reader.__file__], CPU_SECONDS),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            env={"LC_ALL": "C"},
+    _opening.add(person)
+    try:
+        code, ends = await _open(file, password.get_secret_value().encode())
+    finally:
+        _opening.remove(person)
+    if code in _VERDICTS:
+        raise InvoiceError("invalid_input", _VERDICTS[code])
+    if code:
+        raise _try_again(f"exit {code}")
+    return business_day(datetime.fromisoformat(ends))
+
+
+async def _open(file: bytes, password: bytes) -> tuple[int, str]:
+    """How the process ended, and what it printed."""
+    process = await asyncio.create_subprocess_exec(
+        *capped_command([sys.executable, "-I", reader.__file__], CPU_SECONDS),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        # The library can print the password here.
+        stderr=asyncio.subprocess.DEVNULL,
+        env={"LC_ALL": "C"},
+    )
+    try:
+        printed, _ = await asyncio.wait_for(
+            process.communicate(len(password).to_bytes(2, "big") + password + file),
+            WALL_SECONDS,
         )
-        try:
-            ends, _ = await asyncio.wait_for(
-                process.communicate(len(secret).to_bytes(2, "big") + secret + file),
-                WALL_SECONDS,
-            )
-        except asyncio.TimeoutError:
-            raise _try_again("timeout") from None
-        finally:
-            if process.returncode is None:
-                process.kill()
-            await process.wait()
-    if process.returncode in _VERDICTS:
-        raise InvoiceError("invalid_input", _VERDICTS[process.returncode])
-    if process.returncode:
-        raise _try_again(f"exit {process.returncode}")
-    return business_day(datetime.fromisoformat(ends.decode().strip()))
+    except asyncio.TimeoutError:
+        raise _try_again("timeout") from None
+    finally:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+    return process.returncode, printed.decode().strip()

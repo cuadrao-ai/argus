@@ -1,5 +1,5 @@
-"""The certificate goes straight to the fiscal service. Only its company and
-expiry date stay here, never the file or its password."""
+"""The certificate file is opened here and then goes to the fiscal service. Only its
+company and expiry date stay here, never the file or its password."""
 
 from __future__ import annotations
 
@@ -190,7 +190,7 @@ async def forward_certificate(
     content: bytes,
     password: SecretStr,
 ) -> InvoiceCertificate:
-    expires_on = await certificate_expiry(content, password)
+    expires_on = await certificate_expiry(content, password, actor.actor_id)
     claim = await asyncio.to_thread(claim_certificate, pool, actor, grant)
     upload = (pool, actor.space_id, claim)
     company_id = claim.company_id
