@@ -101,3 +101,36 @@ const NOT_SENT: [diagnostic: string | null | undefined, lines: string[], ask: st
 test.each(NOT_SENT)("an invoice that did not go out for %s says why, and the line that asks to issue again stands apart", (diagnostic, lines, ask, help) => {
   expect(notSentWords(t, diagnostic)).toEqual({ lines, ask, help });
 });
+
+// The 24 lines that #3080 locks: each key with its exact words, as the catalogs hold them.
+const LOCKED: [key: string, spanish: string, english: string][] = [
+  ["invoicing.review_help", "Dale una última mirada. Al emitirla, la enviamos a la DGII y ya no podrás cambiarla.", "Take one last look. When you issue it, we send it to the DGII and you can no longer change it."],
+  ["invoicing.issuing", "Emitiendo…", "Issuing…"],
+  ["invoicing.review_changed", "Los datos cambiaron. Revisa la factura otra vez antes de emitirla.", "The details changed. Check the invoice again before issuing it."],
+  ["invoicing.already_sent", "Esta factura ya se envió a la DGII. No se puede cambiar.", "This invoice was already sent to the DGII. It can't be changed."],
+  ["invoicing.certificate_missing", "Falta un certificado digital vigente para emitir.", "You need a valid digital certificate to issue."],
+  ["invoicing.numbers_missing", "No hay comprobantes disponibles para {{type}}.", "There are no fiscal numbers available for {{type}}."],
+  ["invoicing.support", "Escríbenos a {{supportEmail}} y te ayudamos.", "Email us at {{supportEmail}} and we will help."],
+  ["invoicing.error_tax_rate", "Usa 0, 16 o 18%.", "Use 0, 16 or 18%."],
+  ["invoicing.error_exempt_tax", "Un concepto exento lleva 0% de impuesto.", "An exempt item has 0% tax."],
+  ["invoicing.error_texts_length", "La nota, las condiciones y las instrucciones de pago suman más de {{count}} caracteres. Acórtalas.", "The note, terms and payment instructions add up to more than {{count}} characters. Shorten them."],
+  ["invoicing.error_buyer_id_limit", "Las facturas de consumo de {{amount}} o más llevan el RNC o la cédula del cliente.", "Consumer invoices of {{amount}} or more need the customer's tax ID."],
+  ["invoicing.waiting", "Enviada a la DGII. Esperando su respuesta.", "Sent to the DGII. Waiting for its answer."],
+  ["invoicing.dgii_code", "Código de la DGII: {{code}}", "DGII code: {{code}}"],
+  ["invoicing.originals_pending", "Todavía no tenemos el PDF ni el XML.", "We don't have the PDF or XML yet."],
+  ["invoicing.rejected_help", "La DGII rechazó esta factura. Edítala y emítela de nuevo. Llevará otro número.", "The DGII rejected this invoice. Edit it and issue it again. It will get a new number."],
+  ["invoicing.not_issued", "No pudimos emitir esta factura. Sigue como borrador.", "We couldn't issue this invoice. It is still a draft."],
+  ["invoicing.try_in_a_moment", "Inténtalo de nuevo en un momento.", "Try again in a moment."],
+  ["invoicing.number_used", "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente.", "Another system already used that number. Issue it again and we will use the next one."],
+  ["invoicing.unknown_help", "Todavía no sabemos si la DGII recibió esta factura. No hagas otra por la misma venta.", "We don't know yet whether the DGII received this invoice. Don't make another one for the same sale."],
+  ["activity_feed.actions.invoice_setup_saved", "guardó los datos de facturación", "saved the invoicing details"],
+  ["activity_feed.actions.invoice_certificate_saved", "subió el certificado digital", "uploaded the digital certificate"],
+  ["activity_feed.actions.invoice_range_added", "agregó una secuencia de comprobantes", "added a range of fiscal numbers"],
+  ["activity_feed.actions.invoice_sent", "envió una factura a la DGII", "sent an invoice to the DGII"],
+  ["activity_feed.actions.invoice_accepted", "emitió una factura", "issued an invoice"],
+];
+const held = (catalog: object, key: string): unknown => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], catalog);
+test.each(LOCKED)("the locked line %s reads «%s» in Spanish and «%s» in English", (key, es, inEnglish) => {
+  expect([held(spanish.business, key), held(english.business, key)]).toEqual([es, inEnglish]);
+});
+test("the locked lines are 24", () => { expect(new Set(LOCKED.map(([key]) => key)).size).toBe(24); });
