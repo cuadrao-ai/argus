@@ -559,7 +559,7 @@ async def test_a_lost_connection_is_unsure_only_once_the_request_was_written(
             pass
 
     tls = SimpleNamespace(
-        load_default_certs=lambda: None, wrap_socket=lambda sock, server_hostname: sock
+        load_default_certs=lambda: None, wrap_socket=lambda sock, **_: sock
     )
     monkeypatch.setattr(
         _provider_wire,

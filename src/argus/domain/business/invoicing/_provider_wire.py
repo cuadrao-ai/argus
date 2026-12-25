@@ -112,7 +112,10 @@ class HttpsTransport:
             tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             tls_context.load_default_certs()
             with socket.create_connection((addr, 443), timeout=5) as sock:
-                with tls_context.wrap_socket(sock, server_hostname=host) as tls:
+                # A refusal that is cut on its way can lose the code that makes it unsure.
+                with tls_context.wrap_socket(
+                    sock, server_hostname=host, suppress_ragged_eofs=False
+                ) as tls:
                     tls.settimeout(15)
                     connection.sock = tls
                     path = parts.path + ("?" + parts.query if parts.query else "")
@@ -137,6 +140,8 @@ class HttpsTransport:
                         body.extend(chunk)
                         if len(body) > MAX_BODY:
                             raise FiscalProviderError("response_too_large")
+                    if response.length:
+                        raise http.client.IncompleteRead(b"", response.length)
                     return (
                         response.status,
                         response.getheader("Content-Type", "").split(";")[0].lower(),
