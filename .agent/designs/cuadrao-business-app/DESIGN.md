@@ -2837,6 +2837,11 @@ only while the server checks, so nothing moves when the button turns on. A press
 button while it is off starts the 600 ms again, so a person who keeps clicking where
 another button was sends nothing.
 
+Each step of the editor starts at the top of its panel, with the focus on its heading.
+In Detalles, «Tipo de concepto» and «Tratamiento del ITBIS» sit side by side only where
+both fit with their widest value. Elsewhere, as on a phone, each takes a line. A choice
+then never moves them, and no control is wider than its column.
+
 `invoice-hidden-pieces.ts` lists the pieces that do nothing yet, and the connected
 screen does not draw them: «Para», «Cc» and «Mensaje» on Revisar, «Cobros»,
 «Correcciones» and «Envío» in the open invoice, the column «Por cobrar», the cards
