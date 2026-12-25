@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Download, Loader2 } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import type { InvoiceStage, SavedInvoice } from "@/lib/business-invoices-api";
@@ -30,7 +30,7 @@ export default function InvoiceRecordPanel({ record, reference, business, may, r
   onClose: () => void; onEdit: () => void; onReview: () => void; onDownload: (kind: "xml" | "pdf") => void;
 }) {
   const { word, t } = useInvoiceWords();
-  const said = useRef<HTMLDivElement>(null);
+  const said = useRef<HTMLElement | null>(null), hold = (node: HTMLElement | null) => { said.current = node; };
   const attempt = record.issuance, state = attempt?.state ?? null, sent = attempt !== null && attempt.state !== "not_sent";
   const files = sent && (attempt.state === "accepted" || attempt.state === "accepted_conditional") ? attempt.artifacts_ready : null;
   const why = attempt?.state === "not_sent" ? notSentWords(t, attempt.diagnostic) : null, answer = sent ? attempt.authority_reason : null;
@@ -38,6 +38,9 @@ export default function InvoiceRecordPanel({ record, reference, business, may, r
     ...(state === "sending" ? [t("business.invoicing.issuing")] : state === "waiting" ? [t("business.invoicing.waiting")] : state === "unknown" ? [t("business.invoicing.unknown_help")] : state === "rejected" ? [t("business.invoicing.rejected_help")] : state === "accepted_conditional" ? [word("fiscal_accepted_observations")] : why?.lines ?? []),
     ...(files === false ? [t("business.invoicing.originals_pending")] : []),
   ];
+  const more = Boolean(notes || lines.length || answer || reads.failed || !may.prepare);
+  // The focus is on what the invoice says: its lines, or its state alone. When the lines go while they hold it, the state takes it.
+  useEffect(() => { if (!more && !document.activeElement?.closest("[role='dialog']")) said.current?.focus(); }, [more]);
   const download = (kind: "xml" | "pdf") => <button type="button" className={secondaryButtonClass} key={kind} onClick={() => onDownload(kind)}><Download size={17} aria-hidden="true" />{word(`official_${kind}`)}</button>;
   const actions = !sent ? may.prepare && !record.operation ? <><button type="button" className={secondaryButtonClass} disabled={locked} onClick={onEdit}>{word("edit_draft")}</button><button type="button" className={primaryButtonClass} disabled={locked} onClick={onReview}>{word("editor_step_review")}</button></> : null
     : state === "rejected" ? may.prepare ? <button type="button" className={primaryButtonClass} disabled={locked} onClick={onEdit}>{word("edit")}</button> : null
@@ -45,9 +48,9 @@ export default function InvoiceRecordPanel({ record, reference, business, may, r
     : reads.ended ? <button type="button" className={secondaryButtonClass} disabled={reads.checking} onClick={reads.check}>{word("check_status")}</button> : null;
   // While a send can count, the document is the copy that went out. A rejected invoice shows what is saved, which the person may have corrected.
   const base = invoiceForEditor(record.data, record.id, null, reference), printed = sent && state !== "rejected" ? printedInvoice(base, attempt.representation) : null;
-  return <AdaptivePanel title={sent ? attempt.number : record.operation?.number ?? word("draft_title")} summary={<span role="status"><StageBadge stage={record.stage} /></span>} width="record" snaps={["full"]} initialSnap="full" initialFocusRef={said} onClose={onClose} closeLabel={t("common.close")} footer={actions ? <div className="flex flex-wrap justify-end gap-2 max-desktop:[&>button]:flex-1">{actions}</div> : undefined}>
+  return <AdaptivePanel title={sent ? attempt.number : record.operation?.number ?? word("draft_title")} summary={<span ref={more ? undefined : hold} tabIndex={-1} role="status"><StageBadge stage={record.stage} /></span>} width="record" snaps={["full"]} initialSnap="full" initialFocusRef={said} onClose={onClose} closeLabel={t("common.close")} footer={actions ? <div className="flex flex-wrap justify-end gap-2 max-desktop:[&>button]:flex-1">{actions}</div> : undefined}>
     <div className={styles.record} data-testid="invoice-record">
-      {notes || lines.length || answer || reads.failed || !may.prepare ? <div ref={said} tabIndex={-1} role="status" className={styles.recordState}>
+      {more ? <div ref={hold} tabIndex={-1} role="status" className={styles.recordState}>
         {notes}
         {lines.map((line, index) => <p key={`${reads.checked}:${line}`} className="flex items-start gap-2">{index === 0 && (reads.reading || reads.checking) ? <Loader2 className="mt-[3px] h-4 w-4 shrink-0 animate-spin text-[var(--cuadrao-green)] motion-reduce:animate-none" aria-hidden="true" /> : null}<span>{line}</span></p>)}
         {why?.help === "support" ? <SupportLine /> : why?.help === "mistake" ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}

@@ -162,6 +162,7 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   assert.deepEqual(page.routes(start), ["read", "review", "issue", "list"]);
   assert.equal(page.editorOpen(), false);
   assert.equal(page.title(), "E320000000001"); assert.deepEqual(page.badge(), ["Emitida", "confirmed"]);
+  assert.deepEqual([page.focused(), document.activeElement?.getAttribute("role")], ["Emitida", "status"], "the result has the focus, and a screen reader says it");
   assert.deepEqual(["XML oficial", "PDF oficial", "Emitir factura", "Editar", "Editar borrador", "Consultar estado"].map(text => page.buttons(text).length), [1, 1, 0, 0, 0, 0]);
 });
 
@@ -597,15 +598,26 @@ test("«Consultar estado» is off while it asks, and when nothing changed it com
   assert.deepEqual(page.badge(), ["En proceso", "processing"]);
 });
 
-test("a new state is heard: the badge of the open invoice is a status", async () => {
+test("a new state is heard: the badge of the open invoice is a status, and it takes the focus when the lines that held it go", async () => {
   const { clock, pass } = movedClock();
   const page = await mount({ record: sentInvoice("waiting"), clock });
   await page.openRow();
   const badge = () => document.querySelector('[data-testid="side-drawer"] [role="status"] [data-state]')?.textContent ?? null;
-  assert.equal(badge(), "En proceso");
+  assert.deepEqual([badge(), page.focused()], ["En proceso", LINE.waiting]);
   page.server.record = sentInvoice("accepted");
   await page.act(async () => pass(5)); await page.settle();
-  assert.equal(badge(), "Emitida");
+  assert.deepEqual([badge(), page.focused(), document.activeElement?.getAttribute("role")], ["Emitida", "Emitida", "status"]);
+});
+
+test("an answer that comes while the person is on a button leaves the focus there", async () => {
+  const { clock, pass } = movedClock();
+  const page = await mount({ record: sentInvoice("waiting"), clock });
+  await page.openRow();
+  const close = document.querySelector<HTMLElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]');
+  close?.focus();
+  page.server.record = sentInvoice("accepted");
+  await page.act(async () => pass(5)); await page.settle();
+  assert.deepEqual([page.badge()[0], document.activeElement?.getAttribute("aria-label")], ["Emitida", "Cerrar"]);
 });
 
 test("an issued invoice with no files yet asks by itself, then offers Consultar estado, and the files take its place when they come", async () => {
