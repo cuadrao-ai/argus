@@ -112,7 +112,8 @@ class HttpsTransport:
             tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             tls_context.load_default_certs()
             with socket.create_connection((addr, 443), timeout=5) as sock:
-                # A refusal that is cut on its way can lose the code that makes it unsure.
+                # A saved file without a length ends with the line. Only this tells its
+                # end from a cut.
                 with tls_context.wrap_socket(
                     sock, server_hostname=host, suppress_ragged_eofs=False
                 ) as tls:
@@ -140,7 +141,10 @@ class HttpsTransport:
                         body.extend(chunk)
                         if len(body) > MAX_BODY:
                             raise FiscalProviderError("response_too_large")
-                    if response.length:
+                    # The lost part of a refusal can hold the code that makes it unsure,
+                    # so a refusal counts only when it says where it ends.
+                    endless = response.length is None and not response.chunked
+                    if response.length or (response.status >= 400 and endless):
                         raise http.client.IncompleteRead(b"", response.length)
                     return (
                         response.status,
