@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice } from "@/lib/business-invoices-api";
 import { sentInvoice } from "./fixtures/business-invoice-fixture";
-import { READER, held, invoiceEmitirFixture, lost, mount, onRevisar, unmount } from "./fixtures/invoice-emitir-page";
+import { READER, held, registerEmitirPage, lost, mount, onRevisar, unmount } from "./fixtures/invoice-emitir-page";
 
-await invoiceEmitirFixture();
+await registerEmitirPage();
 
 test("an invoice that answers late never takes the place of the editor that the person opened after it", async () => {
   const page = await mount();
@@ -31,15 +31,14 @@ test.each([["a phone", true], ["a computer", false]] as const)("on %s every step
     const page = await mount(), issue = held();
     page.on("issue", () => issue.answer);
     await page.openRow(); await page.click("Editar borrador");
-    // The box that scrolls the editor: the body of the sheet on a phone, and of the drawer on a computer.
-    const box = () => document.querySelector('[data-testid="invoice-editor"]')!.closest<HTMLElement>(".overflow-y-auto")!;
+    const scrollBox = () => document.querySelector('[data-testid="invoice-editor"]')!.closest<HTMLElement>(".overflow-y-auto")!;
     const starts: [string, number][] = [];
-    for (const button of ["Siguiente", "Siguiente", "Siguiente", "Detalles", "Volver"]) { box().scrollTop = 320; await page.click(button); starts.push([page.focused(), box().scrollTop]); }
+    for (const button of ["Siguiente", "Siguiente", "Siguiente", "Detalles", "Volver"]) { scrollBox().scrollTop = 320; await page.click(button); starts.push([page.focused(), scrollBox().scrollTop]); }
     assert.deepEqual(starts, [["Detalles", 0], ["Condiciones", 0], ["Tu factura está lista", 0], ["Detalles", 0], ["¿Para quién es esta factura?", 0]]);
     await page.click("Siguiente"); await page.click("Siguiente"); await page.click("Siguiente");
-    box().scrollTop = 480;
+    scrollBox().scrollTop = 480;
     await page.emitir();
-    assert.deepEqual([page.buttons("Emitiendo…").length, box().scrollTop], [1, 480], "the page stays where the person tapped");
+    assert.deepEqual([page.buttons("Emitiendo…").length, scrollBox().scrollTop], [1, 480], "the page stays where the person tapped");
     issue.release(sentInvoice("accepted")); await page.settle();
   } finally { window.matchMedia = wide; }
 });

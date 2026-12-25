@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
 import { invoiceScope, sentInvoice } from "./fixtures/business-invoice-fixture";
-import { EDITOR, LINE, READER, heardAs, held, invoiceEmitirFixture, lost, mount, onRevisar, refusal, type Route } from "./fixtures/invoice-emitir-page";
+import { EDITOR, LINE, READER, heardAs, held, registerEmitirPage, lost, mount, onRevisar, refusal, type Route } from "./fixtures/invoice-emitir-page";
 
-await invoiceEmitirFixture();
+await registerEmitirPage();
 
 test("a Lector reads the invoice and its state, has no button, and never asks the service", async () => {
   const page = await mount({ record: sentInvoice("waiting"), permissions: READER });
@@ -235,7 +235,6 @@ test("XML and PDF tapped one after the other both arrive, each named after the n
   assert.equal(page.has("No pudimos descargar el archivo."), false);
 });
 
-/** Two issued invoices in the list, each opened by its row. */
 async function twoIssued() {
   const first = sentInvoice("accepted"), second = { ...sentInvoice("accepted", { number: "E320000000002" }), id: "10000000-0000-4000-8000-000000000009" };
   const page = await mount({ record: first, permissions: EDITOR });

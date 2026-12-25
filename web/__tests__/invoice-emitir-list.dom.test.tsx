@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SendState } from "@/lib/business-invoices-api";
 import { sentInvoice } from "./fixtures/business-invoice-fixture";
-import { READER, comesDown, invoiceEmitirFixture, mount, readableAmounts } from "./fixtures/invoice-emitir-page";
+import { READER, teardownWith, registerEmitirPage, mount, readableAmounts } from "./fixtures/invoice-emitir-page";
 
-await invoiceEmitirFixture();
+await registerEmitirPage();
 
 test("hiding amounts hides every amount of an invoice: in the list, in the open invoice and on Revisar", async () => {
   const page = await mount({ billed: [["DOP", "1770.00"]] });
@@ -67,7 +67,7 @@ test("when the code of Facturación does not load, the screen says so and Reinte
   const reload = window.location.reload, log = console.error, logged: unknown[] = []; let reloads = 0;
   window.location.reload = () => { reloads += 1; }; console.error = (...said: unknown[]) => { logged.push(said.at(-1)); };
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  comesDown(async () => { await act(async () => root.unmount()); host.remove(); window.location.reload = reload; console.error = log; });
+  teardownWith(async () => { await act(async () => root.unmount()); host.remove(); window.location.reload = reload; console.error = log; });
   await act(async () => { root.render(<I18nextProvider i18n={i18n}><Suspense fallback={null}><Part /></Suspense></I18nextProvider>); });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   assert.equal(host.querySelector('[role="alert"] p')?.textContent, "No pudimos cargar estos datos.");

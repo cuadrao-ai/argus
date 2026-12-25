@@ -3,9 +3,9 @@ import { test } from "bun:test";
 import type { SavedInvoice } from "@/lib/business-invoices-api";
 import { supportEmail } from "@/lib/support-email";
 import { reviewDigest, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
-import { LINE, heardAs, held, invoiceEmitirFixture, lost, mount, onRevisar, refusal, unmount, type Page } from "./fixtures/invoice-emitir-page";
+import { LINE, heardAs, held, registerEmitirPage, lost, mount, onRevisar, refusal, unmount, type Page } from "./fixtures/invoice-emitir-page";
 
-await invoiceEmitirFixture();
+await registerEmitirPage();
 
 test("a second tap while the send is open sends once, and everything else is off", async () => {
   const send = held();
@@ -130,7 +130,6 @@ test("after a send that did not go out, the open invoice says why when the edito
   assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment)], [true, true], "the open invoice shows what the tap found, as it does after a reload");
 });
 
-/** The X of the panel, and how many times the list was read. */
 const closeX = async (page: Page) => { const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')]; await page.act(async () => x.click()); await page.settle(); };
 const listReads = (page: Page) => page.routes().filter(route => route === "list").length;
 

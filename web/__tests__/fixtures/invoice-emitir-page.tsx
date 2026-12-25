@@ -11,23 +11,21 @@ import { removeSessionStored } from "@/lib/browser-storage";
 import { supportEmail } from "@/lib/support-email";
 import { keepOwnListSearch } from "./own-list-search";
 
-let close = async () => {};
-/** Takes the screen down now, so that a test can mount another one. */
-export const unmount = async () => { await close(); close = async () => {}; };
-/** A test that mounts by itself says how its screen comes down. */
-export const comesDown = (down: () => Promise<void>) => { close = down; };
+let teardown = async () => {};
+export const unmount = async () => { await teardown(); teardown = async () => {}; };
+export const teardownWith = (down: () => Promise<void>) => { teardown = down; };
 
-/** For a file that drives the Emitir screens: the page for the file, and a clean one after each test. Call it once, before the tests. */
-export async function invoiceEmitirFixture() {
+export async function registerEmitirPage() {
   await keepOwnListSearch();
   beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); });
   afterAll(async () => { await GlobalRegistrator.unregister(); });
   afterEach(async () => { await unmount(); (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
 }
 
+/** No screen of these tests asks this many times, so a test that reaches it has a screen that asks in a loop. */
+const CALLS_OF_A_LOOP = 200;
 export const OWNER: BusinessPermission[] = ["read", "prepare", "approve", "manage", "download", "export"], EDITOR: BusinessPermission[] = ["read", "prepare", "download", "export"], READER: BusinessPermission[] = ["read"];
 export type Route = "list" | "customers" | "customer" | "read" | "save" | "review" | "issue" | "reconcile" | "amounts" | "file";
-/** A handler answers with a Response, or with the body of a 200. Nothing means the stand-in's own answer. */
 type Handler = (body: Record<string, never>, count: number, path: string) => unknown;
 export const refusal = (status: number, code: string, context?: Record<string, unknown>) => Response.json({ type: `https://api.argus.app/problems/${code}`, title: "Refused", status, detail: "Synthetic refusal.", code, request_id: "synthetic-request-0001", context }, { status });
 export const lost = () => { throw new TypeError("synthetic lost connection"); };
@@ -42,7 +40,6 @@ function routeOf(method: string, path: string): Route | null {
   const action = /^invoices\/[^/]+\/(review|issue|reconcile|artifacts\/(?:pdf|xml))$/.exec(rest)?.[1];
   return action ? action.startsWith("artifacts") ? "file" : action as Route : null;
 }
-/** A clock the test moves. The screen's own timers run on it. */
 export function movedClock() {
   let now = 0, next = 0; const timers = new Map<number, { at: number; run: () => void }>();
   const clock: Clock = { now: () => now, setTimeout: (run, ms) => { timers.set(++next, { at: now + ms, run }); return next; }, clearTimeout: id => { timers.delete(id as number); } };
@@ -85,8 +82,7 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input)), method = init?.method ?? "GET", route = routeOf(method, url.pathname), body = init?.body ? JSON.parse(String(init.body)) : {};
     if (!route) return new Response(null, { status: 404 });
-    // A screen that asks in a loop never lets a test end, so the stand-in stops answering, and the test fails by what it then sees.
-    if (calls.length >= 200) throw new Error("the screen asked the stand-in 200 times");
+    if (calls.length >= CALLS_OF_A_LOOP) throw new Error("the stand-in stopped answering");
     const count = calls.filter(call => call.route === route).length; calls.push({ route, method, body, cut: () => init?.signal?.aborted === true });
     const scripted = await script[route]?.(body, count, url.pathname), answer = scripted === undefined ? own[route](body, url.pathname) : scripted;
     return answer instanceof Response ? answer : Response.json(answer, { status: route === "issue" ? 202 : 200, headers: { "X-Request-Id": "synthetic-answer-0001" } });
@@ -103,21 +99,20 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
   const settle = async () => { for (let turn = 0; turn < 4; turn += 1) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
   await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: may("prepare"), download: may("download") }} currency="DOP" clock={time?.clock} />}</BusinessContext.Provider></I18nextProvider></StrictMode>); });
   await settle();
-  comesDown(async () => { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; HTMLAnchorElement.prototype.click = anchorClick; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2"); });
+  teardownWith(async () => {
+    await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; HTMLAnchorElement.prototype.click = anchorClick; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2");
+    assert.ok(calls.length < CALLS_OF_A_LOOP, `the screen asks in a loop: ${calls.length} requests, the last ones for ${calls.slice(-4).map(call => call.route).join(", ")}`);
+  });
   const buttons = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter(node => node.textContent?.trim() === text);
   const click = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => found.click()); await settle(); };
-  /** The start of a tap by mouse or finger, with no click yet. */
   const press = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); }); };
   const fill = async (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement>(selector); assert.ok(input, `missing field ${selector}`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); };
   const panel = () => document.querySelector('[data-testid="side-drawer"]');
   const pass = async (seconds: number) => { await act(async () => { if (time) time.pass(seconds); else await new Promise(resolve => setTimeout(resolve, seconds * 1000)); }); await settle(); };
   return {
     act, settle, click, press, fill, buttons, server, calls, reloads, opened, files, pass,
-    /** The person leaves the screen. The stand-in server stays, so the test still sees what the screen stopped. */
     leave: () => act(async () => root.unmount()),
-    /** Whether each button with these words is off: `disabled`, or `aria-disabled`, which keeps the focus and still gets the press. */
     off: (text: string) => buttons(text).map(button => button.disabled || button.getAttribute("aria-disabled") === "true"),
-    /** The person waits until the button counts a tap, and taps it. */
     emitir: async (text = "Emitir factura") => { await pass(0.6); await click(text); },
     on: (route: Route, handler: Handler) => { script[route] = handler; },
     routes: (from = 0) => calls.slice(from).map(call => call.route),
@@ -125,7 +120,6 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
     openRow: async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button"); assert.ok(link, "missing invoice row"); await act(async () => link.click()); await settle(); },
     title: () => panel()?.querySelector("h2")?.textContent ?? null,
     badge: () => { const badge = panel()?.querySelector("[data-state]"); return badge ? [badge.textContent, badge.getAttribute("data-state")] : null; },
-    /** The green buttons of the open panel, by their words. */
     green: () => [...(panel()?.querySelectorAll("button") ?? [])].filter(button => button.className.includes(primaryButtonClass)).map(button => button.textContent?.trim()),
     rowBadge: () => document.querySelector("tbody tr td:last-child [data-state]")?.textContent ?? null,
     heading: () => document.querySelector('[data-testid="invoice-editor"] h3')?.textContent ?? null,
@@ -142,7 +136,6 @@ export const LINE = {
   notIssued: "No pudimos emitir esta factura. Sigue como borrador.", moment: "Inténtalo de nuevo en un momento.", number: "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente.",
   unknown: "Todavía no sabemos si la DGII recibió esta factura. No hagas otra por la misma venta.", conflict: "Este dato cambió. Recarga para revisar la versión actual. Tus cambios se conservan.",
 };
-/** Opens the saved draft and its Revisar step, which asks the server for the review. */
 export async function onRevisar(options: Parameters<typeof mount>[0] = {}, before?: (page: Awaited<ReturnType<typeof mount>>) => void) {
   const page = await mount(options); before?.(page);
   await page.openRow(); await page.click(options.language === "en" ? "Review" : "Revisar");

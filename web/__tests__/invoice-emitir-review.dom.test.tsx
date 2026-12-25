@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { supportEmail } from "@/lib/support-email";
 import { reviewDigest, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
-import { EDITOR, LINE, OWNER, comesDown, heardAs, held, invoiceEmitirFixture, lost, mount, movedClock, onRevisar, refusal, unmount, type Page } from "./fixtures/invoice-emitir-page";
+import { EDITOR, LINE, OWNER, teardownWith, heardAs, held, registerEmitirPage, lost, mount, movedClock, onRevisar, refusal, unmount, type Page } from "./fixtures/invoice-emitir-page";
 
-await invoiceEmitirFixture();
+await registerEmitirPage();
 
 test("an Editor issues with one tap on the screen that shows what goes out, in four requests", async () => {
   const page = await mount({ entry: true, permissions: EDITOR });
@@ -196,7 +196,7 @@ test("the review itself counts no tap before 600 ms, and a tap that comes earlie
     return null;
   }
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  comesDown(async () => { await act(async () => root.unmount()); host.remove(); });
+  teardownWith(async () => { await act(async () => root.unmount()); host.remove(); });
   await act(async () => root.render(<Probe />));
   await act(async () => { await review.start(draft); });
   await act(async () => { time.pass(0.599); await review.issue(); });
