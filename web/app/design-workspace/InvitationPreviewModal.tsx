@@ -6,7 +6,7 @@ import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useModalSurface } from "@/components/layout/useModalSurface";
-import { focusableWithin, nextFocusIndex } from "@/components/layout/overlayFocus";
+import { focusableWithin, focusByTab, nextFocusIndex } from "@/components/layout/overlayFocus";
 import { withViewportPortal } from "@/components/ui/withViewportPortal";
 
 type InvitationProps = {
@@ -39,7 +39,7 @@ function DesktopInvitationModal({ children, frame, onClose }: {
     const controls = [close.current, ...focusableWithin(doc?.body ?? null)].filter((node): node is HTMLElement => Boolean(node));
     const active = document.activeElement === iframe ? doc?.activeElement : document.activeElement;
     event.preventDefault();
-    controls[nextFocusIndex({ count: controls.length, currentIndex: controls.indexOf(active as HTMLElement), direction: event.shiftKey ? "focus-previous" : "focus-next" })]?.focus();
+    focusByTab(controls[nextFocusIndex({ count: controls.length, currentIndex: controls.indexOf(active as HTMLElement), direction: event.shiftKey ? "focus-previous" : "focus-next" })]);
   }, [onClose]);
   useModalSurface({ isOpen: true, overlayId: id, containerRef: panel,
     onDismiss: onClose, trapFocus: false, onKeyDown: handleKey });
