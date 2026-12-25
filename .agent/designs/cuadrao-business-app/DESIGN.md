@@ -2811,6 +2811,24 @@ payment, a correction or a delivery. The X, the back button, system back, anothe
 row, another segment and another screen all ask, every time. A save or an untouched
 form never asks. One invoice says its status in the singular; the filters stay plural.
 
+### Invoicing: Emitir, 25 December 2026
+
+Issue #3080 is the contract for the connected Emitir screens: each state of Revisar and
+of the open invoice, with its buttons and its words. Where the invoicing notes above
+differ for the connected screen, #3080 wins. The example keeps its steps until #2937.
+
+Revisar shows the copy that the server reviewed. Its one green button, «Emitir factura»,
+shows only when the server says the invoice can go out, and one tap issues it. No other
+screen has that button. The open invoice takes its badge, its tab and its buttons from
+the stage the server names: «Emitida» is green and «Rechazada» is red. «Todas»,
+«Borradores» and «Emitidas» always show. The other tabs show only while they hold an
+invoice.
+
+`invoice-hidden-pieces.ts` lists the pieces that do nothing yet, and the connected
+screen does not draw them: «Para», «Cc» and «Mensaje» on Revisar, «Cobros»,
+«Correcciones» and «Envío» in the open invoice, and the column «Por cobrar». They are
+hidden, never deleted. A Lector reads and has no buttons.
+
 ### Bandeja working direction, 26 October 2026
 
 These notes are history. Where they differ from [Bandeja](#bandeja), Bandeja wins.
