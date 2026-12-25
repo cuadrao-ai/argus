@@ -8,22 +8,27 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from argus.domain.business.authority import ActionError
 from argus.domain.business.invoicing import certificate
+from argus.domain.business.invoicing.certificate_file import certificate_expiry
 from argus.domain.business.invoicing.provider_client import FiscalProviderError
 from argus.domain.business.invoicing.store import InvoiceError
 from argus.domain.business.ledger import today
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
+from tests import test_invoicing_certificate_file as files
 from tests.invoice_issuance_support import (
     FIRST,
     PASSWORD,
     FakeCertificateService,
     FakeFiscalService,
+    Untouched,
     certificate_file,
 )
 from tests.test_business_spaces_migration_postgres import owned_space
 
+children = files.children
 desk = support.desk
 users = shared.users
 pytestmark = [
@@ -39,15 +44,15 @@ WRONG_PASSWORD = FiscalProviderError("certificate_password", no_document=True)
 LINK_BY_HAND = "invoice_company_link_required"
 
 
-async def upload(desk, service, person=None):
+async def upload(desk, service, person=None, file=FILE):
     return await certificate.forward_certificate(
-        desk.pool, person or desk.owner, None, service, FILE, PASSWORD
+        desk.pool, person or desk.owner, None, service, file, PASSWORD
     )
 
 
-async def refused(desk, service, code: str) -> InvoiceError:
-    with pytest.raises(InvoiceError) as refusal:
-        await upload(desk, service)
+async def refused(desk, service, code: str, **given) -> ActionError:
+    with pytest.raises(ActionError) as refusal:
+        await upload(desk, service, **given)
     assert refusal.value.code == code
     return refusal.value
 
@@ -67,9 +72,88 @@ def running(desk) -> bool:
     return setup(desk, "certificate_claim is not null")
 
 
+def left_behind(desk) -> list[str | None]:
+    """All that an upload can leave in the setup once it is over."""
+    facts = (
+        "company_id,certificate_rnc,certificate_expires_on::text,certificate_create_rnc"
+    )
+    return setup(desk, f"array[{facts}]") or [None] * 4
+
+
 @pytest.fixture
 def lists_known():
     return FakeCertificateService(KNOWN, known=(KNOWN,))
+
+
+def by_an_editor(desk):
+    return desk.role("editor")
+
+
+def without_a_legal_name(desk):
+    with desk.pool.connection() as db:
+        db.execute(
+            "update public.spaces set business_legal_name=null,"
+            " business_legal_name_confirmed_at=null where id=%s",
+            (desk.owner.space_id,),
+        )
+
+
+def during_another_upload(desk):
+    desk.hold_certificate(60)
+
+
+@pytest.mark.parametrize(
+    ("happens", "code"),
+    [
+        (by_an_editor, "business_permission_denied"),
+        (without_a_legal_name, "invoice_issuer_incomplete"),
+        (during_another_upload, "invoice_certificate_pending"),
+    ],
+)
+async def test_no_file_is_opened_for_an_upload_that_may_not_start(
+    desk, children, happens, code
+):
+    person = happens(desk)
+    await refused(desk, Untouched(), code, person=person, file=b"synthetic file")
+    assert children == []
+
+
+@pytest.mark.parametrize("earlier", ["nothing", "an unfinished create", "a certificate"])
+async def test_a_file_that_cannot_sign_changes_nothing_and_the_next_one_can_start(
+    desk, children, earlier
+):
+    if earlier != "a certificate":
+        desk.without_certificate()
+    if earlier == "an unfinished create":
+        desk.hold_certificate(-1, created_for=desk.issuer)
+        service, company = FakeCertificateService(KNOWN, known=(KNOWN,)), KNOWN
+    else:
+        service, company = FakeCertificateService(MADE), setup(desk, "company_id")
+    before = left_behind(desk)
+    await refused(desk, service, "certificate_format", file=b"synthetic file")
+    assert (len(children), service.lookups, service.received) == (1, [], [])
+    assert left_behind(desk) == before
+    await upload(desk, service)
+    assert companies_sent(service) == [company]
+
+
+async def test_a_person_with_a_file_open_elsewhere_can_try_again_at_once(
+    desk, children, lists_known
+):
+    desk.without_certificate()
+    desk.hold_certificate(-1, created_for=desk.issuer)
+    elsewhere = asyncio.create_task(
+        certificate_expiry(files.HOSTILE, PASSWORD, desk.owner.actor_id)
+    )
+    while not (children or elsewhere.done()):
+        await asyncio.sleep(0.01)
+    refusal = await refused(desk, lists_known, "invoice_certificate_pending")
+    assert refusal.result.outcome == "stale_version"
+    assert (len(children), lists_known.lookups) == (1, [])
+    elsewhere.cancel()
+    await asyncio.wait([elsewhere])
+    await upload(desk, lists_known)
+    assert companies_sent(lists_known) == [KNOWN]
 
 
 async def test_our_unfinished_create_gets_its_company_and_the_new_certificate(

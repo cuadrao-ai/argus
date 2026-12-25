@@ -11,9 +11,7 @@ from signal import SIGKILL, SIGXCPU
 from uuid import UUID, uuid4
 
 import pytest
-from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.invoicing import certificate_file
-from argus.domain.business.invoicing.certificate import forward_certificate
 from argus.domain.business.invoicing.store import InvoiceError
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -22,7 +20,7 @@ from loguru import logger
 from pydantic import SecretStr
 
 from tests.ecf_signing_support import fake_certificate, fake_key
-from tests.invoice_issuance_support import KEY, Untouched
+from tests.invoice_issuance_support import KEY
 
 pytestmark = pytest.mark.asyncio
 
@@ -113,18 +111,17 @@ GOOD = file(signer())
 HOSTILE = asks_for(2**31 - 1)
 
 
-async def expiry(raw: bytes, password: str = PASSWORD) -> date:
-    return await certificate_file.certificate_expiry(raw, SecretStr(password), uuid4())
+async def expiry(
+    raw: bytes, password: str = PASSWORD, person: UUID | None = None
+) -> date:
+    return await certificate_file.certificate_expiry(
+        raw, SecretStr(password), person or uuid4()
+    )
 
 
 async def refusal(raw: bytes, person: UUID | None = None) -> tuple[str, str]:
-    """Why an upload ends before it reaches the database and the service."""
-    actor = TrustedActor(
-        actor_id=person or uuid4(), actor_kind="member", space_id=uuid4()
-    )
-    pool = service = Untouched()
     with pytest.raises(InvoiceError) as refused:
-        await forward_certificate(pool, actor, None, service, raw, SecretStr(PASSWORD))
+        await expiry(raw, person=person)
     return refused.value.result.outcome, refused.value.code
 
 
@@ -191,9 +188,7 @@ UNUSABLE = {
 
 
 @pytest.mark.parametrize(("raw", "code"), UNUSABLE.values(), ids=UNUSABLE)
-async def test_a_file_that_cannot_sign_reaches_neither_the_database_nor_the_service(
-    raw, code
-):
+async def test_a_file_that_cannot_sign_says_why(raw, code):
     assert await refusal(raw) == ("invalid_input", code)
 
 
