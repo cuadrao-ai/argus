@@ -144,9 +144,7 @@ test("each Facturación section at a wide width shows only the bar's search, sco
   await page.click(page.host.querySelector('[data-testid="scoped-search-clear"]'));
   await page.settle(() => server.lastSearch("/business/customers") === "");
 
-  await page.section("Programadas");
-  assert.deepEqual(page.searches(), { bar: 1, own: 0 }, "Programadas has no list yet, so only the bar searches");
-  assert.equal(page.scope(), null);
+  assert.equal([...page.host.querySelectorAll("button")].filter(button => button.textContent?.trim() === "Programadas").length, 0, "Programadas is not offered on the real screen");
 
   await page.section("Facturas");
   await page.settle(() => page.scope()?.includes("M-007") === true);

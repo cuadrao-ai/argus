@@ -26,7 +26,7 @@ export function StageBadge({ stage }: { stage: InvoiceStage }) {
 
 export default function InvoiceRecordPanel({ record, reference, business, may, reads, notes, locked, onClose, onEdit, onReview, onDownload }: {
   record: SavedInvoice; reference: string; business: string; may: { prepare: boolean; download: boolean }; notes: ReactNode; locked: boolean;
-  reads: { reading: boolean; ended: boolean; failed: boolean; check: () => void };
+  reads: { reading: boolean; ended: boolean; failed: boolean; checking: boolean; checked: number; check: () => void };
   onClose: () => void; onEdit: () => void; onReview: () => void; onDownload: (kind: "xml" | "pdf") => void;
 }) {
   const { word, t } = useInvoiceWords();
@@ -42,14 +42,14 @@ export default function InvoiceRecordPanel({ record, reference, business, may, r
   const actions = !sent ? may.prepare && !record.operation ? <><button type="button" className={secondaryButtonClass} disabled={locked} onClick={onEdit}>{word("edit_draft")}</button><button type="button" className={primaryButtonClass} disabled={locked} onClick={onReview}>{word("editor_step_review")}</button></> : null
     : state === "rejected" ? may.prepare ? <button type="button" className={primaryButtonClass} disabled={locked} onClick={onEdit}>{word("edit")}</button> : null
     : files ? may.download ? <>{download("xml")}{download("pdf")}</> : null
-    : reads.ended ? <button type="button" className={secondaryButtonClass} onClick={reads.check}>{word("check_status")}</button> : null;
+    : reads.ended ? <button type="button" className={secondaryButtonClass} disabled={reads.checking} onClick={reads.check}>{word("check_status")}</button> : null;
   // While a send can count, the document is the copy that went out. A rejected invoice shows what is saved, which the person may have corrected.
   const base = invoiceForEditor(record.data, record.id, null, reference), printed = sent && state !== "rejected" ? printedInvoice(base, attempt.representation) : null;
-  return <AdaptivePanel title={sent ? attempt.number : record.operation?.number ?? word("draft_title")} summary={<StageBadge stage={record.stage} />} width="record" snaps={["full"]} initialSnap="full" initialFocusRef={said} onClose={onClose} closeLabel={t("common.close")} footer={actions ? <div className="flex flex-wrap justify-end gap-2 max-desktop:[&>button]:flex-1">{actions}</div> : undefined}>
+  return <AdaptivePanel title={sent ? attempt.number : record.operation?.number ?? word("draft_title")} summary={<span role="status"><StageBadge stage={record.stage} /></span>} width="record" snaps={["full"]} initialSnap="full" initialFocusRef={said} onClose={onClose} closeLabel={t("common.close")} footer={actions ? <div className="flex flex-wrap justify-end gap-2 max-desktop:[&>button]:flex-1">{actions}</div> : undefined}>
     <div className={styles.record} data-testid="invoice-record">
       {notes || lines.length || answer || reads.failed || !may.prepare ? <div ref={said} tabIndex={-1} role="status" className={styles.recordState}>
         {notes}
-        {lines.map((line, index) => <p key={line} className="flex items-center gap-2">{index === 0 && reads.reading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--cuadrao-green)] motion-reduce:animate-none" aria-hidden="true" /> : null}<span>{line}</span></p>)}
+        {lines.map((line, index) => <p key={`${reads.checked}:${line}`} className="flex items-center gap-2">{index === 0 && (reads.reading || reads.checking) ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--cuadrao-green)] motion-reduce:animate-none" aria-hidden="true" /> : null}<span>{line}</span></p>)}
         {why?.help === "support" ? <SupportLine /> : why?.help === "mistake" ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
         {answer ? <div className={styles.dgiiAnswer}><p>{t("business.invoicing.dgii_code", { code: answer.code })}</p>{answer.message ? <p>{answer.message}</p> : null}</div> : null}
         {state === "unknown" && reads.ended ? <SupportLine /> : null}

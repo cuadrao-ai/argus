@@ -16,9 +16,9 @@ export function awaitsAnswer(record: SavedInvoice | null): boolean {
   if (!attempt) return false;
   return attempt.state === "sending" || attempt.state === "waiting" || attempt.state === "unknown" || (attempt.state === "accepted" || attempt.state === "accepted_conditional") && !attempt.artifacts_ready;
 }
-const refusedForGood = (error: unknown) => error instanceof InvoiceProblem && [401, 403, 404].includes(error.status);
+const endsReads = (error: unknown) => error instanceof InvoiceProblem && [401, 403, 404].includes(error.status);
 
-/** One read at a time, only while the page shows. After the last, the person asks with `check`. */
+/** One read at a time, only while the page shows. After the last, the person asks with `check`. `checked` counts the checks of the person that ended. */
 export function useInvoiceReads({ session, record, read, onRecord, onRefused, clock = systemClock }: {
   session: ReadsSession | null;
   record: SavedInvoice | null;
@@ -28,6 +28,7 @@ export function useInvoiceReads({ session, record, read, onRecord, onRefused, cl
   clock?: Clock;
 }) {
   const [ended, setEnded] = useState<ReadsSession | null>(null), [failed, setFailed] = useState<ReadsSession | null>(null);
+  const [checking, setChecking] = useState<ReadsSession | null>(null), [checked, setChecked] = useState(0);
   const live = useRef({ record, read, onRecord, onRefused }), reading = useRef<AbortSignal | null>(null), open = useRef<AbortSignal | null>(null);
   useEffect(() => { live.current = { record, read, onRecord, onRefused }; });
   const readOnce = useCallback(async (id: string, signal: AbortSignal): Promise<SavedInvoice | "failed" | "refused"> => {
@@ -37,7 +38,7 @@ export function useInvoiceReads({ session, record, read, onRecord, onRefused, cl
       if (!signal.aborted) live.current.onRecord(next);
       return next;
     } catch (error) {
-      if (signal.aborted || !refusedForGood(error)) return "failed";
+      if (signal.aborted || !endsReads(error)) return "failed";
       live.current.onRefused(error);
       return "refused";
     } finally { if (reading.current === signal) reading.current = null; }
@@ -69,9 +70,13 @@ export function useInvoiceReads({ session, record, read, onRecord, onRefused, cl
   const check = useCallback(() => {
     const signal = open.current;
     if (!session || !signal || signal.aborted || reading.current) return;
-    setFailed(null);
-    void readOnce(session.id, signal).then(answer => { if (!signal.aborted && (answer === "failed" || answer === "refused")) setFailed(session); });
+    setFailed(null); setChecking(session);
+    void readOnce(session.id, signal).then(answer => {
+      if (signal.aborted) return;
+      setChecking(null); setChecked(count => count + 1);
+      if (answer === "failed" || answer === "refused") setFailed(session);
+    });
   }, [session, readOnce]);
   const waiting = session !== null && awaitsAnswer(record);
-  return { reading: waiting && ended !== session, ended: waiting && ended === session, failed: session !== null && failed === session, check };
+  return { reading: waiting && ended !== session, ended: waiting && ended === session, failed: session !== null && failed === session, checking: session !== null && checking === session, checked, check };
 }

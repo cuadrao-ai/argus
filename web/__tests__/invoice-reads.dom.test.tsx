@@ -24,7 +24,7 @@ async function open(origin: ReadsSession["origin"] | null, first: SavedInvoice, 
   const timers = new Map<number, { at: number; run: () => void }>();
   const clock: Clock = { now: () => now, setTimeout: (run, ms) => { timers.set(++ids, { at: now + ms, run }); return ids; }, clearTimeout: id => { timers.delete(id as number); } };
   const reads: number[] = [], refused: unknown[] = [];
-  let view = { reading: false, ended: false, failed: false, check: () => {} }, shown: SavedInvoice | null = first, close = () => {}, reopen = () => {};
+  let view = { reading: false, ended: false, failed: false, checking: false, checked: 0, check: () => {} }, shown: SavedInvoice | null = first, close = () => {}, reopen = () => {};
   function Probe() {
     const [session, setSession] = useState<ReadsSession | null>(() => origin ? { id: invoiceId, origin } : null);
     const [record, setRecord] = useState<SavedInvoice | null>(first);
@@ -166,6 +166,19 @@ test("when the person asks and the read fails, the state stays and the screen sa
   assert.deepEqual([page.view().failed, page.view().ended, page.shown()?.issuance?.state], [true, true, "unknown"]);
   await page.ask();
   assert.deepEqual([page.view().failed, page.view().ended, page.shown()?.issuance?.state], [false, false, "accepted"]);
+});
+test("a check by the person is busy until its answer comes, and counts as ended also when the answer is the same", async () => {
+  let answer: (record: SavedInvoice) => void = () => {};
+  const slow = new Promise<SavedInvoice>(resolve => { answer = resolve; });
+  const page = await open("list", state("waiting"), [state("waiting"), state("waiting"), state("waiting"), state("waiting"), state("waiting"), state("waiting"), slow, new TypeError("Failed to fetch")]);
+  await page.pass(600);
+  assert.deepEqual([page.view().checking, page.view().checked], [false, 0], "the screen's own reads are not a check by the person");
+  await page.ask();
+  assert.deepEqual([page.view().checking, page.view().ended, page.view().checked], [true, true, 0]);
+  answer(state("waiting")); await page.settle();
+  assert.deepEqual([page.view().checking, page.view().ended, page.view().checked, page.shown()?.issuance?.state], [false, true, 1, "waiting"]);
+  await page.ask();
+  assert.deepEqual([page.view().checking, page.view().failed, page.view().checked], [false, true, 2]);
 });
 test("a second tap on «Consultar estado» waits for the first", async () => {
   let answer: (record: SavedInvoice) => void = () => {};

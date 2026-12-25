@@ -43,7 +43,7 @@ function movedClock() {
   return { clock, pass };
 }
 
-async function mount(options: { record?: SavedInvoice | null; permissions?: BusinessPermission[]; entry?: boolean; language?: "es-419" | "en"; clock?: Clock } = {}) {
+async function mount(options: { record?: SavedInvoice | null; permissions?: BusinessPermission[]; entry?: boolean; language?: "es-419" | "en"; clock?: Clock; billed?: [currency: string, sum: string][] } = {}) {
   const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
@@ -64,7 +64,7 @@ async function mount(options: { record?: SavedInvoice | null; permissions?: Busi
   const calls: { route: Route; method: string; body: Record<string, unknown> }[] = [], script: Partial<Record<Route, Handler>> = {};
   const stageCounts = () => server.record ? { [server.record.stage]: 1 } : {};
   const own: Record<Route, (body: Record<string, never>) => unknown> = {
-    list: () => ({ items: server.record ? [server.record] : [], total: server.record ? 1 : 0, page: 1, page_size: 25, stage_counts: stageCounts(), summaries: [], query_version: "synthetic" }),
+    list: () => ({ items: server.record ? [server.record] : [], total: server.record ? 1 : 0, page: 1, page_size: 25, stage_counts: stageCounts(), summaries: (options.billed ?? []).map(([currency, billed]) => ({ currency, billed, collected: null, outstanding: null })), query_version: "synthetic" }),
     customers: () => ({ items: [savedCustomer()], total: 1, page: 1, page_size: 25 }),
     read: () => server.record ?? refusal(404, "business_record_not_found"),
     reconcile: () => server.record ?? refusal(404, "business_record_not_found"),
@@ -172,12 +172,26 @@ test("the list shows the three tabs that always show, the others only while they
   assert.equal(document.querySelectorAll("tbody tr:first-child td").length, 7);
 });
 
-test("while the server checks, Emitir is off and says so, and Volver still works", async () => {
+test.each([1, 2, 3])("with %i currencies the list has one card, Facturado, and never Cobrado, Por cobrar or Programadas", async count => {
+  const page = await mount({ record: sentInvoice("accepted"), billed: ([["DOP", "1770.00"], ["USD", "250.00"], ["EUR", "90.00"]] as [string, string][]).slice(0, count) });
+  const texts = (selector: string) => [...document.querySelectorAll(selector)].map(node => node.textContent);
+  assert.deepEqual(texts('[data-testid="invoice-results-summary"] dt'), ["Facturado"]);
+  assert.deepEqual(texts('[data-testid="invoice-results-summary"] [data-currency]'), ["RD$1,770.00", "US$250.00"].slice(0, count), "the card has the server's sum of each currency, two at most");
+  assert.deepEqual(texts('[data-testid="connected-invoicing-workspace"] [data-segment]'), ["Facturas", "Clientes"]);
+  for (const hidden of ["Cobrado", "Por cobrar", "Programadas"]) assert.equal(page.has(hidden), false, `«${hidden}» is hidden`);
+  assert.equal(page.buttons("Ver las 3 monedas").length, count === 3 ? 1 : 0);
+  if (count < 3) return;
+  await page.click("Ver las 3 monedas");
+  assert.deepEqual(texts('[data-testid="invoice-currency-breakdown"] dt'), ["Facturado", "Facturado", "Facturado"]);
+  assert.deepEqual(texts('[data-testid="invoice-currency-breakdown"] dd'), ["RD$ 1,770.00", "US$ 250.00", "€ 90.00"]);
+});
+
+test("while the server checks, Emitir and Guardar borrador are off and the screen says so, and Volver still works", async () => {
   const review = held();
   const page = await onRevisar({}, page => page.on("review", () => review.answer));
   assert.equal(page.heading(), "Revisar");
   assert.ok(page.has("Comprobando…"));
-  assert.deepEqual(page.buttons("Emitir factura").map(button => button.disabled), [true]);
+  assert.deepEqual([page.buttons("Emitir factura").map(button => button.disabled), page.buttons("Guardar borrador").map(button => button.disabled)], [[true], [true]]);
   await page.click("Volver");
   assert.equal(page.heading(), "Condiciones");
   review.release({ digest: reviewDigest, representation: serverCopy() }); await page.settle();
@@ -538,6 +552,37 @@ test("an invoice that may be at the DGII never offers Editar or Emitir, and says
   page.on("reconcile", lost);
   await page.click("Consultar estado");
   assert.ok(page.has("No pudimos actualizar.")); assert.deepEqual(page.badge(), ["Por confirmar", "uncertain"]);
+});
+
+test("«Consultar estado» is off while it asks, and when nothing changed it comes back and the state is said again", async () => {
+  const { clock, pass } = movedClock();
+  const page = await mount({ record: sentInvoice("waiting"), clock });
+  await page.openRow();
+  await page.act(async () => pass(600)); await page.settle();
+  const check = held(), said: string[] = [];
+  page.on("reconcile", () => check.answer);
+  const state = document.querySelector('[data-testid="invoice-record"] [role="status"]');
+  assert.ok(state !== null, "the state of the invoice is a status");
+  const heard = new MutationObserver(changes => { for (const change of changes) for (const node of change.addedNodes) if (node.textContent) said.push(node.textContent); });
+  heard.observe(state, { childList: true, subtree: true });
+  await page.click("Consultar estado");
+  assert.deepEqual([page.buttons("Consultar estado").map(button => button.disabled), state.querySelectorAll("svg").length, said], [[true], 1, []], "off and turning while it asks, with nothing said yet");
+  check.release(sentInvoice("waiting")); await page.settle();
+  heard.disconnect();
+  assert.deepEqual([page.buttons("Consultar estado").map(button => button.disabled), state.querySelectorAll("svg").length], [[false], 0]);
+  assert.deepEqual(said, [LINE.waiting], "a screen reader hears the state again");
+  assert.deepEqual(page.badge(), ["En proceso", "processing"]);
+});
+
+test("a new state is heard: the badge of the open invoice is a status", async () => {
+  const { clock, pass } = movedClock();
+  const page = await mount({ record: sentInvoice("waiting"), clock });
+  await page.openRow();
+  const badge = () => document.querySelector('[data-testid="side-drawer"] [role="status"] [data-state]')?.textContent ?? null;
+  assert.equal(badge(), "En proceso");
+  page.server.record = sentInvoice("accepted");
+  await page.act(async () => pass(5)); await page.settle();
+  assert.equal(badge(), "Emitida");
 });
 
 test("an issued invoice with no files yet asks by itself, then offers Consultar estado, and the files take its place when they come", async () => {
