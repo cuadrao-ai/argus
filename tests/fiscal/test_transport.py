@@ -278,7 +278,10 @@ def test_offline_manifest_harness_preserves_fixed_template_fields(tmp_path, case
     changed_payload = json.loads(json.dumps(case.payload))
     changed_payload["totals"]["totalAmount"] = 119
     changed = case.model_copy(
-        update={"payload": changed_payload, "payload_digest": canonical_digest(changed_payload)}
+        update={
+            "payload": changed_payload,
+            "payload_digest": canonical_digest(changed_payload),
+        }
     )
     manifest.write_text(json.dumps([changed.model_dump(mode="json")]))
     with pytest.raises(ValueError, match="fixture_fixed_fields_changed"):
