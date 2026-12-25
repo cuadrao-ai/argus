@@ -2,6 +2,7 @@
 import { useTranslation } from "react-i18next";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { fieldLabelClass } from "@/components/ui/form-field";
+import { dgiiOptionLabel } from "../receipt-fact-presentation";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import type { InvoiceItem, InvoicePreview } from "./invoice-preview-model";
 import { fieldReason } from "./invoice-words";
@@ -29,7 +30,7 @@ export function InvoiceTermsFiscalFields({ value, onChange, errors }: { value: I
   return <>
     <FiscalChoice name="payment_type" value={input.payment_type} values={["cash", "credit", "free"]} label={value => t(`business.invoicing.${value}`)} onChange={payment_type => onChange({ ...input, payment_type })} error={errors.payment_type} />
     <p className={styles.muted}>{t("business.invoicing.payment_help")}</p>
-    <FiscalChoice name="income_type" value={input.income_type} values={income} label={value => t(`business.dgii.option.income_type.${value}`)} onChange={income_type => onChange({ ...input, income_type })} error={errors.income_type} />
+    <FiscalChoice name="income_type" value={input.income_type} values={income} label={value => dgiiOptionLabel(t, "income_type", String(value))} onChange={income_type => onChange({ ...input, income_type })} error={errors.income_type} />
     <FiscalChoice name="tax_inclusion" value={input.tax_inclusion} values={["excluded", "included"]} label={value => t(`business.invoicing.${value}`)} onChange={tax_inclusion => onChange({ ...input, tax_inclusion })} error={errors.tax_inclusion} />
     {input.tax_inclusion === "included" ? <p className={styles.muted}>{t("business.invoicing.included_help")}</p> : null}
   </>;

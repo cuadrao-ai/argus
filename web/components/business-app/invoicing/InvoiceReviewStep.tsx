@@ -6,6 +6,7 @@ import { supportEmail } from "@/lib/support-email";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { FOCUS_RING } from "../foundation/presentation";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "../business-ui";
+import { dgiiOptionLabel } from "../receipt-fact-presentation";
 import { useInvoiceWords } from "./InvoiceDocument";
 import type { InvoicePreview } from "./invoice-preview-model";
 import { fieldRows, issuerNames, notSentWords, type EditorStep } from "./invoice-words";
@@ -41,7 +42,7 @@ export default function InvoiceReviewStep({ view, invoice, links, document, canM
     <dl className={styles.facts}>
       <div><dt>{t("business.comprobante_type.title")}</dt><dd>{t(`business.comprobante_type.${fiscal.document_type}`)}</dd></div>
       <div><dt>{t("business.invoicing.payment_type")}</dt><dd>{fiscal.payment_type ? t(`business.invoicing.${fiscal.payment_type}`) : "-"}</dd></div>
-      <div><dt>{t("business.invoicing.income_type")}</dt><dd>{fiscal.income_type ? t(`business.dgii.option.income_type.${fiscal.income_type}`) : "-"}</dd></div>
+      <div><dt>{t("business.invoicing.income_type")}</dt><dd>{fiscal.income_type ? dgiiOptionLabel(t, "income_type", String(fiscal.income_type)) : "-"}</dd></div>
     </dl>
   </>;
 }
