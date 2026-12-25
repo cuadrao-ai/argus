@@ -61,6 +61,7 @@ nNTdeHikKP9q0EEAeXJwbJfOfTmTC06AFyGjECAggA
 def file(
     *,
     key=KEY,
+    certified: bool = True,
     password: str = PASSWORD,
     encryption=PBES.PBESv2SHA256AndAES256CBC,
     check=hashes.SHA256,
@@ -76,7 +77,9 @@ def file(
         .hmac_hash(check())
         .build(password.encode())
     )
-    return pkcs12.serialize_key_and_certificates(None, key, signer, issuers, locked)
+    return pkcs12.serialize_key_and_certificates(
+        None, key, signer if certified else None, issuers, locked
+    )
 
 
 def der(tag: int, *parts: bytes) -> bytes:
@@ -156,7 +159,7 @@ UNUSABLE = {
     "not a certificate": (b"synthetic file", "certificate_format"),
     "cut short": (file()[:-40], "certificate_format"),
     "no private key": (file(key=None), "certificate_invalid"),
-    "the key of another certificate": (file(key=OTHER_KEY), "certificate_invalid"),
+    "no certificate": (file(certified=False), "certificate_invalid"),
     "over": (file(ends=NOW - HOUR), "certificate_expired"),
     "not valid yet": (file(starts=NOW + HOUR), "certificate_invalid"),
 }
@@ -224,6 +227,6 @@ async def test_only_the_pipe_carries_the_file_and_its_password(
     with pytest.raises(InvoiceError):
         await expiry(HOSTILE)
     assert [settings["env"] for *_, settings in children] == [{"LC_ALL": "C"}] * 3
-    said = [*logs, *(" ".join(command) for _, command, _ in children)]
-    assert len(logs) == 1
-    assert not any(PASSWORD in text or "Hotel Brisa" in text for text in said)
+    said = " ".join([*logs, *(word for _, command, _ in children for word in command)])
+    assert "the file was not read (timeout)" in said
+    assert PASSWORD not in said and "Hotel Brisa" not in said

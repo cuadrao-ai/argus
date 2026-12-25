@@ -317,6 +317,11 @@ def _interrupted(reason: str) -> DocumentExtractionError:
     return error
 
 
+def capped_command(args: list[str], cpu_seconds: int) -> list[str]:
+    """The command that runs ``args`` in a child under these limits."""
+    return [sys.executable, "-c", _RESOURCE_WRAPPER, str(cpu_seconds), *args]
+
+
 def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     if not shutil.which(args[0]):
         raise DocumentExtractionError("document_tools_unavailable")
@@ -325,7 +330,7 @@ def run_capped(args: list[str], output: Path, *, image: bool = False) -> None:
     )
     try:
         with subprocess.Popen(
-            [sys.executable, "-c", _RESOURCE_WRAPPER, str(cpu_seconds), *args],
+            capped_command(args, cpu_seconds),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env={"PATH": os.environ.get("PATH", ""), "LC_ALL": "C"},

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -41,12 +41,6 @@ ERROR_CODES = {
 #: Refusals that do not say whether the request was handled.
 _UNSETTLED_STATUS = frozenset({408, 409, 425})
 _SENTENCE_LIMIT = 200
-
-
-@dataclass(frozen=True)
-class CertificateResult:
-    company_id: str
-    expires_on: date
 
 
 @dataclass(frozen=True)

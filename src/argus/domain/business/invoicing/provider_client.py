@@ -4,7 +4,6 @@ only by reading, never by sending again."""
 from __future__ import annotations
 
 import base64
-from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import urlencode
 
@@ -13,7 +12,6 @@ from pydantic import SecretStr
 from ._provider_artifacts import artifact_bytes
 from ._provider_records import (
     TYPES,
-    CertificateResult,
     EmissionHint,
     Kind,
     ProviderDocument,
@@ -34,7 +32,6 @@ from ._provider_wire import (
 from .config import ProviderAccess
 
 __all__ = [
-    "CertificateResult",
     "EmissionHint",
     "FiscalProvider",
     "FiscalProviderError",
@@ -154,17 +151,6 @@ class FiscalProvider:
             cursors.add(cursor)
             query["from"] = cursor
 
-    async def _read_company(self, company_id: str, issuer: str) -> dict:
-        valid_id(company_id)
-        valid_issuer(issuer)
-        return _company(
-            await self._json("GET", "/company/" + company_id), issuer, company_id
-        )
-
-    async def company(self, company_id: str, issuer: str) -> CertificateResult:
-        """The verified company and the expiry of its certificate."""
-        return _certificate_result(await self._read_company(company_id, issuer))
-
     async def certificate(
         self,
         company_id: str | None,
@@ -172,12 +158,12 @@ class FiscalProvider:
         company: dict,
         p12: bytes,
         password: SecretStr,
-    ) -> CertificateResult:
+    ) -> str:
+        """Gives the certificate to this company, or to a new one when there is
+        none, and answers which company has it."""
         valid_issuer(issuer)
         if set(company) - _COMPANY_FIELDS or not p12 or not password.get_secret_value():
             raise FiscalProviderError("payload_disallowed", no_document=True)
-        if company_id is not None:
-            await self._read_company(company_id, issuer)
         body = {
             "certificate": {
                 "name": "certificate",
@@ -193,12 +179,10 @@ class FiscalProvider:
                 {**company, "type": "associated", "identification": issuer, **body},
             )
         else:
-            obj = await self._json("PATCH", "/company/" + company_id, body)
-        company_row = _company(obj, issuer, company_id)
-        end = _certificate_end(company_row)
-        if not end:
-            return await self.company(valid_id(company_row.get("id")), issuer)
-        return _certificate_result(company_row)
+            path = "/company/" + valid_id(company_id)
+            _company(await self._json("GET", path), issuer, company_id)
+            obj = await self._json("PATCH", path, body)
+        return _company(obj, issuer, company_id)
 
     async def artifact(
         self, document: ProviderDocument, kind: Literal["xml", "pdf"]
@@ -206,7 +190,8 @@ class FiscalProvider:
         return await artifact_bytes(self._transport, document, kind)
 
 
-def _company(obj: Any, issuer: str, company_id: str | None) -> dict:
+def _company(obj: Any, issuer: str, company_id: str | None) -> str:
+    """The id of the company that an answer shows, once it is the expected one."""
     if not isinstance(obj, dict):
         raise FiscalProviderError("identity_mismatch")
     if "company" in obj and ({"id", "identification"} & obj.keys()):
@@ -223,7 +208,7 @@ def _company(obj: Any, issuer: str, company_id: str | None) -> dict:
         not isinstance(notifications, dict) or notifications.get("enabled") is not False
     ):
         raise FiscalProviderError("provider_delivery_enabled")
-    return value
+    return valid_id(value.get("id"))
 
 
 def _company_page(obj: Any) -> tuple[list[dict], str | None]:
@@ -244,17 +229,3 @@ def _company_page(obj: Any) -> tuple[list[dict], str | None]:
     if metadata.get("results_count", len(rows)) != len(rows):
         raise FiscalProviderError("lookup_incomplete")
     return rows, None if metadata["to"] is None else valid_id(metadata["to"])
-
-
-def _certificate_end(company: dict) -> Any:
-    certificate = company.get("certificate")
-    return certificate.get("endDate") if isinstance(certificate, dict) else None
-
-
-def _certificate_result(company: dict) -> CertificateResult:
-    end = _certificate_end(company)
-    try:
-        expiry = datetime.fromisoformat(end.replace("Z", "+00:00")).date()
-    except (TypeError, ValueError, AttributeError):
-        raise FiscalProviderError("certificate_expiry_unavailable") from None
-    return CertificateResult(valid_id(company.get("id")), expiry)
