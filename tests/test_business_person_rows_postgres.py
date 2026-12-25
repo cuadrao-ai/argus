@@ -699,6 +699,7 @@ SETTLED_BY_AUTH = {
     "argus_private.business_report_view_commands.actor_id",
     "argus_private.business_saved_report_views.actor_id",
     "argus_private.business_workspace_commands.actor_id",
+    "argus_private.document_read_turns.person_id",
     "argus_private.personal_invitations.sender_id",
     "public.business_bank_imports.imported_by",
     "public.business_bank_line_outcomes.created_by",
@@ -714,6 +715,7 @@ SETTLED_BY_AUTH = {
     "public.business_notifications.recipient_user_id",
     "public.business_search_opens.user_id",
     "public.business_search_recents.user_id",
+    "public.financial_document_extractions.read_person_id",
     "public.spaces.business_legal_name_confirmed_by",
     "public.whatsapp_inbound_messages.destination_owner_id",
 }
@@ -753,7 +755,11 @@ def _person_columns(db):
         if column in {"space_id", "owner_space_id", "business_id", "destination_space_id"}
         or table.split(".")[1].startswith("business_")
         or table.split(".")[1] in {*FAMILIES, *PERSON_COLUMNS}
-        or table in {"argus_private.access_request_mail", "argus_private.personal_invitations"}
+        or table in {
+            "argus_private.access_request_mail",
+            "argus_private.document_read_turns",
+            "argus_private.personal_invitations",
+        }
     }
     to_person = {
         (key.table, column)

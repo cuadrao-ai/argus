@@ -154,6 +154,7 @@ Every uuid column whose name marks a person or a membership, or that has a forei
 | Column | Nullable | Foreign keys on it (referenced table and on-delete action) |
 |---|---|---|
 | `argus_private.account_deletion_runs.user_id` | yes | **none** |
+| `argus_private.document_read_turns.person_id` | no | `auth.users` CASCADE |
 | `apple_sign_in_credentials.user_id` | no | `auth.users` RESTRICT |
 | `beta_admissions.user_id` | no | `auth.users` CASCADE |
 | `beta_invitations.created_by` | yes | `auth.users` SET NULL |
@@ -192,6 +193,7 @@ Every uuid column whose name marks a person or a membership, or that has a forei
 | `financial_asset_details.user_id` | no | `financial_accounts` CASCADE; `financial_accounts` NO ACTION; `auth.users` CASCADE |
 | `financial_budgets.user_id` | no | `auth.users` CASCADE |
 | `financial_debt_plans.user_id` | no | `financial_accounts` CASCADE; `auth.users` CASCADE |
+| `financial_document_extractions.read_person_id` | yes | `auth.users` SET NULL |
 | `financial_document_extractions.user_id` | no | `auth.users` CASCADE |
 | `financial_expectations.user_id` | no | `auth.users` CASCADE |
 | `financial_goal_allocation_revisions.account_owner_id` | no | `financial_accounts` RESTRICT |
@@ -498,6 +500,7 @@ Migration `20261018230000_business_month_close.sql` adds four foreign keys. A se
 | Table | Column(s) | References | On delete | On update | Deferrable | Re-key to a placeholder | Plain delete, live probe | Lane 6 must |
 |---|---|---|---|---|---|---|---|---|
 | `financial_document_extractions` | `connection_id` | `financial_source_connections` | CASCADE | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | Step 3, as above. |
+| `financial_document_extractions` | `read_person_id` | `auth.users` | SET NULL | NO ACTION | no | Queue turn identity, distinct from custody and authority. | Synthetic fair-turn erasure tests. | Auth deletion clears it without removing a retained file. |
 | `financial_document_extractions` | `user_id` | `auth.users` | CASCADE | NO ACTION | no | Points straight at `auth.users`: a placeholder id must be a real `auth.users` row, or this key must change. The column is `not null`. | Catalog only. The probes had no rows here | Rows go with the connections at step 2. Since #778 the source objects live in Storage at `{user_id}/…`; the run deletes that prefix as its `storage` third-party step before the auth delete, pending (account locked) while Storage fails. Rows captured before #778 keep `source_bytes` and go with the row. |
 | `financial_import_account_links` | `account_id, user_id` | `financial_accounts` | CASCADE | NO ACTION | deferrable | Composite owner key, ON UPDATE NO ACTION, not deferrable: neither side can change its owner id first. Moving it, to a new plan owner or a household's placeholder, needs this key made DEFERRABLE INITIALLY IMMEDIATE (not ON UPDATE CASCADE): update the parent and its children in place, keeping ids and revisions. The new id must also reach `auth.users` through the parent. | Catalog only. The probes had no rows here | None after step 2. Goes at step 7. |
 | `financial_import_account_links` | `connection_id` | `financial_source_connections` | CASCADE | NO ACTION | no | No owner column. | Catalog only. The probes had no rows here | None after step 2. Goes at step 7. |
@@ -602,6 +605,7 @@ at its original day-30 deadline. Private retry plans outlive graph deletion.
 | `argus_private.business_workspace_assets` | `space_id` | `spaces` | CASCADE | NO ACTION | no | Business-scoped identity asset metadata. | Synthetic workspace, Storage and purge tests. | Retain with the Business; erase the exact identity object prefix before Business purge cascades metadata. |
 | `argus_private.business_workspace_commands` | `actor_id` | `auth.users` | CASCADE | NO ACTION | no | Private replay metadata, not membership or document authority. | Synthetic workspace replay and client privilege tests. | Remove replay metadata with its actor; preserve Business assets and original custody. |
 | `argus_private.business_workspace_commands` | `space_id` | `spaces` | CASCADE | NO ACTION | no | Private replay metadata scoped to one Business. | Synthetic workspace replay and client privilege tests. | Remove with the Business at its existing purge boundary. |
+| `argus_private.document_read_turns` | `person_id` | `auth.users` | CASCADE | NO ACTION | no | Private last-granted turn only. | Synthetic fair-turn erasure tests. | Auth deletion removes the person's turn. |
 | `argus_private.personal_invitations` | `reservation_id` | `argus_private.business_invite_sends` | NO ACTION | NO ACTION | no | Refers to the reservation that may settle this email. | Synthetic delivery fencing and erasure tests. | The invitation goes with the sender or requested recipient; the anonymous reservation can remain. |
 | `argus_private.personal_invitations` | `sender_id` | `auth.users` | CASCADE | NO ACTION | no | Own personal link and email invitations. | Synthetic personal invitation erasure tests. | Delete when the sender is erased; no Business access is touched. |
 | `argus_private.business_departure_aliases` | `space_id` | `spaces` | CASCADE | NO ACTION | no | Scoped Business writer only. | Synthetic local PostgreSQL custody and purge tests. | Preserve until verified identity cleanup or day-30 purge; never use an Auth cascade as the retention decision. |

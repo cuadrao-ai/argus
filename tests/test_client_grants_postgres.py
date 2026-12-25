@@ -155,6 +155,7 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "argus_private.business_search_projection",
         "argus_private.business_workspace_assets",
         "argus_private.business_workspace_commands",
+        "argus_private.document_read_turns",
         "argus_private.invite_code_digests",
         "argus_private.personal_invitations",
         "public.apple_sign_in_credentials",

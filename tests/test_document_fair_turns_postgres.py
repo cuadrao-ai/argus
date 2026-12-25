@@ -261,3 +261,66 @@ def test_a_person_shares_one_turn_across_custodians_including_live_leases(
     assert queue.pull(2) is None
     queue.finish(other_person)
     assert queue.pull(2) == same_person
+
+
+def test_real_account_delete_erases_turn_without_losing_retained_receipts(queue: Queue) -> None:
+    import os
+
+    if queue.pool is None or not all(
+        os.getenv(key) for key in (
+            "ARGUS_LOCAL_SUPABASE_URL",
+            "ARGUS_LOCAL_SUPABASE_ANON_KEY",
+            "ARGUS_LOCAL_SUPABASE_SERVICE_ROLE_KEY",
+        )
+    ):
+        pytest.skip("Disposable PostgreSQL and local Auth required")
+
+    from argus.domain.account_deletion.auth_admin import SupabaseAuthAdmin
+    from argus.domain.account_deletion.connections import DeletionConnections
+    from argus.domain.account_deletion.service import AccountDeletionService
+    from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
+
+    from tests.local_supabase_support import local_supabase_gateway
+
+    gateway = local_supabase_gateway()
+    token = uuid4().hex
+    created = gateway.client.auth.admin.create_user(
+        {"email": f"fair-{token}@example.test", "password": token, "email_confirm": True}
+    )
+    assert created.user is not None
+    sender = str(created.user.id)
+    admin = SupabaseAuthAdmin(gateway.client)
+    custodian, other = queue.people[:2]
+    try:
+        gateway.get_or_create_profile_for_auth_user(created.user.model_dump(mode="json"))
+        first = queue.add(custodian, read_person_id=sender)
+        assert queue.pull(1) == first
+        queue.finish(first)
+        retained = queue.add(custodian, read_person_id=sender)
+        waiting = queue.add(other)
+        original = queue.store.source(user_id=custodian, connection_id=retained)
+        service = AccountDeletionService(
+            connections=DeletionConnections(queue.pool),
+            auth_admin=admin,
+            revoker=None,
+            analytics=RecordingAnalyticsDeletion(),
+            allow_fake_analytics=True,
+            source_objects=queue.store.objects,
+        )
+        assert service.delete_account(user_id=sender).status == "done"
+        assert not admin.user_exists(sender)
+        with queue.pool.connection() as db:
+            assert db.execute(
+                "select read_person_id from public.financial_document_extractions where connection_id=%s",
+                (retained,),
+            ).fetchone() == (None,)
+            assert db.execute(
+                "select count(*) from argus_private.document_read_turns where person_id=%s",
+                (sender,),
+            ).fetchone() == (0,)
+        assert queue.store.source(user_id=custodian, connection_id=retained) == original
+        assert queue.pull(1) == retained
+        queue.finish(retained)
+        assert queue.pull(1) == waiting
+    finally:
+        admin.delete_user(sender)

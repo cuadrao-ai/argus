@@ -2983,8 +2983,22 @@ reader older than the field rejects a row that carries it (the model forbids
 unknown keys), so a rollback leaves a receipt mid-rerun to "Leer de nuevo".
 The dispatch time stays null until a puller (the worker command, the only
 reader) takes the attempt, so a null means it waits in the queue; the take is
-one row update under a database lock, which is how `CUADRAO_DOCUMENT_JOBS_MAX_READS`
-holds across every puller.
+a row update under a database lock, which is how `CUADRAO_DOCUMENT_JOBS_MAX_READS`
+holds across every puller. The nullable `read_person_id` on this row (migration
+`20261224113404_document_read_turns.sql`) is the person whose turn this read uses,
+not its authority or storage owner. It is set at capture, even when reading is
+off, or on a new explicit read; replays and automatic retries keep it. A null
+counts under the account holding the file. The pull counts live leases and
+fresh dispatches together, takes the oldest available receipt of the person
+with the fewest active reads, and breaks a tie by the earliest of the
+persons' waiting times: each is the latest of the head's request time,
+its retry due time and that person's last turn. It commits the dispatch
+and `argus_private.document_read_turns` (one last-granted timestamp per person)
+in the same transaction. The latter has RLS, no client grants or policy, and
+no count of active reads. Auth deletion clears the queue's person FK and
+cascades their turn row; retained files and their authority remain unchanged.
+The added column is outside the strict preparation JSON so an older reader
+can ignore it.
 Only that attempt may claim the draft. The provider-call time is committed
 under the attempt's live lease before the provider can be reached. The job is
 replaced together with the draft only while no lease is live. Legacy rows can have a batch without retained source; a duplicate
