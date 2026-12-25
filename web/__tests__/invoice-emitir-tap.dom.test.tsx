@@ -35,6 +35,19 @@ test.each(["review", "save"] as const)("an invoice already sent from another tab
   assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Editar borrador").length, page.buttons("Revisar").length], [0, 0, 0]);
 });
 
+test.each(["review", "save"] as const)("when the %s says that the invoice was already sent and its read fails, the editor closes and the list says so, with Reintentar", async route => {
+  const page = await mount();
+  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
+  if (route === "save") await page.fill("#invoice-line-1-description", "Otra descripción");
+  page.on(route, () => { page.server.record = sentInvoice("waiting"); return refusal(409, "invoice_already_prepared"); });
+  page.on("read", lost);
+  await page.click("Siguiente"); await page.click("Siguiente");
+  assert.deepEqual([page.editorOpen(), page.badge(), page.has("No pudimos cargar estos datos."), page.buttons("Reintentar").length, page.has("Descartar cambios")], [false, null, true, 1, false]);
+  assert.equal(page.routes().includes("issue"), false);
+  await page.click("Reintentar");
+  assert.deepEqual([page.rowBadge(), page.buttons("Reintentar").length], ["En proceso", 0]);
+});
+
 test("a change after the review shows the new copy and asks for a new tap", async () => {
   const page = await onRevisar({}, page => page.on("issue", () => refusal(409, "invoice_review_changed")));
   page.on("review", () => ({ digest: "e".repeat(64), representation: { ...serverCopy(), seller: { ...serverCopy().seller, legal_name: "Comercial Renovada SRL" } } }));

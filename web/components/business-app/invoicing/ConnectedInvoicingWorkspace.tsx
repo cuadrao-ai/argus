@@ -135,7 +135,13 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency: start
   const openInvoice = async (id: string, alreadySent = false) => {
     const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
     try { const record = await transport.getInvoice(scope, id, abort.signal); if (!abort.signal.aborted) { followStage(record); setSelected(record); setEditing(null); setDownloadFailed(null); setSession({ id, origin: "list", alreadySent }); } }
-    catch (error) { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
+    catch (error) {
+      if (abort.signal.aborted) return;
+      setLoadError(true);
+      // A draft that was already sent can no longer be saved, so its editor closes, and the list says that the read failed.
+      if (alreadySent) { setEditing(null); setSelected(null); }
+      if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true);
+    }
   };
   const reviewer = useInvoiceReview({
     review: (id, version, signal) => transport.reviewInvoice(scope, id, version, signal),

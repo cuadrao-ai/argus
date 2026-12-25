@@ -70,6 +70,14 @@ test("an open invoice in process is read on its schedule, then asked only by the
   assert.deepEqual([page.buttons("Consultar estado").length, page.buttons("PDF oficial").length], [0, 1]);
 });
 
+test("a failed open keeps the invoice that is open as it is, and the list says that it did not load", async () => {
+  const page = await mount({ record: sentInvoice("waiting") });
+  await page.openRow();
+  page.on("read", lost);
+  await page.openRow();
+  assert.deepEqual([page.title(), page.badge()?.[0], page.has("No pudimos cargar estos datos."), page.buttons("Reintentar").length], ["E320000000001", "En proceso", true, 1]);
+});
+
 test("a row that opens in another stage than the list says reads the list once, and a row that left the tab of the list reads it only when its stage changes", async () => {
   const page = await mount();
   const lists = () => page.routes().filter(route => route === "list").length;
