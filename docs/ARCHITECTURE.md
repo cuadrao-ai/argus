@@ -1397,7 +1397,7 @@ worker's sweep (`workflows/document_worker.py`) runs the WhatsApp passes.
 `FailureReplyUpkeep` in `src/argus/domain/ingestion/whatsapp/document_step.py`
 runs the pass that sends the one reply per forward, at most once a minute. It
 also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
-`src/argus/domain/ingestion/whatsapp/held.py` erases held files `PURGE_AFTER`
+`src/argus/domain/ingestion/whatsapp/held.py` erases held files `HELD_FILE_WAIT`
 after they became held. It runs in the worker's purge pass, at most once a day.
 `ReadResume` in `workflows/read_resume.py` resumes reads the held budget refused
 on the next Santo Domingo day. It queues the read and returns it to pending in
@@ -1407,7 +1407,7 @@ files on the minute, with no new timer and one statement on unchanged input.
 **The document purges run in one pass, once a day.** `Purges` in
 `workflows/document_worker.py` is the only schedule they have. Each pass runs
 `DocumentExpiry` (documents 7 days in Eliminados and supporting files unlinked
-7 days ago) and `HeldFileExpiry` (held WhatsApp files nobody assigned in 7
+7 days ago) and `HeldFileExpiry` (held WhatsApp files nobody assigned in 30
 days). The cadence is the default of `purge_every_seconds` in
 `src/argus/domain/ingestion/documents/config.py` (86400 seconds). No hosted
 file declares it, and neither purge has an interval of its own. A purge that

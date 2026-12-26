@@ -1858,7 +1858,7 @@ The existing account-deletion source step erases the owner's objects before
 auth deletion; the new rows then cascade. No new deletion step is introduced.
 
 The partial `(held_at, id)` index selects live rows for the daily expiry inside
-the worker's purge pass. `PURGE_AFTER` remains the only retention age.
+the worker's purge pass. `HELD_FILE_WAIT` is the only retention age.
 
 The bell's notice for these files keeps one read mark per person (migration
 `20261130071407_whatsapp_held_notice_reads.sql`). `whatsapp_held_notice_reads`

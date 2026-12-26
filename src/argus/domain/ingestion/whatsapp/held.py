@@ -11,7 +11,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, fields, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -21,7 +21,6 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from argus.domain.account_facts import account_open_sql
-from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.read_budget import (
     InMemoryHeldReadBudget,
     InMemoryReadBudget,
@@ -43,6 +42,8 @@ from argus.domain.ingestion.whatsapp.routing import Reason as Reason
 from argus.domain.owner_scope import space_id
 
 MARK = "whatsapp_held"
+#: How long a held file waits for a Business before it is erased.
+HELD_FILE_WAIT = timedelta(days=30)
 State = Literal["pending", "held", "assigned", "expired"]
 StoredReason = Reason | Literal["matched"]
 
@@ -633,7 +634,7 @@ class PostgresHeldFiles:
                 return False
             user_id = found[0]
         with self.assignment(user_id, held_id) as (db, row):
-            if row is None or row.state != "held" or row.held_at + PURGE_AFTER > now:
+            if row is None or row.state != "held" or row.held_at + HELD_FILE_WAIT > now:
                 return False
             draft = db.execute(
                 "select d.source_path,d.rebuilt_path,c.owner_space_id,c.lease_until from public.financial_document_extractions d join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id where d.user_id=%s and d.connection_id=%s for update of c,d",
@@ -656,7 +657,7 @@ class PostgresHeldFiles:
                 (
                     user_id,
                     row.connection_id,
-                    now - PURGE_AFTER,
+                    now - HELD_FILE_WAIT,
                     row.connection_id,
                     paths,
                     paths,
@@ -815,7 +816,7 @@ class InMemoryHeldFiles:
     def expire(self, held_id: str, now: datetime) -> bool:
         with self._lock:
             row = self.rows.get(held_id)
-            if row is None or row.state != "held" or row.held_at + PURGE_AFTER > now:
+            if row is None or row.state != "held" or row.held_at + HELD_FILE_WAIT > now:
                 return False
             key = row.user_id, row.connection_id
             connection = self.store.connections.get_any_scope(
@@ -832,7 +833,7 @@ class InMemoryHeldFiles:
                 and (
                     other.state in ("assigned", "pending")
                     or other.state == "held"
-                    and other.held_at + PURGE_AFTER > now
+                    and other.held_at + HELD_FILE_WAIT > now
                 )
                 for other in self.rows.values()
             ):
@@ -907,7 +908,7 @@ def charge_read(
 
 
 class HeldFileExpiry:
-    """Expires the held files nobody assigned in ``PURGE_AFTER``. The documents
+    """Expires the held files nobody assigned in ``HELD_FILE_WAIT``. The documents
     worker's purge pass is its only schedule."""
 
     def __init__(self, pool: Any, objects: Any) -> None:
@@ -920,7 +921,7 @@ class HeldFileExpiry:
         with self.files.pool.connection() as db:
             due = db.execute(
                 "select id::text,user_id::text from public.whatsapp_held_files where state='held' and held_at<=%s order by held_at,id",
-                (now - PURGE_AFTER,),
+                (now - HELD_FILE_WAIT,),
             ).fetchall()
         for held_id, user in due:
             try:

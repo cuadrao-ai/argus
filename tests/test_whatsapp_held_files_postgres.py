@@ -12,7 +12,6 @@ from uuid import uuid4
 import psycopg
 import pytest
 from argus.api.documents import dispatch_preparation
-from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.read_budget import (
     HELD_READ_REFUSAL,
     PostgresHeldReadBudget,
@@ -20,6 +19,7 @@ from argus.domain.business.read_budget import (
 )
 from argus.domain.ingestion.documents.objects import InMemorySourceObjects
 from argus.domain.ingestion.whatsapp.held import (
+    HELD_FILE_WAIT,
     BoundPool,
     HeldFileExpiry,
     PostgresHeldFiles,
@@ -293,7 +293,7 @@ def test_concurrent_held_charges_obey_cap(pool, users):
 
 def test_expiry_old_new_objects_and_second_run(desk, monkeypatch):
     old = upload(desk)
-    desk.now += PURGE_AFTER + timedelta(seconds=1)
+    desk.now += HELD_FILE_WAIT + timedelta(seconds=1)
     newer = upload(desk)
     worker_without_transport(monkeypatch)
     HeldFileExpiry(desk.pool, desk.objects).run(desk.now)
@@ -314,7 +314,7 @@ def test_expiry_old_new_objects_and_second_run(desk, monkeypatch):
 
 def test_failed_erase_keeps_draft_and_assignment_wins_retry(desk, space, monkeypatch):
     row = upload(desk)
-    desk.now += PURGE_AFTER + timedelta(seconds=1)
+    desk.now += HELD_FILE_WAIT + timedelta(seconds=1)
 
     def fail(_):
         raise RuntimeError("temporary")
@@ -351,7 +351,7 @@ def test_failed_erase_keeps_draft_and_assignment_wins_retry(desk, space, monkeyp
 
 def test_expiry_winner_cannot_assign(desk, space):
     row = upload(desk)
-    desk.now += PURGE_AFTER + timedelta(seconds=1)
+    desk.now += HELD_FILE_WAIT + timedelta(seconds=1)
     assert desk.files.expire(row.id, desk.now)
     assert not desk.files.settle(
         user_id=desk.owner,
@@ -385,7 +385,7 @@ def test_shared_original_rebuilt_keep_both_drafts(desk):
             content=b"rebuilt",
             media_type="image/jpeg",
         )
-    desk.now += PURGE_AFTER + timedelta(seconds=1)
+    desk.now += HELD_FILE_WAIT + timedelta(seconds=1)
     before = dict(desk.objects.objects)
     assert not desk.files.expire(row.id, desk.now)
     assert desk.objects.objects == before
@@ -457,7 +457,7 @@ def test_custody_reference_protects_held_file(desk, space):
             ),
         )
     try:
-        desk.now += PURGE_AFTER + timedelta(seconds=1)
+        desk.now += HELD_FILE_WAIT + timedelta(seconds=1)
         assert not desk.files.expire(row.id, desk.now)
         assert desk.service.store.draft(
             user_id=desk.owner, connection_id=row.connection_id
@@ -483,7 +483,7 @@ def test_partial_erasure_blocks_assignment_and_retries(desk, space, monkeypatch)
         content=b"rebuilt",
         media_type="image/jpeg",
     )
-    desk.now += PURGE_AFTER + timedelta(seconds=1)
+    desk.now += HELD_FILE_WAIT + timedelta(seconds=1)
     remove = desk.objects.remove
     calls = []
 
