@@ -69,6 +69,18 @@ test("the counts are for the dates: another tab or a search keeps them, and othe
   assert.deepEqual(page.tabs(), ["Todas", "Por resolver -", "Borradores -", "Emitidas -"]);
 });
 
+test.each([["start", 1, -1], ["end", 0, -2]])("the counts wait for the server when only the %s of the dates moves", async (_, first, last) => {
+  const page = await mount(EACH_STATE());
+  await page.click("Todas las fechas"); await page.click("Este mes"); await page.click("Confirmar período");
+  assert.deepEqual(page.tabs(), ["Todas", "Por resolver 2", "Borradores 1", "Emitidas 2"]);
+  page.on("list", () => held().answer);
+  await page.click("Este mes");
+  const month = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="range-picker"] section:first-of-type [data-day]')];
+  for (const day of [first, last]) await page.act(async () => month.at(day)!.click());
+  await page.click("Confirmar período");
+  assert.deepEqual(page.tabs(), ["Todas", "Por resolver -", "Borradores -", "Emitidas -"]);
+});
+
 const credit = (data = sentInvoice().data) => ({ ...data, payment_type: "credit" as const, due_on: "2027-01-21" });
 
 test("a row says the number, the customer, its day, when it is due, the total and the status", async () => {
