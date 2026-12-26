@@ -196,17 +196,6 @@
 .reviewEditLinks button { font-size:14px; }
 .reviewSubmit { display:grid; gap:8px; padding-top:16px; border-top:1px solid color-mix(in srgb,var(--fg) 12%,transparent); }
 .reviewSubmit .muted { font-size:13px; }
-/* 464px: the second picker's 256px, the gap, and the 200px that the first one needs for its widest value in both languages. A choice then never moves them. */
-.missing { display:grid; border-top:1px solid color-mix(in srgb,var(--fg) 12%,transparent); }
-.missing li { border-bottom:1px solid color-mix(in srgb,var(--fg) 12%,transparent); }
-.missing li > * { display:flex; align-items:center; justify-content:space-between; gap:16px; width:100%; min-height:72px; padding:14px 0; text-align:left; }
-.missing strong { display:block; font-size:15px; font-weight:500; }
-.missing small { display:flex; align-items:flex-start; gap:6px; margin-top:4px; font-size:14px; line-height:22px; color:#9e2f39; }
-.missing li > * > svg { flex-shrink:0; }
-.missing small svg { flex-shrink:0; margin-top:3px; }
-.missing li:last-child { border-bottom:0; }
-.missing[data-names] li > * { justify-content:flex-start; gap:10px; min-height:52px; }
-.missing[data-names] svg { flex-shrink:0; color:#9e2f39; }
 .notice { text-wrap:pretty; }
 .notice strong { font-weight:500; }
 .badge[data-state="processing"] { color:color-mix(in srgb,var(--fg) 75%,transparent); }
