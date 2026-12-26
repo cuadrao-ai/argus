@@ -3753,12 +3753,12 @@ Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring
 to `invoice_id`; this slice creates no payment or allocation record. Payment facts,
 collected amount and outstanding balance remain unknown/null. Delivery preparation
-stores To, up to five Cc addresses and a separate 500-character message; it is always
-`not_sent`. No request here sends email, records a payment or creates a schedule.
+stores To, up to five Cc addresses and a separate message; it is always `not_sent`. No
+request here sends email, records a payment or creates a schedule.
 
 `data` stores `customer_id` separately from partial `customer_input`, item strings
-(description 160, quantity, price, tax, line discount), DOP/USD/EUR, issue/due dates,
-terms/instructions/notes (500 each), delivery preparation and explicit fiscal
+(description, quantity, price, tax, line discount), DOP/USD/EUR, issue/due dates,
+terms/instructions/notes, delivery preparation and explicit fiscal
 classification. Saving a draft never creates a customer. Contact changes never
 refresh existing draft or issued snapshots implicitly; the client must explicitly
 save the selected contact values into a new draft revision. Archive hides the
@@ -3767,8 +3767,12 @@ contact from default selection and blocks new preparation while preserving histo
 An item can have a `unit` of measure, one of the codes in
 `shared/cuadrao_shared/invoice_lines.json`. A write may send null or leave the key out,
 and then the key is absent from every answer. That file also has the unit of a product
-without one, how many digits a quantity, price, tax or discount can have, and the
-largest quantity. A code never leaves it, because saved drafts are read with it.
+without one, the ITBIS rates that a person can choose, how many digits a quantity, price,
+tax or discount can have, and the largest quantity.
+`shared/cuadrao_shared/invoice_text_limits.json` has the longest that each text of a
+customer, an item and an invoice can be, and the most items. The app and the server read
+both files. A code never leaves them and a limit never gets smaller, because saved drafts
+are read with them.
 
 Decimal arithmetic rounds each line subtotal half-up to two places and the tax once
 per rate, on the sum of its lines after their discounts. A draft and the invoice that

@@ -7,5 +7,6 @@
     "whole_digits": 7,
     "decimals": 2,
     "max_quantity": 1000
-  }
+  },
+  "itbis_rates": [18, 16]
 }

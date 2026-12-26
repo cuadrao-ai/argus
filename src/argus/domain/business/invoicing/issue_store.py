@@ -255,7 +255,7 @@ class IssueStore:
         provider_id: str | None = None,
         verification: PrintVerification | None = None,
     ) -> None:
-        """The printed copy can gain its verification, and changes in nothing else."""
+        """The printed copy can gain its verification. Nothing else in it changes."""
         gained = (
             {"verification": verification.model_dump(mode="json")} if verification else {}
         )

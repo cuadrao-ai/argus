@@ -1,0 +1,19 @@
+{
+  "customer": {
+    "name": 200,
+    "tax_id": 32,
+    "address": 500,
+    "phone": 40,
+    "notes": 500
+  },
+  "line": {
+    "description": 160
+  },
+  "invoice": {
+    "lines": 50,
+    "terms": 500,
+    "instructions": 500,
+    "notes": 500,
+    "message": 500
+  }
+}

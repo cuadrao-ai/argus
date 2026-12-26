@@ -9,6 +9,7 @@ from pydantic import BeforeValidator, Field
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.contracts.invoicing import (
+    Currency,
     CustomerPage,
     InvoicePage,
     ListedCustomer,
@@ -37,7 +38,7 @@ class CustomerQuery(Contract):
 
 
 class Query(CustomerQuery):
-    currency: Literal["DOP", "USD", "EUR"] | None = None
+    currency: Currency | None = None
     stage: Literal["all", "to_resolve", Stage] = "all"
     date_from: date | None = None
     date_to: date | None = None
@@ -158,8 +159,8 @@ _LAST_INVOICE = f""" left join lateral (
 
 
 def _name_or_phone(search: str) -> tuple[str, tuple[str, ...]]:
-    """The customers whose name has this text or, for at least 3 digits and no
-    letters, whose phone has them. Search owns what is equal text and what is a digit."""
+    """The condition and its values: the name has this text or, when it has at least
+    3 digits and no letters, the phone has them. Search owns how both compare."""
 
     if not search.strip():
         return "", ()

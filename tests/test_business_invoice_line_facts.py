@@ -1,4 +1,4 @@
-"""The units and the numbers that a line of an invoice takes. One file owns them."""
+"""What a line and a text of an invoice take. Two shared files own it."""
 
 import json
 from pathlib import Path
@@ -6,25 +6,36 @@ from pathlib import Path
 import cuadrao_shared
 import pytest
 from argus.domain.business.contracts.invoicing import InvoiceDraft, InvoiceWrite
-from argus.domain.business.invoicing.calculation import invoice_amounts
+from argus.domain.business.invoicing.calculation import draft_amounts, invoice_amounts
 from argus.domain.business.invoicing.validation import draft_errors
+from pydantic import ValidationError
 
 SHARED = Path(cuadrao_shared.__file__).parent
 FACTS = json.loads((SHARED / "invoice_lines.json").read_text("utf-8"))
 CODES, NUMBERS = FACTS["units"]["codes"], FACTS["numbers"]
 LARGEST = f"{'9' * NUMBERS['whole_digits']}.{'9' * NUMBERS['decimals']}"
+LIMITS = json.loads((SHARED / "invoice_text_limits.json").read_text("utf-8"))
 
 
-def test_the_app_can_read_the_file_that_the_server_reads():
+@pytest.mark.parametrize("name", ["invoice_lines", "invoice_text_limits"])
+def test_the_app_can_read_the_file_that_the_server_reads(name):
     exports = json.loads((SHARED.parent / "package.json").read_text("utf-8"))["exports"]
-    assert exports["./invoice-lines.json"] == "./cuadrao_shared/invoice_lines.json"
+    assert exports[f"./{name.replace('_', '-')}.json"] == f"./cuadrao_shared/{name}.json"
 
 
-def test_what_a_saved_draft_can_hold_never_leaves_the_file():
+def test_what_a_saved_draft_can_hold_never_leaves_the_files():
     assert {43, 13, 6, 31, 32, 34, 23, 21, 24, 15, 26, 41} <= set(CODES)
     assert NUMBERS["whole_digits"] >= 7
     assert NUMBERS["decimals"] >= 2
     assert NUMBERS["max_quantity"] >= 1000
+    customer = {"name": 200, "tax_id": 32, "address": 500, "phone": 40, "notes": 500}
+    invoice = {"terms": 500, "instructions": 500, "notes": 500, "message": 500}
+    for group, saved in {
+        "customer": customer,
+        "line": {"description": 160},
+        "invoice": invoice | {"lines": 50},
+    }.items():
+        assert all(LIMITS[group][field] >= size for field, size in saved.items())
 
 
 def test_each_unit_is_a_code_that_the_fiscal_service_knows():
@@ -67,3 +78,34 @@ def test_the_server_checks_a_line_with_the_numbers_of_the_file(field, value, rea
     data = InvoiceDraft.model_validate({"items": [line], "tax_inclusion": "excluded"})
     assert draft_errors(data).get(f"items.1.{field}") == reason
     assert (invoice_amounts(data) is None) is (reason is not None)
+
+
+@pytest.mark.parametrize("rate", FACTS["itbis_rates"])
+def test_a_line_can_go_out_with_each_rate_that_the_app_offers(rate):
+    """A rate without an e-CF code has no tax group."""
+    line = {"id": "1", "quantity": "1", "price": "100", "tax": str(rate)}
+    data = {"items": [line | {"tax_treatment": "taxable"}], "tax_inclusion": "excluded"}
+    (group,) = draft_amounts(InvoiceDraft.model_validate(data)).tax_buckets
+    assert (group.rate, group.base, group.tax) == (str(rate), "100.00", f"{rate}.00")
+
+
+def holding(group: str, field: str, size: int) -> dict:
+    """A draft whose field of that group has this size."""
+    if field == "lines":
+        return {"items": [{"id": str(position)} for position in range(size)]}
+    value = {field: "x" * size}
+    if group == "customer":
+        return {"customer_input": value}
+    if group == "line":
+        return {"items": [{"id": "1", **value}]}
+    return {"delivery": value} if field == "message" else value
+
+
+@pytest.mark.parametrize(
+    ("group", "field"), [(group, field) for group in LIMITS for field in LIMITS[group]]
+)
+def test_the_server_takes_a_text_up_to_the_limit_of_the_file(group, field):
+    limit = LIMITS[group][field]
+    InvoiceDraft.model_validate(holding(group, field, limit))
+    with pytest.raises(ValidationError, match="too_long"):
+        InvoiceDraft.model_validate(holding(group, field, limit + 1))
