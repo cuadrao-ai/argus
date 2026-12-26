@@ -21,6 +21,7 @@ from tests import test_business_invoice_editor as unit_fixtures
 from tests import test_business_invoice_editor_postgres as editor_fixtures
 from tests import test_financial_accounts_postgres as shared
 from tests.fiscal import conftest as fiscal_fixtures
+from tests.test_business_spaces_migration_postgres import space
 
 case_factory = fiscal_fixtures.case_factory
 lane = fiscal_fixtures.lane
@@ -168,6 +169,64 @@ def test_the_list_reads_every_last_invoice_in_the_page_query(editor, lane, monke
     monkeypatch.setattr(editor, "transaction", counted)
     assert len(listed(editor, lane)) == 3
     assert len(statements) == 2
+
+
+LUNA = CustomerInput(name="Ferretería Luna", phone="809-555-0142")
+SOL = CustomerInput(name="Colmado Sol", phone="829-444-0199")
+
+
+def found(editor, lane, search, *, archived=False):
+    page = customers(editor, lane.owner, lane.grant, Query(search=search), archived)
+    assert page.total == len(page.items)
+    return [item.data.name for item in page.items]
+
+
+@pytest.mark.parametrize(
+    "search",
+    ["ferreteria", "FERRETERÍA LUNA", " ria  lu ", "809 555", "8095550142", "+1 809"],
+)
+def test_a_customer_is_found_by_name_or_by_phone(editor, lane, search):
+    for customer in (LUNA, SOL):
+        save(editor, lane, customer)
+    assert found(editor, lane, search) == [LUNA.name]
+
+
+@pytest.mark.parametrize("search", ["80", "+1 8", "tel 809", "555 0143", "%", "_", "´"])
+def test_a_search_that_names_nobody_finds_nobody(editor, lane, search):
+    """A phone needs 3 digits and no letters, and nothing in a search is special."""
+    save(editor, lane, LUNA)
+    assert found(editor, lane, search) == []
+
+
+def test_digits_find_a_phone_and_a_name(editor, lane):
+    for customer in (LUNA, SOL, CustomerInput(name="Taller 809")):
+        save(editor, lane, customer)
+    assert found(editor, lane, "809") == [LUNA.name, "Taller 809"]
+
+
+@pytest.mark.parametrize("search", ["", "  "])
+def test_a_blank_search_lists_everybody(editor, lane, search):
+    for customer in (LUNA, SOL, CustomerInput(name="Sin teléfono")):
+        save(editor, lane, customer)
+    assert found(editor, lane, search) == [SOL.name, LUNA.name, "Sin teléfono"]
+
+
+@pytest.mark.parametrize("search", ["ferreteria", "809 555"])
+def test_a_search_stays_in_its_business_and_its_archive(editor, lane, users, search):
+    customer = save(editor, lane, LUNA)
+    with lane.store.pool.connection() as db:
+        db.execute(
+            "insert into public.business_customers(space_id,data) values(%s,%s)",
+            (space(db, users["other"]), Jsonb(LUNA.model_dump(mode="json"))),
+        )
+    assert found(editor, lane, search) == [LUNA.name]
+    assert found(editor, lane, search, archived=True) == []
+    archive = CustomerWrite(
+        data=customer.data, archived=True, expected_version=customer.version
+    )
+    editor.save_customer(lane.owner, lane.grant, customer.id, archive, uuid4().hex)
+    assert found(editor, lane, search) == []
+    assert found(editor, lane, search, archived=True) == [LUNA.name]
 
 
 def test_a_save_returns_the_phone_and_tax_id_in_their_saved_form(editor, lane):

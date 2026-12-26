@@ -609,6 +609,29 @@ async def test_the_originals_are_saved_once_and_need_download_permission(desk):
     assert desk.issues.originals(desk.role("editor"), None, saved.id, to_send=True)
 
 
+async def test_a_send_from_before_the_units_still_gets_its_answer(desk):
+    """The database lets an acceptance add its proof to the printed copy, and
+    change nothing else in it."""
+    provider = FakeFiscalService()
+    saved, row = await send(desk, provider)
+    with psycopg.connect(shared.DSN) as db:
+        db.execute("set local session_replication_role=replica")
+        db.execute(
+            "update public.business_invoice_issues"
+            " set representation=representation#-'{lines,0,unit}' where id=%s",
+            (row["id"],),
+        )
+    kept = desk.latest(saved)["representation"]
+    provider.sign(row["provider_document_id"], provider.sent[0][1])
+    await desk.service(provider).reconcile(desk.owner, None, saved.id)
+    row = desk.latest(saved)
+    assert (row["state"], row["artifacts_ready"]) == ("accepted", True)
+    proof = row["representation"]["verification"]
+    assert proof and row["representation"] == kept | {"verification": proof}
+    printed = desk.store.invoice(desk.owner, None, saved.id).issuance.representation
+    assert [line.unit for line in printed.lines] == [None]
+
+
 async def test_an_original_that_states_something_else_is_not_saved(desk):
     provider = FakeFiscalService()
     saved, row = await send(desk, provider)
