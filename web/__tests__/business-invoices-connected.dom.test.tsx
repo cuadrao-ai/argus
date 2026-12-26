@@ -92,16 +92,16 @@ test("real editor Save draft saves a new draft with its starting choices and no 
     assert.ok(document.querySelector('[role="dialog"]') === null, "the list comes back");
   } finally { await page.close(); }
 });
-test("typing a name saves the invoice snapshot without implicitly posting a customer", async () => {
+test("a search that chose nobody saves a draft with no customer and posts none", async () => {
   const page = await mount(); try {
     await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Unfinished customer"); await page.click("Save draft");
-    assert.equal(page.record()?.data.customer_input.name, "Unfinished customer"); assert.equal(page.record()?.data.customer_id, null);
+    assert.equal(page.record()?.data.customer_input.name, ""); assert.equal(page.record()?.data.customer_id, null);
     assert.equal(page.calls.filter(call => call.method === "POST" && call.path.endsWith("/customers")).length, 0);
   } finally { await page.close(); }
 });
 test("lost create response reopens the same pending editor and retries one frozen command", async () => {
   const page = await mount({ loseCreate: true }); try {
-    await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Keep exact partial input"); await page.click("Save draft");
+    await addNewCustomer(page, "Keep exact partial input"); await page.click("Save draft");
     assert.match(document.querySelector("[data-reference-short]")?.textContent ?? "", /^Ref\. \S{8}$/);
     assert.equal(document.body.textContent?.includes("If you think this is a mistake"), false);
     assert.ok(document.body.textContent?.includes("Retry the same request")); await page.reopen(); await page.click("Retry the same request");
@@ -147,7 +147,7 @@ test("the five fiscal choices remain blank until explicit selection and incomple
 test("switching Business during real editor save aborts it and never applies a late success", async () => {
   const page = await mount({ holdCreate: true });
   try {
-    await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Do not show in next Business"); await page.click("Save draft");
+    await addNewCustomer(page, "Do not show in next Business"); await page.click("Save draft");
     await page.act(async () => setChosenGrant(null)); assert.equal(page.signal()?.aborted, true); assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
     await page.act(async () => { page.release(); await Promise.resolve(); });
     assert.ok(!document.body.textContent?.includes("Saved to this Business.")); assert.ok(document.body.textContent?.includes("do not have access"));
@@ -268,7 +268,7 @@ test("the customer's RNC or cédula takes its hyphens when a person leaves the f
 test("an unfinished RNC stays in the draft as it was typed, with the server's reason at the field", async () => {
   const page = await mount({ record: { ...savedInvoice(), field_errors: { "customer_input.tax_id": "required" } }, checkTaxId: true });
   try {
-    await page.editDraft(); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add customer · Draft customer"); await page.fill("#invoice-taxId", "131-79389"); await page.click("Save draft");
+    await page.editDraft(); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add “Draft customer”"); await page.fill("#invoice-taxId", "131-79389"); await page.click("Save draft");
     assert.equal(page.record()?.data.customer_input.tax_id, "131-79389");
     await page.editDraft(); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
   } finally { await page.close(); }
@@ -541,7 +541,7 @@ const customerPosts = (page: Awaited<ReturnType<typeof mount>>) => page.calls.fi
 const invoicePosts = (page: Awaited<ReturnType<typeof mount>>) => page.calls.filter(call => call.method === "POST" && call.path.endsWith("/business/invoices"));
 async function addNewCustomer(page: Awaited<ReturnType<typeof mount>>, name: string) {
   await page.click("Create invoice"); await page.fill("#invoice-customer-search", name);
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(node => node.textContent?.startsWith("Add customer")); assert.ok(option, "add customer option");
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(node => node.textContent === `Add “${name}”`); assert.ok(option, "add customer option");
   await page.act(async () => option.click());
 }
 test("Add customer in the editor saves a registry customer through an idempotent POST before the draft links to it", async () => {

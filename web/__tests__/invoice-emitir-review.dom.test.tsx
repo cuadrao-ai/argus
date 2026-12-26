@@ -263,7 +263,7 @@ test("entering Revisar saves a changed draft first, keeps the editor open, and s
   assert.equal(page.server.record?.data.items[0].description, "Servicio de diciembre");
   assert.equal(page.heading(), "Tu factura está lista"); assert.equal(page.has("Guardado en este negocio."), false);
   await page.click("Volver"); await page.click("Siguiente");
-  assert.deepEqual(page.routes(start), ["save", "review", "customers", "review"], "an unchanged draft is reviewed as it is saved");
+  assert.deepEqual(page.routes(start), ["save", "review", "review"], "an unchanged draft is reviewed as it is saved");
   assert.equal(page.calls.findLast(call => call.route === "review")?.body.expected_version, 2);
   const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')];
   await page.act(async () => x.click()); await page.settle();

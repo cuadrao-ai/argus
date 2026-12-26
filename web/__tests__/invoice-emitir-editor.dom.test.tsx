@@ -49,8 +49,9 @@ test("the editor of a rejected invoice never shows the number that the DGII reje
 
 test("a new invoice starts with the choices that can go out, and a Lector gets no way to make one", async () => {
   const page = await mount({ record: null });
-  await page.click("Crear factura");
-  for (const step of ["items", "terms"]) { await page.click("Siguiente"); if (step === "items") { assert.equal(document.querySelectorAll('[data-testid="invoice-editor"] fieldset[data-expanded="true"]').length, 1, "the first line is open"); assert.equal(document.querySelector<HTMLInputElement>('input[aria-label="Cantidad 1"]')?.value, "1"); } }
+  await page.startInvoice();
+  assert.equal(document.querySelectorAll('[data-testid="invoice-editor"] fieldset[data-expanded="true"]').length, 1, "the first line is open"); assert.equal(document.querySelector<HTMLInputElement>('input[aria-label="Cantidad 1"]')?.value, "1");
+  await page.click("Siguiente");
   for (const text of ["Al contado", "01 · Ingresos por operaciones (no financieros)", "ITBIS no incluido"]) assert.equal(page.buttons(text).length, 1, `Condiciones starts with «${text}»`);
   assert.deepEqual([...document.querySelectorAll<HTMLInputElement>("#invoice-issuedOn, #invoice-dueOn")].map(input => input.value), ["31 Oct 2026", "31 Oct 2026"]);
   await unmount();
@@ -119,7 +120,7 @@ test("no amounts are asked on Revisar or after the tap, also when a key came jus
 
 test("a new invoice asks for no amounts until a number of a line changes", async () => {
   const page = await mount({ record: null });
-  await page.click("Crear factura"); await page.click("Siguiente");
+  await page.startInvoice();
   await page.fill('[data-testid="invoice-editor"] input[id$="-description"]', "Servicio mensual"); await page.pass(5);
   assert.equal(page.routes().includes("amounts"), false);
   await page.fill('input[aria-label="Precio 1"]', "1500"); await page.pass(0.5);

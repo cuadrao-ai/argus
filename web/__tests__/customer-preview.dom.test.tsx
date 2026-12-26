@@ -136,34 +136,28 @@ test("Clientes adds, edits, archives and restores without invoices, and scopes s
   } finally { await page.unmount(); }
 });
 
-test("invoice customer field starts quiet, creates inline once and preserves the saved profile", async () => {
+test("a new customer is made inside the invoice once, and a later change stays in the invoice", async () => {
   const page = await mount();
   try {
     await page.click("Create invoice");
     assert.ok(document.querySelector("#invoice-name") === null);
     assert.equal(document.querySelectorAll('label[for="invoice-customer-search"]').length, 1);
-    assert.ok(document.querySelector("#invoice-email") === null);
-    assert.ok(document.querySelector('[role="combobox"]')?.getAttribute("aria-describedby"));
     await page.fill("#invoice-customer-search", "New customer");
     assert.ok(document.body.textContent?.includes("No customers match this search."));
     const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
     await page.act(async () => document.querySelector("#invoice-customer-search")!.dispatchEvent(enter));
     assert.equal(enter.defaultPrevented, true);
     assert.equal(document.querySelectorAll('[data-testid="side-drawer"]').length, 1);
-    assert.ok(document.querySelector('[data-testid="invoice-customer-document"]'));
-    assert.equal(document.querySelector<HTMLInputElement>("#invoice-customer-search")?.value, "New customer");
-    assert.ok(document.querySelector("#invoice-name") === null);
-    assert.equal(document.querySelector('[role="combobox"]')?.getAttribute("aria-describedby"), null);
-    await page.fill("#invoice-customer-search", "New customer edited");
-    assert.ok(document.querySelector('[role="listbox"]') === null);
+    assert.equal(document.querySelector<HTMLInputElement>("#invoice-name")?.value, "New customer");
+    await page.fill("#invoice-name", "New customer edited");
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"]')?.textContent?.includes("New customer edited"));
-    await page.fill("#invoice-email", "invalid");
+    await page.click("Contact and address"); await page.fill("#invoice-email", "invalid");
     await page.click("Next");
     assert.equal(document.querySelector("#invoice-email")?.getAttribute("aria-invalid"), "true");
     await page.fill("#invoice-email", "new@example.test");
     await page.click("Next");
-    await page.click("Back");
-    await page.fill("#invoice-customer-search", "Invoice-only name");
+    await page.click("Back"); await page.click("Edit");
+    await page.fill("#invoice-name", "Invoice-only name");
     await page.click("Next");
     await page.close();
     await page.click("Discard changes");
@@ -177,24 +171,23 @@ test("invoice customer field starts quiet, creates inline once and preserves the
 
 test("customer field searches saved customers with arrows, Enter and Escape", async () => {
   const page = await mount();
+  const input = () => document.querySelector<HTMLInputElement>("#invoice-customer-search");
+  const press = (key: string) => page.act(async () => input()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
   try {
     await page.render(page.original, "seeded");
     await page.click("Create invoice");
     await page.fill("#invoice-customer-search", "cliente001@example.test");
-    const input = document.querySelector<HTMLInputElement>("#invoice-customer-search")!;
-    await page.act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
-    assert.ok(input.getAttribute("aria-activedescendant")?.endsWith("-1"));
-    await page.act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })));
-    await page.act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
-    assert.equal(document.querySelector<HTMLInputElement>("#invoice-customer-search")?.value, "Taller Brisa");
-    assert.ok(document.querySelector("#invoice-name") === null);
-    assert.equal(input.getAttribute("aria-describedby"), null);
-    assert.equal(document.querySelector<HTMLInputElement>("#invoice-email")?.value, "cliente001@example.test");
-    await page.click("Choose customer");
-    await page.act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await press("ArrowDown");
+    assert.equal(document.getElementById(input()?.getAttribute("aria-activedescendant") ?? "")?.textContent, "Add “cliente001@example.test”");
+    await press("ArrowUp"); await press("Enter");
+    assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Details");
+    await page.click("Back");
+    assert.ok(document.querySelector('[data-testid="invoice-editor"]')?.textContent?.includes("Taller BrisaNo RNC or cédulacliente001@example.test"));
+    await page.click("Change");
+    await press("Escape");
     assert.ok(document.querySelector('[role="listbox"]') === null);
     assert.ok(document.querySelector('[data-testid="invoice-editor"]'));
-    assert.equal(input.value, "Taller Brisa");
+    assert.equal(input()?.value, "");
   } finally { await page.unmount(); }
 });
 
@@ -212,7 +205,6 @@ test("archived customers leave the new-invoice picker while their saved invoice 
     await page.click("Invoices");
     assert.ok(document.querySelector('[data-testid="invoicing-preview"]')?.textContent?.includes("Taller Brisa"));
     await page.click("Create invoice");
-    await page.click("Choose customer");
     await page.fill("#invoice-customer-search", "Taller Brisa");
     assert.ok(document.body.textContent?.includes("No customers match this search."));
   } finally { await page.unmount(); }
@@ -223,16 +215,15 @@ test("phone creates the customer inline within the invoice sheet", async () => {
   try {
     await page.click("Create invoice");
     assert.notEqual(document.activeElement?.id, "invoice-customer-search");
-    await page.click("Choose customer");
+    await page.act(async () => document.querySelector<HTMLInputElement>("#invoice-customer-search")!.click());
     await page.click("Add customer");
     assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
     assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
-    await page.fill("#invoice-customer-search", "Phone customer");
-    await page.fill("#invoice-address", "Phone draft");
+    await page.fill("#invoice-name", "Phone customer");
+    await page.click("Contact and address"); await page.fill("#invoice-address", "Phone draft");
     await page.click("Next");
     await page.click("Back");
-    assert.equal(document.querySelector<HTMLInputElement>("#invoice-customer-search")?.value, "Phone customer");
-    assert.equal(document.querySelector<HTMLInputElement>("#invoice-address")?.value, "Phone draft");
+    assert.ok(document.querySelector('[data-testid="invoice-editor"]')?.textContent?.includes("Phone customerNo RNC or cédulaPhone draft"));
   } finally { await page.unmount(); }
 });
 
@@ -246,13 +237,13 @@ test("invoice steps open expanded, validate the current section and preserve liv
     assert.equal(document.querySelector('[data-testid="side-drawer"]')?.getAttribute("data-expanded"), "true");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Who is this invoice for?");
     assert.ok(document.querySelector('input[id$="-description"]') === null);
-    await page.fill("#invoice-customer-search", "");
+    await page.click("Change");
     await page.click("Next");
     assert.equal(document.querySelector("#invoice-customer-search")?.getAttribute("aria-invalid"), "true");
     assert.equal(document.activeElement?.id, "invoice-customer-search");
     const errorId = document.activeElement?.getAttribute("aria-describedby");
     assert.ok(errorId && document.getElementById(errorId));
-    await page.fill("#invoice-customer-search", "Edited customer");
+    await page.fill("#invoice-customer-search", "Edited customer"); await page.click("Add “Edited customer”");
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"] [data-editing="true"]')?.textContent?.includes("Edited customer"));
     await page.click("Next");
     await page.fill('input[id$="-description"]', "Live service");
@@ -278,7 +269,7 @@ test("phone saves incomplete drafts", async () => {
   try {
     await page.render(page.original, "seeded");
     await page.click("Create invoice");
-    await page.click("Choose customer");
+    await page.act(async () => document.querySelector<HTMLInputElement>("#invoice-customer-search")!.click());
     await page.click("Taller Brisacliente001@example.test");
     await page.keepDraft();
     assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
@@ -337,7 +328,7 @@ test("saved invoice customer fields validate without truncation and preview keep
   try {
     await page.render(page.original, "seeded");
     await page.click("M-001");
-    await page.click("Edit draft");
+    await page.click("Edit draft"); await page.click("Edit");
     const section = document.querySelector('[data-testid="invoice-customer-document"] [data-editing="true"]')!;
     const invalidTaxId = "18273456542732632632535232323";
     await page.fill("#invoice-taxId", invalidTaxId);

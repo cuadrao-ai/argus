@@ -86,12 +86,16 @@ export function fieldReason(t: TFunction, field: string, reason: string, locale:
 /** Whether the invoice needs its customer's RNC or cédula: the type of invoice says it, or the server's reason does. */
 export const needsBuyerTaxId = (documentType: "E31" | "E32", reason?: string) => documentType === "E31" || reason !== undefined && namesTheBuyer(reason);
 
+const stepOf = (field: string): FieldStep => FIELDS[field]?.[1] ?? (/^items(\.|$)/.test(field) ? "items" : field.startsWith("customer_") ? "customer" : "terms");
+/** The first step that holds one of these fields. */
+export const firstStepWith = (errors: Record<string, string>): FieldStep | null => EDITOR_STEPS.find((step): step is FieldStep => Object.keys(errors).some(field => stepOf(field) === step)) ?? null;
+
 export function fieldRows(t: TFunction, errors: Record<string, string>, invoice: InvoiceShape, locale: string): FieldRow[] {
   return Object.entries(errors).map(([field, reason]) => {
     const item = /^items\.(.+)\.([a-z_]+)$/.exec(field), index = item ? invoice.items.findIndex(candidate => candidate.id === item[1]) : -1;
-    const known = FIELDS[field], step: FieldStep = known?.[1] ?? (item || field === "items" ? "items" : field.startsWith("customer_") ? "customer" : "terms");
+    const step = stepOf(field);
     const label = item && ITEM_FIELDS[item[2]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[item[2]], { currency: invoice.currency })].filter(Boolean).join(" · ")
-      : t(field === "customer_input.tax_id" && needsBuyerTaxId(invoice.documentType, reason) ? `${PREVIEW}customer_taxId_required` : known?.[0] ?? `${PREVIEW}editor_step_${step}`);
+      : t(field === "customer_input.tax_id" && needsBuyerTaxId(invoice.documentType, reason) ? `${PREVIEW}customer_taxId_required` : FIELDS[field]?.[0] ?? `${PREVIEW}editor_step_${step}`);
     return { field, label, reason: fieldReason(t, field, reason, locale), step };
   });
 }

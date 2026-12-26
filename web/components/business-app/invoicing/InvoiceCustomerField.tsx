@@ -1,54 +1,68 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { AlertCircle, Check, ChevronDown, Info, Plus } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { AlertCircle, ChevronDown, Info, Plus } from "lucide-react";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import { fieldClass, fieldLabelClass, fieldNoteClass, fieldNoteTone } from "@/components/ui/form-field";
+import { customerInputLimits } from "@/lib/business-invoices-api";
+import { quietButtonClass } from "../business-ui";
 import { CustomerMark } from "./CustomerPicker";
 import { useInvoiceWords } from "./InvoiceDocument";
-import { customerInputLimits } from "@/lib/business-invoices-api";
-import { matchesCustomer, type BusinessCustomer } from "./customer-preview-model";
-import styles from "./invoicing-preview.module.css";
+import type { BusinessCustomer } from "./customer-preview-model";
+import { taxIdText } from "./customer-validation";
+import { useCustomerSearch, type CustomerSearch } from "./use-customer-search";
+import styles from "./invoice-editor.module.css";
 
-export default function InvoiceCustomerField({ customers, selectedId, selectedName, error, onChoose, onAdd, onNameChange, onBlur, onSearch, searchStatus }: { searchStatus?: "pending" | "failed" | "ready"; onSearch?: (value: string) => void; customers: BusinessCustomer[]; selectedId: string; selectedName: string; error: string | null; onChoose: (customer: BusinessCustomer) => void; onAdd: (name: string) => void; onNameChange: (name: string) => void; onBlur: () => void }) {
+const ADD = "add";
+type Props = {
+  customers: BusinessCustomer[];
+  search?: CustomerSearch;
+  error: string | null;
+  locked: boolean;
+  onType: () => void;
+  onChoose: (customer: BusinessCustomer) => void;
+  onAdd: (name: string) => void;
+};
+/** Who the invoice is for, while nobody is chosen: it looks among the saved customers and its last row adds one. */
+export default function InvoiceCustomerField({ customers, search, error, locked, onType, onChoose, onAdd }: Props) {
   const { word, t } = useInvoiceWords();
-  const id = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const results = customers.filter(customer => customer.status === "active" && (onSearch || matchesCustomer(customer, query)));
-  const activeIndex = Math.min(active, results.length);
-  useEffect(() => {
-    if (open) document.getElementById(`${id}-${activeIndex}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [id, open, activeIndex, query]);
-  const showHint = !selectedId;
-  const describedBy = [showHint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
+  const id = useId(), root = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false), [text, setText] = useState(""), [moved, setMoved] = useState<string | null>(null);
+  const name = text.trim(), { rows, status, retry } = useCustomerSearch(name, customers, search);
+  const choices = [...rows.map(customer => customer.id), ADD], at = moved === null ? -1 : choices.indexOf(moved);
+  // Enter takes the first row that fits a text. While the search runs and nobody fits yet it takes nothing, or it would add a customer that is saved already.
+  const active = at >= 0 ? at : name && (rows.length || status === "ready") ? 0 : -1;
+  useEffect(() => { if (open && moved) document.getElementById(`${id}-${moved}`)?.scrollIntoView?.({ block: "nearest" }); }, [id, open, moved]);
+  const show = () => { if (!open && !locked) { setMoved(null); setOpen(true); } };
   const close = () => setOpen(false);
   useOverlayLayer({ isOpen: open, overlayId: id, containerRef: root, onEscape: close, onOutsidePointerDown: close });
-  const show = () => { onSearch?.(""); setQuery(""); setActive(0); setOpen(true); };
-  const choose = (index: number) => {
-    if (index === results.length) onAdd(query.trim());
-    else onChoose(results[index]);
-    close();
-    input.current?.focus();
+  const choose = (index: number) => { if (locked) return; close(); if (rows[index]) onChoose(rows[index]); else onAdd(name); };
+  const press = (event: KeyboardEvent) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) show(); else setMoved(choices.at(event.key === "ArrowDown" ? (active + 1) % choices.length : Math.max(active, 0) - 1)!);
+    }
+    if (event.key === "Enter" && open) { event.preventDefault(); if (active >= 0) choose(active); }
   };
-  return <div ref={root} className={styles.customerField} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { close(); onBlur(); } }}>
-    <label className={fieldLabelClass} htmlFor="invoice-customer-search">{word("customer_name")}</label>
-    <div className={styles.customerFieldInput}>
-      <input ref={input} id="invoice-customer-search" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${activeIndex}` : undefined} aria-describedby={describedBy} aria-invalid={!!error} className={fieldClass} placeholder={word("placeholder_name")} autoComplete="off" maxLength={customerInputLimits.name} value={open ? query : selectedName} onClick={() => { if (!open && !selectedId) show(); }} onChange={event => { if (selectedId && !open) onNameChange(event.target.value); else { setQuery(event.target.value); onSearch?.(event.target.value); setActive(0); setOpen(true); } }} onKeyDown={event => {
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (!open) show(); else setActive(current => (current + (event.key === "ArrowDown" ? 1 : results.length)) % (results.length + 1)); }
-        if (event.key === "Enter" && (open || !selectedId)) { event.preventDefault(); if (open) choose(activeIndex); else show(); }
-      }} />
-      <button type="button" className={styles.customerFieldChevron} aria-label={word("choose_customer")} aria-expanded={open} onClick={() => { if (open) close(); else show(); input.current?.focus(); }}><ChevronDown size={17} aria-hidden="true" /></button>
-      {open ? <div id={id} role="listbox" aria-label={word("choose_customer")} className={styles.customerFieldMenu}>
-        {results.map((customer, index) => <button type="button" role="option" id={`${id}-${index}`} aria-selected={customer.id === selectedId} tabIndex={-1} data-active={activeIndex === index} key={customer.id} className={styles.option} onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}><CustomerMark name={customer.name} /><span className={styles.customerIdentity}>{customer.name}<small>{customer.email || customer.taxId}</small></span>{customer.id === selectedId ? <Check size={16} aria-hidden="true" /> : null}</button>)}
-        {searchStatus === "pending" ? <p role="status" className={styles.muted}>{t("common.loading")}</p> : searchStatus === "failed" ? <p role="alert" className={styles.error}>{t("business.invoicing.load_failed")}</p> : !results.length ? <p className={styles.muted}>{word("customers_no_matches")}</p> : null}
-        <button type="button" role="option" id={`${id}-${results.length}`} aria-selected={false} tabIndex={-1} data-active={activeIndex === results.length} className={styles.option} onMouseDown={event => event.preventDefault()} onClick={() => choose(results.length)}><Plus size={17} aria-hidden="true" /><span>{word("customers_add")}{query.trim() ? ` · ${query.trim()}` : ""}</span></button>
-      </div> : null}
+  const row = (index: number) => ({ id: `${id}-${choices[index]}`, role: "option", type: "button", tabIndex: -1, "aria-selected": index === active, onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault(), onClick: () => choose(index) } as const);
+  return <div ref={root} className={styles.picker} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}>
+    <label className={fieldLabelClass} htmlFor="invoice-customer-search">{word("customer")}</label>
+    <div className={styles.combo}>
+      <input ref={input} id="invoice-customer-search" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={open ? id : undefined} aria-activedescendant={open && active >= 0 ? `${id}-${choices[active]}` : undefined} aria-invalid={error ? true : undefined} aria-describedby={error || !open ? `${id}-note` : undefined}
+        className={fieldClass} placeholder={word("customer_find")} autoComplete="off" readOnly={locked} maxLength={customerInputLimits.name} value={text} onFocus={show} onClick={show} onKeyDown={press}
+        onChange={event => { setText(event.target.value); setMoved(null); setOpen(true); onType(); }} />
+      <ChevronDown size={18} aria-hidden="true" />
     </div>
-    {showHint ? <p id={`${id}-hint`} className={`${fieldNoteClass} ${fieldNoteTone.hint}`}><Info size={15} className="mt-1 shrink-0" aria-hidden="true" />{word("customers_autofill_hint")}</p> : null}
-    {error ? <p id={`${id}-error`} role="alert" className={`${fieldNoteClass} ${fieldNoteTone.error}`}><AlertCircle size={15} className="mt-1 shrink-0" aria-hidden="true" />{error}</p> : null}
+    {error ? <p id={`${id}-note`} role="alert" className={`${fieldNoteClass} ${fieldNoteTone.error}`}><AlertCircle className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />{error}</p> : null}
+    {open ? <div className={`${styles.list} rounded-surface`}>
+      {status === "failed" ? <div role="alert" className={styles.said}><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onMouseDown={event => event.preventDefault()} onClick={() => { retry(); input.current?.focus(); }}>{t("common.retry")}</button></div> : null}
+      <p role="status" className={status === "pending" && !rows.length ? styles.said : "sr-only"}>{status === "pending" ? rows.length ? null : t("common.loading") : status === "ready" && name && !rows.length ? word("customers_no_matches") : null}</p>
+      <div id={id} role="listbox" aria-label={word("customer")}>
+        {rows.map((customer, index) => <button key={customer.id} {...row(index)} className={styles.choice}>
+          <CustomerMark name={customer.name} /><span className={styles.two}><b>{customer.name}</b><small>{taxIdText(t, customer.taxId) || customer.phone || customer.email || word("customer_no_tax_id")}</small></span>
+        </button>)}
+        <button {...row(rows.length)} className={`${styles.choice} ${styles.add}`}><span><Plus size={20} aria-hidden="true" /></span>{name ? word("customers_add_named", { name }) : word("customers_add")}</button>
+      </div>
+    </div> : error ? null : <p id={`${id}-note`} className={`${fieldNoteClass} ${fieldNoteTone.hint}`}><Info className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />{word("customers_autofill_hint")}</p>}
   </div>;
 }

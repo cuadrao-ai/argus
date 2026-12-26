@@ -221,18 +221,6 @@
   .emailBody { padding:20px; }
 }
 
-.customerField { position:relative; min-width:0; }
-.customerFieldInput { position:relative; }
-.customerFieldInput input { padding-right:48px; }
-.customerFieldChevron { position:absolute; right:3px; top:10px; display:grid; place-items:center; width:44px; height:44px; border-radius:8px; }
-.customerFieldChevron svg { transition:transform 160ms ease; }
-.customerFieldChevron[aria-expanded="true"] svg { transform:rotate(180deg); }
-.customerFieldMenu { position:absolute; top:calc(100% + 6px); left:0; right:0; z-index:var(--cuadrao-layer-inline-overlay); max-height:280px; overflow-y:auto; padding:6px; border:1px solid color-mix(in srgb,var(--fg) 15%,transparent); border-radius:16px; background:var(--cuadrao-menu-surface); box-shadow:0 8px 24px #0002; }
-.customerFieldMenu .option { justify-content:flex-start; }
-.customerFieldMenu .option[data-active="true"] { background:color-mix(in srgb,var(--fg) 6%,transparent); }
-.customerFieldMenu > p { padding:8px 12px; }
-@media (prefers-reduced-motion:reduce) { .customerFieldChevron svg { transition:none; } }
-
 .dateFields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .dateFields > div { min-width:0; }
 .dateFields label { display:block; margin-bottom:8px; }

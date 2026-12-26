@@ -8,6 +8,8 @@ import { emailAddressValid } from "@/lib/email-address";
 import { customerErrors } from "./customer-validation";
 
 export type InvoiceCurrency = RecordsCurrency;
+/** The id of a customer that is only in its invoice: Clientes has no copy. */
+export const ONLY_IN_INVOICE = "inline-customer";
 export type InvoiceCustomer = { id: string; name: string; email: string; phone: string; address: string; taxId: string };
 export type InvoiceItem = { id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"]; unit?: number };
 export type InvoiceEmailDraft = { to: string; cc: string; message: string };

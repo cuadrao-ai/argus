@@ -86,6 +86,8 @@ export function useCustomerFields({ values, initial, onChange, needsTaxId = fals
       checks.blur(key);
       if (key === "phone") void askPhone(shaped);
     },
+    /** The values as leaving each field would give them: Enter submits from inside one. */
+    shaped: () => Object.fromEntries(CUSTOMER_FIELDS.map(key => [key, untouched(key) ? values[key] : shapeOf(key, values[key])])) as CustomerValues,
     /** Checks every field. False when one is broken. */
     submit: () => { asking.current?.abort(); setDropped(null); return checks.submit(); },
   };

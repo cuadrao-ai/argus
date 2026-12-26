@@ -3,7 +3,7 @@ import i18next, { type TFunction } from "i18next";
 import spanish from "@/public/locales/es-419/common.json";
 import english from "@/public/locales/en/common.json";
 import { InvoiceProblem } from "@/lib/business-invoices-api";
-import { fieldRows, issuerNames, notSentWords, refusalOf, type Refusal } from "@/components/business-app/invoicing/invoice-words";
+import { fieldRows, firstStepWith, issuerNames, notSentWords, refusalOf, type Refusal } from "@/components/business-app/invoicing/invoice-words";
 
 let t: TFunction, en: TFunction;
 beforeAll(async () => {
@@ -76,6 +76,12 @@ const FIELD_REASONS: [field: string, reason: string, label: string, words: strin
 test.each(FIELD_REASONS)("the field %s with the reason %s reads «%s»: «%s»", (field, reason, label, words, step) => {
   expect(row(field, reason)).toEqual([label, words, step]);
 });
+test("several refused fields open the first step that holds one", () => {
+  expect(firstStepWith({ due_on: "due_date", "items.a.price": "decimal", "customer_input.phone": "phone_length" })).toBe("customer");
+  expect(firstStepWith({ due_on: "due_date", "items.a.price": "decimal" })).toBe("items");
+  expect(firstStepWith({})).toBeNull();
+});
+
 test("a credit fiscal invoice always names the customer's tax ID as needed, and every reason comes as its own row in the server's order", () => {
   expect(row("customer_input.tax_id", "required", { ...invoice, documentType: "E31" })).toEqual(["RNC o cédula del cliente", "Completa este dato.", "customer"]);
   expect(row("customer_input.tax_id", "tax_id", { ...invoice, documentType: "E31" })[0]).toBe("RNC o cédula del cliente");

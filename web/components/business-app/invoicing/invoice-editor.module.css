@@ -1,5 +1,6 @@
 /* Crear factura: one step at a time, beside the invoice on a computer. */
-.sheet,.drawer { --ink:var(--segment-text-strong); --muted:var(--segment-text); --line:var(--surface-divider); color:var(--ink); }
+.sheet,.drawer { --ink:var(--segment-text-strong); --muted:var(--segment-text); --line:var(--surface-divider); --hover:rgb(0 0 0 / .045); --chip:#f1f0ea; --chip-hover:#e8e6de; color:var(--ink); }
+:global(.dark) :is(.sheet,.drawer) { --hover:rgb(255 255 255 / .06); --chip:rgb(255 255 255 / .08); --chip-hover:rgb(255 255 255 / .13); }
 .progress { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }
 .progress i { height:3px; background:var(--line); transition:background-color 250ms; }
 .progress i[data-passed] { background:var(--cuadrao-green); }
@@ -29,3 +30,33 @@
 .total { flex:1 0 auto; }
 .total small { display:block; font-size:13px; line-height:18px; color:var(--segment-text); }
 .total strong { display:block; font-size:20px; font-weight:600; line-height:26px; letter-spacing:-.01em; color:var(--segment-text-strong); }
+
+/* Step 1: the search, the card and the form of the customer. */
+.picker,.combo { position:relative; }
+.combo input { padding-right:44px; text-overflow:ellipsis; }
+.combo svg { position:absolute; right:15px; bottom:15px; color:var(--muted); pointer-events:none; }
+.list { margin-top:8px; overflow:hidden; border:1px solid var(--line); background:var(--cuadrao-menu-surface); }
+.drawer .list { position:absolute; inset-inline:0; top:100%; z-index:var(--cuadrao-layer-inline-overlay); }
+.list .choice { display:flex; align-items:center; gap:13px; width:100%; min-height:60px; padding:8px 13px; text-align:left; }
+.list .choice + .choice,.said + * > .choice:first-child { border-top:1px solid var(--line); }
+.list .choice:is(:hover,[aria-selected="true"]) { background:var(--hover); }
+.list .add { min-height:52px; font-weight:500; color:var(--cuadrao-green); }
+.add > span { display:grid; flex:none; place-items:center; width:40px; height:40px; }
+.said { padding:13px; font-size:14px; color:var(--muted); }
+.two { display:block; flex:1; min-width:0; }
+.two > * { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.two b { font-weight:500; }
+.two small { font-size:14px; line-height:20px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.card { overflow:hidden; border:1px solid var(--line); }
+.card > :first-child { display:flex; align-items:center; gap:13px; padding:16px; }
+.card > :last-child { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--line); }
+.card button { min-height:48px !important; font-size:15px; font-weight:500; color:var(--cuadrao-green); }
+.card button + button { border-left:1px solid var(--line); }
+.card button:hover { background:var(--hover); }
+
+.chips { display:flex; flex-wrap:wrap; gap:8px; }
+.chips .chip { position:relative; display:inline-flex; align-items:center; gap:6px; min-height:36px !important; padding:0 12px; font-size:14px; font-weight:500; white-space:nowrap; background:var(--chip); }
+/* The finger gets 44 px. */
+.chip::after { content:""; position:absolute; inset:-4px 0; }
+.chip:hover { background:var(--chip-hover); }
+.chip svg { color:var(--muted); }

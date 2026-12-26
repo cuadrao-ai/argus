@@ -128,6 +128,13 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     routes: (from = 0) => calls.slice(from).map(call => call.route),
     has: (text: string) => document.body.textContent?.includes(text) === true,
     openRow,
+    /** Crear factura for the first saved customer, which goes on to Detalles by itself. */
+    startInvoice: async () => {
+      const search = "#invoice-customer-search", option = () => document.querySelector<HTMLButtonElement>('[role="option"]');
+      await click(options.language === "en" ? "Create invoice" : "Crear factura");
+      if (!option()) { await act(async () => document.querySelector<HTMLInputElement>(search)?.click()); await settle(); }
+      await act(async () => option()?.click()); await settle();
+    },
     /** A saved draft opens on Revisar. This walks back to its first step. */
     editDraft: async () => { await openRow(); for (let step = 0; step < 3; step += 1) await click(options.language === "en" ? "Back" : "Volver"); },
     title: () => panel()?.querySelector("h2")?.textContent ?? null,
