@@ -236,6 +236,7 @@ test("customer fields keep one gap, in the dialog and in the tray, and the tray'
   const pill = (name: string) => page.getByRole("button", { name, exact: true }).evaluate(node => { const style = getComputedStyle(node); return { shape: [style.borderRadius, style.height], border: style.borderTopWidth }; });
   const [cancel, save] = [await pill("Cancelar"), await pill("Guardar cliente")];
   expect(cancel.shape).toEqual(save.shape);
+  expect(save.shape[1]).toBe(page.viewportSize()!.width < 720 ? "48px" : "44px");
   expect(cancel.border).not.toBe("0px");
 });
 

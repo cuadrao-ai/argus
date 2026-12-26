@@ -2750,9 +2750,10 @@ phone.
 An open customer has «Más» at the left, with «Archivar cliente», and the green
 «Editar» at the right. An archived one has «Restaurar» alone. A Lector has no
 buttons. Archiving asks in the confirmation window, closes the tray and leaves a
-notice with «Deshacer». On a phone the tray is a sheet that covers the page, so a
-notice sits inside it, 16px above its buttons. When the tray closes, the focus
-goes back to its row, or to the row that took its place.
+notice with «Deshacer». On a phone the tray is a sheet that covers the page. Its
+buttons are 48px high there, 44px elsewhere, and a notice sits inside it, 16px above
+them. When the tray closes, the focus goes back to its row, or to the row that took
+its place.
 
 Programadas opens the existing dossier/sheet. Reuse the customer picker and a
 saved draft as the template, with a separate schedule copy. Default to creating

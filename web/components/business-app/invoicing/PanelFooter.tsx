@@ -16,7 +16,7 @@ export default function PanelFooter({ more, children }: { more?: ReactNode; chil
     report(footer.current?.closest<HTMLElement>('[role="region"],[aria-modal]') ?? null);
     return () => report(null);
   }, [report]);
-  return <div ref={footer} data-footer-slot="" className="flex items-center justify-end gap-2 py-1 max-tablet:gap-[13px] max-tablet:pb-0 max-tablet:pt-px max-tablet:[&>button]:min-h-12 max-tablet:[&>button]:flex-1 max-tablet:[&>div>button]:w-11 max-tablet:[&>div>button]:px-0">{more}{children}</div>;
+  return <div ref={footer} data-footer-slot="" className="flex items-center justify-end gap-2 py-1 max-tablet:gap-[13px] max-tablet:pb-0 max-tablet:pt-px max-tablet:[&>button]:min-h-12! max-tablet:[&>button]:flex-1 max-tablet:[&>div>button]:w-11 max-tablet:[&>div>button]:px-0">{more}{children}</div>;
 }
 
 type PanelButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled"> & {
