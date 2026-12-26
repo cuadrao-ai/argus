@@ -1955,7 +1955,7 @@ its sign-in email. Other unlinked text is silent.
 - GET `/api/v1/whatsapp/held-files` returns only the signed-in sender's held files,
   newest first. Each row includes `id`, `reason`, `held_at`, `expires_at`,
   `media_type` and a relative `preview_url`. A pending read is not listed.
-  The expiration is seven days after the file became held. `receiving_businesses` contains the current eligible destinations with
+  The expiration is 30 days after the file became held. `receiving_businesses` contains the current eligible destinations with
   their `space_id` and `name`. A sender can recover files after unlinking.
 - GET `/api/v1/whatsapp/held-files/{held_id}/preview` serves a PDF or a
   metadata-free JPEG to the sender while the file is held. An unknown, pending, assigned,
