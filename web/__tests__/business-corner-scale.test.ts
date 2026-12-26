@@ -84,6 +84,9 @@ const APPROVED_GEOMETRY: Record<string, readonly string[]> = {
     ".formCard .editorPrimary | border-radius | 8px",
     ".dgiiAnswer | border-radius | 8px",
   ],
+  "components/business-app/invoicing/invoice-paper.module.css": [
+    ".sheet[data-active]::after,.part[data-active]::after | border-radius | var(--radius-item)",
+  ],
   "components/business-app/invoicing/lists.module.css": [
     ".frame | border-radius | 16px",
   ],
