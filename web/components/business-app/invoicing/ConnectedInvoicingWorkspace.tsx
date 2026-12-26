@@ -39,11 +39,13 @@ import { invoicePieceShown } from "./invoice-hidden-pieces";
 import { refusalOf } from "./invoice-words";
 import { useInvoiceReads, type Clock, type ReadsSession } from "./use-invoice-reads";
 import { useInvoiceReview } from "./use-invoice-review";
+import { rowsWhileSearching, useListSearch } from "./use-list-search";
 import type { BusinessCustomer } from "./customer-preview-model";
 import type { InvoicePreview } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";
 
 type CustomerPanel = CustomerRecord & { version: number | null; editing: boolean };
+type CustomerListQuery = Pick<api.InvoiceQuery, "page" | "page_size" | "search"> & { archived: boolean };
 type PendingInvoiceSave = { id: string | null; version: number | null; base: api.InvoiceDraft; draft: InvoicePreview };
 type Editing = { id: string | null; data: api.InvoiceDraft; version: number | null; opened: number; adopted: number };
 /** `prepare` is the permission the server asks for to save, review and issue. */
@@ -93,13 +95,14 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   const [period, setPeriod] = useState<Period>(periodRange("all"));
   const [density, setDensity] = useState<Density>(DEFAULT_DENSITY);
   const [customerSearch, setCustomerSearch] = useState("");
-  const [customerQuery, setCustomerQuery] = useState<Pick<api.InvoiceQuery, "page" | "page_size" | "search"> & { archived: boolean }>({ page: INITIAL_PAGINATION.page, page_size: INITIAL_PAGINATION.pageSize, search: "", archived: false });
+  const [customerQuery, setCustomerQuery] = useState<CustomerListQuery>({ page: INITIAL_PAGINATION.page, page_size: INITIAL_PAGINATION.pageSize, search: "", archived: false });
   const [invoices, setInvoices] = useState<api.InvoicePage | null>(null);
   const [customers, setCustomers] = useState<api.CustomerPage | null>(null);
   const [pickerStatus, setPickerStatus] = useState<"pending" | "failed" | "ready">("ready");
   const [pickerCustomers, setPickerCustomers] = useState<api.SavedCustomer[]>([]);
   // The question each list on screen answers. A list that is read again for the same question keeps its rows meanwhile.
-  const [answered, setAnswered] = useState<{ invoices?: InvoiceListQuery; customers?: object }>({});
+  const [answered, setAnswered] = useState<{ invoices?: InvoiceListQuery; customers?: CustomerListQuery }>({});
+  const ask = useListSearch();
   const [loadError, setLoadError] = useState(false), [accessLost, setAccessLost] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<api.SavedInvoice | null>(null);
@@ -218,15 +221,15 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     setLoadError(false); if (section === "invoices") work.current.stale = false;
     // A total that shrank below the asked page asks for the last page instead.
     const settle = (asked: { page: number; page_size: number }, total: number, move: (page: number) => void) => { const page = lastValidPage(asked.page, total, asked.page_size); if (page !== asked.page) move(page); return page === asked.page; };
-    const load = section === "invoices" ? transport.listInvoices(scope, query, abort.signal).then(value => {
+    const load = section === "invoices" ? ask("invoices", query.search, abort.signal, signal => transport.listInvoices(scope, query, signal)).then(value => {
       if (abort.signal.aborted) return;
       // «Por resolver» leaves with its last invoice.
       if (query.stage === "to_resolve" && !value.stage_counts.to_resolve) setQuery(current => ({ ...current, stage: "all", page: 1 }));
       else if (settle(query, value.total, page => setQuery(current => ({ ...current, page })))) { setInvoices(value); setAnswered(current => ({ ...current, invoices: query })); }
-    }) : transport.listCustomers(scope, customerQuery, abort.signal).then(value => { if (!abort.signal.aborted && settle(customerQuery, value.total, page => setCustomerQuery(current => ({ ...current, page })))) { setCustomers(value); setAnswered(current => ({ ...current, customers: customerQuery })); } });
+    }) : ask("customers", customerQuery.search, abort.signal, signal => transport.listCustomers(scope, customerQuery, signal)).then(value => { if (!abort.signal.aborted && settle(customerQuery, value.total, page => setCustomerQuery(current => ({ ...current, page })))) { setCustomers(value); setAnswered(current => ({ ...current, customers: customerQuery })); } });
     void load.catch(error => { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } });
     return () => abort.abort();
-  }, [scope, scopeActive, transport, query, customerQuery, section, refresh]);
+  }, [scope, scopeActive, transport, query, customerQuery, section, refresh, ask]);
   // Revisar asks for no customers.
   const picking = editing !== null && reviewer.view.kind === "idle";
   useEffect(() => {
@@ -310,12 +313,13 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   if (closed || commandState.kind === "disposed") return <p role="alert">{t("business.invoicing.access")}</p>;
   if (commandState.kind === "failed" && commandState.failure === "access") return status;
   const count = section === "invoices" ? invoices?.total ?? null : section === "customers" ? customers?.total ?? null : null;
-  const page = section === "invoices" ? query.page : customerQuery.page;
+  const rowsOf = section === "invoices" ? rowsWhileSearching(query, answered.invoices) : rowsWhileSearching(customerQuery, answered.customers);
+  const page = (rowsOf ?? (section === "invoices" ? query : customerQuery)).page;
   const pageSize = section === "invoices" ? query.page_size : customerQuery.page_size;
   const setPage = (value: number) => section === "invoices" ? setQuery(current => ({ ...current, page: value })) : setCustomerQuery(current => ({ ...current, page: value }));
   const setPageSize = (page_size: PaginationState["pageSize"]) => section === "invoices" ? setQuery(current => ({ ...current, page_size, page: 1 })) : setCustomerQuery(current => ({ ...current, page_size, page: 1 }));
   const pages = count === null ? 1 : pageCount(count, pageSize);
-  const loading = section !== "schedules" && answered[section] !== (section === "invoices" ? query : customerQuery);
+  const loading = section !== "schedules" && !rowsOf && answered[section] !== (section === "invoices" ? query : customerQuery);
   // The counts are for the dates, so another tab, search or page keeps them.
   const counted = !loadError && answered.invoices !== undefined && answered.invoices.date_from === query.date_from && answered.invoices.date_to === query.date_to;
   const changeQuery = (change: Partial<InvoiceListQuery>) => setQuery(current => ({ ...current, ...change, page: 1 }));
@@ -344,7 +348,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
         create={invoiceCreate} firstEmpty={invoiceFirstEmpty}
         setup={<InvoiceSetupCards disabled={blocked || busy} onBusiness={() => openPanel({ kind: "business", tab: "datos" })} onCustomer={startCustomer} onInvoice={startInvoice} />}
         onClear={invoiceHasFilters ? () => { choosePeriod(periodRange("all")); changeQuery({ search: "", currency: startCurrency }); } : null} />}
-    {count !== null && (count > 0 || (section === "invoices" && !invoiceFirstEmpty)) && !loading && !loadError ? <RecordsPaginationControls count={count} page={page} pages={pages} pageSize={pageSize} rangeLabel={t(section === "customers" ? "business.invoicing_preview.customers_count" : "business.invoicing_preview.result_count", { from: count ? (page - 1) * pageSize + 1 : 0, to: Math.min(page * pageSize, count), count })} onPageChange={setPage} onPageSizeChange={setPageSize} label={word("pages")} pageSizeLabel={word("page_size")} /> : null}
+    {count && !loading && !loadError ? <RecordsPaginationControls count={count} page={page} pages={pages} pageSize={pageSize} rangeLabel={t(section === "customers" ? "business.invoicing_preview.customers_count" : "business.invoicing_preview.result_count", { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, count), count })} onPageChange={setPage} onPageSizeChange={setPageSize} label={word("pages")} pageSizeLabel={word("page_size")} /> : null}
     </>}
     {editing ? <InvoiceEditor key={editing.opened} initial={invoiceForEditor(editing.data, editing.id ?? "new", null, editingReference)} business={business} customers={pickerCustomers.map(customerForEditor)} onAddCustomer={() => undefined} onSave={saveDraft} onClose={closeEditor} connection={{ busy, blocked: blocked || !capabilities.prepare || Boolean(selected?.operation), checkPhone: transport.checkCustomerPhone, amounts: saved && { amounts: saved.amounts, line_amounts: saved.line_amounts }, askAmounts: (draft, signal) => transport.previewAmounts(scope, draftFromEditor(draft, editing.data, []), signal), clock, adopted: editing.adopted, review: reviewer.view, canManage: canManageBusiness(chosen), onReview: review, onLeaveReview: reviewer.leave, onPress: reviewer.press, onIssue: byPointer => void reviewer.issue(byPointer), onCheck: reviewer.check, onBusiness: () => openPanel({ kind: "business", tab: "datos" }), savedInput, errorInput: commandState.kind === "failed" && commandState.command?.kind === "invoice" ? invoiceForEditor(commandState.command.body.data, editing.id ?? "new", null, editingReference) : commandState.kind === "failed" && commandState.command?.kind === "customer" ? pendingInvoice?.draft ?? null : null, fieldErrors: commandState.kind === "failed" ? commandState.command?.kind === "customer" ? Object.fromEntries(Object.entries(commandState.fieldErrors).map(([field, reason]) => [`customer_input.${field}`, reason])) : commandState.fieldErrors : { ...selected?.field_errors, ...reviewer.fieldErrors }, status: <>{status}{pickerStatus === "failed" ? <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</button></div> : null}</>, customerSearchStatus: pickerStatus, onCustomerSearch: setCustomerSearch }} /> : null}
     {customerPanel ? customerPanel.id === null

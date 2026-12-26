@@ -385,6 +385,7 @@ test("empty invoice reset clears real filters and period while preserving stage 
     assert.ok(date); await page.act(async () => date.click());
     await page.click("This month"); await page.click("Confirm period");
     await page.fill('input[aria-label="Search customer, invoice or note…"]', "unmatched");
+    await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 170)); });
     const before = new URLSearchParams(page.calls.filter(call => call.path.endsWith("/business/invoices") && call.method === "GET").at(-1)!.query);
     assert.ok(before.get("date_from")); assert.ok(before.get("date_to"));
     await page.click("Clear filters");

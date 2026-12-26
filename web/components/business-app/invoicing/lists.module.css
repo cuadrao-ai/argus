@@ -27,8 +27,8 @@
 .table .moment { width:340px; }
 .moment,.line { font-variant-numeric:tabular-nums; }
 .table .numeric { text-align:right; }
-/* In the invoices the customer's name takes what the others leave. */
-.invoices { font-variant-numeric:tabular-nums; }
+/* In the invoices the customer's name takes what the others leave. `--cards` is 1 while cards stand in for the table. */
+.invoices { --cards:0; font-variant-numeric:tabular-nums; }
 .invoices :is(th,td):first-child { padding-left:20px; }
 .invoices :is(th,td):last-child { padding-right:20px; }
 .invoices .number { width:202px; }
@@ -54,7 +54,7 @@
 .invoice small { font-size:14px; color:var(--segment-text); text-align:right; }
 /* The cards take over where a table would lose its last column. */
 @container (max-width:700px) { .table { display:none; } .cards { display:block; } }
-@container (max-width:820px) { .invoices .table { display:none; } .invoices .cards { display:block; } }
+@container (max-width:820px) { .invoices { --cards:1; } .invoices .table { display:none; } .invoices .cards { display:block; } }
 /* Down to a phone of 360px the title and its button share a line. */
 @media (max-width:374px) { .title > button { padding-inline:14px; } }
 @media (min-width:45rem) {
