@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { ArrowDown, BriefcaseBusiness, FilePenLine, Plus, Search, UserPlus, X } from "lucide-react";
+import { ArrowDown, BriefcaseBusiness, FilePenLine, Search, UserPlus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import type { RecordsCurrency } from "@/lib/business-reports-api";
 import { currencySymbol } from "@/lib/money-entry";
 import { useBusiness } from "../BusinessWorkspace";
 import { useLendListSearch, useSearchInBar } from "../foundation/list-search";
-import { primaryButtonClass, quietButtonClass } from "../business-ui";
+import { quietButtonClass } from "../business-ui";
 import { useLeaveQuestion } from "../useLeaveQuestion";
 import { businessDay } from "@/lib/business-day";
 import { formatBusinessName, periodRange, type Period } from "../business-format";
@@ -54,6 +55,7 @@ export default function InvoicingPreview({ currency }: { currency: RecordsCurren
 
 function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: string; business: string; variant: string; startCurrency: RecordsCurrency }) {
   const { word, locale, t } = useInvoiceWords();
+  const { isBelowTablet: phone } = useResponsiveLayout();
   const { openPanel } = useBusiness();
   const [invoices, dispatch] = useReducer(invoiceReducer, scope, key => sessionInvoices.get(key)?.invoices ?? invoicePreviewSeed(variant, word("fixture_correction_reason")).map(invoice => ({ ...invoice, items: invoice.items.map(item => ({ ...item, description: word("sample_item") })) })));
   const [customers, dispatchCustomer] = useReducer(customerReducer, scope, key => sessionInvoices.get(key)?.customers ?? seedCustomers(invoices));
@@ -122,6 +124,7 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
   const customerFirstEmpty = !customers.length && customerStatus === "active" && !customerQuery;
   const customerCreate = <CreateButton onClick={addCustomer}>{word("customers_add")}</CreateButton>;
   const create = () => work.leave(() => { setCustomerPanel(null); setInvoicePanel(null); setEditing(newInvoice(crypto.randomUUID(), `M-${String(invoices.length + 1).padStart(3, "0")}`)); });
+  const invoiceCreate = <CreateButton onClick={create}>{word("create")}</CreateButton>;
   const setupCards = [
     { key: "setup_business", icon: BriefcaseBusiness, action: () => openPanel({ kind: "business", tab: "datos" }) },
     { key: "setup_customer", icon: UserPlus, action: addCustomer },
@@ -132,7 +135,7 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
     setSchedulePanel({ draft: { id: crypto.randomUUID(), name: "", customerId: template.customer.id, template: structuredClone(template), frequency: "monthly", anchorDate: businessDay(), status: "active", mode: "draft" } });
   };
   return <section className={styles.workspace} data-testid="invoicing-preview">
-    <InvoicingHead sections={["invoices", "customers", "schedules"]} value={section} disabled={!!editing || !!schedulePanel} onChange={value => work.leave(() => { setCustomerPanel(null); setInvoicePanel(null); setSection(value); })} create={section === "customers" && !customerFirstEmpty ? customerCreate : null} />
+    <InvoicingHead sections={["invoices", "customers", "schedules"]} value={section} disabled={!!editing || !!schedulePanel} onChange={value => work.leave(() => { setCustomerPanel(null); setInvoicePanel(null); setSection(value); })} create={section === "customers" ? !customerFirstEmpty && customerCreate : section === "invoices" && invoices.length > 0 && invoiceCreate} />
     {section === "schedules" ? <SchedulesView panelOpen={!!schedulePanel} schedules={schedules} customers={customers} onCreate={createSchedule} onSelect={id => setSchedulePanel({ id })} onStatus={(id, status) => dispatchSchedule({ type: "status", id, status })} /> : section === "customers" ? <CustomersView rows={customerRows} query={customerQuery} onQuery={setCustomerQuery} status={customerStatus} onStatus={setCustomerStatus} layout={customerLayout} onLayout={setCustomerLayout} onRestoreLayout={() => setCustomerLayout(customerColumnLayout(SAMPLE_CUSTOMER_COLUMNS))} selectedId={customerTray?.id ?? null} onSelect={openCustomer} create={customerCreate} firstEmpty={customerFirstEmpty} /> : <>
     <InvoiceStageTabs value={filter} invoices={listed} onChange={choose} />
     <div role="tabpanel" id="invoice-stage-results" aria-labelledby={`invoice-stage-${filter}`} tabIndex={0}>
@@ -141,8 +144,10 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
       {searchInBar ? null : <label className={styles.search}><Search size={17} aria-hidden="true" /><input ref={search} type="search" value={query} placeholder={word("search")} aria-label={word("search")} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>}
       <RecordsDatePreview period={period} value={period} onChange={value => { setPeriod(value); setPage(1); }} />
       <RecordsCurrencyPicker value={currency} onChange={value => { setCurrency(value); setPage(1); }} />
-      <span className={styles.toolbarEnd}><button className={primaryButtonClass} onClick={create}><Plus size={18} />{word("create")}</button></span>
-      <InvoiceListSettings density={density} onDensity={setDensity} sort={sort} sorts={["newest", "oldest", "customer"]} onSort={value => { setSort(value); setPage(1); }} />
+      <div className={styles.toolbarEnd}>
+        {phone ? null : invoiceCreate}
+        <InvoiceListSettings density={density} onDensity={setDensity} sort={sort} sorts={["newest", "oldest", "customer"]} onSort={value => { setSort(value); setPage(1); }} />
+      </div>
     </div>
     {filter === "outstanding" ? <div className={styles.chips}><button aria-pressed={overdueOnly} onClick={() => { setOverdueOnly(!overdueOnly); setPage(1); }}>{word("overdue")} <span>{listed.filter(invoice => matchesInvoice(invoice, "overdue")).length}</span>{overdueOnly ? <X size={14} aria-hidden="true" /> : null}</button></div> : null}
     {filter === "all" ? <InvoiceResultsSummary key={summary.currencies.map(group => group.currency).join(",")} currencies={summary.currencies} /> : null}
@@ -160,7 +165,7 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
           <span>{word(`${key}_help`)}</span>
         </button>)}
       </div> : null}
-      <WorkspaceEmptyState title={word("first_invoice")} description={word("first_invoice_help")} action={<button className={primaryButtonClass} onClick={create}><Plus size={18} />{word("create")}</button>} />
+      <WorkspaceEmptyState title={word("first_invoice")} description={word("first_invoice_help")} action={invoiceCreate} />
     </>}
     </div>
     </>}

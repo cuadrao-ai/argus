@@ -3,7 +3,7 @@ import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import type { FiscalOperation, InvoiceDraft, SavedInvoice, SavedCustomer } from "@/lib/business-invoices-api";
-import { invoiceId, invoiceScope, incompleteInvoice, savedInvoice, savedCustomer, sentInvoice } from "./fixtures/business-invoice-fixture";
+import { invoiceId, invoicePage, invoiceScope, incompleteInvoice, savedInvoice, savedCustomer, sentInvoice } from "./fixtures/business-invoice-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { removeSessionStored } from "@/lib/browser-storage";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
@@ -40,7 +40,7 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
       if (options.readFailure) return Response.json({ code: "synthetic_read_failure" }, { status: options.readFailure });
     }
     const listed = options.total !== undefined && url.searchParams.get("search") ? null : record;
-    if (url.pathname.endsWith("/business/invoices") && method === "GET") return Response.json({ items: listed ? [listed] : [], total: listed ? options.total ?? 1 : 0, page: 1, page_size: 25, stage_counts: record ? { [record.stage]: 1 } : {}, summaries: [], query_version: "synthetic-version" });
+    if (url.pathname.endsWith("/business/invoices") && method === "GET") return Response.json({ ...invoicePage(record ? [record] : []), items: listed ? [listed] : [], total: listed ? options.total ?? 1 : 0 });
     if (url.pathname.endsWith("/business/customers") && method === "GET") return Response.json({ items: createdCustomers, total: createdCustomers.length, page: 1, page_size: 25 });
     if (options.refuse === "customer" && url.pathname.includes("/business/customers") && method === "POST") return Response.json({ code: "business_unavailable", request_id: "customer-ref-0001" }, { status: 404 });
     if (url.pathname.includes("/business/customers") && ["POST", "PUT"].includes(method)) {
@@ -241,10 +241,11 @@ test("an invoice whose state changed when it opens requeries the list counts and
   const page = await mount({ record: sentInvoice("unknown") });
   try {
     const lists = () => page.calls.filter(call => call.path.endsWith("/invoices") && call.method === "GET").length;
-    await page.fill('input[type="search"]', "E32"); assert.equal(document.querySelector('tbody tr td:last-child')?.textContent, "Uncertain"); const before = lists();
+    await page.fill('input[type="search"]', "E32"); assert.equal(document.querySelector('tbody tr td:last-child')?.textContent, "No response"); const before = lists();
+    assert.deepEqual([...document.querySelectorAll('[role="tab"]')].map(node => node.textContent), ["All", "To resolve 1", "Drafts 0", "Issued 0"]);
     page.serverHas(sentInvoice("accepted")); await page.click("E320000000001");
     assert.equal(lists(), before + 1);
-    assert.deepEqual([...document.querySelectorAll('[role="tab"]')].map(node => node.textContent), ["All", "Drafts0", "Issued1"]);
+    assert.deepEqual([...document.querySelectorAll('[role="tab"]')].map(node => node.textContent), ["All", "Drafts 0", "Issued 1"]);
     assert.equal(document.querySelector('tbody tr td:last-child')?.textContent, "Issued"); assert.ok(document.querySelector('[role="dialog"]')); assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')?.value, "E32");
   } finally { await page.close(); }
 });
@@ -383,13 +384,12 @@ test("empty invoice reset clears real filters and period while preserving stage 
     const date = [...document.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')].find(button => button.textContent?.trim() === "All dates");
     assert.ok(date); await page.act(async () => date.click());
     await page.click("This month"); await page.click("Confirm period");
-    await page.click("DOP"); await page.click("USD");
     await page.fill('input[aria-label="Search customer, invoice or note…"]', "unmatched");
     const before = new URLSearchParams(page.calls.filter(call => call.path.endsWith("/business/invoices") && call.method === "GET").at(-1)!.query);
-    assert.equal(before.get("currency"), "USD"); assert.ok(before.get("date_from")); assert.ok(before.get("date_to"));
+    assert.ok(before.get("date_from")); assert.ok(before.get("date_to"));
     await page.click("Clear filters");
     const after = new URLSearchParams(page.calls.filter(call => call.path.endsWith("/business/invoices") && call.method === "GET").at(-1)!.query);
-    assert.equal(after.get("search"), ""); assert.equal(after.get("currency"), "DOP"); assert.equal(after.get("date_from"), null); assert.equal(after.get("date_to"), null);
+    assert.equal(after.get("search"), ""); assert.equal(after.get("date_from"), null); assert.equal(after.get("date_to"), null);
     assert.equal(after.get("page"), "1"); assert.equal(after.get("page_size"), "50"); assert.equal(after.get("stage"), "draft"); assert.equal(after.get("sort"), before.get("sort"));
     assert.ok([...document.querySelectorAll("button")].some(button => button.textContent?.trim() === "All dates" && button.hasAttribute("aria-haspopup")));
     assert.equal([...document.querySelectorAll("button")].some(button => button.textContent?.trim() === "Clear filters"), false);
@@ -410,41 +410,39 @@ test("customer no-match reset clears search while retaining archived selection",
   } finally { await page.close(); }
 });
 
-test("connected populated rows show the server's stage with the approved badges and never turn acceptance into payment", async () => {
+test("connected populated rows show the server's stage with the approved pills and never turn acceptance into payment", async () => {
   const cases = [
-    { record: savedInvoice(), tone: "draft", label: "Draft" },
-    { record: sentInvoice("waiting"), tone: "processing", label: "Processing" },
-    { record: sentInvoice("unknown"), tone: "uncertain", label: "Uncertain" },
-    { record: sentInvoice("accepted"), tone: "confirmed", label: "Issued" },
-    { record: sentInvoice("rejected"), tone: "failed", label: "Rejected" },
+    { record: savedInvoice(), tone: "neutral", label: "Draft" },
+    { record: sentInvoice("waiting"), tone: "neutral", label: "Processing" },
+    { record: sentInvoice("unknown"), tone: "caution", label: "No response" },
+    { record: sentInvoice("accepted"), tone: "approved", label: "Issued" },
+    { record: sentInvoice("rejected"), tone: "attention", label: "Rejected" },
   ];
   for (const item of cases) {
     const data = { ...item.record.data, customer_input: { ...item.record.data.customer_input, name: "A long synthetic customer name that needs the approved full-name tooltip" } };
     const page = await mount({ record: { ...item.record, data, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } } });
     try {
       const row = document.querySelector("tbody tr"); assert.ok(row);
-      assert.equal(row.children.length, 7, "no column for the amount still owed");
-      const badge = row.querySelector('td:last-child > span[class*="badge"]');
-      assert.ok(badge, `desktop ${item.label} badge`); assert.equal(badge.getAttribute("data-state"), item.tone); assert.equal(badge.textContent, item.label);
+      assert.equal(row.children.length, 6, "no column for the currency or for the amount still owed");
+      const pill = (place: Element | null) => { const node = place?.querySelector("[data-stage]"); return [node?.textContent, node?.classList.contains(item.tone)]; };
+      assert.deepEqual(pill(row.children[5]), [item.label, true], "table");
       assert.equal(row.children[1].getAttribute("title"), data.customer_input.name);
-      assert.equal(row.children[5].textContent, "100.01");
-      const mobile = document.querySelector('[class*="phoneList"] > button'); assert.ok(mobile);
-      const wrapper = mobile.children[2]; assert.equal(wrapper.tagName, "SPAN"); assert.equal(wrapper.className.includes("badge"), false);
-      const mobileBadge = wrapper.querySelector('span[class*="badge"]'); assert.ok(mobileBadge); assert.equal(mobileBadge.getAttribute("data-state"), item.tone); assert.equal(mobileBadge.textContent, item.label);
+      assert.equal(row.children[4].textContent, "100.01");
+      assert.deepEqual(pill(document.querySelector("button[data-row]")), [item.label, true], "phone");
       assert.equal(page.record()?.payment_state, "unknown"); assert.equal(page.record()?.outstanding_amount, null);
     } finally { await page.close(); }
   }
 });
 
-test("one invoice says its status in the singular, in the list and when opened, while the filters stay plural", async () => {
-  for (const [record, word, filter] of [[savedInvoice(), "Borrador", null], [sentInvoice("accepted"), "Emitida", null], [sentInvoice("rejected"), "Rechazada", "Rechazadas"]] as const) {
+test("one invoice says its status in the singular, in the list and when opened, while the tabs stay plural", async () => {
+  for (const [record, word, toResolve] of [[savedInvoice(), "Borrador", []], [sentInvoice("accepted"), "Emitida", []], [sentInvoice("rejected"), "Rechazada", ["Por resolver"]]] as const) {
     const page = await mount({ language: "es-419", record });
     try {
-      assert.deepEqual([...document.querySelectorAll('span[class*="badge"]')].map(node => node.textContent), [word, word]);
-      const filters = [...document.querySelectorAll('[role="tab"]')].map(node => node.firstChild?.textContent);
-      assert.deepEqual(filters, ["Todas", "Borradores", "Emitidas", ...(filter ? [filter] : [])]);
+      assert.deepEqual([...document.querySelectorAll("[data-stage]")].map(node => node.textContent), [word, word]);
+      const tabs = [...document.querySelectorAll('[role="tab"]')].map(node => node.firstChild?.textContent);
+      assert.deepEqual(tabs, ["Todas", ...toResolve, "Borradores", "Emitidas"]);
       await page.openRow();
-      assert.equal(document.querySelector('[data-testid="side-drawer"] [data-state]')?.textContent, word, `the opened invoice says ${word}`);
+      assert.equal(document.querySelector('[data-testid="side-drawer"] [data-stage]')?.textContent, word, `the opened invoice says ${word}`);
     } finally { await page.close(); }
   }
 });
@@ -486,13 +484,13 @@ test("a refused customer save keeps draft wording out of the Customer form and s
 const uuidText = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 test("a saved draft is named by its draft label and no UUID reaches the table, phone list, dossier or editor", async () => {
   const data = readyDraft(), page = await mount({ record: { ...savedInvoice(data), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } } }); try {
-    const link = document.querySelector("tbody tr td:first-child button"); assert.equal(link?.textContent, "Draft · Oct 27, 2026");
+    const link = document.querySelector("tbody tr td:first-child button"); assert.deepEqual([link?.textContent, link?.getAttribute("aria-label")], ["-", "Draft · Oct 27, 2026"]);
     assert.equal(uuidText.test(document.body.textContent ?? ""), false, "list");
     await page.openRow(); assert.equal(uuidText.test(document.body.textContent ?? ""), false, "dossier");
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"]')?.textContent?.includes("Draft · Oct 27, 2026"));
     await page.click("Edit draft"); assert.equal(uuidText.test(document.body.textContent ?? ""), false, "editor");
     assert.ok(document.querySelector('[data-testid="invoice-editor"]')?.textContent?.includes("Draft · Oct 27, 2026"));
-    assert.equal(uuidText.test(document.querySelector('[class*="phoneList"]')?.textContent ?? ""), false, "phone list");
+    assert.equal(uuidText.test(document.querySelector("button[data-row]")?.textContent ?? ""), false, "phone list");
   } finally { await page.close(); }
 });
 test("a prepared invoice keeps its fiscal number as identity", async () => {
@@ -518,12 +516,12 @@ test("Settings sets row height on the table and sends the newest or oldest sort 
   const page = await mount({ record: savedInvoice() }); try {
     const sorts = () => page.calls.filter(call => call.method === "GET" && call.path.endsWith("/business/invoices")).map(call => new URLSearchParams(call.query).get("sort"));
     assert.equal(sorts().at(-1), "newest");
-    const frame = () => document.querySelector('[class*="tableFrame"]'); assert.equal(frame()?.getAttribute("data-density"), "normal");
+    const height = () => document.querySelector("table")?.parentElement?.style.getPropertyValue("--row-height"); assert.equal(height(), "48px");
     const settings = document.querySelector<HTMLButtonElement>('button[aria-label="View options"]'); assert.ok(settings !== null, "the Registros settings trigger");
     await page.act(async () => settings.click());
     const choose = async (name: string) => { const input = [...document.querySelectorAll("label")].find(node => node.textContent?.trim() === name)?.querySelector("input"); assert.ok(input !== null && input !== undefined, `missing choice ${name}`); await page.act(async () => input.click()); };
     await choose("Compact");
-    assert.equal(frame()?.getAttribute("data-density"), "compacto");
+    assert.equal(height(), "40px");
     assert.equal(page.calls.filter(call => call.method !== "GET").length, 0, "density is client-only");
     await page.click("Sort");
     await choose("Oldest");

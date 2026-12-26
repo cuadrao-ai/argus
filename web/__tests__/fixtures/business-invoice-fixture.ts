@@ -1,4 +1,4 @@
-import type { InvoiceDraft, SavedInvoice, SavedCustomer, InvoiceScope, SendState } from "@/lib/business-invoices-api";
+import type { InvoiceDraft, InvoiceStage, SavedInvoice, SavedCustomer, InvoiceScope, SendState } from "@/lib/business-invoices-api";
 export const invoiceId = "10000000-0000-4000-8000-000000000001";
 export const invoiceScope: InvoiceScope = { userId: "invoice-test-person", businessId: "20000000-0000-4000-8000-000000000002", grantId: "30000000-0000-4000-8000-000000000003" };
 export function incompleteInvoice(): InvoiceDraft {
@@ -39,4 +39,17 @@ export function sentInvoice(state: SendState | null = null, more: Partial<NonNul
     amounts: { subtotal: "1500.00", discount: "0.00", tax: "270.00", total: "1770.00" }, line_amounts: counts ? [] : [{ id: "line-1", net: "1500.00", total: "1770.00" }],
     issuance: state ? { state, number, diagnostic: null, representation: serverCopy(number), artifacts_ready: state === "accepted" || state === "accepted_conditional", authority_reason: null, ...more } : null,
   };
+}
+
+const TO_RESOLVE: readonly InvoiceStage[] = ["rejected", "uncertain"];
+/** The list as the server answers it. The stage chooses the rows and the counts ignore it. A count that is zero does not come. */
+export function invoicePage(saved: readonly SavedInvoice[], stage = "all") {
+  const counts: Record<string, number> = {};
+  for (const record of saved) for (const held of TO_RESOLVE.includes(record.stage) ? [record.stage, "to_resolve"] : [record.stage]) counts[held] = (counts[held] ?? 0) + 1;
+  const items = saved.filter(record => stage === "all" || (stage === "to_resolve" ? TO_RESOLVE.includes(record.stage) : record.stage === stage));
+  return { items, total: items.length, page: 1, page_size: 25 as const, stage_counts: counts, summaries: [], query_version: "synthetic" };
+}
+/** The same invoice as another one of the list, with what differs in its data. */
+export function another(record: SavedInvoice, n: number, data: Partial<InvoiceDraft> = {}): SavedInvoice {
+  return { ...record, id: `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`, data: { ...record.data, ...data } };
 }

@@ -212,7 +212,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
           <p className={styles.muted}>{word("editor_step_count", { current: STEPS.indexOf(step) + 1, total: STEPS.length })}</p>
           <div className={styles.sectionHeading}>
             <h3 ref={stepHeading} tabIndex={-1} className={`${styles.editorStepTitle} ${step === "review" ? styles.reviewHeading : ""}`}>{review?.kind === "issuer" ? t("workspace_setup_preview.invoice_needs_title") : word(step === "customer" ? "editor_customer_heading" : step === "review" && (!review || "notice" in review) ? "editor_review_heading" : `editor_step_${step}`)}</h3>
-            {step === "items" ? <ToolbarPicker label={word("currency")} value={draft.currency}>{close => CURRENCIES.map(currency => <button key={currency} type="button" className={styles.option} onClick={() => { setDraft(current => ({ ...current, currency })); close(); }}>{currency}</button>)}</ToolbarPicker> : null}
+            {step === "items" && (!connection || invoicePieceShown("currency")) ? <ToolbarPicker label={word("currency")} value={draft.currency}>{close => CURRENCIES.map(currency => <button key={currency} type="button" className={styles.option} onClick={() => { setDraft(current => ({ ...current, currency })); close(); }}>{currency}</button>)}</ToolbarPicker> : null}
           </div>
           {review ? "notice" in review || review.kind === "fields" ? <p className={styles.muted}>{t(`business.invoicing.${review.kind === "fields" ? "invalid" : "review_help"}`)}</p> : null : step === "review" ? <p className={styles.muted}>{word(`editor_help_${step}`)}</p> : null}
         </div>

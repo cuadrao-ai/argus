@@ -2744,8 +2744,8 @@ the connected screen draw the same list, dialog and tray; each names the columns
 it can fill, and a column with no source is neither shown nor offered. The
 settings button is the round one Registros uses, at the right end of the toolbar.
 A list shows its create button once: in the message when nothing exists yet, and
-at the right of the toolbar in every other state. On a phone, Clientes has it
-beside the page's name.
+in every other state at the right of the toolbar, or beside the page's name on a
+phone.
 
 An open customer has «Más» at the left, with «Archivar cliente», and the green
 «Editar» at the right. An archived one has «Restaurar» alone. A Lector has no
@@ -2768,9 +2768,9 @@ invoice, customer directory and schedule calendar illustrations in
 `web/public/images/invoicing/`. Do not reuse the notification bell for these jobs.
 Keep the same restrained illustration scale, spacing and typography across them.
 
-For invoice tables, group Moneda | Total | Por cobrar. Currency appears once in
-its own column and both amounts align right with tabular figures. On phone,
-retain currency beside each amount since there is no shared column header.
+The example's invoice table groups Moneda | Total | Por cobrar, with the currency
+once in its own column. The connected list has its own part below. In both, amounts
+align right with tabular figures, and a phone writes the currency beside each amount.
 Keep filtering currency separate from changing display or converting values.
 
 
@@ -2786,8 +2786,8 @@ Programadas, then underline stage tabs inside Facturas. Do not reproduce the lar
 Records overview cards. Financial metric cards appear only in Todas, below the
 controls, and follow the filtered results across pages. They are read-only and use
 the compact Records card family. Preserve two currency rows plus a single overflow
-dossier action. Do not introduce another currency filter. Moneda gives the currency
-context for both Total and Por cobrar in the desktop table.
+dossier action. The example keeps one currency filter, and its column Moneda gives the
+currency context for both Total and Por cobrar.
 
 Before the first invoice, three setup cards sit above the contextual invoice art.
 Their actions open existing flows. A completion check must derive from valid saved
@@ -2824,6 +2824,26 @@ row, another segment and another screen all ask, every time. A save, an untouche
 form or «Cancelar» in a customer's form never asks. One invoice says its status in
 the singular; the filters stay plural.
 
+### Invoicing: the connected list, 26 December 2026
+
+Issue #3080 is the contract for this list. It has four tabs: «Todas», «Por resolver»,
+«Borradores» and «Emitidas». «Por resolver» holds the rejected invoices and the ones
+sent with no answer. It shows only while it holds one, and when the last one leaves, the
+list goes back to «Todas». «En proceso» lasts seconds, so it is a word on its row and
+never a tab. The server owns what each tab holds and its count. A count follows the
+dates and nothing else, so a search or another tab never changes it.
+
+The columns are Factura, Cliente, Fecha, Vence, Total (RD$) and Estado. A draft has "-"
+for its number, and an invoice paid at once has "-" in Vence. The list asks for every
+currency. A row that is not in pesos writes its own currency beside its amount, no
+screen offers a choice of currency, and a draft keeps the one it has. The status is the
+app's own pill: «Emitida» green, «Rechazada» red, «Sin respuesta» amber, «En proceso» and
+«Borrador» grey.
+
+Each invoice is a card on a phone, and wherever the table would lose a column: the name
+and the amount with its currency, then the status and the date. A phone shows the date
+filter only while it is on.
+
 ### Invoicing: Emitir, 25 December 2026
 
 Issue #3080 is the contract for the connected Emitir screens: each state of Revisar and
@@ -2832,10 +2852,8 @@ differ for the connected screen, #3080 wins. The example keeps its steps until #
 
 Revisar shows the copy that the server reviewed. Its one green button, «Emitir factura»,
 shows only when the server says the invoice can go out, and one tap issues it. No other
-screen has that button. The open invoice takes its badge, its tab and its buttons from
-the stage the server names: «Emitida» is green and «Rechazada» is red. «Todas»,
-«Borradores» and «Emitidas» always show. The other tabs show only while they hold an
-invoice.
+screen has that button. The open invoice takes its status, its tab and its buttons from
+the stage the server names.
 
 A tap on «Emitir factura» counts only after the button has shown, ready, for 600 ms.
 Until then the button is off with nothing written under it, so a tap meant for the
@@ -2857,13 +2875,13 @@ In Detalles, «Tipo de concepto» and «Tratamiento del ITBIS» sit side by side
 both fit with their widest value. Elsewhere, as on a phone, each takes a line. A choice
 then never moves them, and no control is wider than its column.
 
-`invoice-hidden-pieces.ts` lists the pieces that do nothing yet, and the connected
-screen does not draw them: «Para», «Cc» and «Mensaje» on Revisar, «Cobros»,
-«Correcciones» and «Envío» in the open invoice, the column «Por cobrar», the cards
-«Cobrado» and «Por cobrar», and the section «Programadas». The card «Facturado» hides
-with them: the three cards are one piece that comes back with payments, and until then
-the list draws no section for them. They are hidden, never deleted. A Lector reads and
-has no buttons.
+`invoice-hidden-pieces.ts` lists the pieces that the connected screen does not draw:
+«Para», «Cc» and «Mensaje» on Revisar, «Cobros», «Correcciones» and «Envío» in the open
+invoice, the column «Por cobrar», the cards «Cobrado» and «Por cobrar», the section
+«Programadas», and the choice of currency in the list and in the editor. The card
+«Facturado» hides with the other two: the three cards are one piece that comes back with
+payments, and until then the list draws no section for them. The pieces are hidden, never
+deleted. A Lector reads and has no buttons.
 
 ### Bandeja working direction, 26 October 2026
 

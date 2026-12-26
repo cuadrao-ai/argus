@@ -19,7 +19,7 @@ test("a second tap while the send is open sends once, and everything else is off
   await page.click("Emitiendo…");
   assert.equal(page.routes().filter(route => route === "issue").length, 1);
   page.server.record = sentInvoice("waiting"); send.release(page.server.record); await page.settle();
-  assert.deepEqual(page.badge(), ["En proceso", "processing"]);
+  assert.deepEqual(page.badge(), ["En proceso", "neutral"]);
   assert.ok(page.focused().includes(LINE.waiting), "the result has the focus");
 });
 
@@ -30,7 +30,7 @@ test.each(["review", "save"] as const)("an invoice already sent from another tab
   page.on(route, () => { page.server.record = sentInvoice("waiting"); return refusal(409, "invoice_already_prepared"); });
   await page.click("Siguiente"); await page.click("Siguiente");
   assert.equal(page.editorOpen(), false);
-  assert.ok(page.has(LINE.sent)); assert.deepEqual(page.badge(), ["En proceso", "processing"]);
+  assert.ok(page.has(LINE.sent)); assert.deepEqual(page.badge(), ["En proceso", "neutral"]);
   assert.equal(page.routes().includes("issue"), false);
   assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Editar borrador").length, page.buttons("Revisar").length], [0, 0, 0]);
 });
@@ -68,7 +68,7 @@ test("a change after the review shows the new copy and asks for a new tap", asyn
   page.on("issue", () => undefined);
   await page.emitir();
   assert.deepEqual(page.calls.filter(call => call.route === "issue").map(call => call.body.digest), [reviewDigest, "e".repeat(64)]);
-  assert.deepEqual(page.badge(), ["Emitida", "confirmed"]);
+  assert.deepEqual(page.badge(), ["Emitida", "approved"]);
 });
 
 test.each([["number_already_used", [LINE.notIssued, LINE.number]], ["service_unreachable", [LINE.notIssued, LINE.moment]], ["certificate_expired", [LINE.notIssued, LINE.certificate, LINE.support]]])("an invoice that did not go out for %s stays on Revisar with the reason, and Emitir sends the same review again", async (diagnostic, lines) => {
@@ -79,7 +79,7 @@ test.each([["number_already_used", [LINE.notIssued, LINE.number]], ["service_unr
   assert.ok(page.focused().includes(LINE.notIssued), "the result has the focus");
   await page.emitir();
   assert.deepEqual(page.calls.filter(call => call.route === "issue").map(call => call.body), [{ expected_version: 1, digest: reviewDigest }, { expected_version: 1, digest: reviewDigest }]);
-  assert.deepEqual(page.badge(), ["Emitida", "confirmed"]);
+  assert.deepEqual(page.badge(), ["Emitida", "approved"]);
 });
 
 test("a reason with no words of its own says where to write and keeps the reference of the answer", async () => {
@@ -102,7 +102,7 @@ test("a tap with no answer keeps «Emitiendo…» and reads only 3 s later, so a
   page.server.record = sentInvoice("sending");
   await page.pass(0.1);
   assert.deepEqual(page.routes(start).slice(0, 2), ["issue", "read"]);
-  assert.equal(page.editorOpen(), false); assert.deepEqual(page.badge(), ["En proceso", "processing"]);
+  assert.equal(page.editorOpen(), false); assert.deepEqual(page.badge(), ["En proceso", "neutral"]);
   assert.deepEqual([page.buttons("Emitir factura").length, page.has(LINE.notIssued)], [0, false]);
 });
 
@@ -126,7 +126,7 @@ test("after a send that did not go out, the open invoice says why when the edito
   await page.emitir();
   const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')];
   await page.act(async () => x.click()); await page.settle();
-  assert.deepEqual([page.editorOpen(), page.badge()], [false, ["Borrador", "draft"]]);
+  assert.deepEqual([page.editorOpen(), page.badge()], [false, ["Borrador", "neutral"]]);
   assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment)], [true, true], "the open invoice shows what the tap found, as it does after a reload");
 });
 
@@ -149,7 +149,7 @@ test("the next editor forgets a tap that got no answer: it closes to its invoice
   await page.openRow(); await page.click("Editar borrador");
   const lists = listReads(page);
   await closeX(page);
-  assert.deepEqual([page.editorOpen(), listReads(page) - lists, page.badge()], [false, 0, ["Borrador", "draft"]]);
+  assert.deepEqual([page.editorOpen(), listReads(page) - lists, page.badge()], [false, 0, ["Borrador", "neutral"]]);
 });
 
 test("a lost answer with no attempt offers Emitir again, and with a failed read only Consultar estado", async () => {
@@ -172,7 +172,7 @@ test("a lost answer with no attempt offers Emitir again, and with a failed read 
   assert.deepEqual([page.off("Consultar estado"), document.activeElement === button], [[false], true], "the person can ask again from the keyboard");
   page.on("read", () => (page.server.record = sentInvoice("waiting")));
   await page.click("Consultar estado");
-  assert.equal(page.editorOpen(), false); assert.deepEqual(page.badge(), ["En proceso", "processing"]);
+  assert.equal(page.editorOpen(), false); assert.deepEqual(page.badge(), ["En proceso", "neutral"]);
 });
 
 const REJECTION = { authority_reason: { code: "1385", message: "El RNC del comprador no es válido." } };
@@ -222,7 +222,7 @@ test("after a second send that did not go out, closing the editor of a rejected 
   const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')];
   await page.act(async () => x.click()); await page.settle();
   assert.deepEqual([page.editorOpen(), page.has("Descartar cambios"), count("save"), count("list") - lists], [false, false, 0, 1]);
-  assert.deepEqual([page.badge(), page.rowBadge()], [["Borrador", "draft"], "Borrador"]);
+  assert.deepEqual([page.badge(), page.rowBadge()], [["Borrador", "neutral"], "Borrador"]);
 });
 
 test("a lost answer never moves the tap to a version that this screen did not review", async () => {
@@ -245,7 +245,7 @@ test("a refusal that can come after the send is read like a lost answer, so Emit
   const start = page.calls.length;
   await page.emitir();
   assert.deepEqual(page.routes(start).slice(0, 2), ["issue", "read"]);
-  assert.equal(page.editorOpen(), false); assert.deepEqual(page.badge(), ["Por confirmar", "uncertain"]);
+  assert.equal(page.editorOpen(), false); assert.deepEqual(page.badge(), ["Sin respuesta", "caution"]);
   assert.equal(page.buttons("Emitir factura").length, 0);
 });
 
@@ -297,7 +297,7 @@ test("totals that the tap finds old are saved and reviewed again, and the new co
   assert.equal(page.routes().filter(route => route === "issue").length, 1, "the screen never sends the new total by itself");
   await page.emitir();
   assert.deepEqual(page.calls.filter(call => call.route === "issue").map(call => call.body.digest), [reviewDigest, "e".repeat(64)]);
-  assert.deepEqual(page.badge(), ["Emitida", "confirmed"]);
+  assert.deepEqual(page.badge(), ["Emitida", "approved"]);
 });
 
 test("Recargar datos that finds the invoice sent from another tab opens its record with the reason, and the list says its state", async () => {

@@ -7,6 +7,7 @@ import { countedSend, editableStage, type InvoiceStage, type SavedInvoice } from
 import { supportEmail } from "@/lib/support-email";
 import { primaryButtonClass, secondaryButtonClass } from "../business-ui";
 import DossierDocument from "../dossier/DossierDocument";
+import { StatusPill, type StatusChipTone } from "../foundation/StatusChip";
 import InvoiceDocument, { useInvoiceWords } from "./InvoiceDocument";
 import InvoiceUnavailableBlocks from "./InvoiceUnavailableBlocks";
 import { SupportLine } from "./InvoiceReviewStep";
@@ -15,13 +16,13 @@ import { notSentWords } from "./invoice-words";
 import styles from "./invoicing-preview.module.css";
 
 /** The tone and the word of each stage the server names. The word is for one invoice: the tabs count many and have their own. */
-const STAGES: Record<InvoiceStage, [tone: string, word: string]> = {
-  draft: ["draft", "business.invoicing_preview.state_draft"], issued: ["confirmed", "business.invoicing_preview.state_issued"], processing: ["processing", "business.invoicing.processing"],
-  rejected: ["failed", "business.invoicing_preview.fiscal_rejected"], uncertain: ["uncertain", "business.invoicing.uncertain_stage"],
+const STAGES: Record<InvoiceStage, [tone: StatusChipTone, word: string]> = {
+  draft: ["neutral", "business.invoicing_preview.state_draft"], issued: ["approved", "business.invoicing_preview.state_issued"], processing: ["neutral", "business.invoicing.processing"],
+  rejected: ["attention", "business.invoicing_preview.fiscal_rejected"], uncertain: ["caution", "business.invoicing.uncertain_stage"],
 };
 export function StageBadge({ stage }: { stage: InvoiceStage }) {
-  const { t } = useInvoiceWords();
-  return <span className={styles.badge} data-state={STAGES[stage][0]}>{t(STAGES[stage][1])}</span>;
+  const { t } = useInvoiceWords(), [tone, word] = STAGES[stage];
+  return <StatusPill tone={tone} data-stage={stage}>{t(word)}</StatusPill>;
 }
 
 export default function InvoiceRecordPanel({ record, reference, business, may, reads, notes, locked, onClose, onEdit, onReview, onDownload }: {

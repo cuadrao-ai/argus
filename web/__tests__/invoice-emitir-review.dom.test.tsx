@@ -21,7 +21,7 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   assert.deepEqual(page.calls.find(call => call.route === "issue")?.body, { expected_version: 1, digest: reviewDigest });
   assert.deepEqual(page.routes(start), ["read", "review", "issue", "list"]);
   assert.equal(page.editorOpen(), false);
-  assert.equal(page.title(), "E320000000001"); assert.deepEqual(page.badge(), ["Emitida", "confirmed"]);
+  assert.equal(page.title(), "E320000000001"); assert.deepEqual(page.badge(), ["Emitida", "approved"]);
   assert.deepEqual([page.focused(), document.activeElement?.getAttribute("role")], ["Emitida", "status"], "the result has the focus, and a screen reader says it");
   assert.deepEqual(["XML oficial", "PDF oficial", "Emitir factura", "Editar", "Editar borrador", "Consultar estado"].map(text => page.buttons(text).length), [1, 1, 0, 0, 0, 0]);
 });
@@ -293,5 +293,5 @@ test("the words are in English too", async () => {
   assert.equal(page.heading(), "Your invoice is ready");
   for (const text of ["Take one last look. When you issue it, we send it to the DGII and you can no longer change it.", "01 · Operating income (non-financial)"]) assert.ok(page.has(text), `Review shows "${text}"`);
   await page.emitir("Issue invoice");
-  assert.deepEqual(page.badge(), ["Issued", "confirmed"]);
+  assert.deepEqual(page.badge(), ["Issued", "approved"]);
 });

@@ -18,8 +18,8 @@ beforeAll(() => {
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-async function mount(screen: () => Promise<ReactNode>, records?: object) {
-  (window as unknown as { happyDOM: { setWindowSize: (size: { width: number; height: number }) => void } }).happyDOM.setWindowSize({ width: 1440, height: 900 });
+async function mount(screen: () => Promise<ReactNode>, records?: object, width = 1440) {
+  (window as unknown as { happyDOM: { setWindowSize: (size: { width: number; height: number }) => void } }).happyDOM.setWindowSize({ width, height: 900 });
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
@@ -68,6 +68,14 @@ test("an invoice shows in the purchase document viewer, in the editor and in the
     await page.click("M-002");
     await page.click("Vista del cliente");
     assert.deepEqual(shown(), { surface: purchase, invoices: 1, outside: 1 }, "the customer view");
+  } finally { await page.unmount(); }
+});
+
+test.each([[390, "Facturación"], [1440, undefined]])("at %d px the example has one button to create, beside the name of the page only on a phone", async (width, beside) => {
+  const page = await mount(async () => { const InvoicingPreview = await sample(); return <InvoicingPreview currency="DOP" />; }, undefined, width);
+  try {
+    const create = [...document.querySelectorAll("button")].filter(button => button.textContent === "Crear factura");
+    assert.deepEqual([create.length, create[0]?.parentElement?.querySelector("h2")?.textContent], [1, beside]);
   } finally { await page.unmount(); }
 });
 
@@ -142,7 +150,7 @@ test("Facturación opens in the currency Registros opens in, the workspace answe
   } finally { await page.unmount(); }
 });
 
-test("the connected invoice list asks the server for one currency and shows only its answer", async () => {
+test("the connected invoice list has the Registros date pill, asks for every currency and offers none", async () => {
   const asked: InvoiceQuery[] = [];
   const previousGrant = getChosenGrant();
   setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v2");
@@ -160,19 +168,10 @@ test("the connected invoice list asks the server for one currency and shows only
     await page.act(async () => {});
     const here = '[data-testid="connected-invoicing-workspace"]';
     const workspace = document.querySelector(here)!;
-    const pill = () => currencyPill(here);
     assert.ok(datePill(here)?.outerHTML === datePill("#registros")?.outerHTML, "the same date pill as Registros");
     assert.equal(workspace.querySelectorAll("svg.lucide-calendar-days").length, 1, "one date pill");
-    assert.ok(pill()?.outerHTML === currencyPill("#registros")?.outerHTML, "the same currency pill as Registros");
-    assert.deepEqual(asked.map(query => query.currency), ["DOP"], "the first list is asked in one currency");
+    assert.deepEqual([asked.map(query => query.currency), currencyPill(here) === null], [[undefined], true]);
     assert.ok(workspace.querySelector('[data-testid="invoice-results-summary"]') === null, "the cards wait for payments");
-
-    await page.press(pill(), "Moneda");
-    assert.deepEqual(currencyChoices(here).map(choice => choice.textContent), ["DOP", "USD", "EUR"], "no choice of every currency");
-    await page.click("USD", workspace.querySelector('[role="dialog"][aria-label="Moneda"]')!);
-    await page.act(async () => {});
-    assert.deepEqual([asked.at(-1)?.currency, asked.at(-1)?.page], ["USD", 1]);
-    assert.equal(pill()?.getAttribute("aria-label"), "Moneda: USD");
   } finally { await page.unmount(); setChosenGrant(previousGrant); removeSessionStored("cuadrao:invoice_commands:v2"); }
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type SyntheticEvent } from "react";
 
-const focusLost = () => !document.activeElement || document.activeElement === document.body;
+export const focusLost = () => !document.activeElement || document.activeElement === document.body;
 const placeOf = (row: Element) => [...row.parentElement!.children].indexOf(row);
 const buttonOf = (row: HTMLElement) => row instanceof HTMLButtonElement ? row : row.querySelector("button");
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
-import { invoiceScope, sentInvoice } from "./fixtures/business-invoice-fixture";
+import { another, invoiceScope, sentInvoice } from "./fixtures/business-invoice-fixture";
 import { EDITOR, LINE, READER, heardAs, held, registerEmitirPage, lost, mount, onRevisar, refusal, type Route } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
@@ -65,7 +65,7 @@ test("an open invoice in process is read on its schedule, then asked only by the
   assert.equal(lists, 1, "reads that find the same stage read no list");
   page.server.record = sentInvoice("accepted");
   await page.click("Consultar estado");
-  assert.deepEqual(page.badge(), ["Emitida", "confirmed"]);
+  assert.deepEqual(page.badge(), ["Emitida", "approved"]);
   assert.equal(page.routes().filter(route => route === "list").length, lists + 1);
   assert.deepEqual([page.buttons("Consultar estado").length, page.buttons("PDF oficial").length], [0, 1]);
 });
@@ -84,8 +84,7 @@ test("a row that opens in another stage than the list says reads the list once, 
   page.server.record = sentInvoice("waiting");
   await page.openRow();
   assert.deepEqual([page.badge()?.[0], page.rowBadge(), lists()], ["En proceso", "En proceso", 2]);
-  page.on("list", () => ({ items: [], total: 0, page: 1, page_size: 25, stage_counts: { [page.server.record!.stage]: 1 }, summaries: [], query_version: "synthetic" }));
-  await page.act(async () => document.querySelector<HTMLButtonElement>('[role="tab"]:nth-of-type(2)')!.click()); await page.settle();
+  await page.tab("Borradores");
   assert.deepEqual([page.rowBadge(), lists()], [null, 3], "the tab «Borradores» has no row for an invoice in process");
   for (const seconds of [5, 5, 10]) await page.pass(seconds);
   assert.equal(lists(), 3, "reads that find the same stage read no list");
@@ -121,7 +120,7 @@ test("a rejected invoice that the person corrected shows what is saved now, with
   const corrected: SavedInvoice = { ...saved, version: 2, data: { ...saved.data, items: [{ ...saved.data.items[0], price }], notes: "Precio corregido" }, amounts: { subtotal: price, discount: "0.00", tax: "360.00", total: "2360.00" }, line_amounts: [{ id: "line-1", net: price, total: "2360.00" }] };
   const page = await mount({ record: corrected });
   await page.openRow();
-  assert.deepEqual(page.badge(), ["Rechazada", "failed"]); assert.equal(page.title(), "E320000000001");
+  assert.deepEqual(page.badge(), ["Rechazada", "attention"]); assert.equal(page.title(), "E320000000001");
   for (const text of ["Comercial Sintética SRL", "1 × 2,000.00", "RD$ 2,360.00", "Precio corregido"]) assert.ok(page.documentText().includes(text), `the document shows «${text}»`);
   assert.equal(page.documentText().includes("1,770.00"), false, "the total of the rejected copy is not beside the corrected lines");
   assert.ok(document.querySelector("tbody tr")?.textContent?.includes("2,360.00"), "the list has the same total");
@@ -140,7 +139,7 @@ test("an invoice that may be at the DGII never offers Editar or Emitir, and says
   assert.deepEqual([...document.querySelectorAll('[data-testid="side-drawer"] button:not([aria-label])')].map(button => button.textContent), ["Consultar estado"]);
   page.on("reconcile", lost);
   await page.click("Consultar estado");
-  assert.ok(page.has("No pudimos actualizar.")); assert.deepEqual(page.badge(), ["Por confirmar", "uncertain"]);
+  assert.ok(page.has("No pudimos actualizar.")); assert.deepEqual(page.badge(), ["Sin respuesta", "caution"]);
 });
 
 test("«Consultar estado» is off while it asks, and when nothing changed it comes back and the state is said again", async () => {
@@ -163,13 +162,13 @@ test("«Consultar estado» is off while it asks, and when nothing changed it com
   heard.disconnect();
   assert.deepEqual([page.off("Consultar estado"), state.querySelectorAll("svg").length, document.activeElement === button], [[false], 0, true]);
   assert.deepEqual(said, [LINE.waiting], "a screen reader hears the state again");
-  assert.deepEqual(page.badge(), ["En proceso", "processing"]);
+  assert.deepEqual(page.badge(), ["En proceso", "neutral"]);
 });
 
 test("a new state is heard: the badge of the open invoice is a status, and it takes the focus when the lines that held it go", async () => {
   const page = await mount({ record: sentInvoice("waiting") });
   await page.openRow();
-  const badge = () => document.querySelector('[data-testid="side-drawer"] [role="status"] [data-state]')?.textContent ?? null;
+  const badge = () => document.querySelector('[data-testid="side-drawer"] [role="status"] [data-stage]')?.textContent ?? null;
   assert.deepEqual([badge(), page.focused()], ["En proceso", LINE.waiting]);
   page.server.record = sentInvoice("accepted");
   await page.pass(5);
@@ -182,7 +181,7 @@ test("an invoice that may be at the DGII and that a read finds as a draft says t
   const count = (route: string) => page.routes().filter(name => name === route).length, lists = count("list");
   page.server.record = sentInvoice("not_sent", { diagnostic: "service_unreachable" });
   await page.pass(5);
-  assert.deepEqual(page.badge(), ["Borrador", "draft"]);
+  assert.deepEqual(page.badge(), ["Borrador", "neutral"]);
   assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment), page.has(LINE.unknown)], [true, true, false]);
   assert.ok(page.focused().includes(LINE.notIssued), "the new state has the focus");
   const reads = count("reconcile");
@@ -203,7 +202,7 @@ test("an answer that comes while the person is on a button leaves the focus ther
 test("an issued invoice with no files yet asks by itself, then offers Consultar estado, and the files take its place when they come", async () => {
   const page = await mount({ record: sentInvoice("accepted", { artifacts_ready: false }) });
   await page.openRow();
-  assert.deepEqual(page.badge(), ["Emitida", "confirmed"]); assert.ok(page.has(LINE.files));
+  assert.deepEqual(page.badge(), ["Emitida", "approved"]); assert.ok(page.has(LINE.files));
   assert.deepEqual([page.buttons("Consultar estado").length, page.buttons("PDF oficial").length], [0, 0]);
   for (const seconds of [5, 5, 10, 20, 45]) await page.pass(seconds);
   assert.ok(page.has(LINE.files));
@@ -236,11 +235,8 @@ test("XML and PDF tapped one after the other both arrive, each named after the n
 });
 
 async function twoIssued() {
-  const first = sentInvoice("accepted"), second = { ...sentInvoice("accepted", { number: "E320000000002" }), id: "10000000-0000-4000-8000-000000000009" };
-  const page = await mount({ record: first, permissions: EDITOR });
-  page.on("list", () => ({ items: [first, second], total: 2, page: 1, page_size: 25, stage_counts: { issued: 2 }, summaries: [], query_version: "synthetic" }));
-  page.on("read", (_, __, path) => path.endsWith(second.id) ? second : first);
-  await page.act(async () => document.querySelectorAll<HTMLButtonElement>('[role="tab"]')[2].click()); await page.settle();
+  const second = another(sentInvoice("accepted", { number: "E320000000002" }), 9);
+  const page = await mount({ record: sentInvoice("accepted"), others: [second], permissions: EDITOR });
   const row = (index: number) => page.act(async () => document.querySelectorAll<HTMLButtonElement>("tbody tr td:first-child button")[index].click());
   const cuts = () => page.calls.filter(call => call.route === "file").map(call => call.cut());
   return { page, second, row, open: async (index: number) => { await row(index); await page.settle(); }, cuts };

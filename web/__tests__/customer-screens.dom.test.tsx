@@ -210,7 +210,7 @@ for (const screen of SCREENS) {
     assert.equal(document.activeElement?.getAttribute("role"), "tabpanel");
   });
   test(`${screen}: on a phone the button to add stands beside the title, once`, async () => {
-    const page = await mount(screen, { width: 390 });
+    await mount(screen, { width: 390 });
     const title = [...document.querySelectorAll("h2")].find(node => node.textContent === "Facturación");
     assert.equal(title?.parentElement?.textContent, "FacturaciónAgregar cliente");
     assert.equal([...document.querySelectorAll("button")].filter(node => node.textContent?.trim() === "Agregar cliente").length, 1);

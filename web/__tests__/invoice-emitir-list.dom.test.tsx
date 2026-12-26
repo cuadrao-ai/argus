@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import type { SendState } from "@/lib/business-invoices-api";
-import { sentInvoice } from "./fixtures/business-invoice-fixture";
-import { READER, teardownWith, registerEmitirPage, mount, readableAmounts } from "./fixtures/invoice-emitir-page";
+import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
+import { another, sentInvoice } from "./fixtures/business-invoice-fixture";
+import { READER, held, teardownWith, registerEmitirPage, mount, readableAmounts } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -16,19 +16,144 @@ test("hiding amounts hides every amount of an invoice: in the list, in the open 
   assert.deepEqual(readableAmounts(), [], "Revisar");
 });
 
-test.each<[SendState | null, string, string]>([[null, "Borrador", "draft"], ["sending", "En proceso", "processing"], ["waiting", "En proceso", "processing"], ["unknown", "Por confirmar", "uncertain"], ["accepted", "Emitida", "confirmed"], ["accepted_conditional", "Emitida", "confirmed"], ["rejected", "Rechazada", "failed"], ["not_sent", "Borrador", "draft"]])("an invoice whose send is %s says %s in the list and when it is open", async (state, word, tone) => {
+test.each<[SendState | null, string, string]>([[null, "Borrador", "neutral"], ["sending", "En proceso", "neutral"], ["waiting", "En proceso", "neutral"], ["unknown", "Sin respuesta", "caution"], ["accepted", "Emitida", "approved"], ["accepted_conditional", "Emitida", "approved"], ["rejected", "Rechazada", "attention"], ["not_sent", "Borrador", "neutral"]])("an invoice whose send is %s says %s in the list and when it is open", async (state, word, tone) => {
   const page = await mount({ record: sentInvoice(state), permissions: READER });
   assert.equal(page.rowBadge(), word);
   await page.openRow();
   assert.deepEqual(page.badge(), [word, tone]);
 });
 
-test("the list shows the three tabs that always show, the others only while they hold an invoice, and no column Por cobrar", async () => {
-  await mount({ record: sentInvoice("waiting") });
-  const tabs = () => [...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent);
-  assert.deepEqual(tabs(), ["Todas", "Borradores0", "Emitidas0", "En proceso1"]);
-  assert.deepEqual([...document.querySelectorAll("thead th")].map(cell => cell.textContent), ["Factura", "Cliente", "Fecha de emisión", "Vencimiento", "Moneda", "Total", "Estado"]);
-  assert.equal(document.querySelectorAll("tbody tr:first-child td").length, 7);
+const EACH_STATE = () => ({ record: sentInvoice("waiting"), others: [another(sentInvoice("rejected"), 2), another(sentInvoice("unknown"), 3), another(sentInvoice(), 4), another(sentInvoice("accepted"), 5), another(sentInvoice("accepted_conditional"), 6)] });
+const words = () => [...document.querySelectorAll("tbody tr td:last-child")].map(cell => cell.textContent);
+
+test("four tabs, and each holds what its name says: «En proceso» is a word on its row and never a tab", async () => {
+  const page = await mount(EACH_STATE());
+  assert.deepEqual(page.tabs(), ["Todas", "Por resolver 2", "Borradores 1", "Emitidas 2"]);
+  assert.deepEqual(words(), ["En proceso", "Rechazada", "Sin respuesta", "Borrador", "Emitida", "Emitida"]);
+  for (const [tab, held] of [["Por resolver", ["Rechazada", "Sin respuesta"]], ["Borradores", ["Borrador"]], ["Emitidas", ["Emitida", "Emitida"]]] as const) {
+    await page.tab(tab);
+    assert.deepEqual([page.chosenTab()?.startsWith(tab), words()], [true, [...held]]);
+    assert.deepEqual(page.tabs(), ["Todas", "Por resolver 2", "Borradores 1", "Emitidas 2"], "the counts are for every tab");
+  }
+});
+
+test("«Por resolver» shows only while it holds an invoice, and «Borradores» and «Emitidas» always", async () => {
+  const page = await mount({ record: sentInvoice("waiting") });
+  assert.deepEqual(page.tabs(), ["Todas", "Borradores 0", "Emitidas 0"]);
+});
+
+test("when the last one to resolve is solved its tab leaves, and the list goes back to «Todas» with the invoice still open", async () => {
+  const page = await mount({ record: sentInvoice("unknown"), others: [another(sentInvoice(), 2)] });
+  await page.tab("Por resolver");
+  assert.deepEqual([page.chosenTab(), words()], ["Por resolver 1", ["Sin respuesta"]]);
+  await page.openRow();
+  page.server.record = sentInvoice("accepted");
+  await page.pass(5);
+  assert.deepEqual([page.tabs(), page.chosenTab(), words()], [["Todas", "Borradores 1", "Emitidas 1"], "Todas", ["Emitida", "Borrador"]]);
+  assert.equal(page.badge()?.[0], "Emitida");
+});
+
+test("a tab that leaves while it has the keyboard gives it to «Todas»", async () => {
+  const page = await mount({ record: sentInvoice("unknown") });
+  page.server.record = sentInvoice("accepted");
+  await page.tab("Por resolver");
+  assert.deepEqual([page.chosenTab(), page.focused()], ["Todas", "Todas"]);
+});
+
+test("the counts are for the dates: another tab or a search keeps them, and other dates wait for the server", async () => {
+  const page = await mount(EACH_STATE()), counted = ["Todas", "Por resolver 2", "Borradores 1", "Emitidas 2"];
+  page.on("list", () => held().answer);
+  await page.tab("Emitidas"); assert.deepEqual(page.tabs(), counted);
+  await page.fill('input[type="search"]', "Taller"); assert.deepEqual(page.tabs(), counted);
+  await page.click("Todas las fechas"); await page.click("Este mes"); await page.click("Confirmar período");
+  assert.deepEqual(page.tabs(), ["Todas", "Por resolver -", "Borradores -", "Emitidas -"]);
+});
+
+const credit = (data = sentInvoice().data) => ({ ...data, payment_type: "credit" as const, due_on: "2027-01-21" });
+
+test("a row says the number, the customer, its day, when it is due, the total and the status", async () => {
+  const page = await mount({ record: sentInvoice("accepted"), others: [another(sentInvoice("accepted", { number: "E310000006000" }), 2, credit()), another(sentInvoice(), 3), another(sentInvoice(), 4, { payment_type: null, customer_input: { ...sentInvoice().data.customer_input, name: "" } })] });
+  assert.deepEqual([...document.querySelectorAll("thead th")].map(cell => cell.textContent), ["Factura", "Cliente", "Fecha", "Vence", "Total (RD$)", "Estado"]);
+  assert.deepEqual(page.table(), [
+    ["E320000000001", "Taller sintético", "25 Dic 2026", "-", "1,770.00", "Emitida"],
+    ["E310000006000", "Taller sintético", "25 Dic 2026", "21 Ene 2027", "1,770.00", "Emitida"],
+    ["-", "Taller sintético", "25 Dic 2026", "-", "1,770.00", "Borrador"],
+    ["-", "-", "25 Dic 2026", "-", "1,770.00", "Borrador"],
+  ]);
+  assert.deepEqual([...document.querySelectorAll("tbody button")].map(row => row.getAttribute("aria-label")), [null, null, "Borrador · 27 Oct 2026", "Borrador · 27 Oct 2026"], "a draft has no number, so its row has a name");
+});
+
+test("the list asks for every currency, no screen offers one, and a draft keeps its own", async () => {
+  const pickers = () => document.querySelectorAll('button[aria-label^="Moneda"]').length;
+  const page = await mount({ record: another(sentInvoice(), 1, { currency: "USD" }), others: [another(sentInvoice(), 2, { currency: "EUR" }), another(sentInvoice(), 3)] });
+  assert.equal("currency" in page.calls[0].query, false);
+  assert.deepEqual(page.table().map(row => row[4]), ["US$ 1,770.00", "€ 1,770.00", "1,770.00"], "a row that is not in pesos writes its currency");
+  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
+  assert.equal(document.querySelector('[data-testid="invoice-editor"] fieldset[data-expanded="true"] strong')?.textContent, "US$ 1,770.00");
+  assert.equal(pickers(), 0);
+  await page.click("Guardar borrador");
+  assert.equal((page.calls.find(call => call.method === "PUT")?.body as { data: SavedInvoice["data"] }).data.currency, "USD");
+});
+
+test("on a phone the button to create is beside the name of the page, and a card says its amount with the currency", async () => {
+  const page = await mount({ width: 390, record: sentInvoice("accepted"), others: [another(sentInvoice(), 2, { ...credit(), currency: "USD" })] });
+  const create = page.buttons("Crear factura");
+  assert.equal(create.length, 1);
+  assert.equal(create[0].parentElement?.querySelector("h2")?.textContent, "Facturación");
+  assert.deepEqual(page.cards(), [["Taller sintético", "RD$ 1,770.00", "Emitida", "25 Dic 2026"], ["Taller sintético", "US$ 1,770.00", "Borrador", "25 Dic 2026"]]);
+});
+
+test("on a computer the button to create is at the end of the toolbar, before the options", async () => {
+  const page = await mount();
+  const create = page.buttons("Crear factura");
+  assert.equal(create.length, 1);
+  assert.equal(create[0].nextElementSibling?.getAttribute("aria-label"), "Opciones de vista");
+});
+
+test.each([1440, 390])("at %d px a Lector reads the list and has no button to create", async width => {
+  const page = await mount({ width, permissions: READER });
+  assert.deepEqual([page.buttons("Crear factura").length, document.querySelectorAll("tbody tr").length], [0, 1]);
+});
+
+test("a Business with no invoices has one button to create, in the message, and no line that counts nothing", async () => {
+  const page = await mount({ record: null });
+  assert.deepEqual([page.buttons("Crear factura").length, page.has("Crea tu primera factura"), page.has("0–0 de 0 facturas")], [1, true, false]);
+  await page.tab("Borradores");
+  assert.deepEqual([page.has("No hay facturas con estos filtros"), page.has("0–0 de 0 facturas")], [true, true], "a tab with nothing says so");
+});
+
+test("a phone shows the dates only while they filter, so no filter is out of sight", async () => {
+  const phone = () => page.act(async () => page.resize(390)), dates = () => document.querySelector("button > svg.lucide-calendar-days")?.parentElement?.textContent ?? null;
+  const page = await mount();
+  assert.equal(dates(), "Todas las fechas");
+  await phone();
+  assert.equal(dates(), null);
+  await page.act(async () => page.resize(1440));
+  await page.click("Todas las fechas"); await page.click("Este mes"); await page.click("Confirmar período");
+  await phone();
+  assert.equal(dates(), "Este mes");
+});
+
+test("closing an invoice gives the keyboard back to its row", async () => {
+  const page = await mount({ others: [another(sentInvoice("accepted"), 2)] });
+  const row = [...document.querySelectorAll<HTMLButtonElement>("tbody tr td:first-child button")][1];
+  await page.act(async () => { row.focus(); row.click(); }); await page.settle();
+  assert.equal(page.title(), "E320000000001");
+  await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')!.click()); await page.settle();
+  assert.ok(document.activeElement === row, "the focus is on the row that was open");
+});
+
+test("a real invoice shows only the amounts of the server, also when its lines add up to something else", async () => {
+  const page = await mount({ record: { ...sentInvoice(), amounts: { subtotal: "10.00", discount: "1.00", tax: "2.00", total: "11.00" }, line_amounts: [{ id: "line-1", net: "9.00", total: "11.00" }] } });
+  const added = ["1,770.00", "270.00"], shows = (place: string, text: string, amounts: string[]) => {
+    for (const amount of amounts) assert.ok(text.includes(amount), `${place} shows ${amount}`);
+    for (const sum of added) assert.equal(text.includes(sum), false, `${place} never adds up ${sum}`);
+  };
+  shows("the list", page.table()[0].join(" "), ["11.00"]);
+  await page.openRow();
+  shows("the open invoice", page.documentText(), ["RD$ 9.00", "RD$ 10.00", "RD$ -1.00", "RD$ 2.00", "RD$ 11.00"]);
+  await page.click("Editar borrador"); await page.click("Siguiente");
+  shows("Detalles", document.querySelector('[data-testid="invoice-editor"]')?.textContent ?? "", ["RD$ 11.00"]);
 });
 
 test.each([1, 2, 3])("with sums in %i currencies the list has no card and no section for one, and never Programadas", async count => {

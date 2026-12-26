@@ -5,7 +5,7 @@ import type { BusinessContextValue } from "@/components/business-app/BusinessWor
 import type { BusinessPermission } from "@/lib/business-api";
 import type { SavedCustomer, SavedInvoice } from "@/lib/business-invoices-api";
 import type { Clock } from "@/components/business-app/invoicing/use-invoice-reads";
-import { invoiceScope, reviewDigest, savedCustomer, sentInvoice, serverCopy } from "./business-invoice-fixture";
+import { invoicePage, invoiceScope, reviewDigest, savedCustomer, sentInvoice, serverCopy } from "./business-invoice-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { removeSessionStored } from "@/lib/browser-storage";
 import { supportEmail } from "@/lib/support-email";
@@ -47,7 +47,9 @@ export function movedClock() {
   return { clock, pass };
 }
 
-export async function mount(options: { record?: SavedInvoice | null; permissions?: BusinessPermission[]; entry?: boolean; language?: "es-419" | "en"; billed?: [currency: string, sum: string][] } = {}) {
+export async function mount(options: { record?: SavedInvoice | null; others?: SavedInvoice[]; permissions?: BusinessPermission[]; entry?: boolean; language?: "es-419" | "en"; width?: number; billed?: [currency: string, sum: string][] } = {}) {
+  const resize = (width: number) => (window as unknown as { happyDOM: { setWindowSize: (size: { width: number; height: number }) => void } }).happyDOM.setWindowSize({ width, height: 900 });
+  resize(options.width ?? 1440);
   const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
@@ -65,13 +67,13 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
   const previousFetch = globalThis.fetch, previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH, previousGrant = getChosenGrant();
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v2");
   const server = { record: options.record === undefined ? sentInvoice() : options.record };
-  const calls: { route: Route; method: string; body: Record<string, unknown>; cut: () => boolean }[] = [], script: Partial<Record<Route, Handler>> = {};
-  const stageCounts = () => server.record ? { [server.record.stage]: 1 } : {};
-  const own: Record<Route, (body: Record<string, never>, path: string) => unknown> = {
-    list: () => ({ items: server.record ? [server.record] : [], total: server.record ? 1 : 0, page: 1, page_size: 25, stage_counts: stageCounts(), summaries: (options.billed ?? []).map(([currency, billed]) => ({ currency, billed, collected: null, outstanding: null })), query_version: "synthetic" }),
+  const saved = () => [...(server.record ? [server.record] : []), ...options.others ?? []];
+  const calls: { route: Route; method: string; query: Record<string, string>; body: Record<string, unknown>; cut: () => boolean }[] = [], script: Partial<Record<Route, Handler>> = {};
+  const own: Record<Route, (body: Record<string, never>, path: string, query: Record<string, string>) => unknown> = {
+    list: (_, __, query) => ({ ...invoicePage(saved(), query.stage), summaries: (options.billed ?? []).map(([currency, billed]) => ({ currency, billed, collected: null, outstanding: null })) }),
     customers: () => ({ items: [savedCustomer()], total: 1, page: 1, page_size: 25 }),
     customer: body => ({ ...savedCustomer(), id: "60000000-0000-4000-8000-000000000006", data: (body as unknown as { data: SavedCustomer["data"] }).data }),
-    read: () => server.record ?? refusal(404, "business_record_not_found"),
+    read: (_, path) => saved().find(record => path.endsWith(record.id)) ?? refusal(404, "business_record_not_found"),
     reconcile: () => server.record ?? refusal(404, "business_record_not_found"),
     save: body => (server.record = { ...sentInvoice(), data: (body as unknown as { data: SavedInvoice["data"] }).data, version: (server.record?.version ?? 0) + 1 }),
     review: () => ({ digest: reviewDigest, representation: serverCopy() }),
@@ -80,11 +82,11 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
     file: (_, path) => new Response("synthetic", { headers: { "Content-Type": path.endsWith("/pdf") ? "application/pdf" : "application/xml" } }),
   };
   globalThis.fetch = async (input, init) => {
-    const url = new URL(String(input)), method = init?.method ?? "GET", route = routeOf(method, url.pathname), body = init?.body ? JSON.parse(String(init.body)) : {};
+    const url = new URL(String(input)), method = init?.method ?? "GET", route = routeOf(method, url.pathname), query = Object.fromEntries(url.searchParams), body = init?.body ? JSON.parse(String(init.body)) : {};
     if (!route) return new Response(null, { status: 404 });
     if (calls.length >= CALLS_OF_A_LOOP) throw new Error("the stand-in stopped answering");
-    const count = calls.filter(call => call.route === route).length; calls.push({ route, method, body, cut: () => init?.signal?.aborted === true });
-    const scripted = await script[route]?.(body, count, url.pathname), answer = scripted === undefined ? own[route](body, url.pathname) : scripted;
+    const count = calls.filter(call => call.route === route).length; calls.push({ route, method, query, body, cut: () => init?.signal?.aborted === true });
+    const scripted = await script[route]?.(body, count, url.pathname), answer = scripted === undefined ? own[route](body, url.pathname, query) : scripted;
     return answer instanceof Response ? answer : Response.json(answer, { status: route === "issue" ? 202 : 200, headers: { "X-Request-Id": "synthetic-answer-0001" } });
   };
   const source = createFixtureBusinessDataSource(), reloads = { count: 0 }, opened: unknown[] = [];
@@ -111,7 +113,7 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
   const panel = () => document.querySelector('[data-testid="side-drawer"]');
   const pass = async (seconds: number) => { await act(async () => { if (time) time.pass(seconds); else await new Promise(resolve => setTimeout(resolve, seconds * 1000)); }); await settle(); };
   return {
-    act, settle, click, press, release, fill, buttons, server, calls, reloads, opened, files, pass,
+    act, settle, click, press, release, fill, buttons, server, calls, reloads, opened, files, pass, resize,
     leave: () => act(async () => root.unmount()),
     off: (text: string) => buttons(text).map(button => button.disabled || button.getAttribute("aria-disabled") === "true"),
     emitir: async (text = "Emitir factura") => { await pass(0.6); await click(text); },
@@ -120,9 +122,17 @@ export async function mount(options: { record?: SavedInvoice | null; permissions
     has: (text: string) => document.body.textContent?.includes(text) === true,
     openRow: async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button"); assert.ok(link, "missing invoice row"); await act(async () => link.click()); await settle(); },
     title: () => panel()?.querySelector("h2")?.textContent ?? null,
-    badge: () => { const badge = panel()?.querySelector("[data-state]"); return badge ? [badge.textContent, badge.getAttribute("data-state")] : null; },
+    /** The status of the open invoice: its word and its tone. */
+    badge: () => { const pill = panel()?.querySelector("[data-stage]"); return pill ? [pill.textContent, pill.classList.item(pill.classList.length - 1)] : null; },
     green: () => [...(panel()?.querySelectorAll("button") ?? [])].filter(button => button.className.includes(primaryButtonClass)).map(button => button.textContent?.trim()),
-    rowBadge: () => document.querySelector("tbody tr td:last-child [data-state]")?.textContent ?? null,
+    rowBadge: () => document.querySelector("tbody tr td:last-child [data-stage]")?.textContent ?? null,
+    tabs: () => [...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent),
+    chosenTab: () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? null,
+    tab: async (name: string) => { const tab = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(node => node.textContent?.startsWith(name)); assert.ok(tab, `missing tab ${name}`); await act(async () => { tab.focus(); tab.click(); }); await settle(); },
+    /** The text of every cell, row by row. */
+    table: () => [...document.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent)),
+    /** The text of every line of a phone's cards, card by card. */
+    cards: () => [...document.querySelectorAll("button[data-row]")].map(card => [...card.children].map(part => part.textContent)),
     heading: () => document.querySelector('[data-testid="invoice-editor"] h3')?.textContent ?? null,
     editorOpen: () => document.querySelector('[data-testid="invoice-editor"]') !== null,
     documentText: () => document.querySelector('[data-testid="invoice-customer-document"]')?.textContent ?? "",

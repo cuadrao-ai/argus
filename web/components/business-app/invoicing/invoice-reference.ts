@@ -7,6 +7,10 @@ export function draftReference(record: Pick<ListedInvoice, "created_at">, t: TFu
   if (Number.isNaN(instant.getTime())) return t("business.invoicing.draft_reference_undated");
   return t("business.invoicing.draft_reference", { date: formatDate(instant, locale, { day: "numeric", month: "short", year: "numeric" }) });
 }
+/** The number of an invoice that went out; a draft has none. */
+export function invoiceNumber(record: Pick<ListedInvoice, "stage" | "operation" | "issuance">): string | null {
+  return (countedSend(record)?.number ?? record.operation?.number) || null;
+}
 export function invoiceReference(record: Pick<ListedInvoice, "stage" | "operation" | "issuance" | "created_at">, t: TFunction, locale: string): string {
-  return (countedSend(record)?.number ?? record.operation?.number) || draftReference(record, t, locale);
+  return invoiceNumber(record) ?? draftReference(record, t, locale);
 }

@@ -12,7 +12,7 @@
 .search input { background:transparent; width:100%; min-width:0; outline:none; font-size:16px; }
 .search svg { flex-shrink:0; }
 .search:focus-within { outline:2px solid var(--cuadrao-green); outline-offset:2px; }
-.toolbarEnd { margin-left:auto; }
+.toolbarEnd { display:flex; gap:8px; margin-left:auto; }
 .option { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:44px; padding:8px 12px; border-radius:8px; text-align:left; font-size:15px; }
 .option:hover { background:color-mix(in srgb,var(--fg) 6%,transparent); }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
