@@ -178,9 +178,10 @@ The sender works with held files in the same WhatsApp settings panel
   count, the file still lands, and the Business count does not go over. An
   unread file starts one read in the Business.
 
-A held file that nobody assigns is erased, objects included, `PURGE_AFTER`
-after it became held. `PURGE_AFTER` is seven days, in
-`src/argus/domain/business/contracts/deletion.py`.
+A held file that nobody assigns is erased, objects included, `HELD_FILE_WAIT`
+after it became held. `HELD_FILE_WAIT` is 30 days, in
+`src/argus/domain/ingestion/whatsapp/held.py`. It is separate from
+`PURGE_AFTER`, the wait of a deleted document.
 
 After the person unlinks, their held files stay until they assign them or the
 files expire, and the panel stays while any file waits. A read that already

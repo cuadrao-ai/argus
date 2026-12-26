@@ -1858,7 +1858,7 @@ The existing account-deletion source step erases the owner's objects before
 auth deletion; the new rows then cascade. No new deletion step is introduced.
 
 The partial `(held_at, id)` index selects live rows for the daily expiry inside
-the worker's purge pass. `PURGE_AFTER` remains the only retention age.
+the worker's purge pass. `HELD_FILE_WAIT` is the only retention age.
 
 The bell's notice for these files keeps one read mark per person (migration
 `20261130071407_whatsapp_held_notice_reads.sql`). `whatsapp_held_notice_reads`
@@ -3207,11 +3207,12 @@ Deleting the invitation or the Business cascades its rows.
 The same ledger also reserves personal invitation mail. Business rows retain
 their original keys and behavior; personal rows have null Business keys, a
 `personal_sender_id` and normalized `personal_recipient_email` until erasure.
-The rolling daily limits are 10 per sender, 5 per address across senders, and
-50 total, configured independently of Business limits. One lock fences the
-personal counts and reservation before delivery. Erasure clears a deleted
-account's sender id and matching recipient address during the data step and
-again at Auth deletion; anonymous reservations preserve the total daily count.
+`PersonalInviteSendLimits` holds the rolling daily limits: per sender, per
+address across senders, and in total. They are apart from the Business limits.
+One lock fences the personal counts and reservation before delivery. Erasure
+clears a deleted account's sender id and matching recipient address during the
+data step and again at Auth deletion; anonymous reservations preserve the total
+daily count.
 The existing private grants and row security are unchanged. A personal
 reservation clears the sender and address of older personal rows without
 restoring their command identity. `personal_command_key` is unique and opaque,

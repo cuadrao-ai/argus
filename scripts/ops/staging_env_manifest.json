@@ -29,38 +29,6 @@
           }
         },
         {
-          "name": "CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT",
-          "kind": "plain",
-          "value": "50",
-          "production": {
-            "value": "50"
-          }
-        },
-        {
-          "name": "CUADRAO_PERSONAL_INVITE_SENDS_PER_ADDRESS_DAY",
-          "kind": "plain",
-          "value": "5",
-          "production": {
-            "value": "5"
-          }
-        },
-        {
-          "name": "CUADRAO_PERSONAL_INVITE_SENDS_PER_DAY",
-          "kind": "plain",
-          "value": "50",
-          "production": {
-            "value": "50"
-          }
-        },
-        {
-          "name": "CUADRAO_PERSONAL_INVITE_SENDS_PER_SENDER_DAY",
-          "kind": "plain",
-          "value": "10",
-          "production": {
-            "value": "10"
-          }
-        },
-        {
           "name": "CUADRAO_PERSONAL_INVITATIONS_ENABLED",
           "kind": "plain",
           "value": "true",

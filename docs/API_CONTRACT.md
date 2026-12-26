@@ -495,9 +495,9 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
 - With `CUADRAO_PERSONAL_INVITATIONS_ENABLED=true`, a waiting request
   gets a private opaque id. The public 202 body is unchanged.
   After the response, a support notice may be reserved until one is accepted,
-  up to `CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT` attempts per UTC day
-  (default 50). A waiting address can ask again after a refusal or exhaustion
-  of the daily limit. No notice when off.
+  up to `ACCESS_REQUEST_NOTICES_PER_DAY` attempts per UTC day. A waiting
+  address can ask again after a refusal or exhaustion of the daily limit. No
+  notice when off.
 - `GET /api/v1/auth/access-requests/{request_id}` is read-only, no-store,
   signed-in admin/developer only, and returns `{email,state}`. State is
   `waiting`, `already_approved`, or `mail_failed`. Missing/disabled rows
@@ -1955,7 +1955,7 @@ its sign-in email. Other unlinked text is silent.
 - GET `/api/v1/whatsapp/held-files` returns only the signed-in sender's held files,
   newest first. Each row includes `id`, `reason`, `held_at`, `expires_at`,
   `media_type` and a relative `preview_url`. A pending read is not listed.
-  The expiration is seven days after the file became held. `receiving_businesses` contains the current eligible destinations with
+  The expiration is 30 days after the file became held. `receiving_businesses` contains the current eligible destinations with
   their `space_id` and `name`. A sender can recover files after unlinking.
 - GET `/api/v1/whatsapp/held-files/{held_id}/preview` serves a PDF or a
   metadata-free JPEG to the sender while the file is held. An unknown, pending, assigned,

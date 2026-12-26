@@ -39,14 +39,6 @@ services:
         value: "true"
       - key: CUADRAO_PERSONAL_INVITATIONS_ENABLED
         value: "false"
-      - key: CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT
-        value: "50"
-      - key: CUADRAO_PERSONAL_INVITE_SENDS_PER_ADDRESS_DAY
-        value: "5"
-      - key: CUADRAO_PERSONAL_INVITE_SENDS_PER_DAY
-        value: "50"
-      - key: CUADRAO_PERSONAL_INVITE_SENDS_PER_SENDER_DAY
-        value: "10"
       - key: CUADRAO_APPLE_REVOCATION_CAPTURE_ENABLED
         value: "false"
       - key: CUADRAO_OPS_TOKEN
@@ -351,14 +343,6 @@ services:
         value: "true"
       - key: CUADRAO_PERSONAL_INVITATIONS_ENABLED
         value: "false"
-      - key: CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT
-        value: "50"
-      - key: CUADRAO_PERSONAL_INVITE_SENDS_PER_ADDRESS_DAY
-        value: "5"
-      - key: CUADRAO_PERSONAL_INVITE_SENDS_PER_DAY
-        value: "50"
-      - key: CUADRAO_PERSONAL_INVITE_SENDS_PER_SENDER_DAY
-        value: "10"
       - key: CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_INVOICING_ENABLED

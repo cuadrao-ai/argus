@@ -1,4 +1,4 @@
-"""The Business decision and wait at each edge are unchanged."""
+"""The decision and wait at each edge of the Business and personal limits."""
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
@@ -6,6 +6,9 @@ import pytest
 from argus.domain.business.invite_sends import (
     InviteSendCounts,
     InviteSendLimits,
+    PersonalInviteSendCounts,
+    PersonalInviteSendLimits,
+    PersonalSendRefusal,
     send_refusal,
 )
 
@@ -38,16 +41,12 @@ def test_business_limit_edge_decision_matches_original(resend, counts, answer):
     assert send_refusal(replace(QUIET, **counts), InviteSendLimits(), resend=resend) == answer
 
 
-def test_personal_limits_are_independent_settings(monkeypatch):
-    from argus.domain.business.invite_sends import PersonalInviteSendLimits
-
-    values = PersonalInviteSendLimits()
-    assert (values.sends_per_sender, values.sends_per_address, values.sends_per_day) == (10, 5, 50)
-    monkeypatch.setenv("CUADRAO_PERSONAL_INVITE_SENDS_PER_SENDER_DAY", "2")
-    monkeypatch.setenv("CUADRAO_PERSONAL_INVITE_SENDS_PER_ADDRESS_DAY", "3")
-    monkeypatch.setenv("CUADRAO_PERSONAL_INVITE_SENDS_PER_DAY", "4")
-    values = PersonalInviteSendLimits()
-    assert (values.sends_per_sender, values.sends_per_address, values.sends_per_day) == (2, 3, 4)
-    assert InviteSendLimits().model_dump() == {
-        "cooldown_seconds": 60, "sends_per_invite": 5, "resends_per_day": 20
-    }
+@pytest.mark.parametrize(("sender", "address", "total", "answer"), [
+    (9, 4, 49, None),
+    (10, 4, 49, (PersonalSendRefusal.SENDER, 0)),
+    (9, 5, 49, (PersonalSendRefusal.ADDRESS, 0)),
+    (9, 4, 50, (PersonalSendRefusal.DAILY, 0)),
+])
+def test_personal_limits_refuse_the_send_after_the_last_one(sender, address, total, answer):
+    counts = PersonalInviteSendCounts(sender, address, total)
+    assert send_refusal(counts, PersonalInviteSendLimits()) == answer

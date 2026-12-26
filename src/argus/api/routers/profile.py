@@ -12,7 +12,7 @@ from argus.api import state as api_state
 from argus.api.account_access import (
     AccountContext,
     account_context,
-    personal_invitations_settings,
+    personal_invitations_enabled,
     public_account_access_enabled,
 )
 from argus.api.business_guide import dismissed_guide_cards
@@ -76,7 +76,7 @@ def _user_response(
         account_kind=context.kind,
         capabilities=context.capabilities,
         public_account_access_enabled=public_account_access_enabled(),
-        personal_invitations_enabled=personal_invitations_settings().enabled,
+        personal_invitations_enabled=personal_invitations_enabled(),
         dismissed_guide_cards=guides,
         whatsapp_settings=whatsapp_settings_available(user.id),
     )

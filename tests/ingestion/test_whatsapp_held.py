@@ -5,7 +5,6 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
-from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.read_budget import (
     HELD_READ_REFUSAL,
     InMemoryHeldReadBudget,
@@ -13,7 +12,12 @@ from argus.domain.business.read_budget import (
     ReadBudgetSettings,
 )
 from argus.domain.ingestion.documents.service import DocumentServiceError
-from argus.domain.ingestion.whatsapp.held import HeldFileExpiry, Reason, held_files
+from argus.domain.ingestion.whatsapp.held import (
+    HELD_FILE_WAIT,
+    HeldFileExpiry,
+    Reason,
+    held_files,
+)
 from argus.domain.owner_scope import PERSONAL
 
 from tests.ingestion import test_read_budget as budgets
@@ -153,9 +157,9 @@ def previews(rig, monkeypatch):
     app = FastAPI()
     app.add_middleware(RequestIdMiddleware)
     app.include_router(whatsapp.link_router)
-    app.dependency_overrides[whatsapp.require_whatsapp_sender] = lambda: Mock(
-        person_id="owner"
-    )
+    context = Mock(person_id="owner")
+    context.runtime.intake.store.eligible_businesses.return_value = ()
+    app.dependency_overrides[whatsapp.require_whatsapp_sender] = lambda: context
 
     async def hold(content, *, origin=None, reason="no_match"):
         outcome = await service.upload(
@@ -192,7 +196,7 @@ def previews(rig, monkeypatch):
     def preview(row):
         return client.get(preview_path(row))
 
-    preview.app = app
+    preview.app, preview.client = app, client
     return hold, preview, started
 
 
@@ -346,10 +350,76 @@ async def test_a_held_images_first_preview_never_downloads_what_it_just_built(
 
 
 @pytest.mark.asyncio
+async def test_on_day_eight_a_file_still_waits_and_shows_its_thirty_day_date(
+    rig, previews
+):
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+
+    service, _, clock = rig
+    hold, preview, _ = previews
+    row = await hold(RECEIPT_PNG)
+    clock.now += timedelta(days=8)
+    [file] = preview.client.get("/whatsapp/held-files").json()["files"]
+    due = row.held_at + timedelta(days=30)
+    assert (file["id"], file["expires_at"]) == (
+        row.id,
+        due.isoformat().replace("+00:00", "Z"),
+    )
+    assert not held_files(service.store).expire(row.id, clock())
+
+
+@pytest.mark.asyncio
+async def test_a_file_waits_thirty_days_and_then_goes_with_its_objects(rig, previews):
+    from tests.ingestion.whatsapp_support import RECEIPT_PNG
+
+    service, _, _ = rig
+    hold, preview, _ = previews
+    row = await hold(RECEIPT_PNG)
+    assert preview(row).status_code == 200
+    files, objects = held_files(service.store), service.store.objects.objects
+    kept, due = dict(objects), row.held_at + timedelta(days=30)
+    assert sorted(path.split("/")[0] for path in kept) == ["rebuilt", "sealed"]
+    assert not files.expire(row.id, due - timedelta(seconds=1))
+    assert objects == kept and files.waiting_count("owner") == 1
+    assert files.expire(row.id, due)
+    assert not objects and files.waiting_count("owner") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("day", [6, 29])
+async def test_a_file_assigned_late_keeps_its_read_and_moves_its_charge(rig, intake, day):
+    from tests.test_whatsapp_receipt_read_postgres import Extractor
+
+    service, _, clock = rig
+    service.extractor = reader = Extractor()
+    business = service.read_budget = InMemoryReadBudget()
+    row, charged_at = await capture(rig), clock()
+    key = {"user_id": "owner", "connection_id": row.connection_id}
+    await service.resume(**key, scope=PERSONAL)
+    files, batch = held_files(service.store), service.store.get(**key)
+    clock.now += timedelta(days=day)
+    assert not files.expire(row.id, clock())
+    assert files.settle(
+        user_id="owner",
+        held_id=row.id,
+        business_id="business",
+        connection_id="assigned",
+        now=clock(),
+    )
+    held = files.budget()
+    assert (
+        held.hand_over("owner", "business", clock(), charged_at=charged_at)
+        == "transferred"
+    )
+    assert sum(held._reads.values()) == 0 and sum(business._reads.values()) == 1
+    assert service.store.get(**key) == batch and reader.calls == 1
+
+
+@pytest.mark.asyncio
 async def test_expiry_old_new_second_run(rig):
     service, _, clock = rig
     old = await capture(rig)
-    clock.now += PURGE_AFTER + timedelta(seconds=1)
+    clock.now += HELD_FILE_WAIT + timedelta(seconds=1)
     new = await capture(rig)
     files = held_files(service.store)
     assert files.expire(old.id, clock())
@@ -364,7 +434,7 @@ async def test_failure_keeps_draft_assignment_wins_retry(rig, monkeypatch):
     service, _, clock = rig
     row = await capture(rig)
     files = held_files(service.store)
-    clock.now += PURGE_AFTER + timedelta(seconds=1)
+    clock.now += HELD_FILE_WAIT + timedelta(seconds=1)
     with monkeypatch.context() as patch:
         patch.setattr(
             service.store.objects, "remove", Mock(side_effect=RuntimeError("temporary"))
@@ -388,12 +458,13 @@ async def test_failure_keeps_draft_assignment_wins_retry(rig, monkeypatch):
 async def test_same_bytes_reuse_draft_and_newer_message_defers_expiry(rig):
     service, _, clock = rig
     first = await capture(rig, b"%PDF-identical")
-    clock.now += PURGE_AFTER + timedelta(seconds=1)
+    clock.now += HELD_FILE_WAIT + timedelta(seconds=1)
     second = await capture(rig, b"%PDF-identical")
     assert first.connection_id == second.connection_id
     files = held_files(service.store)
     assert not files.expire(first.id, clock())
-    clock.now += PURGE_AFTER + timedelta(seconds=1)
+    assert not files.expire(first.id, second.held_at + timedelta(days=30, seconds=-1))
+    clock.now += HELD_FILE_WAIT + timedelta(seconds=1)
     assert files.expire(first.id, clock())
     assert all(r.state == "expired" for r in files.list_for_user("owner"))
 
@@ -424,7 +495,7 @@ async def test_shared_original_rebuilt_preserve_both_drafts(rig):
             media_type="image/jpeg",
         )
     before = dict(service.store.objects.objects)
-    clock.now += PURGE_AFTER + timedelta(seconds=1)
+    clock.now += HELD_FILE_WAIT + timedelta(seconds=1)
     assert not held_files(service.store).expire(row.id, clock())
     assert service.store.objects.objects == before
     assert all(
@@ -453,7 +524,7 @@ async def test_partial_erasure_cannot_assign_and_retry_finishes(rig, monkeypatch
             raise RuntimeError("partial")
         remove(path)
 
-    clock.now += PURGE_AFTER + timedelta(seconds=1)
+    clock.now += HELD_FILE_WAIT + timedelta(seconds=1)
     with monkeypatch.context() as patch:
         patch.setattr(service.store.objects, "remove", partial)
         with pytest.raises(RuntimeError):

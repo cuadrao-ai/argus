@@ -23,17 +23,15 @@ def public_account_access_enabled() -> bool:
 class PersonalInvitationsSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
     enabled: bool = Field(default=False, validation_alias="CUADRAO_PERSONAL_INVITATIONS_ENABLED")
-    notice_daily_limit: int = Field(
-        default=50, ge=0, validation_alias="CUADRAO_ACCESS_REQUEST_NOTICE_DAILY_LIMIT"
-    )
 
 
-def personal_invitations_settings() -> PersonalInvitationsSettings:
+def personal_invitations_enabled() -> bool:
+    if public_account_access_enabled():
+        return False
     try:
-        settings = PersonalInvitationsSettings()
-        return settings.model_copy(update={"enabled": False}) if public_account_access_enabled() else settings
+        return PersonalInvitationsSettings().enabled
     except ValidationError:
-        return PersonalInvitationsSettings.model_construct(enabled=False, notice_daily_limit=0)
+        return False
 
 
 ADMITTED_ROLES = frozenset({"admin", "developer", "user"})

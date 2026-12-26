@@ -10,7 +10,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from argus.api import state
-from argus.api.account_access import account_context, personal_invitations_settings
+from argus.api.account_access import account_context, personal_invitations_enabled
 from argus.api.dependencies import current_user
 from argus.api.documents import NO_STORE
 from argus.api.schemas import Language
@@ -20,6 +20,9 @@ from argus.domain.business.people import mail_name
 from argus.domain.supabase_gateway import SupabaseGateway
 from argus.settings_names import setting_value
 
+#: Support notices of waiting access requests in one UTC day.
+ACCESS_REQUEST_NOTICES_PER_DAY = 50
+
 
 class AccessApprovalView(BaseModel):
     email: str
@@ -27,7 +30,7 @@ class AccessApprovalView(BaseModel):
 
 
 def admin_request(request: Request, request_id: str) -> tuple[SupabaseGateway, str]:
-    if not personal_invitations_settings().enabled:
+    if not personal_invitations_enabled():
         raise HTTPException(status_code=404, detail="Not found", headers=NO_STORE)
     current_user(request)
     if not account_context(request).admin:
@@ -74,13 +77,12 @@ def _deliver_mail(
 
 
 def send_access_request_notice(gateway: SupabaseGateway, request_id: str) -> None:
-    settings = personal_invitations_settings()
-    if not settings.enabled:
+    if not personal_invitations_enabled():
         return
     try:
         result = gateway.client.rpc(
             "reserve_access_request_notice",
-            {"p_request_id": request_id, "p_limit": settings.notice_daily_limit},
+            {"p_request_id": request_id, "p_limit": ACCESS_REQUEST_NOTICES_PER_DAY},
         ).execute().data
         if not isinstance(result, dict):
             return

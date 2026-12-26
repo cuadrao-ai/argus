@@ -35,7 +35,6 @@ from argus.api.whatsapp import (
     unavailable_problem,
     whatsapp_settings_available,
 )
-from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
@@ -47,7 +46,7 @@ from argus.domain.ingestion.whatsapp.ai_consent import (
     accepted_link_disclosure,
     link_disclosure,
 )
-from argus.domain.ingestion.whatsapp.held import Reason, held_files
+from argus.domain.ingestion.whatsapp.held import HELD_FILE_WAIT, Reason, held_files
 from argus.domain.ingestion.whatsapp.identity import link_message, signature_matches
 from argus.domain.ingestion.whatsapp.payload import PayloadInvalid, parse_delivery
 from argus.domain.ingestion.whatsapp.store import ReplyLanguage
@@ -311,7 +310,7 @@ def list_held_files(
             id=item.held.id,
             reason=item.held.reason,
             held_at=item.held.held_at,
-            expires_at=item.held.held_at + PURGE_AFTER,
+            expires_at=item.held.held_at + HELD_FILE_WAIT,
             media_type=item.draft.media_type,
             preview_url=str(
                 request.app.url_path_for("preview_held_file", held_id=item.held.id)
