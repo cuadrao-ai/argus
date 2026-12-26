@@ -11,8 +11,8 @@ beforeAll(async () => {
   await words.init({ lng: "es-419", resources: { "es-419": { translation: spanish }, en: { translation: english } }, interpolation: { escapeValue: false } });
   t = words.getFixedT("es-419"); en = words.getFixedT("en");
 });
-const invoice: Parameters<typeof fieldRows>[2] = { documentType: "E32", items: [{ id: "a", price: "1.234" }, { id: "b", price: "" }] };
-const row = (field: string, reason: string, shape = invoice) => { const [found] = fieldRows(t, { [field]: reason }, shape, "es-419"); return [found.label, found.reason, found.step]; };
+const invoice: Parameters<typeof fieldRows>[2] = { items: [{ id: "a", price: "1.234" }, { id: "b", price: "" }] };
+const row = (field: string, reason: string) => { const [found] = fieldRows(t, { [field]: reason }, invoice, "es-419"); return [found.label, found.reason, found.step]; };
 
 // Note section 3.4, "Codes from our API": each code, the status it comes with, and what it means for the screen.
 const CODES: [code: string, status: number, refusal: Refusal][] = [
@@ -45,11 +45,13 @@ test("no answer is never read as a refusal, and a code with no words is a refusa
 const FIELD_REASONS: [field: string, reason: string, label: string, words: string, step: string][] = [
   ["customer_input.name", "required", "Nombre o razón social", "Completa este dato.", "customer"],
   ["items", "required", "Detalles", "Usa de 1 a 50 conceptos.", "items"],
-  ["customer_input.tax_id", "tax_id", "RNC o cédula", "Ingresa un RNC de 9 dígitos o una cédula de 11. Puedes usar guiones.", "customer"],
+  ["customer_input.tax_id", "required", "RNC o cédula del cliente", "Completa este dato.", "terms"],
+  ["customer_input.tax_id", "tax_id", "RNC o cédula del cliente", "Ingresa un RNC de 9 dígitos o una cédula de 11. Puedes usar guiones.", "terms"],
   ["customer_input.phone", "phone_length", "Teléfono o WhatsApp", "Escribe los 10 dígitos del número, incluido el código de área.", "customer"],
   ["customer_input.email", "email", "Correo electrónico", "Ingresa un correo válido.", "customer"],
-  ["issued_on", "date", "Fecha de emisión", "Usa una fecha válida: DD/MM/AAAA.", "terms"],
-  ["due_on", "due_date", "Vencimiento", "Usa la fecha de emisión o una posterior.", "terms"],
+  ["issued_on", "date", "Fecha", "Completa este dato.", "terms"],
+  ["due_on", "due_date", "Vence en", "Usa la fecha de emisión o una posterior.", "terms"],
+  ["due_on", "date", "Vence en", "Elige una opción.", "terms"],
   ["items.a.quantity", "quantity", "Concepto 1 · Cantidad", "Usa de 0.01 a 1,000.", "items"],
   ["items.b.quantity", "decimal", "Concepto 2 · Cantidad", "Usa de 0.01 a 1,000.", "items"],
   ["items.a.price", "decimal", "Concepto 1 · Precio", "Hasta 7 dígitos y 2 decimales.", "items"],
@@ -70,9 +72,9 @@ const FIELD_REASONS: [field: string, reason: string, label: string, words: strin
   ["items.a.classification", "required", "Concepto 1 · ¿Es un producto o un servicio?", "Elige una opción.", "items"],
   ["notes", "provider_combined_max_250", "Nota para el cliente", "La nota, las condiciones y las instrucciones de pago suman más de 250 caracteres. Acórtalas.", "terms"],
   ["terms", "provider_combined_max_250", "Condiciones", "La nota, las condiciones y las instrucciones de pago suman más de 250 caracteres. Acórtalas.", "terms"],
-  ["customer_input.tax_id", "required_from_250000", "RNC o cédula del cliente", "Las facturas de consumo de RD$ 250,000.00 o más llevan el RNC o la cédula del cliente.", "customer"],
+  ["customer_input.tax_id", "required_from_250000", "RNC o cédula del cliente", "Las facturas de consumo de RD$ 250,000.00 o más llevan el RNC o la cédula del cliente.", "terms"],
   ["tax_inclusion", "excluded_required", "Precios e ITBIS", "Puedes guardar esta selección. La emisión con ITBIS incluido aún no está disponible.", "terms"],
-  ["payment_type", "unsupported_payment_type", "Forma de pago fiscal", "Este dato se guardó, pero no se admite para emitir esta factura.", "terms"],
+  ["payment_type", "unsupported_payment_type", "Pago", "Este dato se guardó, pero no se admite para emitir esta factura.", "terms"],
   ["customer_id", "archived", "Cliente", "Este cliente está archivado. Elige un cliente activo para continuar.", "customer"],
   ["currency", "foreign_currency_pending_rate", "Moneda", "Puedes guardar este borrador. Por ahora, la emisión solo admite DOP.", "items"],
   ["income_type", "a_reason_from_tomorrow", "Tipo de ingreso", "Este dato se guardó, pero no se admite para emitir esta factura.", "terms"],
@@ -83,12 +85,12 @@ test.each(FIELD_REASONS)("the field %s with the reason %s reads «%s»: «%s»",
 test("several refused fields open the first step that holds one, on its first field", () => {
   expect(firstWrong({ due_on: "due_date", "items.a.price": "decimal", "customer_input.phone": "phone_length", "customer_input.name": "required" })).toEqual({ step: "customer", field: "customer_input.phone" });
   expect(firstWrong({ due_on: "due_date", "items.b.tax": "tax", "items.a.price": "decimal" })).toEqual({ step: "items", field: "items.b.tax" });
+  expect(firstWrong({ due_on: "due_date", "customer_input.tax_id": "tax_id" })).toEqual({ step: "terms", field: "due_on" });
+  expect(firstWrong({ "customer_input.tax_id": "tax_id" }, true)).toEqual({ step: "customer", field: "customer_input.tax_id" });
   expect(firstWrong({})).toBeNull();
 });
 
-test("a credit fiscal invoice always names the customer's tax ID as needed, and every reason comes as its own row in the server's order", () => {
-  expect(row("customer_input.tax_id", "required", { ...invoice, documentType: "E31" })).toEqual(["RNC o cédula del cliente", "Completa este dato.", "customer"]);
-  expect(row("customer_input.tax_id", "tax_id", { ...invoice, documentType: "E31" })[0]).toBe("RNC o cédula del cliente");
+test("every reason comes as its own row in the server's order", () => {
   expect(fieldRows(t, { "items.b.tax": "tax", "customer_input.name": "required" }, invoice, "es-419").map(found => found.field)).toEqual(["items.b.tax", "customer_input.name"]);
   expect(fieldRows(en, { "customer_input.tax_id": "required_from_250000" }, invoice, "en")[0].reason).toBe("Consumer invoices of RD$ 250,000.00 or more need the customer's tax ID.");
 });

@@ -4,6 +4,7 @@ import lines from "@cuadrao/shared/invoice-lines.json";
 import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceAmounts, invoiceReducer, lineErrors, matchesInvoice, newInvoice, newLine, taxChoice, validDraft, withTax } from "../components/business-app/invoicing/invoice-preview-model";
 
 const draft = () => ({ ...newInvoice("one", "M-001"), customer: { id: "c1", name: "Cliente de muestra", email: "test@example.test", address: "", taxId: "" }, items: [{ id: "i1", description: "Servicio", quantity: "1", price: "100.00", tax: "0", taxTreatment: "exempt" as const, classification: "services" as const }] });
+const onCredit = (dueOn: string) => ({ ...draft(), dueOn, fiscalInput: { ...draft().fiscalInput, payment_type: "credit" as const } });
 describe("connected invoice preview", () => {
   test("keeps incomplete work as a draft without allowing issuance or overwriting issued invoices", () => {
     const incomplete = { ...newInvoice("one", "M-001"), notes: "Continue later" };
@@ -41,7 +42,7 @@ describe("connected invoice preview", () => {
     assert.equal(hundredths("1,25"), 125);
     assert.equal(hundredths("10000000"), null);
     assert.equal(hundredths("1e6"), null);
-    assert.equal(validDraft({ ...draft(), dueOn: "2026-02-30" }), false);
+    assert.deepEqual([validDraft(onCredit("2027-02-28")), validDraft(onCredit("2027-02-30")), validDraft({ ...draft(), issuedOn: "2026-02-30" })], [true, false, false]);
     const overdue = { ...draft(), issuance: "issued" as const, dueOn: "2020-01-01" };
     assert.equal(matchesInvoice(overdue, "overdue"), true);
     assert.equal(matchesInvoice(overdue, "outstanding"), true);
@@ -92,7 +93,8 @@ test("an invoice names what is wrong as the server does", () => {
   const nothing = { ...newInvoice("one", "M-001"), issuedOn: "", items: [] };
   assert.deepEqual(invoiceDraftErrors(nothing), { "customer_input.name": "required", issued_on: "date", items: "required" });
   assert.deepEqual(invoiceDraftErrors({ ...draft(), documentType: "E31" }), { "customer_input.tax_id": "required" });
-  assert.deepEqual(invoiceDraftErrors({ ...draft(), dueOn: "2020-01-01" }), { due_on: "due_date" });
+  assert.deepEqual([onCredit("2020-01-01"), onCredit(""), { ...draft(), dueOn: "2020-01-01" }].map(invoiceDraftErrors), [{ due_on: "due_date" }, { due_on: "date" }, {}], "an invoice that is paid at once has no due date to answer");
+  assert.deepEqual([null, "free" as const].map(payment_type => invoiceDraftErrors({ ...draft(), fiscalInput: { payment_type, income_type: null, tax_inclusion: payment_type && "included" } })), [{ payment_type: "required", income_type: "required", tax_inclusion: "required" }, { payment_type: "unsupported_payment_type", income_type: "required", tax_inclusion: "excluded_required" }]);
   assert.deepEqual(invoiceDraftErrors({ ...draft(), items: [{ ...draft().items[0], discount: "100.00" }] }), { items: "total" });
 });
 

@@ -83,12 +83,20 @@ const iconButton = `inline-flex h-11 w-11 shrink-0 items-center justify-center r
 const headerButton = `inline-flex min-h-11 items-center gap-1 rounded-item px-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] ${focusRing}`;
 const choiceButton = (chosen: boolean) => `min-h-11 rounded-item px-2 text-[15px] tabular-nums ${focusRing} ${chosen ? "bg-[#2f5a49] font-medium text-[#FFFEFA]" : "text-[#172b26] hover:bg-black/[0.04] dark:text-white dark:hover:bg-white/[0.06]"}`;
 
+/** The day itself, or the nearest one between the first and the last that can be chosen. */
+export const dayWithin = (day: string, min = "", max = "9999-12-31") => (day < min ? min : day > max ? max : day);
+
 type MonthGridProps = {
+  id?: string;
   /** The heading that names the month. */
   labelledBy: string;
   /** The day the keyboard is on. Its month shows. */
   active: string;
   chosen: string | null;
+  /** The days outside these are off, and the keyboard stays between them. */
+  min?: string;
+  max?: string;
+  invalid?: boolean;
   /** The one day that Tab reaches. */
   activeRef: RefObject<HTMLButtonElement | null>;
   onActive: (day: string) => void;
@@ -96,10 +104,11 @@ type MonthGridProps = {
 };
 
 /** One Monday-first month of days. The arrow keys move the day, and the focus goes with it. */
-export function MonthGrid({ labelledBy, active, chosen, activeRef, onActive, onChoose }: MonthGridProps) {
+export function MonthGrid({ id, labelledBy, active, chosen, min, max, invalid, activeRef, onActive, onChoose }: MonthGridProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const today = businessDay();
+  const reached = dayWithin(active, min, max);
   const moved = useRef(false);
   useEffect(() => {
     if (!moved.current) return;
@@ -110,11 +119,13 @@ export function MonthGrid({ labelledBy, active, chosen, activeRef, onActive, onC
     const step = KEY_STEP[event.key];
     if (step === undefined) return;
     event.preventDefault();
+    const next = dayWithin(shiftDay(reached, step), min, max);
+    if (next === active) return;
     moved.current = true;
-    onActive(shiftDay(active, step));
+    onActive(next);
   };
   return (
-    <table role="grid" aria-labelledby={labelledBy} className="mx-auto mt-2 border-collapse" onKeyDown={onKey}>
+    <table id={id} role="grid" aria-labelledby={labelledBy} data-invalid={invalid || undefined} className="mx-auto mt-2 border-collapse" onKeyDown={onKey}>
       <thead>
         <tr>{t("business.date_picker.weekdays", "lu ma mi ju vi sá do").split(" ").map((day) => <th key={day} scope="col" className="h-8 w-11 text-[12px] font-medium text-[#56635e] dark:text-white/70">{day}</th>)}</tr>
       </thead>
@@ -126,8 +137,9 @@ export function MonthGrid({ labelledBy, active, chosen, activeRef, onActive, onC
                 {day ? (
                   <button
                     type="button"
-                    ref={day === active ? activeRef : undefined}
-                    tabIndex={day === active ? 0 : -1}
+                    ref={day === reached ? activeRef : undefined}
+                    tabIndex={day === reached ? 0 : -1}
+                    disabled={day !== dayWithin(day, min, max)}
                     aria-label={formatDay(day, locale)}
                     aria-current={day === today ? "date" : undefined}
                     data-day={day}

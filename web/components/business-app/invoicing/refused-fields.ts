@@ -17,9 +17,9 @@ const FIELDS: Record<string, (invoice: InvoicePreview) => unknown> = {
   terms: invoice => invoice.terms,
   instructions: invoice => invoice.instructions,
   notes: invoice => invoice.notes,
-  payment_type: invoice => invoice.fiscalInput?.payment_type,
-  income_type: invoice => invoice.fiscalInput?.income_type,
-  tax_inclusion: invoice => invoice.fiscalInput?.tax_inclusion,
+  payment_type: invoice => invoice.fiscalInput.payment_type,
+  income_type: invoice => invoice.fiscalInput.income_type,
+  tax_inclusion: invoice => invoice.fiscalInput.tax_inclusion,
 };
 const LINE_FIELDS: Record<string, (item: InvoiceItem) => unknown> = {
   description: item => item.description,

@@ -9,6 +9,8 @@ import { checkBusinessDetails } from "./business-profile-api";
 import { recordsCurrencySchema, type RecordsCurrency } from "./business-reports-api";
 
 const uuid = z.string().uuid();
+/** The DGII's codes for a type of income, in its order. */
+export const INCOME_TYPES = [1, 2, 3, 4, 5, 6] as const;
 const text = (max: number) => z.string().max(max);
 /** The server's lengths for a customer, by form field. */
 export const customerInputLimits = { name: limits.customer.name, email: emailAddress.max_length, taxId: limits.customer.tax_id, address: limits.customer.address, phone: limits.customer.phone };
@@ -20,7 +22,7 @@ export const invoiceDraftSchema = z.strictObject({
   items: z.array(itemSchema).max(limits.invoice.lines).refine(items => new Set(items.map(item => item.id)).size === items.length),
   terms: text(limits.invoice.terms), instructions: text(limits.invoice.instructions), notes: text(limits.invoice.notes),
   delivery: z.strictObject({ to: text(emailAddress.max_length), cc: z.array(text(emailAddress.max_length)).max(5), message: text(limits.invoice.message) }),
-  payment_type: z.enum(["cash", "credit", "free"]).nullable(), income_type: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]).nullable(), tax_inclusion: z.enum(["excluded", "included"]).nullable(),
+  payment_type: z.enum(["cash", "credit", "free"]).nullable(), income_type: z.literal(INCOME_TYPES).nullable(), tax_inclusion: z.enum(["excluded", "included"]).nullable(),
 });
 export const operationSchema = z.object({
   id: uuid, business_id: uuid, invoice_id: uuid.nullable(), invoice_revision_id: uuid.nullable(), case_id: z.string(), kind: z.enum(["E31", "E32"]), number: z.string(), payload_digest: z.string().regex(/^[a-f0-9]{64}$/), provider_id: z.string().nullable(),

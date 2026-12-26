@@ -32,20 +32,20 @@ export type EditorStep = typeof EDITOR_STEPS[number];
 /** The steps that hold fields. */
 export type FieldStep = Exclude<EditorStep, "review">;
 export type FieldRow = { field: string; label: string; reason: string; step: FieldStep };
-type InvoiceShape = { documentType: "E31" | "E32"; items: readonly { id: string; price: string }[] };
+type InvoiceShape = { items: readonly { id: string; price: string }[] };
 const PREVIEW = "business.invoicing_preview.", FISCAL = "business.invoicing.";
 const FIELDS: Record<string, [label: string, step: FieldStep]> = {
   customer_id: [`${PREVIEW}customer`, "customer"],
   "customer_input.name": [`${PREVIEW}customer_name`, "customer"],
   "customer_input.email": [`${PREVIEW}customer_email`, "customer"],
-  "customer_input.tax_id": [`${PREVIEW}customer_taxId`, "customer"],
+  "customer_input.tax_id": [`${PREVIEW}customer_taxId_required`, "terms"],
   "customer_input.address": [`${PREVIEW}customer_address`, "customer"],
   "customer_input.phone": [`${PREVIEW}customer_phone`, "customer"],
   items: [`${PREVIEW}items`, "items"],
   currency: [`${PREVIEW}currency`, "items"],
-  issued_on: [`${PREVIEW}issue_date`, "terms"],
-  due_on: [`${PREVIEW}due_date`, "terms"],
-  payment_type: [`${FISCAL}payment_type`, "terms"],
+  issued_on: ["business.dossier.row.date", "terms"],
+  due_on: [`${FISCAL}due_in`, "terms"],
+  payment_type: ["business.dossier.section.payment", "terms"],
   income_type: [`${FISCAL}income_type`, "terms"],
   tax_inclusion: [`${FISCAL}tax_inclusion`, "terms"],
   terms: [`${PREVIEW}terms`, "terms"],
@@ -55,12 +55,13 @@ const FIELDS: Record<string, [label: string, step: FieldStep]> = {
 const TAX = "business.terms.itbis";
 const ITEM_FIELDS: Record<string, string> = { description: `${PREVIEW}description`, quantity: `${PREVIEW}quantity`, price: `${PREVIEW}price`, classification: `${PREVIEW}kind_ask`, tax: TAX, tax_treatment: TAX, discount: `${PREVIEW}discount` };
 /** The fields that a person answers with a tap. */
-const CHOICES = /^(items\..+\.(classification|tax_treatment)|payment_type|income_type|tax_inclusion)$/;
+const CHOICES = /^(items\..+\.(classification|tax_treatment)|payment_type|due_on|tax_inclusion|income_type)$/;
 const REASONS: Record<string, string> = {
   required: `${PREVIEW}error_required`,
+  // The server says it of a date that is not there.
+  date: `${PREVIEW}error_required`,
   tax_id: `${PREVIEW}error_tax_id`,
   email: `${PREVIEW}error_email`,
-  date: `${PREVIEW}error_date`,
   due_date: `${PREVIEW}error_due_date`,
   quantity: `${PREVIEW}error_quantity`,
   amount: `${PREVIEW}error_discount`,
@@ -84,19 +85,21 @@ const namesTheBuyer = (reason: string) => reason === "required" || reason.starts
 export function fieldReason(t: TFunction, field: string, reason: string, locale: string): string {
   for (const [pattern, words] of COUNTED) { const count = pattern.exec(reason)?.[1]; if (count) return words(t, count, locale); }
   if (reason === "required" && field === "items") return t(`${PREVIEW}error_items`);
-  if (reason === "required" && CHOICES.test(field)) return t(`${FISCAL}unset`);
+  if ((reason === "required" || reason === "date") && CHOICES.test(field)) return t(`${FISCAL}unset`);
   if (reason === "decimal") return t(field.endsWith(".quantity") ? `${PREVIEW}error_quantity` : field.endsWith(".tax") ? `${FISCAL}error_tax_rate` : `${PREVIEW}error_price`);
   // The customer's own rules answer for a customer saved on the way to its invoice.
   if (/^phone_|_length$/.test(reason)) return invoicingErrorText(t, reason);
   return t(REASONS[reason] ?? `${FISCAL}field_unsupported`);
 }
+/** A type of income in the short words of the form, without the DGII's code that the app puts before the names of its lists. */
+export const incomeTypeName = (t: TFunction, type: number): string => t([`${FISCAL}income_type_${type}`, `business.dgii.option.income_type.${type}`], { postProcess: [] });
 /** Whether the invoice needs its customer's RNC or cédula: the type of invoice says it, or the server's reason does. */
 export const needsBuyerTaxId = (documentType: "E31" | "E32", reason?: string) => documentType === "E31" || reason !== undefined && namesTheBuyer(reason);
 
 const stepOf = (field: string): FieldStep => FIELDS[field]?.[1] ?? (/^items(\.|$)/.test(field) ? "items" : field.startsWith("customer_") ? "customer" : "terms");
-/** The first step that holds one of these fields, and the first of its fields. */
-export function firstWrong(errors: Record<string, string>): { step: FieldStep; field: string } | null {
-  const wrong = Object.keys(errors).map(field => ({ step: stepOf(field), field }));
+/** The first step that holds one of these fields, and the first of its fields. The form of a new customer has every field of a customer. */
+export function firstWrong(errors: Record<string, string>, onNewCustomer = false): { step: FieldStep; field: string } | null {
+  const wrong = Object.keys(errors).map(field => ({ step: onNewCustomer && field.startsWith("customer_") ? "customer" as const : stepOf(field), field }));
   return EDITOR_STEPS.map(step => wrong.find(found => found.step === step)).find(Boolean) ?? null;
 }
 
@@ -105,7 +108,7 @@ export function fieldRows(t: TFunction, errors: Record<string, string>, invoice:
     const line = lineField(field), index = line ? invoice.items.findIndex(({ id }) => id === line[0]) : -1;
     const step = stepOf(field);
     const label = line && ITEM_FIELDS[line[1]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[line[1]])].filter(Boolean).join(" · ")
-      : t(field === "customer_input.tax_id" && needsBuyerTaxId(invoice.documentType, reason) ? `${PREVIEW}customer_taxId_required` : FIELDS[field]?.[0] ?? `${PREVIEW}editor_step_${step}`);
+      : t(FIELDS[field]?.[0] ?? `${PREVIEW}editor_step_${step}`);
     return { field, label, reason: fieldReason(t, field, plainReason(field, reason, invoice), locale), step };
   });
 }

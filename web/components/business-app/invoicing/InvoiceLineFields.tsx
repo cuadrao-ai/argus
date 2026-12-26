@@ -67,7 +67,7 @@ export default function InvoiceLineFields({ item, name, currency, locked, includ
     {options ? <InvoiceLineOptions id={idOf("options")} item={item} locked={locked} error={errorOf("tax_treatment")} onChange={onChange} onKind={onKind} /> : null}
     {discounted ? <div className={styles.discount}>
       <InvoiceNumberField {...number("discount")} kind="amount" label={word("discount")} noteApart={styles.apart} />
-      <button type="button" className={`${styles.clear} rounded-full`} aria-label={word("discount_remove")} onClick={act(() => { setDiscounted(false); onChange({ discount: "" }); focusOn(idOf("add_discount")); })}><X size={18} aria-hidden="true" /></button>
+      <button type="button" className={`${styles.icon} rounded-full`} aria-label={word("discount_remove")} onClick={act(() => { setDiscounted(false); onChange({ discount: "" }); focusOn(idOf("add_discount")); })}><X size={18} aria-hidden="true" /></button>
     </div> : null}
   </fieldset>;
 }

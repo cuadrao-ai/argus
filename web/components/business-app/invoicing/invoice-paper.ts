@@ -56,7 +56,7 @@ export function paperFromCopy(copy: PrintedInvoice, own: Written, stage: Invoice
 
 /** An invoice without a printed copy: what is typed, with the amounts that the server answered for it. `business` is the name until `seller` arrives. */
 export function paperFromDraft(draft: Written, { business, seller, amounts, number = null }: { business: string; seller: InvoiceIssuer | null; amounts: DraftAmounts | null; number?: string | null }): Paper {
-  const { customer } = draft, paymentType = draft.fiscalInput?.payment_type ?? null;
+  const { customer } = draft, paymentType = draft.fiscalInput.payment_type;
   const known = seller ? sellerOf(seller) : { name: "", legalName: "", rnc: "", address: "" };
   return {
     documentType: draft.documentType, number, expiresOn: null,

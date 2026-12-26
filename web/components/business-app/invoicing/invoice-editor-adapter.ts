@@ -30,7 +30,7 @@ export function draftFromEditor(draft: InvoicePreview, base: InvoiceDraft, custo
     items: draft.items.map(lineForServer),
     terms: draft.terms, notes: draft.notes, instructions: draft.instructions,
     delivery: draft.emailDraft ? { to: draft.emailDraft.to, cc: draft.emailDraft.cc.trim() ? draft.emailDraft.cc.split(/[,;]/).map(value => value.trim()) : [], message: draft.emailDraft.message } : base.delivery,
-    payment_type: draft.fiscalInput?.payment_type ?? null, income_type: draft.fiscalInput?.income_type ?? null, tax_inclusion: draft.fiscalInput?.tax_inclusion ?? null,
+    ...draft.fiscalInput,
   };
 }
 export function linkedDraftFromEditor(draft: InvoicePreview, base: InvoiceDraft, customers: SavedCustomer[], linked: SavedCustomer | null): InvoiceDraft {

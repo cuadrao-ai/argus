@@ -249,11 +249,12 @@ test("invoice steps open expanded, validate the current section and preserve liv
     await page.fill('input[id$="-description"]', "Live service");
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"] [data-editing="true"]')?.textContent?.includes("Live service"));
     await page.click("Next");
-    assert.ok(document.querySelector("#invoice-issuedOn"));
+    await page.click("Payment instructionsAdd");
     await page.fill("textarea", "Pay within 14 days");
     await page.click("Back");
     assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "Live service");
     await page.click("Next");
+    await page.click("Payment instructionsPay within 14 days");
     assert.equal(document.querySelector<HTMLTextAreaElement>("textarea")?.value, "Pay within 14 days");
     await page.click("Next");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Your invoice is ready");
@@ -296,6 +297,7 @@ test("invoice review keeps item discounts and email preparation in the same draf
     await page.click("Discount");
     await page.fill('input[id$="-discount"]', "10");
     await page.click("Next");
+    await page.click("Note to customerAdd");
     await page.fill('textarea[placeholder="Add a message for your customer"]', "Invoice note");
     await page.click("Next");
     await page.fill("#invoice-email-to", "bad-address");
@@ -356,29 +358,25 @@ test("saved invoice customer fields validate without truncation and preview keep
 });
 
 
-test("document type belongs to terms and fiscal credit routes back to missing customer tax ID", async () => {
+test("the document type belongs to terms, where fiscal credit asks for the missing customer tax ID", async () => {
   const page = await mount();
   try {
     await page.render(page.original, "seeded");
     await page.click("M-001");
     await page.click("Edit draft");
-    assert.ok(document.querySelector('button[aria-label^="Document type:"]') === null);
+    const types = () => document.querySelectorAll('[role="radiogroup"][aria-label="Document type"]').length;
+    assert.equal(types(), 0);
     await page.click("Next");
     await page.fill('input[id$="-description"]', "Service");
     await page.click("Next");
-    assert.ok(document.querySelector('button[aria-label^="Document type:"]'));
-    assert.ok(document.querySelector('[data-testid="invoice-editor"] form')?.textContent?.includes("Document type"));
-    await page.click("E32 · Consumer");
-    await page.click("E31 · Tax credit");
+    assert.equal(types(), 1);
+    assert.deepEqual([...document.querySelectorAll('[data-testid="invoice-editor"] form button[aria-expanded] span:first-child')].map(row => row.textContent), ["Date", "Income type", "Payment instructions", "Note to customer", "Terms"]);
+    await page.click("Tax credit");
     await page.click("Next");
-    assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Who is this invoice for?");
+    assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Terms");
     assert.equal(document.querySelector("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
     assert.equal(document.activeElement?.id, "invoice-taxId");
-    assert.ok(document.querySelector('button[aria-label^="Document type:"]') === null);
     await page.fill("#invoice-taxId", "123456789");
-    await page.click("Next");
-    await page.click("Next");
-    assert.ok(document.querySelector('button[aria-label="Document type: E31 · Tax credit"]'));
     await page.click("Next");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Your invoice is ready");
   } finally { await page.unmount(); }
@@ -420,6 +418,6 @@ test("the example says what is wrong with a number when the person leaves it", a
     assert.deepEqual([await leave("price", "0"), await leave("quantity", "0"), await leave("price", "12.5"), await leave("quantity", "1000"), await leave("discount", "12500.01"), await leave("discount", "12500")], [true, true, false, false, true, false]);
     assert.equal(document.querySelector<HTMLInputElement>('input[id$="-price"]')?.value, "12.50");
     await page.fill('input[id$="-discount"]', "0"); await page.click("Next");
-    assert.ok(document.querySelector("#invoice-issuedOn"));
+    assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Terms");
   } finally { await page.unmount(); }
 });

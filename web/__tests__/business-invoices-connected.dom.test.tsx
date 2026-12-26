@@ -115,28 +115,27 @@ test("customer contact is posted only through explicit customer Save", async () 
   } finally { await page.close(); }
 });
 
-test("a price is saved as a plain number and comes back with its commas, and an included-tax save has no amounts", async () => {
-  const data = { ...incompleteInvoice(), customer_input: { ...incompleteInvoice().customer_input, name: "Saved contact snapshot" }, issued_on: "2026-10-27", due_on: "2026-10-27", payment_type: "cash" as const, income_type: 1 as const, tax_inclusion: "excluded" as const, items: [{ id: "price-item", description: "Saved service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services" as const, tax_treatment: "exempt" as const }] };
+test("a price is saved as a plain number and comes back with its commas, and a draft from before with included tax has no amounts", async () => {
+  const data = { ...incompleteInvoice(), customer_input: { ...incompleteInvoice().customer_input, name: "Saved contact snapshot" }, issued_on: "2026-10-27", due_on: "2026-10-27", payment_type: "cash" as const, income_type: 1 as const, tax_inclusion: "included" as const, items: [{ id: "price-item", description: "Saved service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services" as const, tax_treatment: "exempt" as const }] };
   const page = await mount({ record: { ...savedInvoice(data), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } } });
   try {
     await page.editDraft(); await page.click("Next");
     await page.fill('#invoice-price-item-price', "1200.5");
     await page.act(async () => { const input = document.querySelector<HTMLInputElement>("#invoice-price-item-price")!; input.focus(); input.blur(); });
-    await page.click("Next");
-    const taxLabel = [...document.querySelectorAll("span")].find(node => node.textContent === "Prices and tax"); assert.ok(taxLabel);
-    const choice = taxLabel.parentElement?.querySelector("button"); assert.ok(choice); await page.act(async () => choice.click()); await page.click("Tax included"); await page.click("Save draft");
+    await page.click("Save draft");
     assert.equal(page.record()?.data.items[0].price, "1200.50"); assert.equal(page.record()?.data.tax_inclusion, "included"); assert.equal(page.record()?.amounts, null);
     await page.reopen(); await page.editDraft(); await page.click("Next"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-price-item-price")?.value, "1,200.50");
   } finally { await page.close(); }
 });
 
-test("the five fiscal choices remain blank until explicit selection and incomplete saves retain them", async () => {
+test("the fiscal choices of a draft from before remain blank until explicit selection and incomplete saves retain them", async () => {
   const page = await mount({ record: savedInvoice() });
-  const choose = async (label: string, value: string) => { const span = [...document.querySelectorAll("span")].find(node => node.textContent === label); assert.ok(span, label); const button = span.parentElement?.querySelector("button"); assert.ok(button); await page.act(async () => button.click()); await page.click(value); };
   try {
     await page.openRow(); await page.click("Back");
     assert.equal(page.record()?.data.payment_type, null); assert.equal(page.record()?.data.income_type, null); assert.equal(page.record()?.data.tax_inclusion, null);
-    await choose("Fiscal payment terms", "On credit"); await choose("Income type", "Other income"); await choose("Prices and tax", "Tax included"); await page.click("Save draft");
+    await page.click("On credit"); await page.click("Tax included"); await page.click("Income typeAdd");
+    const other = [...document.querySelectorAll("label")].find(label => label.textContent === "Other income"); assert.ok(other); await page.act(async () => other.click());
+    await page.click("Save draft");
     assert.equal(page.record()?.data.payment_type, "credit"); assert.equal(page.record()?.data.income_type, 6); assert.equal(page.record()?.data.tax_inclusion, "included"); assert.equal(page.record()?.payment_state, "unknown");
     await page.openRow(); await page.click("Back"); await page.click("Back"); await page.click("Add another product or service");
     assert.equal(page.record()?.data.items.length, 0);
@@ -257,7 +256,7 @@ test("the customer's RNC or cédula takes its hyphens when a person leaves the f
     const data: InvoiceDraft = { ...incompleteInvoice(), document_type: "E31", customer_input: { ...incompleteInvoice().customer_input, name: "Fiscal customer" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded", issued_on: "2026-10-27", due_on: "2026-10-27", items: [{ id: "fiscal-item", description: "Service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services", tax_treatment: "exempt" }] };
     const page = await mount({ record: { ...savedInvoice(data), field_errors: { "customer_input.tax_id": "required" } }, checkTaxId: true });
     try {
-      await page.editDraft(); await page.fill("#invoice-taxId", digits);
+      await page.openRow(); await page.click("Back"); await page.fill("#invoice-taxId", digits);
       await page.act(async () => { const input = document.querySelector<HTMLInputElement>("#invoice-taxId")!; input.focus(); input.blur(); });
       assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, shaped);
       await page.click("Save draft"); assert.equal(page.record()?.data.customer_input.tax_id, shaped); assert.equal(page.record()?.version, 2);
@@ -270,7 +269,7 @@ test("an unfinished RNC stays in the draft as it was typed, with the server's re
   try {
     await page.editDraft(); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add “Draft customer”"); await page.fill("#invoice-taxId", "131-79389"); await page.click("Save draft");
     assert.equal(page.record()?.data.customer_input.tax_id, "131-79389");
-    await page.editDraft(); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
+    await page.openRow(); await page.click("Back"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
   } finally { await page.close(); }
 });
 
@@ -581,7 +580,7 @@ test("a rejected new customer keeps the editor open, saves no draft and marks th
     const tax = document.querySelector<HTMLInputElement>("#invoice-taxId"); assert.ok(tax);
     await page.fill("#invoice-taxId", "33"); await page.click("Save draft");
     assert.equal(invoicePosts(page).length, 0); assert.equal(page.customerRecords().length, 0);
-    assert.ok(document.querySelector('[data-testid="invoice-editor"]')); assert.equal(document.querySelector("#invoice-taxId-note")?.textContent, "Enter a 9-digit RNC or 11-digit cédula. Hyphens are allowed.");
+    assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Who is this invoice for?", "the field is on this step"); assert.equal(document.querySelector("#invoice-taxId-note")?.textContent, "Enter a 9-digit RNC or 11-digit cédula. Hyphens are allowed.");
     assert.equal(document.body.textContent?.includes("If you think this is a mistake"), false);
     assert.equal(document.querySelector('[data-testid="error-reference"]') === null, true);
   } finally { await page.close(); }

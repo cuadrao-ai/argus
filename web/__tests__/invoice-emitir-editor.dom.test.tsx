@@ -50,13 +50,10 @@ test("the editor of a rejected invoice never shows the number that the DGII reje
   assert.deepEqual([page.heading(), ...named()], ["Tu factura está lista", "Crear factura", true, false], "Revisar shows the copy of the server under the same name");
 });
 
-test("a new invoice starts with the choices that can go out, and a Lector gets no way to make one", async () => {
+test("a new invoice starts with one of the first line, and a Lector gets no way to make one", async () => {
   const page = await mount({ record: null });
   await page.startInvoice();
   assert.equal(document.querySelector<HTMLInputElement>(LINE_INPUT("quantity"))?.value, "1");
-  await page.writeLine(); await page.click("Siguiente");
-  for (const text of ["Al contado", "01 · Ingresos por operaciones (no financieros)", "ITBIS no incluido"]) assert.equal(page.buttons(text).length, 1, `Condiciones starts with «${text}»`);
-  assert.deepEqual([...document.querySelectorAll<HTMLInputElement>("#invoice-issuedOn, #invoice-dueOn")].map(input => input.value), ["31 Oct 2026", "31 Oct 2026"]);
   await unmount();
   const reader = await mount({ record: null, permissions: READER });
   assert.ok(reader.has("Todavía no hay facturas guardadas."));

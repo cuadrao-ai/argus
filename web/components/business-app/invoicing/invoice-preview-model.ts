@@ -21,7 +21,7 @@ export type InvoiceCorrection = {
 };
 export type InvoiceFiscalStatus = "not_submitted" | "processing" | "accepted" | "accepted_observations" | "rejected" | "failed" | "uncertain";
 export type InvoicePreview = {
-  fiscalInput?: Pick<InvoiceDraft, "payment_type" | "income_type" | "tax_inclusion">;
+  fiscalInput: Pick<InvoiceDraft, "payment_type" | "income_type" | "tax_inclusion">;
   documentType: "E31" | "E32";
   fiscal: { status: InvoiceFiscalStatus; documentNumber?: string };
   id: string; reference: string; customer: InvoiceCustomer; currency: InvoiceCurrency;
@@ -126,13 +126,23 @@ export function validIsoDate(value: string) {
 export function validDraft(invoice: InvoicePreview) {
   return Object.keys(invoiceDraftErrors(invoice)).length === 0;
 }
+/** What is missing or wrong in step 3, with the server's own names and reasons. Only a credit has a due date to answer. */
+export function termsErrors({ issuedOn, dueOn, fiscalInput: { payment_type, income_type, tax_inclusion } }: Pick<InvoicePreview, "issuedOn" | "dueOn" | "fiscalInput">): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!payment_type) errors.payment_type = "required";
+  else if (payment_type === "free") errors.payment_type = "unsupported_payment_type";
+  if (payment_type === "credit" && !validIsoDate(dueOn)) errors.due_on = "date";
+  else if (payment_type === "credit" && dueOn < issuedOn) errors.due_on = "due_date";
+  if (tax_inclusion !== "excluded") errors.tax_inclusion = tax_inclusion ? "excluded_required" : "required";
+  if (!validIsoDate(issuedOn)) errors.issued_on = "date";
+  if (!income_type) errors.income_type = "required";
+  return errors;
+}
 /** What is missing or wrong in an invoice, by the name that the server gives to each field. */
 export function invoiceDraftErrors(invoice: InvoicePreview): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const [key, reason] of Object.entries(customerErrors(invoice.customer, invoice.documentType === "E31"))) errors[customerPath(key)] = reason;
-  if (!validIsoDate(invoice.issuedOn)) errors.issued_on = "date";
-  if (!validIsoDate(invoice.dueOn)) errors.due_on = "date";
-  else if (validIsoDate(invoice.issuedOn) && invoice.dueOn < invoice.issuedOn) errors.due_on = "due_date";
+  Object.assign(errors, termsErrors(invoice));
   for (const item of invoice.items) for (const [field, reason] of Object.entries(lineErrors(item))) errors[linePath(item.id, field)] = reason;
   if (invoice.items.length === 0 || invoice.items.length > limits.invoice.lines) errors.items = "required";
   else if (invoiceAmounts(invoice)?.total === 0) errors.items = "total";
@@ -228,11 +238,11 @@ export function invoiceReducer(invoices: InvoicePreview[], action: InvoiceComman
   });
 }
 export function newInvoice(id: string, reference: string): InvoicePreview {
-  return { documentType: "E32", fiscal: { status: "not_submitted" }, id, reference, customer: { id: "", name: "", email: "", phone: "", address: "", taxId: "" }, currency: "DOP", issuedOn: businessDay(), dueOn: businessDay(), items: [newLine(`${id}-1`)], terms: "", notes: "", instructions: "", issuance: "draft", delivery: "not_sent", payments: [], corrections: [] };
+  return { documentType: "E32", fiscalInput: { payment_type: "cash", income_type: 1, tax_inclusion: "excluded" }, fiscal: { status: "not_submitted" }, id, reference, customer: { id: "", name: "", email: "", phone: "", address: "", taxId: "" }, currency: "DOP", issuedOn: businessDay(), dueOn: businessDay(), items: [newLine(`${id}-1`)], terms: "", notes: "", instructions: "", issuance: "draft", delivery: "not_sent", payments: [], corrections: [] };
 }
 export function invoiceFixtures(): InvoicePreview[] {
   const day = (offset: number) => { const d = new Date(`${businessDay()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };
-  const make = (id: string, name: string, price: string, issuance: InvoicePreview["issuance"], dueOffset: number): InvoicePreview => ({ ...newInvoice(id, `M-${id}`), customer: { id: `customer-${id}`, name, email: `cliente${id}@example.test`, phone: "", address: "", taxId: "" }, issuedOn: day(-14), dueOn: day(dueOffset), items: [{ ...newLine(`${id}-1`, "services", "exempt"), price }], issuance, fiscal: { status: issuance === "issued" ? "accepted" : issuance === "uncertain" ? "uncertain" : "not_submitted" } });
+  const make = (id: string, name: string, price: string, issuance: InvoicePreview["issuance"], dueOffset: number): InvoicePreview => ({ ...newInvoice(id, `M-${id}`), customer: { id: `customer-${id}`, name, email: `cliente${id}@example.test`, phone: "", address: "", taxId: "" }, fiscalInput: { payment_type: "credit", income_type: 1, tax_inclusion: "excluded" }, issuedOn: day(-14), dueOn: day(dueOffset), items: [{ ...newLine(`${id}-1`, "services", "exempt"), price }], issuance, fiscal: { status: issuance === "issued" ? "accepted" : issuance === "uncertain" ? "uncertain" : "not_submitted" } });
   return [make("001", "Taller Brisa", "100.00", "draft", 7), make("002", "Colmado Aurora", "2400.00", "issued", -4), { ...make("003", "Estudio Palma", "800.00", "issued", 7), delivery: "failed" }, make("004", "Café Horizonte", "125.00", "uncertain", 7)];
 }
 

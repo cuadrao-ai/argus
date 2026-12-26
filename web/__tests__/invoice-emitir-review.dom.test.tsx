@@ -11,7 +11,7 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   const start = page.calls.length;
   await page.openRow();
   assert.equal(page.heading(), "Tu factura está lista");
-  for (const text of [LINE.help, "Tipo de comprobante", "E32 · Consumo", "Forma de pago fiscal", "Al contado", "Tipo de ingreso", "01 · Ingresos por operaciones (no financieros)"]) assert.ok(page.has(text), `Revisar shows «${text}»`);
+  for (const text of [LINE.help, "Tipo de comprobante", "E32 · Consumo", "Pago", "Al contado", "Tipo de ingreso", "Ingresos por operaciones"]) assert.ok(page.has(text), `Revisar shows «${text}»`);
   for (const text of ["Factura de Consumo Electrónica", "Comercial Sintética SRL", "RNC 1-31-00000-1", "Calle Uno 1", "1 × 1,500.00", "270.00", "RD$ 1,770.00"]) assert.ok(page.documentText().includes(text), `the document shows the server's «${text}»`);
   assert.deepEqual(page.green(), ["Emitir factura"], "one green button");
   await page.pass(0.6);
@@ -286,7 +286,7 @@ test("a save that got no answer keeps its request on Condiciones, and the retry 
 test("the words are in English too", async () => {
   const page = await onRevisar({ language: "en" });
   assert.equal(page.heading(), "Your invoice is ready");
-  for (const text of ["Take one last look. When you issue it, we send it to the DGII and you can no longer change it.", "01 · Operating income (non-financial)"]) assert.ok(page.has(text), `Review shows "${text}"`);
+  for (const text of ["Take one last look. When you issue it, we send it to the DGII and you can no longer change it.", "Operating income"]) assert.ok(page.has(text), `Review shows "${text}"`);
   await page.emitir("Issue invoice");
   assert.deepEqual(page.badge(), ["Issued", "approved"]);
 });

@@ -22,7 +22,7 @@
 
 .step { animation:arrive 200ms ease-out both; }
 @keyframes arrive { from { opacity:0; transform:translateY(6px); } }
-@media (prefers-reduced-motion:reduce) { .step { animation:none; } .progress i,.chip svg { transition:none; } }
+@media (prefers-reduced-motion:reduce) { .step { animation:none; } .progress i,.chip svg,.rows svg { transition:none; } }
 .heading { margin-bottom:20px; font-family:var(--font-space-grotesk); font-size:24px; font-weight:500; line-height:1.25; letter-spacing:-.01em; text-wrap:balance; outline:none; }
 
 .under { margin-top:-10px; color:var(--muted); }
@@ -99,6 +99,36 @@
 .units > [aria-selected="true"] { font-weight:500; }
 .units svg { color:var(--cuadrao-green); }
 .discount { display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:end; gap:0 4px; margin-top:16px; }
-.clear { display:grid; place-items:center; width:44px; height:44px; }
-.clear:hover { background:var(--hover); }
+.icon { display:grid; place-items:center; width:44px; height:44px; }
+.icon:hover { background:var(--hover); }
 .another { width:100%; margin-top:20px; }
+
+/* Step 3: the questions, the quiet rows, and the month that opens under a date. */
+.terms { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; }
+.buyer { margin-top:16px; }
+.due [data-segment] { padding-inline:0; }
+.due [data-segment]:last-child { flex-grow:1.3; }
+.month { margin-top:12px; scroll-margin-bottom:16px; }
+.rows { margin-top:4px; border-top:1px solid var(--line); }
+.rows > div { border-bottom:1px solid var(--line); }
+.rows > div > button { display:flex; align-items:center; gap:10px; width:100%; min-height:54px !important; font-size:16px; text-align:left; }
+.rows > div > button > :nth-child(2) { flex:1; min-width:0; overflow:hidden; text-align:right; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums; color:var(--muted); }
+.rows > div > button > [data-empty] { font-weight:500; color:var(--cuadrao-green); }
+.rows > div > button > svg { flex:none; color:var(--muted); transition:transform 180ms; }
+.rows > div > [aria-expanded="true"] > svg { transform:rotate(180deg); }
+.opened { padding-bottom:16px; scroll-margin-bottom:16px; }
+.opened textarea { height:auto; min-height:88px !important; margin-top:0; padding-block:11px; line-height:1.5; resize:none; field-sizing:content; }
+.radio { display:flex; align-items:center; gap:12px; min-height:44px; cursor:pointer; }
+.radio input { appearance:none; flex:none; width:20px; height:20px; border:1.5px solid #7d8a84; pointer-events:none; }
+.radio input:checked { border-color:var(--cuadrao-green); background:radial-gradient(circle, var(--cuadrao-green) 4.75px, transparent 5.25px); }
+.calendar { padding:8px 8px 12px; border:1px solid var(--line); }
+.calendar > div { display:flex; align-items:center; justify-content:space-between; }
+.calendar b { font-weight:500; }
+.calendar table { width:100%; margin:0; table-layout:fixed; }
+.calendar th { width:auto; height:28px; font-size:13px; font-weight:400; color:var(--muted); }
+.calendar td button { position:relative; display:block; width:40px; min-width:40px !important; height:40px; min-height:40px !important; margin-inline:calc(50% - 20px); border:0; font-weight:400; color:var(--ink); }
+/* The finger gets 44 px. */
+.calendar td button::after { content:""; position:absolute; inset:-2px; }
+.calendar td button:enabled:hover { background:var(--hover); }
+.calendar td[aria-selected="true"] button { background:var(--cuadrao-green); color:var(--cuadrao-cream); }
+.calendar td button:disabled { color:var(--muted); opacity:.45; }

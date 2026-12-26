@@ -40,8 +40,8 @@ export default function InvoiceCustomerStep({ customers, search, ...step }: Step
   const { id, customer, kind, locked, errorOf, onCustomer, onNext } = step, { word } = useInvoiceWords();
   const [asked, setAsked] = useState(false), [editing, setEditing] = useState(false), focusOn = useFocusNext();
   const chosen = customer.id !== "", refused = errorOf("id");
-  // The form stays until «Siguiente», also when what opened it is already right.
-  if (chosen && !editing && (kind === "new" || !customer.name.trim() || CUSTOMER_FIELDS.some(errorOf))) setEditing(true);
+  // The form stays until «Siguiente», also when what opened it is already right. The number has its question in step 3.
+  if (chosen && !editing && (kind === "new" || !customer.name.trim() || CUSTOMER_FIELDS.some(key => key !== "taxId" && errorOf(key)))) setEditing(true);
   const add = (name: string) => { setAsked(false); focusOn(name ? "invoice-taxId" : "invoice-name"); onCustomer({ ...nobody, id: crypto.randomUUID(), name }, true); };
   const change = () => { setEditing(false); focusOn("invoice-customer-search"); onCustomer(nobody, false); };
   if (chosen && editing) return <CustomerDetails {...step} key={customer.id} onPhone={() => focusOn("invoice-phone")} />;

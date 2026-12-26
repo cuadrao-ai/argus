@@ -30,12 +30,14 @@ type Options = {
   initial: CustomerValues;
   onChange: (key: CustomerField, value: string) => void;
   needsTaxId?: boolean;
+  /** The fields that have to be right also when nobody touched them. */
+  must?: readonly CustomerField[];
   /** What the server refused in the value a field still holds. */
   reported?: (key: CustomerField) => string | null;
   checkPhone?: PhoneCheck;
 };
 /** The one customer form, here and inside an invoice: when a field takes its shape, and when it says what is wrong. */
-export function useCustomerFields({ values, initial, onChange, needsTaxId = false, reported, checkPhone }: Options) {
+export function useCustomerFields({ values, initial, onChange, needsTaxId = false, must = ["name"], reported, checkPhone }: Options) {
   const { t } = useInvoiceWords();
   const [dropped, setDropped] = useState<CustomerField | null>(null);
   const [phoneAnswer, setPhoneAnswer] = useState<{ phone: string; refused: string | null } | null>(null);
@@ -44,7 +46,7 @@ export function useCustomerFields({ values, initial, onChange, needsTaxId = fals
   const errors = customerErrors(values, needsTaxId);
   const untouched = (key: CustomerField) => values[key] === initial[key];
   const refused = (key: CustomerField) => reported?.(key) ?? (key === "phone" && phoneAnswer?.refused && phoneAnswer.phone === values.phone.trim() ? invoicingErrorText(t, phoneAnswer.refused) : null);
-  const rule = (key: CustomerField) => () => refused(key) ?? (errors[key] && (key === "name" || !untouched(key)) ? invoicingErrorText(t, errors[key]) : null);
+  const rule = (key: CustomerField) => () => refused(key) ?? (errors[key] && (must.includes(key) || !untouched(key)) ? invoicingErrorText(t, errors[key]) : null);
   const rules: FieldRules<CustomerField> = { name: rule("name"), taxId: rule("taxId"), phone: rule("phone"), email: rule("email"), address: rule("address") };
   const checks = useFieldChecks(rules, values);
   const askPhone = async (phone: string) => {
@@ -90,6 +92,8 @@ export function useCustomerFields({ values, initial, onChange, needsTaxId = fals
     shaped: () => Object.fromEntries(CUSTOMER_FIELDS.map(key => [key, untouched(key) ? values[key] : shapeOf(key, values[key])])) as CustomerValues,
     /** Checks every field. False when one is broken. */
     submit: () => { asking.current?.abort(); setDropped(null); return checks.submit(); },
+    /** Every message leaves until the next check. */
+    reset: () => { setDropped(null); checks.reset(); },
   };
 }
 
