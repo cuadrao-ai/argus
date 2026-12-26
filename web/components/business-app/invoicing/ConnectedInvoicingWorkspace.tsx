@@ -1,7 +1,7 @@
 "use client";
 
 import { businessDateMessage } from "@/lib/business-date-errors";
-import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import * as api from "@/lib/business-invoices-api";
 import type { RecordsCurrency } from "@/lib/business-reports-api";
@@ -113,6 +113,8 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   const [conflictReviewed, setConflictReviewed] = useState(false);
   const controller = useRef<InvoiceCommandController | null>(null);
   const readAbort = useRef<AbortController | null>(null);
+  /** The screen of the last first click: the list, a form or an open invoice or customer. */
+  const clickedOn = useRef<number | string | null>(null);
   // Every customer that step 1 offered: the one a person chose goes into the draft whole, whatever the list shows later.
   const offered = useRef(new Map<string, api.SavedCustomer>());
   // `reviewing`: the save in flight comes before a review. `stale`: the list is older than the open draft. `leave`: where the person goes when the draft is saved.
@@ -341,6 +343,12 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   const invoiceHasFilters = Boolean(query.search || query.currency !== startCurrency || query.date_from || query.date_to);
   const invoiceFirstEmpty = !loading && !loadError && invoices?.total === 0 && query.stage === "all" && !invoiceHasFilters && query.page === 1;
   const alreadySent = shown !== null && visit?.alreadySent === true && !api.editableStage(shown.stage);
+  // A double click can begin on one screen and end on the one that it opened, as when Emitir is answered at once. Its second click does nothing there.
+  const screen = editing?.opened ?? shown?.id ?? (customerPanel ? customerPanel.id ?? "new" : null);
+  const holdSecondClick = (event: MouseEvent) => {
+    if (event.detail <= 1) clickedOn.current = screen;
+    else if (clickedOn.current !== screen) { event.preventDefault(); event.stopPropagation(); }
+  };
   const startCustomer = () => openCustomer({ id: null, version: null, data: newInvoiceDraft().customer_input, archived: false, editing: true });
   const startInvoice = () => { awaiting.current = null; setPendingInvoice(null); setCreatedCustomer(null); setSelected(null); edit(null); };
   const customerFirstEmpty = !loading && !loadError && customers?.total === 0 && !customerQuery.archived && !customerQuery.search && customerQuery.page === 1;
@@ -349,7 +357,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   const invoiceCreate = capabilities.prepare ? <CreateButton disabled={blocked || busy} onClick={startInvoice}>{word("create")}</CreateButton> : null;
   const create = section === "customers" ? !customerFirstEmpty && customerCreate : section === "invoices" && !invoiceFirstEmpty && invoiceCreate;
   const pendingList = loadError ? <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button className={quietButtonClass} onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</button></div> : loading ? <p role="status">{t("common.loading")}</p> : null;
-  return <section className={styles.workspace} data-testid="connected-invoicing-workspace">
+  return <section className={styles.workspace} data-testid="connected-invoicing-workspace" onClickCapture={holdSecondClick}>
     <InvoicingHead sections={invoicePieceShown("schedules") ? ["invoices", "customers", "schedules"] : ["invoices", "customers"]} value={section} onChange={next => leaveCustomer(() => { setCustomerPanel(null); setSelected(null); setSection(next); })} create={create} />
     {section === "schedules" ? <SchedulesUnavailable /> : <>
     {editing || customerPanel || shown ? null : status}
