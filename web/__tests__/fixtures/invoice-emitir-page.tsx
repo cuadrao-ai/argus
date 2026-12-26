@@ -111,6 +111,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
   });
   const buttons = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter(node => node.textContent?.trim() === name || node.getAttribute("aria-label") === name);
   const click = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => found.click()); await settle(); };
+  const openRow = async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button, button[data-row]"); assert.ok(link, "missing invoice row"); await act(async () => link.click()); await settle(); };
   const press = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); }); };
   const release = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); }); await settle(); };
   const fill = async (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement>(selector); assert.ok(input, `missing field ${selector}`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); };
@@ -126,7 +127,9 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     on: (route: Route, handler: Handler) => { script[route] = handler; },
     routes: (from = 0) => calls.slice(from).map(call => call.route),
     has: (text: string) => document.body.textContent?.includes(text) === true,
-    openRow: async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button, button[data-row]"); assert.ok(link, "missing invoice row"); await act(async () => link.click()); await settle(); },
+    openRow,
+    /** A saved draft opens on Revisar. This walks back to its first step. */
+    editDraft: async () => { await openRow(); for (let step = 0; step < 3; step += 1) await click(options.language === "en" ? "Back" : "Volver"); },
     title: () => panel()?.querySelector("h2")?.textContent ?? null,
     /** The status of the open invoice: its word and its tone. */
     badge: () => { const pill = panel()?.querySelector("[data-stage]"); return pill ? [pill.textContent, pill.classList.item(pill.classList.length - 1)] : null; },
@@ -141,7 +144,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     cards: () => [...document.querySelectorAll("button[data-row]")].map(card => [...card.children].map(part => part.textContent)),
     heading: () => document.querySelector('[data-testid="invoice-editor"] h3')?.textContent ?? null,
     editorOpen: () => document.querySelector('[data-testid="invoice-editor"]') !== null,
-    documentText: () => document.querySelector('[data-testid="invoice-customer-document"]')?.textContent ?? "",
+    documentText: () => document.querySelector('[data-testid="invoice-paper"], [data-testid="invoice-customer-document"]')?.textContent ?? "",
     notices: () => [...document.querySelectorAll<HTMLElement>('[data-testid="toast"]')].map(node => node.querySelector("p")?.textContent),
     focused: () => document.activeElement?.textContent ?? "",
   };
@@ -156,7 +159,7 @@ export const LINE = {
 };
 export async function onRevisar(options: Parameters<typeof mount>[0] = {}, before?: (page: Awaited<ReturnType<typeof mount>>) => void) {
   const page = await mount(options); before?.(page);
-  await page.openRow(); await page.click(options.language === "en" ? "Review" : "Revisar");
+  await page.openRow();
   return page;
 }
 

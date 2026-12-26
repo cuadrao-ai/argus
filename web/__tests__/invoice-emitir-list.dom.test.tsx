@@ -6,14 +6,16 @@ import { READER, held, teardownWith, registerEmitirPage, mount, readableAmounts 
 
 await registerEmitirPage();
 
-test("hiding amounts hides every amount of an invoice: in the list, in the open invoice and on Revisar", async () => {
+test("hiding amounts hides every amount of an invoice: in the list, on Revisar, beside the form and in the open invoice", async () => {
   const page = await mount({ billed: [["DOP", "1770.00"]] });
   assert.deepEqual(readableAmounts(), [], "the list");
   await page.openRow();
-  assert.deepEqual(readableAmounts(), [], "the open invoice");
-  await page.click("Revisar");
   assert.ok(page.documentText().includes("1 × 1,500.00"));
   assert.deepEqual(readableAmounts(), [], "Revisar");
+  await page.click("Editar detalles");
+  assert.deepEqual(readableAmounts(), [], "beside the form");
+  await page.click("Siguiente"); await page.emitir();
+  assert.deepEqual([page.badge()?.[0], readableAmounts()], ["Emitida", []], "the open invoice");
 });
 
 test.each<[SendState | null, string, string]>([[null, "Borrador", "neutral"], ["sending", "En proceso", "neutral"], ["waiting", "En proceso", "neutral"], ["unknown", "Sin respuesta", "caution"], ["accepted", "Emitida", "approved"], ["accepted_conditional", "Emitida", "approved"], ["rejected", "Rechazada", "attention"], ["not_sent", "Borrador", "neutral"]])("an invoice whose send is %s says %s in the list and when it is open", async (state, word, tone) => {
@@ -148,7 +150,7 @@ test("the list asks for every currency, no screen offers one, and a draft keeps 
   const page = await mount({ record: another(sentInvoice(), 1, { currency: "USD" }), others: [another(sentInvoice(), 2, { currency: "EUR" }), another(sentInvoice(), 3)] });
   assert.equal("currency" in page.calls[0].query, false);
   assert.deepEqual(page.table().map(row => row[4]), ["US$ 1,770.00", "€ 1,770.00", "1,770.00"], "a row that is not in pesos writes its currency");
-  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
+  await page.editDraft(); await page.click("Siguiente");
   assert.equal(document.querySelector('[data-testid="invoice-editor"] fieldset[data-expanded="true"] strong')?.textContent, "US$ 1,770.00");
   assert.equal(pickers(), 0);
   await page.click("Guardar borrador");
@@ -210,9 +212,8 @@ test("a real invoice shows only the amounts of the server, also when its lines a
     for (const sum of added) assert.equal(text.includes(sum), false, `${place} never adds up ${sum}`);
   };
   shows("the list", page.table()[0].join(" "), ["11.00"]);
-  await page.openRow();
-  shows("the open invoice", page.documentText(), ["RD$ 9.00", "RD$ 10.00", "RD$ -1.00", "RD$ 2.00", "RD$ 11.00"]);
-  await page.click("Editar borrador"); await page.click("Siguiente");
+  await page.openRow(); await page.click("Editar detalles");
+  shows("the paper beside the form", page.documentText(), ["9.00", "RD$ 11.00"]);
   shows("Detalles", document.querySelector('[data-testid="invoice-editor"]')?.textContent ?? "", ["RD$ 11.00"]);
 });
 

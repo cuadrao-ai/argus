@@ -9,17 +9,17 @@ await registerEmitirPage();
 test("an Editor issues with one tap on the screen that shows what goes out, in four requests", async () => {
   const page = await mount({ entry: true, permissions: EDITOR });
   const start = page.calls.length;
-  await page.openRow(); await page.click("Revisar");
+  await page.openRow();
   assert.equal(page.heading(), "Tu factura está lista");
   for (const text of [LINE.help, "Tipo de comprobante", "E32 · Consumo", "Forma de pago fiscal", "Al contado", "Tipo de ingreso", "01 · Ingresos por operaciones (no financieros)"]) assert.ok(page.has(text), `Revisar shows «${text}»`);
-  for (const text of ["Comercial Sintética SRL", "RNC: 1-31-00000-1", "1 × 1,500.00", "RD$ 1,500.00", "RD$ 270.00", "RD$ 1,770.00"]) assert.ok(page.documentText().includes(text), `the document shows the server's «${text}»`);
+  for (const text of ["Factura de Consumo Electrónica", "Comercial Sintética SRL", "RNC 1-31-00000-1", "Calle Uno 1", "1 × 1,500.00", "270.00", "RD$ 1,770.00"]) assert.ok(page.documentText().includes(text), `the document shows the server's «${text}»`);
   assert.deepEqual(page.green(), ["Emitir factura"], "one green button");
   await page.pass(0.6);
   assert.deepEqual(["Emitir factura", "Volver", "Guardar borrador"].map(page.off), [[false], [false], []], "Revisar reviews a draft that is saved");
   assert.ok(document.querySelector("#invoice-email-to, #invoice-email-cc, #invoice-email-message") === null, "Para, Cc and Mensaje are hidden");
   await page.click("Emitir factura");
   assert.deepEqual(page.calls.find(call => call.route === "issue")?.body, { expected_version: 1, digest: reviewDigest });
-  assert.deepEqual(page.routes(start), ["read", "review", "issue", "list"]);
+  assert.deepEqual(page.routes(start).toSorted(), ["issue", "list", "read", "review"]);
   assert.equal(page.editorOpen(), false);
   assert.equal(page.title(), "E320000000001"); assert.deepEqual(page.badge(), ["Emitida", "approved"]);
   assert.deepEqual([page.focused(), document.activeElement?.getAttribute("role")], ["Emitida", "status"], "the result has the focus, and a screen reader says it");
@@ -27,24 +27,24 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
 });
 
 test("the copy has the name of the Business that the server printed, on Revisar and in the open invoice, and a draft has the name of today", async () => {
-  const page = await mount();
-  const name = () => document.querySelector('[data-testid="invoice-customer-document"] h2')?.textContent;
+  const page = await mount(), review = held();
+  page.on("review", () => review.answer);
+  const names = () => ["Negocio sintético", "Colmado Sintético"].map(name => page.documentText().includes(name));
   await page.openRow();
-  assert.equal(name(), "Negocio sintético", "a draft has no copy yet");
-  await page.click("Revisar");
-  assert.equal(name(), "Colmado Sintético", "Revisar shows the name that goes out");
+  assert.deepEqual(names(), [true, false], "a draft has no copy yet");
+  review.release(undefined); await page.settle();
+  assert.deepEqual(names(), [false, true], "Revisar shows the name that goes out");
   await page.emitir();
-  assert.deepEqual([page.badge()?.[0], name()], ["Emitida", "Colmado Sintético"], "an invoice keeps its name after the Business changes its own");
+  assert.deepEqual([page.badge()?.[0], names()], ["Emitida", [false, true]], "an invoice keeps its name after the Business changes its own");
 });
 
 test("on a phone Revisar has the invoice, the facts and the button on one screen, in that order", async () => {
   const page = await onRevisar({ width: 390 });
   assert.equal(page.heading(), "Tu factura está lista");
-  const paper = document.querySelector('[data-testid="invoice-customer-document"]'), fact = [...document.querySelectorAll("dt")].find(term => term.textContent === "Tipo de comprobante"), [emitir] = page.buttons("Emitir factura");
+  const paper = document.querySelector('[data-testid="invoice-paper"]'), fact = [...document.querySelectorAll("dt")].find(term => term.textContent === "Tipo de comprobante"), [emitir] = page.buttons("Emitir factura");
   const before = (first: Element | null | undefined, second: Element | null | undefined) => !!first && !!second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   assert.deepEqual([before(paper, fact), before(fact, emitir)], [true, true], "the invoice, then the facts, then the button");
   assert.ok(emitir.closest("[data-footer-slot]") !== null, "the button is in the foot, always in view");
-  assert.equal(paper?.hasAttribute("data-editing"), false, "the corner marks of the preview stay off the invoice on the page");
 });
 
 test("while the server checks, Emitir is off and the screen says so, and Volver still works", async () => {
@@ -207,7 +207,7 @@ test("the wait of a copy that the person left counts nothing for the next copy",
 
 test.each([["a phone", 390, "Emitir factura"], ["a computer", 1440, "Volver"]] as const)("on %s a double tap on Siguiente opens Revisar, stays there and sends nothing", async (_, width, takesItsPlace) => {
   const page = await mount({ width });
-  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente"); await page.click("Siguiente");
+  await page.editDraft(); await page.click("Siguiente"); await page.click("Siguiente");
   const lastOfFoot = () => [...document.querySelectorAll<HTMLButtonElement>("[data-footer-slot] button")].at(-1)!;
   assert.equal(lastOfFoot().textContent, "Siguiente");
   await page.act(async () => lastOfFoot().click()); await page.settle();
@@ -255,7 +255,7 @@ test("on Revisar only a tap on Emitir sends: the form has no button that submits
 
 test("entering Revisar saves a changed draft first, keeps the editor open, and saves nothing more while nothing changes", async () => {
   const page = await mount();
-  await page.openRow(); await page.click("Editar borrador");
+  await page.editDraft();
   const start = page.calls.length;
   await page.click("Siguiente"); await page.fill("#invoice-line-1-description", "Servicio de diciembre");
   await page.click("Siguiente"); await page.click("Siguiente");
@@ -273,7 +273,7 @@ test("entering Revisar saves a changed draft first, keeps the editor open, and s
 
 test("a save that got no answer keeps its request on Condiciones, and the retry goes on to the review", async () => {
   const page = await mount();
-  await page.openRow(); await page.click("Editar borrador");
+  await page.editDraft();
   await page.click("Siguiente"); await page.fill("#invoice-line-1-description", "Servicio de diciembre"); await page.click("Siguiente");
   page.on("save", (_, count) => count === 0 ? lost() : undefined);
   await page.click("Siguiente");

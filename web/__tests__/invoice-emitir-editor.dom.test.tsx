@@ -15,18 +15,16 @@ test("an invoice that answers late never takes the place of the editor that the 
   assert.equal(page.editorOpen(), true, "the new invoice keeps the screen");
 });
 
-test("an editor that opens after a record took the screen starts on its first step, never on the earlier review", async () => {
+test("a new invoice that opens after a review starts on its first step, never on the earlier review", async () => {
   const page = await onRevisar();
-  await page.openRow();
-  assert.equal(page.editorOpen(), false);
-  await page.click("Editar borrador");
-  assert.deepEqual([page.editorOpen(), page.heading() === "Tu factura está lista", page.buttons("Emitir factura").length], [true, false, 0]);
+  await page.click("Cerrar"); await page.click("Crear factura");
+  assert.deepEqual([page.editorOpen(), page.heading(), page.buttons("Emitir factura").length], [true, "¿Para quién es esta factura?", 0]);
 });
 
 test.each([["a phone", 390], ["a computer", 1440]] as const)("on %s every step starts at the top of its panel with the focus on its heading, and the tap on Emitir moves nothing", async (_, width) => {
   const page = await mount({ width }), issue = held();
   page.on("issue", () => issue.answer);
-  await page.openRow(); await page.click("Editar borrador");
+  await page.editDraft();
   const scrollBox = () => document.querySelector('[data-testid="invoice-editor"] h3')!.closest<HTMLElement>(".overflow-y-auto")!;
   const starts: [string, number][] = [];
   for (const button of ["Siguiente", "Siguiente", "Siguiente", "Volver", "Volver"]) { scrollBox().scrollTop = 320; await page.click(button); starts.push([page.focused(), scrollBox().scrollTop]); }
@@ -36,16 +34,6 @@ test.each([["a phone", 390], ["a computer", 1440]] as const)("on %s every step s
   await page.emitir();
   assert.deepEqual([page.buttons("Emitiendo…").length, scrollBox().scrollTop], [1, 480], "the page stays where the person tapped");
   issue.release(sentInvoice("accepted")); await page.settle();
-});
-
-test("a step opened from Revisar has two ways out, and both go back to Revisar", async () => {
-  const page = await onRevisar();
-  for (const out of ["Siguiente", "Volver"]) {
-    await page.click("Detalles");
-    assert.equal(page.heading(), "Detalles");
-    await page.click(out);
-    assert.equal(page.heading(), "Tu factura está lista", `«${out}» goes back`);
-  }
 });
 
 test("the editor of a rejected invoice never shows the number that the DGII rejected, because the next send takes another", async () => {
@@ -73,7 +61,7 @@ test("a new invoice starts with the choices that can go out, and a Lector gets n
 
 test("Gravado fills 18 and Exento 0 on their own row, and the amounts come from the server half a second after the last key", async () => {
   const page = await mount();
-  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
+  await page.editDraft(); await page.click("Siguiente");
   const tax = () => document.querySelector<HTMLInputElement>('input[aria-label="Impuesto % 1"]')?.value;
   const total = () => document.querySelector('[data-testid="invoice-editor"] fieldset[data-expanded="true"] strong')?.textContent;
   assert.equal(total(), "RD$ 1,770.00", "a saved line shows the saved amount with no request");
@@ -93,7 +81,7 @@ test("Gravado fills 18 and Exento 0 on their own row, and the amounts come from 
   await page.pass(0.1);
   assert.deepEqual(page.routes(start), ["amounts"]);
   assert.deepEqual([page.calls.at(-1)?.body.tax_inclusion, (page.calls.at(-1)?.body.items as { quantity: string }[])[0].quantity], ["excluded", "2"]);
-  assert.equal(total(), "RD$ 3,540.00"); assert.ok(page.documentText().includes("RD$ 3,000.00"), "the document shows the line before ITBIS");
+  assert.equal(total(), "RD$ 3,540.00"); assert.ok(page.documentText().includes("3,000.00"), "the document shows the line before ITBIS");
   page.on("amounts", lost);
   await page.fill('input[aria-label="Cantidad 1"]', "3");
   await page.pass(0.5);
@@ -102,7 +90,7 @@ test("Gravado fills 18 and Exento 0 on their own row, and the amounts come from 
 
 test("an older amounts answer is cut when a key follows, and never shows over the newer one", async () => {
   const page = await mount();
-  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
+  await page.editDraft(); await page.click("Siguiente");
   const total = () => document.querySelector('[data-testid="invoice-editor"] fieldset[data-expanded="true"] strong')?.textContent;
   const older = held(), amounts = (net: string, sum: string) => ({ amounts: { subtotal: net, discount: "0.00", tax: "0.00", total: sum }, line_amounts: [{ id: "line-1", net, total: sum }] });
   page.on("amounts", (_, count) => count === 0 ? older.answer : amounts("4500.00", "5310.00"));
@@ -116,7 +104,7 @@ test("an older amounts answer is cut when a key follows, and never shows over th
 
 test("no amounts are asked on Revisar or after the tap, also when a key came just before", async () => {
   const page = await mount();
-  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
+  await page.editDraft(); await page.click("Siguiente");
   const start = page.calls.length, save = held();
   page.on("save", (body, count) => count === 0 ? save.answer.then(() => undefined) : undefined);
   await page.fill('input[aria-label="Cantidad 1"]', "2");

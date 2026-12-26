@@ -12,7 +12,7 @@ const panel = () => editor().closest('[role="dialog"]')!;
 /** What the foot holds, from left to right. */
 const foot = () => [...panel().querySelectorAll('[data-footer-slot] > *')].map(part => part.textContent?.trim());
 const line = () => { const bar = panel().querySelector('[role="progressbar"]')!; return [bar.getAttribute("aria-valuetext"), bar.querySelectorAll("[data-passed]").length]; };
-const paperBeside = () => panel().querySelector('aside[aria-label="Vista previa"] [data-testid="invoice-customer-document"]') !== null;
+const paperBeside = () => panel().querySelector('aside[aria-label="Vista previa"] [data-testid="invoice-paper"]') !== null;
 const typable = () => [...editor().querySelectorAll<HTMLInputElement>("input, textarea")].filter(field => !field.readOnly && !field.disabled && !field.closest("fieldset[disabled]"));
 const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
 async function answer(page: Page, name: string) {
@@ -21,9 +21,9 @@ async function answer(page: Page, name: string) {
   await page.act(async () => button.click()); await page.settle();
 }
 async function closePanel(page: Page) { const button = [...panel().querySelectorAll("button")].find(node => named(node) === "Cerrar")!; await page.act(async () => button.click()); await page.settle(); }
-async function editDraft(options: Parameters<typeof mount>[0] = {}, words = "Editar borrador") {
+async function editDraft(options: Parameters<typeof mount>[0] = {}) {
   const page = await mount(options);
-  await page.openRow(); await page.click(words);
+  await page.editDraft();
   return page;
 }
 
@@ -67,9 +67,9 @@ test("the invoice is beside the form, and under Revisar when the panel is small"
   assert.equal(paperBeside(), true);
   const small = [...panel().querySelectorAll("button")].find(button => named(button) === "Reducir editor")!;
   await page.act(async () => small.click());
-  assert.equal(panel().querySelectorAll('[data-testid="invoice-customer-document"]').length, 0, "a small panel keeps the room for the form");
+  assert.equal(panel().querySelectorAll('[data-testid="invoice-paper"]').length, 0, "a small panel keeps the room for the form");
   for (let step = 0; step < 3; step += 1) await page.click("Siguiente");
-  assert.deepEqual([paperBeside(), panel().querySelectorAll('[data-testid="invoice-customer-document"]').length], [false, 1]);
+  assert.deepEqual([paperBeside(), panel().querySelectorAll('[data-testid="invoice-paper"]').length], [false, 1]);
 });
 
 test("an editor with no change closes at once", async () => {
@@ -159,6 +159,6 @@ test("a phone asks for no Business while no paper shows", async () => {
 test("the paper keeps the name that the app has when the Business does not come", async () => {
   const page = await mount({ record: sentInvoice() });
   page.on("setup", lost);
-  await page.openRow(); await page.click("Editar borrador");
+  await page.editDraft();
   assert.deepEqual([page.documentText().includes("Negocio sintético"), page.editorOpen(), document.querySelector('[role="alert"]') === null], [true, true, true]);
 });

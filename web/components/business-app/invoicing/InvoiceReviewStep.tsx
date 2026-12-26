@@ -19,7 +19,7 @@ export function SupportLine() {
   return <p>{before}<a className={`rounded-mark font-medium underline decoration-black/25 underline-offset-4 ${FOCUS_RING}`} href={`mailto:${supportEmail}`}>{supportEmail}</a>{after}</p>;
 }
 
-export default function InvoiceReviewStep({ view, invoice, links, document, canManage, onStep, onRetry }: { view: OpenReview; invoice: InvoicePreview; links: ReactNode; document: ReactNode; canManage: boolean; onStep: (step: FieldStep) => void; onRetry: () => void }) {
+export default function InvoiceReviewStep({ view, invoice, document, canManage, onStep, onRetry }: { view: OpenReview; invoice: InvoicePreview; document: ReactNode; canManage: boolean; onStep: (step: FieldStep) => void; onRetry: () => void }) {
   const { t, locale } = useInvoiceWords();
   const spoken = useRef<HTMLElement | null>(null), said = (node: HTMLElement | null) => { spoken.current = node; };
   useEffect(() => { spoken.current?.focus(); }, [view.kind]);
@@ -31,7 +31,6 @@ export default function InvoiceReviewStep({ view, invoice, links, document, canM
   const notice = "notice" in view ? view.notice : null, failure = notice && notice !== "changed" ? { ...notice, ...notSentWords(t, notice.diagnostic) } : null;
   const fiscal = "copy" in view ? view.copy : { document_type: invoice.documentType, ...invoice.fiscalInput };
   return <>
-    {links}
     {view.kind === "lost" ? <div ref={said} tabIndex={-1} role="alert" className={styles.notice}><p>{t("business.invoicing.unknown_help")}</p>{view.failed ? <p>{t("common.refresh_failed")}</p> : null}</div> : null}
     {notice === "changed" ? <div ref={said} tabIndex={-1} role="alert" className={styles.notice}>{t("business.invoicing.review_changed")}</div> : null}
     {failure ? <div ref={said} tabIndex={-1} role="alert" className={styles.notice}>

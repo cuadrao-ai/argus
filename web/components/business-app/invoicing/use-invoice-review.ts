@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { InvoiceProblem, countedSend, type InvoiceReview, type PrintedInvoice, type SavedInvoice } from "@/lib/business-invoices-api";
+import { InvoiceProblem, countedSend, type InvoiceReview, type ListedInvoice, type PrintedInvoice, type SavedInvoice } from "@/lib/business-invoices-api";
 import { referenceCode } from "@/lib/failure-screen";
 import { refusalOf, type Refusal } from "./invoice-words";
 import { systemClock, type Clock } from "./use-invoice-reads";
@@ -22,7 +22,7 @@ export type ReviewView =
   | { kind: "issuing"; copy: PrintedInvoice; notice: null; unanswered: boolean }
   | { kind: "lost"; copy: PrintedInvoice; none: NotSent; reading: boolean; failed: boolean };
 export type OpenReview = Exclude<ReviewView, { kind: "idle" }>;
-type Reviewed = Pick<SavedInvoice, "id" | "version" | "data" | "issuance">;
+type Reviewed = Pick<ListedInvoice, "id" | "version" | "data" | "issuance">;
 type Calls = {
   review: (id: string, version: number, signal: AbortSignal) => Promise<InvoiceReview>;
   issue: (id: string, version: number, digest: string, signal: AbortSignal) => Promise<{ invoice: SavedInvoice; reference?: string }>;
@@ -60,7 +60,10 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
     else return false;
     return true;
   };
-  const start = async (record: Reviewed, notice: ReviewNotice | null = null) => {
+  /** Why the last send of a saved draft did not go out, if it had one. */
+  const lastTry = (record: Reviewed): ReviewNotice | null => record.issuance && { diagnostic: record.issuance.diagnostic };
+  /** `unseen`: the person has not seen this version yet, so a newer one takes its place once without words. */
+  const start = async (record: Reviewed, notice: ReviewNotice | null = null, unseen = false) => {
     const abort = begin();
     asked.current = record; target.current = null; setFieldErrors(NONE); show({ kind: "checking" });
     try {
@@ -70,10 +73,14 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
       const told = notice ?? (resaved.current === "tap" ? "changed" : null);
       target.current = { record, digest: answer.digest }; resaved.current = null;
       offer(answer.representation, told);
-    } catch (error) { if (!abort.signal.aborted && !refuse(error, record)) show({ kind: "failed" }); }
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      if (unseen && refusalOf(error) === "conflict") void reload(true);
+      else if (!refuse(error, record)) show({ kind: "failed" });
+    }
   };
   /** `before` is the send that was there at the review. While the invoice still holds that one, this tap left none, which the stage does not say. */
-  const settle = (record: SavedInvoice, before: SavedInvoice["issuance"], copy: PrintedInvoice, none: NotSent) => {
+  const settle = (record: SavedInvoice, before: Reviewed["issuance"], copy: PrintedInvoice, none: NotSent) => {
     const now = record.issuance, mine = now !== null && !(before && now.state === before.state && now.number === before.number);
     if (mine && countedSend(record)) { show({ kind: "idle" }); live.current.onSent(record); return; }
     live.current.onKept(record);
@@ -121,7 +128,7 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
     const timer = clock.setTimeout(waited, waits);
     return () => clock.clearTimeout(timer);
   }, [view, waits, clock, presses]);
-  const reload = async () => {
+  const reload = async (unseen = false) => {
     const at = asked.current;
     if (!at) return;
     const abort = begin();
@@ -130,13 +137,16 @@ export function useInvoiceReview(calls: Calls, clock: Clock = systemClock) {
       const record = await live.current.read(at.id, abort.signal);
       if (abort.signal.aborted) return;
       resaved.current = null; live.current.onRead(record);
-      void start(record);
+      void start(record, unseen ? lastTry(record) : null);
     } catch (error) { if (!abort.signal.aborted && !refuse(error, at)) show({ kind: "failed" }); }
   };
   const leave = () => { run.current?.abort(); target.current = null; resaved.current = null; show({ kind: "idle" }); };
   return {
     /** `tapUnanswered`: a tap of this editor got no answer at all. */
-    view, fieldErrors, tapUnanswered, start, press, issue, reload, leave,
+    view, fieldErrors, tapUnanswered, start, press, issue, leave,
+    /** A draft of the list: nobody has seen it yet. */
+    open: (record: Reviewed) => start(record, lastTry(record), true),
+    reload: () => reload(),
     awaitSave: () => { run.current?.abort(); target.current = null; setFieldErrors(NONE); show({ kind: "checking" }); },
     check: () => { const lost = shown.current, at = target.current; if (at && lost.kind === "lost" && !lost.reading) void readOutcome(at.record, lost.copy, lost.none, true); },
     clear: () => { leave(); asked.current = null; setFieldErrors(NONE); setTapUnanswered(false); },

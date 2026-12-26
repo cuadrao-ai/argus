@@ -33,7 +33,7 @@ import { customerArchived, customerRestored, customerSaved } from "./customer-no
 import { useInvoiceWords } from "./InvoiceDocument";
 import InvoiceRecordPanel from "./InvoiceRecordPanel";
 import InvoicingHead, { CreateButton } from "./InvoicingHead";
-import { draftReference, invoiceReference } from "./invoice-reference";
+import { invoiceReference } from "./invoice-reference";
 import { createInvoiceCommandController, type CommandState, type InvoiceCommandController } from "./invoice-command-controller";
 import { customerForEditor, draftFromEditor, invoiceForEditor, linkedDraftFromEditor, newInvoiceDraft, type CustomerRecord } from "./invoice-editor-adapter";
 import { invoicePieceShown } from "./invoice-hidden-pieces";
@@ -48,7 +48,8 @@ import styles from "./invoicing-preview.module.css";
 type CustomerPanel = CustomerRecord & { version: number | null; editing: boolean };
 type CustomerListQuery = Pick<api.InvoiceQuery, "page" | "page_size" | "search"> & { archived: boolean };
 type PendingInvoiceSave = { id: string | null; version: number | null; base: api.InvoiceDraft; draft: InvoicePreview };
-type Editing = { id: string | null; data: api.InvoiceDraft; version: number | null; opened: number; adopted: number };
+/** `row`: the invoice as the list held it. `whole`: the same version with the amount of each line, once it arrives. */
+type Editing = { id: string | null; data: api.InvoiceDraft; version: number | null; row: api.ListedInvoice | null; whole: api.SavedInvoice | null; opened: number; adopted: number };
 /** `prepare` is the permission the server asks for to save, review and issue. */
 export type InvoiceCapabilities = { prepare: boolean; download: boolean };
 const CALLS = ["listInvoices", "listCustomers", "getInvoice", "getCustomer", "saveInvoice", "saveCustomer", "checkCustomerPhone", "reviewInvoice", "issueInvoice", "reconcileInvoice", "previewAmounts", "getInvoiceIssuer", "downloadInvoiceArtifact"] as const;
@@ -125,26 +126,17 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     const had = selected?.id === record.id ? selected : invoices?.items.find(item => item.id === record.id);
     if (record.stage !== had?.stage) setRefresh(value => value + 1);
   };
-  const openInvoice = async (id: string, alreadySent = false) => {
-    const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
-    try { const record = await transport.getInvoice(scope, id, abort.signal); if (!abort.signal.aborted) { followStage(record); setSelected(record); setEditing(null); setDownloadFailed(null); setSession({ id, origin: "list", alreadySent }); } }
-    catch (error) {
-      if (abort.signal.aborted) return;
-      setLoadError(true);
-      if (alreadySent) { setEditing(null); setSelected(null); }
-      if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true);
-    }
-  };
   const reviewer = useInvoiceReview({
     review: (id, version, signal) => transport.reviewInvoice(scope, id, version, signal),
     issue: (id, version, digest, signal) => transport.issueInvoice(scope, id, version, digest, signal),
     read: (id, signal) => transport.getInvoice(scope, id, signal),
     onSent: record => { setSelected(record); setEditing(null); setSession({ id: record.id, origin: "issue", alreadySent: false }); setRefresh(value => value + 1); },
-    onKept: record => { followStage(record); setSelected(current => current?.id === record.id ? record : current); },
+    // The row keeps why the last send did not go out, so the draft says it when it opens again.
+    onKept: record => { followStage(record); setSelected(record); setInvoices(current => current && { ...current, items: current.items.map(item => item.id === record.id ? record : item) }); },
     onRead: record => { followStage(record); work.current.stale = true; setSelected(record); setEditing(current => current && { ...current, data: record.data, version: record.version, adopted: current.adopted + 1 }); },
     onRefused: (refusal, record) => {
       if (refusal === "access") setAccessLost(true);
-      else if (refusal === "sent") void openInvoice(record.id, true);
+      else if (refusal === "sent") flow.current?.open(record.id, true);
       // Totals from an older calculation: the same data is saved once more, and the review follows.
       else if (refusal === "totals") { work.current.reviewing = true; void controller.current?.submit({ kind: "invoice", id: record.id, key: crypto.randomUUID(), body: { data: record.data, expected_version: record.version } }); }
     },
@@ -159,7 +151,6 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     onRecord: record => { followStage(record); setSelected(current => current?.id === record.id ? record : current); },
     onRefused: error => { if (refusalOf(error) === "access") setAccessLost(true); },
   });
-  useEffect(() => { flow.current = { start: reviewer.start, clear: reviewer.clear, open: openInvoice }; });
   const customerDone = useEffectEvent((record: api.SavedCustomer) => {
     const before = customerPanel;
     setSection("customers");
@@ -212,7 +203,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
       }
     });
     const restored = commands.getSnapshot();
-    if (restored.kind === "failed" && restored.command?.kind === "invoice") setEditing({ id: restored.command.id, data: restored.command.body.data, version: restored.command.body.expected_version, opened: 0, adopted: 0 });
+    if (restored.kind === "failed" && restored.command?.kind === "invoice") setEditing({ id: restored.command.id, data: restored.command.body.data, version: restored.command.body.expected_version, row: null, whole: null, opened: 0, adopted: 0 });
     if (restored.kind === "failed" && restored.command?.kind === "customer") {
       const { data, archived, expected_version } = restored.command.body;
       openInCustomers({ id: restored.command.id, version: expected_version, data, archived: false, editing: !archived });
@@ -274,8 +265,8 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     }
     void controller.current?.submit({ kind: "invoice", id: pending.id, key: crypto.randomUUID(), body: { data: linkedDraftFromEditor(draft, pending.base, pickerCustomers, created), expected_version: pending.version } });
   };
-  const saved = selected && editing?.id === selected.id ? selected : null;
-  const savedInput = saved ? invoiceForEditor(saved.data, saved.id, null, draftReference(saved, t, locale)) : null;
+  const whole = selected && editing?.id === selected.id ? selected : editing?.whole ?? null, saved = whole ?? editing?.row ?? null;
+  const savedInput = saved ? invoiceForEditor(saved.data, saved.id) : null;
   /** Revisar reviews only a saved version. */
   const review = (draft: InvoicePreview, options: { newCustomer: boolean }) => {
     if (!editing || blocked || busy) return;
@@ -285,13 +276,40 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   };
   const closeEditor = () => {
     const doubted = reviewer.view.kind === "lost" || reviewer.tapUnanswered;
-    awaiting.current = null; work.current.reviewing = false; reviewer.clear(); setPendingInvoice(null); setCreatedCustomer(null); setEditing(null);
-    // After a send that got no answer nobody here knows what the draft is, so the list says it.
-    if (doubted) setSelected(null);
+    readAbort.current?.abort(); awaiting.current = null; work.current.reviewing = false; reviewer.clear(); setPendingInvoice(null); setCreatedCustomer(null); setEditing(null);
+    // A draft has no other panel. After a send that got no answer nobody here knows what the draft is, so the list says it.
+    if (doubted || selected?.stage === "draft") setSelected(null);
     if (doubted || work.current.stale) setRefresh(value => value + 1);
   };
   // An editor opens with no review, and an invoice that was still loading never takes its place.
-  const edit = (id: string | null, version: number | null, data: api.InvoiceDraft) => { readAbort.current?.abort(); reviewer.clear(); work.current.openings += 1; setEditing({ id, version, data, opened: work.current.openings, adopted: 0 }); };
+  const edit = (row: api.ListedInvoice | null) => { readAbort.current?.abort(); reviewer.clear(); work.current.openings += 1; setEditing({ id: row?.id ?? null, version: row?.version ?? null, data: row?.data ?? newInvoiceDraft(), row, whole: null, opened: work.current.openings, adopted: 0 }); };
+  /** A saved draft opens on Revisar for a person who may prepare it. Everyone else reads it. */
+  const opensToEdit = (record: api.ListedInvoice) => capabilities.prepare && !blocked && !busy && record.stage === "draft" && !record.operation;
+  const openInvoice = async (id: string, alreadySent = false) => {
+    const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
+    try {
+      const record = await transport.getInvoice(scope, id, abort.signal);
+      if (abort.signal.aborted) return;
+      followStage(record); setSelected(record); setDownloadFailed(null);
+      if (!alreadySent && opensToEdit(record)) { edit(record); void reviewer.open(record); }
+      else { setEditing(null); setSession({ id, origin: "list", alreadySent }); }
+    }
+    catch (error) {
+      if (abort.signal.aborted) return;
+      setLoadError(true);
+      if (alreadySent) { setEditing(null); setSelected(null); }
+      if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true);
+    }
+  };
+  const openRow = (id: string) => {
+    const row = invoices?.items.find(item => item.id === id);
+    if (!row || !opensToEdit(row)) { void openInvoice(id); return; }
+    // The list holds the draft, so nothing waits. The whole invoice brings the amount of each line, and the review says what is wrong.
+    setSelected(null); setDownloadFailed(null); edit(row); void reviewer.open(row);
+    const abort = new AbortController(); readAbort.current = abort;
+    void transport.getInvoice(scope, id, abort.signal).then(answer => { if (!abort.signal.aborted) setEditing(current => current?.id === id && current.version === answer.version ? { ...current, whole: answer } : current); }, () => undefined);
+  };
+  useEffect(() => { flow.current = { start: reviewer.start, clear: reviewer.clear, open: openInvoice }; });
   const customerWork = useLeaveQuestion(() => { setCustomerPanel(current => current?.id ? { ...current, editing: false } : null); controller.current?.settle(); });
   const submitCustomer = async (data: api.CustomerInput, archived: boolean) => {
     if (customerPanel && !blocked && !busy) await controller.current?.submit({ kind: "customer", id: customerPanel.id, key: crypto.randomUUID(), body: { data, archived, expected_version: customerPanel.version } });
@@ -329,11 +347,10 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   const choosePeriod = (next: Period) => { setPeriod(next); changeQuery(next.key === "all" ? { date_from: undefined, date_to: undefined } : { date_from: next.from, date_to: next.to ?? undefined }); };
   const invoiceHasFilters = Boolean(query.search || query.currency !== startCurrency || query.date_from || query.date_to);
   const invoiceFirstEmpty = !loading && !loadError && invoices?.total === 0 && query.stage === "all" && !invoiceHasFilters && query.page === 1;
-  const editingReference = editing?.id && selected?.id === editing.id ? draftReference(selected, t, locale) : "";
   const alreadySent = session?.alreadySent === true && session.id === selected?.id && !api.editableStage(selected.stage);
   const fileFailed = downloadFailed !== null && downloadFailed === selected?.id;
   const startCustomer = () => openCustomer({ id: null, version: null, data: newInvoiceDraft().customer_input, archived: false, editing: true });
-  const startInvoice = () => { awaiting.current = null; setPendingInvoice(null); setCreatedCustomer(null); setSelected(null); edit(null, null, newInvoiceDraft()); };
+  const startInvoice = () => { awaiting.current = null; setPendingInvoice(null); setCreatedCustomer(null); setSelected(null); edit(null); };
   const customerFirstEmpty = !loading && !loadError && customers?.total === 0 && !customerQuery.archived && !customerQuery.search && customerQuery.page === 1;
   const customerCreate = capabilities.prepare ? <CreateButton disabled={blocked} onClick={startCustomer}>{word("customers_add")}</CreateButton> : null;
   const customerConnection: CustomerConnection = { readOnly: !capabilities.prepare, busy, blocked, problem: status, checkPhone: transport.checkCustomerPhone, fieldErrors: commandState.kind === "failed" ? commandState.fieldErrors : {}, refused: commandState.kind === "failed" && commandState.command?.kind === "customer" ? commandState.command.body.data : null };
@@ -347,13 +364,13 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     {section === "customers" ? <CustomersView rows={customers?.items.map(record => ({ customer: customerForEditor(record), moments: { last_invoice: record.last_invoice ? { date: record.last_invoice.issued_on, detail: record.last_invoice.number } : null } })) ?? []} pending={pendingList} query={customerQuery.search} onQuery={search => setCustomerQuery(current => ({ ...current, search, page: 1 }))} status={customerQuery.archived ? "archived" : "active"} onStatus={next => setCustomerQuery(current => ({ ...current, archived: next === "archived", page: 1 }))} layout={customerLayout} onLayout={setCustomerLayout} onRestoreLayout={() => setCustomerLayout(customerColumnLayout(SERVER_CUSTOMER_COLUMNS))} selectedId={customerPanel?.id ?? null} onSelect={id => { const record = customers?.items.find(item => item.id === id); if (record && id !== customerPanel?.id) openCustomer({ ...record, editing: false }); }} create={customerCreate} firstEmpty={customerFirstEmpty} />
       : <InvoicesView page={invoices} counted={counted} pending={pendingList} query={query} onQuery={changeQuery}
         period={period} onPeriod={choosePeriod} density={density} onDensity={setDensity}
-        selectedId={editing ? null : selected?.id ?? null} onSelect={id => void openInvoice(id)}
+        selectedId={editing ? editing.id : selected?.id ?? null} onSelect={openRow}
         create={invoiceCreate} firstEmpty={invoiceFirstEmpty}
         setup={<InvoiceSetupCards disabled={blocked || busy} onBusiness={() => openPanel({ kind: "business", tab: "datos" })} onCustomer={startCustomer} onInvoice={startInvoice} />}
         onClear={invoiceHasFilters ? () => { choosePeriod(periodRange("all")); changeQuery({ search: "", currency: startCurrency }); } : null} />}
     {count && !loading && !loadError ? <RecordsPaginationControls count={count} page={page} pages={pages} pageSize={pageSize} rangeLabel={t(section === "customers" ? "business.invoicing_preview.customers_count" : "business.invoicing_preview.result_count", { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, count), count })} onPageChange={setPage} onPageSizeChange={setPageSize} label={word("pages")} pageSizeLabel={word("page_size")} /> : null}
     </>}
-    {editing ? <InvoiceEditor key={editing.opened} initial={invoiceForEditor(editing.data, editing.id ?? "new", null, editingReference)} business={business} customers={pickerCustomers.map(customerForEditor)} onAddCustomer={() => undefined} onSave={saveDraft} onClose={closeEditor} connection={{ busy, blocked: blocked || !capabilities.prepare || Boolean(selected?.operation), checkPhone: transport.checkCustomerPhone, amounts: saved, askIssuer: signal => transport.getInvoiceIssuer(scope, signal), askAmounts: (draft, signal) => transport.previewAmounts(scope, draftFromEditor(draft, editing.data, []), signal), clock, adopted: editing.adopted, review: reviewer.view, canManage: canManageBusiness(chosen), onReview: review, onLeaveReview: reviewer.leave, onPress: reviewer.press, onIssue: byPointer => void reviewer.issue(byPointer), onCheck: reviewer.check, onBusiness: () => openPanel({ kind: "business", tab: "datos" }), savedInput, errorInput: commandState.kind === "failed" && commandState.command?.kind === "invoice" ? invoiceForEditor(commandState.command.body.data, editing.id ?? "new", null, editingReference) : commandState.kind === "failed" && commandState.command?.kind === "customer" ? pendingInvoice?.draft ?? null : null, fieldErrors: commandState.kind === "failed" ? commandState.command?.kind === "customer" ? Object.fromEntries(Object.entries(commandState.fieldErrors).map(([field, reason]) => [`customer_input.${field}`, reason])) : commandState.fieldErrors : { ...selected?.field_errors, ...reviewer.fieldErrors }, status: <>{status}{pickerStatus === "failed" ? <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</button></div> : null}</>, customerSearchStatus: pickerStatus, onCustomerSearch: setCustomerSearch }} /> : null}
+    {editing ? <InvoiceEditor key={editing.opened} initial={invoiceForEditor(editing.data, editing.id ?? "new")} business={business} customers={pickerCustomers.map(customerForEditor)} onAddCustomer={() => undefined} onSave={saveDraft} onClose={closeEditor} connection={{ busy, blocked: blocked || !capabilities.prepare || Boolean(saved?.operation), checkPhone: transport.checkCustomerPhone, amounts: whole ?? (saved && { amounts: saved.amounts, line_amounts: [] }), askIssuer: signal => transport.getInvoiceIssuer(scope, signal), askAmounts: (draft, signal) => transport.previewAmounts(scope, draftFromEditor(draft, editing.data, []), signal), clock, adopted: editing.adopted, review: reviewer.view, canManage: canManageBusiness(chosen), onReview: review, onLeaveReview: reviewer.leave, onPress: reviewer.press, onIssue: byPointer => void reviewer.issue(byPointer), onCheck: reviewer.check, onBusiness: () => openPanel({ kind: "business", tab: "datos" }), savedInput, errorInput: commandState.kind === "failed" && commandState.command?.kind === "invoice" ? invoiceForEditor(commandState.command.body.data, editing.id ?? "new") : commandState.kind === "failed" && commandState.command?.kind === "customer" ? pendingInvoice?.draft ?? null : null, fieldErrors: commandState.kind === "failed" ? commandState.command?.kind === "customer" ? Object.fromEntries(Object.entries(commandState.fieldErrors).map(([field, reason]) => [`customer_input.${field}`, reason])) : commandState.fieldErrors : { ...saved?.field_errors, ...reviewer.fieldErrors }, status: <>{status}{pickerStatus === "failed" ? <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</button></div> : null}</>, customerSearchStatus: pickerStatus, onCustomerSearch: setCustomerSearch }} /> : null}
     {customerPanel ? customerPanel.id === null
       ? <CustomerDialog initial={customerForEditor(customerPanel)} onDirty={customerWork.setDirty} onSave={saveCustomer} onClose={closeCustomer} connection={customerConnection} />
       : <CustomerTray key={customerPanel.id} customer={customerForEditor(customerPanel)} editing={customerPanel.editing} onEditing={editing => { customerWork.setDirty(false); openCustomer({ ...customerPanel, editing }); }} onDirty={customerWork.setDirty} onSave={saveCustomer} onStatus={next => submitCustomer(customerPanel.data, next === "archived")} onClose={closeCustomer} connection={customerConnection} />
@@ -361,6 +378,6 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     {customerWork.question}
     {selected && !editing ? <InvoiceRecordPanel record={selected} reference={invoiceReference(selected, t, locale)} business={business} may={capabilities} reads={reads} locked={blocked || busy}
       notes={commandState.kind !== "idle" || alreadySent || fileFailed ? <>{status}{alreadySent ? <p>{t("business.invoicing.already_sent")}</p> : null}{fileFailed ? <p role="alert">{t("business.invoicing.download_failed")}</p> : null}</> : null}
-      onClose={() => setSelected(null)} onEdit={() => edit(selected.id, selected.version, selected.data)} onReview={() => { edit(selected.id, selected.version, selected.data); void reviewer.start(selected); }} onDownload={(number, kind) => void download(selected, number, kind)} /> : null}
+      onClose={() => setSelected(null)} onEdit={() => edit(selected)} onReview={() => { edit(selected); void reviewer.open(selected); }} onDownload={(number, kind) => void download(selected, number, kind)} /> : null}
   </section>;
 }
