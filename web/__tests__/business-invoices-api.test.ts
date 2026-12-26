@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { observeBrowserAuth } from "@/lib/browser-auth-generation";
-import { checkCustomerPhone, downloadInvoiceArtifact, getInvoice, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceDraftSchema, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation } from "@/lib/business-invoices-api";
-import { incompleteInvoice, invoiceId, invoiceScope, readyInvoice, reviewDigest, savedInvoice, savedCustomer, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
+import { checkCustomerPhone, downloadInvoiceArtifact, getInvoice, getInvoiceIssuer, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceDraftSchema, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation, type InvoiceDraft } from "@/lib/business-invoices-api";
+import { creditCopy, incompleteInvoice, invoiceId, invoiceScope, readyInvoice, reviewDigest, savedInvoice, savedCustomer, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
 const originalFetch = globalThis.fetch, originalGrant = getChosenGrant(), originalMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
 beforeEach(() => { process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId); });
 afterEach(() => { globalThis.fetch = originalFetch; setChosenGrant(originalGrant); if (originalMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = originalMock; });
@@ -76,7 +76,6 @@ test("an invoice carries its stage and its last attempt, a sent one has its line
   expect([invoice.stage, invoice.issuance?.state, invoice.issuance?.artifacts_ready]).toEqual(["issued", "accepted_conditional", true]);
   expect(invoice.issuance?.authority_reason).toEqual({ code: "2", message: "" });
   expect([invoice.line_amounts, invoice.issuance?.representation.lines.map(line => line.net)]).toEqual([[], ["1500.00"]]);
-  expect(invoice.issuance?.representation.seller).toEqual({ rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "Colmado Sintético" });
   serve(() => Response.json(sentInvoice("rejected")));
   expect((await getInvoice(invoiceScope, invoiceId)).line_amounts).toEqual([{ id: "line-1", net: "1500.00", total: "1770.00" }]);
   const { issuance, ...row } = sentInvoice("waiting");
@@ -84,6 +83,63 @@ test("an invoice carries its stage and its last attempt, a sent one has its line
   const page = await listInvoices(invoiceScope, { page: 1, page_size: 25, search: "" });
   expect([page.items[0].stage, page.items[0].issuance]).toEqual(["processing", { state: "waiting", number: "E320000000001", diagnostic: null }]);
   expect("issuance_available" in page).toBe(false);
+});
+/** What a draft of one taxed line and one exempt line adds up to, as the server says it. */
+const draftAmounts = () => ({
+  amounts: { subtotal: "2100.00", discount: "0.00", tax: "270.00", total: "2370.00" },
+  line_amounts: [{ id: "line-1", net: "1500.00", tax: "270.00", total: "1770.00" }, { id: "line-2", net: "600.00", tax: "0.00", total: "600.00" }],
+  taxable: "1500.00", exempt: "600.00",
+  tax_buckets: [{ indicator: 1, rate: "18", base: "1500.00", tax: "270.00" }, { indicator: 4, rate: "0", base: "600.00", tax: "0.00" }],
+});
+test("a saved draft and a draft that is typed carry the tax of each line, the two subtotals and the ITBIS of each rate", async () => {
+  serve(() => Response.json({ ...savedInvoice(readyInvoice()), ...draftAmounts() }));
+  expect(await getInvoice(invoiceScope, invoiceId)).toMatchObject(draftAmounts());
+  serve(() => Response.json(draftAmounts()));
+  expect(await previewAmounts(invoiceScope, readyInvoice())).toEqual(draftAmounts());
+  serve(() => Response.json({ amounts: null, line_amounts: [], taxable: null, exempt: null, tax_buckets: [] }));
+  expect(await previewAmounts(invoiceScope, incompleteInvoice())).toEqual({ amounts: null, line_amounts: [], taxable: null, exempt: null, tax_buckets: [] });
+});
+test("a line's unit comes back as it was sent, and a line without one goes and comes without it", async () => {
+  const [line] = readyInvoice().items, data = { ...readyInvoice(), items: [{ ...line, id: "line-2", classification: "goods" as const, unit: 23 }, line] };
+  const calls = serve(() => Response.json(savedInvoice(data)));
+  const saved = await saveInvoice(invoiceScope, null, "unit-key", { data, expected_version: null });
+  expect(saved.data.items.map(item => item.unit)).toEqual([23, undefined]);
+  expect((calls[0].body as { data: InvoiceDraft }).data.items.map(item => "unit" in item)).toEqual([true, false]);
+});
+test("the printed copy carries all that the paper shows, and its verification once the invoice is accepted", async () => {
+  const copy = creditCopy();
+  serve(() => Response.json(sentInvoice("accepted", { representation: copy })));
+  const printed = (await getInvoice(invoiceScope, invoiceId)).issuance?.representation;
+  expect(printed?.seller).toMatchObject({ address: "Calle Uno 1", municipality_name: "Santo Domingo de Guzmán", province_name: "Distrito Nacional" });
+  expect(printed?.sequence_expires_on).toBe("2028-12-31");
+  expect(printed?.lines.map(line => [line.unit, line.discount, line.tax, line.indicator])).toEqual([[null, "250.00", "405.00", 1], [43, "0.00", "324.00", 1], [6, "0.00", "0.00", 4]]);
+  expect([printed?.totals.taxable, printed?.totals.exempt, printed?.tax_buckets?.length]).toEqual(["4050.00", "600.00", 2]);
+  expect(printed?.verification).toEqual({ qr_data_url: copy.verification.qr_data_url, security_code: "K7m2Qz", signed_on: "2026-12-22T11:27:53-04:00" });
+  serve(() => Response.json(sentInvoice("waiting")));
+  expect((await getInvoice(invoiceScope, invoiceId)).issuance?.representation.verification).toBeNull();
+});
+test("an answer from before the units, the tax lines and the verification still opens", async () => {
+  const before = {
+    document_type: "E32", number: "E320000000001", issued_on: "2026-12-25", due_on: null, payment_type: "cash", income_type: 1,
+    seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "Colmado Sintético" }, buyer: { name: "Taller sintético", tax_id: "", address: "" },
+    lines: [{ description: "Servicio mensual", quantity: "1", unit_price: "1500.00", net: "1500.00" }], totals: { subtotal: "1500.00", discount: "0.00", tax: "270.00", total: "1770.00" },
+  };
+  const sent = sentInvoice("accepted");
+  serve(() => Response.json({ ...sent, issuance: { ...sent.issuance, representation: before } }));
+  expect((await getInvoice(invoiceScope, invoiceId)).issuance?.representation).toMatchObject(before);
+  serve(() => Response.json({ digest: reviewDigest, representation: before }));
+  expect((await reviewInvoice(invoiceScope, invoiceId, 1)).representation).toMatchObject(before);
+  const saved = { amounts: before.totals, line_amounts: [{ id: "line-1", net: "1500.00", total: "1770.00" }] };
+  serve(() => Response.json({ ...savedInvoice(readyInvoice()), ...saved }));
+  expect(await getInvoice(invoiceScope, invoiceId)).toMatchObject(saved);
+  serve(() => Response.json(saved));
+  expect(await previewAmounts(invoiceScope, readyInvoice())).toEqual(saved);
+});
+test("the Business of an invoice that is not sent yet is read from the setup, as far as it is complete", async () => {
+  const profile = { ...serverCopy().seller, legal_name: "", province_name: "", municipality_name: "" };
+  const calls = serve(() => Response.json({ profile, issuer_ready: false, email_configured: true, certificate: null, ranges: [], provider_ready: true, permissions: { configure: false, issue: false }, dispatch_available: false }));
+  expect(await getInvoiceIssuer(invoiceScope)).toMatchObject({ rnc: "131000001", legal_name: "", trade_name: "Colmado Sintético", address: "Calle Uno 1" });
+  expect(calls.map(call => [call.method, call.path, call.headers.get("X-Business-Grant")])).toEqual([["GET", "/business/invoices/setup", invoiceScope.grantId]]);
 });
 test("review sends the version and returns the digest with the server's copy", async () => {
   const calls = serve(() => Response.json({ digest: reviewDigest, representation: serverCopy() }));
