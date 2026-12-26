@@ -21,9 +21,24 @@ export function serverCopy(number: string | null = null) {
     document_type: "E32" as const, currency: "DOP", number, issued_on: "2026-12-25", due_on: null, sequence_expires_on: null,
     seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "Colmado Sintético", branch: "", address: "Calle Uno 1", province_code: "01", municipality_code: "0101", province_name: "Distrito Nacional", municipality_name: "Santo Domingo de Guzmán" },
     buyer: { name: "Taller sintético", tax_id: "", address: "" }, payment_type: "cash" as const, income_type: 1 as const,
-    lines: [{ description: "Servicio mensual", quantity: "1", unit_price: "1500.00", subtotal: "1500.00", discount: "0.00", net: "1500.00", rate: "18", tax: "270.00", indicator: 1 }],
+    lines: [{ description: "Servicio mensual", quantity: "1", unit: null as number | null, unit_price: "1500.00", subtotal: "1500.00", discount: "0.00", net: "1500.00", rate: "18", tax: "270.00", indicator: 1 }],
     totals: { subtotal: "1500.00", taxable: "1500.00", exempt: "0.00", discount: "0.00", tax: "270.00", total: "1770.00" },
     tax_buckets: [{ indicator: 1, rate: "18", base: "1500.00", tax: "270.00" }], verification: null,
+  };
+}
+/** An accepted Crédito fiscal on credit: a service with a discount, goods by the unit, and an exempt line. */
+export function creditCopy(number = "E310000006000") {
+  return {
+    ...serverCopy(number), document_type: "E31" as const, issued_on: "2026-12-22", due_on: "2027-01-21", sequence_expires_on: "2028-12-31", payment_type: "credit" as const,
+    buyer: { name: "Ferretería Luna", tax_id: "130228418", address: "Av. Duarte 112, Santiago" },
+    lines: [
+      { description: "Revisión general", quantity: "1", unit: null, unit_price: "2500.00", subtotal: "2500.00", discount: "250.00", net: "2250.00", rate: "18", tax: "405.00", indicator: 1 },
+      { description: "Aceite de motor", quantity: "4", unit: 43, unit_price: "450.00", subtotal: "1800.00", discount: "0.00", net: "1800.00", rate: "18", tax: "324.00", indicator: 1 },
+      { description: "Libro de mantenimiento", quantity: "1", unit: 6, unit_price: "600.00", subtotal: "600.00", discount: "0.00", net: "600.00", rate: "0", tax: "0.00", indicator: 4 },
+    ],
+    totals: { subtotal: "4900.00", taxable: "4050.00", exempt: "600.00", discount: "250.00", tax: "729.00", total: "5379.00" },
+    tax_buckets: [{ indicator: 1, rate: "18", base: "4050.00", tax: "729.00" }, { indicator: 4, rate: "0", base: "600.00", tax: "0.00" }],
+    verification: { qr_url: "https://dgii.example.test/consulta", qr_data_url: "data:image/png;base64,iVBORw0KGgo=", security_code: "K7m2Qz", signed_on: "2026-12-22T11:27:53-04:00" },
   };
 }
 export const reviewDigest = "d".repeat(64);

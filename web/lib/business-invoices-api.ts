@@ -13,7 +13,7 @@ const text = (max: number) => z.string().max(max);
 /** The server's lengths for a customer, by form field. */
 export const customerInputLimits = { name: limits.customer.name, email: emailAddress.max_length, taxId: limits.customer.tax_id, address: limits.customer.address, phone: limits.customer.phone };
 export const customerInputSchema = z.strictObject({ name: text(customerInputLimits.name), email: text(customerInputLimits.email), tax_id: text(customerInputLimits.taxId), address: text(customerInputLimits.address), phone: text(customerInputLimits.phone), notes: text(limits.customer.notes) });
-const itemSchema = z.strictObject({ id: text(80).min(1), description: text(limits.line.description), quantity: text(32), price: text(32), tax: text(32), discount: text(32), classification: z.enum(["goods", "services"]).nullable(), tax_treatment: z.enum(["taxable", "exempt"]).nullable() });
+const itemSchema = z.strictObject({ id: text(80).min(1), description: text(limits.line.description), quantity: text(32), unit: z.number().int().optional(), price: text(32), tax: text(32), discount: text(32), classification: z.enum(["goods", "services"]).nullable(), tax_treatment: z.enum(["taxable", "exempt"]).nullable() });
 export const invoiceDraftSchema = z.strictObject({
   customer_id: uuid.nullable(), customer_input: customerInputSchema,
   document_type: z.enum(["E31", "E32"]), currency: recordsCurrencySchema, issued_on: text(10), due_on: text(10),
@@ -30,18 +30,25 @@ export const customerSchema = z.object({ id: uuid, business_id: uuid, version: z
 const amount = z.string().regex(/^\d+\.\d{2}$/);
 const totalsSchema = z.object({ subtotal: amount, discount: amount, tax: amount, total: amount });
 const attemptSchema = z.object({ state: z.enum(["sending", "waiting", "unknown", "accepted", "accepted_conditional", "rejected", "not_sent"]), number: z.string(), diagnostic: z.string().nullable() });
+const taxBucketSchema = z.object({ indicator: z.number().int(), rate: z.string(), base: amount, tax: amount });
+/** What the lines of a draft add up to. Here and in the printed copy, a field that older answers do not have is optional. */
+const draftAmountsSchema = z.object({
+  amounts: totalsSchema.nullable(), line_amounts: z.array(z.object({ id: z.string(), net: amount, tax: amount.optional(), total: amount })),
+  taxable: amount.nullish(), exempt: amount.nullish(), tax_buckets: z.array(taxBucketSchema).optional(),
+});
+const issuerSchema = z.object({ rnc: z.string(), legal_name: z.string(), trade_name: z.string(), address: z.string().optional(), municipality_name: z.string().optional(), province_name: z.string().optional() });
 /** The copy the server prints for a review and for a send: the fields the screen shows. */
 const printedSchema = z.object({
-  document_type: z.enum(["E31", "E32"]), number: z.string().nullable(), issued_on: z.string(), due_on: z.string().nullable(),
-  seller: z.object({ rnc: z.string(), legal_name: z.string(), trade_name: z.string() }), buyer: z.object({ name: z.string(), tax_id: z.string(), address: z.string() }),
+  document_type: z.enum(["E31", "E32"]), number: z.string().nullable(), issued_on: z.string(), due_on: z.string().nullable(), sequence_expires_on: z.string().nullish(),
+  seller: issuerSchema, buyer: z.object({ name: z.string(), tax_id: z.string(), address: z.string() }),
   payment_type: z.enum(["cash", "credit"]), income_type: invoiceDraftSchema.shape.income_type.unwrap(),
-  lines: z.array(z.object({ description: z.string(), quantity: z.string(), unit_price: amount, net: amount })), totals: totalsSchema,
+  lines: z.array(z.object({ description: z.string(), quantity: z.string(), unit: z.number().int().nullish(), unit_price: amount, discount: amount.optional(), net: amount, tax: amount.optional(), indicator: z.number().int().optional() })),
+  totals: totalsSchema.extend({ taxable: amount.optional(), exempt: amount.optional() }), tax_buckets: z.array(taxBucketSchema).optional(),
+  verification: z.object({ qr_data_url: z.string(), security_code: z.string(), signed_on: z.string() }).nullish(),
 });
-const lineAmountsSchema = z.array(z.object({ id: z.string(), net: amount, total: amount }));
 const listedInvoiceSchema = z.object({ id: uuid, business_id: uuid, version: z.number().int().positive(), revision_id: uuid, stage: z.enum(["draft", "issued", "processing", "rejected", "uncertain"]), data: invoiceDraftSchema, field_errors: z.record(z.string(), z.string()), amounts: totalsSchema.nullable(), operation: operationSchema.nullable(), issuance: attemptSchema.nullable(), payment_state: z.literal("unknown"), paid_amount: z.null(), outstanding_amount: z.null(), delivery_state: z.literal("not_sent"), created_at: z.string(), updated_at: z.string() });
-export const invoiceSchema = listedInvoiceSchema.extend({ line_amounts: lineAmountsSchema, issuance: attemptSchema.extend({ representation: printedSchema, artifacts_ready: z.boolean(), authority_reason: z.object({ code: z.string(), message: z.string() }).nullable() }).nullable() });
+export const invoiceSchema = listedInvoiceSchema.extend({ ...draftAmountsSchema.shape, issuance: attemptSchema.extend({ representation: printedSchema, artifacts_ready: z.boolean(), authority_reason: z.object({ code: z.string(), message: z.string() }).nullable() }).nullable() });
 const reviewSchema = z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/), representation: printedSchema });
-const draftAmountsSchema = z.object({ amounts: totalsSchema.nullable(), line_amounts: lineAmountsSchema });
 function invoiceIdentity<T extends ListedInvoice>(value: T): T {
   if (value.operation && (value.operation.business_id !== value.business_id || value.operation.invoice_id !== value.id || value.operation.invoice_revision_id !== value.revision_id)) throw new InvoiceScopeChanged();
   return value;
@@ -56,6 +63,7 @@ export type ListedInvoice = z.infer<typeof listedInvoiceSchema>;
 export type InvoiceStage = ListedInvoice["stage"];
 export type SendState = z.infer<typeof attemptSchema>["state"];
 export type InvoiceReview = z.infer<typeof reviewSchema>;
+export type InvoiceIssuer = z.infer<typeof issuerSchema>;
 export type PrintedInvoice = z.infer<typeof printedSchema>;
 export type DraftAmounts = z.infer<typeof draftAmountsSchema>;
 export type SavedCustomer = z.infer<typeof customerSchema>;
@@ -148,6 +156,10 @@ export async function issueInvoice(scope: InvoiceScope, id: string, version: num
 /** One read of the sent invoice's status. A failed read answers with the invoice unchanged. */
 export async function reconcileInvoice(scope: InvoiceScope, id: string, signal?: AbortSignal): Promise<SavedInvoice> {
   return invoiceIdentity(scoped(scope, await json(scope, invoicePath(id, "reconcile"), invoiceSchema, { method: "POST", signal }), id));
+}
+/** The Business as an invoice prints it, before the invoice has a copy of its own. */
+export async function getInvoiceIssuer(scope: InvoiceScope, signal?: AbortSignal): Promise<InvoiceIssuer> {
+  return (await json(scope, "/business/invoices/setup", z.object({ profile: issuerSchema }), { signal })).profile;
 }
 export async function previewAmounts(scope: InvoiceScope, draft: Pick<InvoiceDraft, "items" | "tax_inclusion">, signal?: AbortSignal): Promise<DraftAmounts> {
   return json(scope, "/business/invoices/amounts", draftAmountsSchema, { method: "POST", body: JSON.stringify({ items: draft.items, tax_inclusion: draft.tax_inclusion }), signal });
