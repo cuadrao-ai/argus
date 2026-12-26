@@ -1,16 +1,13 @@
 import { beforeAll, expect, test } from "bun:test";
-import i18next, { type TFunction } from "i18next";
+import type { TFunction } from "i18next";
 import spanish from "@/public/locales/es-419/common.json";
 import english from "@/public/locales/en/common.json";
-import { InvoiceProblem } from "@/lib/business-invoices-api";
-import { fieldRows, firstWrong, issuerNames, notSentWords, refusalOf, type Refusal } from "@/components/business-app/invoicing/invoice-words";
+import { INCOME_TYPES, InvoiceProblem } from "@/lib/business-invoices-api";
+import { fieldRows, firstWrong, incomeTypeName, issuerNames, notSentWords, refusalOf, type Refusal } from "@/components/business-app/invoicing/invoice-words";
+import { translate } from "./support/i18n-instance";
 
 let t: TFunction, en: TFunction;
-beforeAll(async () => {
-  const words = i18next.createInstance();
-  await words.init({ lng: "es-419", resources: { "es-419": { translation: spanish }, en: { translation: english } }, interpolation: { escapeValue: false } });
-  t = words.getFixedT("es-419"); en = words.getFixedT("en");
-});
+beforeAll(async () => { [t, en] = await Promise.all((["es-419", "en"] as const).map(async language => (await translate(language)).t)); });
 const invoice: Parameters<typeof fieldRows>[2] = { items: [{ id: "a", price: "1.234" }, { id: "b", price: "" }] };
 const row = (field: string, reason: string) => { const [found] = fieldRows(t, { [field]: reason }, invoice, "es-419"); return [found.label, found.reason, found.step]; };
 
@@ -153,3 +150,10 @@ test.each(LOCKED)("the locked line %s reads «%s» in Spanish and «%s» in Engl
   expect([held(spanish.business, key), held(english.business, key)]).toEqual([es, inEnglish]);
 });
 test("the locked lines are 30", () => { expect(new Set(LOCKED.map(([key]) => key)).size).toBe(30); });
+
+test.each([
+  ["Spanish", () => t, ["Ingresos por operaciones", "Ingresos financieros", "Ingresos extraordinarios", "Ingresos por arrendamientos", "Venta de activo depreciable", "Otros ingresos"]],
+  ["English", () => en, ["Operating income", "Financial income", "Extraordinary income", "Lease income", "Sale of depreciable assets", "Other income"]],
+] as const)("each type of income has its name in %s, without the DGII's code", (_, words, names) => {
+  expect(INCOME_TYPES.map(type => incomeTypeName(words(), type))).toEqual([...names]);
+});

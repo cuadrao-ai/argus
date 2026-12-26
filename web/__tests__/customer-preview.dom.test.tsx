@@ -17,12 +17,10 @@ async function mount(width = 1440) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
-  const i18next = (await import("i18next")).default;
-  const english = (await import("@/public/locales/en/common.json")).default;
+  const { translate } = await import("./support/i18n-instance");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const { default: InvoicingPreview } = await import("@/components/business-app/invoicing/InvoicingPreview");
-  const i18n = i18next.createInstance();
-  await i18n.init({ lng: "en", resources: { en: { translation: english } } });
+  const i18n = await translate("en");
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const original = crypto.randomUUID();

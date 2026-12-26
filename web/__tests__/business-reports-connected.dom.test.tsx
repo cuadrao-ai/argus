@@ -337,14 +337,14 @@ test("chosen purchase columns use the server's name, missing word and a dash for
   assert.equal(document.querySelector('th[data-col="expense_type"]')?.textContent, "Tipo de gasto");
   assert.ok(document.querySelector('th[data-col="payment_form"]') === null, "Forma de pago starts hidden");
   assert.equal(cell(1, "expense_type")?.textContent, "-Sin dato");
-  assert.equal(cell(3, "expense_type")?.textContent, "Gastos por trabajos, suministros y servicios");
+  assert.equal(cell(3, "expense_type")?.textContent, "02 · Gastos por trabajos, suministros y servicios");
   await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
   await page.click([...document.querySelectorAll('button[role="radio"]')].find((node) => node.textContent === "Columnas"));
   await page.click(document.querySelector('[data-column-setting="payment_form"] label'));
   await page.settle(() => document.querySelector('th[data-col="payment_form"]') !== null);
   assert.equal(document.querySelector('th[data-col="payment_form"]')?.textContent, "Forma de pago");
   assert.equal(cell(1, "payment_form")?.textContent, "-Sin dato");
-  assert.equal(cell(3, "payment_form")?.textContent, "Efectivo");
+  assert.equal(cell(3, "payment_form")?.textContent, "01 · Efectivo");
   const request = restoreReportLocation(new URL(window.location.href).searchParams).request;
   assert.deepEqual(request.schema_version === 2 ? request.presentation?.hidden : null, ["attachment"], "the chosen columns travel with the saved presentation");
   await page.click(document.querySelector('#records-type-venta'));
@@ -358,7 +358,7 @@ test("Filtros offers Tipo de gasto from the server's catalogue plus Falta, and s
   await page.click(page.button("Filtros"));
   await page.click(document.querySelector('[data-group="expense_type"]'));
   const labels = [...document.querySelectorAll('[role="dialog"] label')].map((label) => label.textContent).filter((label) => label !== "Seleccionar todo");
-  assert.deepEqual(labels, [...recordedReportAnswer.expense_types.map((choice) => choice.label), "Falta"]);
+  assert.deepEqual(labels, [...recordedReportAnswer.expense_types.map((choice) => `${choice.code} · ${choice.label}`), "Falta"]);
   await page.click([...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')].find((box) => box.parentElement?.textContent === "Falta"));
   await page.click(page.button("Aplicar"));
   await page.settle(() => sentFilters(page).length > before);

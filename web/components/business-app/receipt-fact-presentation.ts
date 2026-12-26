@@ -57,7 +57,7 @@ export function dgiiOptionLabel(t: Translate, field: string, code: string, optio
 }
 
 /** The DGII's name alone, for a list that does not show its codes. */
-export const dgiiOptionName = (t: Translate, field: string, code: string): string => t(`business.dgii.option.${field}.${code}`, { defaultValue: code, postProcess: [] });
+export const dgiiOptionName = (t: Translate, field: string, code: string): string => t(`business.dgii.option.${field}.${code}`, { defaultValue: code, postProcess: [] }) || code;
 
 /** A DGII declaration value as the fiscal editor shows it at rest, with `unknown` for a value nobody gave. */
 export function presentDgiiValue(field: DgiiField, value: DgiiDeclaration[string] | undefined, facts: BusinessFacts, locale: string, t: Translate, unknown: string): string {

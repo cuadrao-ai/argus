@@ -57,9 +57,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
   const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
-  const i18next = (await import("i18next")).default;
-  const { dgiiChoiceLabel } = await import("@/lib/dgii-labels");
-  const english = (await import("@/public/locales/en/common.json")).default, spanish = (await import("@/public/locales/es-419/common.json")).default;
+  const { translate } = await import("../support/i18n-instance");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { periodRange } = await import("@/components/business-app/business-format");
@@ -67,8 +65,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
   const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
   const { primaryButtonClass } = await import("@/components/business-app/business-ui");
   const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
-  const i18n = i18next.createInstance().use(dgiiChoiceLabel);
-  await i18n.init({ lng: options.language ?? "es-419", resources: { en: { translation: english }, "es-419": { translation: spanish } }, postProcess: dgiiChoiceLabel.name, postProcessPassResolved: true });
+  const i18n = await translate(options.language ?? "es-419");
   const previousFetch = globalThis.fetch, previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH, previousGrant = getChosenGrant();
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId); removeSessionStored("cuadrao:invoice_commands:v2");
   const server = { record: options.record === undefined ? sentInvoice() : options.record };

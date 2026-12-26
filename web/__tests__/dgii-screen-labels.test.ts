@@ -1,10 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, test } from "bun:test";
-import { createInstance } from "i18next";
-import { dgiiOptionLabel } from "@/components/business-app/receipt-fact-presentation";
-import { dgiiChoiceLabel } from "@/lib/dgii-labels";
+import { dgiiOptionLabel, dgiiOptionName } from "@/components/business-app/receipt-fact-presentation";
 import en from "../public/locales/en/common.json";
 import es from "../public/locales/es-419/common.json";
+import { translate } from "./support/i18n-instance";
 
 /** Each DGII list by the code the server stores, as the screens name it. */
 const approved = {
@@ -55,8 +54,7 @@ const approved = {
 } as const;
 
 for (const [language, catalog] of [["es-419", es], ["en", en]] as const) {
-  const instance = createInstance().use(dgiiChoiceLabel);
-  await instance.init({ defaultNS: "common", postProcess: dgiiChoiceLabel.name, postProcessPassResolved: true, parseMissingKeyHandler: () => "", lng: language, supportedLngs: ["es-419", "en"], fallbackLng: false, resources: { [language]: { common: catalog } } });
+  const instance = await translate(language);
   describe(`606 screen labels in ${language}`, () => {
     for (const field of ["category", "payment_method"] as const) {
       test.each(Object.entries(catalog.business.dgii.option[field]))(`${field} %s includes the code and locale name`, (code, name) => {
@@ -81,6 +79,10 @@ for (const [language, catalog] of [["es-419", es], ["en", en]] as const) {
       const useDefault = (_key: string, { defaultValue }: typeof options) => defaultValue;
       expect(dgiiOptionLabel(useDefault, "category", "99", options)).toBe(options.defaultValue);
       expect(dgiiOptionLabel(instance.t, "category", "99", options)).toBe("");
+    });
+    test("a list that does not show its codes has each name alone, and an unknown code as it is", () => {
+      const names = catalog.business.dgii.option.income_type;
+      expect(["1", "6", "7"].map((code) => dgiiOptionName(instance.t, "income_type", code))).toEqual([names["1"], names["6"], "7"]);
     });
     test("every DGII list holds the name alone; the screen adds the code", () => {
       for (const names of Object.values(catalog.business.dgii.option)) {

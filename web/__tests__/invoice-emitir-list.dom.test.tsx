@@ -240,10 +240,9 @@ test("when Facturación is switched off while the page is open, the page reads i
 
 test("when the code of Facturación does not load, the screen says so and Reintentar loads the page again", async () => {
   const { act, Suspense } = await import("react"), { createRoot } = await import("react-dom/client");
-  const { I18nextProvider } = await import("react-i18next"), i18next = (await import("i18next")).default;
+  const { I18nextProvider } = await import("react-i18next"), { translate } = await import("./support/i18n-instance");
   const { loadedLater } = await import("@/components/business-app/invoicing/InvoiceWorkspaceEntry");
-  const i18n = i18next.createInstance();
-  await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } } });
+  const i18n = await translate("es-419");
   const Part = loadedLater<object>(() => Promise.reject(new Error("synthetic failed chunk")));
   const reload = window.location.reload, log = console.error, logged: unknown[] = []; let reloads = 0;
   window.location.reload = () => { reloads += 1; }; console.error = (...said: unknown[]) => { logged.push(said.at(-1)); };

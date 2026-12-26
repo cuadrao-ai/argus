@@ -1,16 +1,11 @@
 import { beforeAll, expect, test } from "bun:test";
 import lines from "@cuadrao/shared/invoice-lines.json";
-import i18next, { type TFunction } from "i18next";
-import spanish from "@/public/locales/es-419/common.json";
-import english from "@/public/locales/en/common.json";
+import type { TFunction } from "i18next";
 import { printedUnit, quantityText, unitName } from "@/components/business-app/invoicing/invoice-units";
+import { translate } from "./support/i18n-instance";
 
 let es: TFunction, en: TFunction;
-beforeAll(async () => {
-  const words = i18next.createInstance();
-  await words.init({ lng: "es-419", resources: { "es-419": { translation: spanish }, en: { translation: english } }, interpolation: { escapeValue: false } });
-  es = words.getFixedT("es-419"); en = words.getFixedT("en");
-});
+beforeAll(async () => { [es, en] = await Promise.all((["es-419", "en"] as const).map(async language => (await translate(language)).t)); });
 
 // The table of units of the contract, in its order: the name in the list, then the quantities 1 and 4 on the paper.
 const UNITS: [code: number, spanish: string[], english: string[]][] = [

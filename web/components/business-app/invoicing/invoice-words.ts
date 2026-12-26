@@ -93,7 +93,7 @@ export function fieldReason(t: TFunction, field: string, reason: string, locale:
   return t(REASONS[reason] ?? `${FISCAL}field_unsupported`);
 }
 /** A type of income in the short words of the form, or with the DGII's own name. */
-export const incomeTypeName = (t: TFunction, type: number): string => t(`${FISCAL}income_type_${type}`, { defaultValue: dgiiOptionName(t, "income_type", String(type)) });
+export const incomeTypeName = (t: TFunction, type: number): string => t(`${FISCAL}income_type_${type}`) || dgiiOptionName(t, "income_type", String(type));
 /** Whether the invoice needs its customer's RNC or cédula: the type of invoice says it, or the server's reason does. */
 export const needsBuyerTaxId = (documentType: "E31" | "E32", reason?: string) => documentType === "E31" || reason !== undefined && namesTheBuyer(reason);
 

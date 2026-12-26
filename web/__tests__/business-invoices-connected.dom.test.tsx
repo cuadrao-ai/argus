@@ -16,15 +16,13 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
   const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
-  const i18next = (await import("i18next")).default;
-  const english = (await import("@/public/locales/en/common.json")).default;
-  const spanish = (await import("@/public/locales/es-419/common.json")).default;
+  const { translate } = await import("./support/i18n-instance");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { periodRange } = await import("@/components/business-app/business-format");
   const { default: BusinessPanel } = await import("@/components/business-app/BusinessPanel");
   const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
-  const i18n = i18next.createInstance(); await i18n.init({ lng: options.language ?? "en", resources: { en: { translation: english }, "es-419": { translation: spanish } } });
+  const i18n = await translate(options.language ?? "en");
   const previousFetch = globalThis.fetch, previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH, previousGrant = getChosenGrant();
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(options.selectedGrant === undefined ? invoiceScope.grantId : options.selectedGrant); removeSessionStored("cuadrao:invoice_commands:v2");
   let record = options.record ?? null, creates = 0, loseCreate = options.loseCreate;
