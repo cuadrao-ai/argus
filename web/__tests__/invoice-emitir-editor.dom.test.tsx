@@ -23,35 +23,40 @@ test("an editor that opens after a record took the screen starts on its first st
   assert.deepEqual([page.editorOpen(), page.heading() === "Tu factura está lista", page.buttons("Emitir factura").length], [true, false, 0]);
 });
 
-test.each([["a phone", true], ["a computer", false]] as const)("on %s every step starts at the top of its panel with the focus on its heading, and the tap on Emitir moves nothing", async (_, phone) => {
-  const { BELOW_DESKTOP_QUERY, BELOW_TABLET_QUERY } = await import("@/lib/responsive-layout");
-  const wide = window.matchMedia;
-  if (phone) window.matchMedia = ((query: string) => ({ matches: query === BELOW_DESKTOP_QUERY || query === BELOW_TABLET_QUERY, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
-  try {
-    const page = await mount(), issue = held();
-    page.on("issue", () => issue.answer);
-    await page.openRow(); await page.click("Editar borrador");
-    const scrollBox = () => document.querySelector('[data-testid="invoice-editor"]')!.closest<HTMLElement>(".overflow-y-auto")!;
-    const starts: [string, number][] = [];
-    for (const button of ["Siguiente", "Siguiente", "Siguiente", "Detalles", "Volver"]) { scrollBox().scrollTop = 320; await page.click(button); starts.push([page.focused(), scrollBox().scrollTop]); }
-    assert.deepEqual(starts, [["Detalles", 0], ["Condiciones", 0], ["Tu factura está lista", 0], ["Detalles", 0], ["¿Para quién es esta factura?", 0]]);
-    await page.click("Siguiente"); await page.click("Siguiente"); await page.click("Siguiente");
-    scrollBox().scrollTop = 480;
-    await page.emitir();
-    assert.deepEqual([page.buttons("Emitiendo…").length, scrollBox().scrollTop], [1, 480], "the page stays where the person tapped");
-    issue.release(sentInvoice("accepted")); await page.settle();
-  } finally { window.matchMedia = wide; }
+test.each([["a phone", 390], ["a computer", 1440]] as const)("on %s every step starts at the top of its panel with the focus on its heading, and the tap on Emitir moves nothing", async (_, width) => {
+  const page = await mount({ width }), issue = held();
+  page.on("issue", () => issue.answer);
+  await page.openRow(); await page.click("Editar borrador");
+  const scrollBox = () => document.querySelector('[data-testid="invoice-editor"] h3')!.closest<HTMLElement>(".overflow-y-auto")!;
+  const starts: [string, number][] = [];
+  for (const button of ["Siguiente", "Siguiente", "Siguiente", "Volver", "Volver"]) { scrollBox().scrollTop = 320; await page.click(button); starts.push([page.focused(), scrollBox().scrollTop]); }
+  assert.deepEqual(starts, [["Detalles", 0], ["Condiciones", 0], ["Tu factura está lista", 0], ["Condiciones", 0], ["Detalles", 0]]);
+  await page.click("Siguiente"); await page.click("Siguiente");
+  scrollBox().scrollTop = 480;
+  await page.emitir();
+  assert.deepEqual([page.buttons("Emitiendo…").length, scrollBox().scrollTop], [1, 480], "the page stays where the person tapped");
+  issue.release(sentInvoice("accepted")); await page.settle();
 });
 
-test("the editor of a rejected invoice has the draft's own name under its title and on the paper, because the next send takes another number", async () => {
+test("a step opened from Revisar has two ways out, and both go back to Revisar", async () => {
+  const page = await onRevisar();
+  for (const out of ["Siguiente", "Volver"]) {
+    await page.click("Detalles");
+    assert.equal(page.heading(), "Detalles");
+    await page.click(out);
+    assert.equal(page.heading(), "Tu factura está lista", `«${out}» goes back`);
+  }
+});
+
+test("the editor of a rejected invoice never shows the number that the DGII rejected, because the next send takes another", async () => {
   const page = await mount({ record: sentInvoice("rejected") });
   await page.openRow();
   assert.equal(page.title(), "E320000000001", "the open invoice keeps the number that the DGII rejected");
   await page.click("Editar");
-  const named = () => [document.querySelector('[data-testid="side-drawer"] h2')?.nextElementSibling?.textContent, page.documentText().includes("Borrador · 27 Oct 2026"), document.querySelector('[data-testid="invoice-editor"]')?.textContent?.includes("E320000000001")];
-  assert.deepEqual(named(), ["Negocio sintético · Borrador · 27 Oct 2026", true, false]);
+  const named = () => [page.title(), page.documentText().includes("Borrador"), document.querySelector('[data-testid="side-drawer"]')?.textContent?.includes("E320000000001")];
+  assert.deepEqual(named(), ["Crear factura", true, false]);
   for (let step = 0; step < 3; step += 1) await page.click("Siguiente");
-  assert.deepEqual([page.heading(), ...named()], ["Tu factura está lista", "Negocio sintético · Borrador · 27 Oct 2026", true, false], "Revisar shows the copy of the server under the same name");
+  assert.deepEqual([page.heading(), ...named()], ["Tu factura está lista", "Crear factura", true, false], "Revisar shows the copy of the server under the same name");
 });
 
 test("a new invoice starts with the choices that can go out, and a Lector gets no way to make one", async () => {

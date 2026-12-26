@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
+import type { BusinessContextValue, PanelGuard } from "@/components/business-app/BusinessWorkspace";
 import type { BusinessPermission } from "@/lib/business-api";
 import type { SavedCustomer, SavedInvoice } from "@/lib/business-invoices-api";
 import type { Clock } from "@/components/business-app/invoicing/use-invoice-reads";
@@ -19,13 +19,13 @@ export async function registerEmitirPage() {
   await keepOwnListSearch();
   beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); });
   afterAll(async () => { await GlobalRegistrator.unregister(); });
-  afterEach(async () => { await unmount(); (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
+  afterEach(async () => { await unmount(); (await import("@/components/business-app/foundation/toasts")).clearToasts(); (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
 }
 
 /** No screen of these tests asks this many times, so a test that reaches it has a screen that asks in a loop. */
 const CALLS_OF_A_LOOP = 200;
 export const OWNER: BusinessPermission[] = ["read", "prepare", "approve", "manage", "download", "export"], EDITOR: BusinessPermission[] = ["read", "prepare", "download", "export"], READER: BusinessPermission[] = ["read"];
-export type Route = "list" | "customers" | "customer" | "read" | "save" | "review" | "issue" | "reconcile" | "amounts" | "file";
+export type Route = "list" | "customers" | "customer" | "setup" | "read" | "save" | "review" | "issue" | "reconcile" | "amounts" | "file";
 type Handler = (body: Record<string, never>, count: number, path: string) => unknown;
 export const refusal = (status: number, code: string, context?: Record<string, unknown>) => Response.json({ type: `https://api.argus.app/problems/${code}`, title: "Refused", status, detail: "Synthetic refusal.", code, request_id: "synthetic-request-0001", context }, { status });
 export const lost = () => { throw new TypeError("synthetic lost connection"); };
@@ -36,6 +36,7 @@ function routeOf(method: string, path: string): Route | null {
   if (rest === "customers" || rest.startsWith("customers/")) return method === "GET" ? "customers" : "customer";
   if (rest === "invoices") return method === "GET" ? "list" : "save";
   if (rest === "invoices/amounts") return "amounts";
+  if (rest === "invoices/setup") return "setup";
   if (/^invoices\/[^/]+$/.test(rest)) return method === "GET" ? "read" : "save";
   const action = /^invoices\/[^/]+\/(review|issue|reconcile|artifacts\/(?:pdf|xml))$/.exec(rest)?.[1];
   return action ? action.startsWith("artifacts") ? "file" : action as Route : null;
@@ -60,6 +61,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { periodRange } = await import("@/components/business-app/business-format");
   const { default: BusinessPanel } = await import("@/components/business-app/BusinessPanel");
+  const { ToastBoundary } = await import("@/components/business-app/foundation/ToastViewport");
   const { primaryButtonClass } = await import("@/components/business-app/business-ui");
   const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
   const i18n = i18next.createInstance().use(dgiiChoiceLabel);
@@ -73,6 +75,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     list: (_, __, query) => ({ ...invoicePage(saved(), query.stage), summaries: (options.billed ?? []).map(([currency, billed]) => ({ currency, billed, collected: null, outstanding: null })) }),
     customers: () => ({ items: [savedCustomer()], total: 1, page: 1, page_size: 25 }),
     customer: body => ({ ...savedCustomer(), id: "60000000-0000-4000-8000-000000000006", data: (body as unknown as { data: SavedCustomer["data"] }).data }),
+    setup: () => ({ profile: serverCopy().seller }),
     read: (_, path) => saved().find(record => path.endsWith(record.id)) ?? refusal(404, "business_record_not_found"),
     reconcile: () => server.record ?? refusal(404, "business_record_not_found"),
     save: body => (server.record = { ...sentInvoice(), data: (body as unknown as { data: SavedInvoice["data"] }).data, version: (server.record?.version ?? 0) + 1 }),
@@ -90,22 +93,23 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     return answer instanceof Response ? answer : Response.json(answer, { status: route === "issue" ? 202 : 200, headers: { "X-Request-Id": "synthetic-answer-0001" } });
   };
   const source = createFixtureBusinessDataSource(), reloads = { count: 0 }, opened: unknown[] = [];
+  let guard: PanelGuard | null = null;
   // The screen's own entry takes no clock, so its time is real.
   const time = options.entry ? null : movedClock();
   const files: string[] = [], anchorClick = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function click() { files.push(this.download); };
-  const context: BusinessContextValue = { invoicing: "available", userId: invoiceScope.userId, source, records: { workspace: await source.workspace(), inbox: [], notes: [], notesTruncated: false, emails: [], error: false }, spaces: [], chosen: { space_id: invoiceScope.businessId, grant_id: invoiceScope.grantId!, name: "Negocio sintético", role: "owner", capabilities: ["read"], permissions: options.permissions ?? OWNER, access_seen: true }, chooseBusiness: () => undefined, markAccessSeen: async () => undefined, revision: 0, reload: () => { reloads.count += 1; }, refresh: async () => "updated", period: periodRange("all"), setPeriod: () => undefined, panel: { kind: "invoicing" }, panelNow: () => ({ kind: "invoicing" }), openPanel: panel => { opened.push(panel); }, followReceiptList: () => undefined, guardPanel: () => () => undefined, actions: { create: [] }, bridge: null, attachedReceipt: null, clearAttachedReceipt: () => undefined, emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false }, retrySources: () => undefined };
+  const context: BusinessContextValue = { invoicing: "available", userId: invoiceScope.userId, source, records: { workspace: await source.workspace(), inbox: [], notes: [], notesTruncated: false, emails: [], error: false }, spaces: [], chosen: { space_id: invoiceScope.businessId, grant_id: invoiceScope.grantId!, name: "Negocio sintético", role: "owner", capabilities: ["read"], permissions: options.permissions ?? OWNER, access_seen: true }, chooseBusiness: () => undefined, markAccessSeen: async () => undefined, revision: 0, reload: () => { reloads.count += 1; }, refresh: async () => "updated", period: periodRange("all"), setPeriod: () => undefined, panel: { kind: "invoicing" }, panelNow: () => ({ kind: "invoicing" }), openPanel: panel => { opened.push(panel); }, followReceiptList: () => undefined, guardPanel: next => { guard = next; return () => { guard = null; }; }, actions: { create: [] }, bridge: null, attachedReceipt: null, clearAttachedReceipt: () => undefined, emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false }, retrySources: () => undefined };
   const may = (permission: BusinessPermission) => context.chosen!.permissions!.includes(permission);
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   /** Lets every answer that is already on its way reach the screen. */
   const settle = async () => { for (let turn = 0; turn < 4; turn += 1) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
-  await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: may("prepare"), download: may("download") }} currency="DOP" clock={time?.clock} />}</BusinessContext.Provider></I18nextProvider></StrictMode>); });
+  await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><ToastBoundary>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: may("prepare"), download: may("download") }} currency="DOP" clock={time?.clock} />}</ToastBoundary></BusinessContext.Provider></I18nextProvider></StrictMode>); });
   await settle();
   teardownWith(async () => {
     await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; HTMLAnchorElement.prototype.click = anchorClick; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2");
     assert.ok(calls.length < CALLS_OF_A_LOOP, `the screen asks in a loop: ${calls.length} requests, the last ones for ${calls.slice(-4).map(call => call.route).join(", ")}`);
   });
-  const buttons = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter(node => node.textContent?.trim() === text);
+  const buttons = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter(node => node.textContent?.trim() === name || node.getAttribute("aria-label") === name);
   const click = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => found.click()); await settle(); };
   const press = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); }); };
   const release = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); }); await settle(); };
@@ -115,12 +119,14 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
   return {
     act, settle, click, press, release, fill, buttons, server, calls, reloads, opened, files, pass, resize,
     leave: () => act(async () => root.unmount()),
+    /** Another screen of the workspace is chosen: the open form answers first. */
+    goElsewhere: async (proceed: () => void) => { await act(async () => { if (guard) guard({ kind: "overview" }, proceed); else proceed(); }); await settle(); },
     off: (text: string) => buttons(text).map(button => button.disabled || button.getAttribute("aria-disabled") === "true"),
     emitir: async (text = "Emitir factura") => { await pass(0.6); await click(text); },
     on: (route: Route, handler: Handler) => { script[route] = handler; },
     routes: (from = 0) => calls.slice(from).map(call => call.route),
     has: (text: string) => document.body.textContent?.includes(text) === true,
-    openRow: async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button"); assert.ok(link, "missing invoice row"); await act(async () => link.click()); await settle(); },
+    openRow: async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button, button[data-row]"); assert.ok(link, "missing invoice row"); await act(async () => link.click()); await settle(); },
     title: () => panel()?.querySelector("h2")?.textContent ?? null,
     /** The status of the open invoice: its word and its tone. */
     badge: () => { const pill = panel()?.querySelector("[data-stage]"); return pill ? [pill.textContent, pill.classList.item(pill.classList.length - 1)] : null; },
@@ -136,6 +142,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     heading: () => document.querySelector('[data-testid="invoice-editor"] h3')?.textContent ?? null,
     editorOpen: () => document.querySelector('[data-testid="invoice-editor"]') !== null,
     documentText: () => document.querySelector('[data-testid="invoice-customer-document"]')?.textContent ?? "",
+    notices: () => [...document.querySelectorAll<HTMLElement>('[data-testid="toast"]')].map(node => node.querySelector("p")?.textContent),
     focused: () => document.activeElement?.textContent ?? "",
   };
 }

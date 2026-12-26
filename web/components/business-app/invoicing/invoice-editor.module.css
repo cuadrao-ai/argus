@@ -1,0 +1,30 @@
+/* Crear factura: one step at a time, beside the invoice on a computer. */
+.sheet,.drawer { --ink:var(--segment-text-strong); --muted:var(--segment-text); --line:var(--surface-divider); color:var(--ink); }
+.progress { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }
+.progress i { height:3px; background:var(--line); transition:background-color 250ms; }
+.progress i[data-passed] { background:var(--cuadrao-green); }
+
+/* The bottom sheet scrolls its whole body, so the line holds on to the top of it. */
+.sheet .progress { position:sticky; top:0; z-index:1; margin-inline:-16px; padding:4px 16px 13px; }
+.sheet .step { padding-block:11px 8px; }
+.sheet .step :is(input,button,textarea,h3) { scroll-margin-top:32px; }
+
+.drawer { display:grid; grid-template-columns:minmax(0,1fr); height:100%; }
+.drawer[data-expanded="true"] { grid-template-columns:clamp(400px,44%,528px) minmax(0,1fr); }
+.column { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.drawer .progress { flex:none; padding:24px 34px 13px; }
+.body { flex:1; min-height:0; padding:11px 34px 34px; }
+.foot { flex:none; padding:12px 34px; border-top:1px solid var(--line); }
+.paper { display:flex; min-width:0; min-height:0; }
+.page { width:100%; max-width:656px; margin:0 auto; padding:18px; }
+
+.step { animation:arrive 200ms ease-out both; }
+@keyframes arrive { from { opacity:0; transform:translateY(6px); } }
+@media (prefers-reduced-motion:reduce) { .step { animation:none; } .progress i { transition:none; } }
+.heading { margin-bottom:20px; font-family:var(--font-space-grotesk); font-size:24px; font-weight:500; line-height:1.25; letter-spacing:-.01em; text-wrap:balance; outline:none; }
+
+.under { margin-top:-10px; color:var(--muted); }
+
+.total { flex:1 0 auto; }
+.total small { display:block; font-size:13px; line-height:18px; color:var(--segment-text); }
+.total strong { display:block; font-size:20px; font-weight:600; line-height:26px; letter-spacing:-.01em; color:var(--segment-text-strong); }

@@ -25,11 +25,14 @@ export function refusalOf(error: unknown): Refusal {
   return REFUSALS[error.code] ?? (error.status === 401 || error.status === 403 ? "access" : "other");
 }
 
-export type EditorStep = "customer" | "items" | "terms";
-export type FieldRow = { field: string; label: string; reason: string; step: EditorStep };
+export const EDITOR_STEPS = ["customer", "items", "terms", "review"] as const;
+export type EditorStep = typeof EDITOR_STEPS[number];
+/** The steps that hold fields. */
+export type FieldStep = Exclude<EditorStep, "review">;
+export type FieldRow = { field: string; label: string; reason: string; step: FieldStep };
 type InvoiceShape = { documentType: "E31" | "E32"; currency: string; items: readonly { id: string }[] };
 const PREVIEW = "business.invoicing_preview.", FISCAL = "business.invoicing.";
-const FIELDS: Record<string, [label: string, step: EditorStep]> = {
+const FIELDS: Record<string, [label: string, step: FieldStep]> = {
   customer_id: [`${PREVIEW}customer`, "customer"],
   "customer_input.name": [`${PREVIEW}customer_name`, "customer"],
   "customer_input.email": [`${PREVIEW}customer_email`, "customer"],
@@ -86,7 +89,7 @@ export const needsBuyerTaxId = (documentType: "E31" | "E32", reason?: string) =>
 export function fieldRows(t: TFunction, errors: Record<string, string>, invoice: InvoiceShape, locale: string): FieldRow[] {
   return Object.entries(errors).map(([field, reason]) => {
     const item = /^items\.(.+)\.([a-z_]+)$/.exec(field), index = item ? invoice.items.findIndex(candidate => candidate.id === item[1]) : -1;
-    const known = FIELDS[field], step: EditorStep = known?.[1] ?? (item || field === "items" ? "items" : field.startsWith("customer_") ? "customer" : "terms");
+    const known = FIELDS[field], step: FieldStep = known?.[1] ?? (item || field === "items" ? "items" : field.startsWith("customer_") ? "customer" : "terms");
     const label = item && ITEM_FIELDS[item[2]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[item[2]], { currency: invoice.currency })].filter(Boolean).join(" · ")
       : t(field === "customer_input.tax_id" && needsBuyerTaxId(invoice.documentType, reason) ? `${PREVIEW}customer_taxId_required` : known?.[0] ?? `${PREVIEW}editor_step_${step}`);
     return { field, label, reason: fieldReason(t, field, reason, locale), step };

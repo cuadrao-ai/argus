@@ -87,7 +87,7 @@ test("real editor Save draft saves a new draft with its starting choices and no 
     assert.equal(page.creates(), 1); assert.equal(page.record()?.data.payment_type, "cash"); assert.equal(page.record()?.data.income_type, 1); assert.equal(page.record()?.data.tax_inclusion, "excluded");
     assert.equal(page.calls.filter(call => call.method === "POST" && call.path.endsWith("/customers")).length, 0);
     assert.equal(page.calls.some(call => call.path.endsWith("/review") || call.path.endsWith("/issue")), false);
-    assert.ok(document.body.textContent?.includes("Saved to this Business."));
+    assert.ok(document.querySelector('[role="dialog"]') === null, "the list comes back");
   } finally { await page.close(); }
 });
 test("typing a name saves the invoice snapshot without implicitly posting a customer", async () => {
@@ -136,7 +136,7 @@ test("the five fiscal choices remain blank until explicit selection and incomple
     assert.equal(page.record()?.data.payment_type, null); assert.equal(page.record()?.data.income_type, null); assert.equal(page.record()?.data.tax_inclusion, null);
     await choose("Fiscal payment terms", "On credit"); await choose("Income type", "Other income"); await choose("Prices and tax", "Tax included"); await page.click("Save draft");
     assert.equal(page.record()?.data.payment_type, "credit"); assert.equal(page.record()?.data.income_type, 6); assert.equal(page.record()?.data.tax_inclusion, "included"); assert.equal(page.record()?.payment_state, "unknown");
-    await page.click("Edit draft"); await page.click("Back"); await page.click("Add product");
+    await page.openRow(); await page.click("Edit draft"); await page.click("Back"); await page.click("Add product");
     assert.equal(page.record()?.data.items.length, 0);
     await choose("Item type", "Service"); await choose("Tax treatment", "Exempt"); await page.click("Save draft");
     assert.equal(page.record()?.data.items[0].classification, "services"); assert.equal(page.record()?.data.items[0].tax_treatment, "exempt"); assert.equal(page.record()?.data.items[0].description, "");
@@ -268,7 +268,7 @@ test("an unfinished RNC stays in the draft as it was typed, with the server's re
   try {
     await page.openRow(); await page.click("Edit draft"); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add customer · Draft customer"); await page.fill("#invoice-taxId", "131-79389"); await page.click("Save draft");
     assert.equal(page.record()?.data.customer_input.tax_id, "131-79389");
-    await page.click("Edit draft"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
+    await page.openRow(); await page.click("Edit draft"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
   } finally { await page.close(); }
 });
 
@@ -588,18 +588,13 @@ test("a rejected new customer keeps the editor open, saves no draft and marks th
 });
 
 
-for (const editor of ["invoice", "customer"] as const) for (const action of ["Keep editing", "Discard changes"]) {
-  test(`desktop ${editor} uses the locked unsaved confirmation: ${action}`, async () => {
+for (const action of ["Keep editing", "Discard changes"]) {
+  test(`a new customer uses the locked unsaved confirmation: ${action}`, async () => {
     (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width: 1440, height: 900 });
     const page = await mount();
     try {
-      if (editor === "invoice") {
-        await page.click("Create invoice");
-        await page.fill("#invoice-customer-search", "Draft customer");
-      } else {
-        await page.click("Customers"); await page.click("Add customer");
-        await page.fill("#customer-name", "Draft customer");
-      }
+      await page.click("Customers"); await page.click("Add customer");
+      await page.fill("#customer-name", "Draft customer");
       await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
       const alert = document.querySelector('[role="alertdialog"]'); assert.ok(alert);
       assert.equal(alert.querySelector("h2")?.textContent, "Discard changes?");
@@ -609,32 +604,12 @@ for (const editor of ["invoice", "customer"] as const) for (const action of ["Ke
       const button = buttons.find(button => button.textContent?.trim() === action); assert.ok(button);
       await page.act(async () => button.click());
       assert.ok(document.querySelector('[role="alertdialog"]') === null);
-      assert.equal(page.creates(), 0);
       assert.equal(page.customerRecords().length, 0);
       if (action === "Keep editing") {
-        const input = document.querySelector<HTMLInputElement>(editor === "invoice" ? "#invoice-customer-search" : "#customer-name");
-        assert.equal(input?.value, "Draft customer");
-        await page.click(editor === "invoice" ? "Save draft" : "Save customer");
-        assert.equal(editor === "invoice" ? page.record()?.data.customer_input.name : page.customerRecords()[0]?.data.name, "Draft customer");
-      } else {
-        assert.ok(document.querySelector(editor === "invoice" ? '[data-testid="invoice-editor"]' : "#customer-name") === null);
-      }
+        assert.equal(document.querySelector<HTMLInputElement>("#customer-name")?.value, "Draft customer");
+        await page.click("Save customer");
+        assert.equal(page.customerRecords()[0]?.data.name, "Draft customer");
+      } else assert.ok(document.querySelector("#customer-name") === null);
     } finally { await page.close(); }
   });
 }
-
-test("phone invoice keeps its existing unsaved sheet", async () => {
-  (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width: 390, height: 844 });
-  const page = await mount();
-  try {
-    await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Phone draft");
-    await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
-    assert.ok(document.querySelector('[role="alertdialog"]') === null);
-    const sheet = [...document.querySelectorAll('[role="dialog"]')].filter(node => !node.closest('[hidden]')).at(-1); assert.ok(sheet);
-    assert.ok(sheet.textContent?.includes("Unsaved changes"));
-    assert.ok(sheet.textContent?.includes("Discard changes"));
-    assert.ok(sheet.textContent?.includes("Save draft"));
-    assert.equal(sheet.textContent?.includes("Keep editing"), false);
-    assert.equal(page.creates(), 0);
-  } finally { await page.close(); }
-});

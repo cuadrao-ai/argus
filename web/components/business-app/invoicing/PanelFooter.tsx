@@ -27,10 +27,13 @@ type PanelButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled"
   /** Something else has to end first. */
   blocked?: boolean;
 };
-/** A button of a panel. While it waits it ignores a tap but keeps the focus, so it is never `disabled`. */
+/**
+ * A button of a panel. While it waits it ignores a tap but keeps the focus, so it is never `disabled`.
+ * The second click of a double click is for the button that was in this place before.
+ */
 export function PanelButton({ tone = "primary", busy = false, blocked = false, className = "", onClick, children, ...button }: PanelButtonProps) {
   const waits = busy || blocked;
-  return <button type="button" {...button} aria-busy={busy || undefined} aria-disabled={waits || undefined} onClick={event => { if (waits) event.preventDefault(); else onClick?.(event); }} className={`${tone === "primary" ? primaryButtonClass : secondaryButtonClass} ${waits ? "cursor-default" : ""} ${blocked && !busy ? "opacity-40" : ""} ${className}`}>
+  return <button type="button" {...button} aria-busy={busy || undefined} aria-disabled={waits || undefined} onClick={event => { if (waits || event.detail > 1) event.preventDefault(); else onClick?.(event); }} className={`${tone === "primary" ? primaryButtonClass : secondaryButtonClass} ${waits ? "cursor-default" : ""} ${blocked && !busy ? "opacity-40" : ""} ${className}`}>
     {busy ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}{children}
   </button>;
 }
