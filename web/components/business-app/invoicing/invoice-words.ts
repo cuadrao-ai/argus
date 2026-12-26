@@ -2,6 +2,8 @@ import type { TFunction } from "i18next";
 import { InvoiceProblem } from "@/lib/business-invoices-api";
 import { formatMoney } from "../business-format";
 import { invoicingErrorText } from "./customer-validation";
+import { lineField } from "./invoice-preview-model";
+import { plainReason } from "./refused-fields";
 
 /** `unanswered`: no usable answer, so nobody knows what the server did. */
 export type Refusal = "fields" | "issuer" | "certificate" | "numbers" | "changed" | "sent" | "totals" | "conflict" | "file" | "stale" | "missing" | "access" | "off" | "other" | "unanswered";
@@ -30,7 +32,7 @@ export type EditorStep = typeof EDITOR_STEPS[number];
 /** The steps that hold fields. */
 export type FieldStep = Exclude<EditorStep, "review">;
 export type FieldRow = { field: string; label: string; reason: string; step: FieldStep };
-type InvoiceShape = { documentType: "E31" | "E32"; currency: string; items: readonly { id: string }[] };
+type InvoiceShape = { documentType: "E31" | "E32"; items: readonly { id: string; price: string }[] };
 const PREVIEW = "business.invoicing_preview.", FISCAL = "business.invoicing.";
 const FIELDS: Record<string, [label: string, step: FieldStep]> = {
   customer_id: [`${PREVIEW}customer`, "customer"],
@@ -41,7 +43,6 @@ const FIELDS: Record<string, [label: string, step: FieldStep]> = {
   "customer_input.phone": [`${PREVIEW}customer_phone`, "customer"],
   items: [`${PREVIEW}items`, "items"],
   currency: [`${PREVIEW}currency`, "items"],
-  notes: [`${PREVIEW}notes`, "items"],
   issued_on: [`${PREVIEW}issue_date`, "terms"],
   due_on: [`${PREVIEW}due_date`, "terms"],
   payment_type: [`${FISCAL}payment_type`, "terms"],
@@ -49,8 +50,12 @@ const FIELDS: Record<string, [label: string, step: FieldStep]> = {
   tax_inclusion: [`${FISCAL}tax_inclusion`, "terms"],
   terms: [`${PREVIEW}terms`, "terms"],
   instructions: [`${PREVIEW}instructions`, "terms"],
+  notes: [`${PREVIEW}notes`, "terms"],
 };
-const ITEM_FIELDS: Record<string, string> = { description: `${PREVIEW}description`, quantity: `${PREVIEW}quantity`, price: `${PREVIEW}price`, tax: `${PREVIEW}tax`, discount: `${PREVIEW}item_discount`, classification: `${FISCAL}classification`, tax_treatment: `${FISCAL}tax_treatment` };
+const TAX = "business.terms.itbis";
+const ITEM_FIELDS: Record<string, string> = { description: `${PREVIEW}description`, quantity: `${PREVIEW}quantity`, price: `${PREVIEW}price`, classification: `${PREVIEW}kind_ask`, tax: TAX, tax_treatment: TAX, discount: `${PREVIEW}discount` };
+/** The fields that a person answers with a tap. */
+const CHOICES = /^(items\..+\.(classification|tax_treatment)|payment_type|income_type|tax_inclusion)$/;
 const REASONS: Record<string, string> = {
   required: `${PREVIEW}error_required`,
   tax_id: `${PREVIEW}error_tax_id`,
@@ -59,6 +64,7 @@ const REASONS: Record<string, string> = {
   due_date: `${PREVIEW}error_due_date`,
   quantity: `${PREVIEW}error_quantity`,
   amount: `${PREVIEW}error_discount`,
+  zero: "money.zero",
   total: `${PREVIEW}error_total`,
   tax: `${FISCAL}error_tax_rate`,
   unsupported_tax_rate: `${FISCAL}error_tax_rate`,
@@ -78,6 +84,7 @@ const namesTheBuyer = (reason: string) => reason === "required" || reason.starts
 export function fieldReason(t: TFunction, field: string, reason: string, locale: string): string {
   for (const [pattern, words] of COUNTED) { const count = pattern.exec(reason)?.[1]; if (count) return words(t, count, locale); }
   if (reason === "required" && field === "items") return t(`${PREVIEW}error_items`);
+  if (reason === "required" && CHOICES.test(field)) return t(`${FISCAL}unset`);
   if (reason === "decimal") return t(field.endsWith(".quantity") ? `${PREVIEW}error_quantity` : field.endsWith(".tax") ? `${FISCAL}error_tax_rate` : `${PREVIEW}error_price`);
   // The customer's own rules answer for a customer saved on the way to its invoice.
   if (/^phone_|_length$/.test(reason)) return invoicingErrorText(t, reason);
@@ -87,16 +94,19 @@ export function fieldReason(t: TFunction, field: string, reason: string, locale:
 export const needsBuyerTaxId = (documentType: "E31" | "E32", reason?: string) => documentType === "E31" || reason !== undefined && namesTheBuyer(reason);
 
 const stepOf = (field: string): FieldStep => FIELDS[field]?.[1] ?? (/^items(\.|$)/.test(field) ? "items" : field.startsWith("customer_") ? "customer" : "terms");
-/** The first step that holds one of these fields. */
-export const firstStepWith = (errors: Record<string, string>): FieldStep | null => EDITOR_STEPS.find((step): step is FieldStep => Object.keys(errors).some(field => stepOf(field) === step)) ?? null;
+/** The first step that holds one of these fields, and the first of its fields. */
+export function firstWrong(errors: Record<string, string>): { step: FieldStep; field: string } | null {
+  const wrong = Object.keys(errors).map(field => ({ step: stepOf(field), field }));
+  return EDITOR_STEPS.map(step => wrong.find(found => found.step === step)).find(Boolean) ?? null;
+}
 
 export function fieldRows(t: TFunction, errors: Record<string, string>, invoice: InvoiceShape, locale: string): FieldRow[] {
   return Object.entries(errors).map(([field, reason]) => {
-    const item = /^items\.(.+)\.([a-z_]+)$/.exec(field), index = item ? invoice.items.findIndex(candidate => candidate.id === item[1]) : -1;
+    const line = lineField(field), index = line ? invoice.items.findIndex(({ id }) => id === line[0]) : -1;
     const step = stepOf(field);
-    const label = item && ITEM_FIELDS[item[2]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[item[2]], { currency: invoice.currency })].filter(Boolean).join(" · ")
+    const label = line && ITEM_FIELDS[line[1]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[line[1]])].filter(Boolean).join(" · ")
       : t(field === "customer_input.tax_id" && needsBuyerTaxId(invoice.documentType, reason) ? `${PREVIEW}customer_taxId_required` : FIELDS[field]?.[0] ?? `${PREVIEW}editor_step_${step}`);
-    return { field, label, reason: fieldReason(t, field, reason, locale), step };
+    return { field, label, reason: fieldReason(t, field, plainReason(field, reason, invoice), locale), step };
   });
 }
 

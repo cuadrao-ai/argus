@@ -115,18 +115,18 @@ test("customer contact is posted only through explicit customer Save", async () 
   } finally { await page.close(); }
 });
 
-test("a price keeps its exact text through edit, Save and reload, and an included-tax save has no amounts", async () => {
+test("a price is saved as a plain number and comes back with its commas, and an included-tax save has no amounts", async () => {
   const data = { ...incompleteInvoice(), customer_input: { ...incompleteInvoice().customer_input, name: "Saved contact snapshot" }, issued_on: "2026-10-27", due_on: "2026-10-27", payment_type: "cash" as const, income_type: 1 as const, tax_inclusion: "excluded" as const, items: [{ id: "price-item", description: "Saved service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services" as const, tax_treatment: "exempt" as const }] };
   const page = await mount({ record: { ...savedInvoice(data), field_errors: {}, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } } });
   try {
     await page.editDraft(); await page.click("Next");
-    await page.fill('#invoice-price-item-price', "200.020");
+    await page.fill('#invoice-price-item-price', "1200.5");
     await page.act(async () => { const input = document.querySelector<HTMLInputElement>("#invoice-price-item-price")!; input.focus(); input.blur(); });
     await page.click("Next");
     const taxLabel = [...document.querySelectorAll("span")].find(node => node.textContent === "Prices and tax"); assert.ok(taxLabel);
     const choice = taxLabel.parentElement?.querySelector("button"); assert.ok(choice); await page.act(async () => choice.click()); await page.click("Tax included"); await page.click("Save draft");
-    assert.equal(page.record()?.data.items[0].price, "200.020"); assert.equal(page.record()?.data.tax_inclusion, "included"); assert.equal(page.record()?.amounts, null);
-    await page.reopen(); await page.editDraft(); await page.click("Next"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-price-item-price")?.value, "200.020");
+    assert.equal(page.record()?.data.items[0].price, "1200.50"); assert.equal(page.record()?.data.tax_inclusion, "included"); assert.equal(page.record()?.amounts, null);
+    await page.reopen(); await page.editDraft(); await page.click("Next"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-price-item-price")?.value, "1,200.50");
   } finally { await page.close(); }
 });
 
@@ -138,9 +138,9 @@ test("the five fiscal choices remain blank until explicit selection and incomple
     assert.equal(page.record()?.data.payment_type, null); assert.equal(page.record()?.data.income_type, null); assert.equal(page.record()?.data.tax_inclusion, null);
     await choose("Fiscal payment terms", "On credit"); await choose("Income type", "Other income"); await choose("Prices and tax", "Tax included"); await page.click("Save draft");
     assert.equal(page.record()?.data.payment_type, "credit"); assert.equal(page.record()?.data.income_type, 6); assert.equal(page.record()?.data.tax_inclusion, "included"); assert.equal(page.record()?.payment_state, "unknown");
-    await page.openRow(); await page.click("Back"); await page.click("Back"); await page.click("Add product");
+    await page.openRow(); await page.click("Back"); await page.click("Back"); await page.click("Add another product or service");
     assert.equal(page.record()?.data.items.length, 0);
-    await choose("Item type", "Service"); await choose("Tax treatment", "Exempt"); await page.click("Save draft");
+    await page.click("Service"); await page.click("Service · ITBIS 18%"); await page.click("Exempt"); await page.click("Save draft");
     assert.equal(page.record()?.data.items[0].classification, "services"); assert.equal(page.record()?.data.items[0].tax_treatment, "exempt"); assert.equal(page.record()?.data.items[0].description, "");
   } finally { await page.close(); }
 });

@@ -4,7 +4,7 @@ import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
 import { clearToasts } from "@/components/business-app/foundation/toasts";
 import { supportEmail } from "@/lib/support-email";
 import { invoiceScope, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
-import { LINE, READER, held, lost, mount, onRevisar, refusal, registerEmitirPage, unmount, type Route } from "./fixtures/invoice-emitir-page";
+import { LINE, LINE_INPUT, READER, held, lost, mount, onRevisar, refusal, registerEmitirPage, unmount, type Route } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -202,7 +202,7 @@ test("a rejected invoice that the person corrected shows what is saved now, with
   assert.ok(document.querySelector("tbody tr")?.textContent?.includes("2,360.00"), "the list has the same total");
   const start = page.calls.length;
   await page.click("Editar"); await page.click("Siguiente");
-  assert.equal(document.querySelector('[data-testid="invoice-editor"] fieldset[data-expanded="true"] strong')?.textContent, "RD$ 2,360.00");
+  assert.equal(page.documentText().includes("RD$ 2,360.00"), true);
   assert.equal(page.routes(start).includes("amounts"), false, "the saved amounts need no request");
 });
 
@@ -210,7 +210,7 @@ test("while a save has no answer, «Editar» of a rejected invoice waits, and th
   const page = await mount({ record: sentInvoice("rejected") });
   page.on("save", lost);
   await page.openRow(); await page.click("Editar"); await page.click("Siguiente");
-  await page.fill('input[aria-label="Cantidad 1"]', "2"); await page.click("Guardar borrador");
+  await page.fill(LINE_INPUT("quantity"), "2"); await page.click("Guardar borrador");
   await page.click("Cerrar"); await page.click("Descartar cambios");
   assert.deepEqual([page.editorOpen(), page.foot(), page.off("Editar"), page.buttons("Reintentar la misma solicitud").length], [false, ["Editar"], [true], 1]);
   await page.click("Editar");

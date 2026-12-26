@@ -22,6 +22,9 @@ export function taxIdText(t: TFunction, value: string): string {
   return kind ? `${t(`business.dgii.tax_id_${kind}`)} ${formatCustomerTaxId(value)}` : value;
 }
 
+/** The name that the server gives to a customer's field inside an invoice. */
+export const customerPath = (key: string) => `customer_input.${key === "taxId" ? "tax_id" : key}`;
+
 export function customerErrors(customer: Omit<InvoiceCustomer, "id">, requireDomesticTaxId = false): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!customer.name.trim()) errors.name = "required";
@@ -29,7 +32,8 @@ export function customerErrors(customer: Omit<InvoiceCustomer, "id">, requireDom
   const email = customer.email.trim();
   if (email && !emailAddressValid(email)) errors.email = "email";
   const taxId = customer.taxId.trim();
-  if (requireDomesticTaxId || taxId && /^[0-9 -]+$/.test(taxId)) {
+  if (requireDomesticTaxId && !taxId) errors.taxId = "required";
+  else if (requireDomesticTaxId || /^[0-9 -]+$/.test(taxId)) {
     if (!domesticTaxIdKind(taxId)) errors.taxId = "tax_id";
   } else if (taxId.length > customerInputLimits.taxId) errors.taxId = "tax_id_length";
   if (customer.address.length > customerInputLimits.address) errors.address = "address_length";

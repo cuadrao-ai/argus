@@ -1,9 +1,9 @@
 import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
 import lines from "@cuadrao/shared/invoice-lines.json";
-import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceAmounts, invoiceReducer, matchesInvoice, newInvoice, validDraft } from "../components/business-app/invoicing/invoice-preview-model";
+import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceAmounts, invoiceReducer, lineErrors, matchesInvoice, newInvoice, newLine, taxChoice, validDraft, withTax } from "../components/business-app/invoicing/invoice-preview-model";
 
-const draft = () => ({ ...newInvoice("one", "M-001"), customer: { id: "c1", name: "Cliente de muestra", email: "test@example.test", address: "", taxId: "" }, items: [{ id: "i1", description: "Servicio", quantity: "1", price: "100.00", tax: "0" }] });
+const draft = () => ({ ...newInvoice("one", "M-001"), customer: { id: "c1", name: "Cliente de muestra", email: "test@example.test", address: "", taxId: "" }, items: [{ id: "i1", description: "Servicio", quantity: "1", price: "100.00", tax: "0", taxTreatment: "exempt" as const, classification: "services" as const }] });
 describe("connected invoice preview", () => {
   test("keeps incomplete work as a draft without allowing issuance or overwriting issued invoices", () => {
     const incomplete = { ...newInvoice("one", "M-001"), notes: "Continue later" };
@@ -50,16 +50,50 @@ describe("connected invoice preview", () => {
     const { whole_digits, decimals, max_quantity } = lines.numbers;
     const errors = (item: { quantity?: string; price?: string }) => Object.keys(invoiceDraftErrors({ ...draft(), items: [{ ...draft().items[0], ...item }] }));
     assert.deepEqual(errors({ price: `${"9".repeat(whole_digits)}.${"9".repeat(decimals)}` }), []);
-    assert.deepEqual(errors({ price: "9".repeat(whole_digits + 1) }), ["i1-price"]);
-    assert.deepEqual(errors({ price: `1.${"9".repeat(decimals + 1)}` }), ["i1-price"]);
+    assert.deepEqual(errors({ price: "9".repeat(whole_digits + 1) }), ["items.i1.price"]);
+    assert.deepEqual(errors({ price: `1.${"9".repeat(decimals + 1)}` }), ["items.i1.price"]);
     assert.deepEqual(errors({ quantity: String(max_quantity) }), []);
-    assert.deepEqual(errors({ quantity: `${max_quantity}.${"1".padStart(decimals, "0")}` }), ["i1-quantity"]);
+    assert.deepEqual(errors({ quantity: `${max_quantity}.${"1".padStart(decimals, "0")}` }), ["items.i1.quantity"]);
   });
   test("rounds each line in minor units and handles maximum supported products exactly", () => {
     const item = draft().items[0];
     assert.deepEqual(invoiceAmounts({ items: [{ ...item, quantity: "3", price: "0.05", tax: "10" }], payments: [] }), { subtotal: 15, discount: 0, tax: 2, total: 17, paid: 0, balance: 17 });
     assert.equal(invoiceAmounts({ items: [{ ...item, quantity: "1000", price: "9999999.99", tax: "100" }], payments: [] })?.total, 1999999998000);
   });
+});
+
+describe("a line", () => {
+  const line = { id: "i1", description: "Aceite de motor", quantity: "4", price: "450.00", tax: "18", taxTreatment: "taxable" as const, classification: "goods" as const };
+  test("says what is missing or wrong in each of its fields, with the server's own reasons", () => {
+    assert.deepEqual(lineErrors(line), {});
+    assert.deepEqual(lineErrors({ id: "i1", description: " ", quantity: "", price: "", tax: "0" }), { description: "required", quantity: "quantity", price: "required", classification: "required", tax_treatment: "required" });
+    assert.deepEqual(["0", "0.00", "abc", "12345678"].map(price => lineErrors({ ...line, price }).price), ["zero", "zero", "decimal", "decimal"]);
+    assert.deepEqual(["0", "1000.01", "0.01"].map(quantity => lineErrors({ ...line, quantity }).quantity), ["quantity", "quantity", undefined]);
+    assert.deepEqual(["1800", "1800.01", "0", ""].map(discount => lineErrors({ ...line, discount }).discount), [undefined, "amount", undefined, undefined]);
+  });
+  test("a discount is not compared with a price or a quantity that is wrong itself", () => {
+    assert.deepEqual(lineErrors({ ...line, price: "", discount: "5" }), { price: "required" });
+    assert.deepEqual(lineErrors({ ...line, quantity: "0", discount: "5" }), { quantity: "quantity" });
+  });
+  test("its ITBIS is one of the rates of the shared file, exempt, or the 0% of an old draft, and nothing else", () => {
+    const choice = (tax: string, taxTreatment: "taxable" | "exempt" | null) => taxChoice({ tax, taxTreatment });
+    assert.deepEqual(lines.itbis_rates.map(rate => choice(`${rate}.00`, "taxable")), lines.itbis_rates.map(String));
+    assert.deepEqual([choice("0", "exempt"), choice("0", "taxable"), choice("0", null), choice("18", null), choice("18", "exempt"), choice("8", "taxable"), choice("", "taxable")], ["exempt", "0", null, null, null, null, null]);
+    for (const picked of ["18", "16", "exempt"]) assert.equal(taxChoice(withTax(picked)), picked);
+  });
+  test("a new one asks for its kind and starts with the first rate, or starts as the line before it", () => {
+    assert.deepEqual(newLine("i2"), { id: "i2", description: "", quantity: "1", price: "", tax: "18", taxTreatment: "taxable", discount: "", classification: null });
+    assert.deepEqual([newLine("i2", "goods", "exempt"), newLine("i2", "services", "16")].map(({ classification, tax, taxTreatment }) => [classification, tax, taxTreatment]), [["goods", "0", "exempt"], ["services", "16", "taxable"]]);
+    assert.equal(taxChoice(newLine("i2", "goods", "0")), "18", "nobody can choose the 0% of an old draft for a new line");
+  });
+});
+
+test("an invoice names what is wrong as the server does", () => {
+  const nothing = { ...newInvoice("one", "M-001"), issuedOn: "", items: [] };
+  assert.deepEqual(invoiceDraftErrors(nothing), { "customer_input.name": "required", issued_on: "date", items: "required" });
+  assert.deepEqual(invoiceDraftErrors({ ...draft(), documentType: "E31" }), { "customer_input.tax_id": "required" });
+  assert.deepEqual(invoiceDraftErrors({ ...draft(), dueOn: "2020-01-01" }), { due_on: "due_date" });
+  assert.deepEqual(invoiceDraftErrors({ ...draft(), items: [{ ...draft().items[0], discount: "100.00" }] }), { items: "total" });
 });
 
 describe("invoice corrections", () => {
@@ -173,10 +207,10 @@ test("item discounts reduce the taxable base using exact minor units", () => {
   const original = draft();
   const invoice = { ...original, items: [{ ...original.items[0], quantity: "3", price: "0.05", tax: "10", discount: "0.05" }] };
   assert.deepEqual(invoiceAmounts(invoice), { subtotal: 15, discount: 5, tax: 1, total: 11, paid: 0, balance: 11 });
-  for (const discount of ["0.16", "-1", "1e2", "0.001"]) {
+  for (const [discount, reason] of [["0.16", "amount"], ["-1", "decimal"], ["1e2", "decimal"], ["0.001", "decimal"]]) {
     const invalid = { ...invoice, items: [{ ...invoice.items[0], discount }] };
     assert.equal(invoiceAmounts(invalid), null);
-    assert.equal(invoiceDraftErrors(invalid)["i1-discount"], "discount");
+    assert.equal(lineErrors(invalid.items[0]).discount, reason);
   }
 });
 

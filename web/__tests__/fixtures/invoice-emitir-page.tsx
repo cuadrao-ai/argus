@@ -19,8 +19,11 @@ export async function registerEmitirPage() {
   await keepOwnListSearch();
   beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); });
   afterAll(async () => { await GlobalRegistrator.unregister(); });
-  afterEach(async () => { await unmount(); (await import("@/components/business-app/foundation/toasts")).clearToasts(); (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
+  afterEach(async () => { await unmount(); (await import("@/components/business-app/foundation/toasts")).clearToasts(); (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; localStorage.clear(); });
 }
+
+/** A field of the open line of Detalles, by the name that the server gives to it. */
+export const LINE_INPUT = (field: string) => `[data-testid="invoice-editor"] input[id^="invoice-"][id$="-${field}"]`;
 
 /** No screen of these tests asks this many times, so a test that reaches it has a screen that asks in a loop. */
 const CALLS_OF_A_LOOP = 200;
@@ -134,6 +137,11 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
       await click(options.language === "en" ? "Create invoice" : "Crear factura");
       if (!option()) { await act(async () => document.querySelector<HTMLInputElement>(search)?.click()); await settle(); }
       await act(async () => option()?.click()); await settle();
+    },
+    /** Writes the open line of Detalles, and answers what it is when the form asks. */
+    writeLine: async ({ description = "Servicio mensual", quantity = "1", price = "1500", kind = "Servicio" }: { description?: string; quantity?: string; price?: string; kind?: string | null } = {}) => {
+      for (const [field, value] of Object.entries({ description, quantity, price })) await fill(LINE_INPUT(field), value);
+      if (kind && document.querySelector('[data-testid="invoice-editor"] [role="group"][id$="-classification"]')) await click(kind);
     },
     /** A saved draft opens on Revisar. This walks back to its first step. */
     editDraft: async () => { await openRow(); for (let step = 0; step < 3; step += 1) await click(options.language === "en" ? "Back" : "Volver"); },

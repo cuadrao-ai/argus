@@ -8,7 +8,7 @@
 /* The bottom sheet scrolls its whole body, so the line holds on to the top of it. */
 .sheet .progress { position:sticky; top:0; z-index:1; margin-inline:-16px; padding:4px 16px 13px; }
 .sheet .step { padding-block:11px 8px; }
-.sheet .step :is(input,button,textarea,h3) { scroll-margin-top:32px; }
+.sheet .step :is(input,button,textarea,h3,fieldset,[role="combobox"]) { scroll-margin-top:32px; }
 
 .drawer { display:grid; grid-template-columns:minmax(0,1fr); height:100%; }
 .drawer[data-expanded="true"] { grid-template-columns:clamp(400px,44%,528px) minmax(0,1fr); }
@@ -22,7 +22,7 @@
 
 .step { animation:arrive 200ms ease-out both; }
 @keyframes arrive { from { opacity:0; transform:translateY(6px); } }
-@media (prefers-reduced-motion:reduce) { .step { animation:none; } .progress i { transition:none; } }
+@media (prefers-reduced-motion:reduce) { .step { animation:none; } .progress i,.chip svg { transition:none; } }
 .heading { margin-bottom:20px; font-family:var(--font-space-grotesk); font-size:24px; font-weight:500; line-height:1.25; letter-spacing:-.01em; text-wrap:balance; outline:none; }
 
 .under { margin-top:-10px; color:var(--muted); }
@@ -59,4 +59,46 @@
 /* The finger gets 44 px. */
 .chip::after { content:""; position:absolute; inset:-4px 0; }
 .chip:hover { background:var(--chip-hover); }
-.chip svg { color:var(--muted); }
+.chip svg { color:var(--muted); transition:transform 180ms; }
+.chip[aria-expanded="true"] svg { transform:rotate(180deg); }
+.sheet .chip { padding-inline:11px; }
+
+/* Step 2: the open line shows its fields, and each of the others is a row. */
+.folded { display:flex; align-items:center; gap:12px; width:100%; min-height:64px !important; padding:10px 0; border-bottom:1px solid var(--line); text-align:left; font-variant-numeric:tabular-nums; }
+.folded:first-child { margin-top:-8px; }
+.folded:hover b { text-decoration:underline; text-underline-offset:3px; }
+.folded svg { color:var(--muted); }
+.line { position:relative; min-width:0; padding:16px 0 20px; outline:none; }
+.line:first-child { padding-top:0; }
+.line:only-child { padding-bottom:0; }
+.line:not(:only-child) { border-bottom:1px solid var(--line); }
+.lineFields { display:grid; gap:16px 8px; }
+.sheet .lineFields { grid-template-columns:96px minmax(0,1fr); }
+.sheet .lineFields > :first-child { grid-column:1 / -1; }
+.drawer .lineFields { grid-template-columns:minmax(0,1fr) 72px 170px; }
+/* The message of a narrow field takes a row of its own, under its neighbours. */
+.apart { grid-column:1 / -1; order:1; }
+.lineFields .apart { margin-top:-14px; }
+.ask,.line .chips { margin-top:16px; }
+.picks { display:flex; gap:8px; }
+.picks > button { flex:1; min-height:48px !important; }
+.bin:hover { color:#9e2f39; }
+:global(.dark) .bin:hover { color:#ec9aa0; }
+.drawer .bin { margin:-4px -12px -4px auto; }
+.sheet .bin { position:absolute; top:4px; right:-12px; }
+.sheet .line:first-child .bin { top:-12px; }
+.options { display:grid; gap:16px; margin-top:16px; scroll-margin-bottom:16px; }
+.question [data-segment] { flex:1 1 0; }
+.unit { position:relative; }
+.unit > [role="combobox"] { position:relative; display:flex; align-items:center; padding-right:44px; cursor:pointer; }
+.unit > [role="combobox"] svg { position:absolute; right:14px; color:var(--muted); }
+.units { display:grid; grid-template-columns:1fr 1fr; margin-top:8px; padding:6px; border:1px solid var(--line); background:var(--cuadrao-menu-surface); scroll-margin-bottom:16px; }
+.drawer .units { position:absolute; inset-inline:0; top:100%; z-index:var(--cuadrao-layer-inline-overlay); }
+.units > div { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; padding:0 10px; font-size:15px; cursor:pointer; }
+.units > div:is(:hover,[data-at]) { background:var(--hover); }
+.units > [aria-selected="true"] { font-weight:500; }
+.units svg { color:var(--cuadrao-green); }
+.discount { display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:end; gap:0 4px; margin-top:16px; }
+.clear { display:grid; place-items:center; width:44px; height:44px; }
+.clear:hover { background:var(--hover); }
+.another { width:100%; margin-top:20px; }

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice } from "@/lib/business-invoices-api";
-import { sentInvoice } from "./fixtures/business-invoice-fixture";
-import { READER, held, registerEmitirPage, lost, mount, onRevisar, unmount } from "./fixtures/invoice-emitir-page";
+import { readyInvoice, sentInvoice } from "./fixtures/business-invoice-fixture";
+import { LINE_INPUT, READER, held, registerEmitirPage, lost, mount, onRevisar, unmount } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
+
+/** «Total con ITBIS» at the foot of a phone. */
+const total = () => document.querySelector("[data-footer-slot] strong")?.textContent;
 
 test("an invoice that answers late never takes the place of the editor that the person opened after it", async () => {
   const page = await mount();
@@ -50,8 +53,8 @@ test("the editor of a rejected invoice never shows the number that the DGII reje
 test("a new invoice starts with the choices that can go out, and a Lector gets no way to make one", async () => {
   const page = await mount({ record: null });
   await page.startInvoice();
-  assert.equal(document.querySelectorAll('[data-testid="invoice-editor"] fieldset[data-expanded="true"]').length, 1, "the first line is open"); assert.equal(document.querySelector<HTMLInputElement>('input[aria-label="Cantidad 1"]')?.value, "1");
-  await page.click("Siguiente");
+  assert.equal(document.querySelector<HTMLInputElement>(LINE_INPUT("quantity"))?.value, "1");
+  await page.writeLine(); await page.click("Siguiente");
   for (const text of ["Al contado", "01 · Ingresos por operaciones (no financieros)", "ITBIS no incluido"]) assert.equal(page.buttons(text).length, 1, `Condiciones starts with «${text}»`);
   assert.deepEqual([...document.querySelectorAll<HTMLInputElement>("#invoice-issuedOn, #invoice-dueOn")].map(input => input.value), ["31 Oct 2026", "31 Oct 2026"]);
   await unmount();
@@ -60,43 +63,49 @@ test("a new invoice starts with the choices that can go out, and a Lector gets n
   assert.deepEqual(["Crear factura", "Añade un cliente", "Prepara tu primera factura"].map(text => [...document.querySelectorAll("button")].filter(button => button.textContent?.includes(text)).length), [0, 0, 0]);
 });
 
-test("Gravado fills 18 and Exento 0 on their own row, and the amounts come from the server half a second after the last key", async () => {
-  const page = await mount();
+test("the amounts come from the server half a second after the last key, with the ITBIS that the person chose", async () => {
+  const page = await mount({ width: 390 });
   await page.editDraft(); await page.click("Siguiente");
-  const tax = () => document.querySelector<HTMLInputElement>('input[aria-label="Impuesto % 1"]')?.value;
-  const total = () => document.querySelector('[data-testid="invoice-editor"] fieldset[data-expanded="true"] strong')?.textContent;
   assert.equal(total(), "RD$ 1,770.00", "a saved line shows the saved amount with no request");
-  await page.click("Gravado"); await page.click("Exento");
-  assert.equal(tax(), "0");
-  await page.click("Exento"); await page.click("Gravado");
-  assert.equal(tax(), "18");
-  await page.fill('input[aria-label="Impuesto % 1"]', "16");
-  assert.equal(tax(), "16", "the person can change the rate that Gravado filled in");
-  await page.click("Gravado");
-  await page.act(async () => page.buttons("Gravado").at(-1)?.click()); await page.settle();
-  assert.deepEqual([tax(), page.buttons("Gravado").length], ["16", 1], "choosing the treatment that is already chosen changes nothing");
+  await page.click("Servicio · ITBIS 18%"); await page.click("Exento"); await page.click("18%");
+  await page.pass(5);
   const start = page.calls.length;
-  await page.fill('input[aria-label="Cantidad 1"]', "2");
+  assert.equal(page.routes().includes("amounts"), false, "the choice that came back to the saved one asks for nothing");
+  await page.fill(LINE_INPUT("quantity"), "2"); await page.click("16%");
   await page.pass(0.4);
   assert.deepEqual([page.routes(start), total()], [[], "RD$ 1,770.00"], "nothing is asked before half a second, and the last amounts stay");
   await page.pass(0.1);
   assert.deepEqual(page.routes(start), ["amounts"]);
-  assert.deepEqual([page.calls.at(-1)?.body.tax_inclusion, (page.calls.at(-1)?.body.items as { quantity: string }[])[0].quantity], ["excluded", "2"]);
-  assert.equal(total(), "RD$ 3,540.00"); assert.ok(page.documentText().includes("3,000.00"), "the document shows the line before ITBIS");
+  assert.deepEqual([page.calls.at(-1)?.body.tax_inclusion, (page.calls.at(-1)?.body.items as SavedInvoice["data"]["items"]).map(({ quantity, tax, tax_treatment }) => [quantity, tax, tax_treatment])], ["excluded", [["2", "16", "taxable"]]]);
+  assert.equal(total(), "RD$ 3,540.00");
   page.on("amounts", lost);
-  await page.fill('input[aria-label="Cantidad 1"]', "3");
+  await page.fill(LINE_INPUT("quantity"), "3");
   await page.pass(0.5);
   assert.equal(total(), "-", "a failed answer never leaves an old amount for new data");
 });
 
-test("an older amounts answer is cut when a key follows, and never shows over the newer one", async () => {
+test("beside the form the invoice shows the line before ITBIS as the server gives it", async () => {
   const page = await mount();
   await page.editDraft(); await page.click("Siguiente");
-  const total = () => document.querySelector('[data-testid="invoice-editor"] fieldset[data-expanded="true"] strong')?.textContent;
+  await page.fill(LINE_INPUT("quantity"), "2"); await page.pass(0.5);
+  assert.deepEqual(["3,000.00", "RD$ 3,540.00"].map(amount => page.documentText().includes(amount)), [true, true]);
+});
+
+test("Exento on a line that had no ITBIS choice asks for the amounts again", async () => {
+  const older = readyInvoice(), page = await mount({ record: { ...sentInvoice(), data: { ...older, items: [{ ...older.items[0], tax: "0", tax_treatment: null }] }, amounts: null, line_amounts: [] } });
+  await page.editDraft(); await page.click("Siguiente"); await page.pass(5);
+  const start = page.calls.length;
+  await page.click("Servicio · ITBIS"); await page.click("Exento"); await page.pass(0.5);
+  assert.deepEqual(page.routes(start), ["amounts"]);
+});
+
+test("an older amounts answer is cut when a key follows, and never shows over the newer one", async () => {
+  const page = await mount({ width: 390 });
+  await page.editDraft(); await page.click("Siguiente");
   const older = held(), amounts = (net: string, sum: string) => ({ amounts: { subtotal: net, discount: "0.00", tax: "0.00", total: sum }, line_amounts: [{ id: "line-1", net, total: sum }] });
   page.on("amounts", (_, count) => count === 0 ? older.answer : amounts("4500.00", "5310.00"));
-  await page.fill('input[aria-label="Cantidad 1"]', "2"); await page.pass(0.5);
-  await page.fill('input[aria-label="Cantidad 1"]', "3"); await page.pass(0.5);
+  await page.fill(LINE_INPUT("quantity"), "2"); await page.pass(0.5);
+  await page.fill(LINE_INPUT("quantity"), "3"); await page.pass(0.5);
   const asked = page.calls.filter(call => call.route === "amounts");
   assert.deepEqual([asked.map(call => call.cut()), total()], [[true, false], "RD$ 5,310.00"], "one request in flight: the older one is cut");
   older.release(amounts("3000.00", "3540.00")); await page.settle();
@@ -108,7 +117,7 @@ test("no amounts are asked on Revisar or after the tap, also when a key came jus
   await page.editDraft(); await page.click("Siguiente");
   const start = page.calls.length, save = held();
   page.on("save", (body, count) => count === 0 ? save.answer.then(() => undefined) : undefined);
-  await page.fill('input[aria-label="Cantidad 1"]', "2");
+  await page.fill(LINE_INPUT("quantity"), "2");
   await page.click("Siguiente"); await page.click("Siguiente");
   await page.pass(5);
   assert.deepEqual(page.routes(start), ["save"], "the key that came just before Revisar asks for no amounts, also while the save is open");
@@ -121,9 +130,9 @@ test("no amounts are asked on Revisar or after the tap, also when a key came jus
 test("a new invoice asks for no amounts until a number of a line changes", async () => {
   const page = await mount({ record: null });
   await page.startInvoice();
-  await page.fill('[data-testid="invoice-editor"] input[id$="-description"]', "Servicio mensual"); await page.pass(5);
+  await page.fill(LINE_INPUT("description"), "Servicio mensual"); await page.pass(5);
   assert.equal(page.routes().includes("amounts"), false);
-  await page.fill('input[aria-label="Precio 1"]', "1500"); await page.pass(0.5);
+  await page.fill(LINE_INPUT("price"), "1500"); await page.pass(0.5);
   assert.equal(page.routes().filter(route => route === "amounts").length, 1);
 });
 
@@ -133,13 +142,13 @@ test("a customer typed in the editor is created once, however many times the inv
   await page.fill("#invoice-customer-search", "Ferretería Nueva"); await page.settle();
   await page.act(async () => document.querySelector<HTMLButtonElement>('[role="listbox"] [role="option"]:last-of-type')?.click()); await page.settle();
   await page.click("Siguiente");
-  await page.fill('[data-testid="invoice-editor"] input[id$="-description"]', "Servicio mensual"); await page.fill('input[aria-label="Precio 1"]', "1500");
+  await page.writeLine();
   await page.click("Siguiente"); await page.click("Siguiente");
   assert.equal(page.heading(), "Tu factura está lista");
   const posted = () => page.calls.filter(call => call.route === "customer").length;
   assert.deepEqual([posted(), page.routes().filter(route => route === "save").length, (page.calls.find(call => call.route === "save")?.body.data as SavedInvoice["data"]).customer_id], [1, 1, "60000000-0000-4000-8000-000000000006"]);
   await page.click("Volver"); await page.click("Siguiente");
-  await page.click("Volver"); await page.click("Volver"); await page.fill('[data-testid="invoice-editor"] input[id$="-description"]', "Servicio de diciembre"); await page.click("Siguiente"); await page.click("Siguiente");
+  await page.click("Volver"); await page.click("Volver"); await page.fill(LINE_INPUT("description"), "Servicio de diciembre"); await page.click("Siguiente"); await page.click("Siguiente");
   await page.emitir();
   assert.deepEqual([posted(), page.routes().filter(route => route === "save").length, page.badge()?.[0]], [1, 2, "Emitida"]);
 });

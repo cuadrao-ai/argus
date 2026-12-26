@@ -1,6 +1,6 @@
 import type { InvoiceDraft, SavedCustomer } from "@/lib/business-invoices-api";
 import { businessDay } from "@/lib/business-day";
-import { ONLY_IN_INVOICE, type InvoicePreview } from "./invoice-preview-model";
+import { ONLY_IN_INVOICE, newLine, type InvoiceItem, type InvoicePreview, type LineKind } from "./invoice-preview-model";
 import type { BusinessCustomer } from "./customer-preview-model";
 import { formatCustomerTaxId } from "./customer-validation";
 
@@ -18,6 +18,7 @@ export function invoiceForEditor(data: InvoiceDraft, id: string): InvoicePreview
     fiscal: { status: "not_submitted" }, issuance: "draft", delivery: "not_sent", payments: [], corrections: [],
   };
 }
+const lineForServer = (item: InvoiceItem): InvoiceDraft["items"][number] => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount ?? "", classification: item.classification ?? null, tax_treatment: item.taxTreatment ?? null, unit: item.classification === "goods" ? item.unit : undefined });
 export function draftFromEditor(draft: InvoicePreview, base: InvoiceDraft, customers: SavedCustomer[]): InvoiceDraft {
   const selected = customers.find(customer => customer.id === draft.customer.id);
   const customerId = selected?.id ?? (base.customer_id === draft.customer.id ? base.customer_id : null);
@@ -26,7 +27,7 @@ export function draftFromEditor(draft: InvoicePreview, base: InvoiceDraft, custo
     customer_id: customerId,
     customer_input: { name: draft.customer.name, email: draft.customer.email, tax_id: draft.customer.taxId, address: draft.customer.address, phone: draft.customer.phone, notes: contact?.notes ?? "" },
     document_type: draft.documentType, currency: draft.currency, issued_on: draft.issuedOn, due_on: draft.dueOn,
-    items: draft.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount ?? "", classification: item.classification ?? null, tax_treatment: item.taxTreatment ?? null, unit: item.classification === "goods" ? item.unit : undefined })),
+    items: draft.items.map(lineForServer),
     terms: draft.terms, notes: draft.notes, instructions: draft.instructions,
     delivery: draft.emailDraft ? { to: draft.emailDraft.to, cc: draft.emailDraft.cc.trim() ? draft.emailDraft.cc.split(/[,;]/).map(value => value.trim()) : [], message: draft.emailDraft.message } : base.delivery,
     payment_type: draft.fiscalInput?.payment_type ?? null, income_type: draft.fiscalInput?.income_type ?? null, tax_inclusion: draft.fiscalInput?.tax_inclusion ?? null,
@@ -35,7 +36,8 @@ export function draftFromEditor(draft: InvoicePreview, base: InvoiceDraft, custo
 export function linkedDraftFromEditor(draft: InvoicePreview, base: InvoiceDraft, customers: SavedCustomer[], linked: SavedCustomer | null): InvoiceDraft {
   return draftFromEditor(linked ? { ...draft, customer: { ...draft.customer, id: linked.id } } : draft, base, linked ? [linked, ...customers] : customers);
 }
-export function newInvoiceDraft(): InvoiceDraft {
+/** `kind`: the last answer to «¿Es un producto o un servicio?». */
+export function newInvoiceDraft(kind: LineKind | null = null): InvoiceDraft {
   const today = businessDay();
-  return { customer_id: null, customer_input: { name: "", email: "", tax_id: "", address: "", phone: "", notes: "" }, currency: "DOP", document_type: "E32", issued_on: today, due_on: today, items: [{ id: crypto.randomUUID(), description: "", quantity: "1", price: "", tax: "0", discount: "", classification: null, tax_treatment: null }], terms: "", instructions: "", notes: "", delivery: { to: "", cc: [], message: "" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded" };
+  return { customer_id: null, customer_input: { name: "", email: "", tax_id: "", address: "", phone: "", notes: "" }, currency: "DOP", document_type: "E32", issued_on: today, due_on: today, items: [lineForServer(newLine(crypto.randomUUID(), kind))], terms: "", instructions: "", notes: "", delivery: { to: "", cc: [], message: "" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded" };
 }

@@ -19,12 +19,12 @@ export function SupportLine() {
   return <p>{before}<a className={`rounded-mark font-medium underline decoration-black/25 underline-offset-4 ${FOCUS_RING}`} href={`mailto:${supportEmail}`}>{supportEmail}</a>{after}</p>;
 }
 
-export default function InvoiceReviewStep({ view, invoice, document, canManage, onStep, onRetry }: { view: OpenReview; invoice: InvoicePreview; document: ReactNode; canManage: boolean; onStep: (step: FieldStep) => void; onRetry: () => void }) {
+export default function InvoiceReviewStep({ view, invoice, document, canManage, onStep, onRetry }: { view: OpenReview; invoice: InvoicePreview; document: ReactNode; canManage: boolean; onStep: (step: FieldStep, field: string) => void; onRetry: () => void }) {
   const { t, locale } = useInvoiceWords();
   const spoken = useRef<HTMLElement | null>(null), said = (node: HTMLElement | null) => { spoken.current = node; };
   useEffect(() => { spoken.current?.focus(); }, [view.kind]);
   const type = t(`business.comprobante_type.${invoice.documentType}`);
-  if (view.kind === "fields") return <ul ref={said} tabIndex={-1} className={styles.missing}>{fieldRows(t, view.errors, invoice, locale).map(row => <li key={row.field}><button type="button" className={FOCUS_RING} onClick={() => onStep(row.step)}><span><strong>{row.label}</strong><small><AlertCircle size={16} aria-hidden="true" />{row.reason}</small></span><ChevronRight size={18} aria-hidden="true" /></button></li>)}</ul>;
+  if (view.kind === "fields") return <ul ref={said} tabIndex={-1} className={styles.missing}>{fieldRows(t, view.errors, invoice, locale).map(row => <li key={row.field}><button type="button" className={FOCUS_RING} onClick={() => onStep(row.step, row.field)}><span><strong>{row.label}</strong><small><AlertCircle size={16} aria-hidden="true" />{row.reason}</small></span><ChevronRight size={18} aria-hidden="true" /></button></li>)}</ul>;
   if (view.kind === "issuer") return <><ul ref={said} tabIndex={-1} className={styles.missing} data-names>{issuerNames(t, view.errors).map(name => <li key={name}><div><AlertCircle size={18} aria-hidden="true" /><strong>{name}</strong></div></li>)}</ul>{canManage ? null : <p className={styles.muted}>{t("business.settings.read_only")}</p>}</>;
   if (view.kind === "certificate" || view.kind === "numbers") return <div ref={said} tabIndex={-1} className={styles.notice}><strong>{view.kind === "certificate" ? t("business.invoicing.certificate_missing") : t("business.invoicing.numbers_missing", { type })}</strong><SupportLine /></div>;
   if (view.kind === "conflict" || view.kind === "failed") return <div role="alert" className={styles.notice}><p>{t(`business.invoicing.${view.kind === "conflict" ? "conflict" : "load_failed"}`)}</p><button type="button" className={quietButtonClass} onClick={onRetry}>{view.kind === "conflict" ? t("business.invoicing.reload") : t("common.retry")}</button></div>;

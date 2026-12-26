@@ -301,20 +301,28 @@ test("Enter takes the first customer that fits what was typed", async () => {
 });
 
 test("Completar opens the customer's form in the field that the server refused", async () => {
-  const page = await onRevisar({}, given => given.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { "customer_input.email": "email" } })));
+  const page = await onRevisar({}, given => given.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { "customer_input.name": "provider_max_10", "customer_input.email": "email" } })));
   await page.click("Correo electrónicoIngresa un correo válido.");
   assert.deepEqual([page.heading(), noteOf(field("email")), document.activeElement?.id], ["¿Para quién es esta factura?", "Ingresa un correo válido.", "invoice-email"]);
   await page.fill("#invoice-email", "ventas@example.test");
   assert.equal(page.has("Ingresa un correo válido."), false);
   await page.click("Siguiente");
+  assert.equal(document.activeElement?.id, "invoice-name", "the other reason still holds");
+  await page.fill("#invoice-name", "Roble"); await page.click("Siguiente");
   assert.equal(page.routes().at(-1), "review", "the correction goes straight back to Revisar");
 });
 
-test("an archived customer keeps its card, with the reason under it", async () => {
+test("the RNC that the server refused takes the focus, not the first field with a message", async () => {
+  const page = await onRevisar({}, given => given.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { "customer_input.name": "provider_max_10", "customer_input.tax_id": "tax_id" } })));
+  await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="invoice-editor"] li button')].find(row => row.textContent?.startsWith("RNC o cédula"))?.click()); await page.settle();
+  assert.equal(document.activeElement?.id, "invoice-taxId");
+});
+
+test("an archived customer keeps its card, with the reason under it and the way to change it at hand", async () => {
   const page = await onRevisar({}, given => given.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { customer_id: "archived" } })));
   const reason = "Este cliente está archivado. Elige un cliente activo para continuar.";
   await page.click(`Cliente${reason}`);
-  assert.deepEqual([page.heading(), page.buttons("Cambiar").length, page.has(reason)], ["¿Para quién es esta factura?", 1, true]);
+  assert.deepEqual([page.heading(), page.focused(), page.has(reason)], ["¿Para quién es esta factura?", "Cambiar", true]);
 });
 
 test("a draft that has nobody opens the search in what is missing", async () => {
@@ -335,7 +343,7 @@ test("a customer that the server refuses on the way to Revisar opens its form in
   const page = await creating();
   page.on("customer", (_, count) => count === 0 ? refusal(422, "customer_invalid", { field_errors: { phone: "phone_length" } }) : undefined);
   await choose(page, "Agregar cliente"); await page.fill("#invoice-name", "Ferretería El Roble"); await page.click("Contacto y dirección"); await page.fill("#invoice-phone", "809555");
-  await page.click("Siguiente"); await page.click("Siguiente"); await page.click("Siguiente");
+  await page.click("Siguiente"); await page.writeLine(); await page.click("Siguiente"); await page.click("Siguiente");
   assert.deepEqual([page.heading(), document.activeElement?.id, noteOf(field("phone")), page.has("Revisa los datos señalados.")], ["¿Para quién es esta factura?", "invoice-phone", "Escribe los 10 dígitos del número, incluido el código de área.", true]);
   await page.fill("#invoice-phone", "8095550142"); await page.click("Siguiente");
   assert.deepEqual([page.routes().filter(route => route === "customer").length, page.heading()], [2, "Tu factura está lista"]);

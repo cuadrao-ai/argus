@@ -36,6 +36,7 @@ import InvoicingHead, { CreateButton } from "./InvoicingHead";
 import { createInvoiceCommandController, type CommandState, type InvoiceCommandController } from "./invoice-command-controller";
 import { customerForEditor, draftFromEditor, invoiceForEditor, linkedDraftFromEditor, newInvoiceDraft, type CustomerRecord } from "./invoice-editor-adapter";
 import { invoicePieceShown } from "./invoice-hidden-pieces";
+import { lastLineKind, rememberLineKind } from "./invoice-line-kind";
 import { refusalOf } from "./invoice-words";
 import { useInvoiceFiles } from "./use-invoice-files";
 import { useInvoiceIssuer } from "./use-invoice-issuer";
@@ -43,7 +44,7 @@ import { useInvoiceReads, type Clock, type ReadsSession } from "./use-invoice-re
 import { useInvoiceReview } from "./use-invoice-review";
 import { rowsWhileSearching, useListSearch } from "./use-list-search";
 import type { BusinessCustomer } from "./customer-preview-model";
-import type { InvoicePreview } from "./invoice-preview-model";
+import { invoiceKey, type InvoicePreview } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";
 
 type CustomerPanel = CustomerRecord & { version: number | null; editing: boolean };
@@ -272,7 +273,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   const review = (draft: InvoicePreview, options: { newCustomer: boolean }) => {
     if (!editing || blocked || busy) return;
     if (reviewer.view.kind === "conflict") void reviewer.reload();
-    else if (saved && !options.newCustomer && JSON.stringify(draft) === JSON.stringify(savedInput)) void reviewer.start(saved);
+    else if (saved && savedInput && !options.newCustomer && invoiceKey(draft) === invoiceKey(savedInput)) void reviewer.start(saved);
     else { reviewer.awaitSave(); work.current.reviewing = true; saveDraft(draft, options); }
   };
   const closeEditor = () => {
@@ -283,7 +284,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     if (doubted || work.current.stale) setRefresh(value => value + 1);
   };
   // An editor opens with no review, and an invoice that was still loading never takes its place.
-  const edit = (row: api.ListedInvoice | null) => { readAbort.current?.abort(); reviewer.clear(); work.current.openings += 1; setEditing({ id: row?.id ?? null, version: row?.version ?? null, data: row?.data ?? newInvoiceDraft(), row, whole: null, opened: work.current.openings, adopted: 0 }); };
+  const edit = (row: api.ListedInvoice | null) => { readAbort.current?.abort(); reviewer.clear(); work.current.openings += 1; setEditing({ id: row?.id ?? null, version: row?.version ?? null, data: row?.data ?? newInvoiceDraft(lastLineKind(scope.businessId)), row, whole: null, opened: work.current.openings, adopted: 0 }); };
   /** A saved draft opens on Revisar for a person who may prepare it. Everyone else reads it. */
   const opensToEdit = (record: api.ListedInvoice) => capabilities.prepare && !blocked && !busy && record.stage === "draft" && !record.operation;
   const openInvoice = async (id: string, alreadySent = false) => {
@@ -360,7 +361,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
         onClear={invoiceHasFilters ? () => { choosePeriod(periodRange("all")); changeQuery({ search: "", currency: startCurrency }); } : null} />}
     {count && !loading && !loadError ? <RecordsPaginationControls count={count} page={page} pages={pages} pageSize={pageSize} rangeLabel={t(section === "customers" ? "business.invoicing_preview.customers_count" : "business.invoicing_preview.result_count", { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, count), count })} onPageChange={setPage} onPageSizeChange={setPageSize} label={word("pages")} pageSizeLabel={word("page_size")} /> : null}
     </>}
-    {editing ? <InvoiceEditor key={editing.opened} initial={invoiceForEditor(editing.data, editing.id ?? "new")} business={business} customers={[]} onAddCustomer={() => undefined} onSave={saveDraft} onClose={closeEditor} connection={{ busy, refused: commandState.kind === "failed" ? commandState : null, blocked: blocked || !capabilities.prepare || Boolean(saved?.operation), searchCustomers, checkPhone: transport.checkCustomerPhone, amounts: whole ?? (saved && { amounts: saved.amounts, line_amounts: [] }), askIssuer: signal => transport.getInvoiceIssuer(scope, signal), askAmounts: (draft, signal) => transport.previewAmounts(scope, draftFromEditor(draft, editing.data, []), signal), clock, adopted: editing.adopted, review: reviewer.view, canManage: canManageBusiness(chosen), onReview: review, onLeaveReview: reviewer.leave, onPress: reviewer.press, onIssue: byPointer => void reviewer.issue(byPointer), onCheck: reviewer.check, onBusiness: () => openPanel({ kind: "business", tab: "datos" }), savedInput, errorInput: commandState.kind === "failed" && commandState.command?.kind === "invoice" ? invoiceForEditor(commandState.command.body.data, editing.id ?? "new") : commandState.kind === "failed" && commandState.command?.kind === "customer" ? pendingInvoice?.draft ?? null : null, fieldErrors: commandState.kind === "failed" ? commandState.command?.kind === "customer" ? Object.fromEntries(Object.entries(commandState.fieldErrors).map(([field, reason]) => [`customer_input.${field}`, reason])) : commandState.fieldErrors : { ...saved?.field_errors, ...reviewer.fieldErrors }, status }} /> : null}
+    {editing ? <InvoiceEditor key={editing.opened} initial={invoiceForEditor(editing.data, editing.id ?? "new")} business={business} customers={[]} onAddCustomer={() => undefined} onSave={saveDraft} onClose={closeEditor} connection={{ busy, refused: commandState.kind === "failed" ? commandState : null, blocked: blocked || !capabilities.prepare || Boolean(saved?.operation), searchCustomers, checkPhone: transport.checkCustomerPhone, amounts: whole ?? (saved && { amounts: saved.amounts, line_amounts: [] }), askIssuer: signal => transport.getInvoiceIssuer(scope, signal), askAmounts: (draft, signal) => transport.previewAmounts(scope, draftFromEditor(draft, editing.data, []), signal), clock, adopted: editing.adopted, review: reviewer.view, canManage: canManageBusiness(chosen), onKind: kind => rememberLineKind(scope.businessId, kind), onReview: review, onLeaveReview: reviewer.leave, onPress: reviewer.press, onIssue: byPointer => void reviewer.issue(byPointer), onCheck: reviewer.check, onBusiness: () => openPanel({ kind: "business", tab: "datos" }), savedInput, errorInput: commandState.kind === "failed" && commandState.command?.kind === "invoice" ? invoiceForEditor(commandState.command.body.data, editing.id ?? "new") : commandState.kind === "failed" && commandState.command?.kind === "customer" ? pendingInvoice?.draft ?? null : null, fieldErrors: commandState.kind === "failed" ? commandState.command?.kind === "customer" ? Object.fromEntries(Object.entries(commandState.fieldErrors).map(([field, reason]) => [`customer_input.${field}`, reason])) : commandState.fieldErrors : { ...saved?.field_errors, ...reviewer.fieldErrors }, status }} /> : null}
     {customerPanel ? customerPanel.id === null
       ? <CustomerDialog initial={customerForEditor(customerPanel)} onDirty={customerWork.setDirty} onSave={saveCustomer} onClose={closeCustomer} connection={customerConnection} />
       : <CustomerTray key={customerPanel.id} customer={customerForEditor(customerPanel)} editing={customerPanel.editing} onEditing={editing => { customerWork.setDirty(false); openCustomer({ ...customerPanel, editing }); }} onDirty={customerWork.setDirty} onSave={saveCustomer} onStatus={next => submitCustomer(customerPanel.data, next === "archived")} onClose={closeCustomer} connection={customerConnection} />

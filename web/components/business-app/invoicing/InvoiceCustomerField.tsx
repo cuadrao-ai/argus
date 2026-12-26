@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { AlertCircle, ChevronDown, Info, Plus } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
-import { fieldClass, fieldLabelClass, fieldNoteClass, fieldNoteTone } from "@/components/ui/form-field";
+import { fieldClass, fieldLabelClass } from "@/components/ui/form-field";
 import { customerInputLimits } from "@/lib/business-invoices-api";
 import { quietButtonClass } from "../business-ui";
 import { CustomerMark } from "./CustomerPicker";
 import { useInvoiceWords } from "./InvoiceDocument";
+import InvoiceNote from "./InvoiceNote";
 import type { BusinessCustomer } from "./customer-preview-model";
 import { taxIdText } from "./customer-validation";
 import { useCustomerSearch, type CustomerSearch } from "./use-customer-search";
@@ -53,7 +54,7 @@ export default function InvoiceCustomerField({ customers, search, error, locked,
         onChange={event => { setText(event.target.value); setMoved(null); setOpen(true); onType(); }} />
       <ChevronDown size={18} aria-hidden="true" />
     </div>
-    {error ? <p id={`${id}-note`} role="alert" className={`${fieldNoteClass} ${fieldNoteTone.error}`}><AlertCircle className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />{error}</p> : null}
+    {error ? <InvoiceNote id={`${id}-note`} tone="error">{error}</InvoiceNote> : null}
     {open ? <div className={`${styles.list} rounded-surface`}>
       {status === "failed" ? <div role="alert" className={styles.said}><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onMouseDown={event => event.preventDefault()} onClick={() => { retry(); input.current?.focus(); }}>{t("common.retry")}</button></div> : null}
       <p role="status" className={status === "pending" && !rows.length ? styles.said : "sr-only"}>{status === "pending" ? rows.length ? null : t("common.loading") : status === "ready" && name && !rows.length ? word("customers_no_matches") : null}</p>
@@ -63,6 +64,6 @@ export default function InvoiceCustomerField({ customers, search, error, locked,
         </button>)}
         <button {...row(rows.length)} className={`${styles.choice} ${styles.add}`}><span><Plus size={20} aria-hidden="true" /></span>{name ? word("customers_add_named", { name }) : word("customers_add")}</button>
       </div>
-    </div> : error ? null : <p id={`${id}-note`} className={`${fieldNoteClass} ${fieldNoteTone.hint}`}><Info className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />{word("customers_autofill_hint")}</p>}
+    </div> : error ? null : <InvoiceNote id={`${id}-note`} tone="hint">{word("customers_autofill_hint")}</InvoiceNote>}
   </div>;
 }

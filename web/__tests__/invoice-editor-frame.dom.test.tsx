@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { sentInvoice } from "./fixtures/business-invoice-fixture";
-import { LINE, held, lost, mount, refusal, registerEmitirPage, type Page } from "./fixtures/invoice-emitir-page";
+import { LINE, LINE_INPUT, held, lost, mount, refusal, registerEmitirPage, type Page } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -58,7 +58,7 @@ test("the total of the foot is hidden with the other amounts, and says «-» whi
   await page.click("Siguiente");
   assert.ok(panel().querySelector("[data-footer-slot] .cuadrao-amount"), "«Ocultar montos» covers the total");
   page.on("amounts", lost);
-  await page.fill('input[aria-label="Cantidad 1"]', "3"); await page.pass(0.5);
+  await page.fill(LINE_INPUT("quantity"), "3"); await page.pass(0.5);
   assert.deepEqual(foot(), ["Total con ITBIS-", "Siguiente"]);
 });
 

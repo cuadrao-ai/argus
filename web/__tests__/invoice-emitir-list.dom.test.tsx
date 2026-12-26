@@ -145,16 +145,18 @@ test("a row says the number, the customer, its day, when it is due, the total an
   assert.deepEqual([...document.querySelectorAll("tbody button")].map(row => row.getAttribute("aria-label")), [null, null, "Borrador · 27 Oct 2026", "Borrador · 27 Oct 2026"], "a draft has no number, so its row has a name");
 });
 
-test("the list asks for every currency, no screen offers one, and a draft keeps its own", async () => {
+test("the list asks for every currency, a new invoice offers none, and a draft in another one keeps its own until the person changes it", async () => {
   const pickers = () => document.querySelectorAll('button[aria-label^="Moneda"]').length;
   const page = await mount({ record: another(sentInvoice(), 1, { currency: "USD" }), others: [another(sentInvoice(), 2, { currency: "EUR" }), another(sentInvoice(), 3)] });
   assert.equal("currency" in page.calls[0].query, false);
   assert.deepEqual(page.table().map(row => row[4]), ["US$ 1,770.00", "€ 1,770.00", "1,770.00"], "a row that is not in pesos writes its currency");
   await page.editDraft(); await page.click("Siguiente");
-  assert.equal(document.querySelector('[data-testid="invoice-editor"] fieldset[data-expanded="true"] strong')?.textContent, "US$ 1,770.00");
-  assert.equal(pickers(), 0);
+  assert.equal(page.documentText().includes("US$ 1,770.00"), true);
+  assert.equal(pickers(), 1);
   await page.click("Guardar borrador");
   assert.equal((page.calls.find(call => call.method === "PUT")?.body as { data: SavedInvoice["data"] }).data.currency, "USD");
+  await page.click("Cerrar"); await page.startInvoice();
+  assert.deepEqual([page.heading(), pickers()], ["Detalles", 0]);
 });
 
 test("on a phone the button to create is beside the name of the page, and a card says its amount with the currency", async () => {

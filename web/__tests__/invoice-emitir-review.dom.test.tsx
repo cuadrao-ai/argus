@@ -64,10 +64,10 @@ test("while the server checks, Emitir is off and the screen says so, and Volver 
 test("missing invoice data shows one row for each field with its reason, takes the focus and opens its step", async () => {
   const page = await onRevisar({}, page => page.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { "customer_input.tax_id": "required", "items.line-1.tax": "unsupported_tax_rate" } })));
   assert.equal(page.heading(), "Revisar");
-  for (const text of ["Revisa los datos señalados. Tu borrador se conserva.", "RNC o cédula del cliente", "Completa este dato.", "Concepto 1 · Impuesto %", "Usa 0, 16 o 18%."]) assert.ok(page.has(text), `Revisar shows «${text}»`);
+  for (const text of ["Revisa los datos señalados. Tu borrador se conserva.", "RNC o cédula del cliente", "Completa este dato.", "Concepto 1 · ITBIS", "Usa 0, 16 o 18%."]) assert.ok(page.has(text), `Revisar shows «${text}»`);
   assert.ok(page.focused().includes("RNC o cédula del cliente"), "the reasons have the focus");
   assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Volver").length], [0, 1]);
-  await page.click("Concepto 1 · Impuesto %Usa 0, 16 o 18%.");
+  await page.click("Concepto 1 · ITBISUsa 0, 16 o 18%.");
   assert.equal(page.heading(), "Detalles");
 });
 

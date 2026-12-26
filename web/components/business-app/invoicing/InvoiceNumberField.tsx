@@ -28,9 +28,11 @@ type NumberFieldProps = {
   /** Grows each time that somebody asks to go on, so `error` has the last word. */
   attempt: number;
   readOnly?: boolean;
+  /** The class of a message that stands beside the field's own block. */
+  noteApart?: string;
 };
 /** A quantity or an amount of an invoice: only numbers land in it, and it says why when something else is typed. */
-export default function InvoiceNumberField({ kind, id, label, currency, value, onChange, onBlur, error, attempt, readOnly }: NumberFieldProps) {
+export default function InvoiceNumberField({ kind, id, label, currency, value, onChange, onBlur, error, attempt, readOnly, noteApart }: NumberFieldProps) {
   const { word, t } = useInvoiceWords();
   const { message, ...limits } = LIMITS[kind], unit = kind === "amount" ? currency : "";
   const { field, problem, holdsNumber, dismiss } = useMoneyEntry({ ...limits, currency: unit, allowNegative: false, allowZero: true, value: value || null, onValueChange: next => onChange(next.value ?? "") });
@@ -40,5 +42,5 @@ export default function InvoiceNumberField({ kind, id, label, currency, value, o
   // A save that is on its way holds what the field had when it left.
   const leave = () => { if (readOnly) return; field.onBlur(); if (holdsNumber) dismiss(); onBlur?.(); };
   return <FormField {...field} id={id} label={label} inputMode="decimal" autoComplete="off" readOnly={readOnly} inputPrefix={currencySymbol(unit) || undefined} placeholder={unit && moneyPlaceholder(unit)}
-    reserveMessages={[]} alertOnError error={problem ? why(problem) : error} onBlur={leave} />;
+    reserveMessages={[]} noteApart={noteApart} alertOnError error={problem ? why(problem) : error} onBlur={leave} />;
 }

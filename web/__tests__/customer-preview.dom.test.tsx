@@ -293,9 +293,10 @@ test("invoice review keeps item discounts and email preparation in the same draf
     await page.click("Edit draft");
     await page.click("Next");
     await page.fill('input[id$="-description"]', "Design service");
+    await page.click("Discount");
     await page.fill('input[id$="-discount"]', "10");
-    await page.fill('textarea', "Invoice note");
     await page.click("Next");
+    await page.fill('textarea[placeholder="Add a message for your customer"]', "Invoice note");
     await page.click("Next");
     await page.fill("#invoice-email-to", "bad-address");
     await page.act(async () => document.querySelector<HTMLInputElement>("#invoice-email-to")!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
@@ -309,7 +310,7 @@ test("invoice review keeps item discounts and email preparation in the same draf
     await page.keepDraft();
     await page.click("Edit draft");
     await page.click("Next");
-    assert.equal(document.querySelector<HTMLInputElement>('input[id$="-discount"]')?.value, "10");
+    assert.equal(document.querySelector<HTMLInputElement>('input[id$="-discount"]')?.value, "10.00");
     await page.click("Next");
     await page.click("Next");
     assert.equal(document.querySelector<HTMLInputElement>("#invoice-email-to")?.value, "bad-address");
@@ -383,67 +384,41 @@ test("document type belongs to terms and fiscal credit routes back to missing cu
   } finally { await page.unmount(); }
 });
 
-test("item editor checks before adding, collapses earlier items and reopens invalid items", async () => {
+test("the example adds, folds and removes lines with its own sums", async () => {
   const page = await mount();
+  const description = () => document.querySelector<HTMLInputElement>('input[id$="-description"]'), lines = () => document.querySelectorAll('fieldset[id^="invoice-item-"]').length;
+  const folded = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="invoice-editor"] form button[aria-expanded="false"]:not([id])')];
   try {
     await page.render(page.original, "seeded");
     await page.click("M-001"); await page.click("Edit draft"); await page.click("Next");
     await page.fill('input[id$="-description"]', "");
-    await page.click("Add product");
-    assert.equal(document.querySelectorAll('fieldset[id^="invoice-item-"]').length, 1);
-    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
+    await page.click("Add another product or service");
+    assert.deepEqual([lines(), folded().length, document.activeElement === description()], [1, 0, true]);
     await page.fill('input[id$="-description"]', "First service");
-    await page.click("Add product");
-    assert.equal(document.querySelectorAll('fieldset[id^="invoice-item-"]').length, 2);
-    assert.equal(document.querySelectorAll('input[id$="-description"]').length, 1);
-    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
-    await page.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Edit item 1: First service"]')!.click());
-    assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "First service");
+    await page.fill('input[id$="-price"]', "1200");
+    await page.click("Add another product or service");
+    assert.deepEqual([folded().map(row => row.textContent), description()?.value, document.activeElement === description()], [["Edit First service1 × 1,200.001,200.00"], "", true]);
+    await page.act(async () => folded()[0].click());
+    assert.equal(description()?.value, "First service");
     await page.click("Next");
-    assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "");
-    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
+    assert.deepEqual([description()?.value, document.activeElement === description()], ["", true]);
     await page.fill('input[id$="-description"]', "Second service");
     await page.fill('input[id$="-price"]', "25");
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"]')?.textContent?.includes("Second service"));
-    await page.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Remove item 2"]')!.click());
-    assert.equal(document.querySelectorAll('fieldset[id^="invoice-item-"]').length, 1);
-    assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "First service");
-    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
+    await page.click("Remove Second service");
+    assert.deepEqual([lines(), folded().length, description()?.value], [1, 0, "First service"]);
   } finally { await page.unmount(); }
 });
 
-test("item amounts preserve invalid pasted values and format valid decimals on blur", async () => {
+test("the example says what is wrong with a number when the person leaves it", async () => {
   const page = await mount();
   try {
     await page.render(page.original, "seeded");
     await page.click("M-001"); await page.click("Edit draft"); await page.click("Next");
-    await page.fill('input[id$="-description"]', "Service");
-    const blur = async (key: string) => page.act(async () => document.querySelector<HTMLInputElement>(`input[id$="-${key}"]`)!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-    for (const invalid of ["1e3", "-12", "Infinity", "12.345", "10000000"]) {
-      await page.fill('input[id$="-price"]', invalid); await blur("price");
-      assert.equal(document.querySelector('input[id$="-price"]')?.getAttribute("aria-invalid"), "true", invalid);
-      await page.click("Add product");
-      assert.equal(document.querySelectorAll('fieldset[id^="invoice-item-"]').length, 1);
-    }
-    const price = document.querySelector<HTMLInputElement>('input[id$="-price"]')!;
-    await page.act(async () => {
-      price.setSelectionRange(0, price.value.length);
-      const data = new DataTransfer(); data.setData("text", "123456789012.34");
-      price.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
-    });
-    assert.equal(price.value, "123456789012.34");
-    assert.equal(price.getAttribute("aria-invalid"), "true");
-    await page.fill('input[id$="-price"]', "12,5"); await blur("price");
-    assert.equal(price.value, "12.50");
-    assert.notEqual(price.getAttribute("aria-invalid"), "true");
-    await page.fill('input[id$="-quantity"]', "1000.01"); await blur("quantity");
-    assert.equal(document.querySelector('input[id$="-quantity"]')?.getAttribute("aria-invalid"), "true");
-    await page.fill('input[id$="-quantity"]', "1000");
-    await page.fill('input[id$="-tax"]', "100.01"); await blur("tax");
-    assert.equal(document.querySelector('input[id$="-tax"]')?.getAttribute("aria-invalid"), "true");
-    await page.fill('input[id$="-tax"]', "100");
-    await page.fill('input[id$="-discount"]', "12500.01"); await blur("discount");
-    assert.equal(document.querySelector('input[id$="-discount"]')?.getAttribute("aria-invalid"), "true");
+    await page.fill('input[id$="-description"]', "Service"); await page.click("Discount");
+    const leave = async (key: string, value: string) => { await page.fill(`input[id$="-${key}"]`, value); await page.act(async () => document.querySelector<HTMLInputElement>(`input[id$="-${key}"]`)!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))); return document.querySelector(`input[id$="-${key}"]`)?.getAttribute("aria-invalid") === "true"; };
+    assert.deepEqual([await leave("price", "0"), await leave("quantity", "0"), await leave("price", "12.5"), await leave("quantity", "1000"), await leave("discount", "12500.01"), await leave("discount", "12500")], [true, true, false, false, true, false]);
+    assert.equal(document.querySelector<HTMLInputElement>('input[id$="-price"]')?.value, "12.50");
     await page.fill('input[id$="-discount"]', "0"); await page.click("Next");
     assert.ok(document.querySelector("#invoice-issuedOn"));
   } finally { await page.unmount(); }

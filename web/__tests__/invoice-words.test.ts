@@ -3,7 +3,7 @@ import i18next, { type TFunction } from "i18next";
 import spanish from "@/public/locales/es-419/common.json";
 import english from "@/public/locales/en/common.json";
 import { InvoiceProblem } from "@/lib/business-invoices-api";
-import { fieldRows, firstStepWith, issuerNames, notSentWords, refusalOf, type Refusal } from "@/components/business-app/invoicing/invoice-words";
+import { fieldRows, firstWrong, issuerNames, notSentWords, refusalOf, type Refusal } from "@/components/business-app/invoicing/invoice-words";
 
 let t: TFunction, en: TFunction;
 beforeAll(async () => {
@@ -11,7 +11,7 @@ beforeAll(async () => {
   await words.init({ lng: "es-419", resources: { "es-419": { translation: spanish }, en: { translation: english } }, interpolation: { escapeValue: false } });
   t = words.getFixedT("es-419"); en = words.getFixedT("en");
 });
-const invoice: Parameters<typeof fieldRows>[2] = { documentType: "E32", currency: "DOP", items: [{ id: "a" }, { id: "b" }] };
+const invoice: Parameters<typeof fieldRows>[2] = { documentType: "E32", items: [{ id: "a", price: "1.234" }, { id: "b", price: "" }] };
 const row = (field: string, reason: string, shape = invoice) => { const [found] = fieldRows(t, { [field]: reason }, shape, "es-419"); return [found.label, found.reason, found.step]; };
 
 // Note section 3.4, "Codes from our API": each code, the status it comes with, and what it means for the screen.
@@ -53,18 +53,22 @@ const FIELD_REASONS: [field: string, reason: string, label: string, words: strin
   ["items.a.quantity", "quantity", "Concepto 1 · Cantidad", "Usa de 0.01 a 1,000.", "items"],
   ["items.b.quantity", "decimal", "Concepto 2 · Cantidad", "Usa de 0.01 a 1,000.", "items"],
   ["items.a.price", "decimal", "Concepto 1 · Precio", "Hasta 7 dígitos y 2 decimales.", "items"],
-  ["items.a.discount", "decimal", "Concepto 1 · Monto del descuento (DOP)", "Hasta 7 dígitos y 2 decimales.", "items"],
-  ["items.b.tax", "decimal", "Concepto 2 · Impuesto %", "Usa 0, 16 o 18%.", "items"],
-  ["items.a.discount", "amount", "Concepto 1 · Monto del descuento (DOP)", "Escribe un monto que no supere el precio por la cantidad del concepto.", "items"],
+  ["items.b.price", "decimal", "Concepto 2 · Precio", "Completa este dato.", "items"],
+  ["items.a.price", "required", "Concepto 1 · Precio", "Completa este dato.", "items"],
+  ["items.a.price", "zero", "Concepto 1 · Precio", "Escribe un monto mayor que 0.", "items"],
+  ["items.a.discount", "decimal", "Concepto 1 · Descuento", "Hasta 7 dígitos y 2 decimales.", "items"],
+  ["items.b.tax", "decimal", "Concepto 2 · ITBIS", "Usa 0, 16 o 18%.", "items"],
+  ["items.a.discount", "amount", "Concepto 1 · Descuento", "El descuento no puede pasar del precio.", "items"],
   ["items", "total", "Detalles", "El total debe ser mayor que cero.", "items"],
   ["customer_input.name", "provider_max_150", "Nombre o razón social", "Usa 150 caracteres o menos.", "customer"],
   ["customer_input.address", "provider_max_100", "Dirección", "Usa 100 caracteres o menos.", "customer"],
   ["items.b.description", "provider_max_80", "Concepto 2 · Descripción", "Usa 80 caracteres o menos.", "items"],
-  ["items.b.tax", "unsupported_tax_rate", "Concepto 2 · Impuesto %", "Usa 0, 16 o 18%.", "items"],
-  ["items.b.tax", "tax", "Concepto 2 · Impuesto %", "Usa 0, 16 o 18%.", "items"],
-  ["items.a.tax_treatment", "exempt_requires_zero", "Concepto 1 · Tratamiento del ITBIS", "Un concepto exento lleva 0% de impuesto.", "items"],
-  ["items.a.classification", "required", "Concepto 1 · Tipo de concepto", "Completa este dato.", "items"],
-  ["notes", "provider_combined_max_250", "Nota para el cliente", "La nota, las condiciones y las instrucciones de pago suman más de 250 caracteres. Acórtalas.", "items"],
+  ["items.b.tax", "unsupported_tax_rate", "Concepto 2 · ITBIS", "Usa 0, 16 o 18%.", "items"],
+  ["items.b.tax", "tax", "Concepto 2 · ITBIS", "Usa 0, 16 o 18%.", "items"],
+  ["items.a.tax_treatment", "required", "Concepto 1 · ITBIS", "Elige una opción.", "items"],
+  ["items.a.tax_treatment", "exempt_requires_zero", "Concepto 1 · ITBIS", "Un concepto exento lleva 0% de impuesto.", "items"],
+  ["items.a.classification", "required", "Concepto 1 · ¿Es un producto o un servicio?", "Elige una opción.", "items"],
+  ["notes", "provider_combined_max_250", "Nota para el cliente", "La nota, las condiciones y las instrucciones de pago suman más de 250 caracteres. Acórtalas.", "terms"],
   ["terms", "provider_combined_max_250", "Condiciones", "La nota, las condiciones y las instrucciones de pago suman más de 250 caracteres. Acórtalas.", "terms"],
   ["customer_input.tax_id", "required_from_250000", "RNC o cédula del cliente", "Las facturas de consumo de RD$ 250,000.00 o más llevan el RNC o la cédula del cliente.", "customer"],
   ["tax_inclusion", "excluded_required", "Precios e ITBIS", "Puedes guardar esta selección. La emisión con ITBIS incluido aún no está disponible.", "terms"],
@@ -76,10 +80,10 @@ const FIELD_REASONS: [field: string, reason: string, label: string, words: strin
 test.each(FIELD_REASONS)("the field %s with the reason %s reads «%s»: «%s»", (field, reason, label, words, step) => {
   expect(row(field, reason)).toEqual([label, words, step]);
 });
-test("several refused fields open the first step that holds one", () => {
-  expect(firstStepWith({ due_on: "due_date", "items.a.price": "decimal", "customer_input.phone": "phone_length" })).toBe("customer");
-  expect(firstStepWith({ due_on: "due_date", "items.a.price": "decimal" })).toBe("items");
-  expect(firstStepWith({})).toBeNull();
+test("several refused fields open the first step that holds one, on its first field", () => {
+  expect(firstWrong({ due_on: "due_date", "items.a.price": "decimal", "customer_input.phone": "phone_length", "customer_input.name": "required" })).toEqual({ step: "customer", field: "customer_input.phone" });
+  expect(firstWrong({ due_on: "due_date", "items.b.tax": "tax", "items.a.price": "decimal" })).toEqual({ step: "items", field: "items.b.tax" });
+  expect(firstWrong({})).toBeNull();
 });
 
 test("a credit fiscal invoice always names the customer's tax ID as needed, and every reason comes as its own row in the server's order", () => {

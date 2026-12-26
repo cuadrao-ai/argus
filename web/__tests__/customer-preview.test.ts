@@ -58,12 +58,12 @@ test("customer activity joins stable IDs, excludes draft and uncertain money, an
 test("invoice customer validation covers saved snapshots, formatted IDs and optional contact limits", () => {
   const invoice = invoicePreviewSeed("seeded", "Correction")[0];
   const validate = (fields: Partial<BusinessCustomer>) => invoiceDraftErrors({ ...invoice, customer: { ...customer(), ...fields } });
-  assert.equal(validate({ taxId: "18273456542732632632535232323" }).taxId, "tax_id");
-  assert.equal(validate({ taxId: "1-23-45678-9" }).taxId, undefined);
-  assert.equal(validate({ taxId: "000000000" }).taxId, "tax_id");
-  assert.equal(validate({ email: `${"x".repeat(250)}@example.test` }).email, "email");
-  assert.equal(validate({ address: "x".repeat(customerInputLimits.address) }).address, undefined);
-  assert.equal(validate({ address: "x".repeat(customerInputLimits.address + 1) }).address, "address_length");
-  assert.equal(validate({ taxId: "FR-AB12345" }).taxId, undefined);
-  assert.equal(invoiceDraftErrors({ ...invoice, documentType: "E31", customer: { ...customer(), taxId: "FR-AB12345" } }).taxId, "tax_id");
+  assert.equal(validate({ taxId: "18273456542732632632535232323" })["customer_input.tax_id"], "tax_id");
+  assert.equal(validate({ taxId: "1-23-45678-9" })["customer_input.tax_id"], undefined);
+  assert.equal(validate({ taxId: "000000000" })["customer_input.tax_id"], "tax_id");
+  assert.equal(validate({ email: `${"x".repeat(250)}@example.test` })["customer_input.email"], "email");
+  assert.equal(validate({ address: "x".repeat(customerInputLimits.address) })["customer_input.address"], undefined);
+  assert.equal(validate({ address: "x".repeat(customerInputLimits.address + 1) })["customer_input.address"], "address_length");
+  assert.equal(validate({ taxId: "FR-AB12345" })["customer_input.tax_id"], undefined);
+  assert.equal(invoiceDraftErrors({ ...invoice, documentType: "E31", customer: { ...customer(), taxId: "FR-AB12345" } })["customer_input.tax_id"], "tax_id");
 });

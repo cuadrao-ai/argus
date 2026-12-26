@@ -4,7 +4,7 @@ import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { fieldLabelClass } from "@/components/ui/form-field";
 import { dgiiOptionLabel } from "../receipt-fact-presentation";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
-import type { InvoiceItem, InvoicePreview } from "./invoice-preview-model";
+import type { InvoicePreview } from "./invoice-preview-model";
 import { fieldReason } from "./invoice-words";
 import styles from "./invoicing-preview.module.css";
 
@@ -14,13 +14,6 @@ function FiscalChoice<T extends string | number>({ name, value, values, label, o
     <span>{t(`business.invoicing.${name}`)}</span>
     <ToolbarPicker label={t(`business.invoicing.${name}`)} value={value === null ? t("business.invoicing.unset") : label(value)}>{close => values.map(option => <button type="button" key={option} className={styles.option} aria-pressed={value === option} onClick={() => { if (option !== value) onChange(option); close(); }}>{label(option)}</button>)}</ToolbarPicker>
     {error ? <p role="alert" className={styles.error}>{fieldReason(t, name, error, i18n.language)}</p> : null}
-  </div>;
-}
-export function InvoiceItemFiscalFields({ item, onChange, errors }: { item: InvoiceItem; onChange: (patch: Partial<Pick<InvoiceItem, "classification" | "taxTreatment" | "tax">>) => void; errors: Record<string, string> }) {
-  const { t } = useTranslation();
-  return <div className={styles.itemFiscal}>
-    <FiscalChoice name="classification" value={item.classification ?? null} values={["goods", "services"]} label={value => t(`business.invoicing.${value}`)} onChange={classification => onChange({ classification })} error={errors[`items.${item.id}.classification`]} />
-    <FiscalChoice name="tax_treatment" value={item.taxTreatment ?? null} values={["taxable", "exempt"]} label={value => t(`business.invoicing.${value}`)} onChange={taxTreatment => onChange({ taxTreatment, tax: taxTreatment === "taxable" ? "18" : "0" })} error={errors[`items.${item.id}.tax_treatment`]} />
   </div>;
 }
 export function InvoiceTermsFiscalFields({ value, onChange, errors }: { value: InvoicePreview["fiscalInput"]; onChange: (value: NonNullable<InvoicePreview["fiscalInput"]>) => void; errors: Record<string, string> }) {
