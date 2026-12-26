@@ -1,0 +1,12 @@
+{
+  "units": {
+    "default": 43,
+    "codes": [43, 13, 6, 31, 32, 34, 23, 21, 24, 15, 26, 41]
+  },
+  "numbers": {
+    "whole_digits": 7,
+    "decimals": 2,
+    "max_quantity": 1000
+  },
+  "itbis_rates": [18, 16]
+}

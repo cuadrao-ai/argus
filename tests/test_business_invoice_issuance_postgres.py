@@ -48,6 +48,13 @@ def numbers(provider) -> list[str]:
     return [number for number, _ in provider.sent]
 
 
+def units(provider, row) -> tuple[int, int]:
+    """The unit of the only line: as it went out, and as it prints."""
+    ((_, payload),) = provider.sent
+    (sent,), (printed,) = payload["itemDetails"], row["representation"]["lines"]
+    return sent["unitMeasure"], printed["unit"]
+
+
 def after(number: str, steps: int = 1) -> str:
     return f"{number[:3]}{int(number[3:]) + steps:010d}"
 
@@ -100,6 +107,37 @@ async def test_nothing_is_reserved_until_the_person_confirms_what_they_saw(desk)
     assert provider.sent == [] and desk.latest(saved) is None
     await send(desk, provider, edited)
     assert numbers(provider) == [FIRST["E32"]]
+
+
+async def test_an_invoice_goes_out_with_the_unit_that_the_person_saw(desk):
+    product = invoice_draft().items[0].model_copy(update={"classification": "goods"})
+    saved = desk.save(invoice_draft(items=(product,)))
+    seen = desk.reviewed(saved)
+    pounds = product.model_copy(update={"unit": 23})
+    edited = desk.save(invoice_draft(items=(pounds,)), saved)
+    provider = FakeFiscalService()
+    body = InvoiceIssue(expected_version=edited.version, digest=seen.digest)
+    with pytest.raises(InvoiceError, match="invoice_review_changed"):
+        await desk.service(provider).issue(desk.owner, None, saved.id, body)
+    assert provider.sent == [] and desk.latest(saved) is None
+    _, row = await send(desk, provider, edited)
+    assert units(provider, row) == (23, 23)
+
+
+async def test_a_product_from_before_the_units_is_issued_with_the_default_one(desk):
+    product = invoice_draft().items[0].model_copy(update={"classification": "goods"})
+    saved = desk.save(invoice_draft(items=(product,)))
+    stored = desk.one(
+        "select data->'items'->0 from public.business_invoice_revisions"
+        " where invoice_id=%s",
+        (saved.id,),
+    )
+    assert "unit" not in stored
+    opened = desk.store.invoice(desk.owner, None, saved.id)
+    again = desk.save(opened.data, opened)
+    provider = FakeFiscalService()
+    _, row = await send(desk, provider, again)
+    assert units(provider, row) == (43, 43)
 
 
 async def test_an_unsure_send_keeps_its_number_and_is_never_sent_again(desk):
@@ -571,6 +609,29 @@ async def test_the_originals_are_saved_once_and_need_download_permission(desk):
     assert desk.issues.originals(desk.role("editor"), None, saved.id, to_send=True)
 
 
+async def test_a_send_from_before_the_units_still_gets_its_answer(desk):
+    """The database lets an acceptance add its proof to the printed copy, and
+    change nothing else in it."""
+    provider = FakeFiscalService()
+    saved, row = await send(desk, provider)
+    with psycopg.connect(shared.DSN) as db:
+        db.execute("set local session_replication_role=replica")
+        db.execute(
+            "update public.business_invoice_issues"
+            " set representation=representation#-'{lines,0,unit}' where id=%s",
+            (row["id"],),
+        )
+    kept = desk.latest(saved)["representation"]
+    provider.sign(row["provider_document_id"], provider.sent[0][1])
+    await desk.service(provider).reconcile(desk.owner, None, saved.id)
+    row = desk.latest(saved)
+    assert (row["state"], row["artifacts_ready"]) == ("accepted", True)
+    proof = row["representation"]["verification"]
+    assert proof and row["representation"] == kept | {"verification": proof}
+    printed = desk.store.invoice(desk.owner, None, saved.id).issuance.representation
+    assert [line.unit for line in printed.lines] == [None]
+
+
 async def test_an_original_that_states_something_else_is_not_saved(desk):
     provider = FakeFiscalService()
     saved, row = await send(desk, provider)
@@ -854,6 +915,15 @@ async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
     assert desk.latest(saved) == row
 
 
+def computed(invoice) -> tuple:
+    return (
+        invoice.line_amounts,
+        invoice.taxable,
+        invoice.exempt,
+        invoice.tax_buckets,
+    )
+
+
 @pytest.mark.parametrize(
     ("answer", "can_change"),
     [
@@ -870,7 +940,10 @@ async def test_the_lines_of_a_sent_invoice_are_only_in_its_printed_copy(
 ):
     saved, _ = await send(desk, FakeFiscalService(answer))
     shown = desk.store.invoice(desk.owner, None, saved.id)
-    assert shown.line_amounts == (saved.line_amounts if can_change else ())
+    if can_change:
+        assert computed(shown) == computed(saved)
+    else:
+        assert computed(shown) == ((), None, None, ())
     printed = [line.net for line in shown.issuance.representation.lines]
     assert printed == [line.net for line in saved.line_amounts]
 

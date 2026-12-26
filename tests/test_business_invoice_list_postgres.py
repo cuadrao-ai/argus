@@ -82,14 +82,16 @@ async def test_the_list_and_the_editor_show_the_last_send(desk, state):
     assert saved.stage == before.items[0].stage == "draft"
     await sent(desk, state, saved)
     stage = SENDS[state][1]
+    to_resolve = int(stage in ("rejected", "uncertain"))
     page = listed(desk)
     (item,) = page.items
     assert (item.issuance.state, item.issuance.number) == (state, FIRST["E32"])
-    assert page.stage_counts == {stage: 1}
+    assert page.stage_counts == {stage: 1} | ({"to_resolve": 1} if to_resolve else {})
     assert page.query_version != before.query_version
     billed = [(row.currency, row.billed) for row in page.summaries]
     assert billed == ([("DOP", saved.amounts.total)] if stage == "issued" else [])
     assert listed(desk, stage=stage, search=FIRST["E32"]).total == 1
+    assert listed(desk, stage="to_resolve").total == to_resolve
     (row,) = customers(desk.store, desk.owner, None, Query()).items
     assert (row.last_invoice and row.last_invoice.number) == (
         FIRST["E32"] if stage == "issued" else None
@@ -98,6 +100,23 @@ async def test_the_list_and_the_editor_show_the_last_send(desk, state):
     assert (opened.issuance.state, opened.issuance.number) == (state, FIRST["E32"])
     assert opened.stage == item.stage == stage
     assert opened.issuance.representation.totals.total == saved.amounts.total
+
+
+async def test_to_resolve_is_every_rejected_or_uncertain_invoice(desk):
+    saved = {state: await sent(desk, state) for state in SENDS}
+    page = listed(desk, stage="to_resolve")
+    found = {item.id for item in page.items}
+    assert found == {saved["rejected"].id, saved["unknown"].id}
+    assert page.total == 2
+    assert page.stage_counts == {
+        "draft": 1,
+        "issued": 2,
+        "processing": 2,
+        "rejected": 1,
+        "uncertain": 1,
+        "to_resolve": 2,
+    }
+    assert listed(desk, search="no match").stage_counts == page.stage_counts
 
 
 @pytest.mark.parametrize("state", SENDS)
@@ -116,7 +135,7 @@ async def test_only_an_invoice_with_no_live_send_can_be_edited(desk, state):
 async def test_the_list_shows_the_newest_send_of_a_corrected_invoice(desk):
     saved = await sent(desk, "rejected")
     corrected = desk.save(invoice_draft(notes="Corregida"), saved)
-    assert listed(desk).stage_counts == {"rejected": 1}
+    assert listed(desk).stage_counts == {"rejected": 1, "to_resolve": 1}
     await sent(desk, "accepted", corrected)
     page = listed(desk)
     assert page.stage_counts == {"issued": 1}
@@ -130,8 +149,9 @@ async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(desk
     with psycopg.connect(shared.DSN) as db:
         db.execute("set local session_replication_role=replica")
         db.execute(
-            "update public.business_invoice_commands set result=result-'stage'"
-            " where command_key=%s",
+            "update public.business_invoice_commands set result="
+            "(result-array['stage','taxable','exempt','tax_buckets'])"
+            "#-'{line_amounts,0,tax}' where command_key=%s",
             (key,),
         )
     assert desk.store.save_invoice(desk.owner, None, None, body, key) == saved
@@ -201,8 +221,14 @@ async def test_neither_list_reads_once_per_row(desk, statements):
         assert len(listed(desk).items) == rows
         assert len(statements) == 2
         statements.clear()
-        assert customers(desk.store, desk.owner, None, Query()).total == 1
+        listed(desk, stage="to_resolve")
         assert len(statements) == 2
+        for search, total in (("", 1), ("cliente", 1), ("809", 0)):
+            statements.clear()
+            page = customers(desk.store, desk.owner, None, Query(search=search))
+            assert (page.total, len(statements)) == (total, 2)
+            folds = any("business_search" in statement for statement in statements)
+            assert folds is bool(search)
 
 
 async def test_the_operations_of_the_first_trial_are_one_read(desk, statements):

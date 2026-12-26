@@ -5180,6 +5180,7 @@ paths:
         schema:
           enum:
           - all
+          - to_resolve
           - draft
           - issued
           - processing
@@ -15711,6 +15712,19 @@ components:
             $ref: '#/components/schemas/InvoiceLineAmounts'
           type: array
           default: []
+        taxable:
+          anyOf:
+          - type: string
+          - type: 'null'
+        exempt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        tax_buckets:
+          items:
+            $ref: '#/components/schemas/PrintTaxBucket'
+          type: array
+          default: []
       additionalProperties: false
       type: object
       required:
@@ -15896,12 +15910,30 @@ components:
           items:
             $ref: '#/components/schemas/InvoiceLineAmounts'
           type: array
+        taxable:
+          anyOf:
+          - type: string
+          - type: 'null'
+        exempt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        tax_buckets:
+          items:
+            $ref: '#/components/schemas/PrintTaxBucket'
+          type: array
       additionalProperties: false
       type: object
       required:
       - amounts
       - line_amounts
-      description: The amounts of a draft. A line with no amount yet is not in the list.
+      - taxable
+      - exempt
+      - tax_buckets
+      description: 'The amounts of a draft. A line with no amount yet is not in the list,
+        and
+
+        the last three are empty while a line cannot be sent.'
     InvoiceIssuance:
       properties:
         state:
@@ -15994,6 +16026,23 @@ components:
           type: string
           maxLength: 32
           default: ''
+        unit:
+          anyOf:
+          - type: integer
+            enum:
+            - 43
+            - 13
+            - 6
+            - 31
+            - 32
+            - 34
+            - 23
+            - 21
+            - 24
+            - 15
+            - 26
+            - 41
+          - type: 'null'
         price:
           type: string
           maxLength: 32
@@ -16030,6 +16079,8 @@ components:
           type: string
         net:
           type: string
+        tax:
+          type: string
         total:
           type: string
       additionalProperties: false
@@ -16037,8 +16088,9 @@ components:
       required:
       - id
       - net
+      - tax
       - total
-      description: 'One line after its discount: before its tax, and with it.'
+      description: 'One line after its discount: before its tax, its tax, and with it.'
     InvoicePage:
       properties:
         items:
@@ -18296,6 +18348,10 @@ components:
           type: string
         quantity:
           type: string
+        unit:
+          anyOf:
+          - type: integer
+          - type: 'null'
         unit_price:
           type: string
         subtotal:

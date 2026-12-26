@@ -44,6 +44,8 @@ class InvoiceBuyer(Contract):
 class PrintLine(Contract):
     description: str
     quantity: str
+    #: Null for a service, and in a copy from before the units.
+    unit: int | None = None
     unit_price: str
     subtotal: str
     discount: str

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from importlib.resources import files
 from typing import Literal
 from uuid import UUID
 
@@ -11,11 +13,20 @@ from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.contracts.invoice_issuance import (
     InvoiceAttempt,
     InvoiceIssuance,
+    PrintTaxBucket,
 )
 from argus.domain.business.invoicing.issuance_policy import Stage
+from argus.domain.business.invoicing.line_facts import UNIT_CODES
 from argus.domain.email_address import MAX_EMAIL_LENGTH
 
+# The longest each text may be, and the most lines. The app reads the same file.
+_LIMITS: dict[str, dict[str, int]] = json.loads(
+    files("cuadrao_shared").joinpath("invoice_text_limits.json").read_text("utf-8")
+)
+_CUSTOMER, _LINE, _INVOICE = _LIMITS["customer"], _LIMITS["line"], _LIMITS["invoice"]
+
 Currency = Literal["DOP", "USD", "EUR"]
+InvoiceUnit = Literal[UNIT_CODES]  # type: ignore[valid-type]
 Processing = Literal[
     "unreported", "REGISTERED", "TO_SEND", "WAITING_RESPONSE", "TO_NOTIFY", "FINISHED"
 ]
@@ -24,12 +35,12 @@ ArtifactState = Literal["unreported", "available", "unavailable", "retrieval_fai
 
 
 class CustomerInput(Contract):
-    name: str = Field(default="", max_length=200)
+    name: str = Field(default="", max_length=_CUSTOMER["name"])
     email: str = Field(default="", max_length=MAX_EMAIL_LENGTH)
-    tax_id: str = Field(default="", max_length=32)
-    address: str = Field(default="", max_length=500)
-    phone: str = Field(default="", max_length=40)
-    notes: str = Field(default="", max_length=500)
+    tax_id: str = Field(default="", max_length=_CUSTOMER["tax_id"])
+    address: str = Field(default="", max_length=_CUSTOMER["address"])
+    phone: str = Field(default="", max_length=_CUSTOMER["phone"])
+    notes: str = Field(default="", max_length=_CUSTOMER["notes"])
 
 
 class CustomerWrite(Contract):
@@ -60,8 +71,10 @@ class ListedCustomer(Customer):
 
 class InvoiceItem(Contract):
     id: str = Field(min_length=1, max_length=80)
-    description: str = Field(default="", max_length=160)
+    description: str = Field(default="", max_length=_LINE["description"])
     quantity: str = Field(default="", max_length=32)
+    # No unit is no key: the app reads a line with a strict schema.
+    unit: InvoiceUnit | None = Field(default=None, exclude_if=lambda value: value is None)
     price: str = Field(default="", max_length=32)
     tax: str = Field(default="", max_length=32)
     discount: str = Field(default="", max_length=32)
@@ -72,7 +85,7 @@ class InvoiceItem(Contract):
 class DeliveryPreparation(Contract):
     to: str = Field(default="", max_length=MAX_EMAIL_LENGTH)
     cc: tuple[str, ...] = Field(default=(), max_length=5)
-    message: str = Field(default="", max_length=500)
+    message: str = Field(default="", max_length=_INVOICE["message"])
 
     @model_validator(mode="after")
     def bounded_recipients(self) -> DeliveryPreparation:
@@ -88,10 +101,10 @@ class InvoiceDraft(Contract):
     currency: Currency = "DOP"
     issued_on: str = Field(default="", max_length=10)
     due_on: str = Field(default="", max_length=10)
-    items: tuple[InvoiceItem, ...] = Field(default=(), max_length=50)
-    terms: str = Field(default="", max_length=500)
-    instructions: str = Field(default="", max_length=500)
-    notes: str = Field(default="", max_length=500)
+    items: tuple[InvoiceItem, ...] = Field(default=(), max_length=_INVOICE["lines"])
+    terms: str = Field(default="", max_length=_INVOICE["terms"])
+    instructions: str = Field(default="", max_length=_INVOICE["instructions"])
+    notes: str = Field(default="", max_length=_INVOICE["notes"])
     delivery: DeliveryPreparation = DeliveryPreparation()
     payment_type: Literal["cash", "credit", "free"] | None = None
     income_type: Literal[1, 2, 3, 4, 5, 6] | None = None
@@ -131,18 +144,23 @@ class InvoiceAmounts(Contract):
 
 
 class InvoiceLineAmounts(Contract):
-    """One line after its discount: before its tax, and with it."""
+    """One line after its discount: before its tax, its tax, and with it."""
 
     id: str
     net: str
+    tax: str
     total: str
 
 
 class InvoiceDraftAmounts(Contract):
-    """The amounts of a draft. A line with no amount yet is not in the list."""
+    """The amounts of a draft. A line with no amount yet is not in the list, and
+    the last three are empty while a line cannot be sent."""
 
     amounts: InvoiceAmounts | None
     line_amounts: tuple[InvoiceLineAmounts, ...]
+    taxable: str | None
+    exempt: str | None
+    tax_buckets: tuple[PrintTaxBucket, ...]
 
 
 class Observation(Contract):
@@ -213,6 +231,9 @@ class ListedInvoice(Contract):
 
 class Invoice(ListedInvoice):
     line_amounts: tuple[InvoiceLineAmounts, ...] = ()
+    taxable: str | None = None
+    exempt: str | None = None
+    tax_buckets: tuple[PrintTaxBucket, ...] = ()
     issuance: InvoiceIssuance | None = None
 
 
