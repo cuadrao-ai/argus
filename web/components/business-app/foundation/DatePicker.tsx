@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
@@ -62,6 +62,11 @@ export function weeks({ year, month }: Month): (string | null)[][] {
   return Array.from({ length: cells.length / 7 }, (_, row) => cells.slice(row * 7, row * 7 + 7));
 }
 
+/** The month as its heading reads it: "enero de 2027". */
+export function monthTitle({ year, month }: Month, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month, 1)));
+}
+
 /**
  * What the field holds decides the month's shortcuts. A past day offers Hoy and
  * Ayer, a due day offers days ahead, and a document's own date offers none: it
@@ -77,6 +82,69 @@ const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:o
 const iconButton = `inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#172b26] disabled:opacity-40 dark:text-white ${focusRing}`;
 const headerButton = `inline-flex min-h-11 items-center gap-1 rounded-item px-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] ${focusRing}`;
 const choiceButton = (chosen: boolean) => `min-h-11 rounded-item px-2 text-[15px] tabular-nums ${focusRing} ${chosen ? "bg-[#2f5a49] font-medium text-[#FFFEFA]" : "text-[#172b26] hover:bg-black/[0.04] dark:text-white dark:hover:bg-white/[0.06]"}`;
+
+type MonthGridProps = {
+  /** The heading that names the month. */
+  labelledBy: string;
+  /** The day the keyboard is on. Its month shows. */
+  active: string;
+  chosen: string | null;
+  /** The one day that Tab reaches. */
+  activeRef: RefObject<HTMLButtonElement | null>;
+  onActive: (day: string) => void;
+  onChoose: (day: string) => void;
+};
+
+/** One Monday-first month of days. The arrow keys move the day, and the focus goes with it. */
+export function MonthGrid({ labelledBy, active, chosen, activeRef, onActive, onChoose }: MonthGridProps) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? resolveLanguage({});
+  const today = businessDay();
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    activeRef.current?.focus();
+  }, [active, activeRef]);
+  const onKey = (event: KeyboardEvent) => {
+    const step = KEY_STEP[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    moved.current = true;
+    onActive(shiftDay(active, step));
+  };
+  return (
+    <table role="grid" aria-labelledby={labelledBy} className="mx-auto mt-2 border-collapse" onKeyDown={onKey}>
+      <thead>
+        <tr>{t("business.date_picker.weekdays", "lu ma mi ju vi sá do").split(" ").map((day) => <th key={day} scope="col" className="h-8 w-11 text-[12px] font-medium text-[#56635e] dark:text-white/70">{day}</th>)}</tr>
+      </thead>
+      <tbody>
+        {weeks(monthOf(active)).map((week, row) => (
+          <tr key={row}>
+            {week.map((day, column) => (
+              <td key={day ?? `empty-${column}`} role={day ? "gridcell" : undefined} aria-selected={day ? day === chosen : undefined} className="p-0">
+                {day ? (
+                  <button
+                    type="button"
+                    ref={day === active ? activeRef : undefined}
+                    tabIndex={day === active ? 0 : -1}
+                    aria-label={formatDay(day, locale)}
+                    aria-current={day === today ? "date" : undefined}
+                    data-day={day}
+                    onClick={() => onChoose(day)}
+                    className={`h-11 w-11 rounded-full ${focusRing} text-[15px] tabular-nums ${day === chosen ? "bg-[#2f5a49] font-medium text-[#FFFEFA]" : day === today ? "border border-[#2f5a49] font-medium text-[#172b26] dark:text-white" : "text-[#172b26] dark:text-white"}`}
+                  >
+                    {Number(day.slice(8))}
+                  </button>
+                ) : null}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 /**
  * The one single-date field: shows the day as "14 Oct 2026", takes a typed
@@ -171,13 +239,6 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
     onEscape: close,
     onOutsidePointerDown: () => setOpen(false),
   });
-  const onGridKey = (event: KeyboardEvent) => {
-    const step = KEY_STEP[event.key];
-    if (step === undefined) return;
-    event.preventDefault();
-    focusDay.current = true;
-    setActive((current) => shiftDay(current, step));
-  };
 
   const shownMonth = monthOf(active);
   const today = businessDay();
@@ -191,11 +252,9 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
   }[context.kind];
   const uploadYear = context.kind === "document" ? context.uploadYear : null;
   const uploadFix = context.kind === "document" && context.yearToCheck && typed && uploadYear ? dayIn(typed, uploadYear, monthOf(typed).month) : null;
-  const monthName = (month: number, style: "long" | "short") => new Intl.DateTimeFormat(locale, style === "long" ? { month: "long", year: "numeric", timeZone: "UTC" } : { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(shownMonth.year, month, 1)));
-  const monthTitle = monthName(shownMonth.month, "long");
+  const shortMonth = (month: number) => new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(shownMonth.year, month, 1)));
   const newestYear = Math.max(year, uploadYear ?? year);
   const years = Array.from({ length: RECENT_YEARS }, (_, index) => newestYear - index);
-  const weekdays = t("business.date_picker.weekdays", "lu ma mi ju vi sá do").split(" ");
 
   const heading = (text: string, next?: CalendarView) => (
     <h2 id={headingId} aria-live="polite" className="font-display text-[18px] font-medium leading-6 text-[#172b26] dark:text-white">
@@ -221,8 +280,8 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
       </div>
       <div data-testid="date-picker-months" role="group" aria-labelledby={headingId} className="mt-2 grid w-[308px] grid-cols-3 gap-1">
         {Array.from({ length: 12 }, (_, month) => (
-          <button key={month} type="button" ref={month === shownMonth.month ? activeDay : undefined} aria-label={monthName(month, "long")} className={choiceButton(typed?.slice(0, 7) === isoOf(shownMonth.year, month, 1).slice(0, 7))} onClick={() => look("days", dayIn(active, shownMonth.year, month))}>
-            {monthName(month, "short")}
+          <button key={month} type="button" ref={month === shownMonth.month ? activeDay : undefined} aria-label={monthTitle({ year: shownMonth.year, month }, locale)} className={choiceButton(typed?.slice(0, 7) === isoOf(shownMonth.year, month, 1).slice(0, 7))} onClick={() => look("days", dayIn(active, shownMonth.year, month))}>
+            {shortMonth(month)}
           </button>
         ))}
       </div>
@@ -252,40 +311,12 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
         <button type="button" className={iconButton} aria-label={t("business.date_picker.previous_month", "Previous month")} onClick={() => turn(-1)}>
           <ChevronLeft className="h-5 w-5" aria-hidden="true" />
         </button>
-        {heading(monthTitle, "months")}
+        {heading(monthTitle(shownMonth, locale), "months")}
         <button type="button" className={iconButton} aria-label={t("business.date_picker.next_month", "Next month")} onClick={() => turn(1)}>
           <ChevronRight className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
-      <table role="grid" aria-labelledby={headingId} className="mx-auto mt-2 border-collapse" onKeyDown={onGridKey}>
-        <thead>
-          <tr>{weekdays.map((day) => <th key={day} scope="col" className="h-8 w-11 text-[12px] font-medium text-[#56635e] dark:text-white/70">{day}</th>)}</tr>
-        </thead>
-        <tbody>
-          {weeks(shownMonth).map((week, row) => (
-            <tr key={row}>
-              {week.map((day, column) => (
-                <td key={day ?? `empty-${column}`} role={day ? "gridcell" : undefined} aria-selected={day ? day === typed : undefined} className="p-0">
-                  {day ? (
-                    <button
-                      type="button"
-                      ref={day === active ? activeDay : undefined}
-                      tabIndex={day === active ? 0 : -1}
-                      aria-label={formatDay(day, locale)}
-                      aria-current={day === today ? "date" : undefined}
-                      data-day={day}
-                      onClick={() => choose(day)}
-                      className={`h-11 w-11 rounded-full ${focusRing} text-[15px] tabular-nums ${day === typed ? "bg-[#2f5a49] font-medium text-[#FFFEFA]" : day === today ? "border border-[#2f5a49] font-medium text-[#172b26] dark:text-white" : "text-[#172b26] dark:text-white"}`}
-                    >
-                      {Number(day.slice(8))}
-                    </button>
-                  ) : null}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <MonthGrid labelledBy={headingId} active={active} chosen={typed} activeRef={activeDay} onActive={setActive} onChoose={choose} />
     </>
   );
   const month = (

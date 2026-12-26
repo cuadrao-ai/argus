@@ -105,7 +105,7 @@ describe("the single-date picker", () => {
     assert.deepEqual([...grid.querySelectorAll("th")].map((cell) => cell.textContent), ["lu", "ma", "mi", "ju", "vi", "sá", "do"]);
     const firstWeek = [...grid.querySelectorAll("tbody tr")[0].querySelectorAll("td")].map((cell) => cell.textContent);
     assert.deepEqual(firstWeek, ["", "", "", "1", "2", "3", "4"], "1 Oct 2026 is a Thursday");
-    assert.equal(page.day("2026-10-14").getAttribute("tabindex"), "0");
+    assert.deepEqual([...grid.querySelectorAll<HTMLElement>('[tabindex="0"]')].map((day) => day.dataset.day), ["2026-10-14"], "Tab reaches one day");
     assert.equal(page.day("2026-10-14").closest("td")?.getAttribute("aria-selected"), "true");
     assert.equal(page.day("2026-10-14").getAttribute("aria-label"), "14 Oct 2026");
     assert.deepEqual([...dialog.querySelectorAll("button")].slice(0, 2).map((button) => button.textContent), ["Hoy", "Ayer"]);
