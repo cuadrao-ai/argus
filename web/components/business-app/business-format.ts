@@ -1,6 +1,6 @@
 import { businessDay } from "@/lib/business-day";
 import { dueDistance } from "@/lib/business-month-close";
-import { currencyDigits, currencySymbol } from "@/lib/money-entry";
+import { currencyDigits, currencySymbol, remembered } from "@/lib/money-entry";
 
 /**
  * What a value the system does not know looks like: a plain short dash, never the long one.
@@ -15,7 +15,7 @@ export function formatBusinessName(name: string | null | undefined, fallback: st
   return name?.trim() ? name : fallback;
 }
 
-function separators(locale: string): { group: string; decimal: string } {
+const separators = remembered((locale): { group: string; decimal: string } => {
   try {
     const parts = new Intl.NumberFormat(locale).formatToParts(11111.1);
     return {
@@ -25,7 +25,7 @@ function separators(locale: string): { group: string; decimal: string } {
   } catch {
     return { group: ",", decimal: "." };
   }
-}
+});
 
 function groupDigits(whole: string, group: string): string {
   let grouped = "";

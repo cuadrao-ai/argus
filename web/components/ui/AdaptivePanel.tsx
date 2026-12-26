@@ -56,6 +56,7 @@ export default function AdaptivePanel({
   onClose,
   onBack,
   backLabel,
+  headerBack,
   closeLabel,
   dismissible = true,
   stackDismissal = "back",
@@ -94,6 +95,8 @@ export default function AdaptivePanel({
   /** Present on a child panel; returns to the parent instead of dismissing. */
   onBack?: () => void;
   backLabel?: string;
+  /** On the bottom sheet only: one step back, before the title. */
+  headerBack?: { label: string; onBack: () => void };
   stackDismissal?: "back" | "close";
   closeLabel: string;
   dismissible?: boolean;
@@ -155,6 +158,7 @@ export default function AdaptivePanel({
         headerSize={headerSize}
         closeLabel={closeLabel}
         backLabel={stackBackLabel}
+        headerBack={headerBack}
         snaps={sheetMinHeight === undefined ? snaps : "fit"}
         fitUpTo={sheetMinHeight === undefined ? undefined : "full"}
         fitMinHeight={sheetMinHeight}

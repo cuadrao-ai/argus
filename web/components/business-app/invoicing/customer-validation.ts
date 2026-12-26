@@ -16,13 +16,24 @@ export function formatCustomerTaxId(value: string): string {
   return domesticTaxIdKind(value) ? formatRnc(value) : value;
 }
 
-export function customerErrors(customer: InvoiceCustomer, requireDomesticTaxId = false): Record<string, string> {
+/** A customer's number as a person reads it, with its kind: «RNC 1-31-79389-1». */
+export function taxIdText(t: TFunction, value: string): string {
+  const kind = domesticTaxIdKind(value);
+  return kind ? `${t(`business.dgii.tax_id_${kind}`)} ${formatCustomerTaxId(value)}` : value;
+}
+
+/** The name that the server gives to a customer's field inside an invoice. */
+export const customerPath = (key: string) => `customer_input.${key === "taxId" ? "tax_id" : key}`;
+
+export function customerErrors(customer: Omit<InvoiceCustomer, "id">, requireDomesticTaxId = false): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!customer.name.trim()) errors.name = "required";
   else if (customer.name.length > customerInputLimits.name) errors.name = "name_length";
-  if (customer.email.trim() && !emailAddressValid(customer.email)) errors.email = "email";
+  const email = customer.email.trim();
+  if (email && !emailAddressValid(email)) errors.email = "email";
   const taxId = customer.taxId.trim();
-  if (requireDomesticTaxId || taxId && /^[0-9 -]+$/.test(taxId)) {
+  if (requireDomesticTaxId && !taxId) errors.taxId = "required";
+  else if (requireDomesticTaxId || /^[0-9 -]+$/.test(taxId)) {
     if (!domesticTaxIdKind(taxId)) errors.taxId = "tax_id";
   } else if (taxId.length > customerInputLimits.taxId) errors.taxId = "tax_id_length";
   if (customer.address.length > customerInputLimits.address) errors.address = "address_length";
@@ -36,5 +47,5 @@ export function invoicingErrorText(t: TFunction, code: string): string {
   if (code in LENGTHS) return t("business.settings.profile_error_length", { count: LENGTHS[code] });
   if (code === "phone_region") return t("business.settings.profile_error_phone_region");
   if (code === "invalid") return t("business.invoicing.invalid");
-  return t(`business.invoicing_preview.error_${code === "phone_empty" ? "phone_length" : code}`);
+  return t([`business.invoicing_preview.error_${code === "phone_empty" ? "phone_length" : code}`, "business.invoicing.invalid"]);
 }

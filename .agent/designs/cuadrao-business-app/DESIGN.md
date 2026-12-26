@@ -2723,93 +2723,181 @@ approved copy:
 - PLACEHOLDER: "Te faltan 3 documentos de octubre."
 - PLACEHOLDER: "No pudimos confirmar el proveedor. Revísalo antes de exportar."
 
-### Invoicing: customers, schedules and empty states
+### Facturación, 26 December 2026
 
-Facturas, Clientes and Programadas share one workspace switch. Customers use a
-desktop table with identity, explicit dated activity, last invoice, last payment
-and next planned draft. Creation date is optional in settings and hidden by
-default. Phone uses compact rows and the same dossier for details. Unknown facts
-remain dashes; customer edits do not rewrite existing invoice snapshots.
+Issue #3080 is the contract: every state, with its words and its buttons. This part says how
+the screens are built. They are the connected screens, which a Business has while invoicing is
+on. [The invoicing example](#the-invoicing-example) shares their components and shows more.
 
-Agregar cliente is a centered dialog that starts on the name. A customer's
-details and edit share the record tray, so another customer opens straight away.
-Every customer field keeps one line for its message, so the gaps between fields are
-equal at rest; a message that needs a second line may push the fields under it.
-Leaving typed work asks first, by any way out. The sample and the connected
-screen draw the same list, dialog and tray; each names the columns it can fill,
-and a column with no source is neither shown nor offered. The settings button is
-the round one Registros uses, at the right end of the toolbar.
-A list shows its create button once: in the message when nothing exists yet, and
-at the right of the toolbar in every other state.
+Two sections share one switch, «Facturas» and «Clientes». On a phone the page's name and the
+button to create share the first row, and the search stands beside the settings. From the
+tablet stop up the top bar holds the name and the search, and each list has its button to
+create at the right of its toolbar. A list shows that button once: before the first entry it is
+in the message in the middle. Typing in a search asks the server 150 ms after the last key. A
+tab, a page, a date and an opening ask at once.
 
-Programadas opens the existing dossier/sheet. Reuse the customer picker and a
-saved draft as the template, with a separate schedule copy. Default to creating
-drafts. Automatic issuance is an explicit choice only when actual readiness is
-verified; an unavailable choice explains what is missing. Keep paused schedules
-and archived customer history visible. An occurrence date is planned, not proof
-that execution happened. Preserve month-end and leap-year anchors.
+A row opens a panel beside the list, so another row opens straight away. Its foot has «Más» at
+the left and one green button at the right. On a phone the panel is a sheet over the page, its
+buttons are 48px high, and a notice sits inside it, 16px above them. When the panel closes, the
+focus goes back to its row, or to the row that took its place.
 
-Empty states depend on context: first use offers a clear creation action; an
-empty stage is quiet; filtered zero offers clearing filters; an empty active
-schedule list with paused entries offers access to paused schedules. Use the
-invoice, customer directory and schedule calendar illustrations in
-`web/public/images/invoicing/`. Do not reuse the notification bell for these jobs.
-Keep the same restrained illustration scale, spacing and typography across them.
+One question guards typed work (`useLeaveQuestion`). The X, Escape, the back button, another
+row, another section and another screen all ask, every time. A save, an untouched form or
+«Cancelar» in a customer's form never asks. Pages, their size and their count look and work as
+in Registros, outside the frame of the list.
 
-For invoice tables, group Moneda | Total | Por cobrar. Currency appears once in
-its own column and both amounts align right with tabular figures. On phone,
-retain currency beside each amount since there is no shared column header.
-Keep filtering currency separate from changing display or converting values.
+#### The list of invoices
 
+It has four tabs: «Todas», «Por resolver», «Borradores» and «Emitidas». «Por resolver» holds
+the rejected invoices and the ones sent with no answer. It shows only while it holds one, and
+when the last one leaves, the list goes back to «Todas». «En proceso» lasts seconds, so it is a
+word on its row and never a tab. The server owns what each tab holds and its count. A count
+follows the dates and nothing else, so a search or another tab never changes it.
 
-### Invoicing editor and workspace contract, 26 October 2026
+The columns are Factura, Cliente, Fecha, Vence, Total (RD$) and Estado. A draft has "-" for its
+number, and an invoice paid at once has "-" in Vence. The list asks for every currency. A row
+that is not in pesos writes its own currency beside its amount, no screen offers a choice of
+currency, and a draft keeps the one it has. The status is the app's own pill: «Emitida» green,
+«Rechazada» red, «Sin respuesta» amber, «En proceso» and «Borrador» grey. One invoice says its
+status in the singular; the tabs stay plural.
 
-Use the [current behavior guide](../../../docs/reports/invoicing-preview-20261026.md)
-for the complete implemented interaction inventory and preview limitations. The
-[review-draft handoff](../../../docs/handoffs/invoicing-design-checkpoint-20261026.md)
-owns outstanding wiring and acceptance requirements; it is not checkpoint clearance.
+Each invoice is a card on a phone, and wherever the table would lose a column: the name and the
+amount with its currency, then the status and the date. A phone shows the date filter only
+while it is on.
 
-Facturación has its own identity: workspace segments for Facturas, Clientes and
-Programadas, then underline stage tabs inside Facturas. Do not reproduce the large
-Records overview cards. Financial metric cards appear only in Todas, below the
-controls, and follow the filtered results across pages. They are read-only and use
-the compact Records card family. Preserve two currency rows plus a single overflow
-dossier action. Do not introduce another currency filter. Moneda gives the currency
-context for both Total and Por cobrar in the desktop table.
+Before the first invoice, three cards and one message with its button stand where the rows go.
+The cards open the details of the Business, a new customer and a new invoice. They never say
+that a step is done.
 
-Before the first invoice, three setup cards sit above the contextual invoice art.
-Their actions open existing flows. A completion check must derive from valid saved
-facts, never from a click or visit. This progress contract still needs backend
-connection; the illustration and polished cards do not establish readiness.
+#### Clientes
 
-Creation opens the dossier expanded, with a left step form and right live document
-separated by a vertical hairline. Use Customer, Details, Terms and Review. The name
-picker remains the one name field, whether selecting or adding a customer. Hide
-unneeded fields at cold start and remove the autofill notice after it has served
-its purpose. Invoice type belongs to Terms, not the customer's identity.
+It has two tabs without counts, «Activos» and «Archivados». A row shows the name and, under it,
+the email, else the phone, else «Sin datos de contacto»; the search finds a phone too. The table
+has Cliente and Última factura, and the settings can add Fecha de creación. A phone shows cards.
+A fact that nobody knows is a dash. A change to a customer never rewrites a saved invoice.
 
-Only one item editor is expanded at a time. Its collapsed summary remains one click
-away; invalid fields reopen the affected item. Quantity stays compact and delete
-has its own aligned target. The footer stays anchored. Next is the single primary
-step action; Save draft and Back are quiet. Save draft accepts unfinished work.
-Review has one primary preparation action near the email fields and quiet section
-edit links. Use the collaborator-invite primary button shape, not extra pill CTAs.
+Agregar cliente is a centered dialog that starts on the name. A customer's details and edit
+share the panel. One form serves the dialog, the panel and an invoice: name, RNC o cédula,
+phone, email and address. The gaps between fields are equal, and a message takes room only
+while it shows. A field is checked when the person leaves it. The fields for numbers take no
+letters. The server owns the phone rule: it answers when the person leaves the phone, and a save
+never waits for that answer.
 
-The final document/email preview uses an underline tab bar. Live section markers
-are rounded corner brackets, inset clear of content, with three subtle squeezes on
-section entry and a reduced-motion alternative. Never put editing markers in saved
-or printed output. The document's customer/date split, products divider and localized
-branding footer preserve a clear reading order.
+An open customer has «Archivar cliente» inside «Más», and the green «Editar». An archived one
+has «Restaurar» alone. Archiving asks in the confirmation window, closes the panel and leaves a
+notice with «Deshacer».
 
-Pagination sits outside the table card: result count left, page-size picker centered,
-and bounded page navigation right. Match Registros spacing, labels and focus targets.
-These shared patterns do not imply all Records features are already implemented in
-Facturación. Saved views, exports and request recovery need their own contracts.
+#### Crear factura
 
-One question guards typed work in Facturación (`useLeaveQuestion`): a customer, a
-payment, a correction or a delivery. The X, the back button, system back, another
-row, another segment and another screen all ask, every time. A save or an untouched
-form never asks. One invoice says its status in the singular; the filters stay plural.
+On a computer the panel is wide: the form at the left and, at the right, the invoice as it is
+typed. The button in its header makes it small, and then the invoice shows only on Revisar,
+under the words. A phone has a sheet with one question at a time. A line in four parts shows the
+step. The foot of a phone has «Total con ITBIS» and one green button, and in step 1 only the
+button. The foot of a computer has «Guardar borrador» at the left, and «Volver» and «Siguiente»
+at the right; on Revisar it has only «Volver». On a phone `<` in the header is «Volver». Every
+amount comes from the server, half a second after the last key.
+
+Each step starts at the top of its panel. The focus goes to the first field with a problem, else
+to what the person answers first, else to the heading. On a phone step 1 opens no keyboard by
+itself.
+
+1. **Cliente.** One field searches the saved customers, and its last row is «Agregar cliente». A
+   tap on a customer goes on to step 2. Coming back shows a card with «Cambiar» and «Editar».
+   A new customer and «Editar» open the form of Clientes, where «Contacto y dirección» stays
+   closed until it holds something. «Volver» goes from the form to the search, or to the card.
+   An edit stays on this invoice. A new customer joins Clientes with the next save.
+2. **Detalles.** One line is open at a time, and a finished one folds to one row. «Cantidad»
+   selects its value when it takes the focus. One chip names the line («Producto · Litro · ITBIS
+   18%») and opens Producto or Servicio, the unit and the ITBIS. Only a product has a unit, and
+   `shared/cuadrao_shared/invoice_lines.json` owns the list. «+ Descuento» opens an amount. The
+   bin shows only when there is more than one line.
+3. **Condiciones.** Each type of invoice has one line of help. «RNC o cédula del cliente» shows
+   for Crédito fiscal, or when the server asks for it. «A crédito» opens «Vence en» with 7, 15
+   or 30 days or «Otra fecha», and writes the date in words. Fecha, Tipo de ingreso,
+   Instrucciones de pago and Nota para el cliente are quiet rows; one is open at a time.
+4. **Revisar.** The next part.
+
+#### Revisar
+
+A saved draft opens here, and so does «Editar» of a rejected invoice. Opening it saves what
+changed, and the server reviews that saved version. The heading says what happened, the lines
+say what to do, and each state has one green button. On a computer they stand in the middle of
+their column, beside the invoice. On a phone they stand above it, and the button is in the foot,
+with the total beside it only while the invoice can go out. The green corners stand around the
+whole invoice in the same states.
+
+- Each missing detail is a row with its reason. The row opens its step on that field, and
+  «Completar» opens the first one. The pencils of the invoice open their step. Both ways out of a
+  step that Revisar opened come back to Revisar.
+- «Emitir factura» can be used only when the server says the invoice can go out, and one tap
+  issues it. No other screen has that button. While the server checks, the button is off in its
+  place. While a save or a send runs, the pencils, «Volver» and the X stay in theirs and do
+  nothing.
+- A tap counts only after the button has shown, ready, for 600 ms, with nothing written under it.
+  A press before that starts the 600 ms again. The click of such a press never sends, however
+  long the person holds it, and neither does a press that began on «Emitiendo…» or on «Consultar
+  estado». So a tap meant for the button that was in its place sends nothing. Enter sends only
+  from the button itself.
+- When a tap gets no answer, Revisar keeps «Emitiendo…» for 3 seconds and then reads the invoice.
+  If nobody answers, it offers only «Consultar estado»: no pencil, no «Volver» and no second
+  send. Closing the editor after such a tap goes to the list, which is read again.
+- The version that the person saw is the one that goes out. When another person saved a newer
+  one, Revisar shows that one and asks for a new tap; it says so to a person who had seen the
+  older one. When another person already sent it, the open invoice takes its place and says so.
+- What Revisar says takes the focus when it has news, and is read out.
+
+#### The open invoice
+
+It is the panel of the finished dossier. Its title has the status, and above the invoice stand
+the lines that say what happened. The stage that the server names owns the status, the tab and
+the button: «Compartir factura» on a phone or «Descargar factura» on a computer, «Editar» for a
+rejected invoice, «Revisar» for one that turns out not to have been sent, and «Consultar estado»
+only when the automatic reads end without an answer. After the send those come at 5, 10, 15, 25,
+45 and 90 seconds. A phone reads the PDF when an issued invoice opens, so the tap can share it at
+once. A computer reads it only when asked.
+`DgiiAnswer` draws the reason of the DGII with its code, here and on Revisar.
+
+A Lector reads and has no buttons. A line that asks to edit or to issue shows only to a person
+who may do it.
+
+#### The invoice on the screen
+
+`InvoicePaper` is the one component that draws a real invoice: beside the form, on Revisar and in
+the open invoice. It draws what the server says and calculates nothing. An amount that nobody
+knows yet is "-". Its own width picks the layout, never the width of the screen. From 540px the
+lines stand in columns. Under 540px, and at any width with an amount of ten million or more, each
+line reads as its name, how many at what price, and its amount. The green corners mark the part
+that the person works on, from the desktop stop up. The pencils sit on the edge of a wide
+invoice and inside a narrow one. Revisar shows the copy that the server reviewed. After a send it
+is the copy that went out, with the name that the Business had then. «Ocultar montos» hides its
+amounts too.
+
+`invoice-hidden-pieces.ts` lists the pieces that the connected screens do not draw: «Para»,
+«Cc» and «Mensaje» on Revisar, «Cobros», «Correcciones» and «Envío» in the open invoice, the
+column «Por cobrar», the cards «Facturado», «Cobrado» and «Por cobrar», the section
+«Programadas», and the choice of currency in the list and in the editor. They are hidden, never
+deleted.
+
+#### The invoicing example
+
+The example is Facturación with made-up data (`InvoicingPreview`). It shares the lists, the
+customer's form, the frame and the steps above, and it shows every piece that the connected
+screens hide. #2937 owns what it takes from here next. Until then it differs in this:
+
+- `InvoiceDocument` draws its invoice, and the example adds up its own amounts.
+- Its list groups Moneda | Total | Por cobrar, with one currency filter. Its cards show only in
+  Todas and follow the filters across pages: two currencies, and a dossier for the rest. An
+  amount never changes currency.
+- Its step 4 prepares an email. An underline tab bar shows the invoice or the email, and quiet
+  links open the other steps.
+- Programadas makes drafts on a date, from a saved draft. Paused schedules and archived
+  customers stay visible. A date is planned, not proof that the draft was made. Month-end and
+  leap-year dates keep their day. Issuing by itself is a choice only when it is ready, and
+  otherwise says what is missing.
+
+Empty states use the invoice, customer and calendar drawings in `web/public/images/invoicing/`,
+at one size and with one spacing. Do not reuse the notification bell for them. First use offers
+the button to create, an empty tab is quiet, and a filter with no result offers to clear it.
 
 ### Bandeja working direction, 26 October 2026
 

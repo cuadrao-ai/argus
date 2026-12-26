@@ -17,16 +17,15 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceLineAmounts,
 )
 
-from .line_facts import DECIMALS, DEFAULT_UNIT, MAX_QUANTITY, WHOLE_DIGITS
+from .line_facts import DECIMALS, DEFAULT_UNIT, EXEMPT, MAX_QUANTITY, WHOLE_DIGITS
 
 #: The e-CF code of each rate and treatment a line can state.
 INDICATORS = {
     (Decimal(18), "taxable"): 1,
     (Decimal(16), "taxable"): 2,
     (Decimal(0), "taxable"): 3,
-    (Decimal(0), "exempt"): 4,
+    (Decimal(0), "exempt"): EXEMPT,
 }
-EXEMPT = 4
 _NUMBER = re.compile(rf"\d{{1,{WHOLE_DIGITS}}}(?:\.\d{{1,{DECIMALS}}})?")
 
 

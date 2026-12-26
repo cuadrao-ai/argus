@@ -178,6 +178,36 @@ describe("toasts", () => {
     } finally { await page.act(async () => clearToasts()); await page.close(); window.matchMedia = media; }
   });
 
+  test("on a phone the sheet that covers the page holds the deck, 16px above its buttons", async () => {
+    const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
+    const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
+    const workspace = document.createElement("section"), sheet = document.createElement("section");
+    sheet.innerHTML = '<div><div data-footer-slot="">Editar</div></div>';
+    Object.defineProperty(sheet.firstElementChild!, "offsetHeight", { value: 73 });
+    document.body.append(workspace, sheet);
+    const media = window.matchMedia, originalWidth = window.innerWidth;
+    window.matchMedia = query => Object.defineProperty(media.call(window, query), "matches", { value: true });
+    (window as unknown as { happyDOM: { setInnerWidth: (value: number) => void } }).happyDOM.setInnerWidth(390);
+    Object.defineProperty(sheet, "offsetWidth", { value: 390 });
+    const page = await render(<ToastViewport drawer={sheet} workspace={workspace} />);
+    try {
+      await page.act(async () => { showToast({ kind: "success", text: "Cliente restaurado." }); });
+      const view = sheet.querySelector<HTMLElement>('[data-testid="toast-viewport"]');
+      assert.ok(view !== null && workspace.querySelector('[data-testid="toast"]') === null, "the deck is in the sheet, not under it");
+      const at = [view.classList.contains("absolute"), view.style.bottom].join("/");
+      assert.ok(at === "true/89px", at);
+      await page.update(<ToastViewport drawer={null} workspace={workspace} />);
+      const back = workspace.querySelector<HTMLElement>('[data-testid="toast-viewport"]')?.style.getPropertyValue("--toast-phone-bottom");
+      assert.ok(back === "calc(64px + env(safe-area-inset-bottom) + 16px)", String(back));
+    } finally {
+      await page.act(async () => clearToasts());
+      await page.close();
+      window.matchMedia = media;
+      (window as unknown as { happyDOM: { setInnerWidth: (value: number) => void } }).happyDOM.setInnerWidth(originalWidth);
+      workspace.remove(); sheet.remove();
+    }
+  });
+
   test("desktop centers a 360px deck above the real drawer footer when its side strip won't fit", async () => {
     const { clearToasts, showToast } = await import("@/components/business-app/foundation/toasts");
     const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");

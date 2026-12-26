@@ -98,6 +98,8 @@ test("every feed action uses the supplied area and managers-only mark", async ()
   for (const [action, expected] of Object.entries({
     create_receipt_documents: "convirtió un documento en 3",
     add_part: "agregó una parte a un documento", join_parts: "unió dos partes en un documento", separate_parts: "separó las partes de un documento",
+    invoice_setup_saved: "guardó los datos de facturación", invoice_certificate_saved: "subió el certificado digital", invoice_range_added: "agregó una secuencia de comprobantes",
+    invoice_sent: "envió una factura a la DGII", invoice_accepted: "emitió una factura",
   })) {
     const index = items.findIndex(item => item.action === action);
     assert.ok(index >= 0 && rows[index].textContent.includes(expected), action);

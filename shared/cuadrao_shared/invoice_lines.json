@@ -8,5 +8,6 @@
     "decimals": 2,
     "max_quantity": 1000
   },
-  "itbis_rates": [18, 16]
+  "itbis_rates": [18, 16],
+  "exempt_indicator": 4
 }

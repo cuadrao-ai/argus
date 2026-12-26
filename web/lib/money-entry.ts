@@ -23,6 +23,12 @@ export type MoneyRules = {
   allowNegative: boolean;
   /** Nonnegative range bounds can include zero without permitting negatives. */
   allowZero?: boolean;
+  /** The most digits before the point. Without it only the length guard holds. */
+  wholeDigits?: number;
+  /** The most digits after the point. Without it the currency says it. */
+  decimals?: number;
+  /** A count, not an amount: leaving the field never fills its decimals. */
+  quantity?: boolean;
   /** The device locale writes decimals with a comma, so a typed comma is the decimal point. */
   commaDecimal: boolean;
 };
@@ -66,14 +72,24 @@ const MARKERS: { marker: string; currency: string }[] = [
   { marker: "€", currency: "EUR" },
 ];
 
-export function currencyDigits(currency: string): number {
+/** Keeps each answer. Making a formatter costs more than writing the number, and a screen writes hundreds of numbers. */
+export function remembered<Answer extends NonNullable<unknown>>(ask: (key: string) => Answer): (key: string) => Answer {
+  const answers = new Map<string, Answer>();
+  return (key) => {
+    const answer = answers.get(key) ?? ask(key);
+    answers.set(key, answer);
+    return answer;
+  };
+}
+
+export const currencyDigits = remembered((currency): number => {
   if (!currency) return 2;
   try {
     return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
     return 2;
   }
-}
+});
 
 /** Integer minor units as exact decimal text in `currency`'s own digits: 1500 yen is "1500", 1050 fils is "1.050". A non-integer throws. */
 export function minorToDecimal(minor: bigint | number, currency: string): string {
@@ -163,13 +179,16 @@ function split(logical: string) {
   };
 }
 
-function limitProblem(logical: string, currency: string): MoneyProblem | null {
+const NUMBER = /^-?\d*\.?\d*$/;
+const decimalsOf = ({ decimals, currency }: MoneyRules) => decimals ?? currencyDigits(currency);
+
+function limitProblem(logical: string, rules: MoneyRules): MoneyProblem | null {
+  if (!NUMBER.test(logical)) return { code: "invalid" };
+  const { currency, wholeDigits = MONEY_MAX_INTEGER_DIGITS } = rules;
   const { whole, fraction, hasDot } = split(logical);
-  const digits = currencyDigits(currency);
+  const digits = decimalsOf(rules);
   if ((digits === 0 && hasDot) || fraction.length > digits) return { code: "precision", currency, digits };
-  if (whole.replace(/^0+/, "").length > MONEY_MAX_INTEGER_DIGITS) {
-    return { code: "too_long", digits: MONEY_MAX_INTEGER_DIGITS };
-  }
+  if (whole.replace(/^0+/, "").length > wholeDigits) return { code: "too_long", digits: wholeDigits };
   return null;
 }
 
@@ -205,20 +224,20 @@ export function readMoney(display: string, rules: MoneyRules): MoneyReading {
   if (!logical) return { value: null, problem: null };
   const value = canonical(logical);
   if (value === null) return { value: null, problem: { code: "invalid" } };
-  const problem = limitProblem(logical, rules.currency);
+  const problem = limitProblem(logical, rules);
   if (problem) return { value: null, problem };
   if (!rules.allowNegative && !rules.allowZero && !/[1-9]/.test(value)) return { value: null, problem: { code: "zero" } };
   return { value, problem: null };
 }
 
-/** The blur readback: grouped and padded to the currency's precision. Invalid text stays as typed. */
+/** The blur readback: grouped, and an amount padded to the currency's precision. Invalid text stays as typed. */
 export function formatMoney(display: string, rules: MoneyRules): string {
   const reading = readMoney(display, rules);
   if (reading.value === null) return display;
   const { negative, whole, fraction } = split(reading.value);
-  const digits = currencyDigits(rules.currency);
-  const padded = digits > 0 ? `${whole}.${fraction.padEnd(digits, "0")}` : whole;
-  return group(negative ? `-${padded}` : padded);
+  const decimals = rules.quantity ? fraction : fraction.padEnd(decimalsOf(rules), "0");
+  const text = decimals ? `${whole}.${decimals}` : whole;
+  return group(negative ? `-${text}` : text);
 }
 
 /** Parses a whole pasted, dropped or programmatic string. Never strips characters it does not understand. */
@@ -262,7 +281,7 @@ export function parsePasted(text: string, rules: MoneyRules): { logical: string 
   }
   const logical = sign + ungroup(whole) + (dot === -1 ? "" : `.${fraction}`);
   if (!ungroup(whole) && !fraction) return { problem: { code: "invalid" } };
-  const problem = limitProblem(logical, rules.currency);
+  const problem = limitProblem(logical, rules);
   if (problem) return { problem };
   return { logical: normalize(logical, 0, true).logical };
 }
@@ -295,7 +314,7 @@ export function editMoney(
     }
     const kept = ungroup(display.slice(0, from));
     const next = normalize(kept + ungroup(display.slice(to)), kept.length, false);
-    const problem = limitProblem(next.logical, rules.currency);
+    const problem = limitProblem(next.logical, rules);
     if (problem?.code === "too_long") return { kind: "reject", problem };
     return accept(next.logical, next.caret, problem);
   }
@@ -324,7 +343,7 @@ export function editMoney(
     return { kind: "reject", problem: { code: "invalid" } };
   }
   const next = normalize(before + char + after, before.length + 1, true);
-  const problem = limitProblem(next.logical, rules.currency);
+  const problem = limitProblem(next.logical, rules);
   if (problem) return { kind: "reject", problem };
   return accept(next.logical, next.caret, null);
 }

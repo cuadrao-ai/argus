@@ -26,6 +26,21 @@ describe("column amounts", () => {
   });
 });
 
+describe("a screen full of amounts", () => {
+  test("the signs of a language and the digits of a currency are asked for once", () => {
+    const made: unknown[] = [], own = Intl.NumberFormat;
+    Intl.NumberFormat = new Proxy(own, { construct: (target, given) => { made.push(given[0]); return Reflect.construct(target, given); } });
+    try {
+      for (let amount = 0; amount < 100; amount += 1) formatAmount(`${1000 + amount}.5`, "KWD", "de");
+    } finally {
+      Intl.NumberFormat = own;
+    }
+    expect(made).toEqual(["en", "de"]);
+    expect(formatAmount("1234567.5", "KWD", "de")).toBe("1.234.567,500");
+    expect(formatAmount("1234567.5", "DOP", "es-419")).toBe("1,234,567.50");
+  });
+});
+
 describe("whole units", () => {
   test("an overview total rounds half up from the decimal text to whole units", () => {
     expect(formatMoney("1444210.49", "DOP", "es-419", { decimals: 0 })).toBe("RD$ 1,444,210");

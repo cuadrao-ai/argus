@@ -1,0 +1,99 @@
+/* An invoice on screen. Its own width arranges it, never the width of the screen, because panels of any width show it. */
+.sheet { container-type:inline-size; position:relative; display:flex; flex-direction:column; width:100%; max-width:620px; margin-inline:auto; border:1px solid var(--surface-divider); background:var(--cuadrao-menu-surface); color:var(--segment-text-strong); font-size:15px; line-height:1.45; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.sheet strong { display:block; font-weight:500; }
+.sheet p,.sheet dt,.columns,.what small,.count { font-size:13px; line-height:19px; color:var(--segment-text); }
+.sheet .label,.terms dt { margin-bottom:3px; line-height:18px; }
+.sheet .text { font-size:inherit; line-height:inherit; color:inherit; white-space:pre-wrap; }
+.faint { color:color-mix(in srgb,var(--segment-text) 75%,transparent); }
+
+.seller { display:flex; align-items:flex-start; gap:12px; padding:16px; }
+.seller > div { flex:1; min-width:0; }
+/* The Business is still to come, and its three lines have their room. */
+.seller > [data-bare] { min-height:79px; }
+.seller strong { font-family:var(--font-space-grotesk); font-size:18px; line-height:22px; }
+.seller p,.part > p { white-space:pre-line; }
+.kind,.part { position:relative; padding:16px; border-top:1px solid var(--surface-divider); }
+.kind strong { line-height:21px; }
+.kind p { margin-top:1px; }
+
+.terms { display:grid; grid-template-columns:repeat(2,auto); justify-content:start; gap:12px 32px; }
+.terms dd { white-space:nowrap; }
+
+.columns { display:none; }
+.line { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:16px; padding:8px 0 10px; border-bottom:1px solid var(--surface-divider); }
+/* A narrow sheet reads each line as: the description, how many at what price, the discount. */
+.what { display:contents; }
+.what > span { grid-row:1; }
+.count { grid-area:2 / 1 / auto / -1; }
+.what small { grid-area:3 / 1 / auto / -1; }
+.net { grid-area:1 / 2; }
+.count [data-unknown] { display:none; }
+.what abbr { margin-right:7px; font-weight:600; text-decoration:none; cursor:help; }
+
+.totals { margin-top:13px; }
+.totals > div { display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:16px; padding:5px 0; }
+.totals dt { font-size:inherit; line-height:inherit; }
+.totals dd { margin-left:auto; }
+.totals .total { margin-top:6px; padding-top:12px; border-top:1px solid var(--surface-divider); font-size:19px; font-weight:600; letter-spacing:-.01em; }
+.totals .total dt { color:inherit; }
+.totals .total:first-child { margin-top:0; padding-top:0; border-top:0; }
+.seal { margin-top:20px; }
+.seal p { line-height:20px; }
+/* The picture has its own white margin around the code. On a white sheet the code itself lines up with the text. */
+.seal img { width:96px; height:96px; margin:-6px 0 2px -6px; }
+:global(.dark) .seal img { width:104px; height:104px; margin:0 0 8px; padding:4px; background:#fff; }
+.sheet .powered { margin-top:auto; padding:12px 16px; border-top:1px solid var(--surface-divider); }
+
+.pencil { position:absolute; top:6px; right:6px; display:grid; place-items:center; width:44px; height:44px; color:var(--cuadrao-green); }
+.pencil:hover { background:var(--segment-hover); }
+.pair > .part:has(> .pencil) { padding-right:52px; }
+
+@container (min-width:540px) {
+  .head { display:flex; gap:12px; padding:20px 24px; }
+  .seller { flex:1; min-width:0; padding:0; }
+  .kind { flex:none; padding:0; border-top:0; text-align:right; }
+  .kind strong { font-size:14px; line-height:22px; }
+  .kind p { margin-top:0; }
+  .part,.pair > .part:has(> .pencil) { padding:20px 24px; }
+  .pair { display:grid; grid-template-columns:minmax(0,1fr) minmax(304px,max-content); }
+  .pair > .part + .part { border-left:1px solid var(--surface-divider); }
+  .terms { display:flex; gap:20px; }
+
+  [data-columns] .narrow { display:none; }
+  [data-columns] .lines { display:grid; grid-template-columns:minmax(80px,1fr) repeat(4,auto); column-gap:18px; }
+  [data-columns] :is(.columns,.line) { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; column-gap:normal; border-bottom:1px solid var(--surface-divider); }
+  [data-columns] .columns { padding-bottom:8px; }
+  [data-columns] .line { padding:12px 0; }
+  [data-columns] :is(.columns > :not(:first-child),.count > *,.net) { text-align:right; overflow-wrap:normal; }
+  [data-columns] :is(.what,.what small,[data-unknown]) { display:block; }
+  [data-columns] .count { display:contents; font-size:inherit; line-height:inherit; color:inherit; }
+  [data-columns] .net { grid-area:auto; }
+
+  .sum { display:grid; grid-template-columns:minmax(0,1fr) 270px; align-items:end; gap:18px; }
+  .totals { grid-area:1 / 2; }
+  .seal { grid-area:1 / 1; margin-top:18px; }
+  .sheet .powered { padding:14px 24px; }
+
+  .pencil { top:14px; right:-19px; width:38px; height:38px; border:1px solid rgb(125 138 132 / .6); background:var(--cuadrao-menu-surface); }
+  .pencil::after { content:""; position:absolute; inset:-4px; }
+  .pencil:hover { background:linear-gradient(var(--segment-hover),var(--segment-hover)),var(--cuadrao-menu-surface); }
+  .pair > .part:first-child .pencil { right:auto; left:-19px; }
+  :global(.dark) .pencil { border-color:rgb(255 255 255 / .2); }
+}
+@container (min-width:580px) {
+  .head { padding:24px 28px; }
+  .part,.pair > .part:has(> .pencil) { padding:20px 28px; }
+  .pair { grid-template-columns:minmax(0,1fr) minmax(348px,max-content); }
+  .sheet .powered { padding:14px 28px; }
+}
+
+@media (min-width:64rem) {
+  .sheet[data-active]::after,.part[data-active]::after {
+    content:""; position:absolute; inset:5px; border:2px solid var(--cuadrao-green); border-radius:var(--radius-item); pointer-events:none;
+    mask:linear-gradient(#000 0 0) top left,linear-gradient(#000 0 0) top right,linear-gradient(#000 0 0) bottom left,linear-gradient(#000 0 0) bottom right;
+    mask-size:14px 14px; mask-repeat:no-repeat;
+    animation:squeeze 240ms ease-in-out 3 both;
+  }
+}
+@keyframes squeeze { 0%,100% { transform:scale(1); } 50% { transform:scale(.99); } }
+@media (prefers-reduced-motion:reduce) { .sheet[data-active]::after,.part[data-active]::after { animation:none; } }

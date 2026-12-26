@@ -68,30 +68,36 @@ type FrameProps = {
   success?: string;
   /** Candidate messages reserve their wrapped height without entering the accessibility tree. */
   reserveMessages?: readonly string[];
+  /** The class of a line that stands beside the field's own block instead of inside it, so a narrow field in a row can use the whole width. */
+  noteApart?: string;
 };
 
 /** The label above, the control, and one reserved line under it that holds the hint or the error. */
-function FieldFrame({ id, label, hint, error, success, reserveMessages, children, coach, alertOnError }: FrameProps & { children: ReactNode; coach?: ReactNode; alertOnError?: boolean }) {
+function FieldFrame({ id, label, hint, error, success, reserveMessages, noteApart, children, coach, alertOnError }: FrameProps & { children: ReactNode; coach?: ReactNode; alertOnError?: boolean }) {
   const alert = Boolean(error && alertOnError);
+  const note = reserveMessages?.length === 0 && !hint && !error && !success ? null : <div className={noteApart ? `grid ${noteApart}` : "grid"}>
+    {reserveMessages?.map((message) => (
+      <p key={message} aria-hidden="true" className={`${fieldNoteClass} invisible col-start-1 row-start-1`}>
+        <span className="h-4 w-4 shrink-0" />{message}
+      </p>
+    ))}
+    <p id={noteId(id)} role={alert ? "alert" : undefined} aria-live={alert ? undefined : "polite"} className={`${fieldNoteClass} col-start-1 row-start-1 ${error ? fieldNoteTone.error : success ? fieldNoteTone.success : fieldNoteTone.hint}`}>
+      {error ? <AlertCircle className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" /> : null}
+      {error || success || hint}
+    </p>
+  </div>;
   return (
-    <div>
-      <label htmlFor={id} className={fieldLabelClass}>
-        {label}
-      </label>
-      {children}
-      {coach}
-      {reserveMessages?.length === 0 && !hint && !error && !success ? null : <div className="grid">
-        {reserveMessages?.map((message) => (
-          <p key={message} aria-hidden="true" className={`${fieldNoteClass} invisible col-start-1 row-start-1`}>
-            <span className="h-4 w-4 shrink-0" />{message}
-          </p>
-        ))}
-        <p id={noteId(id)} role={alert ? "alert" : undefined} aria-live={alert ? undefined : "polite"} className={`${fieldNoteClass} col-start-1 row-start-1 ${error ? fieldNoteTone.error : success ? fieldNoteTone.success : fieldNoteTone.hint}`}>
-          {error ? <AlertCircle className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" /> : null}
-          {error || success || hint}
-        </p>
-      </div>}
-    </div>
+    <>
+      <div>
+        <label htmlFor={id} className={fieldLabelClass}>
+          {label}
+        </label>
+        {children}
+        {coach}
+        {noteApart ? null : note}
+      </div>
+      {noteApart ? note : null}
+    </>
   );
 }
 
@@ -107,21 +113,24 @@ function controlProps(id: string, hint: ReactNode, error: string | null | undefi
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "type" | "className"> & {
   ref?: Ref<HTMLInputElement>;
+  /** Two or three characters before the value, such as a currency. */
+  inputPrefix?: string;
   inputSuffix?: string;
   /** Never "number": a code or a postal code is not a quantity, so it stays text with inputMode="numeric". */
   type?: "text" | "email" | "tel" | "url" | "search";
 };
 
 /** A text field. Codes and numbers that are not quantities pass inputMode="numeric" and stay text. */
-export function FormField({ id, label, hint, error, success, reserveMessages, inputSuffix, alertOnError, ...input }: FrameProps & InputProps & { alertOnError?: boolean }) {
+export function FormField({ id, label, hint, error, success, reserveMessages, noteApart, inputPrefix, inputSuffix, alertOnError, ...input }: FrameProps & InputProps & { alertOnError?: boolean }) {
   const control = controlProps(id, success || hint, error);
-  const describedBy = [inputSuffix ? `${id}-suffix` : null, control["aria-describedby"]].filter(Boolean).join(" ") || undefined;
+  const describedBy = [inputPrefix ? `${id}-prefix` : null, inputSuffix ? `${id}-suffix` : null, control["aria-describedby"]].filter(Boolean).join(" ") || undefined;
   // One tree with or without the suffix: a suffix that appears while the person types never remounts the field.
   return (
-    <FieldFrame id={id} label={label} hint={hint} error={error} success={success} reserveMessages={reserveMessages} alertOnError={alertOnError}>
+    <FieldFrame id={id} label={label} hint={hint} error={error} success={success} reserveMessages={reserveMessages} noteApart={noteApart} alertOnError={alertOnError}>
       <div data-input-suffix={inputSuffix ? true : undefined} aria-invalid={inputSuffix && error ? true : undefined} className={inputSuffix ? `${fieldClass} flex flex-wrap items-center focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--cuadrao-green)]` : undefined} style={inputSuffix ? {height:"auto",padding:0} : undefined}>
         <div className={inputSuffix ? "relative min-w-0" : "relative"} style={inputSuffix ? {flex:"1 1 10rem"} : undefined}>
-          <input type="text" {...input} {...control} aria-describedby={describedBy} className={`${fieldClass}${success && !error ? " pr-11" : ""}`} style={inputSuffix ? {marginTop:0,borderWidth:0,outline:"none",boxShadow:"none",background:"transparent"} : undefined} />
+          {inputPrefix ? <span id={`${id}-prefix`} className="pointer-events-none absolute left-3 top-2 flex h-12 items-center text-[16px] text-[#56635e] dark:text-white/65">{inputPrefix}</span> : null}
+          <input type="text" {...input} {...control} aria-describedby={describedBy} className={`${fieldClass}${inputPrefix ? " pl-12" : ""}${success && !error ? " pr-11" : ""}`} style={inputSuffix ? {marginTop:0,borderWidth:0,outline:"none",boxShadow:"none",background:"transparent"} : undefined} />
           {success && !error ? <Check aria-hidden="true" className="pointer-events-none absolute bottom-3 right-3 h-5 w-5 text-[#2f5a49] dark:text-[#8fcbb0]" /> : null}
         </div>
         {inputSuffix ? <span id={`${id}-suffix`} className="max-w-full break-all px-3 py-3 text-[14px] text-[#56635e] dark:text-white/65">{inputSuffix}</span> : null}
@@ -160,7 +169,7 @@ export function PasswordVisibilityToggle({ controls, shown, onToggle, hideIcon }
  * a meter in plain words and a checklist that ticks live. Coaching is never an
  * error; errors still wait for the person to leave the field or submit.
  */
-export function PasswordField({ id, label, hint, error, success, reserveMessages, advice, coaching = "always", hideIcon, ...input }: FrameProps & PasswordProps) {
+export function PasswordField({ id, label, hint, error, success, reserveMessages, advice, coaching = "always", hideIcon, ...input }: Omit<FrameProps, "noteApart"> & PasswordProps) {
   const [shown, setShown] = useState(false);
   const passwordInput = useRef<HTMLInputElement>(null);
   const [engaged, setEngaged] = useState(false);

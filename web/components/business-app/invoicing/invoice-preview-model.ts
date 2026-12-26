@@ -1,12 +1,17 @@
 import emailAddress from "@cuadrao/shared/email-address.json";
+import lines from "@cuadrao/shared/invoice-lines.json";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
+import { recordsCurrencySchema, type RecordsCurrency } from "@/lib/business-reports-api";
 import { emailAddressValid } from "@/lib/email-address";
-import { customerErrors } from "./customer-validation";
+import { customerErrors, customerPath } from "./customer-validation";
 
-export type InvoiceCurrency = "DOP" | "USD" | "EUR";
-export type InvoiceCustomer = { id: string; name: string; email: string; address: string; taxId: string };
-export type InvoiceItem = { id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"] };
+export type InvoiceCurrency = RecordsCurrency;
+/** The id of a customer that is only in its invoice: Clientes has no copy. */
+export const ONLY_IN_INVOICE = "inline-customer";
+export type InvoiceCustomer = { id: string; name: string; email: string; phone: string; address: string; taxId: string };
+export type InvoiceItem = { id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"]; unit?: number };
 export type InvoiceEmailDraft = { to: string; cc: string; message: string };
 export type InvoicePayment = { id: string; amount: number; currency: InvoiceCurrency; date: string; method: "transfer" | "cash" | "other"; reference: string };
 export type InvoiceCorrectionKind = "full_cancellation" | "partial_credit" | "debit_adjustment";
@@ -16,7 +21,7 @@ export type InvoiceCorrection = {
 };
 export type InvoiceFiscalStatus = "not_submitted" | "processing" | "accepted" | "accepted_observations" | "rejected" | "failed" | "uncertain";
 export type InvoicePreview = {
-  fiscalInput?: Pick<InvoiceDraft, "payment_type" | "income_type" | "tax_inclusion">;
+  fiscalInput: Pick<InvoiceDraft, "payment_type" | "income_type" | "tax_inclusion">;
   documentType: "E31" | "E32";
   fiscal: { status: InvoiceFiscalStatus; documentNumber?: string };
   id: string; reference: string; customer: InvoiceCustomer; currency: InvoiceCurrency;
@@ -29,18 +34,59 @@ export type InvoicePreview = {
   corrections: InvoiceCorrection[];
 };
 export type InvoiceFilter = "all" | "draft" | "outstanding" | "overdue" | "paid" | "void";
-export const CURRENCIES: readonly InvoiceCurrency[] = ["DOP", "USD", "EUR"];
+export const CURRENCIES = recordsCurrencySchema.options;
 
+const { whole_digits, decimals, max_quantity } = lines.numbers;
+const NUMBER = new RegExp(`^(\\d{1,${whole_digits}})(?:[.,](\\d{1,${decimals}}))?$`);
 // Exact hundredths, bounded before multiplication; never parse a money input with float arithmetic.
 export function hundredths(text: string): number | null {
-  const match = /^(\d{1,7})(?:[.,](\d{1,2}))?$/.exec(text.trim());
-  return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
+  const match = NUMBER.exec(text.trim());
+  return match ? Number(match[1] + (match[2] ?? "").padEnd(decimals, "0")) : null;
+}
+const quantityFits = (quantity: number | null): quantity is number => quantity !== null && quantity > 0 && quantity <= max_quantity * 100;
+const timesPrice = (quantity: number, price: number) => Number((BigInt(quantity) * BigInt(price) + BigInt(50)) / BigInt(100));
+
+const RATES = lines.itbis_rates.map(String);
+/** What the ITBIS buttons of a line offer, in their order. A new line starts with the first. */
+export const TAX_CHOICES: readonly string[] = [...RATES, "exempt"];
+/** The ITBIS of a line: a rate, or `exempt`. «0» is only in old drafts. Null when it holds none that an invoice can have. */
+export function taxChoice({ tax, taxTreatment }: Pick<InvoiceItem, "tax" | "taxTreatment">): string | null {
+  const rate = hundredths(tax);
+  if (taxTreatment === "exempt") return rate === 0 ? "exempt" : null;
+  return taxTreatment === "taxable" ? [...RATES, "0"].find(known => hundredths(known) === rate) ?? null : null;
+}
+export const withTax = (choice: string): Pick<InvoiceItem, "tax" | "taxTreatment"> => choice === "exempt" ? { tax: "0", taxTreatment: "exempt" } : { tax: choice, taxTreatment: "taxable" };
+export type LineKind = NonNullable<InvoiceItem["classification"]>;
+export const LINE_KINDS: readonly LineKind[] = ["goods", "services"];
+/** An empty line. It takes the kind and the ITBIS of the line before it. */
+export function newLine(id: string, classification: LineKind | null = null, tax: string | null = null): InvoiceItem {
+  return { id, description: "", quantity: "1", price: "", ...withTax(tax !== null && TAX_CHOICES.includes(tax) ? tax : TAX_CHOICES[0]), discount: "", classification };
+}
+/** The name that the server gives to a field of a line, and the line and the field of such a name. */
+export const linePath = (id: string, field: string) => `items.${id}.${field}`;
+export const lineField = (path: string): [id: string, field: string] | null => { const [, id, field] = /^items\.(.+)\.([a-z_]+)$/.exec(path) ?? []; return field ? [id, field] : null; };
+/** What a person fills in a line, in the order of the screen. */
+export const LINE_FIELDS = ["description", "quantity", "price", "classification", "tax_treatment", "discount"] as const;
+export type LineField = typeof LINE_FIELDS[number];
+/** What is missing or wrong in a line, with the server's own reasons. */
+export function lineErrors(item: InvoiceItem): Partial<Record<LineField, string>> {
+  const errors: Partial<Record<LineField, string>> = {};
+  const quantity = hundredths(item.quantity), price = hundredths(item.price), discount = hundredths(item.discount?.trim() || "0");
+  if (!item.description.trim()) errors.description = "required";
+  if (!quantityFits(quantity)) errors.quantity = "quantity";
+  if (!item.price.trim()) errors.price = "required";
+  else if (!price) errors.price = price === 0 ? "zero" : "decimal";
+  if (!item.classification) errors.classification = "required";
+  if (taxChoice(item) === null) errors.tax_treatment = "required";
+  if (discount === null) errors.discount = "decimal";
+  else if (quantityFits(quantity) && price && discount > timesPrice(quantity, price)) errors.discount = "amount";
+  return errors;
 }
 export function invoiceLineAmounts(item: InvoiceItem) {
   const qty = hundredths(item.quantity), price = hundredths(item.price), rate = hundredths(item.tax);
   const discount = hundredths(item.discount?.trim() || "0");
-  if (qty === null || price === null || rate === null || discount === null || qty <= 0 || qty > 100000 || rate > 10000) return null;
-  const subtotal = Number((BigInt(qty) * BigInt(price) + BigInt(50)) / BigInt(100));
+  if (!quantityFits(qty) || price === null || rate === null || discount === null || rate > 10000) return null;
+  const subtotal = timesPrice(qty, price);
   if (discount > subtotal) return null;
   const tax = Number((BigInt(subtotal - discount) * BigInt(rate) + BigInt(5000)) / BigInt(10000));
   return { subtotal, discount, tax, total: subtotal - discount + tax };
@@ -69,7 +115,7 @@ export function invoiceEmailErrors(email: InvoiceEmailDraft): Partial<Record<key
   if (!emailAddressValid(email.to)) errors.to = "email";
   const cc = email.cc.trim() ? email.cc.split(/[,;]/).map(value => value.trim()) : [];
   if (cc.length > CC_ADDRESSES || cc.some(value => !emailAddressValid(value))) errors.cc = "email_cc";
-  if (email.message.length > 500) errors.message = "email_message";
+  if (email.message.length > limits.invoice.message) errors.message = "email_message";
   return errors;
 }
 export function validIsoDate(value: string) {
@@ -80,26 +126,31 @@ export function validIsoDate(value: string) {
 export function validDraft(invoice: InvoicePreview) {
   return Object.keys(invoiceDraftErrors(invoice)).length === 0;
 }
-export function invoiceDraftErrors(invoice: InvoicePreview): Record<string, string> {
-  const errors = customerErrors(invoice.customer, invoice.documentType === "E31");
-  if (!invoice.customer.id.trim()) errors.id = "customer";
-  if (!validIsoDate(invoice.issuedOn)) errors.issuedOn = "date";
-  if (!validIsoDate(invoice.dueOn)) errors.dueOn = "date";
-  else if (validIsoDate(invoice.issuedOn) && invoice.dueOn < invoice.issuedOn) errors.dueOn = "due_date";
-  for (const item of invoice.items) {
-    if (!item.description.trim()) errors[`${item.id}-description`] = "required";
-    const quantity = hundredths(item.quantity), price = hundredths(item.price), tax = hundredths(item.tax);
-    if (quantity === null || quantity <= 0 || quantity > 100000) errors[`${item.id}-quantity`] = "quantity";
-    if (price === null) errors[`${item.id}-price`] = "price";
-    const discount = hundredths(item.discount?.trim() || "0");
-    const base = quantity !== null && price !== null ? Number((BigInt(quantity) * BigInt(price) + BigInt(50)) / BigInt(100)) : null;
-    if (discount === null || base !== null && discount > base) errors[`${item.id}-discount`] = "discount";
-    if (tax === null || tax > 10000) errors[`${item.id}-tax`] = "tax";
-  }
-  if (invoice.items.length === 0 || invoice.items.length > 50) errors.items = "items";
-  else if (invoiceAmounts(invoice)?.total === 0) errors[`${invoice.items[0].id}-price`] = "total";
+/** What is missing or wrong in step 3, with the server's own names and reasons. Only a credit has a due date to answer. */
+export function termsErrors({ issuedOn, dueOn, fiscalInput: { payment_type, income_type, tax_inclusion } }: Pick<InvoicePreview, "issuedOn" | "dueOn" | "fiscalInput">): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!payment_type) errors.payment_type = "required";
+  else if (payment_type === "free") errors.payment_type = "unsupported_payment_type";
+  if (payment_type === "credit" && !validIsoDate(dueOn)) errors.due_on = "date";
+  else if (payment_type === "credit" && dueOn < issuedOn) errors.due_on = "due_date";
+  if (tax_inclusion !== "excluded") errors.tax_inclusion = tax_inclusion ? "excluded_required" : "required";
+  if (!validIsoDate(issuedOn)) errors.issued_on = "date";
+  if (!income_type) errors.income_type = "required";
   return errors;
 }
+/** What is missing or wrong in an invoice, by the name that the server gives to each field. */
+export function invoiceDraftErrors(invoice: InvoicePreview): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const [key, reason] of Object.entries(customerErrors(invoice.customer, invoice.documentType === "E31"))) errors[customerPath(key)] = reason;
+  Object.assign(errors, termsErrors(invoice));
+  for (const item of invoice.items) for (const [field, reason] of Object.entries(lineErrors(item))) errors[linePath(item.id, field)] = reason;
+  if (invoice.items.length === 0 || invoice.items.length > limits.invoice.lines) errors.items = "required";
+  else if (invoiceAmounts(invoice)?.total === 0) errors.items = "total";
+  return errors;
+}
+const inOrder = (_key: string, value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value;
+/** Two copies of an invoice are the same when their keys are: the unit that a service keeps for later is not part of it. */
+export const invoiceKey = (invoice: InvoicePreview) => JSON.stringify({ ...invoice, items: invoice.items.map(item => item.classification === "goods" ? item : { ...item, unit: undefined }) }, inOrder);
 export function correctionStatus(correction: InvoiceCorrection) {
   return correction.attempts[correction.attempts.length - 1].status;
 }
@@ -187,11 +238,11 @@ export function invoiceReducer(invoices: InvoicePreview[], action: InvoiceComman
   });
 }
 export function newInvoice(id: string, reference: string): InvoicePreview {
-  return { documentType: "E32", fiscal: { status: "not_submitted" }, id, reference, customer: { id: "", name: "", email: "", address: "", taxId: "" }, currency: "DOP", issuedOn: businessDay(), dueOn: businessDay(), items: [{ id: `${id}-1`, description: "", quantity: "1", price: "", tax: "0" }], terms: "", notes: "", instructions: "", issuance: "draft", delivery: "not_sent", payments: [], corrections: [] };
+  return { documentType: "E32", fiscalInput: { payment_type: "cash", income_type: 1, tax_inclusion: "excluded" }, fiscal: { status: "not_submitted" }, id, reference, customer: { id: "", name: "", email: "", phone: "", address: "", taxId: "" }, currency: "DOP", issuedOn: businessDay(), dueOn: businessDay(), items: [newLine(`${id}-1`)], terms: "", notes: "", instructions: "", issuance: "draft", delivery: "not_sent", payments: [], corrections: [] };
 }
 export function invoiceFixtures(): InvoicePreview[] {
   const day = (offset: number) => { const d = new Date(`${businessDay()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };
-  const make = (id: string, name: string, price: string, issuance: InvoicePreview["issuance"], dueOffset: number): InvoicePreview => ({ ...newInvoice(id, `M-${id}`), customer: { id: `customer-${id}`, name, email: `cliente${id}@example.test`, address: "", taxId: "" }, issuedOn: day(-14), dueOn: day(dueOffset), items: [{ id: `${id}-1`, description: "", quantity: "1", price, tax: "0" }], issuance, fiscal: { status: issuance === "issued" ? "accepted" : issuance === "uncertain" ? "uncertain" : "not_submitted" } });
+  const make = (id: string, name: string, price: string, issuance: InvoicePreview["issuance"], dueOffset: number): InvoicePreview => ({ ...newInvoice(id, `M-${id}`), customer: { id: `customer-${id}`, name, email: `cliente${id}@example.test`, phone: "", address: "", taxId: "" }, fiscalInput: { payment_type: "credit", income_type: 1, tax_inclusion: "excluded" }, issuedOn: day(-14), dueOn: day(dueOffset), items: [{ ...newLine(`${id}-1`, "services", "exempt"), price }], issuance, fiscal: { status: issuance === "issued" ? "accepted" : issuance === "uncertain" ? "uncertain" : "not_submitted" } });
   return [make("001", "Taller Brisa", "100.00", "draft", 7), make("002", "Colmado Aurora", "2400.00", "issued", -4), { ...make("003", "Estudio Palma", "800.00", "issued", 7), delivery: "failed" }, make("004", "Café Horizonte", "125.00", "uncertain", 7)];
 }
 
