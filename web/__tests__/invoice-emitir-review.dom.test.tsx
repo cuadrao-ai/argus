@@ -11,7 +11,7 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   const start = page.calls.length;
   await page.openRow(); await page.click("Revisar");
   assert.equal(page.heading(), "Tu factura está lista");
-  for (const text of [LINE.help, "Tipo de comprobante", "E32 · Consumo", "Forma de pago fiscal", "Contado", "Tipo de ingreso", "01 · Ingresos por operaciones (no financieros)"]) assert.ok(page.has(text), `Revisar shows «${text}»`);
+  for (const text of [LINE.help, "Tipo de comprobante", "E32 · Consumo", "Forma de pago fiscal", "Al contado", "Tipo de ingreso", "01 · Ingresos por operaciones (no financieros)"]) assert.ok(page.has(text), `Revisar shows «${text}»`);
   for (const text of ["Comercial Sintética SRL", "RNC: 1-31-00000-1", "1 × 1,500.00", "RD$ 1,500.00", "RD$ 270.00", "RD$ 1,770.00"]) assert.ok(page.documentText().includes(text), `the document shows the server's «${text}»`);
   assert.deepEqual(page.green(), ["Emitir factura"], "one green button");
   await page.pass(0.6);

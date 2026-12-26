@@ -58,7 +58,7 @@ test("a new invoice starts with the choices that can go out, and a Lector gets n
   const page = await mount({ record: null });
   await page.click("Crear factura");
   for (const step of ["items", "terms"]) { await page.click("Siguiente"); if (step === "items") { assert.equal(document.querySelectorAll('[data-testid="invoice-editor"] fieldset[data-expanded="true"]').length, 1, "the first line is open"); assert.equal(document.querySelector<HTMLInputElement>('input[aria-label="Cantidad 1"]')?.value, "1"); } }
-  for (const text of ["Contado", "01 · Ingresos por operaciones (no financieros)", "ITBIS no incluido"]) assert.equal(page.buttons(text).length, 1, `Condiciones starts with «${text}»`);
+  for (const text of ["Al contado", "01 · Ingresos por operaciones (no financieros)", "ITBIS no incluido"]) assert.equal(page.buttons(text).length, 1, `Condiciones starts with «${text}»`);
   assert.deepEqual([...document.querySelectorAll<HTMLInputElement>("#invoice-issuedOn, #invoice-dueOn")].map(input => input.value), ["31 Oct 2026", "31 Oct 2026"]);
   await unmount();
   const reader = await mount({ record: null, permissions: READER });
