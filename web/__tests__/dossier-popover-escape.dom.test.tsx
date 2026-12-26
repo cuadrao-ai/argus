@@ -8,8 +8,9 @@ beforeAll(() => {
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-for (const kind of ["more", "popover"] as const) {
-  test(`${kind}: first Escape closes only the open control; second closes the record panel`, async () => {
+for (const [kind, width] of [["more", 1440], ["popover", 1440], ["more", 390], ["popover", 390]] as const) {
+  test(`${kind} at ${width}px: first Escape closes only the open control; second closes the record panel`, async () => {
+    window.happyDOM.setInnerWidth(width);
     const { act, useRef, useState } = await import("react");
     const { createRoot } = await import("react-dom/client");
     const { I18nextProvider } = await import("react-i18next");
