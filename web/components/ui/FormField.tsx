@@ -107,21 +107,24 @@ function controlProps(id: string, hint: ReactNode, error: string | null | undefi
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "type" | "className"> & {
   ref?: Ref<HTMLInputElement>;
+  /** Two or three characters before the value, such as a currency. */
+  inputPrefix?: string;
   inputSuffix?: string;
   /** Never "number": a code or a postal code is not a quantity, so it stays text with inputMode="numeric". */
   type?: "text" | "email" | "tel" | "url" | "search";
 };
 
 /** A text field. Codes and numbers that are not quantities pass inputMode="numeric" and stay text. */
-export function FormField({ id, label, hint, error, success, reserveMessages, inputSuffix, alertOnError, ...input }: FrameProps & InputProps & { alertOnError?: boolean }) {
+export function FormField({ id, label, hint, error, success, reserveMessages, inputPrefix, inputSuffix, alertOnError, ...input }: FrameProps & InputProps & { alertOnError?: boolean }) {
   const control = controlProps(id, success || hint, error);
-  const describedBy = [inputSuffix ? `${id}-suffix` : null, control["aria-describedby"]].filter(Boolean).join(" ") || undefined;
+  const describedBy = [inputPrefix ? `${id}-prefix` : null, inputSuffix ? `${id}-suffix` : null, control["aria-describedby"]].filter(Boolean).join(" ") || undefined;
   // One tree with or without the suffix: a suffix that appears while the person types never remounts the field.
   return (
     <FieldFrame id={id} label={label} hint={hint} error={error} success={success} reserveMessages={reserveMessages} alertOnError={alertOnError}>
       <div data-input-suffix={inputSuffix ? true : undefined} aria-invalid={inputSuffix && error ? true : undefined} className={inputSuffix ? `${fieldClass} flex flex-wrap items-center focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--cuadrao-green)]` : undefined} style={inputSuffix ? {height:"auto",padding:0} : undefined}>
         <div className={inputSuffix ? "relative min-w-0" : "relative"} style={inputSuffix ? {flex:"1 1 10rem"} : undefined}>
-          <input type="text" {...input} {...control} aria-describedby={describedBy} className={`${fieldClass}${success && !error ? " pr-11" : ""}`} style={inputSuffix ? {marginTop:0,borderWidth:0,outline:"none",boxShadow:"none",background:"transparent"} : undefined} />
+          {inputPrefix ? <span id={`${id}-prefix`} className="pointer-events-none absolute left-3 top-2 flex h-12 items-center text-[16px] text-[#56635e] dark:text-white/65">{inputPrefix}</span> : null}
+          <input type="text" {...input} {...control} aria-describedby={describedBy} className={`${fieldClass}${inputPrefix ? " pl-12" : ""}${success && !error ? " pr-11" : ""}`} style={inputSuffix ? {marginTop:0,borderWidth:0,outline:"none",boxShadow:"none",background:"transparent"} : undefined} />
           {success && !error ? <Check aria-hidden="true" className="pointer-events-none absolute bottom-3 right-3 h-5 w-5 text-[#2f5a49] dark:text-[#8fcbb0]" /> : null}
         </div>
         {inputSuffix ? <span id={`${id}-suffix`} className="max-w-full break-all px-3 py-3 text-[14px] text-[#56635e] dark:text-white/65">{inputSuffix}</span> : null}

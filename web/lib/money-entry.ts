@@ -25,6 +25,8 @@ export type MoneyRules = {
   allowZero?: boolean;
   /** The most digits before the point. Without it only the length guard holds. */
   wholeDigits?: number;
+  /** The most digits after the point. Without it the currency says it. */
+  decimals?: number;
   /** A count, not an amount: leaving the field never fills its decimals. */
   quantity?: boolean;
   /** The device locale writes decimals with a comma, so a typed comma is the decimal point. */
@@ -168,11 +170,13 @@ function split(logical: string) {
 }
 
 const NUMBER = /^-?\d*\.?\d*$/;
+const decimalsOf = ({ decimals, currency }: MoneyRules) => decimals ?? currencyDigits(currency);
 
-function limitProblem(logical: string, { currency, wholeDigits = MONEY_MAX_INTEGER_DIGITS }: MoneyRules): MoneyProblem | null {
+function limitProblem(logical: string, rules: MoneyRules): MoneyProblem | null {
   if (!NUMBER.test(logical)) return { code: "invalid" };
+  const { currency, wholeDigits = MONEY_MAX_INTEGER_DIGITS } = rules;
   const { whole, fraction, hasDot } = split(logical);
-  const digits = currencyDigits(currency);
+  const digits = decimalsOf(rules);
   if ((digits === 0 && hasDot) || fraction.length > digits) return { code: "precision", currency, digits };
   if (whole.replace(/^0+/, "").length > wholeDigits) return { code: "too_long", digits: wholeDigits };
   return null;
@@ -221,7 +225,7 @@ export function formatMoney(display: string, rules: MoneyRules): string {
   const reading = readMoney(display, rules);
   if (reading.value === null) return display;
   const { negative, whole, fraction } = split(reading.value);
-  const decimals = rules.quantity ? fraction : fraction.padEnd(currencyDigits(rules.currency), "0");
+  const decimals = rules.quantity ? fraction : fraction.padEnd(decimalsOf(rules), "0");
   const text = decimals ? `${whole}.${decimals}` : whole;
   return group(negative ? `-${text}` : text);
 }

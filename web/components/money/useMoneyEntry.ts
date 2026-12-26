@@ -140,5 +140,13 @@ export function useMoneyEntry({ value, onValueChange, ...limits }: MoneyEntry) {
     if (formatted !== text) commit(formatted, null, null);
   };
 
-  return { field: { ref: inputRef, value: text, onChange, onBlur }, problem, currencyNote };
+  return {
+    field: { ref: inputRef, value: text, onChange, onBlur },
+    problem,
+    currencyNote,
+    /** Whether the field holds a number it can take. */
+    holdsNumber: readMoney(text, rules).value !== null,
+    /** Takes away the message about the last key that did not land. */
+    dismiss: () => setProblem(null),
+  };
 }

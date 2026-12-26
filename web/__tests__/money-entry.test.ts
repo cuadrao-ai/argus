@@ -72,6 +72,11 @@ describe("a field with a limit of its own", () => {
     expect(displayForValue("1.5", QUANTITY)).toBe("1.5");
   });
 
+  test("a field that brings its own decimals keeps them, whatever the currency says", () => {
+    expect(typeKeys("4.12", { ...QUANTITY, decimals: 1 })).toEqual({ display: "4.1", caret: 3, problem: "precision" });
+    expect(formatMoney("450", { ...PRICE, decimals: 3 })).toBe("450.000");
+  });
+
   test("a text that is not a number shows as it is, is never a value, and only gets shorter", () => {
     expect(displayForValue("12 mil", PRICE)).toBe("12 mil");
     expect(readMoney("12 mil", PRICE)).toEqual({ value: null, problem: { code: "invalid" } });
