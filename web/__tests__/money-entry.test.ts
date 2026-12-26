@@ -3,6 +3,7 @@ import {
   currencyChange,
   currencyDigits,
   currencySymbol,
+  displayForValue,
   displayIndex,
   editMoney,
   fallbackEdit,
@@ -51,6 +52,33 @@ function typeKeys(keys: string, rules: MoneyRules, start = "") {
   }
   return { display, caret, problem };
 }
+
+describe("a field with a limit of its own", () => {
+  const PRICE: MoneyRules = { ...DOP, allowZero: true, wholeDigits: 7 };
+  const QUANTITY: MoneyRules = { currency: "", allowNegative: false, allowZero: true, commaDecimal: false, wholeDigits: 4, quantity: true };
+
+  test("a digit past the limit never lands, typed, pasted or joined by a deleted point", () => {
+    expect(typeKeys("12345678", PRICE)).toEqual({ display: "1,234,567", caret: 9, problem: "too_long" });
+    expect(typeKeys("12345", QUANTITY)).toEqual({ display: "1,234", caret: 5, problem: "too_long" });
+    expect(editMoney("", 0, 0, { type: "insert", text: "12345678" }, PRICE)).toEqual({ kind: "reject", problem: { code: "too_long", digits: 7 } });
+    expect(editMoney("123,456.78", 8, 8, { type: "delete", direction: "backward" }, PRICE)).toEqual({ kind: "reject", problem: { code: "too_long", digits: 7 } });
+    expect(typeKeys("4.123", QUANTITY)).toEqual({ display: "4.12", caret: 4, problem: "precision" });
+  });
+
+  test("leaving a quantity keeps it as typed, and leaving an amount gives it its cents", () => {
+    expect(["4", "1.5", "1.", "1000"].map((text) => formatMoney(text, QUANTITY))).toEqual(["4", "1.5", "1", "1,000"]);
+    expect(["450", "1,250.5", "0"].map((text) => formatMoney(text, PRICE))).toEqual(["450.00", "1,250.50", "0.00"]);
+    expect(displayForValue("1250.5", PRICE)).toBe("1,250.50");
+    expect(displayForValue("1.5", QUANTITY)).toBe("1.5");
+  });
+
+  test("a text that is not a number shows as it is, is never a value, and only gets shorter", () => {
+    expect(displayForValue("12 mil", PRICE)).toBe("12 mil");
+    expect(readMoney("12 mil", PRICE)).toEqual({ value: null, problem: { code: "invalid" } });
+    expect(editMoney("12 mil", 6, 6, { type: "insert", text: "5" }, PRICE)).toEqual({ kind: "reject", problem: { code: "invalid" } });
+    expect(editMoney("12 mil", 2, 6, { type: "delete", direction: "backward" }, PRICE)).toEqual({ kind: "accept", display: "12", caret: 2, problem: null });
+  });
+});
 
 describe("currency facts", () => {
   test("precision comes from the currency", () => {
