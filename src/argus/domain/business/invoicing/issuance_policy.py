@@ -27,6 +27,8 @@ STAGES: dict[SendState, Stage] = {
     "rejected": "rejected",
     "not_sent": "draft",
 }
+#: The stages that wait for a person, and that the list also shows as one.
+TO_RESOLVE: frozenset[Stage] = frozenset({"rejected", "uncertain"})
 
 #: The one refusal that is worth sending the same bytes again at once.
 TEMPORARY_REFUSAL = "temporary_authority_error"

@@ -3717,8 +3717,8 @@ Only an Owner can submit the existing fiscal operation.
 | `PUT /business/customers/{customer_id}` | `{data,archived,expected_version}` plus `Idempotency-Key` | Versioned customer, including archive/restore |
 | `GET /business/invoices` | `page`, `page_size`, `search`, `currency`, `stage`, `date_from`, `date_to`, `sort` | Rows, matching total, period stage counts, per-currency billed sums, query version and `issuance_available` |
 | `POST /business/invoices` | `{data}` plus `Idempotency-Key` | 201 saved incomplete draft and immutable revision |
-| `POST /business/invoices/amounts` | `{items,tax_inclusion}` of a draft | `{amounts,line_amounts}` of a draft that is not saved. Prepare permission; it writes nothing |
-| `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, `stage`, exact totals, `line_amounts`, field errors and optional operation |
+| `POST /business/invoices/amounts` | `{items,tax_inclusion}` of a draft | `{amounts,line_amounts,taxable,exempt,tax_buckets}` of a draft that is not saved. Prepare permission; it writes nothing |
+| `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, `stage`, exact totals, the amounts of `POST /business/invoices/amounts`, field errors and optional operation |
 | `PUT /business/invoices/{invoice_id}` | `{data,expected_version}` plus `Idempotency-Key` | New immutable revision, or 409 with attempted input and current version |
 | `POST /business/invoices/{invoice_id}/prepare` | `{expected_version}` | Same invoice with one immutable existing fiscal operation |
 | `GET /business/invoices/setup` | none | Issuer profile, certificate expiry, number ranges, what is ready and what this person may do |
@@ -3736,6 +3736,10 @@ Only an Owner can submit the existing fiscal operation.
 `{number, issued_on}`, or null when none is issued. It uses the invoice list's
 `issued` stage. Only the list carries it.
 
+The customer `search` finds text in the name, without case or accents, as Business
+search compares it. With at least 3 digits and no letters it also finds those digits in
+the phone, so `809 555`, `8095550142` and `+1 809` find `+1 809 555 0142`.
+
 A customer save checks each value against its owner: `phone` against the Business
 phone rule, `email` against the shared email rule, and `tax_id` as a 9-digit RNC or
 an 11-digit cédula, with or without dashes. The response holds the saved form:
@@ -3749,25 +3753,39 @@ Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring
 to `invoice_id`; this slice creates no payment or allocation record. Payment facts,
 collected amount and outstanding balance remain unknown/null. Delivery preparation
-stores To, up to five Cc addresses and a separate 500-character message; it is always
-`not_sent`. No request here sends email, records a payment or creates a schedule.
+stores To, up to five Cc addresses and a separate message; it is always `not_sent`. No
+request here sends email, records a payment or creates a schedule.
 
 `data` stores `customer_id` separately from partial `customer_input`, item strings
-(description 160, quantity, price, tax, line discount), DOP/USD/EUR, issue/due dates,
-terms/instructions/notes (500 each), delivery preparation and explicit fiscal
+(description, quantity, price, tax, line discount), DOP/USD/EUR, issue/due dates,
+terms/instructions/notes, delivery preparation and explicit fiscal
 classification. Saving a draft never creates a customer. Contact changes never
 refresh existing draft or issued snapshots implicitly; the client must explicitly
 save the selected contact values into a new draft revision. Archive hides the
 contact from default selection and blocks new preparation while preserving history.
 
+An item can have a `unit` of measure, one of the codes in
+`shared/cuadrao_shared/invoice_lines.json`. A write may send null or leave the key out,
+and then the key is absent from every answer. That file also has the unit of a product
+without one, the ITBIS rates that a person can choose, how many digits a quantity, price,
+tax or discount can have, and the largest quantity.
+`shared/cuadrao_shared/invoice_text_limits.json` has the longest that each text of a
+customer, an item and an invoice can be, and the most items. The app and the server read
+both files. A code never leaves them and a limit never gets smaller, because saved drafts
+are read with them.
+
 Decimal arithmetic rounds each line subtotal half-up to two places and the tax once
 per rate, on the sum of its lines after their discounts. A draft and the invoice that
-is sent share this calculation. `line_amounts` is `{id, net, total}` for each line: its
-amount after the discount, before the tax and with it. The line totals add up to the
-invoice total. A line with no amount yet is not in the list, and then `amounts` is null.
-While a send can count, the list is empty: the lines that were sent are in
-`issuance.representation`, and only there.
-A list item has no `line_amounts`. Numeric API values are decimal strings. Invalid partial
+is sent share this calculation. `line_amounts` is `{id, net, tax, total}` for each line:
+its amount after the discount and before the tax, its tax, and the two together. The
+line taxes add up to the invoice tax, and the line totals to the invoice total. A line
+with no amount yet is not in the list, and then `amounts` is null. `taxable` and `exempt`
+are the sums before the tax, and `tax_buckets` is `{indicator, rate, base, tax}` for each
+tax group, the same that print. They are null, null and an empty list while `amounts` is
+null or a line has a treatment or a rate that cannot be sent. `line_amounts`, `taxable`,
+`exempt` and `tax_buckets` are computed on each read. While a send can count, they are
+empty: what was sent is in `issuance.representation`, and only there.
+A list item has none of the four. Numeric API values are decimal strings. Invalid partial
 numbers retain their original strings and produce null totals plus field errors.
 Idempotency binds Business plus key to the entire command independently from version
 checks. Duplicate retries return the saved command result. A different command with
@@ -3801,8 +3819,10 @@ Invoice queries use issue-date bounds inclusively, with no date restriction by
 default, and numbered pages of 25/50/100. Sort is creation time plus unique ID.
 Search covers saved customer name, fiscal number, invoice ID and notes. Matching rows/counts/sums
 share the same filters and database snapshot. Stage counts omit search/currency/stage
-filters. Stages are draft, issued, processing, rejected and uncertain. Payment-based
-stages are unavailable until shared allocations exist. Only the first confirmed
+filters. Stages are draft, issued, processing, rejected and uncertain. The filter also
+takes `to_resolve`, which is rejected and uncertain together, and `stage_counts` has it
+too. A stage with no invoice has no count. Payment-based stages are unavailable until
+shared allocations exist. Only the first confirmed
 accepted/accepted-with-observations fiscal outcome enters billed sums. Query version
 changes with saved revisions, sends and fiscal observations; clients refresh explicitly.
 `issuance_available` is true only when the sending service or the fiscal operation
@@ -3868,7 +3888,9 @@ if the reason is the certificate, else `processing_failed`.
 
 The invoice response adds `issuance`, the latest send, or null when there is none:
 `{state, number, diagnostic, representation, artifacts_ready, authority_reason}`.
-`representation` is the printed copy that was reviewed. `artifacts_ready` is true once
+`representation` is the printed copy that was reviewed. Its `lines[].unit` is the unit
+that goes out: the one of the line, or the default one for a product without a unit. It
+is null for a service and in a copy from before the units. `artifacts_ready` is true once
 both originals are saved. While an accepted invoice lacks one, the next `reconcile` or
 callback fetches it. `authority_reason` is `{code, message}`, the first reason that the
 tax authority gave for a rejection or for an acceptance with observations, else null.

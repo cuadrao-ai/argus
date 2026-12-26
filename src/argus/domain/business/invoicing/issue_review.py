@@ -11,7 +11,6 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceRepresentation,
     InvoiceReview,
     PrintLine,
-    PrintTaxBucket,
     PrintTotals,
 )
 from argus.domain.business.contracts.invoicing import InvoiceDraft
@@ -42,9 +41,7 @@ def review(
             PrintLine(description=item.description, **asdict(line))
             for item, line in zip(data.items, calculated.lines, strict=True)
         ),
-        tax_buckets=tuple(
-            PrintTaxBucket(**asdict(bucket)) for bucket in calculated.buckets
-        ),
+        tax_buckets=calculated.buckets,
         totals=PrintTotals(
             **calculated.amounts.model_dump(),
             taxable=calculated.taxable,

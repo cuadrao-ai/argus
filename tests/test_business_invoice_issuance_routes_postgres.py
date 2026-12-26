@@ -308,9 +308,34 @@ def test_the_amounts_of_a_draft_are_the_ones_its_save_keeps(client, desk, role, 
         saved = client.post(
             "/business/invoices", json={"data": data}, headers={"Idempotency-Key": "k"}
         ).json()
-        kept = {field: saved[field] for field in ("amounts", "line_amounts")}
+        computed = {"line_amounts", "taxable", "exempt", "tax_buckets"}
+        kept = {field: saved[field] for field in ("amounts", *computed)}
         assert answer.json() == kept
         assert len(kept["line_amounts"]) == len(data["items"]) and kept["amounts"]
+        assert client.get(f"/business/invoices/{saved['id']}").json() == saved
+        (listed,) = client.get("/business/invoices").json()["items"]
+        assert not computed & listed.keys()
+
+
+@pytest.mark.parametrize("unit", [23, None])
+def test_a_line_shows_its_unit_and_never_a_null_one(client, desk, unit):
+    """The app of today refuses a line with a null there."""
+    client.app.state.invoice_issuer = desk.service(Untouched())
+    data = invoice_draft().model_dump(mode="json")
+    data["items"][0]["unit"] = unit
+    answer = client.post(
+        "/business/invoices", json={"data": data}, headers={"Idempotency-Key": "k"}
+    )
+    assert answer.status_code == 201, answer.text
+    saved = answer.json()
+    (listed,) = client.get("/business/invoices").json()["items"]
+    stored = desk.one(
+        "select data from public.business_invoice_revisions where invoice_id=%s",
+        (saved["id"],),
+    )
+    for shown in (saved["data"], listed["data"], stored):
+        (line,) = shown["items"]
+        assert line.get("unit", "absent") == (unit or "absent")
 
 
 def test_a_setup_write_takes_only_the_branch(client):

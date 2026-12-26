@@ -525,7 +525,7 @@ async def test_conflicting_legal_evidence_is_excluded_from_billed_summary(
     )
     lane.store.record(operation.id, lane.provider.event("callback", legal="REJECTED"))
     page = invoices(editor, lane.owner, lane.grant, Query(), issuance_available=False)
-    assert page.stage_counts == {"uncertain": 1}
+    assert page.stage_counts == {"uncertain": 1, "to_resolve": 1}
     assert page.items[0].stage == "uncertain"
     assert page.summaries == ()
     assert page.items[0].operation.state.legal == "ACCEPTED"

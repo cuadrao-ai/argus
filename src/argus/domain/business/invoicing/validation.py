@@ -8,7 +8,7 @@ from argus.domain.business.phone import PhoneRefused, display_phone
 from argus.domain.calendar_date import calendar_date
 from argus.domain.email_address import email_valid
 
-from .calculation import decimal_input, invoice_amounts, line_base
+from .calculation import decimal_input, invoice_amounts, line_base, quantity_fits
 
 
 def customer_errors(data: CustomerInput, *, fiscal: bool = False) -> dict[str, str]:
@@ -75,10 +75,9 @@ def draft_errors(data: InvoiceDraft) -> dict[str, str]:
                 )
                 if value is None:
                     errors[prefix + field] = "decimal"
-            if prefix + "quantity" not in errors:
-                q = decimal_input(item.quantity)
-                if q <= 0 or q > 1000:
-                    errors[prefix + "quantity"] = "quantity"
+            quantity = decimal_input(item.quantity)
+            if quantity is not None and not quantity_fits(quantity):
+                errors[prefix + "quantity"] = "quantity"
             rate = decimal_input(item.tax)
             if rate is not None and rate > 100:
                 errors[prefix + "tax"] = "tax"
