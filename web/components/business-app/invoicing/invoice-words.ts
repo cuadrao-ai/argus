@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { InvoiceProblem } from "@/lib/business-invoices-api";
 import { formatMoney } from "../business-format";
+import { dgiiOptionName } from "../receipt-fact-presentation";
 import { invoicingErrorText } from "./customer-validation";
 import { lineField } from "./invoice-preview-model";
 import { plainReason } from "./refused-fields";
@@ -91,8 +92,8 @@ export function fieldReason(t: TFunction, field: string, reason: string, locale:
   if (/^phone_|_length$/.test(reason)) return invoicingErrorText(t, reason);
   return t(REASONS[reason] ?? `${FISCAL}field_unsupported`);
 }
-/** A type of income in the short words of the form, without the DGII's code that the app puts before the names of its lists. */
-export const incomeTypeName = (t: TFunction, type: number): string => t([`${FISCAL}income_type_${type}`, `business.dgii.option.income_type.${type}`], { postProcess: [] });
+/** A type of income in the short words of the form, or with the DGII's own name. */
+export const incomeTypeName = (t: TFunction, type: number): string => t(`${FISCAL}income_type_${type}`, { defaultValue: dgiiOptionName(t, "income_type", String(type)) });
 /** Whether the invoice needs its customer's RNC or cédula: the type of invoice says it, or the server's reason does. */
 export const needsBuyerTaxId = (documentType: "E31" | "E32", reason?: string) => documentType === "E31" || reason !== undefined && namesTheBuyer(reason);
 
