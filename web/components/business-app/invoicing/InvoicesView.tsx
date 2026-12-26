@@ -61,6 +61,7 @@ export default function InvoicesView({ page, counted, pending, query, onQuery, p
     wasResolving.current = resolving;
   });
   const list = useRowFocus(selectedId);
+  const inCards = () => list.ref.current !== null && getComputedStyle(list.ref.current).getPropertyValue("--cards").trim() === "1";
   const total = (record: ListedInvoice, inColumn = false) => record.amounts ? <InvoiceMoney amount={record.amounts.total} currency={record.data.currency} numberOnly={inColumn && record.data.currency === "DOP"} /> : "-";
   const row = (record: ListedInvoice) => {
     const { data } = record, number = invoiceNumber(record), name = data.customer_input.name;
@@ -90,10 +91,10 @@ export default function InvoicesView({ page, counted, pending, query, onQuery, p
         <RecordsDatePreview period={period} value={period} onChange={onPeriod} />
         {query.currency ? <RecordsCurrencyPicker value={query.currency} onChange={currency => onQuery({ currency })} /> : null}
       </>}
-      options={firstEmpty ? null : <InvoiceListSettings density={density} onDensity={onDensity} sort={query.sort ?? "newest"} sorts={["newest", "oldest"]} onSort={sort => onQuery({ sort })} />} />
+      options={firstEmpty ? null : <InvoiceListSettings inCards={inCards} density={density} onDensity={onDensity} sort={query.sort ?? "newest"} sorts={["newest", "oldest"]} onSort={sort => onQuery({ sort })} />} />
     {invoicePieceShown("payments") && !pending && query.stage === "all" && page ? <InvoiceResultsSummary currencies={page.summaries.map(group => ({ currency: group.currency, total: group.billed, settled: group.collected, balance: group.outstanding }))} /> : null}
-    <div {...list} id={`${id}-results`} role="tabpanel" aria-labelledby={`${id}-${query.stage}`} className={styles.results}>
-      {pending ?? (page?.items.length ? <div className={`${styles.frame} ${styles.invoices}`} style={{ "--row-height": `${DENSITY_ROW_PX[density]}px` } as CSSProperties}>
+    <div {...list} id={`${id}-results`} role="tabpanel" aria-labelledby={`${id}-${query.stage}`} className={`${styles.results} ${styles.invoices}`}>
+      {pending ?? (page?.items.length ? <div className={styles.frame} style={{ "--row-height": `${DENSITY_ROW_PX[density]}px` } as CSSProperties}>
         <table className={styles.table}><thead><tr>
           <th className={styles.number}>{word("invoice")}</th><th>{word("customer")}</th><th className={styles.day}>{t("business.transactions.columns.fecha")}</th><th className={styles.day}>{word("due_short")}</th><th className={`${styles.day} ${styles.numeric}`}>{t("business.invoicing.total_dop")}</th>
           {invoicePieceShown("balance") ? <th className={`${styles.day} ${styles.numeric}`}>{word("balance")}</th> : null}

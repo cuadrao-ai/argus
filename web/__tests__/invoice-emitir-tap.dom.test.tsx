@@ -7,6 +7,15 @@ import { LINE, heardAs, held, registerEmitirPage, lost, mount, onRevisar, refusa
 
 await registerEmitirPage();
 
+const STEPS = ["Cliente", "Detalles", "Condiciones"];
+const closeX = async (page: Page) => { const x = document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')!; await page.act(async () => x.click()); await page.settle(); };
+/** Nobody leaves the screen that sent the invoice while its answer is on the way. */
+async function staysOpen(page: Page) {
+  await closeX(page);
+  await page.act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  assert.deepEqual([page.editorOpen(), document.querySelector('[role="alertdialog"]') === null], [true, true], "the panel stays, and asks nothing");
+}
+
 test("a second tap while the send is open sends once, and everything else is off", async () => {
   const send = held();
   const page = await onRevisar({}, page => page.on("issue", () => send.answer));
@@ -14,8 +23,8 @@ test("a second tap while the send is open sends once, and everything else is off
   const [emitir] = page.buttons("Emitir factura");
   await page.act(async () => { emitir.click(); emitir.click(); }); await page.settle();
   assert.ok(page.has("Emitiendo…"));
-  for (const text of ["Cliente", "Detalles", "Condiciones", "Guardar borrador", "Volver"]) assert.deepEqual(page.buttons(text).map(button => button.disabled), [true], `«${text}» is off`);
-  assert.ok(document.querySelector('[data-testid="side-drawer"] button[aria-label="Cerrar"]') === null, "the panel has no X");
+  assert.deepEqual([...STEPS, "Volver"].map(page.off), [[true], [true], [true], [true]]);
+  await staysOpen(page);
   await page.click("Emitiendo…");
   assert.equal(page.routes().filter(route => route === "issue").length, 1);
   page.server.record = sentInvoice("waiting"); send.release(page.server.record); await page.settle();
@@ -97,8 +106,8 @@ test("a tap with no answer keeps «Emitiendo…» and reads only 3 s later, so a
   await page.pass(2.9);
   assert.deepEqual(page.routes(start), ["issue"], "nothing is read before 3 s");
   assert.ok(page.has("Emitiendo…")); assert.equal(page.has(LINE.notIssued), false);
-  for (const text of ["Cliente", "Detalles", "Condiciones", "Guardar borrador", "Volver"]) assert.deepEqual(page.buttons(text).map(button => button.disabled), [true], `«${text}» is off`);
-  assert.ok(document.querySelector('[data-testid="side-drawer"] button[aria-label="Cerrar"]') === null, "the panel has no X");
+  assert.deepEqual([...STEPS, "Volver"].map(page.off), [[true], [true], [true], [true]]);
+  await staysOpen(page);
   page.server.record = sentInvoice("sending");
   await page.pass(0.1);
   assert.deepEqual(page.routes(start).slice(0, 2), ["issue", "read"]);
@@ -130,7 +139,6 @@ test("after a send that did not go out, the open invoice says why when the edito
   assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment)], [true, true], "the open invoice shows what the tap found, as it does after a reload");
 });
 
-const closeX = async (page: Page) => { const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')]; await page.act(async () => x.click()); await page.settle(); };
 const listReads = (page: Page) => page.routes().filter(route => route === "list").length;
 
 test("closing after a refusal with no name whose read failed goes to the list and reads it again", async () => {
@@ -160,7 +168,7 @@ test("a lost answer with no attempt offers Emitir again, and with a failed read 
   await page.emitir(); await page.pass(3);
   assert.ok(page.has(LINE.unknown));
   assert.deepEqual(["Emitir factura", "Consultar estado"].map(text => page.buttons(text).length), [0, 1]);
-  for (const text of ["Cliente", "Detalles", "Condiciones", "Guardar borrador", "Volver"]) assert.deepEqual(page.buttons(text).map(button => button.disabled), [true], `«${text}» is off`);
+  assert.deepEqual([...STEPS, "Volver"].map(page.off), [[true], [true], [true], []], "no step opens, and there is no way back: a second invoice is the risk");
   const read = held(), reads = () => page.routes().filter(route => route === "read").length, asked = reads();
   page.on("read", () => read.answer);
   const [button] = page.buttons("Consultar estado"); button.focus();

@@ -27,8 +27,8 @@ afterEach(async () => {
   resetOverlayStack();
 });
 
-async function mount({ modal, width = 1280, title = "Ferretería La Esquina", centered = false, onNavigate }: {
-  modal: boolean; width?: number; title?: string; centered?: boolean; onNavigate?: () => void;
+async function mount({ modal, width = 1280, title = "Ferretería La Esquina", centered = false, onNavigate, onStepBack }: {
+  modal: boolean; width?: number; title?: string; centered?: boolean; onNavigate?: () => void; onStepBack?: () => void;
 }) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act, useRef, useState } = await import("react");
@@ -55,7 +55,7 @@ async function mount({ modal, width = 1280, title = "Ferretería La Esquina", ce
         <button type="button" data-testid="page-control">Filtrar</button>
         {asking ? <p data-testid="asking">¿Descartar los cambios?<button type="button" data-testid="keep" onClick={() => setAsking(false)}>Seguir editando</button></p> : null}
         {open && centered ? <CenteredDialog title={title} closeLabel="Cerrar" onClose={close}><p>Confirmation</p></CenteredDialog> : open ? (
-          <AdaptivePanel modal={modal} width="record" title={title} summary={title} headerActions={onNavigate ? <button type="button" data-testid="next-record" onClick={onNavigate}>Next</button> : undefined} closeLabel="Cerrar" onClose={close} returnFocusRef={opener} snaps={["full"]} initialSnap="full">
+          <AdaptivePanel modal={modal} width="record" title={title} summary={title} headerBack={onStepBack && { label: "Volver", onBack: onStepBack }} headerActions={onNavigate ? <button type="button" data-testid="next-record" onClick={onNavigate}>Next</button> : undefined} closeLabel="Cerrar" onClose={close} returnFocusRef={opener} snaps={["full"]} initialSnap="full">
             <label>Nombre <input data-testid="draft" value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
             <p data-testid="panel-text">RNC 101-00000-1</p>
           </AdaptivePanel>
@@ -325,3 +325,18 @@ for (const [shell, width, centered] of [["AdaptivePanel", 1280, false], ["Bottom
     assert.equal(view.panel() === null, true);
   });
 }
+
+describe("a panel with steps", () => {
+  for (const [width, names] of [[390, ["Volver", "Cerrar"]], [1280, ["Cerrar"]]] as const) {
+    test(`at ${width} px its header holds ${names.join(" and ")}, and going one step back never closes it`, async () => {
+      let steps = 0;
+      const page = await mount({ modal: true, width, onStepBack: () => { steps += 1; } });
+      await page.open();
+      const header = () => page.panel()!.querySelector("h2")!.parentElement!.parentElement!;
+      assert.deepEqual([...header().querySelectorAll("button")].map(node => node.getAttribute("aria-label")), names);
+      const back = header().querySelector<HTMLButtonElement>('button[aria-label="Volver"]');
+      if (back) await page.act(async () => back.click());
+      assert.deepEqual([steps, page.panel() !== null], [back ? 1 : 0, true]);
+    });
+  }
+});

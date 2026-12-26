@@ -34,7 +34,7 @@ async function mount(width = 1440) {
   };
   await render();
   const button = (text: string) => {
-    const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(node => (() => { const visible = node.cloneNode(true) as HTMLElement; visible.querySelectorAll('[aria-hidden="true"]').forEach(item => item.remove()); return (visible.textContent?.trim() === text || text === "Choose customer" && node.getAttribute("aria-label") === text); })() && !node.closest("[hidden]"));
+    const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(node => (() => { const visible = node.cloneNode(true) as HTMLElement; visible.querySelectorAll('[aria-hidden="true"]').forEach(item => item.remove()); return visible.textContent?.trim() === text || node.getAttribute("aria-label") === text; })() && !node.closest("[hidden]"));
     assert.ok(found, `Button not found: ${text}`);
     return found;
   };
@@ -45,7 +45,9 @@ async function mount(width = 1440) {
     await act(async () => { Object.getOwnPropertyDescriptor(input.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
   const close = async () => { const control = document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Close"]'); assert.ok(control); await act(async () => control.click()); };
-  return { act, click, fill, close, button, render, original, unmount: async () => { await act(async () => root.unmount()); host.remove(); } };
+  /** Closes the editor and keeps its draft. */
+  const keepDraft = async () => { await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click()); await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(node => node.textContent === "Save draft")!.click()); };
+  return { act, click, fill, close, keepDraft, button, render, original, unmount: async () => { await act(async () => root.unmount()); host.remove(); } };
 }
 
 test("scheduled drafts reuse the customer and source, survive nested discard, and pause contextually", async () => {
@@ -265,20 +267,20 @@ test("invoice steps open expanded, validate the current section and preserve liv
     await page.click("Next");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Your invoice is ready");
     assert.equal(document.querySelector('[data-testid="invoice-customer-document"]')?.getAttribute("data-editing"), "true");
-    await page.click("Save draft");
+    await page.keepDraft();
     assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
     assert.ok(!document.querySelector('[data-testid="invoice-customer-document"] [data-editing]'));
   } finally { await page.unmount(); }
 });
 
-test("phone saves incomplete drafts and keeps step data through preview", async () => {
+test("phone saves incomplete drafts", async () => {
   const page = await mount(390);
   try {
     await page.render(page.original, "seeded");
     await page.click("Create invoice");
     await page.click("Choose customer");
     await page.click("Taller Brisacliente001@example.test");
-    await page.click("Save draft");
+    await page.keepDraft();
     assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
     assert.equal(page.button("Issue in sample").disabled, true);
     await page.click("Edit draft");
@@ -287,12 +289,6 @@ test("phone saves incomplete drafts and keeps step data through preview", async 
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Details");
     assert.equal(document.querySelector('input[id$="-description"]')?.getAttribute("aria-invalid"), "true");
     assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
-    await page.fill('input[id$="-description"]', "Phone service");
-    await page.click("Preview");
-    assert.equal(document.querySelector('[data-testid="invoice-editor"]')?.getAttribute("data-view"), "preview");
-    assert.ok(document.querySelector('[data-testid="invoice-customer-document"]')?.textContent?.includes("Phone service"));
-    await page.click("Edit");
-    assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "Phone service");
     assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
   } finally { await page.unmount(); }
 });
@@ -319,7 +315,7 @@ test("invoice review keeps item discounts and email preparation in the same draf
     const preview = document.querySelector('[data-testid="invoice-email-preview"]');
     assert.ok(preview?.textContent?.includes("A separate message"));
     assert.ok(!preview?.textContent?.includes("Invoice note"));
-    await page.click("Save draft");
+    await page.keepDraft();
     await page.click("Edit draft");
     await page.click("Next");
     assert.equal(document.querySelector<HTMLInputElement>('input[id$="-discount"]')?.value, "10");

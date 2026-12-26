@@ -175,7 +175,7 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
     </CustomerTray> : null}
     {work.question}
     {scheduleSelected ? <ScheduleDossier key={scheduleSelected.id} initial={scheduleSelected} isNew={!!schedulePanel && "draft" in schedulePanel} customers={customers} invoices={invoices} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} onClose={() => setSchedulePanel(null)} onSave={schedule => { dispatchSchedule({ type: "save", schedule }); setSchedulePanel(null); }} /> : null}
-    {editing ? <InvoiceEditor initial={editing} customers={customers} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} business={business} onClose={() => setEditing(null)} onSave={invoice => { dispatch({ type: "save", invoice }); setEditing(null); setInvoicePanel({ id: invoice.id, view: "detail" }); }} /> : null}
+    {editing ? <InvoiceEditor initial={editing} customers={customers} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} business={business} onClose={() => setEditing(null)} onSave={(invoice, options) => { dispatch({ type: "save", invoice }); setEditing(null); if (options?.proceed) options.proceed(); else setInvoicePanel({ id: invoice.id, view: "detail" }); }} /> : null}
     {selected && invoicePanel ? <InvoiceDossier key={selected.id} invoice={selected} business={business} view={invoicePanel.view} onView={view => setInvoicePanel({ id: selected.id, view })} onDirty={work.setDirty} leave={work.leave} dispatch={dispatch} onClose={() => setInvoicePanel(null)} onEdit={() => { setEditing(selected); setInvoicePanel(null); }} /> : null}
   </section>;
 }

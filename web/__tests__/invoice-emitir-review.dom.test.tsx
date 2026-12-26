@@ -11,11 +11,11 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   const start = page.calls.length;
   await page.openRow(); await page.click("Revisar");
   assert.equal(page.heading(), "Tu factura está lista");
-  for (const text of [LINE.help, "Tipo de comprobante", "E32 · Consumo", "Forma de pago fiscal", "Contado", "Tipo de ingreso", "01 · Ingresos por operaciones (no financieros)"]) assert.ok(page.has(text), `Revisar shows «${text}»`);
+  for (const text of [LINE.help, "Tipo de comprobante", "E32 · Consumo", "Forma de pago fiscal", "Al contado", "Tipo de ingreso", "01 · Ingresos por operaciones (no financieros)"]) assert.ok(page.has(text), `Revisar shows «${text}»`);
   for (const text of ["Comercial Sintética SRL", "RNC: 1-31-00000-1", "1 × 1,500.00", "RD$ 1,500.00", "RD$ 270.00", "RD$ 1,770.00"]) assert.ok(page.documentText().includes(text), `the document shows the server's «${text}»`);
   assert.deepEqual(page.green(), ["Emitir factura"], "one green button");
   await page.pass(0.6);
-  assert.deepEqual(["Emitir factura", "Guardar borrador", "Volver"].map(page.off), [[false], [false], [false]]);
+  assert.deepEqual(["Emitir factura", "Volver", "Guardar borrador"].map(page.off), [[false], [false], []], "Revisar reviews a draft that is saved");
   assert.ok(document.querySelector("#invoice-email-to, #invoice-email-cc, #invoice-email-message") === null, "Para, Cc and Mensaje are hidden");
   await page.click("Emitir factura");
   assert.deepEqual(page.calls.find(call => call.route === "issue")?.body, { expected_version: 1, digest: reviewDigest });
@@ -37,27 +37,22 @@ test("the copy has the name of the Business that the server printed, on Revisar 
   assert.deepEqual([page.badge()?.[0], name()], ["Emitida", "Colmado Sintético"], "an invoice keeps its name after the Business changes its own");
 });
 
-test("on a phone Revisar has the invoice, the facts and the button on one page, in that order", async () => {
-  const { BELOW_DESKTOP_QUERY, BELOW_TABLET_QUERY } = await import("@/lib/responsive-layout");
-  const wide = window.matchMedia;
-  window.matchMedia = ((query: string) => ({ matches: query === BELOW_DESKTOP_QUERY || query === BELOW_TABLET_QUERY, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
-  try {
-    const page = await onRevisar();
-    assert.equal(page.heading(), "Tu factura está lista");
-    const paper = document.querySelector('[data-testid="invoice-customer-document"]'), fact = [...document.querySelectorAll("dt")].find(term => term.textContent === "Tipo de comprobante"), [emitir] = page.buttons("Emitir factura");
-    const before = (first: Element | null | undefined, second: Element | null | undefined) => !!first && !!second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    assert.deepEqual([before(paper, fact), before(fact, emitir)], [true, true], "the invoice, then the facts, then the button");
-    assert.ok(emitir.closest("form") === paper?.closest("form"), "the button is on the page of the invoice");
-    assert.equal(paper?.hasAttribute("data-editing"), false, "the corner marks of the preview stay off the invoice on the page");
-  } finally { window.matchMedia = wide; }
+test("on a phone Revisar has the invoice, the facts and the button on one screen, in that order", async () => {
+  const page = await onRevisar({ width: 390 });
+  assert.equal(page.heading(), "Tu factura está lista");
+  const paper = document.querySelector('[data-testid="invoice-customer-document"]'), fact = [...document.querySelectorAll("dt")].find(term => term.textContent === "Tipo de comprobante"), [emitir] = page.buttons("Emitir factura");
+  const before = (first: Element | null | undefined, second: Element | null | undefined) => !!first && !!second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  assert.deepEqual([before(paper, fact), before(fact, emitir)], [true, true], "the invoice, then the facts, then the button");
+  assert.ok(emitir.closest("[data-footer-slot]") !== null, "the button is in the foot, always in view");
+  assert.equal(paper?.hasAttribute("data-editing"), false, "the corner marks of the preview stay off the invoice on the page");
 });
 
-test("while the server checks, Emitir and Guardar borrador are off and the screen says so, and Volver still works", async () => {
+test("while the server checks, Emitir is off and the screen says so, and Volver still works", async () => {
   const review = held();
   const page = await onRevisar({}, page => page.on("review", () => review.answer));
   assert.equal(page.heading(), "Revisar");
   assert.equal(heardAs("Comprobando…"), "status");
-  assert.deepEqual([page.off("Emitir factura"), page.off("Guardar borrador")], [[true], [true]]);
+  assert.deepEqual(page.off("Emitir factura"), [true]);
   await page.click("Emitir factura");
   assert.equal(page.routes().includes("issue"), false, "a tap while the server checks sends nothing");
   await page.click("Volver");
@@ -71,7 +66,7 @@ test("missing invoice data shows one row for each field with its reason, takes t
   assert.equal(page.heading(), "Revisar");
   for (const text of ["Revisa los datos señalados. Tu borrador se conserva.", "RNC o cédula del cliente", "Completa este dato.", "Concepto 1 · Impuesto %", "Usa 0, 16 o 18%."]) assert.ok(page.has(text), `Revisar shows «${text}»`);
   assert.ok(page.focused().includes("RNC o cédula del cliente"), "the reasons have the focus");
-  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Guardar borrador").length, page.buttons("Volver").length], [0, 1, 1]);
+  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Volver").length], [0, 1]);
   await page.click("Concepto 1 · Impuesto %Usa 0, 16 o 18%.");
   assert.equal(page.heading(), "Detalles");
 });
@@ -92,13 +87,13 @@ test("missing Business data names what is missing, and only a person who may cha
   const owner = await onRevisar({ permissions: OWNER }, refuse);
   assert.equal(owner.heading(), "Completa los datos del negocio");
   for (const text of ["Dirección del negocio", "Correo del negocio"]) assert.ok(owner.has(text));
-  assert.deepEqual([owner.green(), owner.buttons("Emitir factura").length, owner.buttons("Guardar borrador").length, owner.buttons("Volver").length], [["Revisar datos del negocio"], 0, 1, 1]);
+  assert.deepEqual([owner.green(), owner.buttons("Emitir factura").length, owner.buttons("Volver").length], [["Revisar datos del negocio"], 0, 1]);
   await owner.click("Revisar datos del negocio");
   assert.deepEqual(owner.opened, [{ kind: "business", tab: "datos" }]);
   await unmount();
   const editor = await onRevisar({ permissions: EDITOR }, refuse);
   assert.ok(editor.has("Solo el dueño o un administrador puede cambiar estos datos."));
-  assert.deepEqual([editor.green(), editor.buttons("Revisar datos del negocio").length, editor.buttons("Emitir factura").length, editor.buttons("Guardar borrador").length], [[], 0, 0, 1]);
+  assert.deepEqual([editor.green(), editor.buttons("Revisar datos del negocio").length, editor.buttons("Emitir factura").length], [[], 0, 0]);
 });
 
 test.each([["invoice_certificate_required", LINE.certificate], ["invoice_range_unavailable", LINE.numbers]])("%s says why and where to write, with no Emitir", async (code, line) => {
@@ -106,14 +101,14 @@ test.each([["invoice_certificate_required", LINE.certificate], ["invoice_range_u
   assert.equal(page.heading(), "Revisar");
   assert.ok(page.has(line)); assert.ok(page.has(LINE.support));
   assert.ok(document.querySelector(`a[href="mailto:${supportEmail}"]`));
-  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Guardar borrador").length, page.buttons("Volver").length], [0, 1, 1]);
+  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Volver").length], [0, 1]);
 });
 
 test("a review that gets no answer says so with no Emitir, and Reintentar asks again", async () => {
   const page = await onRevisar({}, page => page.on("review", (_, count) => count === 0 ? lost() : undefined));
   assert.equal(page.heading(), "Revisar");
   assert.ok(page.has("No pudimos cargar estos datos."));
-  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Guardar borrador").length, page.buttons("Volver").length], [0, 1, 1]);
+  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Volver").length], [0, 1]);
   await page.click("Reintentar");
   assert.equal(page.heading(), "Tu factura está lista");
   assert.deepEqual([page.green(), page.routes().filter(route => route === "review").length], [["Emitir factura"], 2]);
@@ -210,15 +205,15 @@ test("the wait of a copy that the person left counts nothing for the next copy",
   assert.equal(page.routes().filter(route => route === "issue").length, 1);
 });
 
-test("a double tap on Siguiente opens Revisar and sends nothing", async () => {
-  const page = await mount();
+test.each([["a phone", 390, "Emitir factura"], ["a computer", 1440, "Volver"]] as const)("on %s a double tap on Siguiente opens Revisar, stays there and sends nothing", async (_, width, takesItsPlace) => {
+  const page = await mount({ width });
   await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente"); await page.click("Siguiente");
-  const [siguiente] = page.buttons("Siguiente");
-  await page.act(async () => siguiente.click()); await page.settle();
+  const lastOfFoot = () => [...document.querySelectorAll<HTMLButtonElement>("[data-footer-slot] button")].at(-1)!;
+  assert.equal(lastOfFoot().textContent, "Siguiente");
+  await page.act(async () => lastOfFoot().click()); await page.settle();
   await page.pass(0.15);
-  const [inItsPlace] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="invoice-editor"] form button')].filter(button => button.className === siguiente.className);
-  assert.equal(inItsPlace?.textContent, "Emitir factura", "Emitir takes the place of Siguiente");
-  await page.act(async () => inItsPlace.click()); await page.settle();
+  assert.equal(lastOfFoot().textContent, takesItsPlace);
+  await page.act(async () => { lastOfFoot().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 })); }); await page.settle();
   assert.deepEqual([page.heading(), page.routes().includes("issue")], ["Tu factura está lista", false]);
 });
 

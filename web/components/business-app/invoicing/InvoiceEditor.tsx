@@ -1,41 +1,42 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import emailAddress from "@cuadrao/shared/email-address.json";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { FormField, useFieldChecks, type FieldRules } from "@/components/ui/FormField";
-import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import InvoiceDateField from "./InvoiceDateField";
-import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { fieldClass, fieldLabelClass } from "@/components/ui/form-field";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
-import DossierDocument from "../dossier/DossierDocument";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
+import { useLeaveQuestion } from "../useLeaveQuestion";
 import InvoiceDocument, { InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceEmailPreview from "./InvoiceEmailPreview";
-import { CC_LINE_LENGTH, CURRENCIES, hundredths, invoiceLineAmounts, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, validDraft, type InvoiceCustomer, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
-import type { DraftAmounts } from "@/lib/business-invoices-api";
+import { CC_LINE_LENGTH, CURRENCIES, hundredths, invoiceAmounts, invoiceLineAmounts, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, validDraft, type InvoiceCustomer, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
+import type { DraftAmounts, InvoiceIssuer } from "@/lib/business-invoices-api";
+import InvoiceEditorFrame from "./InvoiceEditorFrame";
 import { InvoiceItemFiscalFields, InvoiceTermsFiscalFields } from "./InvoiceFiscalFields";
-import InvoiceReviewStep, { ReviewPrimary } from "./InvoiceReviewStep";
+import InvoiceReviewStep, { ReviewPrimary, hasPrimary } from "./InvoiceReviewStep";
+import { PanelButton } from "./PanelFooter";
 import { printedInvoice } from "./invoice-editor-adapter";
 import { invoicePieceShown } from "./invoice-hidden-pieces";
-import { fieldReason, needsBuyerTaxId } from "./invoice-words";
+import { EDITOR_STEPS, fieldReason, needsBuyerTaxId, type EditorStep, type FieldStep } from "./invoice-words";
 import type { Clock } from "./use-invoice-reads";
 import type { ReviewView } from "./use-invoice-review";
+import { useInvoiceIssuer } from "./use-invoice-issuer";
 import { useLiveAmounts } from "./use-live-amounts";
 import InvoiceCustomerField from "./InvoiceCustomerField";
 import InvoiceCustomerDetails from "./InvoiceCustomerDetails";
 import { CUSTOMER_FIELDS, type PhoneCheck } from "./CustomerFields";
 import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./customer-preview-model";
 import { invoicingErrorText } from "./customer-validation";
+import frame from "./invoice-editor.module.css";
 import styles from "./invoicing-preview.module.css";
 
-const STEPS = ["customer", "items", "terms", "review"] as const;
-type EditorStep = typeof STEPS[number];
-const stepForField = (key: string): EditorStep => ["id", ...CUSTOMER_FIELDS].includes(key) ? "customer" : ["issuedOn", "dueOn"].includes(key) ? "terms" : "items";
+/** On a phone the button gives way before the total does. */
+const BESIDE_TOTAL = "max-tablet:min-w-min max-tablet:flex-[0_1_152px]!";
+const stepForField = (key: string): FieldStep => ["id", ...CUSTOMER_FIELDS].includes(key) ? "customer" : ["issuedOn", "dueOn"].includes(key) ? "terms" : "items";
 
 function fieldSnapshot(invoice: InvoicePreview): Record<string, unknown> {
   const fields: Record<string, unknown> = {
@@ -54,6 +55,7 @@ export type ConnectedInvoiceEditor = {
   busy: boolean; blocked: boolean; fieldErrors: Record<string, string>; savedInput: InvoicePreview | null; status: ReactNode; errorInput?: InvoicePreview | null; customerSearchStatus?: "pending" | "failed" | "ready"; onCustomerSearch?: (value: string) => void;
   checkPhone: PhoneCheck;
   amounts: DraftAmounts | null; askAmounts: (invoice: InvoicePreview, signal: AbortSignal) => Promise<DraftAmounts>; clock?: Clock;
+  askIssuer: (signal: AbortSignal) => Promise<InvoiceIssuer>;
   /** Grows each time the server's saved copy replaces what the editor holds. */
   adopted: number;
   /** Step 4 shows exactly while the review is not `idle`: the screen around the editor owns it. */
@@ -61,7 +63,10 @@ export type ConnectedInvoiceEditor = {
   onReview: (invoice: InvoicePreview, options: { newCustomer: boolean }) => void; onLeaveReview: () => void; onPress: () => void; onIssue: (byPointer: boolean) => void; onCheck: () => void; onBusiness: () => void;
 };
 
-export default function InvoiceEditor({ initial, business, customers, onAddCustomer, onSave, onClose, connection }: { connection?: ConnectedInvoiceEditor; initial: InvoicePreview; business: string; customers: BusinessCustomer[]; onAddCustomer: (customer: BusinessCustomer) => void; onSave: (invoice: InvoicePreview, options?: { newCustomer: boolean }) => void; onClose: () => void }) {
+/** `proceed` is the way out that waits for the save. */
+export type SaveOptions = { newCustomer: boolean; proceed?: () => void };
+
+export default function InvoiceEditor({ initial, business, customers, onAddCustomer, onSave, onClose, connection }: { connection?: ConnectedInvoiceEditor; initial: InvoicePreview; business: string; customers: BusinessCustomer[]; onAddCustomer: (customer: BusinessCustomer) => void; onSave: (invoice: InvoicePreview, options?: SaveOptions) => void; onClose: () => void }) {
   const { word, t, locale } = useInvoiceWords();
   const { isBelowDesktop } = useResponsiveLayout();
   const [draft, setDraft] = useState(initial);
@@ -69,12 +74,12 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const [activeItemId, setActiveItemId] = useState(initial.items[0]?.id ?? "");
   const [checkedItems, setCheckedItems] = useState<ReadonlySet<string>>(() => new Set());
   const [itemFocus, setItemFocus] = useState<{ id: string; invalid: boolean } | null>(null);
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLFormElement>(null), formId = useId();
   const [addingCustomer, setAddingCustomer] = useState(false);
-  const [view, setView] = useState<"edit" | "preview">("edit");
   const [reviewView, setReviewView] = useState<"invoice" | "email">("invoice");
-  const [expanded, setExpanded] = useState(true);
-  const [leaving, setLeaving] = useState(false);
+  const [wide, setWide] = useState(true);
+  // The step was opened from Revisar, so both ways out of it go back there.
+  const [returning, setReturning] = useState(false);
   const [ownStep, setStep] = useState<EditorStep>(() => {
     const fields = Object.keys(connection?.fieldErrors ?? {});
     if (fields.some(key => key === "customer_id" || key.startsWith("customer_input."))) return "customer";
@@ -87,7 +92,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const live = useLiveAmounts({ key: amountsKey(draft), saved: connection?.savedInput && connection.amounts ? { key: amountsKey(connection.savedInput), amounts: connection.amounts } : null, paused: !connection || step === "review", ask: signal => connection!.askAmounts(draft, signal), clock: connection?.clock });
   const [attempted, setAttempted] = useState<ReadonlySet<EditorStep>>(() => new Set());
   const [validationAttempt, setValidationAttempt] = useState(0);
-  const section = useRef<HTMLElement>(null), stepHeading = useRef<HTMLHeadingElement>(null);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
   const values: Record<string, string> = { ...draft.customer, issuedOn: draft.issuedOn, dueOn: draft.dueOn, items: String(draft.items.length) };
   for (const item of draft.items) for (const key of ["description", "quantity", "price", "tax", "discount"] as const) values[`${item.id}-${key}`] = item[key] ?? "";
   const errors = connection ? {} : invoiceDraftErrors(draft);
@@ -103,8 +108,8 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   };
   const errorOf = (key: string) => serverError(key) || checks.errorOf(key) || ((attempted.has(stepForField(key)) || draft.items.some(item => checkedItems.has(item.id) && key.startsWith(`${item.id}-`))) && errors[key] ? invoicingErrorText(t, errors[key]) : null);
   const feedback = (key: string) => ({ id: `invoice-${key}`, error: errorOf(key), onBlur: () => checks.blur(key), reserveMessages: [word(`error_${errors[key] ?? (key === "name" || key.endsWith("description") ? "required" : "date")}`)] });
-  const goTo = (next: EditorStep) => { if (review) connection?.onLeaveReview(); setStep(next); setView("edit"); };
-  useEffect(() => { const panelBody = section.current?.parentElement; if (panelBody) panelBody.scrollTop = 0; stepHeading.current?.focus({ preventScroll: true }); }, [step]);
+  const goTo = (next: EditorStep, fromReview = false) => { if (review) connection?.onLeaveReview(); setReturning(fromReview); setStep(next); };
+  useEffect(() => { const heading = stepHeading.current; const scroller = heading?.closest(".overflow-y-auto"); if (scroller) scroller.scrollTop = 0; heading?.focus({ preventScroll: true }); }, [step]);
   useEffect(() => { if (validationAttempt) (form.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? stepHeading.current)?.focus(); }, [validationAttempt]);
   useEffect(() => {
     if (!itemFocus || step !== "items") return;
@@ -112,24 +117,26 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     const control = itemFocus.invalid ? item?.querySelector<HTMLElement>('[aria-invalid="true"]') : document.getElementById(`invoice-${itemFocus.id}-description`);
     control?.focus();
   }, [itemFocus, step]);
-  const showErrors = (target: EditorStep) => {
+  const showErrors = (target: FieldStep) => {
     if (target === "items") {
       const invalid = draft.items.find(item => Object.keys(errors).some(key => key.startsWith(`${item.id}-`)));
       if (invalid) { setActiveItemId(invalid.id); setItemFocus({ id: invalid.id, invalid: true }); }
     }
-    goTo(target); setAttempted(current => new Set(current).add(target)); setValidationAttempt(current => current + 1); };
+    goTo(target, returning); setAttempted(current => new Set(current).add(target)); setValidationAttempt(current => current + 1); };
   const saveNewCustomer = () => {
     if (connection || !addingCustomer || Object.keys(errors).some(key => stepForField(key) === "customer")) return;
     onAddCustomer({ ...draft.customer, status: "active" });
     setAddingCustomer(false);
   };
   const next = () => {
-    if (connection) { if (step === "terms") connection.onReview(draft, { newCustomer: addingCustomer }); else if (step !== "review") goTo(STEPS[STEPS.indexOf(step) + 1]); return; }
-    if (step === "terms" && Object.keys(errors).some(key => stepForField(key) === "customer")) { showErrors("customer"); return; }
+    if (step === "review") return;
+    if (connection) { if (step === "terms" || returning) connection.onReview(draft, { newCustomer: addingCustomer }); else goTo(EDITOR_STEPS[EDITOR_STEPS.indexOf(step) + 1]); return; }
+    if ((step === "terms" || returning) && Object.keys(errors).some(key => stepForField(key) === "customer")) { showErrors("customer"); return; }
     if (Object.keys(errors).some(key => stepForField(key) === step)) { showErrors(step); return; }
     if (step === "customer") saveNewCustomer();
-    goTo(STEPS[Math.min(STEPS.indexOf(step) + 1, STEPS.length - 1)]);
+    goTo(returning ? "review" : EDITOR_STEPS[EDITOR_STEPS.indexOf(step) + 1]);
   };
+  const back = () => returning ? next() : goTo(EDITOR_STEPS[EDITOR_STEPS.indexOf(step) - 1]);
   const email = invoiceEmailDraft(draft);
   const emailErrors = invoiceEmailErrors(email);
   const emailChecks = useFieldChecks<keyof typeof email>({
@@ -143,13 +150,6 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     if (!emailChecks.submit()) { requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()); return; }
     if (validDraft(draft)) onSave({ ...draft, emailDraft: email });
   };
-  const changed = JSON.stringify(draft) !== JSON.stringify(initial);
-  useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [changed]);
   const field = (key: "issuedOn" | "dueOn" | "terms" | "notes" | "instructions", value: string) => setDraft(current => ({ ...current, [key]: value }));
   const customer = (key: keyof InvoiceCustomer, value: string) => setDraft(current => ({ ...current, customer: { ...current.customer, [key]: value } }));
   const updateItem = (id: string, key: keyof InvoiceItem, value: string) => setDraft(current => ({ ...current, items: current.items.map(item => item.id === id ? { ...item, [key]: value } : item) }));
@@ -191,30 +191,53 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
       if (value && parsed !== null && !errors[fieldKey]) updateItem(item.id, key, money ? `${Math.floor(parsed / 100)}.${String(parsed % 100).padStart(2, "0")}` : value.trim().replace(",", "."));
     }} />;
   };
-  const save = () => {
+  const save = (proceed?: () => void) => {
     saveNewCustomer();
-    onSave(draft, { newCustomer: Boolean(connection) && addingCustomer });
+    onSave(draft, { newCustomer: Boolean(connection) && addingCustomer, proceed });
   };
+  const changed = JSON.stringify(draft) !== JSON.stringify(initial);
+  const { setDirty, leave, question } = useLeaveQuestion(onClose, { title: word("unsaved"), description: word("leave_note"), label: word("save_draft"), onSave: save });
+  useLayoutEffect(() => setDirty(changed), [setDirty, changed]);
+  // A request in flight answers into the panel that sent it, so the panel stays until it does.
+  const close = () => { if (!connection?.busy && review?.kind !== "issuing" && leave()) onClose(); };
   const tabbed = step === "review" && !connection;
-  const links = <nav className={styles.reviewEditLinks} aria-label={word("edit")}>{STEPS.filter(candidate => candidate !== "review").map(candidate => <button type="button" className={quietButtonClass} key={candidate} disabled={sending} onClick={() => goTo(candidate)}>{word(`editor_step_${candidate}`)}</button>)}</nav>;
+  const links = <nav className={styles.reviewEditLinks} aria-label={word("edit")}>{EDITOR_STEPS.filter(candidate => candidate !== "review").map(candidate => <button type="button" className={quietButtonClass} key={candidate} disabled={sending} onClick={() => goTo(candidate, true)}>{word(`editor_step_${candidate}`)}</button>)}</nav>;
   const printed = review && "copy" in review ? printedInvoice(draft, review.copy) : null;
+  const beside = wide && !isBelowDesktop;
+  // The copy of the server has the Business, so nothing asks for it while a copy is here or on its way.
+  const issuer = useInvoiceIssuer(beside && !printed && review?.kind !== "checking", connection?.askIssuer);
   // The corner marks point at the part a step edits, in the preview beside the form only.
-  const paper = (marked: boolean) => <InvoiceDocument invoice={printed?.invoice ?? draft} business={business} activeSection={marked ? step : undefined} connection={connection ? printed?.connection ?? { amounts: live?.amounts ?? null, lines: live?.line_amounts } : undefined} />;
+  const paper = (marked: boolean) => <InvoiceDocument invoice={printed?.invoice ?? draft} business={business} activeSection={marked ? step : undefined} connection={connection ? printed?.connection ?? { amounts: live?.amounts ?? null, lines: live?.line_amounts, seller: issuer ?? undefined } : undefined} />;
+  const total = review && "copy" in review ? review.copy.totals.total : connection ? live?.amounts?.total ?? null : invoiceAmounts(draft)?.total ?? null;
+  const taxed = draft.items.some(item => item.taxTreatment ? item.taxTreatment === "taxable" : Number(item.tax) > 0);
+  const totalBlock = <p className={`mr-auto ${frame.total}`}><small>{taxed ? word("total_with_tax") : t("business.terms.total")}</small><strong>{total === null ? "-" : <InvoiceMoney amount={total} currency={draft.currency} />}</strong></p>;
+  const locked = connection?.busy || connection?.blocked;
+  const nextButton = <PanelButton type="submit" form={formId} blocked={locked} className={step === "customer" ? undefined : BESIDE_TOTAL}>{word("next")}</PanelButton>;
+  const withTotal = review !== null && ("copy" in review && review.kind !== "lost" || review.kind === "checking");
+  const primary = review && hasPrimary(review, connection!.canManage) ? <ReviewPrimary view={review} canManage={connection!.canManage} className={!isBelowDesktop ? "min-h-12 w-full" : withTotal ? BESIDE_TOTAL : ""} onBusiness={connection!.onBusiness} onPress={connection!.onPress} onIssue={connection!.onIssue} onCheck={connection!.onCheck} /> : null;
+  const backButton = step === "customer" && !returning || review?.kind === "lost" ? null : <PanelButton tone="secondary" blocked={locked || sending} onClick={back}>{t("common.back")}</PanelButton>;
+  const foot = isBelowDesktop
+    ? step === "review" ? primary && { buttons: <>{withTotal ? totalBlock : null}{primary}</> } : { buttons: <>{step === "customer" ? null : totalBlock}{nextButton}</> }
+    : step === "review" ? backButton && { buttons: backButton } : { keep: <PanelButton tone="secondary" className="mr-auto" busy={connection?.busy} blocked={connection?.blocked} onClick={() => save()}>{word("save_draft")}</PanelButton>, buttons: <>{backButton}{nextButton}</> };
   return <>
-  <AdaptivePanel title={word("draft_title")} summary={draft.reference ? `${business} · ${draft.reference}` : business} width="lg" snaps={["full"]} initialSnap="full" dismissible={!connection?.busy && review?.kind !== "issuing"} closeLabel={t("common.close")} onClose={() => changed ? setLeaving(true) : onClose()} expansion={{ expanded, onToggle: () => setExpanded(value => !value), expandLabel: word("expand_editor"), collapseLabel: word("collapse_editor") }}>
-  <section ref={section} data-testid="invoice-editor" data-invoice-source={connection ? "connected" : "preview"} className={styles.editor} data-expanded={expanded} data-view={view} aria-busy={connection?.busy}>
-    {connection?.status}
-    {review ? null : <div className={styles.editorSwitch}><SegmentedControl label={word("editor_view")} value={view} onChange={setView} fill segments={[{ key: "edit", label: word("edit") }, { key: "preview", label: word("preview") }]} /></div>}
-    <div className={styles.editorGrid}>
-      <form ref={form} noValidate className={styles.formCard} onSubmit={event => { event.preventDefault(); if (step !== "review") next(); else if (!connection) prepareEmail(); }}>
-        <fieldset className="contents" disabled={connection?.busy || connection?.blocked}>
-        <div className={styles.editorStepHeader}>
-          <p className={styles.muted}>{word("editor_step_count", { current: STEPS.indexOf(step) + 1, total: STEPS.length })}</p>
-          <div className={styles.sectionHeading}>
-            <h3 ref={stepHeading} tabIndex={-1} className={`${styles.editorStepTitle} ${step === "review" ? styles.reviewHeading : ""}`}>{review?.kind === "issuer" ? t("workspace_setup_preview.invoice_needs_title") : word(step === "customer" ? "editor_customer_heading" : step === "review" && (!review || "notice" in review) ? "editor_review_heading" : `editor_step_${step}`)}</h3>
-            {step === "items" && (!connection || invoicePieceShown("currency")) ? <ToolbarPicker label={word("currency")} value={draft.currency}>{close => CURRENCIES.map(currency => <button key={currency} type="button" className={styles.option} onClick={() => { setDraft(current => ({ ...current, currency })); close(); }}>{currency}</button>)}</ToolbarPicker> : null}
-          </div>
-          {review ? "notice" in review || review.kind === "fields" ? <p className={styles.muted}>{t(`business.invoicing.${review.kind === "fields" ? "invalid" : "review_help"}`)}</p> : null : step === "review" ? <p className={styles.muted}>{word(`editor_help_${step}`)}</p> : null}
+  <InvoiceEditorFrame step={step} source={connection ? "connected" : "preview"} busy={connection?.busy} wide={wide} onWide={setWide} onBack={isBelowDesktop && backButton && !locked && !sending ? back : null} onClose={close} foot={foot}
+    paper={<>{tabbed ? <div className={styles.stageTabs} role="tablist" aria-label={word("review_preview")}>
+        {(["invoice", "email"] as const).map(tab => <button key={tab} type="button" role="tab" id={`review-tab-${tab}`} aria-selected={reviewView === tab} aria-controls="invoice-review-preview" tabIndex={reviewView === tab ? 0 : -1} onClick={() => setReviewView(tab)} onKeyDown={event => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          const next = event.key === "Home" ? "invoice" : event.key === "End" ? "email" : tab === "invoice" ? "email" : "invoice";
+          setReviewView(next);
+          document.getElementById(`review-tab-${next}`)?.focus();
+        }}>{word(tab === "invoice" ? "invoice" : "email_preview")}</button>)}
+      </div> : null}<div id="invoice-review-preview" role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `review-tab-${reviewView}` : undefined}>{tabbed && reviewView === "email" ? <InvoiceEmailPreview invoice={draft} business={business} /> : paper(true)}</div></>}>
+    <form ref={form} id={formId} noValidate className={styles.formCard} onSubmit={event => { event.preventDefault(); if (locked) return; if (step !== "review") next(); else if (!connection) prepareEmail(); }}>
+      {connection?.status}
+      <fieldset key={step} className={`${frame.step} ${styles.formCard}`} disabled={locked}>
+        <div>
+          <h3 ref={stepHeading} tabIndex={-1} className={frame.heading}>{review?.kind === "issuer" ? t("workspace_setup_preview.invoice_needs_title") : word(step === "customer" ? "editor_customer_heading" : step === "review" && (!review || "notice" in review) ? "editor_review_heading" : `editor_step_${step}`)}</h3>
+          {step === "items" && (!connection || invoicePieceShown("currency")) ? <ToolbarPicker label={word("currency")} value={draft.currency}>{close => CURRENCIES.map(currency => <button key={currency} type="button" className={styles.option} onClick={() => { setDraft(current => ({ ...current, currency })); close(); }}>{currency}</button>)}</ToolbarPicker> : null}
+          {review ? "notice" in review || review.kind === "fields" ? <p className={frame.under}>{t(`business.invoicing.${review.kind === "fields" ? "invalid" : "review_help"}`)}</p> : null : step === "review" ? <p className={frame.under}>{word(`editor_help_${step}`)}</p> : null}
+          {review?.kind === "checking" ? <p role="status" className={frame.under}>{t("workspace_setup_preview.checking_short")}</p> : null}
         </div>
         {step === "customer" ? <>
         <InvoiceCustomerField searchStatus={connection?.customerSearchStatus} onSearch={connection ? value => { connection.onCustomerSearch?.(value); if (!draft.customer.id) customer("name", value); } : undefined} customers={customers} selectedId={draft.customer.id} selectedName={draft.customer.name} error={errorOf("id") || errorOf("name")} onNameChange={name => customer("name", name)} onBlur={() => checks.blur(draft.customer.id ? "name" : "id")} onChoose={item => { setDraft(current => ({ ...current, customer: customerSnapshot(item) })); setAddingCustomer(false); }} onAdd={name => { setDraft(current => ({ ...current, customer: customerSnapshot({ ...blankCustomer(crypto.randomUUID()), name }) })); setAddingCustomer(true); requestAnimationFrame(() => document.getElementById("invoice-customer-search")?.focus()); }} />
@@ -260,39 +283,22 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         <label className={fieldLabelClass}>{word("notes")}<textarea rows={2} className={fieldClass} maxLength={limits.invoice.notes} value={draft.notes} placeholder={word("placeholder_notes")} onChange={event => field("notes", event.target.value)} /><span className={styles.counter}>{draft.notes.length}/{limits.invoice.notes}</span></label>
         </> : null}
         {step === "review" ? <>
-        {review ? <InvoiceReviewStep view={review} invoice={draft} links={links} document={isBelowDesktop || !expanded ? <div className={styles.reviewDocument}>{paper(false)}</div> : null} canManage={connection!.canManage} onStep={goTo} onRetry={() => connection!.onReview(draft, { newCustomer: addingCustomer })} /> : links}
+        {isBelowDesktop ? null : primary}
+        {review ? <InvoiceReviewStep view={review} invoice={draft} links={links} document={beside ? null : paper(false)} canManage={connection!.canManage} onStep={target => goTo(target, true)} onRetry={() => connection!.onReview(draft, { newCustomer: addingCustomer })} /> : links}
         {!connection || invoicePieceShown("email") ? <>
         <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={emailAddress.max_length} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />
         <FormField id="invoice-email-cc" label={word("email_cc")} value={email.cc} autoComplete="off" maxLength={CC_LINE_LENGTH} placeholder={word("email_cc_placeholder")} error={emailChecks.errorOf("cc")} onBlur={() => emailChecks.blur("cc")} reserveMessages={[word("error_email_cc")]} onChange={event => updateEmail("cc", event.target.value)} />
         <label className={fieldLabelClass} htmlFor="invoice-email-message">{word("email_message")}<textarea id="invoice-email-message" rows={3} className={fieldClass} maxLength={limits.invoice.message} value={email.message} placeholder={word("email_message_placeholder")} onChange={event => updateEmail("message", event.target.value)} /><span className={styles.counter}>{email.message.length}/{limits.invoice.message}</span></label>
         </> : null}
         {connection ? null : <div className={styles.reviewSubmit}>
-          <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word("email_save_preparation")}</button>
+          <button className={`${primaryButtonClass} min-h-12`} type="submit">{word("email_save_preparation")}</button>
           <p className={styles.muted}>{word("email_local_boundary")}</p>
         </div>}
         </> : null}
         {attempted.has(step) && Object.keys(errors).some(key => stepForField(key) === step) ? <p role="alert" className={styles.error}>{word("editor_check_step")}</p> : null}
-        <div className={styles.footer}>
-          {review ? <ReviewPrimary view={review} canManage={connection!.canManage} onBusiness={connection!.onBusiness} onPress={connection!.onPress} onIssue={connection!.onIssue} onCheck={connection!.onCheck} /> : step !== "review" ? <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word("next")}</button> : null}
-          <div className={styles.editorActions}>
-            <button className={quietButtonClass} type="button" disabled={sending || review?.kind === "checking"} onClick={save}>{word("save_draft")}</button>
-            {step !== "customer" ? <button type="button" className={quietButtonClass} disabled={sending} onClick={() => goTo(STEPS[STEPS.indexOf(step) - 1])}>{t("common.back")}</button> : null}
-          </div>
-        </div>
-        </fieldset>
-      </form>
-      <aside className={styles.livePreview}><DossierDocument>{tabbed ? <div className={styles.stageTabs} role="tablist" aria-label={word("review_preview")}>
-        {(["invoice", "email"] as const).map(tab => <button key={tab} type="button" role="tab" id={`review-tab-${tab}`} aria-selected={reviewView === tab} aria-controls="invoice-review-preview" tabIndex={reviewView === tab ? 0 : -1} onClick={() => setReviewView(tab)} onKeyDown={event => {
-          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          event.preventDefault();
-          const next = event.key === "Home" ? "invoice" : event.key === "End" ? "email" : tab === "invoice" ? "email" : "invoice";
-          setReviewView(next);
-          document.getElementById(`review-tab-${next}`)?.focus();
-        }}>{word(tab === "invoice" ? "invoice" : "email_preview")}</button>)}
-      </div> : <p className={styles.muted}>{word(connection ? "preview" : "live_preview")}</p>}<div id="invoice-review-preview" role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `review-tab-${reviewView}` : undefined}>{tabbed && reviewView === "email" ? <InvoiceEmailPreview invoice={draft} business={business} /> : paper(true)}</div></DossierDocument></aside>
-    </div>
-  </section>
-  </AdaptivePanel>
-    {leaving ? isBelowDesktop ? <AdaptivePanel title={word("unsaved")} closeLabel={t("common.close")} onClose={() => setLeaving(false)}><div className={styles.panelBody}><p>{word("leave_note")}</p><button className={primaryButtonClass} onClick={save}>{word("save_draft")}</button><button className={quietButtonClass} onClick={onClose}>{word("discard")}</button></div></AdaptivePanel> : <ConfirmDialog isOpen tone="primary" title={t("business.settings.profile_discard_title", "Discard your changes?")} description={t("business.settings.profile_discard_detail", "Changes in this section haven't been saved.")} confirmLabel={t("business.settings.profile_discard", "Discard changes")} cancelLabel={t("business.settings.profile_keep_editing", "Keep editing")} onCancel={() => setLeaving(false)} onConfirm={onClose} /> : null}
+      </fieldset>
+    </form>
+  </InvoiceEditorFrame>
+    {question}
   </>;
 }

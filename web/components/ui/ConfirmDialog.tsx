@@ -3,6 +3,7 @@
 import { withViewportPortal } from "@/components/ui/withViewportPortal";
 
 import { useId, useRef, useCallback, useEffect, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { useModalSurface } from "@/components/layout/useModalSurface";
 import { KeyboardShortcutKeycap } from "@/components/keyboard/KeyboardShortcutKeycap";
 import { CONFIRM_ACTION, FOCUS_RING } from "@/components/business-app/foundation/presentation";
@@ -22,6 +23,8 @@ type ConfirmDialogProps = {
   error?: ReactNode;
   children?: ReactNode;
   leadingAction?: ReactNode;
+  /** The outlined button is an answer of its own: the X, Escape, a tap outside and system back run this instead of it. */
+  dismiss?: { label: string; onDismiss: () => void };
   onCancel: () => void;
   onConfirm: () => void;
 };
@@ -64,12 +67,15 @@ function ConfirmDialogSurface({
   error = null,
   children,
   leadingAction,
+  dismiss,
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
   const overlayId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const dismissRef = useRef<HTMLButtonElement>(null);
+  const goBack = dismiss?.onDismiss ?? onCancel;
   const confirmLock = useRef(false);
   const sawBusy = useRef(false);
   useEffect(() => {
@@ -105,7 +111,7 @@ function ConfirmDialogSurface({
       if (action === "cancel") {
         event.preventDefault();
         event.stopPropagation();
-        onCancel();
+        goBack();
         return;
       }
       if (action === "confirm") {
@@ -114,15 +120,15 @@ function ConfirmDialogSurface({
         confirmOnce();
       }
     },
-    [confirmOnce, isBusy, onCancel, showKeyboardHints],
+    [confirmOnce, goBack, isBusy, showKeyboardHints],
   );
 
   useModalSurface({
     isOpen,
     overlayId,
     containerRef: panelRef,
-    initialFocusRef: cancelRef,
-    onDismiss: onCancel,
+    initialFocusRef: dismiss ? dismissRef : cancelRef,
+    onDismiss: goBack,
     // `onCancel` refuses while the delete is in flight, and refusing inside the
     // dismissal is too late: the entry is claimed by then, so the dialog stayed
     // open owning an id it had spent and no later press could close it.
@@ -141,8 +147,8 @@ function ConfirmDialogSurface({
         tabIndex={-1}
         type="button"
         className="absolute inset-0"
-        aria-label={cancelLabel}
-        onClick={onCancel}
+        aria-label={dismiss?.label ?? cancelLabel}
+        onClick={goBack}
       />
       <div
         ref={panelRef}
@@ -150,11 +156,16 @@ function ConfirmDialogSurface({
         aria-modal="true"
         aria-labelledby="argus-confirm-title"
         aria-describedby="argus-confirm-description"
-        className={`relative w-full rounded-surface border bg-white p-5 dark:border-white/10 dark:bg-[#1f2225] ${detailed ? "max-w-[350px] border-[#DCE0DA] text-[#172b26] tablet:max-w-[440px] tablet:p-6 dark:text-white" : "max-w-sm border-black/10"}`}
+        className={`relative w-full rounded-surface border bg-white p-5 dark:border-white/10 dark:bg-[#1f2225] ${detailed ? "max-w-[350px] border-[#DCE0DA] text-[#172b26] tablet:max-w-[440px] tablet:p-6 dark:text-white" : `max-w-sm border-black/10 ${dismiss ? "tablet:max-w-[440px]" : ""}`}`}
       >
+        {dismiss ? (
+          <button ref={dismissRef} type="button" aria-label={dismiss.label} disabled={isBusy} onClick={goBack} className={`absolute right-2 top-2 flex size-11 items-center justify-center rounded-full text-black/60 hover:bg-black/5 hover:text-black disabled:opacity-50 dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white ${FOCUS_RING}`}>
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        ) : null}
         <h2
           id="argus-confirm-title"
-          className={`font-display font-medium ${detailed ? "text-[21px] leading-7" : "text-[17px] tracking-tight text-black dark:text-white"}`}
+          className={`font-display font-medium ${detailed ? "text-[21px] leading-7" : `text-[17px] tracking-tight text-black dark:text-white ${dismiss ? "pr-10" : ""}`}`}
         >
           {title}
         </h2>
@@ -170,7 +181,7 @@ function ConfirmDialogSurface({
             {error}
           </p>
         ) : null}
-        <div className={detailed ? "mt-4 flex justify-end gap-3 max-tablet:[&>button]:flex-1 [&>button]:px-5" : "mt-5 flex flex-wrap justify-end gap-2"}>
+        <div className={detailed ? "mt-4 flex justify-end gap-3 max-tablet:[&>button]:flex-1 [&>button]:px-5" : `mt-5 flex flex-wrap justify-end gap-2 ${dismiss ? "max-tablet:flex-col-reverse max-tablet:[&>button]:min-h-12" : ""}`}>
           {leadingAction ? <div className="mr-auto">{leadingAction}</div> : null}
           <button
             ref={cancelRef}

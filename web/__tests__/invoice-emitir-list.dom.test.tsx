@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
-import { another, sentInvoice } from "./fixtures/business-invoice-fixture";
+import { another, invoicePage, sentInvoice } from "./fixtures/business-invoice-fixture";
 import { READER, held, teardownWith, registerEmitirPage, mount, readableAmounts } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
@@ -81,6 +81,54 @@ test.each([["start", 1, -1], ["end", 0, -2]])("the counts wait for the server wh
   assert.deepEqual(page.tabs(), ["Todas", "Por resolver -", "Borradores -", "Emitidas -"]);
 });
 
+const pause = (page: Awaited<ReturnType<typeof mount>>) => page.act(async () => { await new Promise(resolve => setTimeout(resolve, 170)); });
+
+test.each([["Facturas", "list"], ["Clientes", "customers"]] as const)("in %s a search asks once, after a pause, and the rows stay while it waits", async (section, route) => {
+  const page = await mount();
+  if (section === "Clientes") await page.click(section);
+  const asked = () => page.calls.filter(call => call.route === route).map(call => call.query.search ?? ""), from = asked().length, rows = page.table();
+  assert.equal(rows.length, 1);
+  for (const typed of ["T", "Ta", "Tal"]) await page.fill('input[type="search"]', typed);
+  assert.deepEqual(asked().slice(from), [], "a letter alone asks for nothing");
+  assert.deepEqual(page.table(), rows);
+  await pause(page);
+  assert.deepEqual(asked().slice(from), ["Tal"]);
+});
+
+test("while a search waits, the line under the rows still counts the rows on screen", async () => {
+  const page = await mount(), line = () => [...document.querySelectorAll("span, p")].find(node => /^\d+–\d+ de \d+ facturas$/.test(node.textContent ?? ""))?.textContent;
+  page.on("list", () => ({ ...invoicePage([sentInvoice()]), total: 30 }));
+  await page.tab("Borradores"); await page.tab("Todas");
+  await page.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Página siguiente"]')!.click()); await page.settle();
+  assert.equal(line(), "26–30 de 30 facturas");
+  page.on("list", () => invoicePage([]));
+  await page.fill('input[type="search"]', "Tal");
+  assert.equal(line(), "26–30 de 30 facturas");
+  await pause(page);
+  assert.equal(line(), undefined);
+});
+
+test("only typing waits: a tab asks at once with what is typed, and an empty search asks at once", async () => {
+  const page = await mount(EACH_STATE()), from = page.calls.length, asked = () => page.calls.slice(from).map(({ query }) => [query.stage, query.search ?? ""]);
+  await page.fill('input[type="search"]', "Tal"); await page.tab("Borradores");
+  assert.deepEqual(asked(), [["draft", "Tal"]]);
+  await page.fill('input[type="search"]', "");
+  assert.deepEqual(asked(), [["draft", "Tal"], ["draft", ""]]);
+  await pause(page);
+  assert.equal(asked().length, 2, "nothing asks again after the pause");
+});
+
+test("where cards take the place of the table, the options hold only the order", async () => {
+  const page = await mount(), toggle = () => page.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Opciones de vista"]')!.click());
+  const choices = () => [...document.querySelectorAll('[role="dialog"][aria-label="Opciones de vista"] :is([role="radio"], label)')].map(node => node.textContent);
+  await toggle();
+  assert.deepEqual(choices(), ["Altura de filas", "Ordenar", "Compacto", "Normal", "Amplio"]);
+  await toggle();
+  document.querySelector<HTMLElement>('[role="tabpanel"]')!.style.setProperty("--cards", "1");
+  await toggle();
+  assert.deepEqual(choices(), ["Recientes", "Antiguas"]);
+});
+
 const credit = (data = sentInvoice().data) => ({ ...data, payment_type: "credit" as const, due_on: "2027-01-21" });
 
 test("a row says the number, the customer, its day, when it is due, the total and the status", async () => {
@@ -131,7 +179,7 @@ test("a Business with no invoices has one button to create, in the message, and 
   const page = await mount({ record: null });
   assert.deepEqual([page.buttons("Crear factura").length, page.has("Crea tu primera factura"), page.has("0–0 de 0 facturas")], [1, true, false]);
   await page.tab("Borradores");
-  assert.deepEqual([page.has("No hay facturas con estos filtros"), page.has("0–0 de 0 facturas")], [true, true], "a tab with nothing says so");
+  assert.deepEqual([page.has("No hay facturas con estos filtros"), page.has("0–0 de 0 facturas")], [true, false], "a tab with nothing says so, once");
 });
 
 test("a phone shows the dates only while they filter, so no filter is out of sight", async () => {

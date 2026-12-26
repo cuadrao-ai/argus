@@ -25,7 +25,7 @@ async function mount(screen: () => Promise<ReactNode>, records?: object, width =
   const { I18nextProvider } = await import("react-i18next");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const i18n = await translate("es-419");
-  const context = { chosen: { space_id: crypto.randomUUID(), name: "Negocio de muestra" }, openPanel: () => undefined, records } as unknown as BusinessContextValue;
+  const context = { chosen: { space_id: crypto.randomUUID(), name: "Negocio de muestra" }, openPanel: () => undefined, guardPanel: () => () => undefined, records } as unknown as BusinessContextValue;
   const content = await screen();
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);

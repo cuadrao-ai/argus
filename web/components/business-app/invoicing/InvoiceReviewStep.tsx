@@ -9,7 +9,7 @@ import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "../b
 import { dgiiOptionLabel } from "../receipt-fact-presentation";
 import { useInvoiceWords } from "./InvoiceDocument";
 import type { InvoicePreview } from "./invoice-preview-model";
-import { fieldRows, issuerNames, notSentWords, type EditorStep } from "./invoice-words";
+import { fieldRows, issuerNames, notSentWords, type FieldStep } from "./invoice-words";
 import type { OpenReview } from "./use-invoice-review";
 import styles from "./invoicing-preview.module.css";
 
@@ -19,7 +19,7 @@ export function SupportLine() {
   return <p>{before}<a className={`rounded-mark font-medium underline decoration-black/25 underline-offset-4 ${FOCUS_RING}`} href={`mailto:${supportEmail}`}>{supportEmail}</a>{after}</p>;
 }
 
-export default function InvoiceReviewStep({ view, invoice, links, document, canManage, onStep, onRetry }: { view: OpenReview; invoice: InvoicePreview; links: ReactNode; document: ReactNode; canManage: boolean; onStep: (step: EditorStep) => void; onRetry: () => void }) {
+export default function InvoiceReviewStep({ view, invoice, links, document, canManage, onStep, onRetry }: { view: OpenReview; invoice: InvoicePreview; links: ReactNode; document: ReactNode; canManage: boolean; onStep: (step: FieldStep) => void; onRetry: () => void }) {
   const { t, locale } = useInvoiceWords();
   const spoken = useRef<HTMLElement | null>(null), said = (node: HTMLElement | null) => { spoken.current = node; };
   useEffect(() => { spoken.current?.focus(); }, [view.kind]);
@@ -47,14 +47,17 @@ export default function InvoiceReviewStep({ view, invoice, links, document, canM
   </>;
 }
 
+/** Whether a state of Revisar has a button to go on. */
+export const hasPrimary = (view: OpenReview, canManage: boolean) => view.kind === "issuer" ? canManage : ["checking", "ready", "issuing", "lost"].includes(view.kind);
+
 /** «Emitiendo…», «Consultar estado» and «Emitir factura» are one button on the page, so a press that began on one can end as a click on another. Each records its press. */
-export function ReviewPrimary({ view, canManage, onBusiness, onPress, onIssue, onCheck }: { view: OpenReview; canManage: boolean; onBusiness: () => void; onPress: () => void; onIssue: (byPointer: boolean) => void; onCheck: () => void }) {
+export function ReviewPrimary({ view, canManage, className, onBusiness, onPress, onIssue, onCheck }: { view: OpenReview; canManage: boolean; className: string; onBusiness: () => void; onPress: () => void; onIssue: (byPointer: boolean) => void; onCheck: () => void }) {
   const { word, t } = useInvoiceWords();
-  const shape = `${primaryButtonClass} ${styles.editorPrimary}`;
+  const shape = `${primaryButtonClass} ${className}`;
   if (view.kind === "issuer") return canManage ? <button type="button" className={shape} onClick={onBusiness}>{word("readiness_settings")}</button> : null;
   if (view.kind === "issuing") return <button type="button" className={shape} aria-busy="true" aria-disabled="true" onPointerDown={onPress}><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t("business.invoicing.issuing")}</button>;
-  if (view.kind === "lost") return <button type="button" className={`${secondaryButtonClass} ${styles.editorPrimary}`} aria-disabled={view.reading || undefined} onPointerDown={onPress} onClick={onCheck}>{word("check_status")}</button>;
+  if (view.kind === "lost") return <button type="button" className={`${secondaryButtonClass} ${className} ${view.reading ? "opacity-40" : ""}`} aria-disabled={view.reading || undefined} onPointerDown={onPress} onClick={onCheck}>{word("check_status")}</button>;
   if (view.kind !== "checking" && view.kind !== "ready") return null;
   const off = view.kind !== "ready" || !view.tappable;
-  return <><button type="button" className={shape} aria-disabled={off || undefined} onPointerDown={onPress} onClick={event => onIssue(event.detail > 0)}>{t("business.invoicing.submit")}</button>{view.kind === "checking" ? <p role="status" className={styles.muted}>{t("workspace_setup_preview.checking_short")}</p> : null}</>;
+  return <button type="button" className={`${shape} ${off ? "opacity-40" : ""}`} aria-disabled={off || undefined} onPointerDown={onPress} onClick={event => onIssue(event.detail > 0)}>{t("business.invoicing.submit")}</button>;
 }
