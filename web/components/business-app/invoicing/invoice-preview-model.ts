@@ -9,7 +9,7 @@ import { customerErrors } from "./customer-validation";
 
 export type InvoiceCurrency = RecordsCurrency;
 export type InvoiceCustomer = { id: string; name: string; email: string; phone: string; address: string; taxId: string };
-export type InvoiceItem = { id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"] };
+export type InvoiceItem = { id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"]; unit?: number };
 export type InvoiceEmailDraft = { to: string; cc: string; message: string };
 export type InvoicePayment = { id: string; amount: number; currency: InvoiceCurrency; date: string; method: "transfer" | "cash" | "other"; reference: string };
 export type InvoiceCorrectionKind = "full_cancellation" | "partial_credit" | "debit_adjustment";

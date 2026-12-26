@@ -81,7 +81,7 @@ test("a failed open keeps the invoice that is open as it is, and the list says t
 test("a row that opens in another stage than the list says reads the list once, and a row that left the tab of the list reads it only when its stage changes", async () => {
   const page = await mount();
   const lists = () => page.routes().filter(route => route === "list").length;
-  page.server.record = sentInvoice("waiting");
+  page.server.record = sentInvoice("waiting"); page.on("review", () => refusal(409, "invoice_already_prepared"));
   await page.openRow();
   assert.deepEqual([page.badge()?.[0], page.rowBadge(), lists()], ["En proceso", "En proceso", 2]);
   await page.tab("Borradores");
@@ -94,14 +94,12 @@ test("a row that opens in another stage than the list says reads the list once, 
 });
 
 test.each<[SendState | null, Partial<NonNullable<SavedInvoice["issuance"]>>, string[], string[], string[]]>([
-  [null, {}, [], ["Editar borrador", "Revisar"], ["Revisar"]],
   ["sending", {}, ["Emitiendo…"], [], []],
   ["unknown", {}, [LINE.unknown], [], []],
   ["accepted", { artifacts_ready: false }, [LINE.files], [], []],
   ["accepted_conditional", { authority_reason: { code: "1385", message: "El comprobante tiene una observación." } }, ["Aceptada con observaciones", "Código de la DGII: 1385", "El comprobante tiene una observación."], ["XML oficial", "PDF oficial"], []],
   ["rejected", { authority_reason: { code: "1385", message: "El RNC del comprador no es válido." } }, [LINE.rejected, "Código de la DGII: 1385", "El RNC del comprador no es válido."], ["Editar"], ["Editar"]],
   ["rejected", {}, [LINE.rejected], ["Editar"], ["Editar"]],
-  ["not_sent", { diagnostic: "number_in_progress" }, [LINE.notIssued, LINE.number], ["Editar borrador", "Revisar"], ["Revisar"]],
 ])("an open invoice whose send is %s %j says %j and offers %j, with %j in green", async (state, more, lines, actions, green) => {
   const page = await mount({ record: sentInvoice(state, more) });
   page.on("reconcile", () => new Promise(() => {}));
@@ -111,7 +109,7 @@ test.each<[SendState | null, Partial<NonNullable<SavedInvoice["issuance"]>>, str
   assert.deepEqual([...document.querySelectorAll('[data-testid="side-drawer"] button:not([aria-label])')].map(button => button.textContent), actions);
   assert.deepEqual(page.green(), green);
   for (const hidden of ["Cobros", "Correcciones", "Envío"]) assert.equal(page.has(hidden), false, `«${hidden}» is hidden`);
-  assert.equal(page.documentText().includes("Comercial Sintética SRL"), state !== null && state !== "not_sent", "only a sent invoice shows the seller that the server printed");
+  assert.ok(page.documentText().includes("Comercial Sintética SRL"), "a sent invoice shows the seller that the server printed");
   assert.equal(document.querySelector('[data-testid="invoice-customer-document"] small')?.parentElement?.nextElementSibling?.textContent, "RD$ 1,500.00", "the line has its amount, which for a send that counts is only in the printed copy");
 });
 

@@ -7,7 +7,12 @@ import { LINE, heardAs, held, registerEmitirPage, lost, mount, onRevisar, refusa
 
 await registerEmitirPage();
 
-const STEPS = ["Cliente", "Detalles", "Condiciones"];
+const PENCILS = ["Editar cliente", "Editar detalles", "Editar condiciones"];
+/** The pencils stay as drawn while a send is open, and none opens its step. */
+async function pencilsWait(page: Page) {
+  const heading = page.heading();
+  for (const pencil of PENCILS) { await page.click(pencil); assert.equal(page.heading(), heading, `«${pencil}» waits`); }
+}
 const closeX = async (page: Page) => { const x = document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')!; await page.act(async () => x.click()); await page.settle(); };
 /** Nobody leaves the screen that sent the invoice while its answer is on the way. */
 async function staysOpen(page: Page) {
@@ -23,8 +28,8 @@ test("a second tap while the send is open sends once, and everything else is off
   const [emitir] = page.buttons("Emitir factura");
   await page.act(async () => { emitir.click(); emitir.click(); }); await page.settle();
   assert.ok(page.has("Emitiendo…"));
-  assert.deepEqual([...STEPS, "Volver"].map(page.off), [[true], [true], [true], [true]]);
-  await staysOpen(page);
+  assert.deepEqual(page.off("Volver"), [true]);
+  await pencilsWait(page); await staysOpen(page);
   await page.click("Emitiendo…");
   assert.equal(page.routes().filter(route => route === "issue").length, 1);
   page.server.record = sentInvoice("waiting"); send.release(page.server.record); await page.settle();
@@ -34,7 +39,7 @@ test("a second tap while the send is open sends once, and everything else is off
 
 test.each(["review", "save"] as const)("an invoice already sent from another tab opens its record with the reason when the %s is refused, and nothing goes out", async route => {
   const page = await mount();
-  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
+  await page.editDraft(); await page.click("Siguiente");
   if (route === "save") await page.fill("#invoice-line-1-description", "Otra descripción");
   page.on(route, () => { page.server.record = sentInvoice("waiting"); return refusal(409, "invoice_already_prepared"); });
   await page.click("Siguiente"); await page.click("Siguiente");
@@ -57,7 +62,7 @@ test.each<[string, () => SavedInvoice, string]>([
 
 test.each(["review", "save"] as const)("when the %s says that the invoice was already sent and its read fails, the editor closes and the list says so, with Reintentar", async route => {
   const page = await mount();
-  await page.openRow(); await page.click("Editar borrador"); await page.click("Siguiente");
+  await page.editDraft(); await page.click("Siguiente");
   if (route === "save") await page.fill("#invoice-line-1-description", "Otra descripción");
   page.on(route, () => { page.server.record = sentInvoice("waiting"); return refusal(409, "invoice_already_prepared"); });
   page.on("read", lost);
@@ -106,8 +111,8 @@ test("a tap with no answer keeps «Emitiendo…» and reads only 3 s later, so a
   await page.pass(2.9);
   assert.deepEqual(page.routes(start), ["issue"], "nothing is read before 3 s");
   assert.ok(page.has("Emitiendo…")); assert.equal(page.has(LINE.notIssued), false);
-  assert.deepEqual([...STEPS, "Volver"].map(page.off), [[true], [true], [true], [true]]);
-  await staysOpen(page);
+  assert.deepEqual(page.off("Volver"), [true]);
+  await pencilsWait(page); await staysOpen(page);
   page.server.record = sentInvoice("sending");
   await page.pass(0.1);
   assert.deepEqual(page.routes(start).slice(0, 2), ["issue", "read"]);
@@ -130,13 +135,12 @@ test.each<[string, (page: Page) => void, string]>([
   assert.equal(page.badge(), null, "the draft that was open before the tap does not come back: the list says what it is now");
 });
 
-test("after a send that did not go out, the open invoice says why when the editor closes", async () => {
+test("after a send that did not go out, the draft goes back to the list and says why when it opens again", async () => {
   const page = await onRevisar({}, page => page.on("issue", () => (page.server.record = sentInvoice("not_sent", { diagnostic: "service_unreachable" }))));
-  await page.emitir();
-  const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')];
-  await page.act(async () => x.click()); await page.settle();
-  assert.deepEqual([page.editorOpen(), page.badge()], [false, ["Borrador", "neutral"]]);
-  assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment)], [true, true], "the open invoice shows what the tap found, as it does after a reload");
+  await page.emitir(); await closeX(page);
+  assert.deepEqual([page.editorOpen(), page.badge(), page.rowBadge()], [false, null, "Borrador"]);
+  await page.openRow();
+  assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.moment)], [true, true], "Revisar says what the tap found, as it does after a reload");
 });
 
 const listReads = (page: Page) => page.routes().filter(route => route === "list").length;
@@ -150,14 +154,14 @@ test("closing after a refusal with no name whose read failed goes to the list an
   assert.deepEqual([page.editorOpen(), listReads(page) - lists, page.badge()], [false, 1, null], "nobody here knows what the draft is now, so the list says it");
 });
 
-test("the next editor forgets a tap that got no answer: it closes to its invoice and reads no list", async () => {
+test("the next editor forgets a tap that got no answer: it closes and reads no list", async () => {
   const page = await onRevisar({}, page => page.on("issue", lost));
   await page.emitir(); await page.pass(3);
   await closeX(page);
-  await page.openRow(); await page.click("Editar borrador");
+  await page.editDraft();
   const lists = listReads(page);
   await closeX(page);
-  assert.deepEqual([page.editorOpen(), listReads(page) - lists, page.badge()], [false, 0, ["Borrador", "neutral"]]);
+  assert.deepEqual([page.editorOpen(), listReads(page) - lists], [false, 0]);
 });
 
 test("a lost answer with no attempt offers Emitir again, and with a failed read only Consultar estado", async () => {
@@ -168,7 +172,7 @@ test("a lost answer with no attempt offers Emitir again, and with a failed read 
   await page.emitir(); await page.pass(3);
   assert.ok(page.has(LINE.unknown));
   assert.deepEqual(["Emitir factura", "Consultar estado"].map(text => page.buttons(text).length), [0, 1]);
-  assert.deepEqual([...STEPS, "Volver"].map(page.off), [[true], [true], [true], []], "no step opens, and there is no way back: a second invoice is the risk");
+  assert.deepEqual([...PENCILS, "Volver"].map(name => page.buttons(name).length), [0, 0, 0, 0], "no step opens, and there is no way back: a second invoice is the risk");
   const read = held(), reads = () => page.routes().filter(route => route === "read").length, asked = reads();
   page.on("read", () => read.answer);
   const [button] = page.buttons("Consultar estado"); button.focus();
@@ -195,7 +199,7 @@ test.each<[string, SavedInvoice, SavedInvoice, string[] | null]>([
 ])("a tap with no answer on an invoice that had %s: only a send that was not there at the review is this tap's", async (_, before, after, stays) => {
   const page = await mount({ record: before });
   await page.openRow();
-  if (before.stage === "rejected") { await page.click("Editar"); for (let step = 0; step < 3; step += 1) await page.click("Siguiente"); } else await page.click("Revisar");
+  if (before.stage === "rejected") { await page.click("Editar"); for (let step = 0; step < 3; step += 1) await page.click("Siguiente"); }
   page.on("issue", () => { page.server.record = after; return lost(); });
   await page.emitir(); await page.pass(3);
   assert.equal(page.editorOpen(), stays !== null);
@@ -213,7 +217,7 @@ test.each<[string, SavedInvoice, (page: Page) => void, (page: Page) => Promise<v
 ])("a send that did not go out leaves a draft, and the list says so: %s", async (_, before, script, then, [badge, reads]) => {
   const page = await mount({ record: before });
   await page.openRow();
-  if (before.stage === "rejected") { await page.click("Editar"); for (let step = 0; step < 3; step += 1) await page.click("Siguiente"); } else await page.click("Revisar");
+  if (before.stage === "rejected") { await page.click("Editar"); for (let step = 0; step < 3; step += 1) await page.click("Siguiente"); }
   script(page);
   const lists = () => page.routes().filter(route => route === "list").length, asked = lists();
   await page.emitir(); await then(page);
@@ -230,7 +234,7 @@ test("after a second send that did not go out, closing the editor of a rejected 
   const [x] = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')];
   await page.act(async () => x.click()); await page.settle();
   assert.deepEqual([page.editorOpen(), page.has("Descartar cambios"), count("save"), count("list") - lists], [false, false, 0, 1]);
-  assert.deepEqual([page.badge(), page.rowBadge()], [["Borrador", "neutral"], "Borrador"]);
+  assert.deepEqual([page.badge(), page.rowBadge()], [null, "Borrador"]);
 });
 
 test("a lost answer never moves the tap to a version that this screen did not review", async () => {
@@ -265,15 +269,15 @@ test("a refusal with no words of its own, and no send behind it, says where to w
   assert.equal(page.buttons("Emitir factura").length, 1);
 });
 
-test.each<[string, number, (page: Page) => Promise<void>]>([
-  ["the review", 403, async page => { page.on("review", () => refusal(403, "business_permission_denied")); await page.openRow(); await page.click("Revisar"); }],
-  ["the tap", 403, async page => { page.on("issue", () => refusal(403, "business_permission_denied")); await page.openRow(); await page.click("Revisar"); await page.emitir(); }],
-  ["the tap", 401, async page => { page.on("issue", () => refusal(401, "session_expired")); await page.openRow(); await page.click("Revisar"); await page.emitir(); }],
-  ["the read after a tap with no answer", 403, async page => { page.on("issue", lost); await page.openRow(); await page.click("Revisar"); page.on("read", () => refusal(403, "business_permission_denied")); await page.emitir(); await page.pass(3); }],
-  ["a read of the open invoice", 403, async page => { page.server.record = sentInvoice("waiting"); page.on("reconcile", () => refusal(403, "business_permission_denied")); await page.openRow(); }],
-  ["a read of the open invoice", 401, async page => { page.server.record = sentInvoice("waiting"); page.on("reconcile", () => refusal(401, "session_expired")); await page.openRow(); }],
-])("access that is lost during %s (%i) leaves only the line that says so, and nothing asks again", async (_, __, lose) => {
-  const page = await mount();
+test.each<[string, number, (page: Page) => Promise<void>, SavedInvoice?]>([
+  ["the review", 403, async page => { page.on("review", () => refusal(403, "business_permission_denied")); await page.openRow(); }],
+  ["the tap", 403, async page => { page.on("issue", () => refusal(403, "business_permission_denied")); await page.openRow(); await page.emitir(); }],
+  ["the tap", 401, async page => { page.on("issue", () => refusal(401, "session_expired")); await page.openRow(); await page.emitir(); }],
+  ["the read after a tap with no answer", 403, async page => { page.on("issue", lost); await page.openRow(); page.on("read", () => refusal(403, "business_permission_denied")); await page.emitir(); await page.pass(3); }],
+  ["a read of the open invoice", 403, async page => { page.server.record = sentInvoice("waiting"); page.on("reconcile", () => refusal(403, "business_permission_denied")); await page.openRow(); }, sentInvoice("unknown")],
+  ["a read of the open invoice", 401, async page => { page.server.record = sentInvoice("waiting"); page.on("reconcile", () => refusal(401, "session_expired")); await page.openRow(); }, sentInvoice("unknown")],
+])("access that is lost during %s (%i) leaves only the line that says so, and nothing asks again", async (_, __, lose, record = sentInvoice()) => {
+  const page = await mount({ record });
   await lose(page);
   assert.equal(document.querySelector('[role="alert"]')?.textContent, "No tienes acceso a esta función.");
   assert.deepEqual([page.editorOpen(), page.badge(), document.querySelectorAll("tbody tr").length, page.buttons("Emitir factura").length], [false, null, 0, 0]);
@@ -284,7 +288,7 @@ test.each<[string, number, (page: Page) => Promise<void>]>([
 
 test("totals from an older calculation are saved and reviewed once more without a word, and twice says to reload", async () => {
   const page = await onRevisar({}, page => page.on("review", (_, count) => count === 0 ? refusal(409, "invoice_totals_version_changed") : undefined));
-  assert.deepEqual(page.routes().slice(-3), ["review", "save", "review"]);
+  assert.deepEqual(page.routes().filter(route => route !== "list" && route !== "read"), ["review", "save", "review"]);
   assert.equal(page.heading(), "Tu factura está lista");
   assert.deepEqual([page.has(LINE.conflict), page.has(LINE.changed)], [false, false], "the person had seen no copy yet, so nothing changed for them");
   await unmount();
@@ -310,7 +314,9 @@ test("totals that the tap finds old are saved and reviewed again, and the new co
 
 test("Recargar datos that finds the invoice sent from another tab opens its record with the reason, and the list says its state", async () => {
   const review = held();
-  const page = await onRevisar({}, page => page.on("review", (_, count) => count === 0 ? refusal(409, "invoice_version_conflict") : review.answer));
+  const page = await onRevisar();
+  page.on("review", (_, count) => count === 1 ? refusal(409, "invoice_version_conflict") : review.answer);
+  await page.click("Editar condiciones"); await page.click("Siguiente");
   page.server.record = sentInvoice("waiting");
   const lists = () => page.routes().filter(route => route === "list").length, asked = lists();
   await page.click("Recargar datos");
@@ -320,7 +326,9 @@ test("Recargar datos that finds the invoice sent from another tab opens its reco
 });
 
 test("a draft that someone else changed says so, and Recargar datos reads the current version, which is the one reviewed and sent", async () => {
-  const page = await onRevisar({}, page => page.on("review", (_, count) => count === 0 ? refusal(409, "invoice_version_conflict") : undefined));
+  const page = await onRevisar();
+  page.on("review", (_, count) => count === 1 ? refusal(409, "invoice_version_conflict") : undefined);
+  await page.click("Editar condiciones"); await page.click("Siguiente");
   assert.ok(page.has(LINE.conflict)); assert.equal(page.buttons("Emitir factura").length, 0);
   page.server.record = { ...sentInvoice(), version: 4 };
   const start = page.calls.length;

@@ -17,6 +17,7 @@
 .foot { flex:none; padding:12px 34px; border-top:1px solid var(--line); }
 .paper { display:flex; min-width:0; min-height:0; }
 .page { width:100%; max-width:656px; margin:0 auto; padding:18px; }
+.page [data-testid="invoice-paper"] { min-height:640px; }
 
 .step { animation:arrive 200ms ease-out both; }
 @keyframes arrive { from { opacity:0; transform:translateY(6px); } }
