@@ -155,6 +155,13 @@ test.each<["waiting" | "unknown" | "accepted" | "rejected", Partial<NonNullable<
   assert.deepEqual(page.foot(), foot);
 });
 
+test("the code of the DGII never breaks in two lines", async () => {
+  const page = await mount({ record: sentInvoice("rejected", { authority_reason: REASON }) });
+  await page.openRow();
+  const code = [...document.querySelectorAll('[data-testid="invoice-record"] [role="status"] *')].find(node => node.textContent === "(código 1385)");
+  assert.match(code?.className ?? "", /\bwhitespace-nowrap\b/);
+});
+
 test("a draft that a Lector opens has the Business as an invoice prints it, asked once", async () => {
   const page = await mount({ permissions: READER });
   page.on("setup", () => ({ profile: { ...serverCopy().seller, legal_name: "Comercial Renovada SRL" } }));
