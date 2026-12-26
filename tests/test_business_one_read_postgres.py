@@ -1,12 +1,15 @@
 """Over HTTP, on the real app, Auth and Postgres, under production's switches:
 a Business read answers the same whether the request reads each fact once in
 shared transactions or every part reads for itself, stays within its statement
-ceiling, never borrows a second connection while it shares a read, and reads
-nothing of email while email receiving is off beyond where a file came from."""
+ceiling, never borrows a second connection while it shares a read, reads
+nothing of email while email receiving is off beyond where a file came from,
+and never waits for the Business owner lock."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from time import sleep
 
 import psycopg
 import pytest
@@ -23,7 +26,9 @@ from tests.business_production_switches import (  # noqa: F401
     production_rig,
 )
 from tests.business_statement_scaling import reads
+from tests.test_business_owner_lock_postgres import owner_lock_held
 from tests.test_business_request_statements_postgres import send
+from tests.test_business_scope_switch_routes_postgres import API
 
 pytestmark = statements.pytestmark
 people = statements.people
@@ -132,3 +137,30 @@ def test_reads_answer_the_same_reading_each_fact_once(production_rig) -> None:  
         assert once.statements <= alone.statements, name
         most[route] = max(most.get(route, 0), once.statements)
     assert most == {route: min(most[route], ceiling) for route, ceiling in CEILINGS.items()}
+
+
+def test_no_read_waits_for_the_owner_lock(production_rig) -> None:  # noqa: ANN001, F811
+    """Every screen read, a receipt's detail and its dossier answer while
+    another session holds the Business owner lock alone, as a write does."""
+
+    rig = production_rig
+    kinds = seed(rig, rig.alice, len(SCALING_KINDS), workers=3, kinds=SCALING_KINDS)
+    waited: list[str] = []
+    with ThreadPoolExecutor(1) as requests:
+        for name, method, path, kwargs in reads(rig, kinds):
+            if name in OFF:
+                continue
+            with owner_lock_held(rig.alice.id) as waiting:
+                asked = requests.submit(
+                    rig.client.request,
+                    method,
+                    f"{API}{path}",
+                    headers=rig.alice.headers,
+                    **kwargs,
+                )
+                while not asked.done() and not waiting():
+                    sleep(0.01)
+                if not asked.done():
+                    waited.append(name)
+            assert asked.result(60).status_code == 200, name
+    assert waited == []

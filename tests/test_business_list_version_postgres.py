@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from uuid import uuid4
 
 import pytest
+from argus.api import business_receipt_activity
 from argus.api.business_list_version import etag, stored_version
 from argus.api.routers.business import list_receipts
 from argus.domain.business.ledger import next_day_start
@@ -505,6 +507,60 @@ def test_the_receipts_route_answers_no_change_from_the_stored_version(actions):
     assert [item["id"] for item in page["items"]] == [cid]
     assert fresh.headers["etag"] not in (held, "")
     assert page["due_at"] == stored_version(web).due_at
+
+
+def _uploaded_meanwhile(web) -> list[str]:  # noqa: ANN001
+    """Another receipt, saved by a write of its own while the caller waits.
+    Empty when that write did not finish."""
+
+    saved: list[str] = []
+
+    def upload() -> None:
+        receipt = asyncio.run(
+            web.service.upload(
+                web.scope,
+                content=RECEIPT + b"\x41",
+                filename="otro.png",
+                media_type="image/png",
+                consent=False,
+            )
+        )
+        saved.append(receipt.id)
+
+    writer = threading.Thread(target=upload, daemon=True)
+    writer.start()
+    writer.join(15)
+    return list(saved)
+
+
+@pytest.mark.parametrize("moment", ["receipts_now", "note_counts"], ids=["before the rows", "inside the read"])
+def test_a_write_while_the_list_is_built_shows_on_the_next_check(
+    actions, monkeypatch: pytest.MonkeyPatch, moment: str
+):
+    """The version is read before the rows, and the rows from one snapshot. A
+    write that commits after the version is read does not wait for the list,
+    and the next check shows it: the list never answers "no change" about a
+    receipt the person has not been sent."""
+
+    _, _, cid, _, web = deleting._ready(actions)
+    step = getattr(business_receipt_activity, moment)
+    written: list[str] = []
+
+    def write_first(*args):  # noqa: ANN002, ANN202
+        monkeypatch.setattr(business_receipt_activity, moment, step)
+        written.extend(_uploaded_meanwhile(web))
+        return step(*args)
+
+    monkeypatch.setattr(business_receipt_activity, moment, write_first)
+    first = Response()
+    sent = list_receipts(_request(), first, "all", None, web)
+    assert written, "the write waited for the list"
+    held = first.headers["etag"]
+    checked = list_receipts(_request(held), Response(), "all", held, web)
+    shown = sent if isinstance(checked, Response) else checked
+    assert {item["id"] for item in shown["items"]} == {cid, *written}
+    in_this_answer = {item["id"] for item in sent["items"]} == {cid, *written}
+    assert in_this_answer == (moment == "receipts_now")
 
 
 def test_the_statement_reads_only_the_tables_it_names():

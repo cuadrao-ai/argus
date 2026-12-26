@@ -1,24 +1,27 @@
-"""The Business owner lock on real Postgres. Reads share it with each other;
-a write still has it alone, so no write interleaves with another write or
-with a read. A read the worker runs holds it only while it writes, so the
+"""The Business owner lock on real Postgres. Only a save takes it: a write
+has it alone, so no two writes interleave. A read takes no lock and waits for
+none: it answers from one snapshot of committed data, whatever a write is
+doing. A read the worker runs holds the lock only while it writes, so the
 Bandeja and a record open answer while the provider or storage is slow."""
 
 from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import copy_context
 from time import perf_counter, sleep
 from typing import Any
 from uuid import uuid4
 
 import pytest
-from argus.domain.business.authority import request_authority
+from argus.domain.business.authority import ActionError, request_authority
 from argus.domain.business.contracts.actions import ReviewDraft
 from argus.domain.business.contracts.facts import BusinessFactPatch
 from argus.domain.business.transactions import reading, transaction
 from psycopg import Connection
+from psycopg.errors import ReadOnlySqlTransaction
 from psycopg_pool import ConnectionPool
 
 from tests import test_business_actions_postgres as actions_support
@@ -48,18 +51,33 @@ ANSWERS_WITHIN = 2.0
 SETTLE_SECONDS = 0.5
 
 
+_WAITING = (
+    "select count(*) from pg_locks l, (select hashtextextended(%s, 0) as k) h"
+    " where l.locktype='advisory' and not l.granted and l.objsubid=1"
+    " and l.classid=((h.k >> 32) & 4294967295)::oid"
+    " and l.objid=(h.k & 4294967295)::oid"
+)
+
+
 def _waiting_for_owner_lock(owner_id: str) -> int:
     """How many transactions wait for this Business's owner lock now."""
 
     with Connection.connect(shared.DSN) as db:
-        return db.execute(
-            "select count(*) from pg_locks l,"
-            " (select hashtextextended(%s, 0) as k) h"
-            " where l.locktype='advisory' and not l.granted and l.objsubid=1"
-            " and l.classid=((h.k >> 32) & 4294967295)::oid"
-            " and l.objid=(h.k & 4294967295)::oid",
-            (f"financial_import:{owner_id}",),
-        ).fetchone()[0]
+        return db.execute(_WAITING, (f"financial_import:{owner_id}",)).fetchone()[0]
+
+
+@contextmanager
+def owner_lock_held(owner_id: str) -> Iterator[Callable[[], int]]:
+    """Another session holds the owner lock alone, as a write in flight does,
+    until the block ends. Yields how many transactions wait for it now."""
+
+    key = (f"financial_import:{owner_id}",)
+    with (
+        Connection.connect(shared.DSN) as holder,
+        Connection.connect(shared.DSN, autocommit=True) as watcher,
+    ):
+        holder.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", key)
+        yield lambda: watcher.execute(_WAITING, key).fetchone()[0]
 
 
 def _until(check: Callable[[], bool], what: str) -> None:
@@ -121,40 +139,126 @@ def test_two_reads_of_one_business_run_at_once(actions) -> None:  # noqa: ANN001
             _joined(*readers)
 
 
-def test_a_write_waits_for_reads_and_a_read_after_it_waits_for_the_write(actions) -> None:  # noqa: ANN001
-    """Postgres queues a shared request behind a waiting exclusive one, so a
-    stream of reads cannot keep a write waiting."""
+def _set_grant(service, grant, assignment: str) -> None:  # noqa: ANN001
+    with service.authority.pool.connection() as db:
+        db.execute(
+            f"update public.business_client_grants set {assignment} where id=%s",
+            (grant,),
+        )
 
-    service, context, _ = actions
-    owner = context.owner_id
-    order: list[str] = []
-    inside, release = threading.Event(), threading.Event()
 
-    def write() -> None:
-        with transaction(service.authority, context, "prepare"):
-            order.append("write")
-            sleep(0.2)
-            order.append("write ends")
+#: Where a read gets its authority: the request's proof, its own proof inside
+#: its snapshot (a worker), or its own proof under a grant with an end time.
+PROOFS = ("request", "worker", "end_time")
 
-    def read() -> None:
-        with reading(service.authority, context):
-            order.append("read")
 
+@contextmanager
+def _proved(service, context, grant, proof: str) -> Iterator[None]:  # noqa: ANN001
+    if proof == "end_time":
+        _set_grant(service, grant, "expires_at=clock_timestamp() + interval '1 hour'")
+    if proof == "worker":
+        yield
+        return
     with request_authority():
         service.record_context(context)
-        first = _started(_held_read(service, context, inside, release))
+        yield
+
+
+@pytest.mark.parametrize("proof", PROOFS)
+def test_a_write_and_a_read_never_wait_for_each_other(actions, proof: str) -> None:  # noqa: ANN001
+    """A write commits while a read is open, a read answers while a write
+    holds the lock, and a read that starts after the commit shows it (#3095).
+    This replaces the test of the shared lock (#2697), under which a write
+    waited for the reads in flight and a later read waited for that write."""
+
+    service, context, grant = actions
+    owner = context.owner_id
+    named = "select name from public.spaces where id=%s"
+    space = (context.actor.space_id,)
+    reading_open, read_on = threading.Event(), threading.Event()
+    writing, write_on = threading.Event(), threading.Event()
+    seen: dict[str, str] = {}
+
+    def held_read() -> None:
+        with reading(service.authority, context) as tx:
+            seen["open"] = tx.rows(named, space)[0]["name"]
+            reading_open.set()
+            assert read_on.wait(30)
+            seen["same read, after the commit"] = tx.rows(named, space)[0]["name"]
+
+    def write() -> None:
+        with transaction(service.authority, context, "prepare") as tx:
+            tx.rows("update public.spaces set name='Renombrado' where id=%s", space)
+            writing.set()
+            assert write_on.wait(30)
+
+    def read(moment: str) -> None:
+        with reading(service.authority, context) as tx:
+            seen[moment] = tx.rows(named, space)[0]["name"]
+
+    with _proved(service, context, grant, proof):
+        before = service.record_context(context).space_name
+        first = _started(held_read)
         try:
-            assert inside.wait(10)
+            assert reading_open.wait(10), "the read never opened"
             writer = _started(write)
-            _until(lambda: _waiting_for_owner_lock(owner) == 1, "the write never waited")
-            later = _started(read)
-            _until(lambda: _waiting_for_owner_lock(owner) == 2, "the later read never waited")
-            sleep(SETTLE_SECONDS)
-            assert order == []
+            assert writing.wait(10), "the write waited for the open read"
+            assert not _owner_lock_free(owner)
+            _joined(_started(lambda: read("while the write holds the lock")))
+            assert _waiting_for_owner_lock(owner) == 0
         finally:
-            release.set()
-        _joined(first, writer, later)
-    assert order == ["write", "write ends", "read"]
+            write_on.set()
+        _joined(writer)
+        read("after the commit")
+        read_on.set()
+        _joined(first)
+    assert seen == {
+        "open": before,
+        "while the write holds the lock": before,
+        "after the commit": "Renombrado",
+        "same read, after the commit": before,
+    }
+
+
+#: What the database refuses inside a read.
+REFUSED = {
+    "write": "update public.spaces set name=name where id=%s",
+    "for update": "select id from public.spaces where id=%s for update",
+    "for share": "select id from public.spaces where id=%s for share",
+}
+
+
+@pytest.mark.parametrize("proof", PROOFS)
+@pytest.mark.parametrize("refused", REFUSED)
+def test_a_read_cannot_write_or_lock_a_row(actions, proof: str, refused: str) -> None:  # noqa: ANN001
+    service, context, grant = actions
+    with _proved(service, context, grant, proof):
+        with pytest.raises(ReadOnlySqlTransaction), reading(
+            service.authority, context
+        ) as tx:
+            tx.rows(REFUSED[refused], (context.actor.space_id,))
+
+
+@pytest.mark.parametrize("proof", ["worker", "end_time"])
+def test_a_read_that_proves_its_own_authority_stops_when_the_grant_does(
+    actions, proof: str  # noqa: ANN001
+) -> None:
+    """A revoke lands without waiting for an open read, and the next read is
+    refused. A read whose grant ended while it was open gives no answer."""
+
+    service, context, grant = actions
+    with _proved(service, context, grant, proof):
+        with reading(service.authority, context):
+            _set_grant(service, grant, "revoked_at=clock_timestamp()")
+        with pytest.raises(ActionError, match="business_record_not_found"):
+            with reading(service.authority, context):
+                pytest.fail("a read opened under a revoked grant")
+    _set_grant(
+        service, grant, "revoked_at=null, expires_at=clock_timestamp() + interval '1 second'"
+    )
+    with pytest.raises(ActionError, match="business_record_not_found"):
+        with reading(service.authority, context):
+            sleep(1.2)
 
 
 def test_a_write_waits_for_a_write_in_flight(actions) -> None:  # noqa: ANN001
@@ -192,7 +296,6 @@ def _draft_state(tx_rows: Callable[..., list[dict[str, Any]]], draft) -> tuple[i
     [event] = tx_rows(
         "select version from public.financial_import_events where id=%s", (draft,)
     )
-    sleep(0.3)
     [revision] = tx_rows(
         "select max(version) as version from public.business_draft_revisions"
         " where draft_id=%s",
@@ -211,14 +314,14 @@ def _committed_state(draft) -> tuple[int, int]:  # noqa: ANN001
 
 
 def test_a_read_sees_a_write_whole_or_not_at_all(actions) -> None:  # noqa: ANN001
-    """A review lands while a read is between its two statements: the read
+    """A review commits while a read is between its two statements: the read
     sees the draft as it was, never its new version with its old history."""
 
     service, context, _ = actions
     draft, version = actions_support.create(service, context)
     before = _committed_state(draft)
     seen: list[tuple[int, int]] = []
-    between = threading.Event()
+    between, written = threading.Event(), threading.Event()
     outcome: list[str] = []
 
     def read() -> None:
@@ -226,7 +329,9 @@ def test_a_read_sees_a_write_whole_or_not_at_all(actions) -> None:  # noqa: ANN0
 
             def rows(statement: str, params: tuple) -> list[dict[str, Any]]:
                 found = tx.rows(statement, params)
-                between.set()
+                if not between.is_set():
+                    between.set()
+                    assert written.wait(10), "the write waited for the open read"
                 return found
 
             seen.append(_draft_state(rows, draft))
@@ -237,6 +342,7 @@ def test_a_read_sees_a_write_whole_or_not_at_all(actions) -> None:  # noqa: ANN0
             facts=BusinessFactPatch(counterparty={"state": "known", "value": "Ferretería"}),
         )
         outcome.append(service.review(context, draft, request, "review-while-read").outcome)
+        written.set()
 
     with request_authority():
         service.record_context(context)
@@ -293,6 +399,20 @@ class SlowStorage:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._objects, name)
+
+
+class Reached(ReceiptStub):
+    """Marks when the read is admitted to its provider call."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.admitted = threading.Event()
+
+    async def extract(self, *, before_request=None, **kwargs: Any):  # noqa: ANN001, ANN201
+        if before_request is not None:
+            await before_request()
+        self.admitted.set()
+        return await super().extract(**kwargs)
 
 
 def _owner_lock_free(owner_id: str) -> bool:
@@ -382,6 +502,41 @@ def test_a_read_at_a_slow_step_leaves_the_business_open(
     assert listed < ANSWERS_WITHIN, f"the Bandeja waited {listed:.1f}s for the read"
     assert record < ANSWERS_WITHIN, f"the record open waited {record:.1f}s for the read"
     assert edited < ANSWERS_WITHIN, f"the owner's edit waited {edited:.1f}s for the read"
+    assert outcome == ["prepared"]
+    assert provider.calls == [queued_id]
+    assert _receipt(web, queued_id)["draft_id"] is not None
+    assert _read_ledger(queued_id) == 1
+
+
+@needs_auth
+def test_a_workers_read_reaches_its_provider_while_a_write_holds_the_lock(
+    web, monkeypatch: pytest.MonkeyPatch  # noqa: ANN001
+) -> None:
+    """Before its paid call the worker only asks whether the read may go on:
+    it takes no owner lock, so a write in flight does not hold the read back.
+    Its save is the one step that waits for the write."""
+
+    assert _reading(web, True).status_code == 200
+    leave_reads_waiting(monkeypatch)
+    queued = _upload(web, RECEIPT + b"\x33")
+    assert queued.status_code == 200, queued.text
+    queued_id = queued.json()["id"]
+    provider = Reached()
+    outcome: list[str | None] = []
+    with ConnectionPool(shared.DSN, min_size=0, max_size=2) as own:
+        graph = postgres_documents_service(own, web.documents.store.objects, provider)
+        worker = threading.Thread(
+            target=lambda: outcome.append(
+                asyncio.run(read_receipt(graph, web.alice.id, queued_id))
+            )
+        )
+        with owner_lock_held(web.alice.id) as waiting:
+            worker.start()
+            admitted = provider.admitted.wait(30)
+            if admitted:
+                _until(lambda: waiting() == 1, "the read's save did not wait for the write")
+        worker.join(60)
+    assert admitted, "the read waited for the owner lock before its provider call"
     assert outcome == ["prepared"]
     assert provider.calls == [queued_id]
     assert _receipt(web, queued_id)["draft_id"] is not None
