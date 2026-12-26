@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-26-december-release",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "43ac9bea9a124707be2486d2496ebe0f0d4990b4",
+  "versions_sha256": "10e6c0edf7d54a8d6a067b36dbccbfd1f55443a9e730f6d62e1d213e8be41650",
+  "issued_at": "2026-12-26T16:43:00Z",
+  "expires_at": "2026-12-29T16:42:00Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-26 in chat (\"yes\", answering \"You approve the 9 database changes for staging.\"). Applies, in order: 20261223205500 (names on documents when a member leaves, #3063), 20261223212000 (access request approval, #3060), 20261224003553 (index for a customer's last invoice, #3064), 20261224021500 (invitation mail limits, #3068), 20261224111500 (personal invitations, #3071), 20261224113404 (fair document read turns, #3078), 20261224115800 and 20261224115900 (invoicing backend tables, #3070, behind an off switch), 20261224182500 (one search refresh per Business, #3073). All nine are merged in integration, candidate 43ac9bea9. They go before the staging deploy (API, then documents worker, then web). Staging only, committed record, check-only run first. Does not authorize production."
+}
