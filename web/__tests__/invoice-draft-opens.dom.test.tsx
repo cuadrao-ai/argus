@@ -73,28 +73,28 @@ test("a read that answers late never brings back a draft that left the screen", 
   page.on("read", () => read.answer);
   await page.openRow(); await page.emitir(); await closePanel(page);
   read.release(undefined); await page.settle();
-  assert.ok(document.querySelector('[role="dialog"]') === null, "the panel that the person closed stays closed");
+  assert.deepEqual([page.editorOpen(), page.title()], [false, null], "the panel that the person closed stays closed");
 });
 
 test("a draft that the server says it already sent, and still gives back as a draft, opens once to read and asks no more", async () => {
   const page = await mount(), start = page.calls.length;
   page.on("review", () => refusal(409, "invoice_already_prepared"));
   await page.openRow();
-  assert.deepEqual([page.editorOpen(), page.badge()?.[0], page.routes(start).toSorted()], [false, "Borrador", ["read", "read", "review"]]);
+  assert.deepEqual([page.editorOpen(), page.badge()?.[0], page.routes(start).toSorted()], [false, "Borrador", ["read", "read", "review", "setup"]], "the sheet asks for the Business");
 });
 
 test("a Lector opens a draft only to read it", async () => {
   const page = await mount({ permissions: READER }), start = page.calls.length;
   await page.openRow();
-  assert.deepEqual([page.editorOpen(), page.routes(start), page.buttons("Emitir factura").length], [false, ["read"], 0]);
+  assert.deepEqual([page.editorOpen(), page.routes(start), page.buttons("Emitir factura").length], [false, ["read", "setup"], 0], "the invoice, and the Business of its sheet");
 });
 
-async function closePanel(page: Page) { const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(node => node.getAttribute("aria-label") === "Cerrar")!; await page.act(async () => button.click()); await page.settle(); }
+async function closePanel(page: Page) { const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button, [data-testid="side-drawer"] button')].find(node => node.getAttribute("aria-label") === "Cerrar")!; await page.act(async () => button.click()); await page.settle(); }
 
 test("closing a draft goes back to the list and to its row", async () => {
   const page = await mount();
   await page.openRow(); await closePanel(page);
-  assert.deepEqual([page.editorOpen(), document.querySelector('[role="dialog"]') === null], [false, true], "no other panel takes its place");
+  assert.deepEqual([page.editorOpen(), page.title()], [false, null], "no other panel takes its place");
   assert.ok(document.activeElement?.closest("[data-row]"), "the keyboard is on the row of the draft");
 });
 

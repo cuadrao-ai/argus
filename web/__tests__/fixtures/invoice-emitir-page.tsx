@@ -115,7 +115,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
   const press = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); }); };
   const release = async (text: string) => { const [found] = buttons(text); assert.ok(found, `missing button ${text}`); await act(async () => { found.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); }); await settle(); };
   const fill = async (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement>(selector); assert.ok(input, `missing field ${selector}`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); };
-  const panel = () => document.querySelector('[data-testid="side-drawer"]');
+  const panel = () => document.querySelector('[data-testid="side-drawer"], [role="dialog"][data-snap]');
   const pass = async (seconds: number) => { await act(async () => { if (time) time.pass(seconds); else await new Promise(resolve => setTimeout(resolve, seconds * 1000)); }); await settle(); };
   return {
     act, settle, click, press, release, fill, buttons, server, calls, reloads, opened, files, pass, resize,
@@ -137,7 +137,10 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     },
     /** A saved draft opens on Revisar. This walks back to its first step. */
     editDraft: async () => { await openRow(); for (let step = 0; step < 3; step += 1) await click(options.language === "en" ? "Back" : "Volver"); },
-    title: () => panel()?.querySelector("h2")?.textContent ?? null,
+    /** The number of the open invoice, or what the panel is called. */
+    title: () => { const name = panel()?.querySelector("h2")?.textContent ?? null; return name?.match(/E\d{12}/)?.[0] ?? name; },
+    /** The buttons at the foot of the panel, from left to right. */
+    foot: () => [...panel()?.querySelectorAll("[data-footer-slot] button") ?? []].filter(button => !button.closest('[role="menu"]')).map(button => button.textContent?.trim()),
     /** The status of the open invoice: its word and its tone. */
     badge: () => { const pill = panel()?.querySelector("[data-stage]"); return pill ? [pill.textContent, pill.classList.item(pill.classList.length - 1)] : null; },
     green: () => [...(panel()?.querySelectorAll("button") ?? [])].filter(button => button.className.includes(primaryButtonClass)).map(button => button.textContent?.trim()),
@@ -160,7 +163,7 @@ export type Page = Awaited<ReturnType<typeof mount>>;
 export const LINE = {
   help: "Dale una última mirada. Al emitirla, la enviamos a la DGII y ya no podrás cambiarla.", changed: "Los datos cambiaron. Revisa la factura otra vez antes de emitirla.", sent: "Esta factura ya se envió a la DGII. No se puede cambiar.",
   certificate: "Falta un certificado digital vigente para emitir.", numbers: "No hay comprobantes disponibles para E32 · Consumo.", support: `Escríbenos a ${supportEmail} y te ayudamos.`,
-  waiting: "Enviada a la DGII. Esperando su respuesta.", files: "Todavía no tenemos el PDF ni el XML.", rejected: "La DGII rechazó esta factura. Edítala y emítela de nuevo. Llevará otro número.",
+  waiting: "Enviada a la DGII. Esperando su respuesta.", files: "Todavía no tenemos el archivo de la factura.", rejected: "La DGII rechazó esta factura. Edítala y emítela de nuevo. Llevará otro número.",
   notIssued: "No pudimos emitir esta factura. Sigue como borrador.", moment: "Inténtalo de nuevo en un momento.", number: "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente.",
   unknown: "Todavía no sabemos si la DGII recibió esta factura. No hagas otra por la misma venta.", conflict: "Este dato cambió. Recarga para revisar la versión actual. Tus cambios se conservan.",
 };
