@@ -54,18 +54,13 @@ class InviteSendLimits(BaseSettings):
     )
 
 
+@dataclass(frozen=True)
+class PersonalInviteSendLimits:
+    """Personal invitation sends in ``DAILY_WINDOW``, the same in every environment."""
 
-class PersonalInviteSendLimits(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
-    sends_per_sender: int = Field(
-        default=10, ge=0, validation_alias="CUADRAO_PERSONAL_INVITE_SENDS_PER_SENDER_DAY"
-    )
-    sends_per_address: int = Field(
-        default=5, ge=0, validation_alias="CUADRAO_PERSONAL_INVITE_SENDS_PER_ADDRESS_DAY"
-    )
-    sends_per_day: int = Field(
-        default=50, ge=0, validation_alias="CUADRAO_PERSONAL_INVITE_SENDS_PER_DAY"
-    )
+    sends_per_sender: int = 10
+    sends_per_address: int = 5
+    sends_per_day: int = 50
 
 
 @dataclass(frozen=True)

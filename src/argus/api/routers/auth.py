@@ -20,7 +20,7 @@ from argus.api.access_approval import (
 )
 from argus.api.account_access import (
     permanent_account_access_allowed,
-    personal_invitations_settings,
+    personal_invitations_enabled,
 )
 from argus.api.browser_cookies import delete_browser_cookie
 from argus.api.browser_session import refresh_session
@@ -325,7 +325,7 @@ def request_access(
             detail=f"{BRAND_NAME} could not record this access request. Please try again.",
         )
     try:
-        invitations_enabled = personal_invitations_settings().enabled
+        invitations_enabled = personal_invitations_enabled()
         credit = {}
         if invitations_enabled and body.invitation_code:
             try:
