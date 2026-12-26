@@ -11,11 +11,14 @@ from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.contracts.invoice_issuance import (
     InvoiceAttempt,
     InvoiceIssuance,
+    PrintTaxBucket,
 )
 from argus.domain.business.invoicing.issuance_policy import Stage
+from argus.domain.business.invoicing.line_facts import UNIT_CODES
 from argus.domain.email_address import MAX_EMAIL_LENGTH
 
 Currency = Literal["DOP", "USD", "EUR"]
+InvoiceUnit = Literal[UNIT_CODES]  # type: ignore[valid-type]
 Processing = Literal[
     "unreported", "REGISTERED", "TO_SEND", "WAITING_RESPONSE", "TO_NOTIFY", "FINISHED"
 ]
@@ -62,6 +65,8 @@ class InvoiceItem(Contract):
     id: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=160)
     quantity: str = Field(default="", max_length=32)
+    # No unit is no key: the app reads a line with a strict schema.
+    unit: InvoiceUnit | None = Field(default=None, exclude_if=lambda value: value is None)
     price: str = Field(default="", max_length=32)
     tax: str = Field(default="", max_length=32)
     discount: str = Field(default="", max_length=32)
@@ -131,18 +136,23 @@ class InvoiceAmounts(Contract):
 
 
 class InvoiceLineAmounts(Contract):
-    """One line after its discount: before its tax, and with it."""
+    """One line after its discount: before its tax, its tax, and with it."""
 
     id: str
     net: str
+    tax: str
     total: str
 
 
 class InvoiceDraftAmounts(Contract):
-    """The amounts of a draft. A line with no amount yet is not in the list."""
+    """The amounts of a draft. A line with no amount yet is not in the list, and
+    the last three are empty while a line cannot be sent."""
 
     amounts: InvoiceAmounts | None
     line_amounts: tuple[InvoiceLineAmounts, ...]
+    taxable: str | None
+    exempt: str | None
+    tax_buckets: tuple[PrintTaxBucket, ...]
 
 
 class Observation(Contract):
@@ -213,6 +223,9 @@ class ListedInvoice(Contract):
 
 class Invoice(ListedInvoice):
     line_amounts: tuple[InvoiceLineAmounts, ...] = ()
+    taxable: str | None = None
+    exempt: str | None = None
+    tax_buckets: tuple[PrintTaxBucket, ...] = ()
     issuance: InvoiceIssuance | None = None
 
 

@@ -130,6 +130,8 @@ def _lines(invoice: InvoiceRepresentation, data: InvoiceDraft) -> list[dict[str,
             "unitPriceItem": number(line.unit_price),
             "itemAmount": number(line.net),
         }
+        if line.unit is not None:
+            detail["unitMeasure"] = line.unit
         if Decimal(line.discount):
             detail["discountAmount"] = number(line.discount)
             detail["subDiscounts"] = [

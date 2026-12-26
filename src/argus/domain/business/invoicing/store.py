@@ -47,6 +47,11 @@ class InvoiceError(ActionError):
         self.current_version = current_version
 
 
+def _computed(data: InvoiceDraft) -> dict[str, Any]:
+    """The amounts that an opened draft shows and that no revision keeps."""
+    return draft_amounts(data).model_dump(exclude={"amounts"})
+
+
 class Store:
     def __init__(self, pool: ConnectionPool) -> None:
         self.pool = pool
@@ -225,9 +230,7 @@ class Store:
         return Invoice(
             **fields,
             # What was sent has its lines in the printed copy, and only there.
-            line_amounts=()
-            if live(issue)
-            else draft_amounts(fields["data"]).line_amounts,
+            **({} if live(issue) else _computed(fields["data"])),
             issuance=issuance_view(issue) if issue else None,
         )
 

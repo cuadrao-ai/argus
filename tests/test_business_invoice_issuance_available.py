@@ -97,3 +97,32 @@ def test_page_says_available_when_the_fiscal_service_is_wired(client):
     response = client.get("/business/invoices")
     assert response.status_code == 200, response.text
     assert response.json()["issuance_available"] is True
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"classification": "cosas"},
+        {"unit": 44},
+        {"unit": 0},
+        {"unit": "43"},
+        {"unit": 43.5},
+    ],
+    ids=["another kind", "another unit", "zero", "text", "part of a unit"],
+)
+@pytest.mark.parametrize(
+    ("path", "of_body"),
+    [
+        ("/business/invoices/amounts", lambda data: data),
+        ("/business/invoices", lambda data: {"data": data}),
+    ],
+    ids=["amounts", "save"],
+)
+def test_a_wrong_fact_of_a_line_is_refused_by_the_body_check(
+    client, path, of_body, wrong
+):
+    client.app.state.fiscal_sandbox = object()
+    answer = client.post(path, json=of_body({"items": [{"id": "1", **wrong}]}))
+    assert answer.status_code == 422, answer.text
+    (error,) = answer.json()["detail"]
+    assert [error["type"], error["loc"][-1]] == ["literal_error", *wrong]

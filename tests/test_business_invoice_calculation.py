@@ -29,16 +29,25 @@ from argus.domain.business.ledger import today
 
 
 def item(
-    key="1", *, quantity="1", price="100", rate="18", treatment="taxable", discount=""
+    key="1",
+    *,
+    quantity="1",
+    price="100",
+    rate="18",
+    treatment="taxable",
+    discount="",
+    classification="goods",
+    unit=None,
 ):
     return InvoiceItem(
         id=key,
         quantity=quantity,
+        unit=unit,
         price=price,
         description=f"Línea {key}",
         tax=rate,
         discount=discount,
-        classification="goods",
+        classification=classification,
         tax_treatment=treatment,
     )
 
@@ -126,7 +135,15 @@ def test_tax_is_rounded_once_per_rate_and_the_lines_add_up_to_it(seller):
 
 
 def shown(data):
-    return [(line.id, line.net, line.total) for line in draft_amounts(data).line_amounts]
+    return [
+        (line.id, line.net, line.tax, line.total)
+        for line in draft_amounts(data).line_amounts
+    ]
+
+
+def groups(data):
+    amounts = draft_amounts(data)
+    return amounts.taxable, amounts.exempt, amounts.tax_buckets
 
 
 def test_the_amounts_of_the_lines_add_up_to_the_totals():
@@ -139,20 +156,66 @@ def test_the_amounts_of_the_lines_add_up_to_the_totals():
         item("e", price="10.00", rate="10"),
     )
     assert shown(data) == [
-        ("a", "0.03", "0.04"),
-        ("b", "0.03", "0.03"),
-        ("c", "10.00", "11.60"),
-        ("d", "3.00", "3.00"),
-        ("e", "10.00", "11.00"),
+        ("a", "0.03", "0.01", "0.04"),
+        ("b", "0.03", "0.00", "0.03"),
+        ("c", "10.00", "1.60", "11.60"),
+        ("d", "3.00", "0.00", "3.00"),
+        ("e", "10.00", "1.00", "11.00"),
     ]
     amounts = draft_amounts(data).amounts
     assert amounts == invoice_amounts(data)
-    assert str(sum(Decimal(total) for _, _, total in shown(data))) == amounts.total
+    taxes, totals = zip(*((line[2], line[3]) for line in shown(data)), strict=True)
+    assert str(sum(map(Decimal, taxes))) == amounts.tax
+    assert str(sum(map(Decimal, totals))) == amounts.total
+
+
+def test_a_draft_shows_the_taxable_the_exempt_and_the_tax_groups_that_print(seller):
+    data = draft(
+        item("a", price="0.03"),
+        item("b", price="0.04", discount="0.01"),
+        item("c", price="4.10", quantity="2.5", rate="16", discount="0.25"),
+        item("d", price="3.00", rate="0", treatment="exempt"),
+        item("e", price="5.00", rate="0"),
+    )
+    taxable, exempt, buckets = groups(data)
+    assert (taxable, exempt) == ("15.06", "3.00")
+    assert [(b.indicator, b.rate, b.base, b.tax) for b in buckets] == [
+        (1, "18", "0.06", "0.01"),
+        (2, "16", "10.00", "1.60"),
+        (3, "0", "5.00", "0.00"),
+        (4, "0", "3.00", "0.00"),
+    ]
+    printed, _ = outgoing(data, seller)
+    assert groups(data) == (
+        printed.totals.taxable,
+        printed.totals.exempt,
+        printed.tax_buckets,
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "totals"),
+    [
+        (item(price=""), False),
+        (item(treatment=None), True),
+        (item(rate="10"), True),
+        (item(treatment="exempt"), True),
+    ],
+    ids=["no price", "no treatment", "another rate", "exempt with a tax"],
+)
+def test_no_tax_group_shows_while_a_line_cannot_be_sent(line, totals):
+    data = draft(line, item("b"))
+    assert groups(data) == (None, None, ())
+    assert (draft_amounts(data).amounts is not None) is totals
+
+
+def test_no_tax_group_shows_before_there_is_a_line():
+    assert groups(draft(items=())) == (None, None, ())
 
 
 def test_each_rate_is_rounded_on_its_own_base():
     data = draft(item("a", price="0.03"), item("b", price="0.03", rate="16"))
-    assert shown(data) == [("a", "0.03", "0.04"), ("b", "0.03", "0.03")]
+    assert shown(data) == [("a", "0.03", "0.01", "0.04"), ("b", "0.03", "0.00", "0.03")]
     assert invoice_amounts(data).tax == "0.01"
 
 
@@ -168,7 +231,7 @@ def test_each_rate_is_rounded_on_its_own_base():
 def test_a_line_with_no_amount_yet_hides_the_totals_and_not_the_other_lines(incomplete):
     data = draft(incomplete, item("b"))
     assert draft_amounts(data).amounts is None
-    assert shown(data) == [("b", "100.00", "118.00")]
+    assert shown(data) == [("b", "100.00", "18.00", "118.00")]
 
 
 @pytest.mark.parametrize("inclusion", [None, "included"])
@@ -351,6 +414,31 @@ def test_the_request_names_the_seller_and_carries_no_contact(seller, faker):
     assert buyer.email not in str(sent)
 
 
+@pytest.mark.parametrize(
+    ("line", "unit"),
+    [
+        (item(), 43),
+        (item(unit=23), 23),
+        (item(classification="services"), None),
+        (item(classification="services", unit=23), None),
+    ],
+    ids=["product", "product by unit", "service", "service that kept a unit"],
+)
+def test_only_a_product_prints_and_sends_a_unit(seller, line, unit):
+    printed, sent = outgoing(draft(line), seller)
+    assert [line.unit for line in printed.lines] == [unit]
+    (detail,) = sent["itemDetails"]
+    assert detail.get("unitMeasure", "absent") == ("absent" if unit is None else unit)
+
+
+def test_a_printed_copy_from_before_the_units_reads_as_null(seller):
+    printed, _ = outgoing(draft(), seller)
+    kept = printed.model_dump(mode="json")
+    for line in kept["lines"]:
+        del line["unit"]
+    assert [line.unit for line in type(printed).model_validate(kept).lines] == [None]
+
+
 def test_only_credit_carries_a_due_date(seller):
     cash, cash_sent = outgoing(draft(), seller)
     credit, credit_sent = outgoing(draft(payment_type="credit"), seller)
@@ -404,3 +492,14 @@ def test_the_digest_names_this_revision_and_what_was_shown(seller):
         review(invoice, revision, moved, data).digest,
     }
     assert len(others | {digest}) == 4
+
+
+def test_the_digest_covers_the_unit(seller):
+    """A unit that changed after the review is something else than what was shown."""
+    invoice, revision = uuid4(), uuid4()
+    digests = {
+        review(invoice, revision, seller, draft(item(unit=unit))).digest
+        for unit in (None, 43, 23, 13)
+    }
+    # A product without a unit shows the default one, so those two are the same.
+    assert len(digests) == 3
