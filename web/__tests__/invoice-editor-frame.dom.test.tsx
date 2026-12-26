@@ -162,3 +162,14 @@ test("the paper keeps the name that the app has when the Business does not come"
   await page.editDraft();
   assert.deepEqual([page.documentText().includes("Negocio sintético"), page.editorOpen(), document.querySelector('[role="alert"]') === null], [true, true, true]);
 });
+
+for (const [what, answer] of [["never comes", () => held().answer], ["fails", lost]] as const) test(`the form takes typing and goes on to Revisar while the answer about the Business ${what}`, async () => {
+  const page = await mount({ record: null });
+  page.on("setup", answer);
+  await page.startInvoice();
+  await page.writeLine({ description: "Servicio de diciembre", quantity: "2", price: "750" });
+  assert.deepEqual([document.querySelector<HTMLInputElement>(DESCRIPTION)?.value, page.documentText().includes("Servicio de diciembre")], ["Servicio de diciembre", true]);
+  await page.click("Siguiente"); assert.equal(page.heading(), "Condiciones");
+  await page.click("Siguiente"); assert.equal(page.heading(), "Tu factura está lista");
+  assert.equal(page.routes().filter(route => route === "setup").length, 1, "nobody asks again");
+});
