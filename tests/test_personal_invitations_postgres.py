@@ -16,6 +16,7 @@ from argus.api.main import app
 from argus.api.routers.auth import reset_auth_attempt_limiter_for_tests
 from argus.api.schemas import User
 from argus.domain import resend_email
+from argus.domain.business.invite_sends import PersonalInviteSendLimits
 from argus.domain.supabase_gateway import SupabaseGateway
 from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
@@ -29,6 +30,13 @@ REQUEST = "/api/v1/auth/access-requests"
 
 def _email():
     return f"{uuid4().hex}@example.test"
+
+
+def _limits(monkeypatch, **limits):
+    monkeypatch.setattr(
+        "argus.domain.personal_invitations.PersonalInviteSendLimits",
+        lambda: PersonalInviteSendLimits(**limits),
+    )
 
 
 @pytest.fixture
@@ -291,7 +299,7 @@ def test_history_keyset_pages_and_erasure_of_expired_ledger_identifiers(world):
 
 
 def test_two_senders_cannot_spend_same_last_address_slot(world, monkeypatch):
-    monkeypatch.setenv("CUADRAO_PERSONAL_INVITE_SENDS_PER_ADDRESS_DAY", "1")
+    _limits(monkeypatch, sends_per_address=1)
     email = _email()
     gate = Barrier(2)
     def send(actor):
@@ -304,7 +312,7 @@ def test_two_senders_cannot_spend_same_last_address_slot(world, monkeypatch):
 
 
 def test_sender_limit_uses_approved_problem_and_no_mail(world, monkeypatch):
-    monkeypatch.setenv("CUADRAO_PERSONAL_INVITE_SENDS_PER_SENDER_DAY", "1")
+    _limits(monkeypatch, sends_per_sender=1)
     assert _send(_email()).status_code == 200
     refusal = _send(_email())
     assert refusal.status_code == 429

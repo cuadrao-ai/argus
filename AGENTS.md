@@ -107,7 +107,8 @@ cd marketing && bun run lint && bun run typecheck && bun test && bun run build
   secret values or write through a linked `.env`. The web gets only `NEXT_PUBLIC_*`.
 - New settings use `CUADRAO_*` names (`ARGUS_*` is a read-only fallback). Declare hosted
   ones in `.env.example`, `render.yaml` and `scripts/ops/staging_env_manifest.json`,
-  which owns each setting's staging and production rule.
+  which owns each setting's staging and production rule. A limit that is the same everywhere
+  is a constant in code, never a setting.
 - Synthetic data only (Faker, the seed script). No real customer data anywhere.
 
 ## Copy

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from argus.api import state
-from argus.api.account_access import personal_invitations_settings
+from argus.api.account_access import personal_invitations_enabled
 from argus.api.business_database import business_pool
 from argus.api.dependencies import current_user, problem
 from argus.api.documents import NO_STORE
@@ -33,7 +33,7 @@ from argus.settings_names import setting_value
 
 
 def _available() -> None:
-    if not personal_invitations_settings().enabled:
+    if not personal_invitations_enabled():
         raise HTTPException(status_code=404, detail="Not found", headers=NO_STORE)
 
 
