@@ -11,6 +11,3 @@ export function draftReference(record: Pick<ListedInvoice, "created_at">, t: TFu
 export function invoiceNumber(record: Pick<ListedInvoice, "stage" | "operation" | "issuance">): string | null {
   return (countedSend(record)?.number ?? record.operation?.number) || null;
 }
-export function invoiceReference(record: Pick<ListedInvoice, "stage" | "operation" | "issuance" | "created_at">, t: TFunction, locale: string): string {
-  return invoiceNumber(record) ?? draftReference(record, t, locale);
-}

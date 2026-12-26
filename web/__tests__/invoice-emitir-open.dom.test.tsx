@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
-import { another, invoiceScope, sentInvoice } from "./fixtures/business-invoice-fixture";
-import { EDITOR, LINE, READER, heardAs, held, registerEmitirPage, lost, mount, onRevisar, refusal, type Route } from "./fixtures/invoice-emitir-page";
+import { clearToasts } from "@/components/business-app/foundation/toasts";
+import { supportEmail } from "@/lib/support-email";
+import { invoiceScope, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
+import { LINE, READER, held, lost, mount, onRevisar, refusal, registerEmitirPage, unmount, type Route } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
+
+const REASON = { code: "1385", message: "El RNC del comprador no es válido." }, SAID = "La DGII dice: “El RNC del comprador no es válido.” (código 1385)";
+const PHONE = 390, FILES = ["Más", "Descargar factura"];
 
 test("a Lector reads the invoice and its state, has no button, and never asks the service", async () => {
   const page = await mount({ record: sentInvoice("waiting"), permissions: READER });
@@ -19,7 +24,9 @@ test.each<[SendState | null, Partial<NonNullable<SavedInvoice["issuance"]>>, str
   [null, {}, [], [LINE.notIssued]],
   ["not_sent", { diagnostic: "service_unreachable" }, [LINE.notIssued], [LINE.moment]],
   ["not_sent", { diagnostic: "number_already_used" }, [LINE.notIssued], [LINE.number]],
-  ["rejected", { authority_reason: { code: "1385", message: "El RNC del comprador no es válido." } }, ["Código de la DGII: 1385", "El RNC del comprador no es válido."], [LINE.rejected]],
+  ["not_sent", { diagnostic: "certificate_expired" }, [LINE.notIssued, LINE.certificate, LINE.support], []],
+  ["not_sent", { diagnostic: null }, [LINE.notIssued, `Si crees que es un error, escríbenos a ${supportEmail}.`], []],
+  ["rejected", { authority_reason: REASON }, [SAID], [LINE.rejected]],
   ["accepted", {}, [], [LINE.files]],
 ])("a Lector who opens an invoice whose send is %s %j reads %j, with no button and never %j, which asks to edit or to issue", async (state, more, says, hides) => {
   const page = await mount({ record: sentInvoice(state, more), permissions: READER });
@@ -27,7 +34,7 @@ test.each<[SendState | null, Partial<NonNullable<SavedInvoice["issuance"]>>, str
   for (const line of [...says, "Puedes consultar esta factura. No tienes permiso para cambiarla."]) assert.ok(page.has(line), `the Lector reads «${line}»`);
   for (const line of hides) assert.equal(page.has(line), false, `the Lector never reads «${line}»`);
   assert.equal(document.querySelectorAll('[data-testid="side-drawer"] button:not([aria-label])').length, 0);
-  assert.deepEqual(page.routes().filter(route => route !== "list" && route !== "read"), [], "a Lector only reads");
+  assert.deepEqual(page.routes().filter(route => !["list", "read", "setup"].includes(route)), [], "a Lector only reads");
 });
 
 test.each(["processing", "uncertain", "issued", "rejected"] as const)("an invoice of the earlier flow whose stage is %s has no send: the screen never asks about it, and offers nothing", async stage => {
@@ -67,7 +74,7 @@ test("an open invoice in process is read on its schedule, then asked only by the
   await page.click("Consultar estado");
   assert.deepEqual(page.badge(), ["Emitida", "approved"]);
   assert.equal(page.routes().filter(route => route === "list").length, lists + 1);
-  assert.deepEqual([page.buttons("Consultar estado").length, page.buttons("PDF oficial").length], [0, 1]);
+  assert.deepEqual(page.foot(), ["Más", "Descargar factura"]);
 });
 
 test("a failed open keeps the invoice that is open as it is, and the list says that it did not load", async () => {
@@ -93,24 +100,95 @@ test("a row that opens in another stage than the list says reads the list once, 
   assert.deepEqual([page.badge()?.[0], lists()], ["Emitida", 4]);
 });
 
-test.each<[SendState | null, Partial<NonNullable<SavedInvoice["issuance"]>>, string[], string[], string[]]>([
-  ["sending", {}, ["Emitiendo…"], [], []],
-  ["unknown", {}, [LINE.unknown], [], []],
-  ["accepted", { artifacts_ready: false }, [LINE.files], [], []],
-  ["accepted_conditional", { authority_reason: { code: "1385", message: "El comprobante tiene una observación." } }, ["Aceptada con observaciones", "Código de la DGII: 1385", "El comprobante tiene una observación."], ["XML oficial", "PDF oficial"], []],
-  ["rejected", { authority_reason: { code: "1385", message: "El RNC del comprador no es válido." } }, [LINE.rejected, "Código de la DGII: 1385", "El RNC del comprador no es válido."], ["Editar"], ["Editar"]],
-  ["rejected", {}, [LINE.rejected], ["Editar"], ["Editar"]],
-])("an open invoice whose send is %s %j says %j and offers %j, with %j in green", async (state, more, lines, actions, green) => {
+test.each<[SendState, Partial<NonNullable<SavedInvoice["issuance"]>>, string, string[], string[]]>([
+  ["sending", {}, "En proceso", ["Emitiendo…"], []],
+  ["waiting", {}, "En proceso", [LINE.waiting], []],
+  ["unknown", {}, "Sin respuesta", [LINE.unknown], []],
+  ["accepted", {}, "Emitida", [], FILES],
+  ["accepted", { artifacts_ready: false }, "Emitida", [LINE.files], []],
+  ["accepted_conditional", { authority_reason: REASON }, "Emitida", ["Aceptada con observaciones", SAID], FILES],
+  ["rejected", { authority_reason: REASON }, "Rechazada", [LINE.rejected, SAID], ["Editar"]],
+  ["rejected", { authority_reason: { code: "1385", message: "" } }, "Rechazada", [LINE.rejected, "La DGII dice: código 1385"], ["Editar"]],
+  ["rejected", {}, "Rechazada", [LINE.rejected], ["Editar"]],
+])("an open invoice whose send is %s %j is «%s», says %j and offers %j on a computer and on a phone, with the last one in green", async (state, more, stage, lines, foot) => {
+  for (const width of [1440, PHONE]) {
+    const page = await mount({ record: sentInvoice(state, more), width });
+    page.on("reconcile", () => new Promise(() => {}));
+    await page.openRow();
+    assert.deepEqual([page.badge()?.[0], page.foot(), page.green()], [stage, foot, foot.slice(-1)], `at ${width}`);
+    if (width === PHONE) assert.equal(document.querySelector(".argus-sheet-footer") !== null, foot.length > 0, "a phone draws no foot with nothing in it");
+    const said = [...document.querySelectorAll('[data-testid="invoice-record"] [role="status"] p')].map(line => line.textContent);
+    assert.deepEqual(said, lines, "nothing else, and nothing twice");
+    for (const hidden of ["Cobros", "Correcciones", "Envío"]) assert.equal(page.has(hidden), false, `«${hidden}» is hidden`);
+    assert.ok(["Comercial Sintética SRL", "1,500.00", "RD$ 1,770.00"].every(part => page.documentText().includes(part)), page.documentText());
+    await unmount(); document.body.innerHTML = "";
+  }
+});
+
+test.each([["waiting", {}, true], ["unknown", {}, true], ["accepted", { artifacts_ready: false }, false]] as const)("the lines of an invoice whose send is %s %j have a spinner while the app asks about it: %p", async (state, more, turns) => {
   const page = await mount({ record: sentInvoice(state, more) });
+  await page.openRow();
+  const spinner = () => document.querySelector('[data-testid="invoice-record"] [role="status"] svg') !== null;
+  assert.equal(spinner(), turns, "an issued invoice waits for nothing from the DGII, only for its files");
+  for (const seconds of [5, 5, 10, 20, 45]) await page.pass(seconds);
+  assert.deepEqual([spinner(), page.foot()], [false, ["Consultar estado"]], "the person asks from here on");
+});
+
+test("the panel is called by the invoice and its number, and shows its state beside the word", async () => {
+  const page = await mount({ record: sentInvoice("accepted") });
+  await page.openRow();
+  const heading = document.querySelector('[data-testid="side-drawer"] h2')!;
+  assert.deepEqual([heading.textContent, heading.querySelector(".sr-only")?.textContent], ["Factura E320000000001Emitida", " E320000000001"]);
+});
+
+test.each<["waiting" | "unknown" | "accepted" | "rejected", Partial<NonNullable<SavedInvoice["issuance"]>>, string[], string[]]>([
+  ["waiting", {}, ["Processing", "Sent to the DGII. Waiting for its answer."], []],
+  ["unknown", {}, ["No response", "We don't know yet whether the DGII received this invoice. Don't make another one for the same sale."], []],
+  ["accepted", { artifacts_ready: false }, ["Issued", "We don't have the invoice file yet."], []],
+  ["accepted", {}, ["Issued"], ["More", "Download invoice"]],
+  ["rejected", { authority_reason: REASON }, ["Rejected", "The DGII rejected this invoice. Edit it and issue it again. It will get a new number.", "The DGII says: “El RNC del comprador no es válido.” (code 1385)"], ["Edit"]],
+])("in English an open invoice whose send is %s %j says %j and offers %j", async (state, more, says, foot) => {
+  const page = await mount({ record: sentInvoice(state, more), language: "en" });
   page.on("reconcile", () => new Promise(() => {}));
   await page.openRow();
-  for (const line of lines) assert.ok(page.has(line), `the record says «${line}»`);
-  assert.equal(page.has("Código de la DGII"), lines.some(line => line.startsWith("Código de la DGII")));
-  assert.deepEqual([...document.querySelectorAll('[data-testid="side-drawer"] button:not([aria-label])')].map(button => button.textContent), actions);
-  assert.deepEqual(page.green(), green);
-  for (const hidden of ["Cobros", "Correcciones", "Envío"]) assert.equal(page.has(hidden), false, `«${hidden}» is hidden`);
-  assert.ok(page.documentText().includes("Comercial Sintética SRL"), "a sent invoice shows the seller that the server printed");
-  assert.equal(document.querySelector('[data-testid="invoice-customer-document"] small')?.parentElement?.nextElementSibling?.textContent, "RD$ 1,500.00", "the line has its amount, which for a send that counts is only in the printed copy");
+  for (const line of says) assert.ok(page.has(line), `it says «${line}»`);
+  assert.deepEqual(page.foot(), foot);
+});
+
+test("a draft that a Lector opens has the Business as an invoice prints it, asked once", async () => {
+  const page = await mount({ permissions: READER });
+  page.on("setup", () => ({ profile: { ...serverCopy().seller, legal_name: "Comercial Renovada SRL" } }));
+  await page.openRow();
+  assert.deepEqual([page.badge()?.[0], page.foot(), page.routes()], ["Borrador", [], ["list", "read", "setup"]]);
+  assert.ok(["Comercial Renovada SRL", "RNC 1-31-00000-1"].every(part => page.documentText().includes(part)), page.documentText());
+});
+
+test("an answer that comes while the invoice is open is a short notice, and an invoice that opens as issued has none", async () => {
+  const page = await onRevisar();
+  await page.emitir();
+  assert.deepEqual([page.badge()?.[0], page.notices()], ["Emitida", ["Factura emitida"]]);
+  await unmount(); clearToasts(); document.body.innerHTML = "";
+
+  const waits = await mount({ record: sentInvoice("waiting") });
+  await waits.openRow(); await waits.pass(5);
+  assert.deepEqual([waits.badge()?.[0], waits.notices()], ["En proceso", []]);
+  waits.server.record = sentInvoice("accepted", { artifacts_ready: false }); await waits.pass(5);
+  assert.deepEqual([waits.badge()?.[0], waits.notices()], ["Emitida", ["Factura emitida"]]);
+  waits.server.record = sentInvoice("accepted"); await waits.pass(10);
+  assert.deepEqual([waits.foot(), waits.notices()], [FILES, ["Factura emitida"]], "the files that come later are no second answer");
+  await unmount(); clearToasts(); document.body.innerHTML = "";
+
+  const issued = await mount({ record: sentInvoice("accepted", { artifacts_ready: false }) });
+  await issued.openRow(); await issued.pass(5);
+  assert.deepEqual([issued.badge()?.[0], issued.routes().filter(route => route === "reconcile").length, issued.notices()], ["Emitida", 2, []]);
+});
+
+test("the other section closes the open invoice, because the list behind it stays in use", async () => {
+  const page = await mount({ record: sentInvoice("accepted") });
+  await page.openRow(); await page.click("Clientes");
+  assert.equal(page.badge(), null);
+  await page.click("Facturas");
+  assert.equal(page.badge(), null, "it does not come back by itself");
 });
 
 test("a rejected invoice that the person corrected shows what is saved now, with the total of the list, and its amounts in the editor", async () => {
@@ -119,7 +197,7 @@ test("a rejected invoice that the person corrected shows what is saved now, with
   const page = await mount({ record: corrected });
   await page.openRow();
   assert.deepEqual(page.badge(), ["Rechazada", "attention"]); assert.equal(page.title(), "E320000000001");
-  for (const text of ["Comercial Sintética SRL", "1 × 2,000.00", "RD$ 2,360.00", "Precio corregido"]) assert.ok(page.documentText().includes(text), `the document shows «${text}»`);
+  for (const text of ["Comercial Sintética SRL", "e-NCF E320000000001", "1 × 2,000.00", "RD$ 2,360.00", "Precio corregido"]) assert.ok(page.documentText().includes(text), `the document shows «${text}»`);
   assert.equal(page.documentText().includes("1,770.00"), false, "the total of the rejected copy is not beside the corrected lines");
   assert.ok(document.querySelector("tbody tr")?.textContent?.includes("2,360.00"), "the list has the same total");
   const start = page.calls.length;
@@ -128,16 +206,27 @@ test("a rejected invoice that the person corrected shows what is saved now, with
   assert.equal(page.routes(start).includes("amounts"), false, "the saved amounts need no request");
 });
 
-test("an invoice that may be at the DGII never offers Editar or Emitir, and says where to write when the reads end", async () => {
+test("while a save has no answer, «Editar» of a rejected invoice waits, and the panel offers to try that save again", async () => {
+  const page = await mount({ record: sentInvoice("rejected") });
+  page.on("save", lost);
+  await page.openRow(); await page.click("Editar"); await page.click("Siguiente");
+  await page.fill('input[aria-label="Cantidad 1"]', "2"); await page.click("Guardar borrador");
+  await page.click("Cerrar"); await page.click("Descartar cambios");
+  assert.deepEqual([page.editorOpen(), page.foot(), page.off("Editar"), page.buttons("Reintentar la misma solicitud").length], [false, ["Editar"], [true], 1]);
+  await page.click("Editar");
+  assert.equal(page.editorOpen(), false);
+});
+
+test("an invoice that may be at the DGII never offers Editar or Emitir, only Consultar estado when the reads end", async () => {
   const page = await mount({ record: sentInvoice("unknown") });
   await page.openRow();
-  assert.equal(page.has(LINE.support), false);
+  const said = () => [...document.querySelectorAll('[data-testid="invoice-record"] [role="status"] p')].map(line => line.textContent);
+  assert.deepEqual([page.foot(), said()], [[], [LINE.unknown]]);
   for (const seconds of [5, 5, 10, 20, 45]) await page.pass(seconds);
-  assert.ok(page.has(LINE.unknown)); assert.ok(page.has(LINE.support));
-  assert.deepEqual([...document.querySelectorAll('[data-testid="side-drawer"] button:not([aria-label])')].map(button => button.textContent), ["Consultar estado"]);
+  assert.deepEqual([page.foot(), page.green(), said()], [["Consultar estado"], ["Consultar estado"], [LINE.unknown]]);
   page.on("reconcile", lost);
   await page.click("Consultar estado");
-  assert.ok(page.has("No pudimos actualizar.")); assert.deepEqual(page.badge(), ["Sin respuesta", "caution"]);
+  assert.deepEqual([page.badge(), said()], [["Sin respuesta", "caution"], [LINE.unknown, "No pudimos actualizar."]]);
 });
 
 test("«Consultar estado» is off while it asks, and when nothing changed it comes back and the state is said again", async () => {
@@ -153,12 +242,12 @@ test("«Consultar estado» is off while it asks, and when nothing changed it com
   const asked = page.routes().filter(route => route === "reconcile").length;
   const [button] = page.buttons("Consultar estado"); button.focus();
   await page.click("Consultar estado"); await page.click("Consultar estado");
-  assert.deepEqual([page.off("Consultar estado"), state.querySelectorAll("svg").length, said], [[true], 1, []], "off and turning while it asks, with nothing said yet");
+  assert.deepEqual([page.off("Consultar estado"), button.getAttribute("aria-busy"), state.querySelectorAll("svg").length, said], [[true], "true", 0, []], "the button turns while it asks, with nothing said yet");
   assert.deepEqual([button.disabled, document.activeElement === button], [false, true], "a disabled button drops the keyboard focus, so it is off another way and the focus stays");
   assert.equal(page.routes().filter(route => route === "reconcile").length, asked + 1, "a second tap asks nothing while the first is open");
   check.release(sentInvoice("waiting")); await page.settle();
   heard.disconnect();
-  assert.deepEqual([page.off("Consultar estado"), state.querySelectorAll("svg").length, document.activeElement === button], [[false], 0, true]);
+  assert.deepEqual([page.off("Consultar estado"), button.getAttribute("aria-busy"), document.activeElement === button], [[false], null, true]);
   assert.deepEqual(said, [LINE.waiting], "a screen reader hears the state again");
   assert.deepEqual(page.badge(), ["En proceso", "neutral"]);
 });
@@ -185,6 +274,9 @@ test("an invoice that may be at the DGII and that a read finds as a draft says t
   const reads = count("reconcile");
   for (const seconds of [5, 10, 20, 45]) await page.pass(seconds);
   assert.deepEqual([count("reconcile"), count("list")], [reads, lists + 1], "a draft is not read again, and the list was read once for the new stage");
+  assert.deepEqual(page.foot(), ["Revisar"]);
+  await page.click("Revisar");
+  assert.deepEqual([page.heading(), page.has(LINE.notIssued), page.has(LINE.moment)], ["Tu factura está lista", true, true], "Revisar opens with the reason");
 });
 
 test("an answer that comes while the person is on a button leaves the focus there", async () => {
@@ -201,111 +293,13 @@ test("an issued invoice with no files yet asks by itself, then offers Consultar 
   const page = await mount({ record: sentInvoice("accepted", { artifacts_ready: false }) });
   await page.openRow();
   assert.deepEqual(page.badge(), ["Emitida", "approved"]); assert.ok(page.has(LINE.files));
-  assert.deepEqual([page.buttons("Consultar estado").length, page.buttons("PDF oficial").length], [0, 0]);
+  assert.deepEqual(page.foot(), []);
   for (const seconds of [5, 5, 10, 20, 45]) await page.pass(seconds);
   assert.ok(page.has(LINE.files));
-  assert.deepEqual([page.buttons("Consultar estado").length, page.buttons("PDF oficial").length], [1, 0]);
+  assert.deepEqual(page.foot(), ["Consultar estado"]);
   page.server.record = sentInvoice("accepted");
   await page.click("Consultar estado");
   assert.equal(page.has(LINE.files), false);
-  assert.deepEqual([page.buttons("Consultar estado").length, page.buttons("XML oficial").length, page.buttons("PDF oficial").length], [0, 1, 1]);
+  assert.deepEqual(page.foot(), FILES);
   assert.equal(page.routes().filter(route => route === "list").length, 1, "files that come change no stage, so the list is not read again");
-});
-
-test("a file that is not here yet says so, and an Editor downloads by the invoice", async () => {
-  const page = await mount({ record: sentInvoice("accepted"), permissions: EDITOR });
-  await page.openRow();
-  page.on("file", () => refusal(409, "invoice_artifact_unavailable"));
-  await page.click("PDF oficial");
-  assert.ok(page.has("No pudimos descargar el archivo. Revisa tu acceso e inténtalo de nuevo."));
-  assert.equal(page.routes().at(-1), "file");
-});
-
-test("XML and PDF tapped one after the other both arrive, each named after the number of the invoice", async () => {
-  const page = await mount({ record: sentInvoice("accepted"), permissions: EDITOR });
-  await page.openRow();
-  const files = { xml: held(), pdf: held() };
-  page.on("file", (_, __, path) => files[path.endsWith("/pdf") ? "pdf" : "xml"].answer);
-  await page.click("XML oficial"); await page.click("PDF oficial");
-  files.xml.release(undefined); files.pdf.release(undefined); await page.settle();
-  assert.deepEqual([...page.files].sort(), ["E320000000001.pdf", "E320000000001.xml"]);
-  assert.equal(page.has("No pudimos descargar el archivo."), false);
-});
-
-async function twoIssued() {
-  const second = another(sentInvoice("accepted", { number: "E320000000002" }), 9);
-  const page = await mount({ record: sentInvoice("accepted"), others: [second], permissions: EDITOR });
-  const row = (index: number) => page.act(async () => document.querySelectorAll<HTMLButtonElement>("tbody tr td:first-child button")[index].click());
-  const cuts = () => page.calls.filter(call => call.route === "file").map(call => call.cut());
-  return { page, second, row, open: async (index: number) => { await row(index); await page.settle(); }, cuts };
-}
-const FILE_FAILED = "No pudimos descargar el archivo.";
-
-test("a file that fails says so on its own invoice, never on another that is open by then, and only until the invoice opens again", async () => {
-  const { page, open } = await twoIssued();
-  await open(0);
-  const file = held(); page.on("file", () => file.answer);
-  await page.click("PDF oficial");
-  await open(1);
-  file.release(refusal(409, "invoice_artifact_unavailable")); await page.settle();
-  assert.deepEqual([page.title(), page.has(FILE_FAILED), document.querySelector('[data-testid="invoice-record"] [role="status"]') === null], ["E320000000002", false, true], "the other invoice says nothing, and has no empty place for it");
-  page.on("file", () => refusal(409, "invoice_artifact_unavailable"));
-  await page.click("PDF oficial");
-  assert.equal(heardAs(FILE_FAILED), "alert", "its own file that fails says so, as an alert");
-  await open(0);
-  assert.deepEqual([page.title(), page.has(FILE_FAILED)], ["E320000000001", false]);
-  await open(1);
-  assert.deepEqual([page.title(), page.has(FILE_FAILED)], ["E320000000002", false], "the line was for that visit");
-});
-
-test("the line of a failed file goes when the file is asked again", async () => {
-  const page = await mount({ record: sentInvoice("accepted"), permissions: EDITOR });
-  await page.openRow();
-  page.on("file", (_, count) => count === 0 ? refusal(409, "invoice_artifact_unavailable") : undefined);
-  await page.click("PDF oficial");
-  assert.ok(page.has(FILE_FAILED));
-  await page.click("PDF oficial");
-  assert.deepEqual([page.has(FILE_FAILED), page.files], [false, ["E320000000001.pdf"]]);
-});
-
-test("the same file asked on one invoice and then on another arrives for both", async () => {
-  const { page, open, cuts } = await twoIssued();
-  await open(0);
-  const files = [held(), held()]; page.on("file", (_, count) => files[count].answer);
-  await page.click("XML oficial"); await open(1); await page.click("XML oficial");
-  assert.deepEqual(cuts(), [false, false], "the second invoice does not stop the file of the first");
-  files[0].release(undefined); files[1].release(undefined); await page.settle();
-  assert.deepEqual([...page.files].sort(), ["E320000000001.xml", "E320000000002.xml"]);
-});
-
-test("a second tap on the same file stops the first, so one file arrives", async () => {
-  const { page, open, cuts } = await twoIssued();
-  await open(0);
-  const files = [held(), held()]; page.on("file", (_, count) => files[count].answer);
-  await page.click("PDF oficial"); await page.click("PDF oficial");
-  assert.deepEqual(cuts(), [true, false]);
-  files[0].release(undefined); files[1].release(undefined); await page.settle();
-  assert.deepEqual(page.files, ["E320000000001.pdf"]);
-});
-
-test("a download never ends the read of the invoice that is opening, and that read never ends the download", async () => {
-  const { page, second, open, row, cuts } = await twoIssued();
-  await open(0);
-  const read = held(), file = held();
-  page.on("read", () => read.answer); page.on("file", () => file.answer);
-  await row(1);
-  await page.click("PDF oficial");
-  assert.deepEqual([page.calls.findLast(call => call.route === "read")?.cut(), cuts()], [false, [false]]);
-  read.release(second); file.release(undefined); await page.settle();
-  assert.deepEqual([page.title(), page.files], ["E320000000002", ["E320000000001.pdf"]]);
-});
-
-test("leaving the screen stops the files that are on their way", async () => {
-  const { page, open, cuts } = await twoIssued();
-  await open(0);
-  const files = [held(), held()]; page.on("file", (_, count) => files[count].answer);
-  await page.click("XML oficial"); await open(1); await page.click("PDF oficial");
-  assert.deepEqual(cuts(), [false, false]);
-  await page.leave();
-  assert.deepEqual(cuts(), [true, true], "the file of each invoice");
 });

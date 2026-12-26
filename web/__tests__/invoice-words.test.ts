@@ -103,7 +103,7 @@ test.each(NOT_SENT)("an invoice that did not go out for %s says why, and the lin
   expect(notSentWords(t, diagnostic)).toEqual({ lines, ask, help });
 });
 
-// The 24 lines that #3080 locks: each key with its exact words, as the catalogs hold them.
+// The lines that #3080 locks: each key with its exact words, as the catalogs hold them.
 const LOCKED: [key: string, spanish: string, english: string][] = [
   ["invoicing.review_help", "Dale una última mirada. Al emitirla, la enviamos a la DGII y ya no podrás cambiarla.", "Take one last look. When you issue it, we send it to the DGII and you can no longer change it."],
   ["invoicing.issuing", "Emitiendo…", "Issuing…"],
@@ -117,8 +117,14 @@ const LOCKED: [key: string, spanish: string, english: string][] = [
   ["invoicing.error_texts_length", "La nota, las condiciones y las instrucciones de pago suman más de {{count}} caracteres. Acórtalas.", "The note, terms and payment instructions add up to more than {{count}} characters. Shorten them."],
   ["invoicing.error_buyer_id_limit", "Las facturas de consumo de {{amount}} o más llevan el RNC o la cédula del cliente.", "Consumer invoices of {{amount}} or more need the customer's tax ID."],
   ["invoicing.waiting", "Enviada a la DGII. Esperando su respuesta.", "Sent to the DGII. Waiting for its answer."],
-  ["invoicing.dgii_code", "Código de la DGII: {{code}}", "DGII code: {{code}}"],
-  ["invoicing.originals_pending", "Todavía no tenemos el PDF ni el XML.", "We don't have the PDF or XML yet."],
+  ["invoicing.dgii_says", "La DGII dice:", "The DGII says:"],
+  ["invoicing.dgii_code", "código {{code}}", "code {{code}}"],
+  ["invoicing.originals_pending", "Todavía no tenemos el archivo de la factura.", "We don't have the invoice file yet."],
+  ["invoicing.share_invoice", "Compartir factura", "Share invoice"],
+  ["invoicing.download_invoice", "Descargar factura", "Download invoice"],
+  ["invoicing.download_pdf", "Descargar PDF", "Download PDF"],
+  ["invoicing.download_xml", "Descargar XML", "Download XML"],
+  ["invoicing_preview.activity_invoice_issued", "Factura emitida", "Invoice issued"],
   ["invoicing.rejected_help", "La DGII rechazó esta factura. Edítala y emítela de nuevo. Llevará otro número.", "The DGII rejected this invoice. Edit it and issue it again. It will get a new number."],
   ["invoicing.not_issued", "No pudimos emitir esta factura. Sigue como borrador.", "We couldn't issue this invoice. It is still a draft."],
   ["invoicing.try_in_a_moment", "Inténtalo de nuevo en un momento.", "Try again in a moment."],
@@ -134,4 +140,4 @@ const held = (catalog: object, key: string): unknown => key.split(".").reduce<un
 test.each(LOCKED)("the locked line %s reads «%s» in Spanish and «%s» in English", (key, es, inEnglish) => {
   expect([held(spanish.business, key), held(english.business, key)]).toEqual([es, inEnglish]);
 });
-test("the locked lines are 24", () => { expect(new Set(LOCKED.map(([key]) => key)).size).toBe(24); });
+test("the locked lines are 30", () => { expect(new Set(LOCKED.map(([key]) => key)).size).toBe(30); });

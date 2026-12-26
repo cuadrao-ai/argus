@@ -23,7 +23,7 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   assert.equal(page.editorOpen(), false);
   assert.equal(page.title(), "E320000000001"); assert.deepEqual(page.badge(), ["Emitida", "approved"]);
   assert.deepEqual([page.focused(), document.activeElement?.getAttribute("role")], ["Emitida", "status"], "the result has the focus, and a screen reader says it");
-  assert.deepEqual(["XML oficial", "PDF oficial", "Emitir factura", "Editar", "Editar borrador", "Consultar estado"].map(text => page.buttons(text).length), [1, 1, 0, 0, 0, 0]);
+  assert.deepEqual(page.foot(), ["Más", "Descargar factura"]);
 });
 
 test("the copy has the name of the Business that the server printed, on Revisar and in the open invoice, and a draft has the name of today", async () => {

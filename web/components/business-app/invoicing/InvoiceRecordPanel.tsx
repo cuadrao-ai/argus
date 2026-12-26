@@ -1,19 +1,26 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { Download, FileCode2, Loader2, Share } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import { countedSend, editableStage, type InvoiceStage, type SavedInvoice } from "@/lib/business-invoices-api";
+import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
+import { countedSend, editableStage, filesHere, type InvoiceIssuer, type InvoiceStage, type SavedInvoice, type SendState } from "@/lib/business-invoices-api";
 import { supportEmail } from "@/lib/support-email";
-import { primaryButtonClass, secondaryButtonClass } from "../business-ui";
 import DossierDocument from "../dossier/DossierDocument";
 import { StatusPill, type StatusChipTone } from "../foundation/StatusChip";
-import InvoiceDocument, { useInvoiceWords } from "./InvoiceDocument";
-import InvoiceUnavailableBlocks from "./InvoiceUnavailableBlocks";
+import { MenuItem, ReceiptMoreMenu } from "../ReceiptReviewFooter";
+import DgiiAnswer from "./DgiiAnswer";
+import { useInvoiceWords } from "./InvoiceDocument";
+import InvoicePaper from "./InvoicePaper";
 import { SupportLine } from "./InvoiceReviewStep";
-import { invoiceForEditor, printedInvoice } from "./invoice-editor-adapter";
+import InvoiceUnavailableBlocks from "./InvoiceUnavailableBlocks";
+import PanelFooter, { PanelButton } from "./PanelFooter";
+import { invoiceForEditor } from "./invoice-editor-adapter";
+import { paperFromCopy, paperFromDraft } from "./invoice-paper";
+import styles from "./invoice-record.module.css";
+import { invoiceNumber } from "./invoice-reference";
 import { notSentWords } from "./invoice-words";
-import styles from "./invoicing-preview.module.css";
+import type { InvoiceFiles } from "./use-invoice-files";
 
 /** The tone and the word of each stage the server names. The word is for one invoice: the tabs count many and have their own. */
 const STAGES: Record<InvoiceStage, [tone: StatusChipTone, word: string]> = {
@@ -24,46 +31,69 @@ export function StageBadge({ stage }: { stage: InvoiceStage }) {
   const { t } = useInvoiceWords(), [tone, word] = STAGES[stage];
   return <StatusPill tone={tone} data-stage={stage}>{t(word)}</StatusPill>;
 }
+/** What a send says beyond its stage. */
+const SENDS: Partial<Record<SendState, string>> = { sending: "business.invoicing.issuing", waiting: "business.invoicing.waiting", unknown: "business.invoicing.unknown_help", accepted_conditional: "business.invoicing_preview.fiscal_accepted_observations" };
 
-export default function InvoiceRecordPanel({ record, reference, business, may, reads, notes, locked, onClose, onEdit, onReview, onDownload }: {
-  record: SavedInvoice; reference: string; business: string; may: { prepare: boolean; download: boolean }; notes: ReactNode; locked: boolean;
+type Props = {
+  record: SavedInvoice;
+  business: string;
+  /** The Business as a draft prints it, when somebody knows it. */
+  issuer: InvoiceIssuer | null;
+  may: { prepare: boolean };
   reads: { reading: boolean; ended: boolean; failed: boolean; checking: boolean; checked: number; check: () => void };
-  onClose: () => void; onEdit: () => void; onReview: () => void; onDownload: (number: string, kind: "xml" | "pdf") => void;
-}) {
-  const { word, t } = useInvoiceWords();
+  files: InvoiceFiles | null;
+  notes: ReactNode;
+  locked: boolean;
+  onClose: () => void;
+  onEdit: () => void;
+};
+/** One invoice beside the list: what happened to it, its sheet, and the one thing to do next. */
+export default function InvoiceRecordPanel({ record, business, issuer, may, reads, files, notes, locked, onClose, onEdit }: Props) {
+  const { word, t } = useInvoiceWords(), { isBelowDesktop: inSheet } = useResponsiveLayout();
   const said = useRef<HTMLElement | null>(null), hold = (node: HTMLElement | null) => { said.current = node; };
-  const attempt = record.issuance, state = attempt?.state ?? null, sent = countedSend(record), rejected = sent !== null && record.stage === "rejected";
-  const files = sent && record.stage === "issued" ? sent.artifacts_ready : null;
-  const why = attempt && !sent ? notSentWords(t, attempt.diagnostic) : null, answer = sent?.authority_reason ?? null;
+  const attempt = record.issuance, sent = countedSend(record), rejected = sent !== null && record.stage === "rejected", number = invoiceNumber(record);
+  const send = attempt ? SENDS[attempt.state] : undefined, why = attempt && !sent ? notSentWords(t, attempt.diagnostic) : null;
   // A line that asks to edit or to issue is only for a person who may do it.
   const asks = !may.prepare ? [] : rejected ? [t("business.invoicing.rejected_help")] : why?.ask ? [why.ask] : [];
-  const lines = [
-    ...(state === "sending" ? [t("business.invoicing.issuing")] : state === "waiting" ? [t("business.invoicing.waiting")] : state === "unknown" ? [t("business.invoicing.unknown_help")] : state === "accepted_conditional" ? [word("fiscal_accepted_observations")] : why?.lines ?? []),
-    ...asks, ...(files === false ? [t("business.invoicing.originals_pending")] : []),
-  ];
-  const more = Boolean(notes || lines.length || answer || reads.failed || !may.prepare);
+  const lines = [...(send ? [t(send)] : why?.lines ?? []), ...asks, ...(filesHere(record) === false ? [t("business.invoicing.originals_pending")] : [])];
+  const speaks = Boolean(notes || files?.failed || lines.length || sent?.authority_reason || reads.failed || !may.prepare);
   // The focus is on what the invoice says: its lines, or its state alone. When the lines go while they hold it, the state takes it.
-  useEffect(() => { const at = document.activeElement; if (!more && (!at?.isConnected || at === document.body)) said.current?.focus(); }, [more]);
-  const actions = !sent ? may.prepare && !record.operation ? <><button type="button" className={secondaryButtonClass} disabled={locked} onClick={onEdit}>{word("edit_draft")}</button><button type="button" className={primaryButtonClass} disabled={locked} onClick={onReview}>{word("editor_step_review")}</button></> : null
-    : rejected ? may.prepare ? <button type="button" className={primaryButtonClass} disabled={locked} onClick={onEdit}>{word("edit")}</button> : null
-    : files ? may.download ? (["xml", "pdf"] as const).map(kind => <button type="button" className={secondaryButtonClass} key={kind} onClick={() => onDownload(sent.number, kind)}><Download size={17} aria-hidden="true" />{word(`official_${kind}`)}</button>) : null
-    // While it asks, the button is off with `aria-disabled`: a disabled button drops the keyboard focus.
-    : reads.ended ? <button type="button" className={`${secondaryButtonClass} aria-disabled:opacity-40`} aria-disabled={reads.checking || undefined} onClick={reads.check}>{word("check_status")}</button> : null;
-  // While a send can count, the document is the copy that went out. A rejected invoice shows what is saved, which the person may have corrected.
-  const base = invoiceForEditor(record.data, record.id, null, reference), printed = sent && !editableStage(record.stage) ? printedInvoice(base, sent.representation) : null;
-  return <AdaptivePanel title={sent?.number ?? record.operation?.number ?? word("draft_title")} summary={<span ref={more ? undefined : hold} tabIndex={-1} role="status"><StageBadge stage={record.stage} /></span>} width="record" snaps={["full"]} initialSnap="full" initialFocusRef={said} onClose={onClose} closeLabel={t("common.close")} footer={actions ? <div className="flex flex-wrap justify-end gap-2 max-desktop:[&>button]:flex-1">{actions}</div> : undefined}>
-    <div className={styles.record} data-testid="invoice-record">
-      {more ? <div ref={hold} tabIndex={-1} role="status" className={styles.recordState}>
-        {notes}
-        {lines.map((line, index) => <p key={`${reads.checked}:${line}`} className="flex items-start gap-2">{index === 0 && (reads.reading || reads.checking) ? <Loader2 className="mt-[3px] h-4 w-4 shrink-0 animate-spin text-[var(--cuadrao-green)] motion-reduce:animate-none" aria-hidden="true" /> : null}<span>{line}</span></p>)}
-        {why?.help === "support" ? <SupportLine /> : why?.help === "mistake" ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
-        {answer ? <div className={styles.dgiiAnswer}><p>{t("business.invoicing.dgii_code", { code: answer.code })}</p>{answer.message ? <p>{answer.message}</p> : null}</div> : null}
-        {state === "unknown" && reads.ended ? <SupportLine /> : null}
-        {reads.failed ? <p>{t("common.refresh_failed")}</p> : null}
-        {may.prepare ? null : <p>{t("business.invoicing.read_only")}</p>}
+  useEffect(() => { const at = document.activeElement; if (!speaks && (!at?.isConnected || at === document.body)) said.current?.focus(); }, [speaks]);
+
+  const FileIcon = files?.share ? Share : Download;
+  const button = files ? <PanelButton busy={files.busy} onClick={files.share ?? (() => files.download("pdf"))}>{files.busy ? null : <FileIcon size={18} aria-hidden="true" />}{t(files.share ? "business.invoicing.share_invoice" : "business.invoicing.download_invoice")}</PanelButton>
+    : may.prepare && (rejected || !sent && !record.operation) ? <PanelButton blocked={locked} onClick={onEdit}>{word(rejected ? "edit" : "editor_step_review")}</PanelButton>
+    : reads.ended ? <PanelButton busy={reads.checking} onClick={reads.check}>{word("check_status")}</PanelButton> : null;
+  const more = files ? <ReceiptMoreMenu id="invoice-more" groups={[<Fragment key="files">
+    {files.share ? <MenuItem icon={Download} label={t("business.invoicing.download_pdf")} onSelect={() => files.download("pdf")} /> : null}
+    <MenuItem icon={FileCode2} label={t("business.invoicing.download_xml")} onSelect={() => files.download("xml")} />
+  </Fragment>]} /> : null;
+
+  // While a send can count, the sheet is the copy that went out. A rejected invoice shows what is saved, which the person may have corrected.
+  const own = invoiceForEditor(record.data, record.id);
+  const paper = sent && !editableStage(record.stage) ? paperFromCopy(sent.representation, own, record.stage)
+    : paperFromDraft(own, { business, seller: sent?.representation.seller ?? issuer, amounts: record, number });
+  const title = <>
+    {word("invoice")}{number ? <span className="sr-only"> {number}</span> : null}
+    <span ref={speaks ? undefined : hold} tabIndex={-1} role="status" className="ml-1.5 flex font-sans tracking-normal outline-none"><StageBadge stage={record.stage} /></span>
+  </>;
+  // The drawer hides an empty foot, which still tells the notices where the panel is. A bottom sheet would draw its line.
+  return <AdaptivePanel title={title} titleClassName="flex items-center gap-2" width="record" modal={false} snaps={["full"]} initialSnap="full" initialFocusRef={said} closeLabel={t("common.close")} onClose={onClose}
+    footer={button || !inSheet ? <PanelFooter more={more}>{button}</PanelFooter> : undefined}>
+    <div className={inSheet ? styles.sheet : styles.drawer} data-testid="invoice-record">
+      {speaks ? <div ref={hold} tabIndex={-1} role="status" className={`${styles.says} max-desktop:bg-white dark:max-desktop:bg-[#1f2225]`}>
+        {reads.reading && record.stage !== "issued" ? <Loader2 size={18} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
+        <div>
+          {notes}
+          {files?.failed ? <p role="alert">{t("business.invoicing.download_failed")}</p> : null}
+          {lines.map(line => <p key={`${reads.checked}:${line}`}>{line}</p>)}
+          {why?.help === "support" ? <SupportLine /> : why?.help === "mistake" ? <p>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
+          {sent?.authority_reason ? <DgiiAnswer {...sent.authority_reason} className={styles.muted} /> : null}
+          {reads.failed ? <p>{t("common.refresh_failed")}</p> : null}
+          {may.prepare ? null : <p>{t("business.invoicing.read_only")}</p>}
+        </div>
       </div> : null}
-      <DossierDocument><InvoiceDocument invoice={printed?.invoice ?? base} business={business} connection={printed?.connection ?? { amounts: record.amounts, lines: record.line_amounts, seller: sent?.representation.seller }} /></DossierDocument>
-      <InvoiceUnavailableBlocks />
+      <DossierDocument extra={<InvoiceUnavailableBlocks />}><div className={styles.page}><InvoicePaper paper={paper} /></div></DossierDocument>
     </div>
   </AdaptivePanel>;
 }

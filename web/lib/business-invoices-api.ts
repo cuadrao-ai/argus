@@ -82,6 +82,11 @@ export type CustomerWrite = z.infer<typeof customerWriteSchema>;
 export function countedSend<Attempt>(invoice: { stage: InvoiceStage; issuance: Attempt | null }): Attempt | null {
   return invoice.stage === "draft" ? null : invoice.issuance;
 }
+/** Whether the PDF and the XML of an issued invoice are here. The stage does not say it. Null for an invoice that is not issued. */
+export function filesHere(invoice: SavedInvoice): boolean | null {
+  const sent = invoice.stage === "issued" ? countedSend(invoice) : null;
+  return sent && sent.artifacts_ready;
+}
 /** A draft can be edited, and so can an invoice that the DGII rejected. In every other stage a send can still count, and nothing changes. */
 export const editableStage = (stage: InvoiceStage): boolean => stage === "draft" || stage === "rejected";
 export class InvoiceProblem extends Error {

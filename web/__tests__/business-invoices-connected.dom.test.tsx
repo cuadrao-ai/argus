@@ -248,7 +248,7 @@ test("an invoice whose state changed when it opens requeries the list counts and
     page.serverHas(sentInvoice("accepted")); await page.click("E320000000001");
     assert.equal(lists(), before + 1);
     assert.deepEqual([...document.querySelectorAll('[role="tab"]')].map(node => node.textContent), ["All", "Drafts 0", "Issued 1"]);
-    assert.equal(document.querySelector('tbody tr td:last-child')?.textContent, "Issued"); assert.ok(document.querySelector('[role="dialog"]')); assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')?.value, "E32");
+    assert.equal(document.querySelector('tbody tr td:last-child')?.textContent, "Issued"); assert.ok(document.querySelector('[data-testid="invoice-record"]')); assert.equal(document.querySelector<HTMLInputElement>('input[type="search"]')?.value, "E32");
   } finally { await page.close(); }
 });
 
