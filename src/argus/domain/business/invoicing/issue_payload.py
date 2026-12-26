@@ -19,6 +19,7 @@ from argus.domain.business.workspace import DETAIL_LIMITS
 
 from .calculation import (
     EXEMPT,
+    INDICATORS,
     InvoiceCalculation,
     calculate_invoice,
     decimal_input,
@@ -31,7 +32,7 @@ NAME_LIMIT = 150
 DESCRIPTION_LIMIT = 80
 TERMS_LIMIT = 15
 NOTE_LIMIT = 250
-_RATES = frozenset({Decimal(0), Decimal(16), Decimal(18)})
+_RATES = frozenset(rate for rate, _ in INDICATORS)
 
 
 def number(value: str | Decimal) -> int | float:

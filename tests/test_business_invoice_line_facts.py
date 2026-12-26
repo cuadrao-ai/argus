@@ -6,9 +6,12 @@ from pathlib import Path
 import cuadrao_shared
 import pytest
 from argus.domain.business.contracts.invoicing import InvoiceDraft, InvoiceWrite
-from argus.domain.business.invoicing.calculation import draft_amounts, invoice_amounts
+from argus.domain.business.invoicing.calculation import invoice_amounts
+from argus.domain.business.invoicing.issue_payload import checked_calculation
 from argus.domain.business.invoicing.validation import draft_errors
 from pydantic import ValidationError
+
+from tests.invoice_issuance_support import invoice_draft
 
 SHARED = Path(cuadrao_shared.__file__).parent
 FACTS = json.loads((SHARED / "invoice_lines.json").read_text("utf-8"))
@@ -82,10 +85,11 @@ def test_the_server_checks_a_line_with_the_numbers_of_the_file(field, value, rea
 
 @pytest.mark.parametrize("rate", FACTS["itbis_rates"])
 def test_a_line_can_go_out_with_each_rate_that_the_app_offers(rate):
-    """A rate without an e-CF code has no tax group."""
-    line = {"id": "1", "quantity": "1", "price": "100", "tax": str(rate)}
-    data = {"items": [line | {"tax_treatment": "taxable"}], "tax_inclusion": "excluded"}
-    (group,) = draft_amounts(InvoiceDraft.model_validate(data)).tax_buckets
+    """A rate without an e-CF code cannot be sent."""
+    (line,) = invoice_draft().items
+    facts = {"quantity": "1", "price": "100", "tax": str(rate), "discount": ""}
+    data = invoice_draft(items=(line.model_copy(update=facts),))
+    (group,) = checked_calculation(data).buckets
     assert (group.rate, group.base, group.tax) == (str(rate), "100.00", f"{rate}.00")
 
 
