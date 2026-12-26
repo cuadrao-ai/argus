@@ -1,4 +1,4 @@
-import type { InvoiceDraft, SavedInvoice, SavedCustomer } from "@/lib/business-invoices-api";
+import type { InvoiceDraft, SavedCustomer } from "@/lib/business-invoices-api";
 import { businessDay } from "@/lib/business-day";
 import { ONLY_IN_INVOICE, type InvoicePreview } from "./invoice-preview-model";
 import type { BusinessCustomer } from "./customer-preview-model";
@@ -9,14 +9,13 @@ export type CustomerRecord = Pick<SavedCustomer, "data" | "archived"> & Partial<
 export function customerForEditor(customer: CustomerRecord): BusinessCustomer {
   return { id: customer.id ?? "new", name: customer.data.name, email: customer.data.email, phone: customer.data.phone, address: customer.data.address, taxId: customer.data.tax_id, status: customer.archived ? "archived" : "active", createdAt: customer.created_at, updatedAt: customer.updated_at };
 }
-export function invoiceForEditor(data: InvoiceDraft, id: string, operation: SavedInvoice["operation"] = null, reference = ""): InvoicePreview {
-  const fiscal = operation?.state.legal === "ACCEPTED" ? "accepted" : operation?.state.legal === "ACCEPTED_WITH_OBSERVATIONS" ? "accepted_observations" : operation?.state.legal === "REJECTED" ? "rejected" : operation?.state.submission === "unknown" ? "uncertain" : operation ? "processing" : "not_submitted";
+export function invoiceForEditor(data: InvoiceDraft, id: string): InvoicePreview {
   return {
-    id, reference: operation?.number ?? reference, customer: { id: data.customer_id ?? (Object.values(data.customer_input).some(Boolean) ? ONLY_IN_INVOICE : ""), name: data.customer_input.name, email: data.customer_input.email, phone: data.customer_input.phone, taxId: formatCustomerTaxId(data.customer_input.tax_id), address: data.customer_input.address },
+    id, reference: "", customer: { id: data.customer_id ?? (Object.values(data.customer_input).some(Boolean) ? ONLY_IN_INVOICE : ""), name: data.customer_input.name, email: data.customer_input.email, phone: data.customer_input.phone, taxId: formatCustomerTaxId(data.customer_input.tax_id), address: data.customer_input.address },
     documentType: data.document_type, currency: data.currency, issuedOn: data.issued_on, dueOn: data.due_on,
     items: data.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount, classification: item.classification, taxTreatment: item.tax_treatment, unit: item.unit })), terms: data.terms, notes: data.notes, instructions: data.instructions,
     emailDraft: { ...data.delivery, cc: data.delivery.cc.join(", ") }, fiscalInput: { payment_type: data.payment_type, income_type: data.income_type, tax_inclusion: data.tax_inclusion },
-    fiscal: { status: fiscal, documentNumber: operation?.number }, issuance: fiscal === "accepted" || fiscal === "accepted_observations" ? "issued" : "draft", delivery: "not_sent", payments: [], corrections: [],
+    fiscal: { status: "not_submitted" }, issuance: "draft", delivery: "not_sent", payments: [], corrections: [],
   };
 }
 export function draftFromEditor(draft: InvoicePreview, base: InvoiceDraft, customers: SavedCustomer[]): InvoiceDraft {

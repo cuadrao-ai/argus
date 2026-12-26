@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
 import { openCustomers } from "./support/business-customers-fixture";
-import { openIssuedInvoice } from "./support/business-invoices-fixture";
+import { openIssuedInvoice, openNewInvoice } from "./support/business-invoices-fixture";
 import { installReceiptBusiness, openReceipt, type BusinessOverride } from "./support/business-receipt-fixture";
 import { expectTopLayer } from "./support/top-layer";
 
@@ -153,11 +153,12 @@ for (const entry of headerCases) {
 }
 
 const openCustomer = (page: Page) => page.getByTestId("customers-view").getByRole("button", { name: /Colmado Aurora/ }).filter({ visible: true }).click();
-const invoicingLayers: { name: string; open?: (page: Page, options: { theme: "light" | "dark" }) => Promise<void>; within?: (page: Page) => Promise<void>; trigger: (page: Page) => Locator; layer: (page: Page) => Locator }[] = [
+const invoicingLayers: { name: string; owner?: string; markers?: number; open?: (page: Page, options: { theme: "light" | "dark" }) => Promise<void>; within?: (page: Page) => Promise<void>; trigger: (page: Page) => Locator; layer: (page: Page) => Locator }[] = [
   { name: "Customer add dialog", trigger: (page: Page) => page.getByRole("button", { name: "Agregar cliente", exact: true }), layer: (page: Page) => page.getByRole("dialog", { name: "Agregar cliente" }) },
   { name: "Customer list settings", trigger: (page: Page) => page.getByTestId("transacciones-view-options").filter({ visible: true }), layer: (page: Page) => page.getByRole("dialog").filter({ hasText: "Restaurar valores iniciales" }) },
   { name: "Customer More", within: openCustomer, trigger: (page: Page) => page.getByTestId("customer-more").getByRole("button", { name: "Más", exact: true }), layer: (page: Page) => page.getByRole("menu", { name: "Más" }) },
   { name: "Invoice More", open: openIssuedInvoice, trigger: (page: Page) => page.getByTestId("invoice-more").getByRole("button", { name: "Más", exact: true }), layer: (page: Page) => page.getByRole("menu", { name: "Más" }) },
+  { name: "Invoice customer list", owner: "web/components/business-app/invoicing/InvoiceCustomerField.tsx", markers: 2, open: openNewInvoice, trigger: (page: Page) => page.getByRole("combobox", { name: "Cliente", exact: true }), layer: (page: Page) => page.getByRole("listbox", { name: "Cliente", exact: true }) },
 ];
 for (const entry of invoicingLayers) {
   test(entry.name, async ({ page }) => {
