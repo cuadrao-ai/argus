@@ -1,5 +1,6 @@
 import { z } from "zod";
 import emailAddress from "@cuadrao/shared/email-address.json";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
@@ -10,15 +11,15 @@ import { recordsCurrencySchema, type RecordsCurrency } from "./business-reports-
 const uuid = z.string().uuid();
 const text = (max: number) => z.string().max(max);
 /** The server's lengths for a customer, by form field. */
-export const customerInputLimits = { name: 200, email: emailAddress.max_length, taxId: 32, address: 500, phone: 40 } as const;
-export const customerInputSchema = z.strictObject({ name: text(customerInputLimits.name), email: text(customerInputLimits.email), tax_id: text(customerInputLimits.taxId), address: text(customerInputLimits.address), phone: text(customerInputLimits.phone), notes: text(500) });
-const itemSchema = z.strictObject({ id: text(80).min(1), description: text(160), quantity: text(32), price: text(32), tax: text(32), discount: text(32), classification: z.enum(["goods", "services"]).nullable(), tax_treatment: z.enum(["taxable", "exempt"]).nullable() });
+export const customerInputLimits = { name: limits.customer.name, email: emailAddress.max_length, taxId: limits.customer.tax_id, address: limits.customer.address, phone: limits.customer.phone };
+export const customerInputSchema = z.strictObject({ name: text(customerInputLimits.name), email: text(customerInputLimits.email), tax_id: text(customerInputLimits.taxId), address: text(customerInputLimits.address), phone: text(customerInputLimits.phone), notes: text(limits.customer.notes) });
+const itemSchema = z.strictObject({ id: text(80).min(1), description: text(limits.line.description), quantity: text(32), price: text(32), tax: text(32), discount: text(32), classification: z.enum(["goods", "services"]).nullable(), tax_treatment: z.enum(["taxable", "exempt"]).nullable() });
 export const invoiceDraftSchema = z.strictObject({
   customer_id: uuid.nullable(), customer_input: customerInputSchema,
   document_type: z.enum(["E31", "E32"]), currency: recordsCurrencySchema, issued_on: text(10), due_on: text(10),
-  items: z.array(itemSchema).max(50).refine(items => new Set(items.map(item => item.id)).size === items.length),
-  terms: text(500), instructions: text(500), notes: text(500),
-  delivery: z.strictObject({ to: text(emailAddress.max_length), cc: z.array(text(emailAddress.max_length)).max(5), message: text(500) }),
+  items: z.array(itemSchema).max(limits.invoice.lines).refine(items => new Set(items.map(item => item.id)).size === items.length),
+  terms: text(limits.invoice.terms), instructions: text(limits.invoice.instructions), notes: text(limits.invoice.notes),
+  delivery: z.strictObject({ to: text(emailAddress.max_length), cc: z.array(text(emailAddress.max_length)).max(5), message: text(limits.invoice.message) }),
   payment_type: z.enum(["cash", "credit", "free"]).nullable(), income_type: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]).nullable(), tax_inclusion: z.enum(["excluded", "included"]).nullable(),
 });
 export const operationSchema = z.object({

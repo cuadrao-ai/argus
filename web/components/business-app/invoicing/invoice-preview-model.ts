@@ -1,4 +1,5 @@
 import emailAddress from "@cuadrao/shared/email-address.json";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { recordsCurrencySchema, type RecordsCurrency } from "@/lib/business-reports-api";
@@ -70,7 +71,7 @@ export function invoiceEmailErrors(email: InvoiceEmailDraft): Partial<Record<key
   if (!emailAddressValid(email.to)) errors.to = "email";
   const cc = email.cc.trim() ? email.cc.split(/[,;]/).map(value => value.trim()) : [];
   if (cc.length > CC_ADDRESSES || cc.some(value => !emailAddressValid(value))) errors.cc = "email_cc";
-  if (email.message.length > 500) errors.message = "email_message";
+  if (email.message.length > limits.invoice.message) errors.message = "email_message";
   return errors;
 }
 export function validIsoDate(value: string) {
@@ -97,7 +98,7 @@ export function invoiceDraftErrors(invoice: InvoicePreview): Record<string, stri
     if (discount === null || base !== null && discount > base) errors[`${item.id}-discount`] = "discount";
     if (tax === null || tax > 10000) errors[`${item.id}-tax`] = "tax";
   }
-  if (invoice.items.length === 0 || invoice.items.length > 50) errors.items = "items";
+  if (invoice.items.length === 0 || invoice.items.length > limits.invoice.lines) errors.items = "items";
   else if (invoiceAmounts(invoice)?.total === 0) errors[`${invoice.items[0].id}-price`] = "total";
   return errors;
 }

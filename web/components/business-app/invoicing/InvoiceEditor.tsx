@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import emailAddress from "@cuadrao/shared/email-address.json";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { FormField, useFieldChecks, type FieldRules } from "@/components/ui/FormField";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import InvoiceDateField from "./InvoiceDateField";
@@ -153,7 +154,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const customer = (key: keyof InvoiceCustomer, value: string) => setDraft(current => ({ ...current, customer: { ...current.customer, [key]: value } }));
   const updateItem = (id: string, key: keyof InvoiceItem, value: string) => setDraft(current => ({ ...current, items: current.items.map(item => item.id === id ? { ...item, [key]: value } : item) }));
   const addItem = () => {
-    if (draft.items.length >= 50) return;
+    if (draft.items.length >= limits.invoice.lines) return;
     if (Object.keys(errors).some(key => key.startsWith(`${activeItemId}-`))) {
       setCheckedItems(current => new Set(current).add(activeItemId));
       setItemFocus({ id: activeItemId, invalid: true });
@@ -228,7 +229,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         </div>
         {connection ? <InvoiceTermsFiscalFields value={draft.fiscalInput} errors={reportedErrors} onChange={fiscalInput => setDraft(current => ({ ...current, fiscalInput }))} /> : null}
         <div className={styles.dateFields}>{(["issuedOn", "dueOn"] as const).map(key => <InvoiceDateField due={key === "dueOn"} key={key} id={`invoice-${key}`} label={word(key === "issuedOn" ? "issue_date" : "due_date")} value={draft[key]} error={errorOf(key)} onBlur={() => checks.blur(key)} onChange={value => field(key, value)} />)}</div>
-        {(["terms", "instructions"] as const).map(key => <label className={fieldLabelClass} key={key}>{word(key)}<textarea rows={2} className={fieldClass} maxLength={500} value={draft[key]} placeholder={word(`placeholder_${key}`)} onChange={event => field(key, event.target.value)} /><span className={styles.counter}>{draft[key].length}/500</span>{serverError(key) ? <span role="alert" className={styles.error}>{serverError(key)}</span> : null}</label>)}
+        {(["terms", "instructions"] as const).map(key => <label className={fieldLabelClass} key={key}>{word(key)}<textarea rows={2} className={fieldClass} maxLength={limits.invoice[key]} value={draft[key]} placeholder={word(`placeholder_${key}`)} onChange={event => field(key, event.target.value)} /><span className={styles.counter}>{draft[key].length}/{limits.invoice[key]}</span>{serverError(key) ? <span role="alert" className={styles.error}>{serverError(key)}</span> : null}</label>)}
         </> : null}
         {step === "items" ? <>
         <div className={styles.itemList}>
@@ -238,7 +239,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
             return <fieldset id={`invoice-item-${item.id}`} className={styles.item} key={item.id} data-expanded={expanded}>
               <legend className="sr-only">{word("item_number", { count: index + 1 })}</legend>
               {expanded ? <><div id={`invoice-item-fields-${item.id}`} className={styles.itemFields}>
-                <FormField {...feedback(`${item.id}-description`)} reserveMessages={[]} label={word("description")} required maxLength={160} value={item.description} placeholder={word("item_placeholder")} onChange={event => updateItem(item.id, "description", event.target.value)} />
+                <FormField {...feedback(`${item.id}-description`)} reserveMessages={[]} label={word("description")} required maxLength={limits.line.description} value={item.description} placeholder={word("item_placeholder")} onChange={event => updateItem(item.id, "description", event.target.value)} />
                 {numberField(item, index, "quantity")}
                 {numberField(item, index, "price")}
               </div>{connection ? <InvoiceItemFiscalFields item={item} errors={reportedErrors} onChange={patch => setDraft(current => ({ ...current, items: current.items.map(value => value.id === item.id ? { ...value, ...patch } : value) }))} /> : null}</> : <button type="button" className={styles.itemSummary} aria-expanded={false} aria-label={word("edit_item", { count: index + 1, name: item.description || word("item_number", { count: index + 1 }) })} onClick={() => { setActiveItemId(item.id); setItemFocus({ id: item.id, invalid: false }); }}>
@@ -254,16 +255,16 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
             </fieldset>;
           })}
         </div>
-        <button type="button" className={`${quietButtonClass} ${styles.addItem}`} disabled={draft.items.length >= 50} onClick={addItem}><Plus size={17} />{word("add_item")}</button>
+        <button type="button" className={`${quietButtonClass} ${styles.addItem}`} disabled={draft.items.length >= limits.invoice.lines} onClick={addItem}><Plus size={17} />{word("add_item")}</button>
         {connection ? null : <p className={styles.muted}>{word("tax_note")}</p>}
-        <label className={fieldLabelClass}>{word("notes")}<textarea rows={2} className={fieldClass} maxLength={500} value={draft.notes} placeholder={word("placeholder_notes")} onChange={event => field("notes", event.target.value)} /><span className={styles.counter}>{draft.notes.length}/500</span></label>
+        <label className={fieldLabelClass}>{word("notes")}<textarea rows={2} className={fieldClass} maxLength={limits.invoice.notes} value={draft.notes} placeholder={word("placeholder_notes")} onChange={event => field("notes", event.target.value)} /><span className={styles.counter}>{draft.notes.length}/{limits.invoice.notes}</span></label>
         </> : null}
         {step === "review" ? <>
         {review ? <InvoiceReviewStep view={review} invoice={draft} links={links} document={isBelowDesktop || !expanded ? <div className={styles.reviewDocument}>{paper(false)}</div> : null} canManage={connection!.canManage} onStep={goTo} onRetry={() => connection!.onReview(draft, { newCustomer: addingCustomer })} /> : links}
         {!connection || invoicePieceShown("email") ? <>
         <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={emailAddress.max_length} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />
         <FormField id="invoice-email-cc" label={word("email_cc")} value={email.cc} autoComplete="off" maxLength={CC_LINE_LENGTH} placeholder={word("email_cc_placeholder")} error={emailChecks.errorOf("cc")} onBlur={() => emailChecks.blur("cc")} reserveMessages={[word("error_email_cc")]} onChange={event => updateEmail("cc", event.target.value)} />
-        <label className={fieldLabelClass} htmlFor="invoice-email-message">{word("email_message")}<textarea id="invoice-email-message" rows={3} className={fieldClass} maxLength={500} value={email.message} placeholder={word("email_message_placeholder")} onChange={event => updateEmail("message", event.target.value)} /><span className={styles.counter}>{email.message.length}/500</span></label>
+        <label className={fieldLabelClass} htmlFor="invoice-email-message">{word("email_message")}<textarea id="invoice-email-message" rows={3} className={fieldClass} maxLength={limits.invoice.message} value={email.message} placeholder={word("email_message_placeholder")} onChange={event => updateEmail("message", event.target.value)} /><span className={styles.counter}>{email.message.length}/{limits.invoice.message}</span></label>
         </> : null}
         {connection ? null : <div className={styles.reviewSubmit}>
           <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word("email_save_preparation")}</button>

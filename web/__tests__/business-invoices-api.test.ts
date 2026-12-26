@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { observeBrowserAuth } from "@/lib/browser-auth-generation";
-import { checkCustomerPhone, downloadInvoiceArtifact, getInvoice, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation } from "@/lib/business-invoices-api";
+import { checkCustomerPhone, downloadInvoiceArtifact, getInvoice, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceDraftSchema, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation } from "@/lib/business-invoices-api";
 import { incompleteInvoice, invoiceId, invoiceScope, readyInvoice, reviewDigest, savedInvoice, savedCustomer, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
 const originalFetch = globalThis.fetch, originalGrant = getChosenGrant(), originalMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
 beforeEach(() => { process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId); });
@@ -135,6 +136,18 @@ test("a customer's phone goes to the server's one phone rule: it gives the saved
   expect(await checkCustomerPhone("5550100200")).toEqual({ refused: "phone_region" });
   answer(() => Response.json({ code: "service_unavailable" }, { status: 503 }));
   await expect(checkCustomerPhone("8095550142")).rejects.toThrow();
+});
+test("each text of an invoice and of its customer takes the server's longest, and not one letter more", () => {
+  const base = readyInvoice(), [line] = base.items, texts: Record<string, (length: number) => Partial<typeof base>> = {
+    ...Object.fromEntries((Object.keys(limits.customer) as (keyof typeof limits.customer)[]).map(key => [`customer.${key}`, (length: number) => ({ customer_input: { ...base.customer_input, [key]: "1".repeat(length) } })])),
+    "line.description": length => ({ items: [{ ...line, description: "d".repeat(length) }] }),
+    "invoice.lines": length => ({ items: Array.from({ length }, (_, index) => ({ ...line, id: `line-${index}` })) }),
+    "invoice.message": length => ({ delivery: { ...base.delivery, message: "m".repeat(length) } }),
+    ...Object.fromEntries((["terms", "instructions", "notes"] as const).map(key => [`invoice.${key}`, (length: number) => ({ [key]: "n".repeat(length) })])),
+  };
+  const longest = Object.entries(limits).flatMap(([group, fields]) => Object.entries(fields).map(([key, length]) => [`${group}.${key}`, length] as const));
+  const reads = (text: string, length: number) => invoiceDraftSchema.safeParse({ ...base, ...texts[text](length) }).success;
+  expect(longest.map(([text, length]) => [text, reads(text, length), reads(text, length + 1)])).toEqual(longest.map(([text]) => [text, true, false]));
 });
 test("targeted reads and writes reject a different record in the same Business", async () => {
   const wrong = "70000000-0000-4000-8000-000000000007";
