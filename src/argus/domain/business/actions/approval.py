@@ -58,7 +58,11 @@ from argus.domain.business.contracts.listos import (
 )
 from argus.domain.business.document_type import require_type_kind
 from argus.domain.business.record_origin import part_read_gap
-from argus.domain.business.transactions import ActionTransaction, transaction
+from argus.domain.business.transactions import (
+    ActionTransaction,
+    reading,
+    transaction,
+)
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
 from argus.domain.ingestion.reconcile.recording import _NOT_WRITTEN
 from argus.domain.recording.money_schemas import (
@@ -537,8 +541,8 @@ def approve_listos(
     named draft, as the single approval does, so a draft of another Business
     is missing and leaves no ledger row."""
 
-    with transaction(service.authority, context, "approve"):
-        pass
+    with reading(service.authority, context) as tx:
+        tx.authorization.require("approve")
     return ListosApproved(
         results=tuple(
             _approve_listo(service, resolve, item, key) for item in request.items

@@ -123,7 +123,7 @@ class ReconciliationService(Recording):
         activities = current_activities(
             self.money.accounts.list_accounts(user_id=user_id, scope=scope)
         )
-        with self.store.transaction(user_id, scope=scope) as tx:
+        with self.store.reading(user_id, scope=scope) as tx:
             context = _ViewContext(
                 tx.links(), tx.activity_links(), activities
             )
@@ -156,7 +156,7 @@ class ReconciliationService(Recording):
         activities = current_activities(
             self.money.accounts.list_accounts(user_id=user_id, scope=scope)
         )
-        with self.store.transaction(user_id, scope=scope) as tx:
+        with self.store.reading(user_id, scope=scope) as tx:
             context = _ViewContext(
                 tx.links(), tx.activity_links(), activities
             )
