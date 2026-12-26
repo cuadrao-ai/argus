@@ -1,3 +1,4 @@
+import lines from "@cuadrao/shared/invoice-lines.json";
 import type { DraftAmounts, InvoiceDraft, InvoiceIssuer, InvoiceStage, PrintedInvoice } from "@/lib/business-invoices-api";
 import { hundredths, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
 import { printedUnit } from "./invoice-units";
@@ -18,9 +19,6 @@ export type Paper = {
   verification: { picture: string; code: string; signedOn: string } | null;
 };
 type Written = Pick<InvoicePreview, "documentType" | "customer" | "currency" | "issuedOn" | "dueOn" | "fiscalInput" | "instructions" | "notes" | "terms"> & { items: readonly (InvoiceItem & { unit?: number })[] };
-
-/** The DGII's code of an exempt line. */
-const EXEMPT = 4;
 
 const aboveZero = (amount: string | null | undefined) => amount && Number(amount) > 0 ? amount : null;
 /** A typed amount, written like the server's. */
@@ -47,7 +45,7 @@ export function paperFromCopy(copy: PrintedInvoice, own: Written, stage: Invoice
     buyer: { name: copy.buyer.name, taxId: copy.buyer.tax_id, email: own.customer.email, address: copy.buyer.address },
     issuedOn: copy.issued_on, paymentType: copy.payment_type, dueOn: copy.payment_type === "credit" ? copy.due_on : null, currency: own.currency,
     lines: copy.lines.map((line, index) => ({
-      key: String(index), description: line.description, quantity: line.quantity, unit: line.unit ?? null, exempt: line.indicator === EXEMPT,
+      key: String(index), description: line.description, quantity: line.quantity, unit: line.unit ?? null, exempt: line.indicator === lines.exempt_indicator,
       price: line.unit_price, discount: aboveZero(line.discount), tax: line.tax ?? null, net: line.net,
     })),
     ...subtotals({ ...copy.totals, tax_buckets: copy.tax_buckets }), total: copy.totals.total,
