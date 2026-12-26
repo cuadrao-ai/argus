@@ -16,7 +16,7 @@ import formStyles from "./customers.module.css";
 import styles from "./invoice-editor.module.css";
 
 const IDENTITY = ["name", "taxId"] as const, CONTACT = ["phone", "email", "address"] as const;
-const nobody = customerSnapshot(blankCustomer(""));
+export const NOBODY = customerSnapshot(blankCustomer(""));
 
 type Step = {
   /** The id of the form that «Siguiente» submits from the foot. */
@@ -34,25 +34,34 @@ type Step = {
   onCustomer: (customer: InvoiceCustomer, isNew: boolean) => void;
   onNext: (customer: InvoiceCustomer) => void;
 };
+type Search = {
+  customers: BusinessCustomer[];
+  search?: CustomerSearch;
+  /** What the person typed in the search. */
+  text: string;
+  onText: (text: string) => void;
+};
+
+/** Whether a customer shows its form and never its card: one that is not saved yet, or one with something to correct. The number has its question in step 3. */
+export const showsForm = (customer: InvoiceCustomer, isNew: boolean, errorOf: Step["errorOf"]) => customer.id !== "" && (isNew || !customer.name.trim() || CUSTOMER_FIELDS.some(key => key !== "taxId" && errorOf(key) !== null));
 
 /** Step 1 of Crear factura: a search while nobody is chosen, then the customer's card or its form. */
-export default function InvoiceCustomerStep({ customers, search, ...step }: Step & { customers: BusinessCustomer[]; search?: CustomerSearch }) {
-  const { id, customer, kind, locked, errorOf, onCustomer, onNext } = step, { word } = useInvoiceWords();
-  const [asked, setAsked] = useState(false), [editing, setEditing] = useState(false), focusOn = useFocusNext();
+export default function InvoiceCustomerStep({ customers, search, text, onText, form, onEdit, ...step }: Step & Search & { form: boolean; onEdit: () => void }) {
+  const { id, customer, locked, errorOf, onCustomer, onNext } = step, { word } = useInvoiceWords();
+  const [asked, setAsked] = useState(false), focusOn = useFocusNext();
   const chosen = customer.id !== "", refused = errorOf("id");
-  // The form stays until «Siguiente», also when what opened it is already right. The number has its question in step 3.
-  if (chosen && !editing && (kind === "new" || !customer.name.trim() || CUSTOMER_FIELDS.some(key => key !== "taxId" && errorOf(key)))) setEditing(true);
-  const add = (name: string) => { setAsked(false); focusOn(name ? "invoice-taxId" : "invoice-name"); onCustomer({ ...nobody, id: crypto.randomUUID(), name }, true); };
-  const change = () => { setEditing(false); focusOn("invoice-customer-search"); onCustomer(nobody, false); };
-  if (chosen && editing) return <CustomerDetails {...step} key={customer.id} onPhone={() => focusOn("invoice-phone")} />;
+  const type = (next: string) => { setAsked(false); onText(next); };
+  const add = (name: string) => { setAsked(false); focusOn(name ? "invoice-taxId" : "invoice-name"); onCustomer({ ...NOBODY, id: crypto.randomUUID(), name }, true); };
+  const change = () => { onText(""); focusOn("invoice-customer-search"); onCustomer(NOBODY, false); };
+  if (chosen && form) return <CustomerDetails {...step} key={customer.id} onPhone={() => focusOn("invoice-phone")} />;
   return <form id={id} noValidate onSubmit={event => {
     event.preventDefault();
     if (locked) return;
     if (chosen) onNext(customer);
     else { setAsked(true); focusOn("invoice-customer-search"); }
   }}>
-    {chosen ? <CustomerCard customer={customer} locked={locked} onChange={change} onEdit={() => { setEditing(true); focusOn("invoice-name"); }} />
-      : <InvoiceCustomerField customers={customers} search={search} locked={locked} error={asked || refused || errorOf("name") ? word("error_customer") : null} onType={() => setAsked(false)} onChoose={saved => onNext(customerSnapshot(saved))} onAdd={add} />}
+    {chosen ? <CustomerCard customer={customer} locked={locked} onChange={change} onEdit={() => { onEdit(); focusOn("invoice-name"); }} />
+      : <InvoiceCustomerField customers={customers} search={search} text={text} onText={type} locked={locked} error={asked || refused || errorOf("name") ? word("error_customer") : null} onChoose={saved => onNext(customerSnapshot(saved))} onAdd={add} />}
     {chosen && refused ? <InvoiceNote tone="error">{refused}</InvoiceNote> : null}
   </form>;
 }

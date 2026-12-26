@@ -29,8 +29,8 @@ import type { Clock } from "./use-invoice-reads";
 import type { ReviewView } from "./use-invoice-review";
 import { useInvoiceIssuer } from "./use-invoice-issuer";
 import { useLiveAmounts } from "./use-live-amounts";
-import InvoiceCustomerStep from "./InvoiceCustomerStep";
-import type { PhoneCheck } from "./CustomerFields";
+import InvoiceCustomerStep, { NOBODY, showsForm } from "./InvoiceCustomerStep";
+import type { CustomerField, PhoneCheck } from "./CustomerFields";
 import type { BusinessCustomer } from "./customer-preview-model";
 import type { CustomerSearch } from "./use-customer-search";
 import { customerErrors, customerPath } from "./customer-validation";
@@ -67,6 +67,8 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const [adopted, setAdopted] = useState(connection?.adopted ?? 0);
   const page = useRef<HTMLDivElement>(null), formId = useId();
   const [addingCustomer, setAddingCustomer] = useState(false);
+  // Step 1. `customerForm`: «Editar» of the card opened the form, or it opened by itself and stays until «Siguiente».
+  const [customerForm, setCustomerForm] = useState<"card" | "itself" | null>(null), [searched, setSearched] = useState("");
   const [reviewView, setReviewView] = useState<"invoice" | "email">("invoice");
   const [wide, setWide] = useState(true);
   // The step was opened from Revisar, so both ways out of it go back there.
@@ -91,7 +93,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const open = (next: EditorStep, fromReview: boolean, field: string | null) => {
     const line = field ? lineField(field) : null;
     if (line) setChosenLine(line[0]);
-    setReturning(fromReview); setStep(next); setArrival(({ count }) => ({ count: count + 1, field }));
+    setReturning(fromReview); setStep(next); setCustomerForm(null); setArrival(({ count }) => ({ count: count + 1, field }));
   };
   if (connection && connection.refused !== refused) {
     const wrong = connection.refused ? firstWrong(connection.fieldErrors, step === "customer" && addingCustomer) : null;
@@ -105,6 +107,9 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const standing = refusal ? stillRefused(refusal.errors, refusal.input, draft) : {};
   const needsTaxId = needsBuyerTaxId(draft.documentType, standing[customerPath("taxId")]);
   const reported = (field: string) => standing[field] ? fieldReason(t, field, standing[field], locale) : null;
+  const customerError = (key: "id" | CustomerField) => reported(key === "id" ? "customer_id" : customerPath(key));
+  const formOnly = showsForm(draft.customer, addingCustomer, customerError);
+  if (step === "customer" && formOnly && !customerForm) setCustomerForm("itself");
   // Each step starts at its top. What the person has to answer first takes the focus, and on a phone nothing opens the keyboard before a tap.
   const enter = useEffectEvent(() => {
     const heading = stepHeading.current, scroller = heading?.closest(".overflow-y-auto");
@@ -128,8 +133,11 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     setOwn({ errors, input: invoice });
     if (wrong) goTo(wrong.step, returning, wrong.field); else goTo("review");
   };
-  // From Revisar both ways out of a step check it.
-  const back = () => returning ? page.current?.querySelector("form")?.requestSubmit() : goTo(EDITOR_STEPS[EDITOR_STEPS.indexOf(step) - 1]);
+  // A step that Revisar opened is checked on both ways out. Step 1 has a way back inside it: from the form of a new customer to the search, and from «Editar» to the card.
+  const submit = () => (document.getElementById(formId) as HTMLFormElement | null)?.requestSubmit();
+  const toSearch = () => { setDraft(current => ({ ...current, customer: NOBODY })); setAddingCustomer(false); goTo("customer"); };
+  const back = step !== "review" && returning ? submit : step !== "customer" ? () => goTo(EDITOR_STEPS[EDITOR_STEPS.indexOf(step) - 1])
+    : addingCustomer ? toSearch : customerForm === "card" && !formOnly ? () => goTo("customer") : null;
   const email = invoiceEmailDraft(draft);
   const emailErrors = invoiceEmailErrors(email);
   const emailChecks = useFieldChecks<keyof typeof email>({
@@ -173,7 +181,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const nextButton = <PanelButton type="submit" form={formId} blocked={locked} className={step === "customer" ? undefined : BESIDE_TOTAL}>{word("next")}</PanelButton>;
   const withTotal = review !== null && ("copy" in review && review.kind !== "lost" || review.kind === "checking");
   const primary = review && hasPrimary(review, connection!.canManage) ? <ReviewPrimary view={review} canManage={connection!.canManage} className={!isBelowDesktop ? "min-h-12 w-full" : withTotal ? BESIDE_TOTAL : ""} onBusiness={connection!.onBusiness} onPress={connection!.onPress} onIssue={connection!.onIssue} onCheck={connection!.onCheck} /> : null;
-  const backButton = step === "customer" && !returning || review?.kind === "lost" ? null : <PanelButton tone="secondary" blocked={locked || sending} onClick={back}>{t("common.back")}</PanelButton>;
+  const backButton = !back || review?.kind === "lost" ? null : <PanelButton tone="secondary" blocked={locked || sending} onClick={back}>{t("common.back")}</PanelButton>;
   const foot = isBelowDesktop
     ? step === "review" ? primary && { buttons: <>{withTotal ? totalBlock : null}{primary}</> } : { buttons: <>{step === "customer" ? null : totalBlock}{nextButton}</> }
     : step === "review" ? backButton && { buttons: backButton } : { keep: <PanelButton tone="secondary" className="mr-auto" busy={connection?.busy} blocked={connection?.blocked} onClick={() => save()}>{word("save_draft")}</PanelButton>, buttons: <>{backButton}{nextButton}</> };
@@ -197,7 +205,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
           {review ? "notice" in review || review.kind === "fields" ? <p className={frame.under}>{t(`business.invoicing.${review.kind === "fields" ? "invalid" : "review_help"}`)}</p> : null : step === "review" ? <p className={frame.under}>{word(`editor_help_${step}`)}</p> : null}
           {review?.kind === "checking" ? <p role="status" className={frame.under}>{t("workspace_setup_preview.checking_short")}</p> : null}
         </div>
-        {step === "customer" ? <InvoiceCustomerStep id={formId} customers={customers} search={connection?.searchCustomers} customer={draft.customer} kind={addingCustomer ? "new" : draft.customer.id === ONLY_IN_INVOICE ? "invoice" : "saved"} locked={locked} needsTaxId={needsTaxId} errorOf={key => reported(key === "id" ? "customer_id" : customerPath(key))} checkPhone={connection?.checkPhone}
+        {step === "customer" ? <InvoiceCustomerStep id={formId} customers={customers} search={connection?.searchCustomers} text={searched} onText={setSearched} form={customerForm !== null} onEdit={() => setCustomerForm("card")} customer={draft.customer} kind={addingCustomer ? "new" : draft.customer.id === ONLY_IN_INVOICE ? "invoice" : "saved"} locked={locked} needsTaxId={needsTaxId} errorOf={customerError} checkPhone={connection?.checkPhone}
           onField={(key, value) => edit(current => ({ ...current, customer: { ...current.customer, [key]: value } }))} onCustomer={(customer, isNew) => { edit(current => ({ ...current, customer })); setAddingCustomer(isNew); }} onNext={customer => { const chosen = { ...draft, customer }; setDraft(chosen); next(chosen); }} />
         : step === "items" ? <><InvoiceLinesStep id={formId} items={draft.items} currency={draft.currency} open={line?.id ?? ""} locked={locked} included={draft.fiscalInput.tax_inclusion === "included"} netOf={netOf} reported={reported}
           onOpen={setChosenLine} onItems={change => edit(current => ({ ...current, items: change(current.items) }))} onKind={kind => connection?.onKind(kind)} onNext={next} />{connection ? null : <p className={styles.muted}>{word("tax_note")}</p>}</>

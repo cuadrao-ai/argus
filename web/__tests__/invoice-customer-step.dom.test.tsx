@@ -118,6 +118,7 @@ test("a customer with no number, email or phone still has a second line on its c
 
 test("Cambiar empties the field and opens the list, and the invoice forgets the first customer", async () => {
   const page = await creating();
+  await page.fill("#invoice-customer-search", "aur"); await pause(page);
   await choose(page, "CAColmado Aurora"); await page.click("Volver");
   assert.ok(page.documentText().includes("Colmado Aurora"));
   await page.click("Cambiar");
@@ -184,6 +185,68 @@ test("a new customer keeps the typed name and goes on in the RNC; with no name t
   assert.deepEqual([document.activeElement?.id, field("name")?.value, page.has(OWN)], ["invoice-taxId", "Ferretería El Roble", false], "it is not saved yet, so there is no other copy");
   await page.click("Siguiente"); await page.click("Volver");
   assert.equal(field("name")?.value, "Ferretería El Roble", "coming back to a new customer shows its form");
+});
+
+for (const width of [1440, 390]) test(`the way back from the form of a new customer is the search with its text, where a saved one can be chosen (${width})`, async () => {
+  const page = await creating({ width });
+  await open(page); await page.fill("#invoice-customer-search", "Aurora"); page.on("customers", () => pageOf([AURORA])); await pause(page);
+  await choose(page, "Agregar «Aurora»"); await page.fill("#invoice-taxId", "131");
+  await page.click("Volver");
+  assert.deepEqual([page.heading(), search()?.value, ...has("name"), page.buttons("Volver").length], ["¿Para quién es esta factura?", "Aurora", false, 0]);
+  assert.equal(page.focused() || document.activeElement?.id, width === 390 ? "¿Para quién es esta factura?" : "invoice-customer-search", "a phone opens no keyboard before a tap");
+  await open(page); await choose(page, "CAColmado Aurora");
+  assert.equal(page.heading(), "Detalles");
+  await page.click("Volver"); assert.ok(page.has("Colmado AuroraRNC 1-31-79389-1")); await page.click("Siguiente");
+  await page.writeLine(); await page.click("Siguiente"); await page.click("Siguiente");
+  assert.deepEqual([page.routes().includes("customer"), (page.calls.find(call => call.route === "save")?.body.data as InvoiceDraft).customer_id], [false, AURORA.id], "nobody new is saved");
+});
+
+test("on a phone the way back from Detalles shows the new customer, and the next one the search", async () => {
+  const page = await creating({ width: 390 });
+  await open(page); await page.fill("#invoice-customer-search", "Ferretería El Roble"); page.on("customers", () => pageOf([])); await pause(page);
+  await choose(page, "Agregar «"); await page.fill("#invoice-taxId", "131793891"); await page.click("Siguiente");
+  assert.equal(page.heading(), "Detalles");
+  await page.click("Volver");
+  assert.deepEqual([field("name")?.value, field("taxId")?.value], ["Ferretería El Roble", "1-31-79389-1"]);
+  await page.click("Volver");
+  assert.deepEqual([page.heading(), search()?.value, page.buttons("Volver").length], ["¿Para quién es esta factura?", "Ferretería El Roble", 0]);
+});
+
+test("Volver after Editar shows the card with what was typed", async () => {
+  const page = await creating();
+  await choose(page, "TBTaller Brisa"); await page.click("Volver");
+  assert.deepEqual(page.foot(), ["Guardar borrador", "Siguiente"], "the card is the start");
+  await page.click("Editar"); await page.fill("#invoice-name", "Taller Brisa del Este");
+  assert.deepEqual(page.foot(), ["Guardar borrador", "Volver", "Siguiente"]);
+  await page.click("Volver");
+  assert.deepEqual([...has("name"), page.has("Taller Brisa del EsteSin RNC o cédula"), page.focused(), page.foot()], [false, true, "¿Para quién es esta factura?", ["Guardar borrador", "Siguiente"]]);
+});
+
+test("a form that would open again has no way back: one with no name, and one that a refusal opened", async () => {
+  const page = await creating();
+  await choose(page, "TBTaller Brisa"); await page.click("Volver"); await page.click("Editar"); await page.fill("#invoice-name", " ");
+  assert.deepEqual(page.foot(), ["Guardar borrador", "Siguiente"]);
+  await page.fill("#invoice-name", "Taller Brisa");
+  assert.deepEqual(page.foot(), ["Guardar borrador", "Volver", "Siguiente"]);
+  page.on("save", () => refusal(422, "invoice_invalid", { field_errors: { "customer_input.email": "email" } }));
+  await page.click("Volver"); await page.click("Guardar borrador");
+  assert.deepEqual([noteOf(field("email")), page.foot()], ["Ingresa un correo válido.", ["Guardar borrador", "Siguiente"]]);
+  await page.fill("#invoice-email", "ventas@example.test");
+  assert.deepEqual(page.foot(), ["Guardar borrador", "Siguiente"], "it stays until Siguiente");
+});
+
+for (const way of ["Volver", "Siguiente"]) test(`from Revisar ${way} goes back to it, from the card and from the form`, async () => {
+  const page = await onRevisar();
+  await page.click("Editar cliente"); await page.click(way);
+  assert.deepEqual([page.heading(), page.routes().includes("save")], ["Tu factura está lista", false], "nothing changed, so nothing is saved");
+  await page.click("Editar cliente"); await page.click("Editar"); await page.fill("#invoice-name", "Cliente corregido"); await page.click(way);
+  assert.deepEqual([page.heading(), (page.calls.findLast(call => call.route === "save")?.body.data as InvoiceDraft).customer_input.name], ["Tu factura está lista", "Cliente corregido"]);
+});
+
+test("Volver on Revisar goes to Condiciones, also after a pencil", async () => {
+  const page = await onRevisar();
+  await page.click("Editar cliente"); await page.click("Siguiente"); await page.click("Volver");
+  assert.equal(page.heading(), "Condiciones");
 });
 
 test("Agregar cliente with no text asks for the name, and Siguiente says that it is missing", async () => {

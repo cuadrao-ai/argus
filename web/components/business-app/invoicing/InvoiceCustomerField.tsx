@@ -18,17 +18,18 @@ const ADD = "add";
 type Props = {
   customers: BusinessCustomer[];
   search?: CustomerSearch;
+  text: string;
+  onText: (text: string) => void;
   error: string | null;
   locked: boolean;
-  onType: () => void;
   onChoose: (customer: BusinessCustomer) => void;
   onAdd: (name: string) => void;
 };
 /** Who the invoice is for, while nobody is chosen: it looks among the saved customers and its last row adds one. */
-export default function InvoiceCustomerField({ customers, search, error, locked, onType, onChoose, onAdd }: Props) {
+export default function InvoiceCustomerField({ customers, search, text, onText, error, locked, onChoose, onAdd }: Props) {
   const { word, t } = useInvoiceWords();
   const id = useId(), root = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false), [text, setText] = useState(""), [moved, setMoved] = useState<string | null>(null);
+  const [open, setOpen] = useState(false), [moved, setMoved] = useState<string | null>(null);
   const name = text.trim(), { rows, status, retry } = useCustomerSearch(name, customers, search);
   const choices = [...rows.map(customer => customer.id), ADD], at = moved === null ? -1 : choices.indexOf(moved);
   // Enter takes the first row that fits a text. While the search runs and nobody fits yet it takes nothing, or it would add a customer that is saved already.
@@ -51,7 +52,7 @@ export default function InvoiceCustomerField({ customers, search, error, locked,
     <div className={styles.combo}>
       <input ref={input} id="invoice-customer-search" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={open ? id : undefined} aria-activedescendant={open && active >= 0 ? `${id}-${choices[active]}` : undefined} aria-invalid={error ? true : undefined} aria-describedby={error || !open ? `${id}-note` : undefined}
         className={fieldClass} placeholder={word("customer_find")} autoComplete="off" readOnly={locked} maxLength={customerInputLimits.name} value={text} onFocus={show} onClick={show} onKeyDown={press}
-        onChange={event => { setText(event.target.value); setMoved(null); setOpen(true); onType(); }} />
+        onChange={event => { onText(event.target.value); setMoved(null); setOpen(true); }} />
       <ChevronDown size={18} aria-hidden="true" />
     </div>
     {error ? <InvoiceNote id={`${id}-note`} tone="error">{error}</InvoiceNote> : null}
