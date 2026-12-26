@@ -1,5 +1,6 @@
 import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
+import lines from "@cuadrao/shared/invoice-lines.json";
 import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceAmounts, invoiceReducer, matchesInvoice, newInvoice, validDraft } from "../components/business-app/invoicing/invoice-preview-model";
 
 const draft = () => ({ ...newInvoice("one", "M-001"), customer: { id: "c1", name: "Cliente de muestra", email: "test@example.test", address: "", taxId: "" }, items: [{ id: "i1", description: "Servicio", quantity: "1", price: "100.00", tax: "0" }] });
@@ -44,6 +45,15 @@ describe("connected invoice preview", () => {
     const overdue = { ...draft(), issuance: "issued" as const, dueOn: "2020-01-01" };
     assert.equal(matchesInvoice(overdue, "overdue"), true);
     assert.equal(matchesInvoice(overdue, "outstanding"), true);
+  });
+  test("a line takes the digits and the largest quantity of the shared file, and nothing over them", () => {
+    const { whole_digits, decimals, max_quantity } = lines.numbers;
+    const errors = (item: { quantity?: string; price?: string }) => Object.keys(invoiceDraftErrors({ ...draft(), items: [{ ...draft().items[0], ...item }] }));
+    assert.deepEqual(errors({ price: `${"9".repeat(whole_digits)}.${"9".repeat(decimals)}` }), []);
+    assert.deepEqual(errors({ price: "9".repeat(whole_digits + 1) }), ["i1-price"]);
+    assert.deepEqual(errors({ price: `1.${"9".repeat(decimals + 1)}` }), ["i1-price"]);
+    assert.deepEqual(errors({ quantity: String(max_quantity) }), []);
+    assert.deepEqual(errors({ quantity: `${max_quantity}.${"1".padStart(decimals, "0")}` }), ["i1-quantity"]);
   });
   test("rounds each line in minor units and handles maximum supported products exactly", () => {
     const item = draft().items[0];

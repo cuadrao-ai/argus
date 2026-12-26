@@ -1,4 +1,5 @@
 import emailAddress from "@cuadrao/shared/email-address.json";
+import lines from "@cuadrao/shared/invoice-lines.json";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
@@ -33,15 +34,18 @@ export type InvoicePreview = {
 export type InvoiceFilter = "all" | "draft" | "outstanding" | "overdue" | "paid" | "void";
 export const CURRENCIES = recordsCurrencySchema.options;
 
+const { whole_digits, decimals, max_quantity } = lines.numbers;
+const NUMBER = new RegExp(`^(\\d{1,${whole_digits}})(?:[.,](\\d{1,${decimals}}))?$`);
 // Exact hundredths, bounded before multiplication; never parse a money input with float arithmetic.
 export function hundredths(text: string): number | null {
-  const match = /^(\d{1,7})(?:[.,](\d{1,2}))?$/.exec(text.trim());
-  return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
+  const match = NUMBER.exec(text.trim());
+  return match ? Number(match[1] + (match[2] ?? "").padEnd(decimals, "0")) : null;
 }
+const quantityFits = (quantity: number | null): quantity is number => quantity !== null && quantity > 0 && quantity <= max_quantity * 100;
 export function invoiceLineAmounts(item: InvoiceItem) {
   const qty = hundredths(item.quantity), price = hundredths(item.price), rate = hundredths(item.tax);
   const discount = hundredths(item.discount?.trim() || "0");
-  if (qty === null || price === null || rate === null || discount === null || qty <= 0 || qty > 100000 || rate > 10000) return null;
+  if (!quantityFits(qty) || price === null || rate === null || discount === null || rate > 10000) return null;
   const subtotal = Number((BigInt(qty) * BigInt(price) + BigInt(50)) / BigInt(100));
   if (discount > subtotal) return null;
   const tax = Number((BigInt(subtotal - discount) * BigInt(rate) + BigInt(5000)) / BigInt(10000));
@@ -91,7 +95,7 @@ export function invoiceDraftErrors(invoice: InvoicePreview): Record<string, stri
   for (const item of invoice.items) {
     if (!item.description.trim()) errors[`${item.id}-description`] = "required";
     const quantity = hundredths(item.quantity), price = hundredths(item.price), tax = hundredths(item.tax);
-    if (quantity === null || quantity <= 0 || quantity > 100000) errors[`${item.id}-quantity`] = "quantity";
+    if (!quantityFits(quantity)) errors[`${item.id}-quantity`] = "quantity";
     if (price === null) errors[`${item.id}-price`] = "price";
     const discount = hundredths(item.discount?.trim() || "0");
     const base = quantity !== null && price !== null ? Number((BigInt(quantity) * BigInt(price) + BigInt(50)) / BigInt(100)) : null;
