@@ -32,7 +32,7 @@ export const EDITOR_STEPS = ["customer", "items", "terms", "review"] as const;
 export type EditorStep = typeof EDITOR_STEPS[number];
 /** The steps that hold fields. */
 export type FieldStep = Exclude<EditorStep, "review">;
-export type FieldRow = { field: string; label: string; reason: string; step: FieldStep };
+type FieldRow = { field: string; label: string; reason: string; step: FieldStep };
 type InvoiceShape = { items: readonly { id: string; price: string }[] };
 const PREVIEW = "business.invoicing_preview.", FISCAL = "business.invoicing.";
 const FIELDS: Record<string, [label: string, step: FieldStep]> = {
@@ -125,7 +125,7 @@ const NOT_SENT: Record<string, "moment" | "number" | "certificate"> = {
   certificate_invalid: "certificate", certificate_required: "certificate", certificate_expired: "certificate", certificate_password: "certificate", certificate_format: "certificate",
 };
 /** `reason`: what went wrong. `ask`: what a person who may issue does next. `support`: the support line follows. `mistake`: a refusal with no words of its own. */
-export type NotSentWords = { reason: string | null; ask: string | null; help: "support" | "mistake" | null };
+type NotSentWords = { reason: string | null; ask: string | null; help: "support" | "mistake" | null };
 /** Why an invoice did not go out. `diagnostic` is the attempt's own reason; `undefined` means no answer came and no attempt exists. */
 export function notSentWords(t: TFunction, diagnostic: string | null | undefined): NotSentWords {
   const why = diagnostic === undefined ? "moment" : NOT_SENT[diagnostic ?? ""];

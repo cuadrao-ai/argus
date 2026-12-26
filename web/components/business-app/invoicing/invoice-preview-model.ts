@@ -67,7 +67,7 @@ export const linePath = (id: string, field: string) => `items.${id}.${field}`;
 export const lineField = (path: string): [id: string, field: string] | null => { const [, id, field] = /^items\.(.+)\.([a-z_]+)$/.exec(path) ?? []; return field ? [id, field] : null; };
 /** What a person fills in a line, in the order of the screen. */
 export const LINE_FIELDS = ["description", "quantity", "price", "classification", "tax_treatment", "discount"] as const;
-export type LineField = typeof LINE_FIELDS[number];
+type LineField = typeof LINE_FIELDS[number];
 /** What is missing or wrong in a line, with the server's own reasons. */
 export function lineErrors(item: InvoiceItem): Partial<Record<LineField, string>> {
   const errors: Partial<Record<LineField, string>> = {};

@@ -12,7 +12,7 @@ import type { Paper } from "./invoice-paper";
 import styles from "./invoice-paper.module.css";
 import { quantityText } from "./invoice-units";
 
-export type PaperPart = "customer" | "items" | "terms";
+type PaperPart = "customer" | "items" | "terms";
 /** `active` is what a person works on now, marked with green corners. With `onEdit` each part has its pencil. */
 export type InvoicePaperProps = { paper: Paper; active?: PaperPart | "review"; onEdit?: (part: PaperPart) => void };
 

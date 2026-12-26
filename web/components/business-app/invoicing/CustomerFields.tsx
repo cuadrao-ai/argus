@@ -9,7 +9,7 @@ import styles from "./customers.module.css";
 
 export const CUSTOMER_FIELDS = ["name", "taxId", "phone", "email", "address"] as const;
 export type CustomerField = typeof CUSTOMER_FIELDS[number];
-export type CustomerValues = Record<CustomerField, string>;
+type CustomerValues = Record<CustomerField, string>;
 export type PhoneCheck = typeof checkCustomerPhone;
 
 const INPUTS: Partial<Record<CustomerField, Pick<InputHTMLAttributes<HTMLInputElement>, "inputMode"> & { type?: "tel" | "email"; placeholder?: string }>> = {

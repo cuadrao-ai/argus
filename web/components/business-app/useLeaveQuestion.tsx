@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBusiness } from "./BusinessWorkspace";
 
 /** Work that can be kept as a draft. `onSave` gets the way out that waited for the answer. */
-export type KeepAsDraft = { title: string; description: string; label: string; onSave: (proceed?: () => void) => void };
+type KeepAsDraft = { title: string; description: string; label: string; onSave: (proceed?: () => void) => void };
 
 /**
  * One question for typed work that is not saved. `leave` runs a way out at once, or asks first while the form

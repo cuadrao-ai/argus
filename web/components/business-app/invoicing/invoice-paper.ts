@@ -3,7 +3,7 @@ import type { DraftAmounts, InvoiceDraft, InvoiceIssuer, InvoiceStage, PrintedIn
 import { hundredths, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
 import { printedUnit } from "./invoice-units";
 
-export type PaperLine = {
+type PaperLine = {
   key: string; description: string; quantity: string; unit: number | null; exempt: boolean;
   price: string | null; discount: string | null; tax: string | null; net: string | null;
 };

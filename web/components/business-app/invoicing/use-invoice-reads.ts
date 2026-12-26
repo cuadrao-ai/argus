@@ -11,7 +11,7 @@ export type Clock = { now: () => number; setTimeout: (run: () => void, ms: numbe
 export const systemClock: Clock = { now: () => Date.now(), setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: timer => clearTimeout(timer as ReturnType<typeof setTimeout>) };
 
 /** A sent invoice whose state can still change, or whose files are not here yet. */
-export function awaitsAnswer(record: SavedInvoice | null): boolean {
+function awaitsAnswer(record: SavedInvoice | null): boolean {
   if (!record || !countedSend(record)) return false;
   return record.stage === "processing" || record.stage === "uncertain" || filesHere(record) === false;
 }

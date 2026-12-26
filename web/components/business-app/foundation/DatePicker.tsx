@@ -69,11 +69,11 @@ export function monthTitle({ year, month }: Month, locale: string): string {
 
 /**
  * What the field holds decides the month's shortcuts. A past day offers Hoy and
- * Ayer, a due day offers days ahead, and a document's own date offers none: it
- * offers the upload year instead, when the server says the year needs a check.
+ * Ayer, and a document's own date offers none: it offers the upload year
+ * instead, when the server says the year needs a check.
  * Both values are the server's; this field never compares years.
  */
-export type DateFieldContext = { kind: "past" } | { kind: "due" } | { kind: "document"; uploadYear: number | null; yearToCheck: boolean };
+export type DateFieldContext = { kind: "past" } | { kind: "document"; uploadYear: number | null; yearToCheck: boolean };
 type CalendarView = "days" | "months" | "years";
 const RECENT_YEARS = 12;
 
@@ -254,14 +254,8 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
 
   const shownMonth = monthOf(active);
   const today = businessDay();
-  const yesterday = shiftDay(today, -1);
-  const [year, monthNumber, day] = today.split("-").map(Number);
-  const nextMonth = isoOf(year, monthNumber, Math.min(day, new Date(Date.UTC(year, monthNumber + 1, 0)).getUTCDate()));
-  const quickDates = {
-    past: [{ key: "today", date: today }, { key: "yesterday", date: yesterday }],
-    due: [{ key: "today", date: today }, { key: "in_7_days", date: shiftDay(today, 7) }, { key: "in_15_days", date: shiftDay(today, 15) }, { key: "in_one_month", date: nextMonth }],
-    document: [],
-  }[context.kind];
+  const { year } = monthOf(today);
+  const quickDates = context.kind === "past" ? [{ key: "today", date: today }, { key: "yesterday", date: shiftDay(today, -1) }] : [];
   const uploadYear = context.kind === "document" ? context.uploadYear : null;
   const uploadFix = context.kind === "document" && context.yearToCheck && typed && uploadYear ? dayIn(typed, uploadYear, monthOf(typed).month) : null;
   const shortMonth = (month: number) => new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(shownMonth.year, month, 1)));
