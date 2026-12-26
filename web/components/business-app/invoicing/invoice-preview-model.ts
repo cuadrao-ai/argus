@@ -1,10 +1,11 @@
 import emailAddress from "@cuadrao/shared/email-address.json";
 import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
+import { recordsCurrencySchema, type RecordsCurrency } from "@/lib/business-reports-api";
 import { emailAddressValid } from "@/lib/email-address";
 import { customerErrors } from "./customer-validation";
 
-export type InvoiceCurrency = "DOP" | "USD" | "EUR";
+export type InvoiceCurrency = RecordsCurrency;
 export type InvoiceCustomer = { id: string; name: string; email: string; address: string; taxId: string };
 export type InvoiceItem = { id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"] };
 export type InvoiceEmailDraft = { to: string; cc: string; message: string };
@@ -29,7 +30,7 @@ export type InvoicePreview = {
   corrections: InvoiceCorrection[];
 };
 export type InvoiceFilter = "all" | "draft" | "outstanding" | "overdue" | "paid" | "void";
-export const CURRENCIES: readonly InvoiceCurrency[] = ["DOP", "USD", "EUR"];
+export const CURRENCIES = recordsCurrencySchema.options;
 
 // Exact hundredths, bounded before multiplication; never parse a money input with float arithmetic.
 export function hundredths(text: string): number | null {

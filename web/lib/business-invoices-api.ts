@@ -4,6 +4,7 @@ import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-a
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
 import { getChosenGrant, subscribeChosenGrant } from "./business-grant";
+import { recordsCurrencySchema, type RecordsCurrency } from "./business-reports-api";
 
 const uuid = z.string().uuid();
 const text = (max: number) => z.string().max(max);
@@ -13,7 +14,7 @@ export const customerInputSchema = z.strictObject({ name: text(customerInputLimi
 const itemSchema = z.strictObject({ id: text(80).min(1), description: text(160), quantity: text(32), price: text(32), tax: text(32), discount: text(32), classification: z.enum(["goods", "services"]).nullable(), tax_treatment: z.enum(["taxable", "exempt"]).nullable() });
 export const invoiceDraftSchema = z.strictObject({
   customer_id: uuid.nullable(), customer_input: customerInputSchema,
-  document_type: z.enum(["E31", "E32"]), currency: z.enum(["DOP", "USD", "EUR"]), issued_on: text(10), due_on: text(10),
+  document_type: z.enum(["E31", "E32"]), currency: recordsCurrencySchema, issued_on: text(10), due_on: text(10),
   items: z.array(itemSchema).max(50).refine(items => new Set(items.map(item => item.id)).size === items.length),
   terms: text(500), instructions: text(500), notes: text(500),
   delivery: z.strictObject({ to: text(emailAddress.max_length), cc: z.array(text(emailAddress.max_length)).max(5), message: text(500) }),
@@ -46,7 +47,7 @@ function invoiceIdentity<T extends ListedInvoice>(value: T): T {
 const pagination = { total: z.number().int().nonnegative(), page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]) };
 const listedCustomerSchema = customerSchema.extend({ last_invoice: z.object({ number: z.string(), issued_on: text(10) }).nullable().default(null) });
 const customerPageSchema = z.object({ items: z.array(listedCustomerSchema), ...pagination });
-const invoicePageSchema = z.object({ items: z.array(listedInvoiceSchema), ...pagination, stage_counts: z.record(z.string(), z.number().int().nonnegative()), summaries: z.array(z.object({ currency: z.enum(["DOP", "USD", "EUR"]), billed: amount, collected: z.null(), outstanding: z.null() })), query_version: z.string() });
+const invoicePageSchema = z.object({ items: z.array(listedInvoiceSchema), ...pagination, stage_counts: z.record(z.string(), z.number().int().nonnegative()), summaries: z.array(z.object({ currency: recordsCurrencySchema, billed: amount, collected: z.null(), outstanding: z.null() })), query_version: z.string() });
 export type InvoiceDraft = z.infer<typeof invoiceDraftSchema>;
 export type SavedInvoice = z.infer<typeof invoiceSchema>;
 export type ListedInvoice = z.infer<typeof listedInvoiceSchema>;
@@ -62,7 +63,7 @@ export type FiscalOperation = z.infer<typeof operationSchema>;
 export type InvoiceScope = Readonly<{ userId: string; businessId: string; grantId: string | null }>;
 export type InvoicePage = z.infer<typeof invoicePageSchema>;
 export type CustomerPage = z.infer<typeof customerPageSchema>;
-export type InvoiceQuery = { page: number; page_size: 25 | 50 | 100; search: string; stage?: "all" | InvoiceStage; currency?: "DOP" | "USD" | "EUR"; date_from?: string; date_to?: string; sort?: "newest" | "oldest" };
+export type InvoiceQuery = { page: number; page_size: 25 | 50 | 100; search: string; stage?: "all" | InvoiceStage; currency?: RecordsCurrency; date_from?: string; date_to?: string; sort?: "newest" | "oldest" };
 export const customerWriteSchema = z.strictObject({ data: customerInputSchema, archived: z.boolean(), expected_version: z.number().int().positive().nullable() });
 export const invoiceWriteSchema = z.strictObject({ data: invoiceDraftSchema, expected_version: z.number().int().positive().nullable() });
 export type InvoiceWrite = z.infer<typeof invoiceWriteSchema>;
