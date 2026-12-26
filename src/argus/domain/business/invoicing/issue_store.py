@@ -20,7 +20,6 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceIssue,
     InvoiceIssuer,
     InvoiceKind,
-    InvoiceRepresentation,
     InvoiceReview,
     PrintVerification,
 )
@@ -254,20 +253,24 @@ class IssueStore:
         ever_unknown: bool = False,
         consumed: bool | None = None,
         provider_id: str | None = None,
-        representation: InvoiceRepresentation | None = None,
+        verification: PrintVerification | None = None,
     ) -> None:
+        """The printed copy can gain its verification, and changes in nothing else."""
+        gained = (
+            {"verification": verification.model_dump(mode="json")} if verification else {}
+        )
         db.execute(
             "update public.business_invoice_issues set state=%s,diagnostic=%s,"
             " ever_unknown=ever_unknown or %s,sequence_consumed=coalesce(%s,sequence_consumed),"
             " provider_document_id=coalesce(provider_document_id,%s),"
-            " representation=coalesce(%s,representation) where id=%s",
+            " representation=representation||%s where id=%s",
             (
                 state,
                 diagnostic,
                 ever_unknown or state == "unknown",
                 consumed,
                 provider_id,
-                Jsonb(representation.model_dump(mode="json")) if representation else None,
+                Jsonb(gained),
                 current["id"],
             ),
         )
@@ -347,11 +350,9 @@ class IssueStore:
                 or (current["state"] == "sending" and current["age"] > ANSWER_TIME)
             )
             state = observed_state(current["state"], legal, processing, ever_unknown=late)
-            printed = InvoiceRepresentation.model_validate(current["representation"])
             add_proof = (
                 state in ACCEPTED
-                and verification is not None
-                and printed.verification is None
+                and current["representation"].get("verification") is None
             )
             self._settle(
                 db,
@@ -363,9 +364,7 @@ class IssueStore:
                 ever_unknown=late,
                 consumed=current["sequence_consumed"] or consumed,
                 provider_id=provider_id,
-                representation=printed.model_copy(update={"verification": verification})
-                if add_proof
-                else None,
+                verification=verification if add_proof else None,
             )
             return state
 

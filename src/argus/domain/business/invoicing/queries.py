@@ -14,8 +14,9 @@ from argus.domain.business.contracts.invoicing import (
     ListedCustomer,
     ListedInvoice,
 )
+from argus.domain.business.search import digits
 
-from .issuance_policy import STAGES, Stage
+from .issuance_policy import STAGES, TO_RESOLVE, Stage
 from .issue_rows import LAST_ATTEMPT
 from .operations import operations
 
@@ -37,7 +38,7 @@ class CustomerQuery(Contract):
 
 class Query(CustomerQuery):
     currency: Literal["DOP", "USD", "EUR"] | None = None
-    stage: Literal["all", Stage] = "all"
+    stage: Literal["all", "to_resolve", Stage] = "all"
     date_from: date | None = None
     date_to: date | None = None
     sort: Literal["newest", "oldest"] = "newest"
@@ -78,7 +79,7 @@ with base as (
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'>=%s))
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'<=%s))
 ), filtered as (
- select * from base where (%s='all' or stage=%s)
+ select * from base where (%s='all' or stage=any(%s))
  and (%s::text is null or data->>'currency'=%s)
  and (%s='' or position(lower(%s) in lower(concat_ws(' ',data->'customer_input'->>'name',data->>'notes',number,id::text)))>0)
 )
@@ -95,6 +96,7 @@ def invoices(
 ) -> InvoicePage:
     start = query.date_from.isoformat() if query.date_from else None
     end = query.date_to.isoformat() if query.date_to else None
+    stages = sorted(TO_RESOLVE) if query.stage == "to_resolve" else [query.stage]
     args = (
         actor.space_id,
         start,
@@ -102,7 +104,7 @@ def invoices(
         end,
         end,
         query.stage,
-        query.stage,
+        stages,
         query.currency,
         query.currency,
         query.search,
@@ -128,6 +130,10 @@ def invoices(
  """,
             args,
         ).fetchone()
+        counts = metadata["stage_counts"]
+        to_resolve = sum(counts.get(stage, 0) for stage in TO_RESOLVE)
+        if to_resolve:
+            counts["to_resolve"] = to_resolve
         sent = operations(db, rows)
         return InvoicePage(
             items=tuple(
@@ -151,6 +157,19 @@ _LAST_INVOICE = f""" left join lateral (
 ) last on true"""
 
 
+def _name_or_phone(search: str) -> tuple[str, tuple[str, ...]]:
+    """The customers whose name has this text or, for at least 3 digits and no
+    letters, whose phone has them. Search owns what is equal text and what is a digit."""
+
+    if not search.strip():
+        return "", ()
+    name = "argus_private.business_search_fold(data->>'name') like (select argus_private.business_search_pattern(%s))"
+    if len(digits(search)) < 3 or any(character.isalpha() for character in search):
+        return f" and {name}", (search,)
+    phone = "position((select argus_private.business_search_digits(%s)) in argus_private.business_search_digits(data->>'phone'))>0"
+    return f" and ({name} or {phone})", (search, search)
+
+
 def customers(
     store: Store,
     actor: TrustedActor,
@@ -158,9 +177,10 @@ def customers(
     query: Query,
     archived: bool = False,
 ) -> CustomerPage:
+    matches, terms = _name_or_phone(query.search)
+    where = " from public.business_customers where space_id=%s and archived=%s" + matches
+    args = (actor.space_id, archived, *terms)
     with store.transaction(actor, grant) as db:
-        where = " from public.business_customers where space_id=%s and archived=%s and (%s='' or position(lower(%s) in lower(data->>'name'))>0)"
-        args = (actor.space_id, archived, query.search, query.search)
         total = db.execute("select count(*) as n" + where, args).fetchone()["n"]
         rows = db.execute(
             "with page as materialized (select *"

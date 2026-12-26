@@ -282,8 +282,11 @@ class Store:
         with self.transaction(actor, grant, write=True) as db:
             replay = self.replay(db, actor.space_id, key, request)
             if replay:
-                # An answer saved before the stage existed is about a draft.
-                return Invoice.model_validate({"stage": "draft", **replay})
+                # It is about a draft, and can be older than what a draft shows now.
+                data = InvoiceDraft.model_validate(replay["data"])
+                return Invoice.model_validate(
+                    {"stage": "draft", **replay, **_computed(data)}
+                )
             if body.data.customer_id:
                 self.customer_row(db, actor.space_id, body.data.customer_id)
             if invoice_id is None:

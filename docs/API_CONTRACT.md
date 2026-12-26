@@ -3736,6 +3736,10 @@ Only an Owner can submit the existing fiscal operation.
 `{number, issued_on}`, or null when none is issued. It uses the invoice list's
 `issued` stage. Only the list carries it.
 
+The customer `search` finds text in the name, without case or accents, as Business
+search compares it. With at least 3 digits and no letters it also finds those digits in
+the phone, so `809 555`, `8095550142` and `+1 809` find `+1 809 555 0142`.
+
 A customer save checks each value against its owner: `phone` against the Business
 phone rule, `email` against the shared email rule, and `tax_id` as a 9-digit RNC or
 an 11-digit cédula, with or without dashes. The response holds the saved form:
@@ -3811,8 +3815,10 @@ Invoice queries use issue-date bounds inclusively, with no date restriction by
 default, and numbered pages of 25/50/100. Sort is creation time plus unique ID.
 Search covers saved customer name, fiscal number, invoice ID and notes. Matching rows/counts/sums
 share the same filters and database snapshot. Stage counts omit search/currency/stage
-filters. Stages are draft, issued, processing, rejected and uncertain. Payment-based
-stages are unavailable until shared allocations exist. Only the first confirmed
+filters. Stages are draft, issued, processing, rejected and uncertain. The filter also
+takes `to_resolve`, which is rejected and uncertain together, and `stage_counts` has it
+too. A stage with no invoice has no count. Payment-based stages are unavailable until
+shared allocations exist. Only the first confirmed
 accepted/accepted-with-observations fiscal outcome enters billed sums. Query version
 changes with saved revisions, sends and fiscal observations; clients refresh explicitly.
 `issuance_available` is true only when the sending service or the fiscal operation

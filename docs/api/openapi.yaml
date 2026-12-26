@@ -5180,6 +5180,7 @@ paths:
         schema:
           enum:
           - all
+          - to_resolve
           - draft
           - issued
           - processing
