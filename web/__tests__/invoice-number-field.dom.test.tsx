@@ -37,6 +37,14 @@ async function numberField(kind: typeof KINDS[number], start = "", language: Tes
     erase: () => edit("deleteContentBackward"),
     caret: async (at: number) => { await act(async () => input.setSelectionRange(at, at)); },
     leave: () => act(async () => { input.blur(); }),
+    enter: () => act(async () => { input.focus(); }),
+    /** A tap as WebKit does it: the focus comes first, and the caret goes under the finger when it lifts, unless the page holds that. */
+    tap: (at: number) => act(async () => {
+      input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); input.focus();
+      if (input.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }))) input.setSelectionRange(at, at);
+      input.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    }),
+    selected: () => [input.selectionStart, input.selectionEnd],
     next: () => act(async () => { parent.check(); }),
     give: (value: string) => act(async () => { parent.give(value); }),
     says: () => host.querySelector('[role="alert"]')?.textContent ?? null,
@@ -152,6 +160,35 @@ test("a field that waits for a save keeps what the save took", async () => {
   const price = await numberField("amount", "12 mil", "es-419", true);
   await price.leave();
   assert.equal(price.says(), null);
+});
+
+test("Cantidad gives its whole number to the next key when the focus comes, by a tap or by the keyboard", async () => {
+  for (const arrive of ["tap", "enter"] as const) {
+    const field = await numberField("quantity", "12");
+    await field.leave(); await field[arrive](1);
+    assert.deepEqual(field.selected(), [0, 2], arrive);
+    await field.keys("4");
+    assert.deepEqual([field.input.value, field.parent.value], ["4", "4"], arrive);
+    await teardown();
+  }
+});
+
+test("a tap inside Cantidad that already has the focus places the caret", async () => {
+  const field = await numberField("quantity", "12");
+  await field.leave(); await field.tap(1); await field.tap(1);
+  assert.deepEqual(field.selected(), [1, 1]);
+  await field.keys("5");
+  assert.equal(field.input.value, "152");
+  await field.leave(); await field.enter(); await field.tap(2);
+  assert.deepEqual(field.selected(), [2, 2], "after the keyboard brought the focus");
+});
+
+test("Precio keeps the caret where the tap puts it", async () => {
+  const field = await numberField("amount", "12");
+  await field.leave(); await field.tap(1);
+  assert.deepEqual(field.selected(), [1, 1]);
+  await field.keys("9");
+  assert.equal(field.input.value, "192.00");
 });
 
 test("the label names the field, the phone opens its number keys, and the message belongs to the field", async () => {
