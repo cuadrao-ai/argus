@@ -72,14 +72,24 @@ const MARKERS: { marker: string; currency: string }[] = [
   { marker: "€", currency: "EUR" },
 ];
 
-export function currencyDigits(currency: string): number {
+/** Keeps each answer. Making a formatter costs more than writing the number, and a screen writes hundreds of numbers. */
+export function remembered<Answer extends NonNullable<unknown>>(ask: (key: string) => Answer): (key: string) => Answer {
+  const answers = new Map<string, Answer>();
+  return (key) => {
+    const answer = answers.get(key) ?? ask(key);
+    answers.set(key, answer);
+    return answer;
+  };
+}
+
+export const currencyDigits = remembered((currency): number => {
   if (!currency) return 2;
   try {
     return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
     return 2;
   }
-}
+});
 
 /** Integer minor units as exact decimal text in `currency`'s own digits: 1500 yen is "1500", 1050 fils is "1.050". A non-integer throws. */
 export function minorToDecimal(minor: bigint | number, currency: string): string {
