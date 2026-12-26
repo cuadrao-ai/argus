@@ -1534,7 +1534,7 @@ on another server connection.
   `tests/test_pool_construction.py` fails on any other way to open a
   connection or set a pool size.
 - **No session state.** App SQL sets only transaction-scoped settings
-  (`SET LOCAL`, `set_config(..., true)`), takes only transaction-scoped
+  (`SET LOCAL`, `SET TRANSACTION`, `set_config(..., true)`), takes only transaction-scoped
   advisory locks (`pg_advisory_xact_lock`, `pg_advisory_xact_lock_shared`),
   and never uses `LISTEN`, temporary tables or held cursors on
   pooled SQL connections. The one exception is the document worker's
@@ -1555,14 +1555,18 @@ on another server connection.
   only.
 - **The Business lock.** `lock_owner` in
   `src/argus/domain/business/transactions.py` takes one advisory lock per
-  Business (`financial_import:<owner>`). Every write, the export freeze and
-  the month close take it alone. `reading` takes it shared and makes the
-  transaction read only in the same statement, so reads
-  of one Business run together and a shared holder cannot write (#2697). A
-  `reading` outside a request that proved the caller's authority, or under a
-  grant with an end time, is a `transaction`. The document worker holds the
-  lock only in short transactions, never while it waits on the provider or
-  storage. `tests/test_business_owner_lock_postgres.py` proves both.
+  Business (`financial_import:<owner>`), always alone. Only a save takes it:
+  every write, the export freeze and the month close, so no two of them
+  interleave. A read takes no lock and waits for none (#3095). `reading`
+  opens one repeatable-read, read-only snapshot, so a read shows committed
+  data whole and the database refuses a write or a row lock in it. It trusts
+  the authority its request proved. Outside a request, or under a grant with
+  an end time, it proves the authority inside the snapshot with no row lock,
+  and the end time again when it ends. A `reading` on a transaction lent by a
+  write is part of that write. The document worker holds the lock only in
+  short transactions, never while it waits on the provider or storage.
+  `tests/test_business_owner_lock_postgres.py` proves these, and
+  `tests/test_owner_lock_takers.py` names every function that takes the lock.
 - **One read per fact.** A GET keeps each Business fact it reads until it
   ends: `once` in `src/argus/domain/request_reads.py`, opened by
   `BusinessRequestAuthorityMiddleware`. Each fact has one owner:
