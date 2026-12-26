@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { observeBrowserAuth } from "@/lib/browser-auth-generation";
-import { downloadInvoiceArtifact, getInvoice, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation } from "@/lib/business-invoices-api";
+import { checkCustomerPhone, downloadInvoiceArtifact, getInvoice, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation } from "@/lib/business-invoices-api";
 import { incompleteInvoice, invoiceId, invoiceScope, readyInvoice, reviewDigest, savedInvoice, savedCustomer, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
 const originalFetch = globalThis.fetch, originalGrant = getChosenGrant(), originalMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
 beforeEach(() => { process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId); });
@@ -125,6 +125,17 @@ test("an official file comes from the invoice's own path, with the Business gran
   await expect(downloadInvoiceArtifact(invoiceScope, invoiceId, "pdf")).rejects.toThrow("Invalid invoice artifact");
 });
 
+test("a customer's phone goes to the server's one phone rule: it gives the saved form or its reason, and a failure is never a reason", async () => {
+  const calls: { path: string; grant: string | null; body: unknown }[] = [];
+  const answer = (response: () => Response) => { globalThis.fetch = async (path, options) => { calls.push({ path: String(path), grant: new Headers(options?.headers).get("X-Business-Grant"), body: JSON.parse(String(options?.body)) }); return response(); }; };
+  answer(() => Response.json({ phone: "+1 809 555 0142" }));
+  expect(await checkCustomerPhone("8095550142")).toEqual({ phone: "+1 809 555 0142" });
+  expect(calls).toEqual([{ path: expect.stringMatching(/\/business\/profile-details\/check$/), grant: invoiceScope.grantId, body: { phone: "8095550142" } }]);
+  answer(() => Response.json({ code: "invalid_business_details", context: { field_errors: { phone: "invalid_business_phone_region" } } }, { status: 422 }));
+  expect(await checkCustomerPhone("5550100200")).toEqual({ refused: "phone_region" });
+  answer(() => Response.json({ code: "service_unavailable" }, { status: 503 }));
+  await expect(checkCustomerPhone("8095550142")).rejects.toThrow();
+});
 test("targeted reads and writes reject a different record in the same Business", async () => {
   const wrong = "70000000-0000-4000-8000-000000000007";
   globalThis.fetch = async () => Response.json({ ...sentInvoice("waiting"), id: wrong });

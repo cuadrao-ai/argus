@@ -2725,22 +2725,34 @@ approved copy:
 
 ### Invoicing: customers, schedules and empty states
 
-Facturas, Clientes and Programadas share one workspace switch. Customers use a
-desktop table with identity, explicit dated activity, last invoice, last payment
+Facturas, Clientes and Programadas share one workspace switch. Clientes has two
+tabs without counts, «Activos» and «Archivados». A row shows the name and, under
+it, the email, else the phone, else «Sin datos de contacto»; the search finds a
+phone too. The desktop table can add dated activity, last invoice, last payment
 and next planned draft. Creation date is optional in settings and hidden by
 default. Phone uses compact rows and the same dossier for details. Unknown facts
 remain dashes; customer edits do not rewrite existing invoice snapshots.
 
 Agregar cliente is a centered dialog that starts on the name. A customer's
 details and edit share the record tray, so another customer opens straight away.
-Every customer field keeps one line for its message, so the gaps between fields are
-equal at rest; a message that needs a second line may push the fields under it.
-Leaving typed work asks first, by any way out. The sample and the connected
-screen draw the same list, dialog and tray; each names the columns it can fill,
-and a column with no source is neither shown nor offered. The settings button is
-the round one Registros uses, at the right end of the toolbar.
+One form serves the dialog, the tray and an invoice: name, RNC o cédula, phone,
+email and address. The gaps between fields are equal, and a message takes room
+only while it shows. A field is checked when the person leaves it. The fields for
+numbers take no letters. The server owns the phone rule: it answers when the
+person leaves the phone, and a save never waits for that answer. The sample and
+the connected screen draw the same list, dialog and tray; each names the columns
+it can fill, and a column with no source is neither shown nor offered. The
+settings button is the round one Registros uses, at the right end of the toolbar.
 A list shows its create button once: in the message when nothing exists yet, and
-at the right of the toolbar in every other state.
+at the right of the toolbar in every other state. On a phone, Clientes has it
+beside the page's name.
+
+An open customer has «Más» at the left, with «Archivar cliente», and the green
+«Editar» at the right. An archived one has «Restaurar» alone. A Lector has no
+buttons. Archiving asks in the confirmation window, closes the tray and leaves a
+notice with «Deshacer». On a phone the tray is a sheet that covers the page, so a
+notice sits inside it, 16px above its buttons. When the tray closes, the focus
+goes back to its row, or to the row that took its place.
 
 Programadas opens the existing dossier/sheet. Reuse the customer picker and a
 saved draft as the template, with a separate schedule copy. Default to creating
@@ -2808,8 +2820,9 @@ Facturación. Saved views, exports and request recovery need their own contracts
 
 One question guards typed work in Facturación (`useLeaveQuestion`): a customer, a
 payment, a correction or a delivery. The X, the back button, system back, another
-row, another segment and another screen all ask, every time. A save or an untouched
-form never asks. One invoice says its status in the singular; the filters stay plural.
+row, another segment and another screen all ask, every time. A save, an untouched
+form or «Cancelar» in a customer's form never asks. One invoice says its status in
+the singular; the filters stay plural.
 
 ### Invoicing: Emitir, 25 December 2026
 

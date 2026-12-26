@@ -6,7 +6,7 @@ import { emailAddressValid } from "@/lib/email-address";
 import { customerErrors } from "./customer-validation";
 
 export type InvoiceCurrency = RecordsCurrency;
-export type InvoiceCustomer = { id: string; name: string; email: string; address: string; taxId: string };
+export type InvoiceCustomer = { id: string; name: string; email: string; phone: string; address: string; taxId: string };
 export type InvoiceItem = { id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"] };
 export type InvoiceEmailDraft = { to: string; cc: string; message: string };
 export type InvoicePayment = { id: string; amount: number; currency: InvoiceCurrency; date: string; method: "transfer" | "cash" | "other"; reference: string };
@@ -188,11 +188,11 @@ export function invoiceReducer(invoices: InvoicePreview[], action: InvoiceComman
   });
 }
 export function newInvoice(id: string, reference: string): InvoicePreview {
-  return { documentType: "E32", fiscal: { status: "not_submitted" }, id, reference, customer: { id: "", name: "", email: "", address: "", taxId: "" }, currency: "DOP", issuedOn: businessDay(), dueOn: businessDay(), items: [{ id: `${id}-1`, description: "", quantity: "1", price: "", tax: "0" }], terms: "", notes: "", instructions: "", issuance: "draft", delivery: "not_sent", payments: [], corrections: [] };
+  return { documentType: "E32", fiscal: { status: "not_submitted" }, id, reference, customer: { id: "", name: "", email: "", phone: "", address: "", taxId: "" }, currency: "DOP", issuedOn: businessDay(), dueOn: businessDay(), items: [{ id: `${id}-1`, description: "", quantity: "1", price: "", tax: "0" }], terms: "", notes: "", instructions: "", issuance: "draft", delivery: "not_sent", payments: [], corrections: [] };
 }
 export function invoiceFixtures(): InvoicePreview[] {
   const day = (offset: number) => { const d = new Date(`${businessDay()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };
-  const make = (id: string, name: string, price: string, issuance: InvoicePreview["issuance"], dueOffset: number): InvoicePreview => ({ ...newInvoice(id, `M-${id}`), customer: { id: `customer-${id}`, name, email: `cliente${id}@example.test`, address: "", taxId: "" }, issuedOn: day(-14), dueOn: day(dueOffset), items: [{ id: `${id}-1`, description: "", quantity: "1", price, tax: "0" }], issuance, fiscal: { status: issuance === "issued" ? "accepted" : issuance === "uncertain" ? "uncertain" : "not_submitted" } });
+  const make = (id: string, name: string, price: string, issuance: InvoicePreview["issuance"], dueOffset: number): InvoicePreview => ({ ...newInvoice(id, `M-${id}`), customer: { id: `customer-${id}`, name, email: `cliente${id}@example.test`, phone: "", address: "", taxId: "" }, issuedOn: day(-14), dueOn: day(dueOffset), items: [{ id: `${id}-1`, description: "", quantity: "1", price, tax: "0" }], issuance, fiscal: { status: issuance === "issued" ? "accepted" : issuance === "uncertain" ? "uncertain" : "not_submitted" } });
   return [make("001", "Taller Brisa", "100.00", "draft", 7), make("002", "Colmado Aurora", "2400.00", "issued", -4), { ...make("003", "Estudio Palma", "800.00", "issued", 7), delivery: "failed" }, make("004", "Café Horizonte", "125.00", "uncertain", 7)];
 }
 

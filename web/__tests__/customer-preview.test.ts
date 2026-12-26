@@ -12,6 +12,8 @@ test("customers exist without invoices, validate fields and retain identity thro
   assert.equal(state.length, 1);
   assert.equal(matchesCustomer(state[0], "cafe"), true);
   assert.equal(matchesCustomer(state[0], "123456789"), true);
+  assert.equal(matchesCustomer({ ...state[0], phone: "+1 809 555 0142" }, "809-555"), true);
+  assert.equal(matchesCustomer(state[0], "809-555"), false);
   state = customerReducer(state, { type: "save", customer: { ...state[0], name: "Nuevo nombre" } });
   state = customerReducer(state, { type: "status", id: "customer-one", status: "archived" });
   assert.equal(state[0].name, "Nuevo nombre");
@@ -37,7 +39,7 @@ test("registry edits and archive never rewrite invoice snapshots or regenerate o
   assert.equal(registry[1].status, "archived");
   assert.deepEqual(invoices, original);
   assert.deepEqual(issued[1].customer, original[1].customer);
-  assert.deepEqual(customerSnapshot(registry[1]), { id: old.id, name: "Changed", email: "new@example.test", address: old.address, taxId: old.taxId });
+  assert.deepEqual(customerSnapshot(registry[1]), { id: old.id, name: "Changed", email: "new@example.test", phone: old.phone, address: old.address, taxId: old.taxId });
 });
 
 test("customer activity joins stable IDs, excludes draft and uncertain money, and keeps currency and credit truthful", () => {

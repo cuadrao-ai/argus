@@ -4,6 +4,7 @@ import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-a
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
 import { getChosenGrant, subscribeChosenGrant } from "./business-grant";
+import { checkBusinessDetails } from "./business-profile-api";
 import { recordsCurrencySchema, type RecordsCurrency } from "./business-reports-api";
 
 const uuid = z.string().uuid();
@@ -126,6 +127,11 @@ export async function saveInvoice(scope: InvoiceScope, id: string | null, key: s
 export async function getCustomer(scope: InvoiceScope, id: string, signal?: AbortSignal): Promise<SavedCustomer> { return scoped(scope, await json(scope, `/business/customers/${idPath(id)}`, customerSchema, { signal }), id); }
 export async function saveCustomer(scope: InvoiceScope, id: string | null, key: string, body: CustomerWrite, signal?: AbortSignal): Promise<SavedCustomer> {
   return scoped(scope, await json(scope, `/business/customers${id ? `/${idPath(id)}` : ""}`, customerSchema, { method: id ? "PUT" : "POST", headers: { "Idempotency-Key": z.string().min(1).max(200).parse(key) }, body: JSON.stringify(customerWriteSchema.parse(body)), signal }), id);
+}
+/** The server's one phone rule: the number as a save stores it, or the code of what is wrong with it. */
+export async function checkCustomerPhone(phone: string, signal?: AbortSignal): Promise<{ phone: string } | { refused: string }> {
+  const { refused, savedForm } = await checkBusinessDetails({ phone }, signal);
+  return refused.phone ? { refused: refused.phone.replace(/^invalid_business_/, "") } : { phone: savedForm.phone ?? phone };
 }
 const invoicePath = (id: string, action: string) => `/business/invoices/${idPath(id)}/${action}`;
 const expectedVersion = (version: number) => z.number().int().positive().parse(version);

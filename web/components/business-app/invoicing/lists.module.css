@@ -1,0 +1,41 @@
+/* Facturación's lists: the head above them, their rows, and their cards on a phone. */
+.title { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; margin-bottom:20px; }
+.switch { display:flex; margin-bottom:13px; }
+.find { display:flex; align-items:center; gap:8px; }
+.find > :first-child { max-width:none; }
+.tabs { margin:8px -16px 13px; padding-inline:16px; border-bottom:1px solid var(--surface-divider); }
+/* The chosen tab's bar lies on the line. */
+.tabs > div { gap:16px; margin-bottom:-1px; }
+.tabs > div button { color:var(--segment-text); }
+.tabs > div button[aria-selected=true] { color:var(--segment-text-strong); }
+.tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:13px; }
+.end { display:flex; align-items:center; gap:8px; margin-left:auto; }
+.results { outline:none; }
+.frame { overflow:auto; border:1px solid var(--surface-divider); border-radius:16px; background:var(--cuadrao-menu-surface); color:var(--segment-text-strong); }
+.table { width:100%; border-collapse:separate; border-spacing:0; font-size:15px; }
+.table th,.table td { padding:0 12px; border-bottom:1px solid var(--surface-divider); background:var(--cuadrao-menu-surface); white-space:nowrap; }
+.table th { position:sticky; top:0; z-index:1; height:44px; font-size:13px; font-weight:400; text-align:left; color:var(--segment-text); }
+.table td { height:var(--row-height,48px); cursor:pointer; }
+.table :is(th,td):first-child { position:sticky; left:0; padding-left:16px; }
+.table :is(th,td):last-child { padding-right:16px; }
+.table tbody tr:last-child td { border-bottom:0; }
+.table tbody tr:is(:hover,:has(:focus-visible),[data-selected="true"]) td { background:linear-gradient(var(--segment-hover),var(--segment-hover)),var(--cuadrao-menu-surface); }
+/* The first column takes what the others leave. */
+.table .moment { width:340px; }
+.moment,.line { font-variant-numeric:tabular-nums; }
+.identity,.card { display:grid; grid-template-columns:40px minmax(0,1fr); align-items:center; gap:13px; width:100%; text-align:left; }
+.identity { min-width:240px; min-height:44px; }
+.two { min-width:0; }
+.two strong,.two small,.moment small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.two strong { font-weight:500; }
+.two small,.moment small { font-size:14px; line-height:20px; color:var(--segment-text); }
+.cards { display:none; }
+.card { padding:13px 16px; border-bottom:1px solid var(--surface-divider); }
+.card:last-child { border-bottom:0; }
+.card:hover { background:var(--segment-hover); }
+.frame .card:focus-visible { outline-offset:-2px; }
+@container (max-width:700px) { .table { display:none; } .cards { display:block; } }
+@media (min-width:45rem) {
+  .tabs { margin:0 0 20px; padding-inline:0; }
+  .tabs > div { gap:24px; }
+}

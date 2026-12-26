@@ -43,9 +43,10 @@ test("no answer is never read as a refusal, and a code with no words is a refusa
 
 // Note section 3.4, "Reasons of a field": the label the field has in the editor, the words of the reason, the step a tap opens.
 const FIELD_REASONS: [field: string, reason: string, label: string, words: string, step: string][] = [
-  ["customer_input.name", "required", "Nombre del cliente", "Completa este dato.", "customer"],
+  ["customer_input.name", "required", "Nombre o razón social", "Completa este dato.", "customer"],
   ["items", "required", "Detalles", "Usa de 1 a 50 conceptos.", "items"],
-  ["customer_input.tax_id", "tax_id", "Identificación fiscal · Opcional", "Ingresa un RNC de 9 dígitos o una cédula de 11. Puedes usar guiones.", "customer"],
+  ["customer_input.tax_id", "tax_id", "RNC o cédula", "Ingresa un RNC de 9 dígitos o una cédula de 11. Puedes usar guiones.", "customer"],
+  ["customer_input.phone", "phone_length", "Teléfono o WhatsApp", "Escribe los 10 dígitos del número, incluido el código de área.", "customer"],
   ["customer_input.email", "email", "Correo electrónico", "Ingresa un correo válido.", "customer"],
   ["issued_on", "date", "Fecha de emisión", "Usa una fecha válida: DD/MM/AAAA.", "terms"],
   ["due_on", "due_date", "Vencimiento", "Usa la fecha de emisión o una posterior.", "terms"],
@@ -56,8 +57,8 @@ const FIELD_REASONS: [field: string, reason: string, label: string, words: strin
   ["items.b.tax", "decimal", "Concepto 2 · Impuesto %", "Usa 0, 16 o 18%.", "items"],
   ["items.a.discount", "amount", "Concepto 1 · Monto del descuento (DOP)", "Escribe un monto que no supere el precio por la cantidad del concepto.", "items"],
   ["items", "total", "Detalles", "El total debe ser mayor que cero.", "items"],
-  ["customer_input.name", "provider_max_150", "Nombre del cliente", "Usa 150 caracteres o menos.", "customer"],
-  ["customer_input.address", "provider_max_100", "Dirección · Opcional", "Usa 100 caracteres o menos.", "customer"],
+  ["customer_input.name", "provider_max_150", "Nombre o razón social", "Usa 150 caracteres o menos.", "customer"],
+  ["customer_input.address", "provider_max_100", "Dirección", "Usa 100 caracteres o menos.", "customer"],
   ["items.b.description", "provider_max_80", "Concepto 2 · Descripción", "Usa 80 caracteres o menos.", "items"],
   ["items.b.tax", "unsupported_tax_rate", "Concepto 2 · Impuesto %", "Usa 0, 16 o 18%.", "items"],
   ["items.b.tax", "tax", "Concepto 2 · Impuesto %", "Usa 0, 16 o 18%.", "items"],

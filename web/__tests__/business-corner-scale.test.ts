@@ -73,9 +73,7 @@ const APPROVED_GEOMETRY: Record<string, readonly string[]> = {
     ".document[data-editing]::after,.document [data-editing]::after | border-radius | 8px",
     ".notice | border-radius | 8px",
     ".stageTabs button | border-radius | 4px 4px 0 0",
-    ".customerList | border-radius | 16px",
     ".customerLinked | border-radius | 8px",
-    ".customerSubmit | border-radius | 8px",
     ".setupCard | border-radius | 16px",
     ".scheduleTemplate | border-radius | 12px",
     ".scheduleModes label | border-radius | 12px",
@@ -85,6 +83,9 @@ const APPROVED_GEOMETRY: Record<string, readonly string[]> = {
     ".customerFieldMenu | border-radius | 16px",
     ".formCard .editorPrimary | border-radius | 8px",
     ".dgiiAnswer | border-radius | 8px",
+  ],
+  "components/business-app/invoicing/lists.module.css": [
+    ".frame | border-radius | 16px",
   ],
   "components/ui/adaptive-panel.module.css": [
     ".expandButton | border-radius | 999px",

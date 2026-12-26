@@ -1,38 +1,71 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Archive } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import { quietButtonClass, secondaryButtonClass } from "../business-ui";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { MenuItem, ReceiptMoreMenu } from "../ReceiptReviewFooter";
 import { useInvoiceWords } from "./InvoiceDocument";
 import { CustomerMark } from "./CustomerPicker";
 import CustomerForm, { CustomerSubmit, type CustomerConnection } from "./CustomerForm";
 import type { BusinessCustomer } from "./customer-preview-model";
-import { formatCustomerTaxId } from "./customer-validation";
-import styles from "./invoicing-preview.module.css";
+import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
+import PanelFooter, { PanelButton } from "./PanelFooter";
+import styles from "./customers.module.css";
 
-/** One customer beside the list: read, edit, archive and restore. `children` is what the screen knows about their invoices. */
-export default function CustomerTray({ customer, editing, onEditing, onSave, onStatus, onDirty, onClose, connection, children }: { customer: BusinessCustomer; editing: boolean; onEditing: (editing: boolean) => void; onSave: (customer: BusinessCustomer) => void; onStatus: (status: BusinessCustomer["status"]) => void; onDirty: (dirty: boolean) => void; onClose: () => void; connection?: CustomerConnection; children?: ReactNode }) {
+type Props = {
+  customer: BusinessCustomer;
+  editing: boolean;
+  onEditing: (editing: boolean) => void;
+  onSave: (customer: BusinessCustomer) => void;
+  /** Resolves with the server's answer; the example has none to wait for. */
+  onStatus: (status: BusinessCustomer["status"]) => Promise<void> | void;
+  onDirty: (dirty: boolean) => void;
+  onClose: () => void;
+  connection?: CustomerConnection;
+  /** What the screen knows about the customer's invoices. */
+  children?: ReactNode;
+};
+/** One customer beside the list: read, edit, archive and restore. */
+export default function CustomerTray({ customer, editing, onEditing, onSave, onStatus, onDirty, onClose, connection, children }: Props) {
   const { word, t } = useInvoiceWords();
-  const [archiving, setArchiving] = useState(false);
   const form = useId();
-  const name = useRef<HTMLInputElement>(null), edit = useRef<HTMLButtonElement>(null);
-  const wasEditing = useRef(editing);
+  const [asking, setAsking] = useState(false);
+  const name = useRef<HTMLInputElement>(null), action = useRef<HTMLButtonElement>(null);
+  // The button that opened the form, or that restored the customer, leaves with it: the focus goes to what took its place.
+  const place = editing ? "form" : customer.status, was = useRef(place);
   useEffect(() => {
-    if (wasEditing.current !== editing) (editing ? name : edit).current?.focus();
-    wasEditing.current = editing;
-  }, [editing]);
-  const fact = (key: string) => word(`customer_${key}`).split(" · ")[0];
-  const waiting = connection?.busy || connection?.blocked;
-  return <AdaptivePanel title={customer.name} width="record" modal={false} snaps={["full"]} initialSnap="full" dismissible={!connection?.busy} closeLabel={t("common.close")} onClose={onClose} footer={editing ? <div className="flex justify-end gap-2 max-desktop:[&>button]:flex-1"><button type="button" className={secondaryButtonClass} disabled={connection?.busy} onClick={() => onEditing(false)}>{t("common.cancel")}</button><CustomerSubmit form={form} connection={connection} paired /></div> : undefined}>
-    <div className={`${styles.customerTray} desktop:px-5`} data-testid="customer-dossier">
-      {editing ? <CustomerForm id={form} initial={customer} nameRef={name} onDirty={onDirty} onSave={onSave} connection={connection} /> : <>
-        {connection?.status}
-        <div className={styles.customerHeader}><CustomerMark name={customer.name} /><div><h3>{word("customers_details")}</h3><p className={styles.muted}>{word("customers_snapshot_help")}</p></div></div>
-        <dl className={`${styles.facts} ${styles.customerFacts}`}>{(["email", "phone", "taxId", "address"] as const).map(key => <div key={key}><dt>{fact(key)}</dt><dd>{(key === "taxId" ? formatCustomerTaxId(customer.taxId) : customer[key]) || "-"}</dd></div>)}</dl>
-        <div className={styles.actions}><button ref={edit} type="button" className={quietButtonClass} disabled={waiting} onClick={() => onEditing(true)}>{word("customers_edit")}</button>{customer.status === "archived" ? <button type="button" className={quietButtonClass} disabled={waiting} onClick={() => onStatus("active")}>{word("customers_restore")}</button> : <button type="button" className={quietButtonClass} disabled={waiting} aria-expanded={archiving} onClick={() => setArchiving(!archiving)}>{word("customers_archive")}</button>}</div>
-        {archiving && customer.status === "active" ? <div className={styles.notice}><p>{word("customers_archive_help")}</p><button type="button" className={quietButtonClass} disabled={waiting} onClick={() => { setArchiving(false); onStatus("archived"); }}>{word("customers_archive_confirm")}</button></div> : null}
-        {children}
-      </>}
-    </div>
-  </AdaptivePanel>;
+    if (was.current !== place) (place === "form" ? name : action).current?.focus();
+    was.current = place;
+  }, [place]);
+  const { busy = false, blocked = false } = connection ?? {};
+  const kind = domesticTaxIdKind(customer.taxId);
+  const facts = [
+    [kind ? t(`business.dgii.tax_id_${kind}`) : word("customer_taxId"), formatCustomerTaxId(customer.taxId)],
+    [word("customer_phone"), customer.phone],
+    [word("customer_email"), customer.email],
+    [word("customer_address"), customer.address],
+  ];
+  const archive = async () => { await onStatus("archived"); setAsking(false); };
+  const footer = connection?.readOnly ? undefined : editing ? <PanelFooter>
+    <PanelButton tone="secondary" blocked={busy} onClick={() => onEditing(false)}>{t("common.cancel")}</PanelButton>
+    <CustomerSubmit form={form} connection={connection} />
+  </PanelFooter> : customer.status === "archived" ? <PanelFooter>
+    <PanelButton ref={action} tone="secondary" busy={busy} blocked={blocked} onClick={() => void onStatus("active")}>{t("common.restore")}</PanelButton>
+  </PanelFooter> : <PanelFooter more={<ReceiptMoreMenu id="customer-more" groups={[<MenuItem key="archive" icon={Archive} label={word("customers_archive")} disabled={busy || blocked} onSelect={() => setAsking(true)} />]} />}>
+    <PanelButton ref={action} blocked={busy || blocked} onClick={() => onEditing(true)}>{word("edit")}</PanelButton>
+  </PanelFooter>;
+  return <>
+    <AdaptivePanel title={customer.name} width="record" modal={false} snaps={["full"]} initialSnap="full" dismissible={!busy} closeLabel={t("common.close")} onClose={onClose} footer={footer}>
+      <div className={styles.dossier} data-testid="customer-dossier">
+        {editing ? <CustomerForm id={form} initial={customer} nameRef={name} onDirty={onDirty} onSave={onSave} connection={connection} /> : <>
+          {connection?.problem}
+          <div className={styles.heading}><CustomerMark name={customer.name} /><div><h3>{word("customers_details")}</h3><p>{word("customers_snapshot_help")}</p></div></div>
+          <dl className={styles.facts}>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "-"}</dd></div>)}</dl>
+          {children}
+        </>}
+      </div>
+    </AdaptivePanel>
+    <ConfirmDialog isOpen={asking} tone="primary" title={word("customers_archive_ask", { name: customer.name })} description={word("customers_archive_help")} confirmLabel={word("customers_archive")} cancelLabel={t("common.cancel")} isBusy={busy} onCancel={() => { if (!busy) setAsking(false); }} onConfirm={() => void archive()} />
+  </>;
 }

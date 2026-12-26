@@ -2,6 +2,7 @@ import type { InvoiceDraft, PrintedInvoice, SavedInvoice, SavedCustomer } from "
 import { businessDay } from "@/lib/business-day";
 import type { InvoicePreview } from "./invoice-preview-model";
 import type { BusinessCustomer } from "./customer-preview-model";
+import { formatCustomerTaxId } from "./customer-validation";
 
 /** A customer on the screen: a saved one, or one that has no id yet. */
 export type CustomerRecord = Pick<SavedCustomer, "data" | "archived"> & Partial<Pick<SavedCustomer, "created_at" | "updated_at">> & { id: string | null };
@@ -11,7 +12,7 @@ export function customerForEditor(customer: CustomerRecord): BusinessCustomer {
 export function invoiceForEditor(data: InvoiceDraft, id: string, operation: SavedInvoice["operation"] = null, reference = ""): InvoicePreview {
   const fiscal = operation?.state.legal === "ACCEPTED" ? "accepted" : operation?.state.legal === "ACCEPTED_WITH_OBSERVATIONS" ? "accepted_observations" : operation?.state.legal === "REJECTED" ? "rejected" : operation?.state.submission === "unknown" ? "uncertain" : operation ? "processing" : "not_submitted";
   return {
-    id, reference: operation?.number ?? reference, customer: { id: data.customer_id ?? (Object.values(data.customer_input).some(Boolean) ? "inline-customer" : ""), name: data.customer_input.name, email: data.customer_input.email, taxId: data.customer_input.tax_id, address: data.customer_input.address },
+    id, reference: operation?.number ?? reference, customer: { id: data.customer_id ?? (Object.values(data.customer_input).some(Boolean) ? "inline-customer" : ""), name: data.customer_input.name, email: data.customer_input.email, phone: data.customer_input.phone, taxId: formatCustomerTaxId(data.customer_input.tax_id), address: data.customer_input.address },
     documentType: data.document_type, currency: data.currency, issuedOn: data.issued_on, dueOn: data.due_on,
     items: data.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount, classification: item.classification, taxTreatment: item.tax_treatment })), terms: data.terms, notes: data.notes, instructions: data.instructions,
     emailDraft: { ...data.delivery, cc: data.delivery.cc.join(", ") }, fiscalInput: { payment_type: data.payment_type, income_type: data.income_type, tax_inclusion: data.tax_inclusion },
@@ -24,7 +25,7 @@ export function draftFromEditor(draft: InvoicePreview, base: InvoiceDraft, custo
   const contact = selected?.data ?? (base.customer_id === customerId ? base.customer_input : null);
   return {
     customer_id: customerId,
-    customer_input: { name: draft.customer.name, email: draft.customer.email, tax_id: draft.customer.taxId, address: draft.customer.address, phone: contact?.phone ?? "", notes: contact?.notes ?? "" },
+    customer_input: { name: draft.customer.name, email: draft.customer.email, tax_id: draft.customer.taxId, address: draft.customer.address, phone: draft.customer.phone, notes: contact?.notes ?? "" },
     document_type: draft.documentType, currency: draft.currency, issued_on: draft.issuedOn, due_on: draft.dueOn,
     items: draft.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount ?? "", classification: item.classification ?? null, tax_treatment: item.taxTreatment ?? null })),
     terms: draft.terms, notes: draft.notes, instructions: draft.instructions,

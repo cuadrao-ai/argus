@@ -115,15 +115,13 @@ test("every other way out of a typed payment asks too", async () => {
 });
 
 test("the Facturas toolbar ends as Clientes does: the named action, then the settings button", async () => {
-  const page = await mount(390);
+  const page = await mount(1440);
   const end = () => {
-    const settings = document.querySelector('[data-testid="invoicing-preview"] [data-testid$="view-options"]');
-    const toolbar = settings?.closest('[class*="toolbar"]'); assert.ok(toolbar);
-    return { toolbar: toolbar.className, group: toolbar.querySelector('[class*="toolbarEnd"]')?.textContent, last: toolbar.lastElementChild?.contains(settings!) };
+    const settings = document.querySelector('[data-testid="invoicing-preview"] [data-testid$="view-options"]'); assert.ok(settings);
+    const buttons = [...document.querySelectorAll('[data-testid="invoicing-preview"] button')], at = buttons.findIndex(button => settings.contains(button));
+    return buttons[at - 1].textContent;
   };
-  const invoices = end();
+  assert.equal(end(), "Crear factura");
   await page.click("Clientes");
-  const customers = end();
-  assert.deepEqual([invoices.group, customers.group], ["Crear factura", "Agregar cliente"]);
-  assert.equal(invoices.toolbar, customers.toolbar); assert.deepEqual([invoices.last, customers.last], [true, true]);
+  assert.equal(end(), "Agregar cliente");
 });

@@ -7,7 +7,8 @@ import { useBusiness } from "./BusinessWorkspace";
 
 /**
  * One question for typed work that is not saved. `leave` runs a way out at once, or asks first while the form
- * reports itself dirty; the workspace's own ways out (another screen, another Business) ask through the same guard.
+ * reports itself dirty and then answers false; the workspace's own ways out (another screen, another Business) ask
+ * through the same guard.
  * `onDiscard` closes the form, so a confirmed answer never leaves it open with text nobody guards.
  */
 export function useLeaveQuestion(onDiscard: () => void) {
@@ -17,7 +18,7 @@ export function useLeaveQuestion(onDiscard: () => void) {
   // Read when somebody leaves: the state above is drawn later than the last key.
   const unsaved = useRef(false);
   const setDirty = useCallback((next: boolean) => { unsaved.current = next; setGuarded(next); }, []);
-  const [waiting, setWaiting] = useState<{ proceed: () => void } | null>(null);
+  const [waiting, setWaiting] = useState<{ proceed?: () => void } | null>(null);
   const screen = panel?.kind;
   useEffect(() => {
     if (!dirty) return;
@@ -26,7 +27,7 @@ export function useLeaveQuestion(onDiscard: () => void) {
     const release = guardPanel((next, proceed) => { if (next.kind === screen) proceed(); else setWaiting({ proceed }); });
     return () => { window.removeEventListener("beforeunload", warn); release(); };
   }, [dirty, guardPanel, screen]);
-  const leave = useCallback((proceed: () => void) => { if (unsaved.current) setWaiting({ proceed }); else proceed(); }, []);
+  const leave = useCallback((proceed?: () => void) => { if (unsaved.current) setWaiting({ proceed }); else proceed?.(); return !unsaved.current; }, []);
   const question = <ConfirmDialog
     isOpen={waiting !== null}
     tone="primary"

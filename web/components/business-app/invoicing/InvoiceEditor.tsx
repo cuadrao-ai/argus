@@ -16,28 +16,29 @@ import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import InvoiceDocument, { InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceEmailPreview from "./InvoiceEmailPreview";
 import { CC_LINE_LENGTH, CURRENCIES, hundredths, invoiceLineAmounts, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, validDraft, type InvoiceCustomer, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
-import { customerInputLimits } from "@/lib/business-invoices-api";
 import type { DraftAmounts } from "@/lib/business-invoices-api";
 import { InvoiceItemFiscalFields, InvoiceTermsFiscalFields } from "./InvoiceFiscalFields";
 import InvoiceReviewStep, { ReviewPrimary } from "./InvoiceReviewStep";
 import { printedInvoice } from "./invoice-editor-adapter";
 import { invoicePieceShown } from "./invoice-hidden-pieces";
-import { fieldReason, taxIdLabel } from "./invoice-words";
+import { fieldReason, needsBuyerTaxId } from "./invoice-words";
 import type { Clock } from "./use-invoice-reads";
 import type { ReviewView } from "./use-invoice-review";
 import { useLiveAmounts } from "./use-live-amounts";
 import InvoiceCustomerField from "./InvoiceCustomerField";
-import { customerSnapshot, type BusinessCustomer } from "./customer-preview-model";
-import { formatCustomerTaxId, invoicingErrorText } from "./customer-validation";
+import InvoiceCustomerDetails from "./InvoiceCustomerDetails";
+import { CUSTOMER_FIELDS, type PhoneCheck } from "./CustomerFields";
+import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./customer-preview-model";
+import { invoicingErrorText } from "./customer-validation";
 import styles from "./invoicing-preview.module.css";
 
 const STEPS = ["customer", "items", "terms", "review"] as const;
 type EditorStep = typeof STEPS[number];
-const stepForField = (key: string): EditorStep => ["id", "name", "email", "taxId", "address"].includes(key) ? "customer" : ["issuedOn", "dueOn"].includes(key) ? "terms" : "items";
+const stepForField = (key: string): EditorStep => ["id", ...CUSTOMER_FIELDS].includes(key) ? "customer" : ["issuedOn", "dueOn"].includes(key) ? "terms" : "items";
 
 function fieldSnapshot(invoice: InvoicePreview): Record<string, unknown> {
   const fields: Record<string, unknown> = {
-    customer_id: invoice.customer.id, "customer_input.name": invoice.customer.name, "customer_input.email": invoice.customer.email, "customer_input.tax_id": invoice.customer.taxId, "customer_input.address": invoice.customer.address,
+    customer_id: invoice.customer.id, "customer_input.name": invoice.customer.name, "customer_input.email": invoice.customer.email, "customer_input.tax_id": invoice.customer.taxId, "customer_input.address": invoice.customer.address, "customer_input.phone": invoice.customer.phone,
     document_type: invoice.documentType, currency: invoice.currency, issued_on: invoice.issuedOn, due_on: invoice.dueOn, items: invoice.items,
     terms: invoice.terms, instructions: invoice.instructions, notes: invoice.notes,
     payment_type: invoice.fiscalInput?.payment_type ?? null, income_type: invoice.fiscalInput?.income_type ?? null, tax_inclusion: invoice.fiscalInput?.tax_inclusion ?? null,
@@ -50,6 +51,7 @@ const amountsKey = (invoice: InvoicePreview) => JSON.stringify([invoice.fiscalIn
 
 export type ConnectedInvoiceEditor = {
   busy: boolean; blocked: boolean; fieldErrors: Record<string, string>; savedInput: InvoicePreview | null; status: ReactNode; errorInput?: InvoicePreview | null; customerSearchStatus?: "pending" | "failed" | "ready"; onCustomerSearch?: (value: string) => void;
+  checkPhone: PhoneCheck;
   amounts: DraftAmounts | null; askAmounts: (invoice: InvoicePreview, signal: AbortSignal) => Promise<DraftAmounts>; clock?: Clock;
   /** Grows each time the server's saved copy replaces what the editor holds. */
   adopted: number;
@@ -94,9 +96,9 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const reportedErrors = Object.fromEntries(Object.entries(connection?.fieldErrors ?? {}).filter(([field]) => JSON.stringify(currentFields[field]) === JSON.stringify(reportedFields[field])));
   const serverError = (key: string) => {
     if (!connection) return null;
-    const field = key === "id" ? "customer_id" : key === "issuedOn" ? "issued_on" : key === "dueOn" ? "due_on" : ["name", "email", "taxId", "address"].includes(key) ? `customer_input.${key === "taxId" ? "tax_id" : key}` : draft.items.reduce((path, item) => key.startsWith(`${item.id}-`) ? `items.${item.id}.${key.slice(item.id.length + 1)}` : path, key);
+    const field = key === "id" ? "customer_id" : key === "issuedOn" ? "issued_on" : key === "dueOn" ? "due_on" : CUSTOMER_FIELDS.some(name => name === key) ? `customer_input.${key === "taxId" ? "tax_id" : key}` : draft.items.reduce((path, item) => key.startsWith(`${item.id}-`) ? `items.${item.id}.${key.slice(item.id.length + 1)}` : path, key);
     const reason = reportedErrors[field];
-    return reason ? reason === "customer_invalid" ? t("business.invoicing.customer_field_invalid") : fieldReason(t, field, reason, locale) : null;
+    return reason ? fieldReason(t, field, reason, locale) : null;
   };
   const errorOf = (key: string) => serverError(key) || checks.errorOf(key) || ((attempted.has(stepForField(key)) || draft.items.some(item => checkedItems.has(item.id) && key.startsWith(`${item.id}-`))) && errors[key] ? invoicingErrorText(t, errors[key]) : null);
   const feedback = (key: string) => ({ id: `invoice-${key}`, error: errorOf(key), onBlur: () => checks.blur(key), reserveMessages: [word(`error_${errors[key] ?? (key === "name" || key.endsWith("description") ? "required" : "date")}`)] });
@@ -117,7 +119,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     goTo(target); setAttempted(current => new Set(current).add(target)); setValidationAttempt(current => current + 1); };
   const saveNewCustomer = () => {
     if (connection || !addingCustomer || Object.keys(errors).some(key => stepForField(key) === "customer")) return;
-    onAddCustomer({ ...draft.customer, phone: "", status: "active" });
+    onAddCustomer({ ...draft.customer, status: "active" });
     setAddingCustomer(false);
   };
   const next = () => {
@@ -192,7 +194,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     saveNewCustomer();
     onSave(draft, { newCustomer: Boolean(connection) && addingCustomer });
   };
-  const taxId = taxIdLabel(draft.documentType, reportedErrors["customer_input.tax_id"]), tabbed = step === "review" && !connection;
+  const tabbed = step === "review" && !connection;
   const links = <nav className={styles.reviewEditLinks} aria-label={word("edit")}>{STEPS.filter(candidate => candidate !== "review").map(candidate => <button type="button" className={quietButtonClass} key={candidate} disabled={sending} onClick={() => goTo(candidate)}>{word(`editor_step_${candidate}`)}</button>)}</nav>;
   const printed = review && "copy" in review ? printedInvoice(draft, review.copy) : null;
   // The corner marks point at the part a step edits, in the preview beside the form only.
@@ -214,10 +216,10 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
           {review ? "notice" in review || review.kind === "fields" ? <p className={styles.muted}>{t(`business.invoicing.${review.kind === "fields" ? "invalid" : "review_help"}`)}</p> : null : step === "review" ? <p className={styles.muted}>{word(`editor_help_${step}`)}</p> : null}
         </div>
         {step === "customer" ? <>
-        <InvoiceCustomerField searchStatus={connection?.customerSearchStatus} onSearch={connection ? value => { connection.onCustomerSearch?.(value); if (!draft.customer.id) customer("name", value); } : undefined} customers={customers} selectedId={draft.customer.id} selectedName={draft.customer.name} error={errorOf("id") || errorOf("name")} onNameChange={name => customer("name", name)} onBlur={() => checks.blur(draft.customer.id ? "name" : "id")} onChoose={item => { setDraft(current => ({ ...current, customer: customerSnapshot(item) })); setAddingCustomer(false); }} onAdd={name => { setDraft(current => ({ ...current, customer: { id: crypto.randomUUID(), name, email: "", taxId: "", address: "" } })); setAddingCustomer(true); requestAnimationFrame(() => document.getElementById("invoice-customer-search")?.focus()); }} />
+        <InvoiceCustomerField searchStatus={connection?.customerSearchStatus} onSearch={connection ? value => { connection.onCustomerSearch?.(value); if (!draft.customer.id) customer("name", value); } : undefined} customers={customers} selectedId={draft.customer.id} selectedName={draft.customer.name} error={errorOf("id") || errorOf("name")} onNameChange={name => customer("name", name)} onBlur={() => checks.blur(draft.customer.id ? "name" : "id")} onChoose={item => { setDraft(current => ({ ...current, customer: customerSnapshot(item) })); setAddingCustomer(false); }} onAdd={name => { setDraft(current => ({ ...current, customer: customerSnapshot({ ...blankCustomer(crypto.randomUUID()), name }) })); setAddingCustomer(true); requestAnimationFrame(() => document.getElementById("invoice-customer-search")?.focus()); }} />
         {draft.customer.id ? <>
         {!addingCustomer ? <p className={styles.muted}>{word("customers_invoice_snapshot")}</p> : null}
-        <div className={styles.fields}>{(["email", "taxId", "address"] as const).map(key => <FormField key={key} {...feedback(key)} reserveMessages={(key === "email" ? ["email"] : key === "taxId" ? ["tax_id", "tax_id_length"] : ["address_length"]).map(code => invoicingErrorText(t, code))} label={key === "taxId" ? t(taxId) : word(`customer_${key}`)} value={draft.customer[key]} type={key === "email" ? "email" : "text"} required={key === "taxId" && taxId.endsWith("_required")} maxLength={customerInputLimits[key]} autoComplete="off" placeholder={word(`placeholder_${key}`)} onBlur={() => { checks.blur(key); if (!connection && key === "taxId") customer(key, formatCustomerTaxId(draft.customer[key])); }} onChange={event => customer(key, event.target.value)} />)}</div>
+        <InvoiceCustomerDetails key={draft.customer.id} customer={draft.customer} onChange={customer} needsTaxId={needsBuyerTaxId(draft.documentType, reportedErrors["customer_input.tax_id"])} reported={errorOf} checkPhone={connection?.checkPhone} />
         </> : null}
         </> : null}
         {step === "terms" ? <>

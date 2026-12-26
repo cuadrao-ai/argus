@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { InvoiceProblem } from "@/lib/business-invoices-api";
 import { formatMoney } from "../business-format";
+import { invoicingErrorText } from "./customer-validation";
 
 /** `unanswered`: no usable answer, so nobody knows what the server did. */
 export type Refusal = "fields" | "issuer" | "certificate" | "numbers" | "changed" | "sent" | "totals" | "conflict" | "file" | "stale" | "missing" | "access" | "off" | "other" | "unanswered";
@@ -75,17 +76,19 @@ export function fieldReason(t: TFunction, field: string, reason: string, locale:
   for (const [pattern, words] of COUNTED) { const count = pattern.exec(reason)?.[1]; if (count) return words(t, count, locale); }
   if (reason === "required" && field === "items") return t(`${PREVIEW}error_items`);
   if (reason === "decimal") return t(field.endsWith(".quantity") ? `${PREVIEW}error_quantity` : field.endsWith(".tax") ? `${FISCAL}error_tax_rate` : `${PREVIEW}error_price`);
+  // The customer's own rules answer for a customer saved on the way to its invoice.
+  if (/^phone_|_length$/.test(reason)) return invoicingErrorText(t, reason);
   return t(REASONS[reason] ?? `${FISCAL}field_unsupported`);
 }
-/** The label a customer's tax ID has: the server's reason can make an optional field a needed one. */
-export const taxIdLabel = (documentType: "E31" | "E32", reason?: string) => `${PREVIEW}${documentType === "E31" || reason && namesTheBuyer(reason) ? "customer_taxId_required" : "customer_taxId"}`;
+/** Whether the invoice needs its customer's RNC or cédula: the type of invoice says it, or the server's reason does. */
+export const needsBuyerTaxId = (documentType: "E31" | "E32", reason?: string) => documentType === "E31" || reason !== undefined && namesTheBuyer(reason);
 
 export function fieldRows(t: TFunction, errors: Record<string, string>, invoice: InvoiceShape, locale: string): FieldRow[] {
   return Object.entries(errors).map(([field, reason]) => {
     const item = /^items\.(.+)\.([a-z_]+)$/.exec(field), index = item ? invoice.items.findIndex(candidate => candidate.id === item[1]) : -1;
     const known = FIELDS[field], step: EditorStep = known?.[1] ?? (item || field === "items" ? "items" : field.startsWith("customer_") ? "customer" : "terms");
     const label = item && ITEM_FIELDS[item[2]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[item[2]], { currency: invoice.currency })].filter(Boolean).join(" · ")
-      : t(field === "customer_input.tax_id" ? taxIdLabel(invoice.documentType, reason) : known?.[0] ?? `${PREVIEW}editor_step_${step}`);
+      : t(field === "customer_input.tax_id" && needsBuyerTaxId(invoice.documentType, reason) ? `${PREVIEW}customer_taxId_required` : known?.[0] ?? `${PREVIEW}editor_step_${step}`);
     return { field, label, reason: fieldReason(t, field, reason, locale), step };
   });
 }

@@ -224,7 +224,7 @@ test("connected customers accept backend name/address limits and visibly reject 
   try {
     await page.click("Customers"); await page.click("Add customer");
     assert.equal(document.querySelector<HTMLInputElement>("#customer-name")?.maxLength, 200); assert.equal(document.querySelector<HTMLInputElement>("#customer-address")?.maxLength, 500); assert.equal(document.querySelector<HTMLInputElement>("#customer-taxId")?.maxLength, 32);
-    await page.fill("#customer-name", "N".repeat(180)); await page.fill("#customer-address", "A".repeat(400)); await page.fill("#customer-taxId", "x".repeat(33)); await page.click("Save customer");
+    await page.fill("#customer-name", "N".repeat(180)); await page.fill("#customer-address", "A".repeat(400)); await page.fill("#customer-taxId", "3".repeat(33)); await page.click("Save customer");
     assert.equal(page.calls.filter(call => call.method === "POST").length, 0); assert.equal(document.querySelector<HTMLInputElement>("#customer-taxId")?.getAttribute("aria-invalid"), "true");
     await page.fill("#customer-taxId", ""); await page.click("Save customer");
     const writes = page.calls.filter(call => call.method === "POST" && call.path.endsWith("/customers")); assert.equal(writes.length, 1);
@@ -249,24 +249,25 @@ test("an invoice whose state changed when it opens requeries the list counts and
   } finally { await page.close(); }
 });
 
-test("connected fiscal customer digits survive blur and Save without preview formatting", async () => {
-  for (const digits of ["131793891", "00101234567"]) {
+test("the customer's RNC or cédula takes its hyphens when a person leaves the field, and the draft keeps the same number", async () => {
+  for (const [digits, shaped] of [["131793891", "1-31-79389-1"], ["00101234567", "001-0123456-7"]]) {
     const data: InvoiceDraft = { ...incompleteInvoice(), document_type: "E31", customer_input: { ...incompleteInvoice().customer_input, name: "Fiscal customer" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded", issued_on: "2026-10-27", due_on: "2026-10-27", items: [{ id: "fiscal-item", description: "Service", quantity: "1", price: "100.01", discount: "0", tax: "0", classification: "services", tax_treatment: "exempt" }] };
     const page = await mount({ record: { ...savedInvoice(data), field_errors: { "customer_input.tax_id": "required" } }, checkTaxId: true });
     try {
       await page.openRow(); await page.click("Edit draft"); await page.fill("#invoice-taxId", digits);
       await page.act(async () => { const input = document.querySelector<HTMLInputElement>("#invoice-taxId")!; input.focus(); input.blur(); });
-      await page.click("Save draft"); assert.equal(page.record()?.data.customer_input.tax_id, digits); assert.equal(page.record()?.version, 2);
+      assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, shaped);
+      await page.click("Save draft"); assert.equal(page.record()?.data.customer_input.tax_id, shaped); assert.equal(page.record()?.version, 2);
     } finally { await page.close(); }
   }
 });
 
-test("manually formatted fiscal ID remains an exact incomplete draft with a visible server field error", async () => {
+test("an unfinished RNC stays in the draft as it was typed, with the server's reason at the field", async () => {
   const page = await mount({ record: { ...savedInvoice(), field_errors: { "customer_input.tax_id": "required" } }, checkTaxId: true });
   try {
-    await page.openRow(); await page.click("Edit draft"); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add customer · Draft customer"); await page.fill("#invoice-taxId", "131-79389-1"); await page.click("Save draft");
-    assert.equal(page.record()?.data.customer_input.tax_id, "131-79389-1");
-    await page.click("Edit draft"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389-1"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
+    await page.openRow(); await page.click("Edit draft"); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add customer · Draft customer"); await page.fill("#invoice-taxId", "131-79389"); await page.click("Save draft");
+    assert.equal(page.record()?.data.customer_input.tax_id, "131-79389");
+    await page.click("Edit draft"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
   } finally { await page.close(); }
 });
 
@@ -274,7 +275,7 @@ test("correcting a server-rejected customer field allows a second explicit Save 
   for (const existing of [false, true]) {
     const original = savedCustomer(), page = await mount({ customerRecords: existing ? [original] : [], rejectCustomerTax: true });
     try {
-      await page.click("Customers"); if (existing) { await page.openCustomer(original.data.name); await page.click("Edit customer"); } else await page.click("Add customer");
+      await page.click("Customers"); if (existing) { await page.openCustomer(original.data.name); await page.click("Edit"); } else await page.click("Add customer");
       await page.fill("#customer-name", "Keep this contact name"); await page.fill("#customer-address", "Keep this full address"); await page.fill("#customer-taxId", "131-793891"); await page.click("Save customer");
       const writes = () => page.calls.filter(call => ["POST", "PUT"].includes(call.method) && call.path.includes("/customers"));
       assert.equal(writes().length, 1); assert.equal(page.customerRecords().length, existing ? 1 : 0); assert.equal(document.querySelector<HTMLInputElement>("#customer-taxId")?.getAttribute("aria-invalid"), "true");
@@ -581,7 +582,7 @@ test("a rejected new customer keeps the editor open, saves no draft and marks th
     const tax = document.querySelector<HTMLInputElement>("#invoice-taxId"); assert.ok(tax);
     await page.fill("#invoice-taxId", "33"); await page.click("Save draft");
     assert.equal(invoicePosts(page).length, 0); assert.equal(page.customerRecords().length, 0);
-    assert.ok(document.querySelector('[data-testid="invoice-editor"]')); assert.ok(document.body.textContent?.includes("The new customer was not saved."));
+    assert.ok(document.querySelector('[data-testid="invoice-editor"]')); assert.equal(document.querySelector("#invoice-taxId-note")?.textContent, "Enter a 9-digit RNC or 11-digit cédula. Hyphens are allowed.");
     assert.equal(document.body.textContent?.includes("If you think this is a mistake"), false);
     assert.equal(document.querySelector('[data-testid="error-reference"]') === null, true);
   } finally { await page.close(); }

@@ -22,6 +22,11 @@ export async function openCustomers(page: Page, { theme = "light", empty = false
     if (parts.join("/") === "workspace") return source.workspace().then(workspace => ({ ...workspace, invoicing_available: true }));
     if (parts[0] === "spaces") return source.spaces().then(([business]) => ({ spaces: [{ ...business, space_id: BUSINESS_ID, grant_id: GRANT_ID }] }));
     if (parts[0] === "invoices" && request.method() === "GET") return Promise.resolve({ items: [], total: 0, page: 1, page_size: 25, stage_counts: {}, summaries: [], query_version: "v1", issuance_available: false });
+    if (parts.join("/") === "profile-details/check") {
+      const digits = (request.postDataJSON() as { phone: string }).phone.replace(/\D/g, "");
+      if (digits.length === 10) return Promise.resolve({ phone: `+1 ${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}` });
+      return route.fulfill({ status: 422, json: { code: "invalid_business_profile", context: { field_errors: { phone: "invalid_business_phone_length" } } } }).then(() => null);
+    }
     if (parts[0] !== "customers") return;
     return (async () => {
       if (request.method() === "GET") {
