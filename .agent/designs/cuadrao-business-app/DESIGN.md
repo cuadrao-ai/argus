@@ -2739,7 +2739,9 @@ tab, a page, a date and an opening ask at once.
 A row opens a panel beside the list, so another row opens straight away. Its foot has «Más» at
 the left and one green button at the right. On a phone the panel is a sheet over the page, its
 buttons are 48px high, and a notice sits inside it, 16px above them. When the panel closes, the
-focus goes back to its row, or to the row that took its place.
+focus goes back to its row, or to the row that took its place. The second click of a double click
+counts only on the screen where the first one landed, so it does nothing to a panel or a list
+that the first one opened.
 
 One question guards typed work (`useLeaveQuestion`). The X, Escape, the back button, another
 row, another section and another screen all ask, every time. A save, an untouched form or
