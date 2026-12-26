@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
 import { another, invoicePage, sentInvoice } from "./fixtures/business-invoice-fixture";
-import { READER, held, teardownWith, registerEmitirPage, mount, readableAmounts } from "./fixtures/invoice-emitir-page";
+import { READER, held, teardownWith, refusal, registerEmitirPage, mount, readableAmounts, type Page } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -205,6 +205,43 @@ test("closing an invoice gives the keyboard back to its row", async () => {
   assert.equal(page.title(), "E320000000001");
   await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]')!.click()); await page.settle();
   assert.ok(document.activeElement === row, "the focus is on the row that was open");
+});
+
+/** As from the keyboard: the button has the focus when it acts. */
+const byKey = async (page: Page, name: string) => { const [button] = page.buttons(name); assert.ok(button, `missing button ${name}`); await page.act(async () => { button.focus(); button.click(); }); await page.settle(); };
+
+test("the first invoice of a Business takes the keyboard to its row, because the button that opened the form left with its message", async () => {
+  const page = await mount({ record: null });
+  await byKey(page, "Crear factura"); await page.act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click()); await page.settle();
+  await byKey(page, "Guardar borrador");
+  assert.deepEqual([page.editorOpen(), page.table().length], [false, 1]);
+  assert.equal(document.activeElement?.closest("[data-row]")?.getAttribute("data-row"), page.server.record?.id);
+});
+
+test("the first invoice of a Business that closes on Revisar gives the keyboard to its row too", async () => {
+  const page = await mount({ record: null });
+  await byKey(page, "Crear factura"); await page.act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click()); await page.settle();
+  await page.writeLine(); await page.click("Siguiente"); await page.click("Siguiente");
+  assert.equal(page.buttons("Emitir factura").length, 1);
+  await page.act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Cerrar"]:not([tabindex="-1"])')!.click()); await page.settle();
+  assert.deepEqual([page.editorOpen(), document.activeElement?.closest("[data-row]")?.getAttribute("data-row")], [false, page.server.record?.id]);
+});
+
+test.each<[string, () => unknown]>([["Limpiar filtros", () => invoicePage([])], ["Reintentar", () => refusal(503, "unavailable")]])("«%s» leaves with its message, and the keyboard stays in the list", async (name, answer) => {
+  const page = await mount();
+  page.on("list", answer);
+  await page.click("Todas las fechas"); await page.click("Este mes"); await page.click("Confirmar período");
+  page.on("list", () => undefined);
+  await byKey(page, name);
+  assert.deepEqual([page.buttons(name).length, page.table().length], [0, 1]);
+  assert.ok(document.activeElement?.closest('[role="tabpanel"]'), "in the list, and not lost");
+});
+
+test("the list never takes the keyboard back from a person who left it while the row is still there", async () => {
+  const page = await mount(), row = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button")!;
+  await page.act(async () => { row.focus(); row.blur(); });
+  await page.act(async () => page.resize(390)); await page.settle();
+  assert.ok(document.activeElement === document.body, "the list was drawn again and left the focus where it was");
 });
 
 test("a real invoice shows only the amounts of the server, also when its lines add up to something else", async () => {
