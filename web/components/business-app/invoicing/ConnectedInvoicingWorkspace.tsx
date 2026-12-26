@@ -128,6 +128,8 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   };
   const saysIssued = (record: api.SavedInvoice) => { if (record.stage === "issued") showToast({ kind: "success", text: word("activity_invoice_issued") }); };
   const loseAccess = (error: unknown) => { if (refusalOf(error) === "access") setAccessLost(true); };
+  /** Shows an invoice beside the list. `alreadySent`: somebody else sent it while it was open here. */
+  const openRecord = (record: api.SavedInvoice, alreadySent: boolean) => { followStage(record); setSelected(record); setEditing(null); setSession({ id: record.id, origin: "list", alreadySent }); };
   const reviewer = useInvoiceReview({
     review: (id, version, signal) => transport.reviewInvoice(scope, id, version, signal),
     issue: (id, version, digest, signal) => transport.issueInvoice(scope, id, version, digest, signal),
@@ -136,6 +138,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     // The row keeps why the last send did not go out, so the draft says it when it opens again.
     onKept: record => { followStage(record); setSelected(record); setInvoices(current => current && { ...current, items: current.items.map(item => item.id === record.id ? record : item) }); },
     onRead: record => { followStage(record); work.current.stale = true; setSelected(record); setEditing(current => current && { ...current, data: record.data, version: record.version, adopted: current.adopted + 1 }); },
+    onSentElsewhere: record => openRecord(record, true),
     onRefused: (refusal, record) => {
       if (refusal === "access") setAccessLost(true);
       else if (refusal === "sent") flow.current?.open(record.id, true);
@@ -272,8 +275,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
   /** Revisar reviews only a saved version. */
   const review = (draft: InvoicePreview, options: { newCustomer: boolean }) => {
     if (!editing || blocked || busy) return;
-    if (reviewer.view.kind === "conflict") void reviewer.reload();
-    else if (saved && savedInput && !options.newCustomer && invoiceKey(draft) === invoiceKey(savedInput)) void reviewer.start(saved);
+    if (saved && savedInput && !options.newCustomer && invoiceKey(draft) === invoiceKey(savedInput)) void reviewer.start(saved);
     else { reviewer.awaitSave(); work.current.reviewing = true; saveDraft(draft, options); }
   };
   const closeEditor = () => {
@@ -292,9 +294,8 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     try {
       const record = await transport.getInvoice(scope, id, abort.signal);
       if (abort.signal.aborted) return;
-      followStage(record); setSelected(record);
-      if (!alreadySent && opensToEdit(record)) { edit(record); void reviewer.open(record); }
-      else { setEditing(null); setSession({ id, origin: "list", alreadySent }); }
+      if (alreadySent || !opensToEdit(record)) { openRecord(record, alreadySent); return; }
+      followStage(record); setSelected(record); edit(record); void reviewer.open(record);
     }
     catch (error) {
       if (abort.signal.aborted) return;
@@ -369,6 +370,6 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     {customerWork.question}
     {shown ? <InvoiceRecordPanel key={shown.id} record={shown} business={business} issuer={issuer} may={capabilities} reads={reads} files={files} locked={blocked || busy}
       notes={status || alreadySent ? <>{status}{alreadySent ? <p>{t("business.invoicing.already_sent")}</p> : null}</> : null}
-      onClose={() => setSelected(null)} onEdit={() => { edit(shown); if (shown.stage !== "rejected") void reviewer.open(shown); }} /> : null}
+      onClose={() => setSelected(null)} onEdit={() => { edit(shown); void reviewer.open(shown); }} /> : null}
   </section>;
 }

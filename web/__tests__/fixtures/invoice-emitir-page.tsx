@@ -148,7 +148,9 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     foot: () => [...panel()?.querySelectorAll("[data-footer-slot] button") ?? []].filter(button => !button.closest('[role="menu"]')).map(button => button.textContent?.trim()),
     /** The status of the open invoice: its word and its tone. */
     badge: () => { const pill = panel()?.querySelector("[data-stage]"); return pill ? [pill.textContent, pill.classList.item(pill.classList.length - 1)] : null; },
-    green: () => [...(panel()?.querySelectorAll("button") ?? [])].filter(button => button.className.includes(primaryButtonClass)).map(button => button.textContent?.trim()),
+    green: () => [...(panel()?.querySelectorAll("button, a") ?? [])].filter(button => button.className.includes(primaryButtonClass)).map(button => button.textContent?.trim()),
+    /** What step 4 says: its heading, then each line under it. */
+    says: () => { const heading = document.querySelector('[data-testid="invoice-editor"] h3'); return [heading, ...heading?.parentElement?.querySelectorAll(":scope > p") ?? []].map(node => node?.textContent ?? null); },
     rowBadge: () => document.querySelector("tbody tr td:last-child [data-stage]")?.textContent ?? null,
     tabs: () => [...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent),
     chosenTab: () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? null,
@@ -166,11 +168,21 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
 }
 export type Page = Awaited<ReturnType<typeof mount>>;
 export const LINE = {
-  help: "Dale una última mirada. Al emitirla, la enviamos a la DGII y ya no podrás cambiarla.", changed: "Los datos cambiaron. Revisa la factura otra vez antes de emitirla.", sent: "Esta factura ya se envió a la DGII. No se puede cambiar.",
-  certificate: "Falta un certificado digital vigente para emitir.", numbers: "No hay comprobantes disponibles para E32 · Consumo.", support: `Escríbenos a ${supportEmail} y te ayudamos.`,
+  sent: "Esta factura ya se envió a la DGII. No se puede cambiar.",
+  certificate: "Falta un certificado digital vigente para emitir.", support: `Escríbenos a ${supportEmail} y te ayudamos.`,
   waiting: "Enviada a la DGII. Esperando su respuesta.", files: "Todavía no tenemos el archivo de la factura.", rejected: "La DGII rechazó esta factura. Edítala y emítela de nuevo. Llevará otro número.",
   notIssued: "No pudimos emitir esta factura. Sigue como borrador.", moment: "Inténtalo de nuevo en un momento.", number: "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente.",
-  unknown: "Todavía no sabemos si la DGII recibió esta factura. No hagas otra por la misma venta.", conflict: "Este dato cambió. Recarga para revisar la versión actual. Tus cambios se conservan.",
+  unknown: "Todavía no sabemos si la DGII recibió esta factura. No hagas otra por la misma venta.",
+};
+/** What step 4 says: its heading, then its lines. */
+export const SAYS = {
+  checking: ["Comprobando…", "Dale una última mirada. Al emitirla, la enviamos a la DGII y ya no podrás cambiarla."],
+  ready: ["Tu factura está lista", "Dale una última mirada. Al emitirla, la enviamos a la DGII y ya no podrás cambiarla."],
+  changed: ["Los datos cambiaron", "Revisa la factura otra vez antes de emitirla."],
+  unknown: ["Todavía no sabemos si la DGII recibió esta factura", "No hagas otra por la misma venta."],
+  failed: ["No pudimos cargar estos datos", "Tu borrador se conserva."],
+  /** `why`: the reason and what to do. An invoice that stays rejected is no draft. */
+  notIssued: (why: string, stays = "Sigue como borrador. ") => ["No pudimos emitir esta factura", `${stays}${why}`.trim()],
 };
 export async function onRevisar(options: Parameters<typeof mount>[0] = {}, before?: (page: Awaited<ReturnType<typeof mount>>) => void) {
   const page = await mount(options); before?.(page);

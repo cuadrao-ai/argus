@@ -48,7 +48,7 @@ export default function InvoicePaper({ paper, active, onEdit }: InvoicePaperProp
     <header className={styles.head}>
       <div className={styles.seller}>
         <SavedIdentityMark scope={`business:${chosen?.space_id ?? ""}`} name={name} business size={36} />
-        <div><strong>{name}</strong><Facts of={[seller.legalName === name ? "" : seller.legalName, taxId(seller.rnc), seller.address]} /></div>
+        <div data-bare={!(seller.legalName || seller.rnc || seller.address) || undefined}><strong>{name}</strong><Facts of={[seller.legalName === name ? "" : seller.legalName, taxId(seller.rnc), seller.address]} /></div>
       </div>
       <div className={styles.kind}>
         <strong>{t(`business.invoicing.document_${paper.documentType}`)}</strong>

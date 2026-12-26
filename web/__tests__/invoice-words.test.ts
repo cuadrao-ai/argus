@@ -87,36 +87,43 @@ test("several refused fields open the first step that holds one, on its first fi
   expect(firstWrong({})).toBeNull();
 });
 
-test("every reason comes as its own row in the server's order", () => {
-  expect(fieldRows(t, { "items.b.tax": "tax", "customer_input.name": "required" }, invoice, "es-419").map(found => found.field)).toEqual(["items.b.tax", "customer_input.name"]);
+test("every reason comes as its own row, in the order of the steps and then of the server, and the first one is what the button opens", () => {
+  const errors = { due_on: "due_date", "items.b.tax": "tax", "items.a.price": "decimal", "customer_input.name": "required" };
+  expect(fieldRows(t, errors, invoice, "es-419").map(found => found.field)).toEqual(["customer_input.name", "items.b.tax", "items.a.price", "due_on"]);
+  expect(firstWrong(errors)?.field).toBe("customer_input.name");
   expect(fieldRows(en, { "customer_input.tax_id": "required_from_250000" }, invoice, "en")[0].reason).toBe("Consumer invoices of RD$ 250,000.00 or more need the customer's tax ID.");
 });
 test("the missing Business details are named as Negocio names them", () => {
   expect(issuerNames(t, { legal_name: "provider_max_150", rnc: "required", address: "required", email: "email" })).toEqual(["Razón social", "RNC", "Dirección del negocio", "Correo del negocio"]);
 });
 
-// Note section 3.4, "Why it was not sent": always line 16 first.
-const first = "No pudimos emitir esta factura. Sigue como borrador.";
+// Note section 3.4, "Why it was not sent".
 const again = "Inténtalo de nuevo en un momento.", nextNumber = "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente.";
-const NOT_SENT: [diagnostic: string | null | undefined, lines: string[], ask: string | null, help: string | null][] = [
-  ["temporary_authority_error", [first], again, null],
-  ["service_unreachable", [first], again, null],
-  ["number_already_used", [first], nextNumber, null],
-  ["number_in_progress", [first], nextNumber, null],
-  ...["certificate_invalid", "certificate_required", "certificate_expired", "certificate_password", "certificate_format"].map((code): [string, string[], null, string] => [code, [first, "Falta un certificado digital vigente para emitir."], null, "support"]),
-  ["a_reason_from_tomorrow", [first], null, "mistake"],
-  [null, [first], null, "mistake"],
-  [undefined, [first], again, null],
+const NOT_SENT: [diagnostic: string | null | undefined, reason: string | null, ask: string | null, help: string | null][] = [
+  ["temporary_authority_error", null, again, null],
+  ["service_unreachable", null, again, null],
+  ["number_already_used", null, nextNumber, null],
+  ["number_in_progress", null, nextNumber, null],
+  ...["certificate_invalid", "certificate_required", "certificate_expired", "certificate_password", "certificate_format"].map((code): [string, string, null, string] => [code, "Falta un certificado digital vigente para emitir.", null, "support"]),
+  ["a_reason_from_tomorrow", null, null, "mistake"],
+  [null, null, null, "mistake"],
+  [undefined, null, again, null],
 ];
-test.each(NOT_SENT)("an invoice that did not go out for %s says why, and the line that asks to issue again stands apart", (diagnostic, lines, ask, help) => {
-  expect(notSentWords(t, diagnostic)).toEqual({ lines, ask, help });
+test.each(NOT_SENT)("an invoice that did not go out for %s says why, and the line that asks to issue again stands apart", (diagnostic, reason, ask, help) => {
+  expect(notSentWords(t, diagnostic)).toEqual({ reason, ask, help });
 });
 
 // The lines that #3080 locks: each key with its exact words, as the catalogs hold them.
 const LOCKED: [key: string, spanish: string, english: string][] = [
   ["invoicing.review_help", "Dale una última mirada. Al emitirla, la enviamos a la DGII y ya no podrás cambiarla.", "Take one last look. When you issue it, we send it to the DGII and you can no longer change it."],
   ["invoicing.issuing", "Emitiendo…", "Issuing…"],
-  ["invoicing.review_changed", "Los datos cambiaron. Revisa la factura otra vez antes de emitirla.", "The details changed. Check the invoice again before issuing it."],
+  ["invoicing.review_changed", "Los datos cambiaron", "The details changed"],
+  ["invoicing.review_changed_help", "Revisa la factura otra vez antes de emitirla.", "Check the invoice again before issuing it."],
+  ["invoicing.review_fields", "Revisa estos datos", "Check these details"],
+  ["invoicing.draft_kept", "Tu borrador se conserva.", "Your draft is saved."],
+  ["invoicing.complete", "Completar", "Complete"],
+  ["invoicing.support_help", "Escríbenos y te ayudamos.", "Email us and we will help."],
+  ["invoicing.support_write", "Escribir a {{supportEmail}}", "Email {{supportEmail}}"],
   ["invoicing.already_sent", "Esta factura ya se envió a la DGII. No se puede cambiar.", "This invoice was already sent to the DGII. It can't be changed."],
   ["invoicing.certificate_missing", "Falta un certificado digital vigente para emitir.", "You need a valid digital certificate to issue."],
   ["invoicing.numbers_missing", "No hay comprobantes disponibles para {{type}}.", "There are no fiscal numbers available for {{type}}."],
@@ -134,11 +141,14 @@ const LOCKED: [key: string, spanish: string, english: string][] = [
   ["invoicing.download_pdf", "Descargar PDF", "Download PDF"],
   ["invoicing.download_xml", "Descargar XML", "Download XML"],
   ["invoicing_preview.activity_invoice_issued", "Factura emitida", "Invoice issued"],
-  ["invoicing.rejected_help", "La DGII rechazó esta factura. Edítala y emítela de nuevo. Llevará otro número.", "The DGII rejected this invoice. Edit it and issue it again. It will get a new number."],
-  ["invoicing.not_issued", "No pudimos emitir esta factura. Sigue como borrador.", "We couldn't issue this invoice. It is still a draft."],
+  ["invoicing.rejected", "La DGII rechazó esta factura.", "The DGII rejected this invoice."],
+  ["invoicing.rejected_help", "Edítala y emítela de nuevo. Llevará otro número.", "Edit it and issue it again. It will get a new number."],
+  ["invoicing.not_issued", "No pudimos emitir esta factura.", "We couldn't issue this invoice."],
+  ["invoicing.still_draft", "Sigue como borrador.", "It is still a draft."],
   ["invoicing.try_in_a_moment", "Inténtalo de nuevo en un momento.", "Try again in a moment."],
   ["invoicing.number_used", "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente.", "Another system already used that number. Issue it again and we will use the next one."],
-  ["invoicing.unknown_help", "Todavía no sabemos si la DGII recibió esta factura. No hagas otra por la misma venta.", "We don't know yet whether the DGII received this invoice. Don't make another one for the same sale."],
+  ["invoicing.unknown", "Todavía no sabemos si la DGII recibió esta factura.", "We don't know yet whether the DGII received this invoice."],
+  ["invoicing.unknown_help", "No hagas otra por la misma venta.", "Don't make another one for the same sale."],
   ["activity_feed.actions.invoice_setup_saved", "guardó los datos de facturación", "saved the invoicing details"],
   ["activity_feed.actions.invoice_certificate_saved", "subió el certificado digital", "uploaded the digital certificate"],
   ["activity_feed.actions.invoice_range_added", "agregó una secuencia de comprobantes", "added a range of fiscal numbers"],
@@ -149,7 +159,7 @@ const held = (catalog: object, key: string): unknown => key.split(".").reduce<un
 test.each(LOCKED)("the locked line %s reads «%s» in Spanish and «%s» in English", (key, es, inEnglish) => {
   expect([held(spanish.business, key), held(english.business, key)]).toEqual([es, inEnglish]);
 });
-test("the locked lines are 30", () => { expect(new Set(LOCKED.map(([key]) => key)).size).toBe(30); });
+test("the locked lines are 39", () => { expect(new Set(LOCKED.map(([key]) => key)).size).toBe(39); });
 
 test.each([
   ["Spanish", () => t, ["Ingresos por operaciones", "Ingresos financieros", "Ingresos extraordinarios", "Ingresos por arrendamientos", "Venta de activo depreciable", "Otros ingresos"]],

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { sentInvoice } from "./fixtures/business-invoice-fixture";
-import { LINE, LINE_INPUT, held, lost, mount, refusal, registerEmitirPage, type Page } from "./fixtures/invoice-emitir-page";
+import { LINE_INPUT, held, lost, mount, refusal, registerEmitirPage, type Page } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -147,13 +147,21 @@ test("the paper has the Business as it is on an invoice: asked once for each ope
   assert.ok(page.documentText().includes("Comercial Sintética SRL"), page.documentText());
   await page.click("Siguiente"); await page.click("Volver"); await page.click("Siguiente");
   assert.equal(page.routes().filter(route => route === "setup").length, 1);
-  assert.equal(page.has(LINE.help), false);
 });
 
 test("a phone asks for no Business while no paper shows", async () => {
   const page = await editDraft({ width: 390 });
   for (let step = 0; step < 3; step += 1) await page.click("Siguiente");
   assert.deepEqual([page.heading(), page.routes().includes("setup")], ["Tu factura está lista", false], "the copy of the server has the Business");
+});
+
+test("a phone asks for the Business once, where Revisar has no copy of the server to show", async () => {
+  const page = await mount({ width: 390 }), asked = () => page.routes().filter(route => route === "setup").length;
+  page.on("review", (_, count) => count === 0 ? refusal(422, "invoice_not_ready", { field_errors: { "items.line-1.price": "decimal" } }) : undefined);
+  await page.openRow();
+  assert.deepEqual([page.heading(), asked(), page.documentText().includes("Comercial Sintética SRL")], ["Revisa estos datos", 1, true]);
+  await page.click("Completar"); await page.fill(LINE_INPUT("price"), "1600"); await page.click("Siguiente");
+  assert.deepEqual([page.heading(), asked()], ["Tu factura está lista", 1]);
 });
 
 test("the paper keeps the name that the app has when the Business does not come", async () => {

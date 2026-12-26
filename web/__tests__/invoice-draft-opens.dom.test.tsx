@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice } from "@/lib/business-invoices-api";
 import { readyInvoice, reviewDigest, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
-import { LINE, READER, held, lost, mount, refusal, registerEmitirPage, type Page } from "./fixtures/invoice-emitir-page";
+import { LINE, READER, SAYS, held, lost, mount, refusal, registerEmitirPage, type Page } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -44,17 +44,17 @@ test.each(["the read", "the review"] as const)("a draft that another person save
   assert.equal((page.calls.find(call => call.route === "issue")?.body as { expected_version?: number }).expected_version, 2);
 });
 
-test("a second newer version says so, and the person decides", async () => {
+test("a draft that changes again while its newer version is read offers to try again", async () => {
   const page = await mount();
   page.on("review", () => refusal(409, "invoice_version_conflict"));
   await page.openRow();
-  assert.deepEqual([page.has(LINE.conflict), page.routes().filter(route => route === "review").length], [true, 2], "it asks again once, never in a loop");
+  assert.deepEqual([page.says(), page.green(), page.routes().filter(route => route === "review").length], [SAYS.failed, ["Reintentar"], 2], "it asks again once, never in a loop");
 });
 
 test("a draft whose last send did not go out says why, and offers it again", async () => {
   const page = await mount({ record: sentInvoice("not_sent", { diagnostic: "number_already_used" }) });
   await page.openRow();
-  assert.deepEqual([page.has(LINE.notIssued), page.has(LINE.number), page.off("Emitir factura")], [true, true, [true]]);
+  assert.deepEqual([page.says(), page.off("Emitir factura")], [SAYS.notIssued(LINE.number), [true]]);
   await page.pass(0.6);
   assert.deepEqual(page.off("Emitir factura"), [false]);
 });
@@ -103,7 +103,7 @@ test("a step of an opened draft has the saved amounts, and coming back with no c
   await page.openRow(); await page.click("Editar detalles");
   assert.ok(page.documentText().includes("1,500.00") && page.documentText().includes("1,770.00"), page.documentText());
   await page.click("Siguiente");
-  assert.deepEqual([page.routes(start).filter(route => ["save", "amounts"].includes(route)), page.has(LINE.help)], [[], true]);
+  assert.deepEqual([page.routes(start).filter(route => ["save", "amounts"].includes(route)), page.says()], [[], SAYS.ready]);
 });
 
 test("each pencil of Revisar opens its step, and both ways out come back", async () => {

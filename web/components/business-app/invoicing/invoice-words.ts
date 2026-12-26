@@ -104,14 +104,16 @@ export function firstWrong(errors: Record<string, string>, onNewCustomer = false
   return EDITOR_STEPS.map(step => wrong.find(found => found.step === step)).find(Boolean) ?? null;
 }
 
+/** What is missing, in the order of the steps: the first row is `firstWrong`. */
 export function fieldRows(t: TFunction, errors: Record<string, string>, invoice: InvoiceShape, locale: string): FieldRow[] {
-  return Object.entries(errors).map(([field, reason]) => {
+  const rows = Object.entries(errors).map(([field, reason]) => {
     const line = lineField(field), index = line ? invoice.items.findIndex(({ id }) => id === line[0]) : -1;
     const step = stepOf(field);
     const label = line && ITEM_FIELDS[line[1]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[line[1]])].filter(Boolean).join(" · ")
       : t(FIELDS[field]?.[0] ?? `${PREVIEW}editor_step_${step}`);
     return { field, label, reason: fieldReason(t, field, plainReason(field, reason, invoice), locale), step };
   });
+  return EDITOR_STEPS.flatMap(step => rows.filter(row => row.step === step));
 }
 
 const ISSUER: Record<string, string> = { legal_name: "business.dgii.legal_name.label", rnc: "business.dgii.tax_id_rnc", address: "business.settings.profile_address", email: "business.settings.profile_email" };
@@ -122,11 +124,11 @@ const NOT_SENT: Record<string, "moment" | "number" | "certificate"> = {
   number_already_used: "number", number_in_progress: "number",
   certificate_invalid: "certificate", certificate_required: "certificate", certificate_expired: "certificate", certificate_password: "certificate", certificate_format: "certificate",
 };
-/** `ask`: what a person who may issue does next. `support`: the support line follows. `mistake`: a refusal with no words of its own. */
-export type NotSentWords = { lines: string[]; ask: string | null; help: "support" | "mistake" | null };
+/** `reason`: what went wrong. `ask`: what a person who may issue does next. `support`: the support line follows. `mistake`: a refusal with no words of its own. */
+export type NotSentWords = { reason: string | null; ask: string | null; help: "support" | "mistake" | null };
 /** Why an invoice did not go out. `diagnostic` is the attempt's own reason; `undefined` means no answer came and no attempt exists. */
 export function notSentWords(t: TFunction, diagnostic: string | null | undefined): NotSentWords {
-  const why = diagnostic === undefined ? "moment" : NOT_SENT[diagnostic ?? ""], first = t(`${FISCAL}not_issued`);
-  if (why === "moment" || why === "number") return { lines: [first], ask: t(`${FISCAL}${why === "moment" ? "try_in_a_moment" : "number_used"}`), help: null };
-  return why === "certificate" ? { lines: [first, t(`${FISCAL}certificate_missing`)], ask: null, help: "support" } : { lines: [first], ask: null, help: "mistake" };
+  const why = diagnostic === undefined ? "moment" : NOT_SENT[diagnostic ?? ""];
+  if (why === "moment" || why === "number") return { reason: null, ask: t(`${FISCAL}${why === "moment" ? "try_in_a_moment" : "number_used"}`), help: null };
+  return why === "certificate" ? { reason: t(`${FISCAL}certificate_missing`), ask: null, help: "support" } : { reason: null, ask: null, help: "mistake" };
 }

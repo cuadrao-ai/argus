@@ -4,7 +4,7 @@ import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
 import { clearToasts } from "@/components/business-app/foundation/toasts";
 import { supportEmail } from "@/lib/support-email";
 import { invoiceScope, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
-import { LINE, LINE_INPUT, READER, held, lost, mount, onRevisar, refusal, registerEmitirPage, unmount, type Route } from "./fixtures/invoice-emitir-page";
+import { LINE, LINE_INPUT, READER, SAYS, held, lost, mount, onRevisar, refusal, registerEmitirPage, unmount, type Route } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -201,15 +201,38 @@ test("a rejected invoice that the person corrected shows what is saved now, with
   assert.equal(page.documentText().includes("1,770.00"), false, "the total of the rejected copy is not beside the corrected lines");
   assert.ok(document.querySelector("tbody tr")?.textContent?.includes("2,360.00"), "the list has the same total");
   const start = page.calls.length;
-  await page.click("Editar"); await page.click("Siguiente");
+  await page.click("Editar"); await page.click("Editar detalles");
   assert.equal(page.documentText().includes("RD$ 2,360.00"), true);
   assert.equal(page.routes(start).includes("amounts"), false, "the saved amounts need no request");
+});
+
+for (const [device, width] of [["a phone", 390], ["a computer", 1440]] as const) test(`on ${device} a rejected invoice goes from its row to Revisar with the reason of the DGII, and its correction goes out with a new tap`, async () => {
+  const page = await mount({ width, record: sentInvoice("rejected", { authority_reason: REASON }) });
+  await page.openRow();
+  assert.deepEqual([page.badge()?.[0], page.foot()], ["Rechazada", ["Editar"]]);
+  const start = page.calls.length, asked = () => page.routes(start).filter(route => route !== "setup");
+  await page.click("Editar");
+  assert.deepEqual([page.says(), page.green(), asked()], [["La DGII rechazó esta factura", "Edítala y emítela de nuevo. Llevará otro número.", SAID], ["Emitir factura"], ["review"]]);
+  assert.ok(page.focused().includes(SAID), "the reason has the focus");
+  page.on("save", body => (page.server.record = { ...page.server.record!, version: 2, data: (body as unknown as { data: SavedInvoice["data"] }).data }));
+  await page.click("Editar detalles"); await page.fill(LINE_INPUT("description"), "Servicio corregido"); await page.click("Siguiente");
+  assert.deepEqual([page.says(), asked()], [SAYS.ready, ["review", "save", "review"]], "the person corrected it, so the old reason is gone");
+  page.on("issue", () => (page.server.record = sentInvoice("accepted", { number: "E320000000002" })));
+  await page.emitir();
+  assert.deepEqual([page.calls.findLast(call => call.route === "issue")?.body.expected_version, page.title(), page.badge()?.[0]], [2, "E320000000002", "Emitida"]);
+});
+
+test("closing Revisar of a rejected invoice goes back to its panel, and nothing is saved or sent", async () => {
+  const page = await mount({ record: sentInvoice("rejected", { authority_reason: REASON }) }), start = page.calls.length;
+  await page.openRow(); await page.click("Editar"); await page.click("Cerrar");
+  assert.deepEqual([page.editorOpen(), page.badge()?.[0], page.has(SAID)], [false, "Rechazada", true]);
+  assert.deepEqual(page.routes(start).filter(route => ["save", "issue"].includes(route)), []);
 });
 
 test("while a save has no answer, «Editar» of a rejected invoice waits, and the panel offers to try that save again", async () => {
   const page = await mount({ record: sentInvoice("rejected") });
   page.on("save", lost);
-  await page.openRow(); await page.click("Editar"); await page.click("Siguiente");
+  await page.openRow(); await page.click("Editar"); await page.click("Editar detalles");
   await page.fill(LINE_INPUT("quantity"), "2"); await page.click("Guardar borrador");
   await page.click("Cerrar"); await page.click("Descartar cambios");
   assert.deepEqual([page.editorOpen(), page.foot(), page.off("Editar"), page.buttons("Reintentar la misma solicitud").length], [false, ["Editar"], [true], 1]);
@@ -276,7 +299,7 @@ test("an invoice that may be at the DGII and that a read finds as a draft says t
   assert.deepEqual([count("reconcile"), count("list")], [reads, lists + 1], "a draft is not read again, and the list was read once for the new stage");
   assert.deepEqual(page.foot(), ["Revisar"]);
   await page.click("Revisar");
-  assert.deepEqual([page.heading(), page.has(LINE.notIssued), page.has(LINE.moment)], ["Tu factura está lista", true, true], "Revisar opens with the reason");
+  assert.deepEqual(page.says(), SAYS.notIssued(LINE.moment), "Revisar opens with the reason");
 });
 
 test("an answer that comes while the person is on a button leaves the focus there", async () => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice } from "@/lib/business-invoices-api";
 import { readyInvoice, sentInvoice } from "./fixtures/business-invoice-fixture";
-import { LINE_INPUT, READER, held, registerEmitirPage, lost, mount, onRevisar, unmount } from "./fixtures/invoice-emitir-page";
+import { LINE_INPUT, READER, SAYS, held, registerEmitirPage, lost, mount, onRevisar, unmount } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -24,19 +24,34 @@ test("a new invoice that opens after a review starts on its first step, never on
   assert.deepEqual([page.editorOpen(), page.heading(), page.buttons("Emitir factura").length], [true, "¿Para quién es esta factura?", 0]);
 });
 
-test.each([["a phone", 390], ["a computer", 1440]] as const)("on %s every step starts at the top of its panel with the focus on its heading, and the tap on Emitir moves nothing", async (_, width) => {
+test.each([["a phone", 390], ["a computer", 1440]] as const)("on %s every step starts at the top of its panel with the focus on what it says, and the tap on Emitir moves nothing", async (_, width) => {
   const page = await mount({ width }), issue = held();
   page.on("issue", () => issue.answer);
   await page.editDraft();
   const scrollBox = () => document.querySelector('[data-testid="invoice-editor"] h3')!.closest<HTMLElement>(".overflow-y-auto")!;
   const starts: [string, number][] = [];
   for (const button of ["Siguiente", "Siguiente", "Siguiente", "Volver", "Volver"]) { scrollBox().scrollTop = 320; await page.click(button); starts.push([page.focused(), scrollBox().scrollTop]); }
-  assert.deepEqual(starts, [["Detalles", 0], ["Condiciones", 0], ["Tu factura está lista", 0], ["Condiciones", 0], ["Detalles", 0]]);
+  assert.deepEqual(starts, [["Detalles", 0], ["Condiciones", 0], [SAYS.ready.join(""), 0], ["Condiciones", 0], ["Detalles", 0]]);
   await page.click("Siguiente"); await page.click("Siguiente");
   scrollBox().scrollTop = 480;
   await page.emitir();
   assert.deepEqual([page.buttons("Emitiendo…").length, scrollBox().scrollTop], [1, 480], "the page stays where the person tapped");
   issue.release(sentInvoice("accepted")); await page.settle();
+});
+
+test.each([["a phone", 390], ["a computer", 1440]] as const)("on %s the way back stays on Revisar and does nothing while the invoice is saved and while it goes out", async (_, width) => {
+  const save = held(), issue = held(), page = await mount({ width });
+  page.on("save", () => save.answer.then(() => undefined)); page.on("issue", () => issue.answer);
+  await page.openRow(); await page.click("Editar detalles"); await page.fill(LINE_INPUT("quantity"), "2"); await page.click("Siguiente");
+  assert.deepEqual(page.says(), SAYS.checking, "the save runs");
+  await page.click("Volver");
+  assert.deepEqual(page.says(), SAYS.checking);
+  save.release(undefined); await page.settle();
+  await page.emitir(); await page.click("Volver");
+  assert.deepEqual([page.says(), page.buttons("Emitiendo…").length], [SAYS.ready, 1], "the send runs");
+  issue.release(page.server.record = sentInvoice("not_sent", { diagnostic: "service_unreachable" })); await page.settle();
+  await page.click("Volver");
+  assert.equal(page.heading(), "Condiciones", "nothing runs any more");
 });
 
 test("the editor of a rejected invoice never shows the number that the DGII rejected, because the next send takes another", async () => {
@@ -45,9 +60,9 @@ test("the editor of a rejected invoice never shows the number that the DGII reje
   assert.equal(page.title(), "E320000000001", "the open invoice keeps the number that the DGII rejected");
   await page.click("Editar");
   const named = () => [page.title(), page.documentText().includes("Borrador"), document.querySelector('[data-testid="side-drawer"]')?.textContent?.includes("E320000000001")];
-  assert.deepEqual(named(), ["Crear factura", true, false]);
-  for (let step = 0; step < 3; step += 1) await page.click("Siguiente");
-  assert.deepEqual([page.heading(), ...named()], ["Tu factura está lista", "Crear factura", true, false], "Revisar shows the copy of the server under the same name");
+  assert.deepEqual([page.heading(), ...named()], ["La DGII rechazó esta factura", "Crear factura", true, false], "Revisar shows the copy of the server under the same name");
+  await page.click("Editar cliente");
+  assert.deepEqual([page.heading(), ...named()], ["¿Para quién es esta factura?", "Crear factura", true, false]);
 });
 
 test("a new invoice starts with one of the first line, and a Lector gets no way to make one", async () => {

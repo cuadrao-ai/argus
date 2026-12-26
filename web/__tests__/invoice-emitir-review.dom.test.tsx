@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { supportEmail } from "@/lib/support-email";
 import { reviewDigest, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
-import { EDITOR, LINE, OWNER, teardownWith, heardAs, held, registerEmitirPage, lost, mount, movedClock, onRevisar, refusal, unmount, type Page } from "./fixtures/invoice-emitir-page";
+import { EDITOR, LINE, OWNER, SAYS, teardownWith, held, registerEmitirPage, lost, mount, movedClock, onRevisar, refusal, unmount, type Page } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -10,8 +9,7 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   const page = await mount({ entry: true, permissions: EDITOR });
   const start = page.calls.length;
   await page.openRow();
-  assert.equal(page.heading(), "Tu factura está lista");
-  for (const text of [LINE.help, "Tipo de comprobante", "E32 · Consumo", "Pago", "Al contado", "Tipo de ingreso", "Ingresos por operaciones"]) assert.ok(page.has(text), `Revisar shows «${text}»`);
+  assert.deepEqual(page.says(), SAYS.ready);
   for (const text of ["Factura de Consumo Electrónica", "Comercial Sintética SRL", "RNC 1-31-00000-1", "Calle Uno 1", "1 × 1,500.00", "270.00", "RD$ 1,770.00"]) assert.ok(page.documentText().includes(text), `the document shows the server's «${text}»`);
   assert.deepEqual(page.green(), ["Emitir factura"], "one green button");
   await page.pass(0.6);
@@ -38,21 +36,10 @@ test("the copy has the name of the Business that the server printed, on Revisar 
   assert.deepEqual([page.badge()?.[0], names()], ["Emitida", [false, true]], "an invoice keeps its name after the Business changes its own");
 });
 
-test("on a phone Revisar has the invoice, the facts and the button on one screen, in that order", async () => {
-  const page = await onRevisar({ width: 390 });
-  assert.equal(page.heading(), "Tu factura está lista");
-  const paper = document.querySelector('[data-testid="invoice-paper"]'), fact = [...document.querySelectorAll("dt")].find(term => term.textContent === "Tipo de comprobante"), [emitir] = page.buttons("Emitir factura");
-  const before = (first: Element | null | undefined, second: Element | null | undefined) => !!first && !!second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-  assert.deepEqual([before(paper, fact), before(fact, emitir)], [true, true], "the invoice, then the facts, then the button");
-  assert.ok(emitir.closest("[data-footer-slot]") !== null, "the button is in the foot, always in view");
-});
-
 test("while the server checks, Emitir is off and the screen says so, and Volver still works", async () => {
   const review = held();
   const page = await onRevisar({}, page => page.on("review", () => review.answer));
-  assert.equal(page.heading(), "Revisar");
-  assert.equal(heardAs("Comprobando…"), "status");
-  assert.deepEqual(page.off("Emitir factura"), [true]);
+  assert.deepEqual([page.says(), page.off("Emitir factura")], [SAYS.checking, [true]]);
   await page.click("Emitir factura");
   assert.equal(page.routes().includes("issue"), false, "a tap while the server checks sends nothing");
   await page.click("Volver");
@@ -61,14 +48,18 @@ test("while the server checks, Emitir is off and the screen says so, and Volver 
   assert.equal(page.buttons("Emitir factura").length, 0, "an answer that comes after the person left does not bring Emitir back");
 });
 
-test("missing invoice data shows one row for each field with its reason, takes the focus and opens its step", async () => {
-  const page = await onRevisar({}, page => page.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { "customer_input.tax_id": "required", "items.line-1.tax": "unsupported_tax_rate" } })));
-  assert.equal(page.heading(), "Revisar");
-  for (const text of ["Revisa los datos señalados. Tu borrador se conserva.", "RNC o cédula del cliente", "Completa este dato.", "Concepto 1 · ITBIS", "Usa 0, 16 o 18%."]) assert.ok(page.has(text), `Revisar shows «${text}»`);
-  assert.ok(page.focused().includes("RNC o cédula del cliente"), "the reasons have the focus");
-  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Volver").length], [0, 1]);
-  await page.click("Concepto 1 · ITBISUsa 0, 16 o 18%.");
-  assert.equal(page.heading(), "Detalles");
+const MISSING = { "customer_input.tax_id": "required", "items.line-1.tax_treatment": "required" };
+test.each([
+  ["Completar", "Detalles", "invoice-line-1-taxTreatment"],
+  ["Concepto 1 · ITBISElige una opción.", "Detalles", "invoice-line-1-taxTreatment"],
+  ["RNC o cédula del clienteCompleta este dato.", "Condiciones", "invoice-taxId"],
+])("the missing details are rows in the order of the steps, and «%s» opens %s on its field", async (button, step, field) => {
+  const page = await onRevisar({}, page => page.on("review", () => refusal(422, "invoice_not_ready", { field_errors: MISSING })));
+  assert.deepEqual([...document.querySelectorAll('[data-testid="invoice-editor"] li')].map(row => row.textContent), ["Concepto 1 · ITBISElige una opción.", "RNC o cédula del clienteCompleta este dato."]);
+  assert.ok(page.focused().includes("Revisa estos datos"), "what is wrong has the focus");
+  await page.click(button);
+  const answer = document.getElementById(field);
+  assert.deepEqual([page.heading(), answer !== null && answer.contains(document.activeElement)], [step, true]);
 });
 
 test.each([
@@ -77,8 +68,7 @@ test.each([
   ["notes", "provider_combined_max_250", "La nota, las condiciones y las instrucciones de pago suman más de 250 caracteres. Acórtalas."],
 ])("Revisar gives the reason that the server gave for %s (%s)", async (field, reason, line) => {
   const page = await onRevisar({}, page => page.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { [field]: reason } })));
-  assert.equal(page.heading(), "Revisar");
-  assert.ok(page.has(line), `Revisar shows «${line}»`);
+  assert.equal(document.querySelector('[data-testid="invoice-editor"] li small')?.textContent, line);
   assert.equal(page.buttons("Emitir factura").length, 0);
 });
 
@@ -92,25 +82,51 @@ test("missing Business data names what is missing, and only a person who may cha
   assert.deepEqual(owner.opened, [{ kind: "business", tab: "datos" }]);
   await unmount();
   const editor = await onRevisar({ permissions: EDITOR }, refuse);
-  assert.ok(editor.has("Solo el dueño o un administrador puede cambiar estos datos."));
   assert.deepEqual([editor.green(), editor.buttons("Revisar datos del negocio").length, editor.buttons("Emitir factura").length], [[], 0, 0]);
 });
 
-test.each([["invoice_certificate_required", LINE.certificate], ["invoice_range_unavailable", LINE.numbers]])("%s says why and where to write, with no Emitir", async (code, line) => {
-  const page = await onRevisar({}, page => page.on("review", () => refusal(422, code)));
-  assert.equal(page.heading(), "Revisar");
-  assert.ok(page.has(line)); assert.ok(page.has(LINE.support));
-  assert.ok(document.querySelector(`a[href="mailto:${supportEmail}"]`));
-  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Volver").length], [0, 1]);
+test("the button to write opens the mail app once, also with a double click", async () => {
+  const page = await onRevisar({}, page => page.on("review", () => refusal(422, "invoice_certificate_required")));
+  const [mail] = [...document.querySelectorAll<HTMLAnchorElement>('[data-testid="invoice-editor"] a')], opened: boolean[] = [];
+  const watch = (event: Event) => { opened.push(!event.defaultPrevented); event.preventDefault(); };
+  document.addEventListener("click", watch);
+  await page.act(async () => { for (const detail of [1, 2]) mail.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail })); });
+  document.removeEventListener("click", watch);
+  assert.deepEqual([mail.getAttribute("href"), opened], ["mailto:hola@cuadrao.ai", [true, false]]);
+});
+
+test("the type of income has a line only when it is not the usual one", async () => {
+  const said = async (type: 1 | 5, language: "es-419" | "en") => {
+    const page = await onRevisar({ language }, page => page.on("review", () => ({ digest: reviewDigest, representation: { ...serverCopy(), income_type: type } }))), note = [...document.querySelectorAll('[data-testid="invoice-editor"] p')].map(line => line.textContent ?? "").filter(text => /^(Tipo de ingreso|Income type)/.test(text));
+    assert.ok(page.editorOpen()); await unmount();
+    return note;
+  };
+  assert.deepEqual([await said(1, "es-419"), await said(5, "es-419"), await said(5, "en")], [[], ["Tipo de ingreso: Venta de activo depreciable"], ["Income type: Sale of depreciable assets"]]);
+});
+
+test("what came of the tap is in view and has the focus, and what the person asked for keeps it on the button", async () => {
+  const page = await onRevisar({ width: 390 }), scroller = document.querySelector<HTMLElement>('[role="dialog"] .overflow-y-auto')!;
+  const at = () => [scroller.scrollTop, page.focused()];
+  page.on("issue", lost); page.on("read", lost);
+  await page.pass(0.6); scroller.scrollTop = 500;
+  const [emitir] = page.buttons("Emitir factura"); emitir.focus();
+  await page.click("Emitir factura");
+  assert.deepEqual(at(), [500, "Emitiendo…"], "nothing moves while the send runs");
+  await page.pass(3);
+  assert.deepEqual(at(), [0, SAYS.unknown.join("")]);
+  const [check] = page.buttons("Consultar estado"); check.focus(); scroller.scrollTop = 500;
+  await page.click("Consultar estado");
+  assert.deepEqual(at(), [500, "Consultar estado"], "a read that fails leaves the person where they are");
+  page.on("read", () => undefined);
+  await page.click("Consultar estado");
+  assert.deepEqual(at(), [0, SAYS.notIssued(LINE.moment).join("")]);
 });
 
 test("a review that gets no answer says so with no Emitir, and Reintentar asks again", async () => {
   const page = await onRevisar({}, page => page.on("review", (_, count) => count === 0 ? lost() : undefined));
-  assert.equal(page.heading(), "Revisar");
-  assert.ok(page.has("No pudimos cargar estos datos."));
-  assert.deepEqual([page.buttons("Emitir factura").length, page.buttons("Volver").length], [0, 1]);
+  assert.deepEqual([page.says(), page.green(), page.buttons("Volver").length], [SAYS.failed, ["Reintentar"], 1]);
   await page.click("Reintentar");
-  assert.equal(page.heading(), "Tu factura está lista");
+  assert.deepEqual(page.says(), SAYS.ready);
   assert.deepEqual([page.green(), page.routes().filter(route => route === "review").length], [["Emitir factura"], 2]);
 });
 
@@ -123,7 +139,7 @@ test.each<[string, (page: Page) => Promise<void>]>([
   const page = await onRevisar(); await arrive(page);
   const sends = () => page.routes().filter(route => route === "issue").length, before = sends();
   const emitir = () => [page.off("Emitir factura"), page.has("Comprobando…")];
-  assert.equal(page.heading(), "Tu factura está lista"); assert.ok(page.documentText().includes("RD$ 1,770.00"), "the copy is here");
+  assert.ok(page.documentText().includes("RD$ 1,770.00"), "the copy is here");
   assert.deepEqual(emitir(), [[true], false], "«Comprobando…» is said only while the server checks, so nothing moves when Emitir turns on");
   await page.pass(0.59);
   assert.deepEqual(emitir(), [[true], false]);
@@ -223,7 +239,7 @@ test("the review itself counts no tap before 600 ms, and a tap that comes earlie
   const time = movedClock(), draft = sentInvoice(), sent: number[] = [];
   let review!: ReturnType<typeof useInvoiceReview>;
   function Probe() {
-    review = useInvoiceReview({ review: async () => ({ digest: reviewDigest, representation: serverCopy() }), issue: async (_, version) => { sent.push(version); return { invoice: sentInvoice("accepted") }; }, read: async () => draft, onSent: () => {}, onKept: () => {}, onRead: () => {}, onRefused: () => {} }, time.clock);
+    review = useInvoiceReview({ review: async () => ({ digest: reviewDigest, representation: serverCopy() }), issue: async (_, version) => { sent.push(version); return { invoice: sentInvoice("accepted") }; }, read: async () => draft, onSent: () => {}, onKept: () => {}, onRead: () => {}, onSentElsewhere: () => {}, onRefused: () => {} }, time.clock);
     return null;
   }
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
@@ -242,13 +258,9 @@ test("the review itself counts no tap before 600 ms, and a tap that comes earlie
   assert.deepEqual(sent, [1]);
 });
 
-test("on Revisar only a tap on Emitir sends: the form has no button that submits it, and its submit does nothing", async () => {
+test("on Revisar only a tap on Emitir sends: no form is there for Enter to submit", async () => {
   const page = await onRevisar(); await page.pass(0.6);
-  const form = document.querySelector<HTMLFormElement>('[data-testid="invoice-editor"] form');
-  assert.ok(form !== null, "the form of the editor");
-  assert.deepEqual([...form.querySelectorAll("button")].filter(button => button.type === "submit").map(button => button.textContent), []);
-  await page.act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await page.settle();
-  assert.equal(page.routes().includes("issue"), false, "Enter in a field sends nothing");
+  assert.deepEqual([document.querySelectorAll('[data-testid="invoice-editor"] :is(form,input,textarea)').length, page.buttons("Emitir factura").map(button => button.type)], [0, ["button"]]);
   await page.click("Emitir factura");
   assert.equal(page.routes().filter(route => route === "issue").length, 1);
 });
@@ -285,8 +297,6 @@ test("a save that got no answer keeps its request on Condiciones, and the retry 
 
 test("the words are in English too", async () => {
   const page = await onRevisar({ language: "en" });
-  assert.equal(page.heading(), "Your invoice is ready");
-  for (const text of ["Take one last look. When you issue it, we send it to the DGII and you can no longer change it.", "Operating income"]) assert.ok(page.has(text), `Review shows "${text}"`);
   await page.emitir("Issue invoice");
   assert.deepEqual(page.badge(), ["Issued", "approved"]);
 });

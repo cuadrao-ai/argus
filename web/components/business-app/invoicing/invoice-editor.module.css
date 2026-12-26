@@ -23,13 +23,36 @@
 .step { animation:arrive 200ms ease-out both; }
 @keyframes arrive { from { opacity:0; transform:translateY(6px); } }
 @media (prefers-reduced-motion:reduce) { .step { animation:none; } .progress i,.chip svg,.rows svg { transition:none; } }
-.heading { margin-bottom:20px; font-family:var(--font-space-grotesk); font-size:24px; font-weight:500; line-height:1.25; letter-spacing:-.01em; text-wrap:balance; outline:none; }
+.heading { margin-bottom:20px; font-family:var(--font-space-grotesk); font-size:24px; font-weight:500; line-height:1.25; letter-spacing:-.01em; outline:none; }
 
 .under { margin-top:-10px; color:var(--muted); }
 
 .total { flex:1 0 auto; }
 .total small { display:block; font-size:13px; line-height:18px; color:var(--segment-text); }
 .total strong { display:block; font-size:20px; font-weight:600; line-height:26px; letter-spacing:-.01em; color:var(--segment-text-strong); }
+
+/* Step 4: what happened, what to do and the one button. Beside the invoice they are in the middle of the panel. */
+.missing { margin-bottom:20px; border-top:1px solid var(--line); }
+.missing > li > * { display:flex; align-items:center; gap:12px; width:100%; min-height:64px !important; padding:10px 0; border-bottom:1px solid var(--line); text-align:left; }
+.missing > li > button > span { flex:1; min-width:0; }
+.missing b { display:block; font-weight:500; }
+.missing button:hover b { text-decoration:underline; text-underline-offset:3px; }
+.missing svg { flex:none; color:#9e2f39; }
+.missing small { display:flex; align-items:flex-start; gap:6px; margin-top:2px; font-size:14px; line-height:20px; color:#9e2f39; }
+.missing small > svg { margin-top:2.5px; }
+:global(.dark) .missing :is(small,svg) { color:#ec9aa0; }
+.missing button > svg,:global(.dark) .missing button > svg { color:var(--muted); }
+.income { margin-bottom:14px; }
+.review .under { margin-bottom:20px; }
+.review .under small { font-size:smaller; }
+.review > :is(button,a) { margin-bottom:24px; }
+.drawer[data-expanded="true"] .body:has(.review) { display:flex; flex-direction:column; }
+.drawer[data-expanded="true"] .body:has(.review) > div { flex:1 0 auto; }
+.drawer[data-expanded="true"] .review { display:flex; flex:1 0 auto; flex-direction:column; justify-content:center; padding-bottom:64px; }
+.drawer[data-expanded="true"] .review > :is(button,a) { margin-bottom:0; }
+.drawer[data-expanded="true"] .review .heading { margin-bottom:13px; font-size:32px; }
+.drawer[data-expanded="true"] .review .under { margin:0 0 24px; font-size:17px; }
+.drawer[data-expanded="true"] .income { margin-top:-6px; }
 
 /* Step 1: the search, the card and the form of the customer. */
 .picker,.combo { position:relative; }

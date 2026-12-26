@@ -32,7 +32,7 @@ export function StageBadge({ stage }: { stage: InvoiceStage }) {
   return <StatusPill tone={tone} data-stage={stage}>{t(word)}</StatusPill>;
 }
 /** What a send says beyond its stage. */
-const SENDS: Partial<Record<SendState, string>> = { sending: "business.invoicing.issuing", waiting: "business.invoicing.waiting", unknown: "business.invoicing.unknown_help", accepted_conditional: "business.invoicing_preview.fiscal_accepted_observations" };
+const SENDS: Partial<Record<SendState, string[]>> = { sending: ["business.invoicing.issuing"], waiting: ["business.invoicing.waiting"], unknown: ["business.invoicing.unknown", "business.invoicing.unknown_help"], accepted_conditional: ["business.invoicing_preview.fiscal_accepted_observations"] };
 
 type Props = {
   record: SavedInvoice;
@@ -49,13 +49,13 @@ type Props = {
 };
 /** One invoice beside the list: what happened to it, its sheet, and the one thing to do next. */
 export default function InvoiceRecordPanel({ record, business, issuer, may, reads, files, notes, locked, onClose, onEdit }: Props) {
-  const { word, t } = useInvoiceWords(), { isBelowDesktop: inSheet } = useResponsiveLayout();
+  const { word, t } = useInvoiceWords(), { isBelowDesktop: inSheet } = useResponsiveLayout(), say = (...keys: string[]) => keys.map(key => t(key)).join(" ");
   const said = useRef<HTMLElement | null>(null), hold = (node: HTMLElement | null) => { said.current = node; };
   const attempt = record.issuance, sent = countedSend(record), rejected = sent !== null && record.stage === "rejected", number = invoiceNumber(record);
   const send = attempt ? SENDS[attempt.state] : undefined, why = attempt && !sent ? notSentWords(t, attempt.diagnostic) : null;
   // A line that asks to edit or to issue is only for a person who may do it.
-  const asks = !may.prepare ? [] : rejected ? [t("business.invoicing.rejected_help")] : why?.ask ? [why.ask] : [];
-  const lines = [...(send ? [t(send)] : why?.lines ?? []), ...asks, ...(filesHere(record) === false ? [t("business.invoicing.originals_pending")] : [])];
+  const asks = !may.prepare ? [] : rejected ? [say("business.invoicing.rejected", "business.invoicing.rejected_help")] : why?.ask ? [why.ask] : [];
+  const lines = [...(send ? [say(...send)] : why ? [say("business.invoicing.not_issued", "business.invoicing.still_draft"), ...(why.reason ? [why.reason] : [])] : []), ...asks, ...(filesHere(record) === false ? [t("business.invoicing.originals_pending")] : [])];
   const speaks = Boolean(notes || files?.failed || lines.length || sent?.authority_reason || reads.failed || !may.prepare);
   // The focus is on what the invoice says: its lines, or its state alone. When the lines go while they hold it, the state takes it.
   useEffect(() => { const at = document.activeElement; if (!speaks && (!at?.isConnected || at === document.body)) said.current?.focus(); }, [speaks]);

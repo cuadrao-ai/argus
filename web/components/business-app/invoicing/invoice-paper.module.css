@@ -8,6 +8,8 @@
 
 .seller { display:flex; align-items:flex-start; gap:12px; padding:16px; }
 .seller > div { flex:1; min-width:0; }
+/* The Business is still to come, and its three lines have their room. */
+.seller > [data-bare] { min-height:79px; }
 .seller strong { font-family:var(--font-space-grotesk); font-size:18px; line-height:22px; }
 .seller p,.part > p { white-space:pre-line; }
 .kind,.part { position:relative; padding:16px; border-top:1px solid var(--surface-divider); }
