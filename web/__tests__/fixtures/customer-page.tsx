@@ -65,6 +65,7 @@ export function fakeServer(records: ListedCustomer[] = [customer(1), customer(2)
       },
       saveInvoice: async (_scope, _id, _key, body) => { drafts.push(structuredClone(body)); return savedInvoice(body.data); },
       previewAmounts: () => new Promise(() => {}),
+      getInvoiceIssuer: () => new Promise(() => {}),
     } as Partial<InvoiceWorkspaceTransport> as InvoiceWorkspaceTransport,
   };
   return server;
