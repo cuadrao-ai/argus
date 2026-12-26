@@ -4,6 +4,7 @@ import limits from "@cuadrao/shared/invoice-text-limits.json";
 import type { InvoiceDraft, SavedInvoice } from "@/lib/business-invoices-api";
 import { readyInvoice, savedCustomer, sentInvoice } from "./fixtures/business-invoice-fixture";
 import { held, mount, onRevisar, refusal, registerEmitirPage, unmount, type Page } from "./fixtures/invoice-emitir-page";
+import { scrolledIntoView } from "./support/scrolled-into-view";
 
 await registerEmitirPage();
 
@@ -356,11 +357,9 @@ test("a number that the server refuses for a new customer says so at its field, 
 });
 
 test("what a tap opens comes into view", async () => {
-  const page = await creating(), before = Element.prototype.scrollIntoView, seen: string[] = [];
-  Element.prototype.scrollIntoView = function scroll(options) { if ((options as ScrollIntoViewOptions)?.block === "nearest") seen.push(this.querySelector('[role="grid"]') ? "month" : this.querySelector("textarea") ? "text" : ""); };
-  try { await tapRow(page, NOTE); await page.click("A crédito"); await page.click(OTHER); } finally { Element.prototype.scrollIntoView = before; }
-  // The tests draw every effect twice.
-  assert.deepEqual([...new Set(seen)], ["text", "month"]);
+  const page = await creating(), seen = await scrolledIntoView(async () => { await tapRow(page, NOTE); await page.click("A crédito"); await page.click(OTHER); },
+    (opened, { block }) => `${opened.querySelector('[role="grid"]') ? "month" : opened.querySelector("textarea") ? "text" : opened.id} ${block}`);
+  assert.deepEqual(seen, ["text nearest", "month nearest"]);
 });
 
 test("the same step in English", async () => {

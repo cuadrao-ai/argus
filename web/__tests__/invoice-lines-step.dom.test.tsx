@@ -5,6 +5,7 @@ import limits from "@cuadrao/shared/invoice-text-limits.json";
 import type { InvoiceDraft, SavedInvoice } from "@/lib/business-invoices-api";
 import { readyInvoice, savedInvoice, sentInvoice } from "./fixtures/business-invoice-fixture";
 import { LINE_INPUT, held, mount, onRevisar, refusal, registerEmitirPage, unmount, type Page } from "./fixtures/invoice-emitir-page";
+import { scrolledIntoView } from "./support/scrolled-into-view";
 
 await registerEmitirPage();
 
@@ -309,15 +310,13 @@ test("a taxable line at 0% from before keeps its rate and goes on", async () => 
 });
 
 test("what a tap opens comes into view, and without motion for who asks for none", async () => {
-  const seen = new Set<string>(), before = Element.prototype.scrollIntoView, media = window.matchMedia;
-  const page = await editing([{ ...OIL, id: "line-1" }]);
-  Element.prototype.scrollIntoView = function scroll(options) { const { block, behavior } = options as ScrollIntoViewOptions ?? {}; seen.add([this.getAttribute("role") ?? this.id, block, behavior].join(" ")); };
-  try {
+  const media = window.matchMedia, page = await editing([{ ...OIL, id: "line-1" }]);
+  const seen = await scrolledIntoView(async () => {
     await page.click("Producto · Litro · ITBIS 18%");
     window.matchMedia = query => ({ ...media.call(window, query), matches: query.includes("reduced-motion") });
-    await openUnits(page);
-  } finally { Element.prototype.scrollIntoView = before; window.matchMedia = media; }
-  assert.deepEqual([...seen].filter(way => way.includes(" nearest ")), ["invoice-line-1-options nearest smooth", "listbox nearest auto"]);
+    try { await openUnits(page); } finally { window.matchMedia = media; }
+  }, (opened, { block, behavior }) => [opened.getAttribute("role") ?? opened.id, block, behavior].join(" "));
+  assert.deepEqual(seen, ["invoice-line-1-options nearest smooth", "listbox nearest auto"]);
 });
 
 test("the most lines and letters that the server takes, and no more", async () => {
