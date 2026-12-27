@@ -22,6 +22,7 @@ from argus.domain.ingestion.whatsapp import landing
 from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
 from psycopg import Connection
 
+from tests import test_account_deletion_postgres as deletion
 from tests import test_financial_accounts_postgres as shared
 from tests import test_whatsapp_landing_postgres as landings
 from tests.business_reading_support import turn_reading
@@ -29,6 +30,7 @@ from tests.business_reading_support import turn_reading
 adopt, held = landings.adopt, landings.held
 actions, users = landings.actions, landings.users
 desk, sender, pool = landings.desk, landings.sender, landings.pool
+lane = deletion.lane
 reads_finish_inside_the_request = landings.reads_finish_inside_the_request
 pytestmark = landings.pytestmark
 
@@ -239,6 +241,57 @@ def test_a_file_deleted_around_its_copy_stays_deleted_and_leaves_no_bytes(
     assert _stored(sender, target) is None
     assert _owned(sender) == []
     assert landing.land(sender.service, sender.owner, target)
+    assert _stored(sender, target) is None and _owned(sender) == []
+
+
+@pytest.mark.parametrize("when", [BEFORE, WRITING, WRITTEN])
+def test_a_sender_who_deletes_their_account_around_the_copy_leaves_nothing_of_theirs(
+    sender, actions, lane, monkeypatch, when
+):
+    """The landing writes nothing for a sender who is gone. A copy that was
+    already written is the Business file's own object, and goes with it."""
+
+    row = landings.read_file(sender)
+    result = landings.answer(sender, row)
+    target = result.connection_id
+    _reading(sender, False)
+    objects = sender.service.store.objects
+    accounts = deletion._service(lane, deletion.SqlAuthAdmin(), source_objects=objects)
+
+    def delete() -> None:
+        assert accounts.delete_account(user_id=sender.owner).status == "done"
+
+    if when == BEFORE:
+        delete()
+        assert landing.land(sender.service, sender.owner, target)
+    else:
+        with landing_stopped_at_its_copy(
+            sender, monkeypatch, target, written=when == WRITTEN
+        ) as landed:
+            delete()
+        assert landed == [True]
+
+    with sender.pool.connection() as db:
+        for table in (
+            "whatsapp_held_files",
+            "financial_document_extractions",
+            "financial_source_connections",
+        ):
+            assert db.execute(
+                f"select count(*) from public.{table} where user_id=%s", (sender.owner,)
+            ).fetchone() == (0,)
+        named = db.execute(
+            "select source_path,rebuilt_path from public.financial_document_extractions"
+            " where connection_id=%s",
+            (target,),
+        ).fetchone()
+    assert _stored(sender, target) == ("queued", False)
+    assert landings.records(sender) == 0
+    assert not [path for path in objects.objects if sender.owner in path]
+    assert _owned(sender) == ([named[0]] if when == WRITTEN else [])
+
+    assert isinstance(_as_owner(sender, actions, target, "delete_document"), Applied)
+    _purge(sender, actions, target)
     assert _stored(sender, target) is None and _owned(sender) == []
 
 
