@@ -1,0 +1,92 @@
+"""On real Postgres: a held WhatsApp file whose read the provider refuses
+ends the same wherever the database stops answering. Before each pool borrow
+of the ending in turn another holder has every connection of the pool, and
+each borrow in turn commits while its answer is lost. The file then waits as
+``read_failed`` with its lease given up, as a refused read that nothing
+stopped leaves it. It never stays a file that is being read."""
+
+from __future__ import annotations
+
+import pytest
+from argus.domain.ingestion.documents import failures
+from argus.domain.ingestion.whatsapp.held import held_files
+from faker import Faker
+
+from tests.document_reads_support import read_receipt
+from tests.ingestion import whatsapp_cases as cases
+from tests.ingestion.test_document_read_endings import differences
+from tests.ingestion.whatsapp_support import ALICE_PHONE
+from tests.stopped_database_support import Stops, heard, no_wait, said, stopped
+from tests.test_whatsapp_reactions_postgres import _send
+from tests.test_whatsapp_read_outcome_postgres import (
+    _file,
+    _reader,
+    _rig,
+    _route,
+    actions,
+    pytestmark,
+    reads_finish_inside_the_request,
+    users,
+)
+
+__all__ = ["_route", "actions", "pytestmark", "reads_finish_inside_the_request", "users"]
+
+fake = Faker()
+
+
+def _left(world: cases.World, connection_id: str) -> dict[str, object]:
+    """What a read left of one held file, as its sender and the next read find it."""
+    documents = world.documents
+    draft = documents.store.draft(user_id=world.alice, connection_id=connection_id)
+    row = documents.hub.connections.get_any_scope(
+        user_id=world.alice, connection_id=connection_id
+    )
+    held = {
+        file.connection_id: (file.state, file.reason)
+        for file in held_files(documents.store).list_for_user(world.alice)
+    }
+    return {
+        "file": (draft.status, draft.error_code, draft.consent),
+        "connection": (row.status, row.last_error_code, row.lease_holder),
+        "held file": held.get(connection_id),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_refused_held_file_ends_the_same_wherever_the_database_stops(
+    actions, users, monkeypatch: pytest.MonkeyPatch  # noqa: ANN001
+) -> None:
+    world, extractor = _rig(actions, users)
+    refused: dict[bytes, str] = {}
+    _reader(extractor, monkeypatch, refused)
+    monkeypatch.setattr(failures, "pause", no_wait)
+    await world.link(world.alice, ALICE_PHONE)
+
+    async def read(first: int | None = None, lost: bool = False) -> tuple[dict, Stops]:
+        """One new file the provider refuses, and what its read left."""
+        content, message_id = _file(), f"wamid.{fake.uuid4()}"
+        refused[content] = "raises"
+        await _send(world, message_id, content=content)
+        connection_id, calls = world.record(message_id).connection_id, extractor.calls
+        with heard() as lines, stopped(first, lost=lost) as run:
+            answer = await read_receipt(world.documents, world.alice, connection_id)
+        left = {
+            "answer": answer,
+            **_left(world, connection_id),
+            "provider calls": extractor.calls - calls,
+            "said": said(lines, connection_id),
+        }
+        return left, run
+
+    clean, whole = await read()
+    assert whole.borrows and clean["provider calls"] == 1, (whole, clean)
+    assert clean["held file"] == ("held", "read_failed"), clean
+    wrong = {}
+    for first in range(1, whole.borrows + 1):
+        for lost in (False, True):
+            left, run = await read(first, lost)
+            stop = f"borrow {first}, {'its answer lost' if lost else 'the pool empty'}"
+            assert run.stopped == 1, f"nothing stopped at {stop}"
+            if found := differences(left, clean):
+                wrong[stop] = found
+    assert not wrong, f"of {whole.borrows} borrows, as (left, expected): {wrong}"
