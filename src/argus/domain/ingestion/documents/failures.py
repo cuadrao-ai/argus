@@ -2,26 +2,32 @@
 
 ``classify`` is the one place a failure gets its kind. ``retry_wait`` is the
 one place the numbers in ``config`` become a wait. A transient failure is
-taken again through the queue; every other kind ends the read at once.
+taken again through the queue. A database that cannot answer fails no read:
+``answer_kept`` writes down what the provider answered once it can. Every
+other kind ends the read at once.
 """
 
 from __future__ import annotations
 
+import asyncio
 import random
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from typing import Literal
+from typing import Literal, TypeVar
 
 import httpx
+import psycopg
 from loguru import logger
 
 from argus.domain.ingestion.documents.config import (
+    ANSWER_RETRY_SECONDS,
     MAX_PROVIDER_CALLS,
     RETRY_BASE_SECONDS,
     RETRY_FACTOR,
     RETRY_MAX_WAIT_SECONDS,
+    call_lease,
 )
 from argus.domain.ingestion.documents.models import PreparationJob
 from argus.llm.openrouter_transport import IncompleteAnswer, timed_out
@@ -30,7 +36,9 @@ from argus.llm.openrouter_transport import IncompleteAnswer, timed_out
 # connection, an answer it broke off, a 5xx, a 429). paused: the breaker held
 # the read back before it was sent. config: our key or model is wrong, so no
 # receipt can be read. permanent: this receipt cannot be read as it is.
-FailureKind = Literal["transient", "paused", "config", "permanent"]
+# database: our database could not answer. The receipt did not fail, so the
+# take settles nothing and the sweep takes the read again.
+FailureKind = Literal["transient", "paused", "config", "permanent", "database"]
 
 READS_PAUSED = "document_reads_paused"
 # The reader's answer reached the output cap: its finish reason was "length".
@@ -74,6 +82,9 @@ READ_DEADLINE_PASSED = "document_read_deadline_passed"
 CONFIG_ALERT = "document_read_config_alert"
 _CONFIG_CODES = frozenset({"missing_vision_model", "missing_api_key", "missing_model"})
 _TRANSIENT_STATUS = frozenset({408, 429})
+_Written = TypeVar("_Written")
+# The wait between two tries. Tests run it on their own clock.
+pause = asyncio.sleep
 _CONFIG_STATUS = frozenset({401, 403})
 
 
@@ -141,14 +152,16 @@ def repeats(code: str | None) -> bool:
 
 def classify(error: BaseException) -> ReadFailure:
     """The kind of a failed read. An error that already carries its kind keeps
-    it. A coded refusal of ours is permanent unless it names our own setup. A
-    raw provider error is transient only when the provider may answer next
-    time; an answer that came back wrong or cut off at the output cap is never
-    read again."""
+    it. A database that cannot answer is its own kind. A coded refusal of ours
+    is permanent unless it names our own setup. A raw provider error is
+    transient only when the provider may answer next time; an answer that came
+    back wrong or cut off at the output cap is never read again."""
 
     carried = getattr(error, "read_failure", None)
     if isinstance(carried, ReadFailure):
         return carried
+    if database_down(error):
+        return ReadFailure("database")
     code = getattr(error, "code", None)
     if isinstance(code, str):
         return ReadFailure("config" if code in _CONFIG_CODES else "permanent")
@@ -163,6 +176,38 @@ def classify(error: BaseException) -> ReadFailure:
     if isinstance(error, httpx.TransportError):
         return ReadFailure("transient")
     return ReadFailure("permanent")
+
+
+def database_down(error: BaseException) -> bool:
+    """Whether ``error`` is our database failing to answer: no free
+    connection, a lost one, or a statement it stopped."""
+    return isinstance(error, psycopg.OperationalError)
+
+
+async def answer_kept(
+    write: Callable[[], Awaitable[_Written]],
+    clock: Callable[[], datetime],
+    answered_at: datetime,
+    connection_id: str,
+) -> _Written:
+    """Run the write that records what the provider answered at
+    ``answered_at``: the read, or the reason it ended. While the database
+    cannot answer, the write is tried again, with nothing held between tries.
+    It stops once the lease a provider call renews has ended, because that
+    lease fences the write."""
+    until = answered_at + call_lease()
+    while True:
+        try:
+            return await write()
+        except Exception as error:
+            if not database_down(error) or clock() >= until:
+                raise
+            logger.warning(
+                "document_answer_waits connection_id={} failure_mode={}",
+                connection_id,
+                type(error).__name__,
+            )
+        await pause(ANSWER_RETRY_SECONDS)
 
 
 def provider_answered(error: BaseException) -> bool:

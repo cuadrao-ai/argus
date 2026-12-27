@@ -42,6 +42,7 @@ from argus.domain.ingestion.documents.failures import (
     READS_PAUSED,
     FailureKind,
     alert_config,
+    answer_kept,
     classify,
     held_back,
     next_take,
@@ -1073,21 +1074,33 @@ class DocumentsService:
             call.sent = provider_called = True
             calls_left -= 1
 
-        def finish_read() -> DocumentOutcome:
-            nonlocal batch, draft, finishing_held
+        async def written(write: Callable[[], T]) -> T:
+            """Run one write of this take. One that follows the provider's
+            answer is tried again while the database cannot answer."""
+            if answered_at is None:
+                return await _to_end(write)
+            return await answer_kept(
+                partial(_to_end, write), self.hub.clock, answered_at, connection_id
+            )
+
+        def save_answer() -> None:
+            nonlocal batch
             assert batch is not None
-            if not replayed:
-                batch = clean_extracted_text(batch)
-                self._validate(batch, connection_id)
-                if not self.store.save(
-                    user_id=user_id,
-                    connection_id=connection_id,
-                    holder=holder,
-                    now=self.hub.clock(),
-                    batch=batch,
-                    pair=pair.id if pair is not None else None,
-                ):
-                    raise DocumentServiceError("document_lease_lost", retryable=True)
+            batch = clean_extracted_text(batch)
+            self._validate(batch, connection_id)
+            if not self.store.save(
+                user_id=user_id,
+                connection_id=connection_id,
+                holder=holder,
+                now=self.hub.clock(),
+                batch=batch,
+                pair=pair.id if pair is not None else None,
+            ):
+                raise DocumentServiceError("document_lease_lost", retryable=True)
+
+        def finish_read() -> DocumentOutcome:
+            nonlocal draft, finishing_held
+            assert batch is not None
             self._validate(batch, connection_id)
             if not entered_by_owner(batch) and not self._reading_allowed(
                 user_id, connection_id
@@ -1135,9 +1148,15 @@ class DocumentsService:
                 connection_id, replayed, len(batch.candidates), draft.status
             )
 
-        def finish_failure(error: Exception) -> None:
+        def finish_failure(error: Exception) -> Callable[[], None] | None:
+            """The write that ends this take after ``error``. None when the
+            database could not answer: the read did not fail, nothing is
+            settled, and the sweep takes it again."""
             from argus.domain.business.authority import ActionError
 
+            failure = classify(error)
+            if failure.kind == "database":
+                return None
             code = (
                 error.code
                 if isinstance(
@@ -1155,7 +1174,6 @@ class DocumentsService:
                     connection_id,
                     code,
                 )
-            failure = classify(error)
             requeue = next_take(
                 failure,
                 attempt_id,
@@ -1164,47 +1182,51 @@ class DocumentsService:
             if failure.kind == "config":
                 alert_config(connection_id, code, error)
             metadata = getattr(error, "metadata", None)
-            try:
-                if requeue is not None:
-                    # The draft stays claimed and shows as being read: the
-                    # puller writes its next take once the lease is released.
-                    error.requeue = requeue
-                    if provider_called:
-                        log_read(
-                            connection_id,
-                            metadata or {},
-                            read_ms,
-                            code=code,
-                            kind=failure.kind,
-                            retry_in_s=requeue.wait_seconds,
+
+            def settle() -> None:
+                try:
+                    if requeue is not None:
+                        # The draft stays claimed and shows as being read: the
+                        # puller writes its next take once the lease is released.
+                        error.requeue = requeue
+                        if provider_called:
+                            log_read(
+                                connection_id,
+                                metadata or {},
+                                read_ms,
+                                code=code,
+                                kind=failure.kind,
+                                retry_in_s=requeue.wait_seconds,
+                            )
+                    else:
+                        self._settle_failed_read(
+                            connection,
+                            draft,
+                            holder,
+                            code,
+                            failure.kind,
+                            metadata=metadata,
+                            duration_ms=read_ms,
+                            held_reason=getattr(error, "held_reason", None),
                         )
-                else:
-                    self._settle_failed_read(
-                        connection,
-                        draft,
-                        holder,
-                        code,
-                        failure.kind,
-                        metadata=metadata,
-                        duration_ms=read_ms,
-                        held_reason=getattr(error, "held_reason", None),
+                        if code not in READ_BUDGET_REFUSALS:
+                            # Logged by ``run_attempt`` unless the sweep takes the
+                            # read again. A refused read waits for ``ReadResume``.
+                            error.ready = partial(ready, code, self.hub.clock())
+                except (ConnectionNotFound, DocumentServiceError):
+                    pass
+                business_id = space_id(scope)
+                if provider_called and business_id is not None:
+                    business_analytics.document_read(
+                        business_id=business_id,
+                        user_id=user_id,
+                        metadata=metadata
+                        or (batch.metadata if batch is not None else {}),
+                        latency_ms=read_ms or 0,
+                        code=code,
                     )
-                    if code not in READ_BUDGET_REFUSALS:
-                        # Logged by ``run_attempt`` unless the sweep takes the
-                        # read again. A refused read waits for ``ReadResume``.
-                        error.ready = partial(ready, code, self.hub.clock())
-            except (ConnectionNotFound, DocumentServiceError):
-                pass
-            business_id = space_id(scope)
-            if provider_called and business_id is not None:
-                business_analytics.document_read(
-                    business_id=business_id,
-                    user_id=user_id,
-                    metadata=metadata
-                    or (batch.metadata if batch is not None else {}),
-                    latency_ms=read_ms or 0,
-                    code=code,
-                )
+
+            return settle
 
         try:
             duplicate = await _to_end(claim_read)
@@ -1254,10 +1276,14 @@ class DocumentsService:
                     read_ms = elapsed_ms(sent_at, answered_at)
                     await ended(True)
                     log_read(connection_id, batch.metadata, read_ms)
+            if not replayed:
+                await written(save_answer)
             return await _to_end(finish_read)
         except Exception as error:
             if not finishing_held:
-                await _to_end(partial(finish_failure, error))
+                settle = await _to_end(partial(finish_failure, error))
+                if settle is not None:
+                    await written(settle)
             raise
 
     def _prepared(
@@ -1381,9 +1407,6 @@ class DocumentsService:
         """Settle a read that ended on ``code`` and log it. ``metadata`` and
         ``duration_ms`` are those of a read whose provider call was made.
         ``held_reason`` is why a held file's read was refused."""
-        # A receipt that waits unread after a provider call still logs the call.
-        if not waits_unread(code) or metadata:
-            log_read(connection.id, metadata or {}, duration_ms, code=code, kind=kind)
         settled = settle_failed_read(
             self.store,
             self.hub.connections,
@@ -1394,6 +1417,9 @@ class DocumentsService:
             now=self.hub.clock(),
             held_reason=held_reason,
         )
+        # A receipt that waits unread after a provider call still logs the call.
+        if not waits_unread(code) or metadata:
+            log_read(connection.id, metadata or {}, duration_ms, code=code, kind=kind)
         if settled is None:
             raise DocumentServiceError("document_version_conflict", retryable=True)
         return settled

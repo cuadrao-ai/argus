@@ -165,6 +165,9 @@ BREAKER_COOLDOWN_SECONDS = 300.0
 _READ_LOCAL_SECONDS = 30.0
 # How long a read cancelled at the end of a drain gets to release its lease.
 CANCEL_SECONDS = 5.0
+# The pause between two tries to write down what the provider answered while
+# the database cannot answer. A try already waits for a free connection.
+ANSWER_RETRY_SECONDS = 1.0
 
 
 def call_timeout_seconds() -> float:

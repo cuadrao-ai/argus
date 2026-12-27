@@ -20,13 +20,16 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-import psycopg
 from loguru import logger
 
 from argus.domain.business.authority import ActionError
 from argus.domain.business.transactions import lock_owner, record_whatsapp_upload
 from argus.domain.ingestion.connections import ConnectionNotFound, SourceConnection
-from argus.domain.ingestion.documents.failures import classify, repeats
+from argus.domain.ingestion.documents.failures import (
+    classify,
+    database_down,
+    repeats,
+)
 from argus.domain.ingestion.documents.models import DocumentDraft
 from argus.domain.ingestion.documents.objects import (
     SourceObjects,
@@ -232,8 +235,10 @@ def _attempt(
 
 def _waits(error: Exception) -> bool:
     """Whether a landing that raised ``error`` can land on a later try."""
-    return getattr(error, "retryable", False) is True or isinstance(
-        error, (SourceStorageUnavailable, psycopg.OperationalError)
+    return (
+        getattr(error, "retryable", False) is True
+        or isinstance(error, SourceStorageUnavailable)
+        or database_down(error)
     )
 
 
