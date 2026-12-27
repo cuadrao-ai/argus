@@ -174,8 +174,8 @@ def _act(rig, person, receipt_id: str, action: str) -> None:  # noqa: ANN001
         _post(rig, person, f"/business/drafts/{draft}/{action}")
 
 
-def _read(rig, person, index: int, read) -> str:  # noqa: ANN001
-    """One upload the stub reads as a clean fiscal receipt of its own amount,
+def stubbed(rig, index: int, read) -> bytes:  # noqa: ANN001
+    """Bytes the stub reads as a clean fiscal receipt of its own amount,
     supplier line and comprobante, changed by ``read``."""
 
     day = 1 + index % 27
@@ -203,7 +203,13 @@ def _read(rig, person, index: int, read) -> str:  # noqa: ANN001
             }
         ],
     )
-    uploaded = _upload(_as(rig, person), content)
+    return content
+
+
+def _read(rig, person, index: int, read) -> str:  # noqa: ANN001
+    """One upload of ``stubbed`` bytes."""
+
+    uploaded = _upload(_as(rig, person), stubbed(rig, index, read))
     assert uploaded.status_code == 200, uploaded.text
     return uploaded.json()["id"]
 
