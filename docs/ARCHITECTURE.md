@@ -814,19 +814,37 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   canonical Business bridge is keyed by the document's binding and checks the
   read hash that #2067 made stable. A retry writes into the same row and never
   adds a second one. Tests prove it in memory and on Postgres.
-- **A database that cannot answer fails no read.** A take ends in one write:
-  the save of the answer with the finish of the read, or the settling of a
-  failed take. When that write follows a provider's answer and the database
-  gives no connection, loses one or stops a statement (`database_down` in
-  `failures.py`), `answer_kept` tries the whole write again every second
-  (`ANSWER_RETRY_SECONDS`), with no connection held between tries, until the
-  lease that a provider call renews would end (`call_lease`). The answer is
-  saved once. A take that the database stopped anywhere else settles
-  nothing: its failure has the kind `database`, the breaker does not count
-  it, and the receipt does not go to Por resolver. The sweep takes such a
-  read again after its lease ends. A saved answer then replays with no call
-  and no charge. An answer that was never saved is read again once, as after
-  a worker that died.
+- **A take's ending can be run again from any point.** A take ends in steps
+  that are each safe to repeat (`finish_read` and `finish_failure` in
+  `service.py`). A finished read saves the answer, hands a Business read over,
+  writes its outcome, stamps the record's readiness and gives the lease up. A
+  failed read writes its outcome. The outcome is one commit
+  (`DocumentStore.together`): the file's status with the success or the
+  failure on its connection, and for a held WhatsApp file its route or the
+  reason it waits for. When the ending follows a provider's answer and the
+  database gives no connection, loses one or stops a statement
+  (`database_down` in `failures.py`), `answer_kept` runs the ending again
+  every second (`ANSWER_RETRY_SECONDS`), with no connection held between
+  tries. A try finds its own outcome on the connection row
+  (`SourceConnection.ended_at`) and does only what follows it, so a commit
+  whose answer was lost is not a conflict. A file that another writer changed
+  is one: the take writes nothing over it and logs
+  `document_read_not_settled`. A take says each line, alert and report of its
+  ending once. The tries stop `call_lease` after the answer. The lease counts
+  from the call's admission, so it can end first. Every write names its lease
+  holder, so a try writes nothing once another take holds the lease. An ending
+  that follows no provider answer, such as a replay or a refused budget, runs
+  once. The sweep finishes what a take leaves, after the lease ends. A saved
+  answer replays with no call and no charge. An answer that was never saved is
+  read again once, paid, and a second loss ends as
+  `document_preparation_outcome_unknown`. After three takes that did not end,
+  the read ends as `document_preparation_interrupted`: a Business receipt goes
+  to Por resolver and a held file waits as `read_failed`. A take that the
+  database stopped settles nothing itself: its failure has the kind
+  `database`, and the breaker does not count it. If the database stays down
+  from the commit of the outcome to the end of the tries, the record has no
+  readiness stamp, which the approval analytics send as absent, and the lease
+  runs out by itself.
 - **Escalation, not blind retries.** A read that returns a wrong answer is not
   retried. The review checks catch it. When the automatic calls run out, the
   next step belongs to the person, as the web design says. A second model is out

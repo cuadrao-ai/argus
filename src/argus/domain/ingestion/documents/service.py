@@ -44,6 +44,7 @@ from argus.domain.ingestion.documents.failures import (
     alert_config,
     answer_kept,
     classify,
+    database_down,
     held_back,
     next_take,
     provider_answered,
@@ -106,6 +107,7 @@ from argus.domain.ingestion.whatsapp.held import (
     is_held,
 )
 from argus.domain.ingestion.whatsapp.routing import (
+    Routing,
     Trigger,
     log_routing,
     route_read,
@@ -241,6 +243,19 @@ class DocumentOutcome:
     replayed: bool
     candidate_count: int
     status: DraftStatus = "saved"
+
+
+@dataclass(frozen=True)
+class Written:
+    """What the outcome commit of a finished read writes, at its instant."""
+
+    at: datetime
+    draft: DocumentDraft
+    attached: Applied | None = None
+    #: Where the read of a held file sent it: the Business, and what landed there.
+    routed: tuple[str, DocumentOutcome] | None = None
+    #: The routing line of a held file, said once the commit is in.
+    routing: Routing | None = None
 
 
 @dataclass(frozen=True)
@@ -927,14 +942,26 @@ class DocumentsService:
 
         try:
             connection, draft, batch, job = await _to_end(open_read)
-            return await self._resume_leased(
+            outcome = await self._resume_leased(
                 connection, draft, batch, job, holder, attempt_id
             )
+            # The write that ends a take gives its lease up.
+            leased = False
+            return outcome
         finally:
             if leased:
-                await _to_end(
-                    partial(repo.release, connection_id=connection_id, holder=holder)
-                )
+                try:
+                    await _to_end(
+                        partial(repo.release, connection_id=connection_id, holder=holder)
+                    )
+                except Exception as error:
+                    if not database_down(error):
+                        raise
+                    # The take's own end stands. The lease runs out by itself.
+                    logger.warning(
+                        "document_lease_not_released connection_id={} failure_mode={}",
+                        connection_id, type(error).__name__,
+                    )
 
     async def _resume_leased(
         self,
@@ -958,6 +985,10 @@ class DocumentsService:
         replayed = batch is not None
         # Whether the answer is written down: a second try does not save it again.
         saved = replayed
+        # What the last try's outcome commit wrote. The connection row says if it is in.
+        wrote: Written | None = None
+        # When this take's failure was first written down and said.
+        failed_at: datetime | None = None
         from argus.domain.business import analytics as business_analytics
 
         # Set once a provider call is admitted: only such a read is reported.
@@ -1086,8 +1117,8 @@ class DocumentsService:
                 partial(_to_end, write), self.hub.clock, answered_at, connection_id
             )
 
-        def finish_read() -> DocumentOutcome:
-            nonlocal batch, draft, finishing_held, saved
+        def save_read() -> None:
+            nonlocal batch, finishing_held, saved
             assert batch is not None
             if not saved:
                 batch = clean_extracted_text(batch)
@@ -1111,17 +1142,36 @@ class DocumentsService:
                 connection_id=connection_id, holder=holder, now=self.hub.clock()
             ):
                 raise DocumentServiceError("document_lease_lost", retryable=True)
-            if is_held(draft):
-                if not load_whatsapp_settings().intake_ready:
-                    raise DocumentServiceError("document_reading_not_allowed")
-                if isinstance(self.store, PostgresDocumentStore):
-                    finishing_held = True
-                    outcome = self._finish_held_read(connection, draft, batch, holder, replayed)
-                    ready()
-                    return outcome
-            draft, attached = self._finish_read(connection, draft, batch, holder, attempt_id, business)
-            if is_held(draft) and isinstance(files := held_files(self.store), InMemoryHeldFiles):
-                files.finish(user_id, connection_id, "no_match", self.hub.clock())
+            at, held = self.hub.clock(), is_held(draft)
+
+            def keep(written: Written) -> None:
+                nonlocal wrote
+                if held and isinstance(files := held_files(self.store), InMemoryHeldFiles):
+                    files.finish(user_id, connection_id, "no_match", at)
+                wrote = written
+
+            if held and not load_whatsapp_settings().intake_ready:
+                raise DocumentServiceError("document_reading_not_allowed")
+            if held and isinstance(self.store, PostgresDocumentStore):
+                finishing_held = True
+                self._finish_held_read(connection, draft, batch, holder, at, keep)
+            else:
+                self._finish_read(connection, draft, batch, holder, attempt_id, business, at, keep)
+
+        def finish_read() -> DocumentOutcome:
+            if wrote is not None and repo.get_any_scope(
+                user_id=user_id, connection_id=connection_id
+            ).ended_at(wrote.at):
+                # This take's end is in: only what follows it is left.
+                self._stamp_read(connection, wrote.draft, holder, attempt_id, wrote.attached)
+            else:
+                save_read()
+            assert wrote is not None and batch is not None
+            if not finishing_held:
+                repo.release(connection_id=connection_id, holder=holder)
+            if wrote.routing is not None:
+                log_routing(connection_id, wrote.routing, "read_finished")
+            self._land_routed(user_id, wrote.draft, wrote.routed)
             ready()
             business_id = space_id(scope)
             if provider_called and business_id is not None:
@@ -1132,7 +1182,7 @@ class DocumentsService:
                     latency_ms=read_ms or 0,
                     issue_code=batch.issues[0].code if batch.issues else None,
                 )
-                draft_id = getattr(attached, "draft_id", None)
+                draft_id = getattr(wrote.attached, "draft_id", None)
                 if draft_id is not None:
                     business_analytics.document_needs_review(
                         business_id=business_id,
@@ -1146,16 +1196,20 @@ class DocumentsService:
                         ),
                     )
             return DocumentOutcome(
-                connection_id, replayed, len(batch.candidates), draft.status
+                connection_id, replayed, len(batch.candidates), wrote.draft.status
             )
 
         def finish_failure(error: Exception) -> None:
+            nonlocal failed_at
             from argus.domain.business.authority import ActionError
 
             failure = classify(error)
             if failure.kind == "database":
                 # The read did not fail. The sweep takes it again.
                 return
+            # A second try writes the same end and says nothing twice.
+            again = failed_at is not None
+            failed_at = failed_at or self.hub.clock()
             code = (
                 error.code
                 if isinstance(
@@ -1163,7 +1217,7 @@ class DocumentsService:
                 )
                 else "document_extraction_failed"
             )
-            if code in {
+            if not again and code in {
                 "unreadable_document",
                 "not_a_receipt",
                 "receipt_requires_review",
@@ -1173,13 +1227,13 @@ class DocumentsService:
                     connection_id,
                     code,
                 )
+            if not again and failure.kind == "config":
+                alert_config(connection_id, code, error)
             requeue = next_take(
                 failure,
                 attempt_id,
                 partial(self.store.job, user_id=user_id, connection_id=connection_id),
             )
-            if failure.kind == "config":
-                alert_config(connection_id, code, error)
             metadata = getattr(error, "metadata", None)
             try:
                 if requeue is not None:
@@ -1205,13 +1259,19 @@ class DocumentsService:
                         metadata=metadata,
                         duration_ms=read_ms,
                         held_reason=getattr(error, "held_reason", None),
+                        now=failed_at,
                     )
                     if code not in READ_BUDGET_REFUSALS:
                         # Logged by ``run_attempt`` unless the sweep takes the
                         # read again. A refused read waits for ``ReadResume``.
                         error.ready = partial(ready, code, self.hub.clock())
-            except (ConnectionNotFound, DocumentServiceError):
-                pass
+            except (ConnectionNotFound, DocumentServiceError) as unsettled:
+                # The file is gone, or another writer has its draft. The sweep
+                # ends a draft that this leaves claimed.
+                logger.warning(
+                    "document_read_not_settled connection_id={} code={} failure_mode={}",
+                    connection_id, code, getattr(unsettled, "code", type(unsettled).__name__),
+                )
             business_id = space_id(scope)
             if provider_called and business_id is not None:
                 business_analytics.document_read(
@@ -1332,13 +1392,18 @@ class DocumentsService:
         holder: str,
         attempt_id: str | None,
         business: bool,
+        now: datetime | None = None,
+        keep: Callable[[Written], None] | None = None,
     ) -> tuple[DocumentDraft, Applied | None]:
+        """Build what a read becomes. The hand-off replays by its receipt and
+        the stamp changes nothing when asked again. Between them one commit
+        holds the outcome: the draft's status and the success recorded at
+        ``now``. ``keep`` gets what that commit writes, before it commits."""
         user_id, connection_id, scope = (
             connection.user_id,
             connection.id,
             connection.scope,
         )
-        repo = self.hub.connections
         attached = None
         if business:
             from argus.domain.business.contracts.actions import canonical_input_hash
@@ -1355,33 +1420,50 @@ class DocumentsService:
             self._deliver(user_id, connection_id, batch.candidates, scope)
             if space_id(scope) is not None:
                 self._flag_business_duplicates(user_id, connection_id, scope)
-        if draft.source_available:
-            draft = self._update(
-                user_id,
-                draft,
+        at = now or self.hub.clock()
+        with self.store.together() as store:
+            if draft.source_available:
+                read = self.revise(
+                    draft,
+                    status="needs_attention" if batch.issues else "review_ready",
+                    error_code=batch.issues[0].code if batch.issues else None,
+                )
+                if not store.update(
+                    user_id=user_id, draft=read, expected_version=draft.version, holder=holder
+                ):
+                    raise DocumentServiceError("document_version_conflict", retryable=True)
+                draft = read
+            if not store.connections.record_success(
+                connection_id=connection_id,
                 holder=holder,
-                status="needs_attention" if batch.issues else "review_ready",
-                error_code=batch.issues[0].code if batch.issues else None,
-            )
+                expected_cursor=connection.cursor,
+                cursor="delivered",
+                now=at,
+            ):
+                raise DocumentServiceError("document_lease_lost", retryable=True)
+            if keep is not None:
+                keep(Written(at, draft, attached))
+        self._stamp_read(connection, draft, holder, attempt_id, attached)
+        return draft, attached
+
+    def _stamp_read(
+        self,
+        connection: SourceConnection,
+        draft: DocumentDraft,
+        holder: str,
+        attempt_id: str | None,
+        attached: Applied | None,
+    ) -> None:
         if attached is not None and attached.draft_id is not None:
             self.business_actions.complete_attachment_read(
-                user_id=user_id,
-                connection_id=connection_id,
-                scope=scope,
+                user_id=connection.user_id,
+                connection_id=connection.id,
+                scope=connection.scope,
                 holder=holder,
                 attempt_id=attempt_id,
                 document_version=draft.version,
                 prepared=attached,
             )
-        if not repo.record_success(
-            connection_id=connection_id,
-            holder=holder,
-            expected_cursor=connection.cursor,
-            cursor="delivered",
-            now=self.hub.clock(),
-        ):
-            raise DocumentServiceError("document_lease_lost", retryable=True)
-        return draft, attached
 
     def _settle_failed_read(
         self,
@@ -1394,18 +1476,19 @@ class DocumentsService:
         metadata: Mapping[str, object] | None = None,
         duration_ms: int | None = None,
         held_reason: Reason | None = None,
+        now: datetime | None = None,
     ) -> DocumentDraft:
         """Settle a read that ended on ``code`` and log it. ``metadata`` and
         ``duration_ms`` are those of a read whose provider call was made.
-        ``held_reason`` is why a held file's read was refused."""
+        ``held_reason`` is why a held file's read was refused. ``now`` is the
+        instant a take that tries again first settled at."""
         settled = settle_failed_read(
             self.store,
-            self.hub.connections,
             user_id=connection.user_id,
             draft=draft,
             holder=holder,
             code=code,
-            now=self.hub.clock(),
+            now=now or self.hub.clock(),
             held_reason=held_reason,
         )
         # A receipt that waits unread after a provider call still logs the call.
@@ -1482,8 +1565,9 @@ class DocumentsService:
         draft: DocumentDraft,
         batch: ExtractionBatch,
         holder: str,
-        replayed: bool,
-    ) -> DocumentOutcome:
+        now: datetime,
+        keep: Callable[[Written], None],
+    ) -> None:
         files = PostgresHeldFiles(self.store)
         user_id = connection.user_id
         with files.pool.connection() as db, db.transaction():
@@ -1498,14 +1582,14 @@ class DocumentsService:
                 if row is None or row.state not in ("pending", "held"):
                     raise DocumentServiceError("held_file_unavailable")
                 draft, _ = scoped._finish_read(
-                    connection, draft, batch, holder, None, False
+                    connection, draft, batch, holder, None, False, now
                 )
                 scoped.hub.connections.release(connection_id=connection.id, holder=holder)
-                routed = scoped._route_held(db, row, batch, trigger="read_finished")
-        self._land_routed(user_id, draft, routed)
-        return DocumentOutcome(
-            connection.id, replayed, len(batch.candidates), draft.status
-        )
+                said: list[Routing] = []
+                routed = scoped._route_held(
+                    db, row, batch, trigger="read_finished", log=said.append
+                )
+                keep(Written(now, draft, routed=routed, routing=said[0]))
 
     @staticmethod
     def _resent_connection(user_id: str, message_key: bytes) -> str:
@@ -1744,16 +1828,20 @@ class DocumentsService:
         self, db: Connection, row: HeldFile, batch: ExtractionBatch, *, trigger: Trigger,
         eligible: Mapping[str, tuple[TaxId, Assignable]] | None = None,
         source: HeldSource | None = None,
+        log: Callable[[Routing], None] | None = None,
     ) -> tuple[str, DocumentOutcome] | None:
+        """``log`` gets the one routing line of this decision. A caller whose
+        commit can be tried again says it after the commit."""
         from argus.domain.ingestion.whatsapp import landing
         from argus.domain.ingestion.whatsapp.senders import taking_files
 
+        log = log or partial(log_routing, row.connection_id, trigger=trigger)
         files = PostgresHeldFiles(self.store)
         if eligible is None:
             eligible = taking_files(db, row.user_id)
         decision = route_read({space: tax.value for space, (tax, _) in eligible.items()}, batch)
         if not isinstance(decision.route, BusinessSpace):
-            log_routing(row.connection_id, decision, trigger)
+            log(decision)
             files.set_reason(db, row.user_id, row.connection_id, decision.route, self.hub.clock())
             return None
         space = decision.route.space_id
@@ -1779,11 +1867,11 @@ class DocumentsService:
                         raise
                     # The saved read stays available to re-check while the destination is busy.
                     files.set_reason(db, row.user_id, row.connection_id, "read_failed", self.hub.clock())
-                    log_routing(row.connection_id, replace(decision, route="read_failed"), trigger)
+                    log(replace(decision, route="read_failed"))
                     return None
-            log_routing(row.connection_id, decision, trigger)
+            log(decision)
             return space, result
-        log_routing(row.connection_id, decision, trigger)
+        log(decision)
         original = self._connection(row.user_id, row.connection_id, scope=PERSONAL)
         self._settle_held_charge(db, original, source.draft, space, self.hub.clock())
         self._update(row.user_id, source.draft, resolution={

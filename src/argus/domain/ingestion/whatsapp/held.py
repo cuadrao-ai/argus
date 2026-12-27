@@ -739,7 +739,8 @@ class InMemoryHeldFiles:
     def __init__(self, store: InMemoryDocumentStore) -> None:
         self.store = store
         self.rows: dict[str, HeldFile] = {}
-        self._lock = threading.RLock()
+        store.tables.append(self.rows)
+        self._lock = store.connections._lock
         self._budget: InMemoryHeldReadBudget | None = None
 
     def hold(
@@ -922,23 +923,25 @@ def finish_failed_write(
     draft: DocumentDraft,
     now: datetime,
     write: Callable[[DocumentStore], bool],
+    reason: Reason = "read_failed",
 ) -> bool:
-    """A terminal queue write must not leave a private file pending."""
+    """A terminal queue write must not leave a private file pending: the
+    write and the held file's ``reason`` are one commit."""
     if not is_held(draft):
         return write(store)
     files = held_files(store)
     if isinstance(files, InMemoryHeldFiles):
-        with files._lock:
+        with store.together():
             if not write(store):
                 return False
-            files.finish(user_id, draft.connection_id, "read_failed", now)
+            files.finish(user_id, draft.connection_id, reason, now)
             return True
     with files.pool.connection() as db, db.transaction():
         lock_owner(db, user_id)
         lock_sources(db, user_id)
         if not write(PostgresDocumentStore(BoundPool(db), store.objects)):
             return False
-        files.set_reason(db, user_id, draft.connection_id, "read_failed", now)
+        files.set_reason(db, user_id, draft.connection_id, reason, now)
         return True
 
 

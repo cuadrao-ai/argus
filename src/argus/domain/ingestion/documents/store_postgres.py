@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from argus.domain.document_geometry import ReceiptDocumentCrop
 from argus.domain.ingestion.connections import DEFAULT_LEASE
+from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.ingestion.documents.config import call_lease
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
@@ -41,6 +42,7 @@ from argus.domain.ingestion.documents.store import (
     download_source,
     keep_named_type,
 )
+from argus.domain.postgres_connection import BorrowedConnection
 
 _LIVE_DOCUMENTS = (
     "public.financial_document_extractions d "
@@ -121,6 +123,20 @@ class PostgresDocumentStore:
     def __init__(self, pool: ConnectionPool, objects: SourceObjects) -> None:
         self._pool = pool
         self.objects = objects
+
+    @property
+    def connections(self) -> PostgresConnectionRepository:
+        return PostgresConnectionRepository(self._pool)
+
+    @contextmanager
+    def together(self) -> Iterator[PostgresDocumentStore]:
+        """One transaction on one connection. A store that a caller's
+        transaction already lends its connection to is that unit itself."""
+        if not isinstance(self._pool, ConnectionPool):
+            yield self
+            return
+        with self._pool.connection() as db, db.transaction():
+            yield PostgresDocumentStore(BorrowedConnection(db), self.objects)
 
     def _read(self, user_id: str, connection_id: str, *columns: str) -> tuple | None:
         from psycopg import sql

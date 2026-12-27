@@ -2,9 +2,9 @@
 
 ``classify`` is the one place a failure gets its kind. ``retry_wait`` is the
 one place the numbers in ``config`` become a wait. A transient failure is
-taken again through the queue. A database that cannot answer fails no read:
-``answer_kept`` writes down what the provider answered once it can. Every
-other kind ends the read at once.
+taken again through the queue. A database that cannot answer is not a failed
+read: ``answer_kept`` tries the ending again, and the sweep takes over what
+it leaves. Every other kind ends the read at once.
 """
 
 from __future__ import annotations
@@ -193,8 +193,8 @@ async def answer_kept(
     """Run the write that records what the provider answered at
     ``answered_at``: the read, or the reason it ended. While the database
     cannot answer, the write is tried again, with nothing held between tries.
-    It stops once the lease a provider call renews has ended, because that
-    lease fences the write."""
+    The tries stop ``call_lease`` after the answer. The lease that fences the
+    write counts from the call's admission, so it can end first."""
     until = answered_at + call_lease()
     while True:
         try:
