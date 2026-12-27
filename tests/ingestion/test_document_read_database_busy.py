@@ -1,8 +1,8 @@
 """A database that cannot answer never fails a receipt, and an answer the
-provider gave is paid for once. The write that records the answer is tried
-again until the database takes it. A take the database stopped anywhere else
-settles nothing, and the sweep takes the read again. Nothing here reaches a
-provider or a database: both are scripted."""
+provider gave is paid for once. The write that follows the answer is tried
+again until the database takes it. A take the database stopped before the
+answer settles nothing, and the sweep takes the read again. Nothing here
+reaches a provider or a database: both are scripted."""
 
 from __future__ import annotations
 
@@ -118,19 +118,39 @@ async def test_an_answer_the_database_never_takes_fails_no_receipt(
 
 
 @pytest.mark.asyncio
-async def test_a_database_that_stops_after_the_save_costs_no_second_call(
+async def test_a_database_that_stops_after_the_save_saves_the_answer_once(
     rig: Rig,  # noqa: F811
+    pauses: list[float],
 ) -> None:
     provider = rig.answers(OK)
     connection = await rig.queued()
     leases = rig.service.hub.connections
     rig.monkeypatch.setattr(
-        leases, "renew", busy(leases.renew, 1, psycopg.OperationalError)
+        leases, "renew", busy(leases.renew, 2, psycopg.OperationalError)
     )
+
+    assert await rig.take() == "prepared"
+
+    assert rig.draft(connection).status == "review_ready"
+    assert provider.calls == rig.budget.charged == 1
+    assert rig.saves == 1 and pauses == [ANSWER_RETRY_SECONDS] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_saved_answer_the_take_cannot_finish_costs_no_second_call(
+    rig: Rig,  # noqa: F811
+    pauses: list[float],
+) -> None:
+    provider = rig.answers(OK)
+    connection = await rig.queued()
+    leases = rig.service.hub.connections
+    renews = leases.renew
+    rig.monkeypatch.setattr(leases, "renew", busy(renews, None, psycopg.OperationalError))
 
     assert await rig.take() == STOPPED
 
     assert rig.draft(connection).status == "preparing" and rig.leyendo(connection)
+    rig.monkeypatch.setattr(leases, "renew", renews)
     assert rig.jobs.sweep().redispatched == [connection]
     assert await rig.take() == "prepared"
     assert rig.draft(connection).status == "review_ready"
