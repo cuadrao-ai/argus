@@ -1854,7 +1854,7 @@ class DocumentsService:
             whatsapp_uploader,
         )
         from argus.domain.ingestion.documents.objects import source_path
-        from argus.domain.ingestion.documents.store_postgres import lock_sources
+        from argus.domain.ingestion.documents.store_postgres import lock_sources, named
 
         user, original = row.user_id, row.connection_id
         connection = self._connection(user, original, scope=PERSONAL)
@@ -1917,13 +1917,7 @@ class DocumentsService:
             # The SQL savepoint rolled back. Only remove unpublished copies while
             # still holding the custodian's object lock. Other receipts can share them.
             for path in new_paths:
-                referenced = db.execute(
-                    "select 1 from public.financial_document_extractions where source_path=%s"
-                    " or rebuilt_path=%s union all select 1 from argus_private.business_custody_objects"
-                    " where source_path=%s or destination_path=%s limit 1",
-                    (path,) * 4,
-                ).fetchone()
-                if not referenced:
+                if not named(db, path):
                     self.store.objects.remove(path)
             raise
         return result, draft

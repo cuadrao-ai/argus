@@ -94,6 +94,18 @@ def lock_source(connection, user_id: str, path: str) -> None:
     )
 
 
+def named(connection: Connection, path: str) -> bool:
+    """Whether a stored row names the object at ``path``. An erase leaves it."""
+
+    return connection.execute(
+        "select exists(select 1 from public.financial_document_extractions"
+        " where source_path=%s or rebuilt_path=%s)"
+        " or exists(select 1 from argus_private.business_custody_objects"
+        " where source_path=%s or destination_path=%s)",
+        (path,) * 4,
+    ).fetchone()[0]
+
+
 def reading_sql(alias: str = "d") -> str:
     """The reading of the ``financial_document_extractions`` row under
     ``alias``, in SQL: the one made with the other file while the file is
