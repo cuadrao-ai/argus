@@ -4,12 +4,15 @@ it. Before each pool borrow of the ending in turn another holder has every
 connection of the pool, and each borrow in turn commits while its answer is
 lost. The file then waits with its reason and its lease given up, as a read
 that nothing stopped leaves it. It never stays a file that is being read.
-An ending also borrows no more connections than its ceiling."""
+An ending also borrows no more connections than its ceiling, and a read whose
+commit does not land says its route once."""
 
 from __future__ import annotations
 
+import psycopg
 import pytest
 from argus.domain.ingestion.documents import failures
+from argus.domain.ingestion.documents.service import DocumentsService
 from argus.domain.ingestion.whatsapp.held import held_files
 from faker import Faker
 
@@ -104,3 +107,34 @@ async def test_a_held_file_ends_the_same_wherever_the_database_stops(
             if found := differences(left, clean):
                 wrong[stop] = found
     assert not wrong, f"{name}, of {whole.borrows} borrows, as (left, expected): {wrong}"
+
+
+@pytest.mark.asyncio
+async def test_a_held_read_whose_commit_does_not_land_says_its_route_once(
+    actions, users, monkeypatch: pytest.MonkeyPatch  # noqa: ANN001
+) -> None:
+    """The read routes the file, then the database stops before the commit.
+    The next try routes it again, and the take says the one route that is in."""
+    world, extractor = _rig(actions, users)
+    extractor.buyer_rnc = None
+    _second_business(world, monkeypatch)
+    monkeypatch.setattr(failures, "pause", no_wait)
+    await world.link(world.alice, ALICE_PHONE)
+    message_id = f"wamid.{fake.uuid4()}"
+    await _send(world, message_id, content=_file())
+    connection_id = world.record(message_id).connection_id
+    route, routed = DocumentsService._route_held, []
+
+    def route_then_stop(self, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        routed.append(route(self, *args, **kwargs))
+        if len(routed) == 1:
+            raise psycopg.OperationalError("the database cannot answer")
+        return routed[-1]
+
+    monkeypatch.setattr(DocumentsService, "_route_held", route_then_stop)
+    with heard() as lines:
+        answer = await read_receipt(world.documents, world.alice, connection_id)
+
+    assert (answer, routed) == ("prepared", [None, None]), (answer, routed)
+    assert said(lines, connection_id)["whatsapp_file_routed"] == 1, lines
+    assert _left(world, connection_id)["held file"] == ("held", "no_buyer_rnc")
