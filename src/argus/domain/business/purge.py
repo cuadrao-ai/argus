@@ -12,6 +12,7 @@ from argus.domain.account_deletion.auth_admin import AuthAdmin
 from argus.domain.business import lifecycle
 from argus.domain.business.custody_graph import PostgresBusinessCustodyGraph
 from argus.domain.ingestion.documents.objects import SourceObjects, owner_prefix
+from argus.domain.ingestion.documents.store_postgres import named
 from argus.domain.profile_images import ProfileImages, business
 
 
@@ -284,10 +285,7 @@ class PostgresBusinessPurge:
         for (path,) in paths:
             with self.connections.connection() as db:
                 self._live(db, run, claim)
-                shared = not path.endswith("/") and db.execute(
-                    "select exists(select 1 from public.financial_document_extractions where source_path=%s or rebuilt_path=%s) or exists(select 1 from argus_private.business_custody_objects where source_path=%s or destination_path=%s)",
-                    (path, path, path, path),
-                ).fetchone()[0]
+                shared = not path.endswith("/") and named(db, path)
             if not shared:
                 try:
                     if path.endswith("/"):

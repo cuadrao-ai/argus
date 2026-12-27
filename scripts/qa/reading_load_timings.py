@@ -67,6 +67,12 @@ rig = statements.rig
 __all__ = ["distant", "hosted_pools", "listos_rig", "people", "rig"]
 
 
+@pytest.fixture
+def storage_watch() -> None:
+    """A timing run is not watched: the watch of
+    ``tests/owner_lock_storage.py`` asks the database questions of its own."""
+
+
 PROVIDER_SECONDS = 5.0
 MAX_READS = 3
 RELOAD_EVERY_SECONDS = 2.0

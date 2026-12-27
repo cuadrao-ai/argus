@@ -814,6 +814,37 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   canonical Business bridge is keyed by the document's binding and checks the
   read hash that #2067 made stable. A retry writes into the same row and never
   adds a second one. Tests prove it in memory and on Postgres.
+- **A take's ending can be run again from any point.** A take ends in steps
+  that are each safe to repeat (`finish_read` and `finish_failure` in
+  `service.py`). A finished read saves the answer, hands a Business read over,
+  writes its outcome, stamps the record's readiness and gives the lease up. A
+  failed read writes its outcome. The outcome is one commit
+  (`DocumentStore.together`): the file's status with the success or the
+  failure on its connection, and for a held WhatsApp file its route or the
+  reason it waits for. When the ending follows a provider's answer and the
+  database gives no connection, loses one or stops a statement
+  (`database_down` in `failures.py`), `answer_kept` runs the ending again
+  every second (`ANSWER_RETRY_SECONDS`), with no connection held between
+  tries. A try finds its own outcome on the connection row
+  (`SourceConnection.ended_at`) and does only what follows it, so a commit
+  whose answer was lost is not a conflict. A file that another writer changed
+  is one: the take writes nothing over it and logs
+  `document_read_not_settled`. A take says each line, alert and report of its
+  ending once. The tries stop `call_lease` after the answer. The lease counts
+  from the call's admission, so it can end first. Every write names its lease
+  holder, so a try writes nothing once another take holds the lease. An ending
+  that follows no provider answer, such as a replay or a refused budget, runs
+  once. The sweep finishes what a take leaves, after the lease ends. A saved
+  answer replays with no call and no charge. An answer that was never saved is
+  read again once, paid, and a second loss ends as
+  `document_preparation_outcome_unknown`. After three takes that did not end,
+  the read ends as `document_preparation_interrupted`: a Business receipt goes
+  to Por resolver and a held file waits as `read_failed`. A take that the
+  database stopped settles nothing itself: its failure has the kind
+  `database`, and the breaker does not count it. If the database stays down
+  from the commit of the outcome to the end of the tries, the record has no
+  readiness stamp, which the approval analytics send as absent, and the lease
+  runs out by itself.
 - **Escalation, not blind retries.** A read that returns a wrong answer is not
   retried. The review checks catch it. When the automatic calls run out, the
   next step belongs to the person, as the web design says. A second model is out
@@ -1328,11 +1359,21 @@ staged state, so a landing that committed is never owed again and one that
 rolled back still is.
 
 The landing is `land` in `src/argus/domain/ingestion/whatsapp/landing.py`.
-Under the same locks as the assignment it
+It asks storage first and saves second, so no save of the Business waits for
+storage (#3095). `PostgresHeldFiles.owed` reads the landing with no lock.
+`_copy` then
 copies the bytes inside the bucket (`SourceObjects.copy`, or `exists` when the
-sender owns the Business), hands over a manual assignment's held charge, binds the read,
+sender owns the Business) with no lock and no connection held. Last,
+`PostgresHeldFiles.landing` takes the same locks as the assignment and reads
+the rows again, and one transaction hands over a manual assignment's held charge, binds the read,
 and places the saved reading through `_finish_read` (the one place a read
-becomes a Business record), all in one transaction. A file that was
+becomes a Business record). That transaction asks storage nothing. It trusts
+the copy only while the rows name the objects that `owed` read
+(`OwedLanding.same_objects`). Rows that name other objects leave the landing
+owed. A Business file that is not staged any more, because it was deleted or
+settled while its bytes were copied, gets nothing saved. Then
+`PostgresDocumentStore.drop_unnamed` erases each copied object that no row
+names, under the owner's stored-object lock. A file that was
 never read gets its first read queued instead. A crash or a deploy rolls the
 transaction back and the next pass lands the file once. A refusal (reading
 turned off, a lost grant) leaves the file in the Business unread with its
@@ -1344,9 +1385,11 @@ timer for it: its own start, each notification, and the existing sweep when it
 first meets a queued file with no bytes and no job. A pass lists the files
 that wait in one statement and tries each one once. Storage that refuses a
 file ends the pass's tries: the files after it stay owed and still count as
-found, so the pass holds no lock through a storage outage file after file.
-The copy stays under the owner's locks, because an erase of the owner's
-objects takes the same lock and could otherwise remove bytes the landing then
+found, so the pass does not ask a storage that is down file after file.
+The copy needs no lock. The staged row names the copy's path from the
+assignment on, and an erase removes only an object that no row names. The
+landing marks the bytes as there only under the owner's locks, while the
+staged row still stands. So no erase removes bytes that the landing then
 marks as there. Every pass runs on the
 sweep's task, in turn with the sweep (`LandingPasses` and `_rest` in
 `documents/jobs.py`), so a pass adds no thread and the worker pool stays at
@@ -1360,9 +1403,10 @@ or a lock is not there) stays owed, the next pass tries it again, and each
 try logs one line. Any other error fails the landing for good: in a second
 transaction the file is left saved and unread with the error's code, or
 `document_delivery_failed` when it names none, like a refused landing. No pass tries
-it again, and the same bytes can arrive again. The same transaction asks
-storage whether the owner's path holds the bytes and marks the source
-available when it does, so a retry or a download needs no new upload. Storage
+it again, and the same bytes can arrive again. The same transaction marks
+the source available when the owner's path holds the bytes, so a retry or a
+download needs no new upload. The landing asks storage that before the
+transaction, and only when the copy itself never answered. Storage
 that cannot answer leaves the landing owed. The sweep makes one pass and
 skips the files it found waiting without reading them. A pass that cannot list
 them leaves every staged file to the next sweep.
@@ -1388,8 +1432,9 @@ landing takes that lease inside its transaction and releases it before the
 commit. It creates no read job. The landing borrows the service's stores with
 `on_connection(db, recovers=False)`: no step of a landing recovers from a
 failed statement, so a borrow marks no savepoint. A landing of a read file
-makes 86 round trips, 37 of them inside `_finish_read`. A landing of an
-unread file makes 44.
+makes 85 round trips, 37 of them inside `_finish_read`. A landing of an
+unread file makes 43. The first of them is the read before the copy, with no
+lock. The others run under the owner locks.
 
 **The document worker owns everything after the save.** The read itself runs
 in `python -m workflows.document_worker`, like every other read. The same
@@ -1563,8 +1608,13 @@ on another server connection.
   the authority its request proved. Outside a request, or under a grant with
   an end time, it proves the authority inside the snapshot with no row lock,
   and the end time again when it ends. A `reading` on a transaction lent by a
-  write is part of that write. The document worker holds the lock only in
-  short transactions, never while it waits on the provider or storage.
+  write is part of that write. A save holds the lock for its statements
+  only. Nothing calls the reading provider while it holds a connection, and
+  the landing of a WhatsApp file asks storage before it locks. The older
+  WhatsApp paths that still ask storage inside their transaction are named in
+  `tests/owner_lock_storage.py`, each with its reason. A real-Postgres test
+  that reaches any other function holding this lock, or an owner's
+  stored-object lock, across a storage call fails.
   `tests/test_business_owner_lock_postgres.py` proves these, and
   `tests/test_owner_lock_takers.py` names every function that takes the lock.
 - **One read per fact.** A GET keeps each Business fact it reads until it

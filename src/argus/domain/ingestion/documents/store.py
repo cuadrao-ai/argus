@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -15,6 +16,7 @@ from argus.domain.ingestion.connections import (
     DEFAULT_LEASE,
     LIVE,
     ConnectionNotFound,
+    ConnectionRepository,
     InMemoryConnectionRepository,
 )
 from argus.domain.ingestion.documents.config import call_lease
@@ -66,6 +68,13 @@ def keep_named_type(stored: str | None, named: str | None) -> None:
 
 
 class DocumentStore(Protocol):
+    #: The connection rows, read and written where this store reads and writes.
+    connections: ConnectionRepository
+
+    def together(self) -> AbstractContextManager[DocumentStore]:
+        """One commit for every write on the store this yields, or none of them."""
+        ...
+
     def get(self, *, user_id: str, connection_id: str) -> ExtractionBatch | None:
         """The file's reading: the one made with the other file while a
         ``PairRead`` stands, its own otherwise."""
@@ -218,6 +227,21 @@ class InMemoryDocumentStore:
         self.pairs: dict[tuple[str, str], PairRead] = {}
         self._pair_rows: dict[tuple[str, str], tuple[str, str]] = {}
         self._lock = threading.RLock()
+        #: Every table ``together`` puts back when a write inside it fails.
+        self.tables: list[dict] = [connections._rows]
+        self.tables += [table for table in vars(self).values() if isinstance(table, dict)]
+
+    @contextmanager
+    def together(self) -> Iterator[InMemoryDocumentStore]:
+        with self.connections._lock, self._lock:
+            kept = [dict(table) for table in self.tables]
+            try:
+                yield self
+            except BaseException:
+                for table, rows in zip(self.tables, kept, strict=True):
+                    table.clear()
+                    table.update(rows)
+                raise
 
     def _live(
         self,

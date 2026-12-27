@@ -1841,6 +1841,11 @@ Personal uploads with `financial_source_connections.owner_space_id` null:
   state, so no second mark exists. No time limit ends it: the worker tries an
   owed landing again on each pass until it commits. The worker finds staged
   files through `financial_document_extractions_pending_idx`.
+  The staged row names the owner's object paths before the bytes are there.
+  The landing copies the bytes to those paths before its transaction and
+  marks them available inside it. When the staged file went meanwhile, the
+  landing erases each copied object that no row names
+  (`PostgresDocumentStore.drop_unnamed`).
   Every read of this table names its columns (`_COLUMNS` in `held.py`). A
   migration can add a column before the code that uses it is deployed.
 - `whatsapp_held_read_usage`: primary key `(user_id, day)`, with nonnegative

@@ -8,7 +8,7 @@ serialize shared object writes with last-reference deletion.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from typing import NamedTuple
@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from argus.domain.document_geometry import ReceiptDocumentCrop
 from argus.domain.ingestion.connections import DEFAULT_LEASE
+from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.ingestion.documents.config import call_lease
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
@@ -41,6 +42,7 @@ from argus.domain.ingestion.documents.store import (
     download_source,
     keep_named_type,
 )
+from argus.domain.postgres_connection import BorrowedConnection
 
 _LIVE_DOCUMENTS = (
     "public.financial_document_extractions d "
@@ -94,6 +96,18 @@ def lock_source(connection, user_id: str, path: str) -> None:
     )
 
 
+def named(connection: Connection, path: str) -> bool:
+    """Whether a stored row names the object at ``path``. An erase leaves it."""
+
+    return connection.execute(
+        "select exists(select 1 from public.financial_document_extractions"
+        " where source_path=%s or rebuilt_path=%s)"
+        " or exists(select 1 from argus_private.business_custody_objects"
+        " where source_path=%s or destination_path=%s)",
+        (path,) * 4,
+    ).fetchone()[0]
+
+
 def reading_sql(alias: str = "d") -> str:
     """The reading of the ``financial_document_extractions`` row under
     ``alias``, in SQL: the one made with the other file while the file is
@@ -109,6 +123,20 @@ class PostgresDocumentStore:
     def __init__(self, pool: ConnectionPool, objects: SourceObjects) -> None:
         self._pool = pool
         self.objects = objects
+
+    @property
+    def connections(self) -> PostgresConnectionRepository:
+        return PostgresConnectionRepository(self._pool)
+
+    @contextmanager
+    def together(self) -> Iterator[PostgresDocumentStore]:
+        """One transaction on one connection. A store that a caller's
+        transaction already lends its connection to is that unit itself."""
+        if not isinstance(self._pool, ConnectionPool):
+            yield self
+            return
+        with self._pool.connection() as db, db.transaction():
+            yield PostgresDocumentStore(BorrowedConnection(db), self.objects)
 
     def _read(self, user_id: str, connection_id: str, *columns: str) -> tuple | None:
         from psycopg import sql
@@ -566,6 +594,13 @@ class PostgresDocumentStore:
     def forget(self, *, user_id: str, connection_id: str) -> None:
         with self._locked(user_id) as connection:
             self._forget(connection, user_id, connection_id)
+
+    def drop_unnamed(self, *, user_id: str, paths: Iterable[str]) -> None:
+        """Erase each of the owner's objects that no stored row names."""
+        with self._locked(user_id) as connection:
+            for path in paths:
+                if not named(connection, path):
+                    self.objects.remove(path)
 
     def _forget(self, connection, user_id: str, connection_id: str) -> None:
         # The row remains until erasure succeeds, so retry has the same paths.

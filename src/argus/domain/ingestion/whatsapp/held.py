@@ -65,7 +65,7 @@ class HeldFile:
 
 @dataclass(frozen=True)
 class HeldSource:
-    """A held file's Personal copy, as its rows say under the assignment locks."""
+    """A held file's Personal copy, as its rows say."""
 
     lease_until: datetime | None
     draft: DocumentDraft
@@ -98,6 +98,20 @@ OWED = (
     " and b.status<>'disconnected'"
     f" where t.connection_id=h.assigned_connection_id and {STAGED})"
 )
+#: One landing a sender is owed for one Business file: the held file, its
+#: Personal copy, and the staged Business file's owner and object paths.
+_OWED_LANDING = (
+    f"select {_H},{_SOURCE},(select b.user_id::text from"
+    " public.financial_source_connections b"
+    " where b.id=h.assigned_connection_id) as business_owner,"
+    "s.source_path as sealed_path,s.rebuilt_path as rebuilt_copy_path"
+    f" from public.whatsapp_held_files h{_PERSONAL}"
+    " join public.financial_document_extractions s"
+    " on s.connection_id=h.assigned_connection_id"
+    " where h.user_id=%s and h.assigned_connection_id=%s"
+    f" and h.state='assigned' and {OWED}"
+    " order by h.settled_at,h.id limit 1"
+)
 
 
 def _source(row: dict[str, Any]) -> HeldSource | None:
@@ -110,6 +124,46 @@ def _source(row: dict[str, Any]) -> HeldSource | None:
             if field.name != "draft"
         },
         draft=DocumentDraft.model_validate(row["draft"]),
+    )
+
+
+@dataclass(frozen=True)
+class OwedLanding:
+    """One landing as its rows say: the held file, its Personal copy, and the
+    Business file the assignment staged, with its owner and the object paths
+    that row names."""
+
+    file: HeldFile
+    source: HeldSource | None
+    owner: str
+    sealed_path: str
+    rebuilt_path: str | None
+
+    def same_objects(self, later: OwedLanding) -> bool:
+        """Whether the rows name the same objects for ``later``, so what
+        storage answered for this landing is true for that one too."""
+        return self._objects == later._objects
+
+    @property
+    def _objects(self) -> tuple[object, ...]:
+        held = self.source
+        return (
+            self.owner,
+            self.sealed_path,
+            self.rebuilt_path,
+            held and (held.source_path, held.rebuilt_path),
+        )
+
+
+def _owed(row: dict[str, Any] | None) -> OwedLanding | None:
+    if row is None:
+        return None
+    return OwedLanding(
+        _row(row),
+        _source(row),
+        row["business_owner"],
+        row["sealed_path"],
+        row["rebuilt_copy_path"],
     )
 
 
@@ -547,34 +601,32 @@ class PostgresHeldFiles:
             ).fetchone()
         return found[0] if found else None
 
+    def owed(self, user_id: str, connection_id: str) -> OwedLanding | None:
+        """One owed landing, read with no lock. None when nothing is owed."""
+        with _lent(self.pool) as db:
+            cursor = db.cursor(row_factory=dict_row)
+            cursor.execute(_OWED_LANDING, (user_id, connection_id))
+            return _owed(cursor.fetchone())
+
     @contextmanager
-    def landing(
-        self, user_id: str, connection_id: str
-    ) -> Iterator[tuple[Any, HeldFile | None, HeldSource | None, str | None]]:
-        """One owed landing under the assignment locks, with the owner of the
-        Business file. No file when nothing is owed. The transaction's start,
-        the locks and the read cost one round trip."""
+    def landing(self, owed: OwedLanding) -> Iterator[tuple[Any, OwedLanding | None]]:
+        """That landing again, under the assignment locks and the locks of the
+        Business file's owner. None when nothing is owed any more. The
+        transaction's start, the locks and the read cost one round trip."""
+        user_id = owed.file.user_id
         with _lent(self.pool) as db:
             cursor = db.cursor(row_factory=dict_row)
             with db.pipeline():
                 Cursor(db).execute("begin")
                 lock_owner(db, user_id)
                 lock_sources(db, user_id)
+                lock_owner(db, owed.owner)
+                lock_sources(db, owed.owner)
                 cursor.execute(
-                    f"select {_H},{_SOURCE},(select b.user_id::text from"
-                    " public.financial_source_connections b"
-                    " where b.id=h.assigned_connection_id) as business_owner"
-                    f" from public.whatsapp_held_files h{_PERSONAL}"
-                    " where h.user_id=%s and h.assigned_connection_id=%s"
-                    f" and h.state='assigned' and {OWED}"
-                    " order by h.settled_at,h.id limit 1 for update of h",
-                    (user_id, connection_id),
+                    _OWED_LANDING + " for update of h",
+                    (user_id, owed.file.assigned_connection_id),
                 )
-            found = cursor.fetchone()
-            if found is None:
-                yield db, None, None, None
-            else:
-                yield db, _row(found), _source(found), found["business_owner"]
+            yield db, _owed(cursor.fetchone())
             db.commit()
 
     def settle(
@@ -687,7 +739,8 @@ class InMemoryHeldFiles:
     def __init__(self, store: InMemoryDocumentStore) -> None:
         self.store = store
         self.rows: dict[str, HeldFile] = {}
-        self._lock = threading.RLock()
+        store.tables.append(self.rows)
+        self._lock = store.connections._lock
         self._budget: InMemoryHeldReadBudget | None = None
 
     def hold(
@@ -870,23 +923,25 @@ def finish_failed_write(
     draft: DocumentDraft,
     now: datetime,
     write: Callable[[DocumentStore], bool],
+    reason: Reason = "read_failed",
 ) -> bool:
-    """A terminal queue write must not leave a private file pending."""
+    """A terminal queue write must not leave a private file pending: the
+    write and the held file's ``reason`` are one commit."""
     if not is_held(draft):
         return write(store)
     files = held_files(store)
     if isinstance(files, InMemoryHeldFiles):
-        with files._lock:
+        with store.together():
             if not write(store):
                 return False
-            files.finish(user_id, draft.connection_id, "read_failed", now)
+            files.finish(user_id, draft.connection_id, reason, now)
             return True
     with files.pool.connection() as db, db.transaction():
         lock_owner(db, user_id)
         lock_sources(db, user_id)
         if not write(PostgresDocumentStore(BoundPool(db), store.objects)):
             return False
-        files.set_reason(db, user_id, draft.connection_id, "read_failed", now)
+        files.set_reason(db, user_id, draft.connection_id, reason, now)
         return True
 
 
