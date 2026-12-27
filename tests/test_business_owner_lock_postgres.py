@@ -67,16 +67,18 @@ def _waiting_for_owner_lock(owner_id: str) -> int:
 
 
 @contextmanager
-def owner_lock_held(owner_id: str) -> Iterator[Callable[[], int]]:
-    """Another session holds the owner lock alone, as a write in flight does,
-    until the block ends. Yields how many transactions wait for it now."""
+def owner_lock_held(owner_id: str, *, shared_by_a_read: bool = False) -> Iterator[Callable[[], int]]:
+    """Another session holds the owner lock until the block ends: alone, as a
+    write in flight does, or shared, as a read of the build before this rule
+    did. Yields how many transactions wait for it now."""
 
     key = (f"financial_import:{owner_id}",)
+    lock = "pg_advisory_xact_lock_shared" if shared_by_a_read else "pg_advisory_xact_lock"
     with (
         Connection.connect(shared.DSN) as holder,
         Connection.connect(shared.DSN, autocommit=True) as watcher,
     ):
-        holder.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", key)
+        holder.execute(f"select {lock}(hashtextextended(%s, 0))", key)
         yield lambda: watcher.execute(_WAITING, key).fetchone()[0]
 
 
@@ -259,6 +261,28 @@ def test_a_read_that_proves_its_own_authority_stops_when_the_grant_does(
     with pytest.raises(ActionError, match="business_record_not_found"):
         with reading(service.authority, context):
             sleep(1.2)
+
+
+def test_a_read_of_the_build_before_holds_back_a_write_and_no_read(actions) -> None:  # noqa: ANN001
+    """While a deploy runs both builds, the older one still shares the lock in
+    its reads. A write waits for such a read, as it always did. A read does not."""
+
+    service, context, _ = actions
+    order: list[str] = []
+
+    def write() -> None:
+        with transaction(service.authority, context, "prepare"):
+            order.append("write")
+
+    with owner_lock_held(context.owner_id, shared_by_a_read=True) as waiting:
+        read = service.record_context(context)
+        assert str(read.space_id) == str(context.actor.space_id)
+        writer = _started(write)
+        _until(lambda: waiting() == 1, "the write did not wait for the older read")
+        sleep(SETTLE_SECONDS)
+        assert order == []
+    _joined(writer)
+    assert order == ["write"]
 
 
 def test_a_write_waits_for_a_write_in_flight(actions) -> None:  # noqa: ANN001
