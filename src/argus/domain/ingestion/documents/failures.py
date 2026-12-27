@@ -82,10 +82,10 @@ READ_DEADLINE_PASSED = "document_read_deadline_passed"
 CONFIG_ALERT = "document_read_config_alert"
 _CONFIG_CODES = frozenset({"missing_vision_model", "missing_api_key", "missing_model"})
 _TRANSIENT_STATUS = frozenset({408, 429})
+_CONFIG_STATUS = frozenset({401, 403})
 _Written = TypeVar("_Written")
 # The wait between two tries. Tests run it on their own clock.
 pause = asyncio.sleep
-_CONFIG_STATUS = frozenset({401, 403})
 
 
 @dataclass(frozen=True)
