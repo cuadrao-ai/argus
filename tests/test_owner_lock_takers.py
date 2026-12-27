@@ -12,6 +12,8 @@ import pytest
 from argus.domain.business import transactions
 from argus.domain.ingestion.reconcile.store_postgres import PostgresImportStore
 
+from tests import owner_lock_storage
+
 ROOT = Path(__file__).parents[1]
 OWNER = "argus.domain.business.transactions"
 KEY = "financial_import:"
@@ -165,3 +167,89 @@ def test_nobody_shares_the_owner_lock() -> None:
         "connection",
         "owner_id",
     ]
+
+
+def _provider_calls() -> list[tuple[str, list[ast.AST]]]:
+    """Each call of an extractor's ``extract``: its file, and every node the
+    call sits in, innermost last."""
+
+    found = []
+    for folder in ("src/argus", "workflows"):
+        for path in sorted((ROOT / folder).rglob("*.py")):
+            text = path.read_text()
+            if ".extract(" not in text:
+                continue
+            name = path.relative_to(ROOT).as_posix()
+            found.extend((name, around) for around in _around_extract(ast.parse(text), []))
+    return found
+
+
+def _around_extract(node: ast.AST, around: list[ast.AST]) -> list[list[ast.AST]]:
+    here = (
+        [around]
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "extract"
+        and isinstance(node.func.value, ast.Attribute)
+        and node.func.value.attr == "extractor"
+        else []
+    )
+    for child in ast.iter_child_nodes(node):
+        here.extend(_around_extract(child, [*around, node]))
+    return here
+
+
+def test_the_provider_is_called_where_nothing_can_be_held() -> None:
+    """One take calls the provider, from the event loop and in no ``with``
+    block: no connection, and so no lock, is open across the call."""
+
+    [(name, around)] = _provider_calls()
+    assert name == "src/argus/domain/ingestion/documents/service.py"
+    functions = [
+        node for node in around if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+    assert isinstance(functions[-1], ast.AsyncFunctionDef), functions[-1].name
+    held = [node for node in around if isinstance(node, (ast.With, ast.AsyncWith))]
+    assert not held, [ast.unparse(node.items[0]) for node in held]
+
+
+def test_a_provider_call_under_an_open_connection_is_seen() -> None:
+    source = (
+        "async def f(self):\n"
+        "    with self.pool.connection():\n"
+        "        await self.extractor.extract()"
+    )
+    [around] = _around_extract(ast.parse(source), [])
+    assert [type(node) for node in around if isinstance(node, ast.With)] == [ast.With]
+
+
+def test_every_class_that_reaches_storage_is_watched() -> None:
+    """A store is a class named ``...Objects`` that is no protocol."""
+
+    stores = {
+        node.name
+        for path in sorted((ROOT / "src/argus").rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.ClassDef)
+        and node.name.endswith("Objects")
+        and "Protocol" not in [ast.unparse(base) for base in node.bases]
+    }
+    assert stores == {store.__name__ for store in owner_lock_storage.STORES}
+
+
+def test_a_function_that_holds_a_lock_across_storage_is_one_the_code_has() -> None:
+    """A name in the table that no function carries protects nothing."""
+
+    named = set(owner_lock_storage.HOLDERS)
+    functions: set[str] = set()
+    for name in {place.split("::")[0] for place in named}:
+        _functions(ast.parse((ROOT / name).read_text()), [], name, functions)
+    assert named <= functions
+
+
+def _functions(node: ast.AST, inside: list[str], name: str, found: set[str]) -> None:
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        inside = [*inside, node.name]
+        found.add(f"{name}::{'.'.join(inside)}")
+    for child in ast.iter_child_nodes(node):
+        _functions(child, inside, name, found)
