@@ -62,6 +62,7 @@ def checked(monkeypatch):
     tx = SimpleNamespace(
         authorization=SimpleNamespace(provenance=actor),
         connection=object(),
+        read_only=False,
         context=SimpleNamespace(actor=SimpleNamespace(space_id=binding.space_id)),
         # The read asks the Business for its RNC; this Business has none.
         rows=Mock(return_value=[{"business_rnc": None}]),

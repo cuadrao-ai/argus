@@ -730,9 +730,13 @@ def _relations(rows: list[dict]) -> dict[str, EmailRelation]:
 
 
 def email_connection_standing(
-    connection: Connection, space_id: str, connection_id: str
+    connection: Connection, space_id: str, connection_id: str, *, hold: bool
 ) -> str | None:
-    return email_connection_standings(connection, space_id, [connection_id])[connection_id]
+    """``hold`` is ``email_connection_standings``'s."""
+
+    return email_connection_standings(
+        connection, space_id, [connection_id], hold=hold
+    )[connection_id]
 
 
 def email_connection_standings(

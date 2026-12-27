@@ -245,22 +245,21 @@ def test_a_read_cannot_write_or_lock_a_row(actions, proof: str, refused: str) ->
 def test_a_read_that_proves_its_own_authority_stops_when_the_grant_does(
     actions, proof: str  # noqa: ANN001
 ) -> None:
-    """A revoke lands without waiting for an open read, and the next read is
-    refused. A read whose grant ended while it was open gives no answer."""
+    """A read whose grant ended while it was open gives no answer. A revoke
+    lands without waiting for an open read, and the next read is refused."""
 
     service, context, grant = actions
+    _set_grant(service, grant, "expires_at=clock_timestamp() + interval '1 second'")
+    with pytest.raises(ActionError, match="business_record_not_found"):
+        with reading(service.authority, context):
+            sleep(1.2)
+    _set_grant(service, grant, "expires_at=null")
     with _proved(service, context, grant, proof):
         with reading(service.authority, context):
             _set_grant(service, grant, "revoked_at=clock_timestamp()")
         with pytest.raises(ActionError, match="business_record_not_found"):
             with reading(service.authority, context):
                 pytest.fail("a read opened under a revoked grant")
-    _set_grant(
-        service, grant, "revoked_at=null, expires_at=clock_timestamp() + interval '1 second'"
-    )
-    with pytest.raises(ActionError, match="business_record_not_found"):
-        with reading(service.authority, context):
-            sleep(1.2)
 
 
 def test_a_read_of_the_build_before_holds_back_a_write_and_no_read(actions) -> None:  # noqa: ANN001

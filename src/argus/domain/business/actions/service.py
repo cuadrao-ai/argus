@@ -910,7 +910,10 @@ class BusinessActions:
     @staticmethod
     def _require_email_read(tx: ActionTransaction, connection_id: UUID) -> None:
         standing = email_connection_standing(
-            tx.connection, str(tx.context.actor.space_id), str(connection_id)
+            tx.connection,
+            str(tx.context.actor.space_id),
+            str(connection_id),
+            hold=not tx.read_only,
         )
         if refusal := sender_policy.sender_refusal(standing):
             raise ActionError("permission_denied", refusal)
