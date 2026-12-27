@@ -75,14 +75,15 @@ STEPS = {
     "assignable": "assign: start, sender locks, held file, then the sender's proof",
     "claim": "assign: Business owner locks and the Business file's connection",
     "assign_messages": "assign: Business file, upload ledger, held rows and wake",
-    "landing": "land: transaction, sender locks, held file",
-    "_copy": "land: copy the bytes",
+    "owed": "land: the owed file, read with no lock",
+    "_copy": "land: copy the bytes, with no lock",
+    "landing": "land: transaction, locks of the sender and the owner, held file",
     "_settle_held_charge": "land: read counter",
     "bind_preparation": "land: bind the read",
     "record_dispatch_preparation": "land: queue the first read",
     "_finish_read": "land: build the record",
     "_place": "land: lease and saved reading",
-    "_land": "land: Business owner locks and file",
+    "_land": "land: the Business file",
 }
 OTHER = "outside the steps"
 

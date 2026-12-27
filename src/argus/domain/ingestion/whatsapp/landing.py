@@ -4,20 +4,21 @@
 the sender's proof. It writes the held rows to ``assigned`` and a Business file
 whose bytes are not there yet, so the file shows as being read, and it tells
 the documents worker in the same commit. ``land`` runs in the worker. It copies
-the bytes inside the bucket, then places the reading the file already has, or
-queues the file's first read. The Business file as ``assign`` staged it is the
-only mark that a landing is owed (``held.OWED``): the landing's commit ends
-it, so a crash or a deploy resumes the landing and nothing lands twice. Only
-bytes that are gone end one as unavailable. A landing that fails for good
-leaves the file saved and unread, its source available while the owner's copy
-is there.
+the bytes inside the bucket with no lock and no connection held. Then one
+transaction, which asks storage nothing, places the reading the file already
+has, or queues the file's first read. The Business file as ``assign`` staged
+it is the only mark that a landing is owed (``held.OWED``): the landing's
+commit ends it, so a crash or a deploy resumes the landing and nothing lands
+twice. Only bytes that are gone end one as unavailable. A landing that fails
+for good leaves the file saved and unread, its source available while the
+owner's copy is there. A copy whose Business file went meanwhile is erased.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import psycopg
 from loguru import logger
@@ -28,8 +29,8 @@ from argus.domain.ingestion.connections import ConnectionNotFound, SourceConnect
 from argus.domain.ingestion.documents.failures import classify, repeats
 from argus.domain.ingestion.documents.models import DocumentDraft
 from argus.domain.ingestion.documents.objects import (
+    SourceObjects,
     SourceStorageUnavailable,
-    source_path,
 )
 from argus.domain.ingestion.documents.store_postgres import (
     PostgresDocumentStore,
@@ -37,7 +38,12 @@ from argus.domain.ingestion.documents.store_postgres import (
     lock_sources,
 )
 from argus.domain.ingestion.documents.wake import CHANNEL
-from argus.domain.ingestion.whatsapp.held import HeldFile, HeldSource, PostgresHeldFiles
+from argus.domain.ingestion.whatsapp.held import (
+    HeldFile,
+    HeldSource,
+    OwedLanding,
+    PostgresHeldFiles,
+)
 from argus.domain.owner_scope import PERSONAL, BusinessSpace
 from argus.observability.envelope import capture_exception
 
@@ -192,24 +198,35 @@ def _attempt(
     service: DocumentsService, user_id: str, connection_id: str
 ) -> Exception | None:
     """Land one assigned file, or settle it when its landing failed for good.
-    The error that leaves the landing owed, if one did."""
+    Storage answers first, with no lock and no connection held. Then one
+    transaction saves, and asks storage nothing. The error that leaves the
+    landing owed, if one did."""
     assert isinstance(service.store, PostgresDocumentStore)
     files = PostgresHeldFiles(service.store)
     try:
-        with files.landing(user_id, connection_id) as (db, row, held, owner):
-            if row is not None:
-                # A landing recovers only inside the savepoints it marks itself.
-                _land(service.on_connection(db, recovers=False), db, row, held, owner)
+        owed = files.owed(user_id, connection_id)
+    except Exception as error:
+        if not _waits(error):
+            raise
+        return _waiting(error, connection_id)
+    if owed is None:
+        return None
+    copy = None
+    try:
+        copy = _copy(service.store.objects, owed)
+        staged = _land(service, files, owed, copy)
     except Exception as error:
         if _waits(error):
             return _waiting(error, connection_id)
         _failed(error, connection_id)
         try:
-            _give_up(service, files, user_id, connection_id, error)
+            staged = _give_up(service, files, owed, copy, error)
         except Exception as settling:
             if not _waits(settling):
                 raise
             return _waiting(settling, connection_id)
+    if not staged:
+        _drop(service.store, owed, connection_id)
     return None
 
 
@@ -238,52 +255,53 @@ def _failed(error: Exception, connection_id: str) -> None:
     )
 
 
-def _give_up(
-    service: DocumentsService,
-    files: PostgresHeldFiles,
-    user_id: str,
-    connection_id: str,
-    error: Exception,
-) -> None:
-    """The Business file waits saved and unread with the failure's code, as a
-    refused landing does, so no pass tries it again. Storage or the database
-    that cannot answer raises, and the landing stays owed."""
-    code = getattr(error, "code", None)
-    with files.landing(user_id, connection_id) as (db, row, _, owner):
-        if row is None:
-            return
-        scoped = service.on_connection(db, recovers=False)
-        staged = _staged(scoped, db, row, owner)
-        if staged is not None:
-            draft = staged[1]
-            scoped._update(
-                owner,
-                draft,
-                status="saved",
-                consent=False,
-                error_code=code if isinstance(code, str) else LANDING_FAILED,
-                source_available=_kept(scoped, owner, draft),
-            )
+class _OwnerCopy(NamedTuple):
+    """What storage answered for one landing, before any lock."""
+
+    #: The sealed copy is at the path the Business file names.
+    sealed: bool
+    #: The rebuilt copy the Business file names could not be put there.
+    rebuilt_lost: bool
 
 
-def _kept(scoped: DocumentsService, owner: str, draft: DocumentDraft) -> bool:
-    """Whether the owner's sealed copy is where the store reads the source."""
-    return scoped.store.objects.exists(source_path(user_id=owner, sha256=draft.sha256))
+def _copy(objects: SourceObjects, owed: OwedLanding) -> _OwnerCopy:
+    """Put the file's bytes under the Business owner inside the bucket. A
+    sealed copy that is not there means the original is gone, from the held
+    copy and from the owner's path. A rebuilt copy that is not there, because
+    it is being written or was lost, leaves the Business file as one never
+    rebuilt, and is built when needed."""
+    held = owed.source
+
+    def there(path: str | None, destination: str) -> bool:
+        if path is None or path == destination:
+            return objects.exists(destination)
+        return objects.copy(path, destination) != "missing"
+
+    if not there(held.source_path if held else None, owed.sealed_path):
+        return _OwnerCopy(False, False)
+    rebuilt = held.rebuilt_path if held else None
+    return _OwnerCopy(
+        True,
+        bool(rebuilt and owed.rebuilt_path and not there(rebuilt, owed.rebuilt_path)),
+    )
 
 
 def _staged(
-    scoped: DocumentsService, db: Any, row: HeldFile, owner: str
+    scoped: DocumentsService, owed: OwedLanding, fresh: OwedLanding | None
 ) -> tuple[SourceConnection, DocumentDraft] | None:
-    """The Business file as the assignment staged it, under the owner's locks.
-    None once it was deleted or settled."""
+    """The Business file as the assignment staged it, read under the locks.
+    None once it was deleted or settled. Storage answered for the objects the
+    rows named then: a file whose rows name other objects now waits."""
     from argus.domain.ingestion.documents.service import DocumentServiceError
 
-    target, space = row.assigned_connection_id, row.assigned_space_id
+    if fresh is None:
+        return None
+    if not owed.same_objects(fresh):
+        raise DocumentServiceError("document_busy", retryable=True)
+    target, space = fresh.file.assigned_connection_id, fresh.file.assigned_space_id
     assert target is not None and space is not None
-    lock_owner(db, owner)
-    lock_sources(db, owner)
     try:
-        connection = scoped._connection(owner, target, scope=BusinessSpace(space))
+        connection = scoped._connection(fresh.owner, target, scope=BusinessSpace(space))
         draft = scoped._stored_draft(connection)
     except ConnectionNotFound:
         return None
@@ -299,79 +317,117 @@ def _staged(
 
 
 def _land(
-    scoped: DocumentsService, db: Any, row: HeldFile, held: HeldSource | None, owner: str
-) -> None:
+    service: DocumentsService,
+    files: PostgresHeldFiles,
+    owed: OwedLanding,
+    copy: _OwnerCopy,
+) -> bool:
+    """Save the landing. False when the Business file is not staged any more."""
     from argus.domain.ingestion.documents.service import DocumentServiceError
 
-    staged = _staged(scoped, db, row, owner)
-    if staged is None:
-        return
-    connection, draft = staged
-    target = connection.id
-    if held is None or not _copy(scoped, db, owner, target, held):
-        if _kept(scoped, owner, draft):
+    with files.landing(owed) as (db, fresh):
+        # A landing recovers only inside the savepoints it marks itself.
+        scoped = service.on_connection(db, recovers=False)
+        staged = _staged(scoped, owed, fresh)
+        if staged is None:
+            return False
+        assert fresh is not None
+        connection, draft = staged
+        held, owner, target = fresh.source, fresh.owner, connection.id
+        if held is None or not copy.sealed:
+            if copy.sealed:
+                scoped._update(
+                    owner,
+                    draft,
+                    status="saved",
+                    consent=False,
+                    error_code=LANDING_FAILED,
+                    source_available=True,
+                )
+            else:
+                scoped._update(
+                    owner,
+                    draft,
+                    status="needs_attention",
+                    consent=False,
+                    error_code="document_source_unavailable",
+                )
+            return True
+        if copy.rebuilt_lost:
+            db.execute(
+                "update public.financial_document_extractions set rebuilt_bucket=null,"
+                "rebuilt_path=null,rebuilt_media_type=null,rebuilt_size_bytes=null,"
+                "rebuilt_sha256=null where user_id=%s and connection_id=%s",
+                (owner, target),
+            )
+        draft = scoped._update(owner, draft, source_available=True)
+        try:
+            with db.transaction():
+                _place(scoped, db, fresh.file, held, connection, draft)
+        except (ActionError, DocumentServiceError) as error:
+            if getattr(error, "retryable", False):
+                raise
+            withdrawn = error.code == "document_reading_not_allowed"
+            logger.warning(
+                "whatsapp_landing_refused connection_id={} code={}", target, error.code
+            )
             scoped._update(
                 owner,
                 draft,
                 status="saved",
                 consent=False,
-                error_code=LANDING_FAILED,
-                source_available=True,
+                error_code=None if withdrawn else error.code,
             )
-        else:
-            scoped._update(
-                owner,
-                draft,
-                status="needs_attention",
-                consent=False,
-                error_code="document_source_unavailable",
-            )
-        return
-    draft = scoped._update(owner, draft, source_available=True)
-    try:
-        with db.transaction():
-            _place(scoped, db, row, held, connection, draft)
-    except (ActionError, DocumentServiceError) as error:
-        if getattr(error, "retryable", False):
-            raise
-        withdrawn = error.code == "document_reading_not_allowed"
-        logger.warning(
-            "whatsapp_landing_refused connection_id={} code={}", target, error.code
-        )
+        return True
+
+
+def _give_up(
+    service: DocumentsService,
+    files: PostgresHeldFiles,
+    owed: OwedLanding,
+    copy: _OwnerCopy | None,
+    error: Exception,
+) -> bool:
+    """The Business file waits saved and unread with the failure's code, as a
+    refused landing does, so no pass tries it again. False when it is not
+    staged any more. Storage or the database that cannot answer raises, and
+    the landing stays owed."""
+    code = getattr(error, "code", None)
+    if copy is None:
+        # The copy itself failed: whether the owner's path holds the bytes.
+        copy = _OwnerCopy(service.store.objects.exists(owed.sealed_path), False)
+    with files.landing(owed) as (db, fresh):
+        scoped = service.on_connection(db, recovers=False)
+        staged = _staged(scoped, owed, fresh)
+        if staged is None:
+            return False
         scoped._update(
-            owner,
-            draft,
+            owed.owner,
+            staged[1],
             status="saved",
             consent=False,
-            error_code=None if withdrawn else error.code,
+            error_code=code if isinstance(code, str) else LANDING_FAILED,
+            source_available=copy.sealed,
         )
+        return True
 
 
-def _copy(
-    scoped: DocumentsService, db: Any, owner: str, target: str, held: HeldSource
-) -> bool:
-    """Put the file's bytes under the Business owner inside the bucket.
-    False: the original is gone, from the held copy and from the owner's path.
-    A rebuilt copy that is not there, because it is being written or was lost,
-    leaves the Business file as one never rebuilt, and is built when needed."""
-    objects, sha256 = scoped.store.objects, held.draft.sha256
-
-    def moved(path: str | None, kind: str) -> bool:
-        destination = source_path(user_id=owner, sha256=sha256, kind=kind)
-        if path is None or path == destination:
-            return objects.exists(destination)
-        return objects.copy(path, destination) != "missing"
-
-    if not moved(held.source_path, "sealed"):
-        return False
-    if held.rebuilt_path and not moved(held.rebuilt_path, "rebuilt"):
-        db.execute(
-            "update public.financial_document_extractions set rebuilt_bucket=null,"
-            "rebuilt_path=null,rebuilt_media_type=null,rebuilt_size_bytes=null,"
-            "rebuilt_sha256=null where user_id=%s and connection_id=%s",
-            (owner, target),
+def _drop(store: PostgresDocumentStore, owed: OwedLanding, connection_id: str) -> None:
+    """The Business file went while its bytes were being copied: a copy that
+    no row names is erased."""
+    try:
+        store.drop_unnamed(
+            user_id=owed.owner,
+            paths=[path for path in (owed.sealed_path, owed.rebuilt_path) if path],
         )
-    return True
+    except Exception as error:
+        if not _waits(error):
+            capture_exception(error, job="whatsapp_landing")
+        logger.warning(
+            "whatsapp_landing_copy_not_erased connection_id={} failure_mode={}",
+            connection_id,
+            type(error).__name__,
+        )
 
 
 def _place(

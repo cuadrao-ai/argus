@@ -8,7 +8,7 @@ serialize shared object writes with last-reference deletion.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from typing import NamedTuple
@@ -578,6 +578,13 @@ class PostgresDocumentStore:
     def forget(self, *, user_id: str, connection_id: str) -> None:
         with self._locked(user_id) as connection:
             self._forget(connection, user_id, connection_id)
+
+    def drop_unnamed(self, *, user_id: str, paths: Iterable[str]) -> None:
+        """Erase each of the owner's objects that no stored row names."""
+        with self._locked(user_id) as connection:
+            for path in paths:
+                if not named(connection, path):
+                    self.objects.remove(path)
 
     def _forget(self, connection, user_id: str, connection_id: str) -> None:
         # The row remains until erasure succeeds, so retry has the same paths.
