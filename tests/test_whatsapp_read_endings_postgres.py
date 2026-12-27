@@ -1,9 +1,10 @@
-"""On real Postgres: a held WhatsApp file whose read the provider refuses
-ends the same wherever the database stops answering. Before each pool borrow
-of the ending in turn another holder has every connection of the pool, and
-each borrow in turn commits while its answer is lost. The file then waits as
-``read_failed`` with its lease given up, as a refused read that nothing
-stopped leaves it. It never stays a file that is being read."""
+"""On real Postgres: the read of a held WhatsApp file ends the same wherever
+the database stops answering, whether the provider read the file or refused
+it. Before each pool borrow of the ending in turn another holder has every
+connection of the pool, and each borrow in turn commits while its answer is
+lost. The file then waits with its reason and its lease given up, as a read
+that nothing stopped leaves it. It never stays a file that is being read.
+An ending also borrows no more connections than its ceiling."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from tests.ingestion import whatsapp_cases as cases
 from tests.ingestion.test_document_read_endings import differences
 from tests.ingestion.whatsapp_support import ALICE_PHONE
 from tests.stopped_database_support import Stops, heard, no_wait, said, stopped
-from tests.test_whatsapp_reactions_postgres import _send
+from tests.test_whatsapp_reactions_postgres import _second_business, _send
 from tests.test_whatsapp_read_outcome_postgres import (
     _file,
     _reader,
@@ -32,6 +33,12 @@ from tests.test_whatsapp_read_outcome_postgres import (
 __all__ = ["_route", "actions", "pytestmark", "reads_finish_inside_the_request", "users"]
 
 fake = Faker()
+#: By ending: how the provider answers the file, the reason it then waits
+#: with, and the most connections the ending borrows.
+ENDINGS = {
+    "held file read": (None, "no_buyer_rnc", 4),
+    "refused held file": ("raises", "read_failed", 2),
+}
 
 
 def _left(world: cases.World, connection_id: str) -> dict[str, object]:
@@ -53,19 +60,25 @@ def _left(world: cases.World, connection_id: str) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_a_refused_held_file_ends_the_same_wherever_the_database_stops(
-    actions, users, monkeypatch: pytest.MonkeyPatch  # noqa: ANN001
+@pytest.mark.parametrize("name", sorted(ENDINGS))
+async def test_a_held_file_ends_the_same_wherever_the_database_stops(
+    actions, users, monkeypatch: pytest.MonkeyPatch, name: str  # noqa: ANN001
 ) -> None:
+    kind, reason, most = ENDINGS[name]
     world, extractor = _rig(actions, users)
-    refused: dict[bytes, str] = {}
-    _reader(extractor, monkeypatch, refused)
+    # No buyer RNC and two Businesses: a file that is read still waits.
+    extractor.buyer_rnc = None
+    _second_business(world, monkeypatch)
+    unread: dict[bytes, str] = {}
+    _reader(extractor, monkeypatch, unread)
     monkeypatch.setattr(failures, "pause", no_wait)
     await world.link(world.alice, ALICE_PHONE)
 
     async def read(first: int | None = None, lost: bool = False) -> tuple[dict, Stops]:
-        """One new file the provider refuses, and what its read left."""
+        """One new file, and what its read left."""
         content, message_id = _file(), f"wamid.{fake.uuid4()}"
-        refused[content] = "raises"
+        if kind is not None:
+            unread[content] = kind
         await _send(world, message_id, content=content)
         connection_id, calls = world.record(message_id).connection_id, extractor.calls
         with heard() as lines, stopped(first, lost=lost) as run:
@@ -80,13 +93,14 @@ async def test_a_refused_held_file_ends_the_same_wherever_the_database_stops(
 
     clean, whole = await read()
     assert whole.borrows and clean["provider calls"] == 1, (whole, clean)
-    assert clean["held file"] == ("held", "read_failed"), clean
+    assert clean["held file"] == ("held", reason), clean
+    assert whole.borrows <= most, f"{name}: {whole.borrows} borrows, over the ceiling {most}"
     wrong = {}
     for first in range(1, whole.borrows + 1):
         for lost in (False, True):
             left, run = await read(first, lost)
             stop = f"borrow {first}, {'its answer lost' if lost else 'the pool empty'}"
-            assert run.stopped == 1, f"nothing stopped at {stop}"
+            assert run.stopped + run.raised == 1, f"{name}: nothing stopped at {stop}"
             if found := differences(left, clean):
                 wrong[stop] = found
-    assert not wrong, f"of {whole.borrows} borrows, as (left, expected): {wrong}"
+    assert not wrong, f"{name}, of {whole.borrows} borrows, as (left, expected): {wrong}"

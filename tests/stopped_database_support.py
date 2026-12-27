@@ -37,6 +37,9 @@ class Stops:
     borrows: int = 0
     #: The borrows that found the pool empty or lost their answer.
     stopped: int = 0
+    #: The borrows chosen to lose their answer whose own work raised first:
+    #: they committed nothing, so they had no answer to lose.
+    raised: int = 0
 
 
 def _ending() -> bool:
@@ -89,8 +92,13 @@ def stopped(
                     seen.stopped += 1
                     raise
             return
-        with borrow(pool, timeout) as db:
-            yield db
+        try:
+            with borrow(pool, timeout) as db:
+                yield db
+        except BaseException:
+            if stop:
+                seen.raised += 1
+            raise
         if stop:
             seen.stopped += 1
             raise psycopg.OperationalError("the answer to the commit was lost")

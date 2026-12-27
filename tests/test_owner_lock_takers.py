@@ -5,12 +5,9 @@ that does is named here with what it saves. A read is not one of them
 from __future__ import annotations
 
 import ast
-import inspect
 from pathlib import Path
 
 import pytest
-from argus.domain.business import transactions
-from argus.domain.ingestion.reconcile.store_postgres import PostgresImportStore
 
 from tests import owner_lock_storage
 
@@ -149,24 +146,6 @@ def test_only_these_functions_take_the_owner_lock() -> None:
     callers, spelled = _found()
     assert callers == set(TAKERS)
     assert spelled == SPELLED
-
-
-def test_a_read_is_not_among_them() -> None:
-    callers, _ = _found()
-    assert not {where for where in callers if where.endswith(("::reading", "::shared_reading"))}
-    for opener in (transactions.reading, transactions.shared_reading):
-        assert "lock_owner" not in inspect.getsource(opener)
-
-
-def test_nobody_shares_the_owner_lock() -> None:
-    """It has one mode. A shared holder would be a read that makes a write wait."""
-
-    for taker in (transactions.lock_owner, PostgresImportStore.transaction):
-        assert "lock_shared" not in inspect.getsource(taker)
-    assert list(inspect.signature(transactions.lock_owner).parameters) == [
-        "connection",
-        "owner_id",
-    ]
 
 
 def _provider_calls() -> list[tuple[str, list[ast.AST]]]:

@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from itertools import takewhile
 from typing import Any
 from uuid import uuid4
@@ -23,7 +24,7 @@ from argus.domain.business.authority import ActionError
 from argus.domain.business.read_budget import HELD_READ_REFUSAL, InMemoryReadBudget
 from argus.domain.ingestion.documents import extractor as extraction
 from argus.domain.ingestion.documents import failures
-from argus.domain.ingestion.documents.config import call_lease
+from argus.domain.ingestion.documents.config import ANSWER_RETRY_SECONDS, call_lease
 from argus.domain.ingestion.sink import SubmitResult
 from argus.domain.ingestion.whatsapp.held import held_files
 from argus.domain.owner_scope import PERSONAL
@@ -308,7 +309,7 @@ async def run(
     what the worker writes to the queue after the take. A database stopped for
     good is seen once every lease has run out. ``meanwhile`` is what another
     writer does while the take waits to try again."""
-    with pytest.MonkeyPatch.context() as patch, a_rig(patch) as rig:
+    with pytest.MonkeyPatch.context() as patch, contextmanager(a_rig)(patch) as rig:
         said: list[str] = []
         sink = logger.add(
             lambda message: said.append(line(message.record["message"])), level="INFO"
@@ -463,3 +464,36 @@ async def test_an_ending_the_take_gives_up_on_is_reached_by_the_sweep(
             ):
                 wrong[str(stop)] = differences(got, clean)
     assert not wrong, report(name, wrong)
+
+
+def another_end(rig: Rig, connection: str) -> None:
+    """Another writer records an end of its own on the connection, at the
+    instant the take wrote at."""
+    rig.service.hub.connections.record_failure(
+        connection_id=connection,
+        code="document_preparation_interrupted",
+        status="error",
+        now=rig.clock() - timedelta(seconds=ANSWER_RETRY_SECONDS),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name", ["failed for good", "finished Business read", "refused held file"]
+)
+async def test_an_end_another_writer_recorded_is_not_taken_for_the_takes_own(
+    name: str,
+    intake: None,  # noqa: F811
+) -> None:
+    """The commit of the outcome does not land, and before the next try
+    another writer records its own end. The take claims no end: it says once
+    that it did not settle the read. The sweep's next take then leaves what
+    the person would have seen."""
+    ending = ENDINGS[name]
+    clean, _ = await run(ending)
+
+    got, _ = await run(ending, Stop(("commit", 0), "before", 1), meanwhile=another_end)
+
+    assert got["said"]["document_read_not_settled"] == 1, got
+    assert max(got["said"].values()) <= got["takes"], got
+    assert not differences(got, clean, SEEN[:3]), differences(got, clean)

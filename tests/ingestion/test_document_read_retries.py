@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -218,7 +217,6 @@ class Rig:
         return wait
 
 
-@contextmanager
 def a_rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
     """A Business with reading on, its documents service and its queue."""
     monkeypatch.setenv("ARGUS_VISION_MODEL", "test/vision")
@@ -264,10 +262,7 @@ def a_rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
         logger.remove(sink)
 
 
-@pytest.fixture
-def rig(monkeypatch):
-    with a_rig(monkeypatch) as built:
-        yield built
+rig = pytest.fixture(a_rig)
 
 
 @pytest.mark.asyncio
