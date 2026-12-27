@@ -70,7 +70,6 @@ from argus.domain.business.transactions import (
     one_read,
     reading,
     record_legacy_action,
-    transaction,
 )
 from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.receipt_review import RECEIPT_EVENT_STATES, duplicate_warning
@@ -391,7 +390,8 @@ def upload_recorder(context: BusinessContext, request):  # noqa: ANN001, ANN201
 def require_legacy_receipt_write(context: BusinessContext, receipt_id: str) -> None:
     store = context.service.imports.store
     if isinstance(store, GrantImportStore):
-        with transaction(store.authority, store.context, "prepare") as tx:
+        with reading(store.authority, store.context) as tx:
+            tx.authorization.require("prepare")
             # A supporting file is no receipt, whatever record holds it.
             if supporting_uploads(tx.rows, tx.context.actor.space_id, [receipt_id]):
                 raise ConnectionNotFound()
@@ -1034,7 +1034,7 @@ def expense_detail(context: BusinessContext, expense_id: str) -> dict:
     store = context.service.imports.store
     row = None
     if isinstance(store, GrantImportStore):
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             row = read_record_detail(tx, expense_id)
     return {
         **item,

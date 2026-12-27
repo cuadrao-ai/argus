@@ -259,9 +259,9 @@ def read_approval(
     the draft's type, read after the approval committed."""
 
     from argus.domain.business.record_origin import draft_arrivals
-    from argus.domain.business.transactions import transaction
+    from argus.domain.business.transactions import reading
 
-    with transaction(service.authority, context) as tx:
+    with reading(service.authority, context) as tx:
         revisions = tx.rows(
             "select actor->>'actor_kind' as actor_kind,after_facts"
             " from public.business_draft_revisions"
